@@ -6,6 +6,7 @@ import { dirname, join, relative, sep } from 'node:path'
 import { isSharedMuseEntry, museAccountDirName } from '@shared/museSettings'
 import { copiedNames, JUNCTIONS, linkEntry, linkTargetOf, renameRetry, syncCopy } from './skills/links'
 import { scopeKeyOf, type ScopeKey, type SkillPointers } from './skills/pointers'
+import { cleanCommand } from './childPriority'
 
 /**
  * Where a Muse thread's `muse serve` reads its config from: a dir under the
@@ -408,7 +409,8 @@ export function museWorkDirs(threadId: string, account: string | null, scope: Sc
   mkdirSync(root, { mode: 0o700 })
   // No templates (the person's init.templateDir) and none of this process's GIT_* (a GIT_DIR would put the repo elsewhere).
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
-  execFileSync('git', ['init', '-q', '--template=', root], { env, stdio: 'ignore' })
+  const init = cleanCommand('git', ['init', '-q', '--template=', root])
+  execFileSync(init.file, init.args, { env, stdio: 'ignore' })
   return { configDir: dirname(museDir), dataDir, root: realpathSync(root), credentialFile: !!(account && blob) }
 }
 

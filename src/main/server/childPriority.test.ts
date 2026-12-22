@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { NICE_LEVEL } from '@shared/bashMarks'
 import { spawn } from 'node:child_process'
 import { runTool } from './work/formats/tools'
-import { cleanCommand, CLOSE_FDS, closeFdsPrefix, DEFAULT_OOM, JOIN_JOBS, jobsMemory, spawnClean, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
+import { cleanCommand, forgetCgroupSplit, jobsCommand, placing, CLOSE_FDS, closeFdsPrefix, DEFAULT_OOM, JOIN_JOBS, jobsMemory, spawnClean, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
 
 const NICE = ['nice', '-n', String(NICE_LEVEL)]
 const CLOSE = closeFdsPrefix(3)
@@ -153,8 +153,8 @@ const STARTS: Record<string, 'jobs' | 'server' | 'jobs+server' | 'never'> = {
   'src/main/server/codeWarm.ts': 'server',
   'src/main/server/work/service/spawn.ts': 'server',
   'src/main/server/work/sheets/spawnWorker.ts': 'server',
-  // the exec broker's short reads for the host
-  'src/main/server/execBrokerChild.ts': 'server',
+  // the exec broker: each call placed by brokerPlace.ts (jobs, but for ps, ss and lsof)
+  'src/main/server/execBrokerChild.ts': 'jobs+server',
   // lowered, or clean: in jobs
   'src/main/server/childPriority.ts': 'jobs',
   'src/main/pty.ts': 'jobs+server',
@@ -163,13 +163,21 @@ const STARTS: Record<string, 'jobs' | 'server' | 'jobs+server' | 'never'> = {
   'src/main/server/browser/box/engine.ts': 'jobs',
   'src/main/server/drivers/harness/child.ts': 'jobs',
   'src/main/server/drivers/binaries.ts': 'jobs+server',
-  'src/main/server/gateRun.ts': 'jobs+server',
+  'src/main/server/gateRun.ts': 'jobs',
   'src/main/server/hostJobs.ts': 'jobs',
-  'src/main/server/modelTests/scratch.ts': 'jobs+server',
+  'src/main/server/modelTests/scratch.ts': 'jobs',
   'src/main/server/nightProofs.ts': 'jobs',
   'src/main/server/publishWin.ts': 'jobs',
   'src/main/server/releaseTree.ts': 'jobs',
   'src/main/server/work/formats/tools.ts': 'jobs',
+  // git started from main: none runs in the host's group
+  'src/main/server/antigravityWork.ts': 'jobs',
+  'src/main/server/modelTests/facts.ts': 'jobs',
+  'src/main/server/museConfigDirs.ts': 'jobs',
+  'src/main/server/reviews/material.ts': 'jobs',
+  'src/main/server/sessionMove.ts': 'jobs',
+  'src/main/server/work/oneKind.ts': 'jobs',
+  'src/main/server/work/resources/house.ts': 'jobs',
   'src/main/server/work/sheets/fullEditor/docservice.ts': 'jobs',
   'src/main/server/work/slides/resident.ts': 'jobs+server',
   // short reads and the host's own steps
@@ -177,22 +185,15 @@ const STARTS: Record<string, 'jobs' | 'server' | 'jobs+server' | 'never'> = {
   'src/main/freshMove.ts': 'server',
   'src/main/hardwareId.ts': 'server',
   'src/main/keeper.ts': 'server',
-  'src/main/server/antigravityWork.ts': 'server',
   'src/main/server/browser/box/video.ts': 'server',
   'src/main/server/codeUpdates.ts': 'server',
   'src/main/server/drivers/codexVersion.ts': 'server',
-  'src/main/server/modelTests/facts.ts': 'server',
   'src/main/server/modelTests/wall.ts': 'server',
-  'src/main/server/museConfigDirs.ts': 'server',
   'src/main/server/portLog.ts': 'server',
-  'src/main/server/reviews/material.ts': 'server',
-  'src/main/server/sessionMove.ts': 'server',
   'src/main/server/taskLog.ts': 'server',
   'src/main/server/tls.ts': 'server',
   'src/main/server/work/files/bin.ts': 'server',
   'src/main/server/work/meetings/egress.ts': 'server',
-  'src/main/server/work/oneKind.ts': 'server',
-  'src/main/server/work/resources/house.ts': 'server',
   'src/main/server/work/winvm/points.ts': 'server',
   'src/main/server/work/winvm/standing.ts': 'server',
   'src/main/server/work/winvm/window.ts': 'server',
@@ -243,7 +244,16 @@ const CLEAN_SITES = [
   'src/main/server/publishWin.ts',
   'src/main/server/devices/setup/overSsh.ts',
   'src/main/server/work/winvm/sshGuest.ts',
-  'src/main/server/work/winvm/watcher.ts'
+  'src/main/server/work/winvm/watcher.ts',
+  'src/main/server/gateRun.ts',
+  'src/main/server/sessionMove.ts',
+  'src/main/server/work/oneKind.ts',
+  'src/main/server/work/resources/house.ts',
+  'src/main/server/reviews/material.ts',
+  'src/main/server/modelTests/scratch.ts',
+  'src/main/server/modelTests/facts.ts',
+  'src/main/server/antigravityWork.ts',
+  'src/main/server/museConfigDirs.ts'
 ]
 
 describe('every process start in src/main has a place', () => {
@@ -404,6 +414,37 @@ describe('the cgroup split', () => {
     setupCgroupSplit({ root, self, proc: procWith('0'), platform: 'linux' })
     if (process.platform === 'linux') expect(cleanCommand('/bin/true', [])).toEqual({ file: '/bin/bash', args: [...closeFdsPrefix(3).slice(1), '/bin/true'], placed: false })
     else expect(cleanCommand('/bin/true', [])).toEqual({ file: '/bin/true', args: [], placed: false })
+  })
+
+  it('a process that never ran the setup (a utility process) finds the jobs group main made, at its first start of a child', () => {
+    const { root, self, service } = mount(`${SERVICE}/server`)
+    const proc = procWith('-500')
+    const procs = join(service, 'jobs', 'cgroup.procs')
+    forgetCgroupSplit({ root, self, proc })
+    // Main has not made the group yet: the child takes the default score back and joins nothing; the look is made again.
+    if (process.platform === 'linux') expect(lowerPrefix('job', 'linux', false, KEEP_ALL)).toEqual(['/bin/bash', '-c', `${DEFAULT_OOM}exec "$@"`, 'tc-close', ...NICE])
+    mkdirSync(join(service, 'jobs'))
+    writeFileSync(procs, '')
+    const before = files(root)
+    if (process.platform === 'linux') {
+      expect(placing()).toBe(true)
+      expect(jobsCommand('git', ['push'])).toEqual({ file: '/bin/bash', args: ['-c', `${JOIN_JOBS}${DEFAULT_OOM}exec "$@"`, 'tc-close', procs, 'git', 'push'], placed: true })
+      expect(lowerCommand('job', '/bin/true', [], 'linux').placed).toBe(true)
+    } else expect(placing()).toBe(false)
+    // It made nothing and set no number: that is main's.
+    expect(files(root)).toEqual(before)
+    expect(readFileSync(join(service, 'cgroup.subtree_control'), 'utf8')).toBe('')
+  })
+
+  it('a process that never ran the setup, in a unit that is not delegated: nothing placed, and it does not look twice', () => {
+    const { root, self, service } = mount(SERVICE)
+    forgetCgroupSplit({ root, self, proc: procWith('0') })
+    expect(placing()).toBe(false)
+    expect(jobsCommand('git', ['push'])).toEqual({ file: 'git', args: ['push'], placed: false })
+    // A jobs group that turns up later under a unit the host does not sit in `server` of is not joined.
+    mkdirSync(join(service, 'jobs'))
+    writeFileSync(join(service, 'jobs', 'cgroup.procs'), '')
+    expect(placing()).toBe(false)
   })
 
   it('a host the unit gave a lower OOM score: its children take the default back, with or without the split', async () => {

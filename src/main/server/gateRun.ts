@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { spawnLowered } from './childPriority'
+import { cleanCommand, spawnLowered } from './childPriority'
 import { pathOf } from './loginShell'
 import { GATE_LOG_TAIL, isErrorLine, type GateStep } from '@shared/gate'
 import { trackChild } from './spawnBudget'
@@ -67,7 +67,8 @@ export function guardsIn(packageJson: string): boolean {
  *  that takes out the script its target has is said to have done so. False when git cannot read it. */
 export function declaresGuardsAt(repo: string, ref: string): Promise<boolean> {
   return new Promise((done) => {
-    execFile('git', ['-C', repo, 'show', `${ref}:package.json`], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }, (err, out) => done(!err && guardsIn(out)))
+    const git = cleanCommand('git', ['-C', repo, 'show', `${ref}:package.json`])
+    execFile(git.file, git.args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }, (err, out) => done(!err && guardsIn(out)))
   })
 }
 

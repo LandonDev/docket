@@ -9,6 +9,9 @@
  * Uint8Array, errors as their fields.
  */
 
+/** Where a child runs on a host whose unit is delegated (brokerPlace.ts): the jobs group, or the host's own. */
+export type BrokerPlace = 'jobs' | 'server'
+
 /** The options a helper child is started with; what `execFile` and `spawn` honour, flattened. */
 export interface BrokerSpawnOptions {
   cwd?: string
@@ -21,13 +24,15 @@ export interface BrokerSpawnOptions {
   maxBuffer?: number
   /** Main will write the child's stdin (a pipe); else it reads EOF at once. */
   stdin?: boolean
+  /** Where main placed the call; for `jobs` the file and args already carry the joining script. Absent where nothing is placed. */
+  place?: BrokerPlace
 }
 
 export type MainMessage =
-  /** Run and buffer: one `done` with both streams whole. */
-  | { t: 'exec'; id: number; file: string; args: string[]; opts: BrokerSpawnOptions }
+  /** Run and buffer: one `done` with both streams whole. `cmd`: the command as its caller wrote it, where the file and args carry a script before it. */
+  | { t: 'exec'; id: number; file: string; args: string[]; opts: BrokerSpawnOptions; cmd?: string }
   /** Run and stream: `out` per chunk, then `done`. */
-  | { t: 'spawn'; id: number; file: string; args: string[]; opts: BrokerSpawnOptions }
+  | { t: 'spawn'; id: number; file: string; args: string[]; opts: BrokerSpawnOptions; cmd?: string }
   /** A chunk for the child's stdin; null ends it. */
   | { t: 'stdin'; id: number; chunk: Uint8Array | null }
   | { t: 'kill'; id: number; signal: NodeJS.Signals }

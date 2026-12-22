@@ -9,6 +9,7 @@ import type { MadeSession } from '../../resources/today'
 import { builtInSector } from '@shared/work/ids'
 import { allLinks } from '../links/rows'
 import { sharedOf, within } from '../files/policy'
+import { cleanCommand } from '../../childPriority'
 
 export type Host = {
   db: DatabaseSync
@@ -207,7 +208,8 @@ export function fenced(ctx: Host, h: House, path: string, privateFile = false, c
     if (git) {
       if (git.isSymbolicLink()) throw new Error('The Git directory cannot be a link.')
       try {
-        execFileSync('git', ['-C', h.root, '-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', relative(h.root, path)], {
+        const c = cleanCommand('git', ['-C', h.root, '-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', relative(h.root, path)])
+        execFileSync(c.file, c.args, {
           stdio: 'ignore',
           timeout: 3000,
           env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull }

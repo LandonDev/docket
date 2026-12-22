@@ -363,7 +363,8 @@
   `nice -n 10` and `ionice` too (src/main/server/childPriority.ts; docs/box.md
   "Child priority"), and once root has applied stages 40 and 85 and the unit
   has restarted, in a `jobs` cgroup of their own with the memory throttle
-  and cap on it, the host in `server` beside it with a floor and no throttle
+  and cap on it, the host in `server` beside it with a floor and no throttle; every git
+  the host runs, hooks and all, is in `jobs` too
   (docs/box.md "The host keeps its share": until then nothing changes); every 10 s an orphan sweep (one read of /proc on Linux, one `ps`
   through the exec broker elsewhere, shared with a call end inside 2 s)
   kills a process of this user with no

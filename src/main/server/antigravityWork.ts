@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, 
 import { join } from 'node:path'
 import { AGY_APP_DATA, agyHooksJson } from './antigravityProfiles'
 import { linkEntry } from './skills/links'
+import { cleanCommand } from './childPriority'
 
 /**
  * The Antigravity fence for Work threads (docs/agents/work-scope.md
@@ -91,7 +92,8 @@ export function agyWorkDirs(base: string, threadId: string, profile: string, ski
   writeFileSync(join(config, 'hooks.json'), agyHooksJson(), { flag: 'wx', mode: 0o600 })
   if (skills) linkEntry(join(skills, 'skills'), join(config, 'skills'))
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH }
-  execFileSync('git', ['init', '-q', '--template=', root], { env, stdio: 'ignore' })
+  const init = cleanCommand('git', ['init', '-q', '--template=', root])
+  execFileSync(init.file, init.args, { env, stdio: 'ignore' })
   return { geminiDir, root, appData }
 }
 

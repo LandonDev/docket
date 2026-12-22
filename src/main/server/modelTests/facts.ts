@@ -4,6 +4,7 @@ import type { EstimateFacts, Seat, SeatRoom, TestTask, TestThreadType } from '@s
 import { seatKey } from '@shared/modelTests'
 import { familyOf, tierOf } from '../eta/kinds'
 import type { TestStore } from './store'
+import { cleanCommand } from '../childPriority'
 
 const median = (values: number[]): number | null => {
   if (!values.length) return null
@@ -55,7 +56,8 @@ export function testEstimateFacts(db: DatabaseSync, store: TestStore, room: (sea
       const key = `${task.start.repo}@${task.start.commit}`
       if (!sizes.has(key)) {
         try {
-          const out = execFileSync('git', ['-C', task.start.repo, 'ls-tree', '-r', '-l', task.start.commit], { encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 * 1024 })
+          const c = cleanCommand('git', ['-C', task.start.repo, 'ls-tree', '-r', '-l', task.start.commit])
+          const out = execFileSync(c.file, c.args, { encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 * 1024 })
           sizes.set(key, out.split('\n').reduce((n, line) => n + (Number(line.split(/\s+/)[3]) || 0), 0))
         } catch {
           sizes.set(key, null)

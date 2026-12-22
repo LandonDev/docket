@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { cleanCommand } from '../childPriority'
 
 /*
  * What a reviewer would have asked git for, written by the host into its checkout (docs/agents/reviews.md "The
@@ -22,7 +23,8 @@ export async function materialOf(repo: string, base: string, head: string, run_:
   if (!SHA.test(base) || !SHA.test(head)) throw new Error('a review reads two commits by their ids')
   const git = async (...args: string[]): Promise<string> => {
     try {
-      return (await run('git', ['-C', repo, '-c', 'core.pager=cat', '-c', 'diff.external=', ...args], { maxBuffer: MATERIAL_MAX_BYTES, env: { ...process.env, GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '' } })).stdout
+      const c = cleanCommand('git', ['-C', repo, '-c', 'core.pager=cat', '-c', 'diff.external=', ...args])
+      return (await run(c.file, c.args, { maxBuffer: MATERIAL_MAX_BYTES, env: { ...process.env, GIT_PAGER: 'cat', GIT_EXTERNAL_DIFF: '' } })).stdout
     } catch (err) {
       if ((err as { code?: string }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new Error(MATERIAL_TOO_BIG)
       throw err

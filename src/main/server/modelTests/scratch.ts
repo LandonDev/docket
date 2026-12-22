@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { spawnLowered } from '../childPriority'
+import { cleanCommand, spawnLowered } from '../childPriority'
 
 /**
  * An attempt's scratch copy (docs/agents/model-tests.md "The scratch copy"):
@@ -47,7 +47,8 @@ const GIT_ENV = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_CONFIG_NOSYSTEM:
 
 export function git(cwd: string, args: string[], opts: { env?: NodeJS.ProcessEnv; maxBuffer?: number } = {}): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
-    execFile('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env: opts.env ?? GIT_ENV(), maxBuffer: opts.maxBuffer ?? 64 * 1024 * 1024 }, (error, stdout, stderr) =>
+    const c = cleanCommand('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd })
+    execFile(c.file, c.args, { cwd, env: opts.env ?? GIT_ENV(), maxBuffer: opts.maxBuffer ?? 64 * 1024 * 1024 }, (error, stdout, stderr) =>
       resolve({ ok: !error, out: String(stdout), err: String(stderr) })
     )
   })

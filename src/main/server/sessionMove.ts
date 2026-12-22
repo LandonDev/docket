@@ -39,6 +39,7 @@ import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import { stripSlash, type HistoryMapping } from './pathMap'
 import { landedWorking } from './historyImport'
 import { BlobLanding, landBranch, landProjectBranch, planProjectBranch, planBranchLanding, runGit, undoBranchLanding, type GitRunner, type PreparedBranch } from './sessionMoveBranch'
+import { cleanCommand } from './childPriority'
 
 /**
  * Moving one thread between hosts: the data half (docs/box.md "Moving a
@@ -412,7 +413,8 @@ export function htmlDirOf(dataDir: string, sessionId: string): string {
 
 const defaultGitDirty = (cwd: string): Promise<string[]> =>
   new Promise((resolve) => {
-    execFile('git', ['-C', cwd, 'status', '--porcelain'], { timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+    const git = cleanCommand('git', ['-C', cwd, 'status', '--porcelain'])
+    execFile(git.file, git.args, { timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
       if (err) return resolve([])
       resolve(
         String(stdout)

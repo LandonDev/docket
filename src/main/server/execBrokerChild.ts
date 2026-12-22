@@ -79,7 +79,7 @@ export function runExecBrokerChild(wire: BrokerChildPort, deps: BrokerChildDeps 
   function start(m: Extract<MainMessage, { t: 'exec' | 'spawn' }>): void {
     const buffered = m.t === 'exec'
     const { id, opts } = m
-    const cmd = [m.file, ...m.args].join(' ')
+    const cmd = m.cmd ?? [m.file, ...m.args].join(' ')
     let cp: ChildProcess
     try {
       cp = spawn(m.file, m.args, {

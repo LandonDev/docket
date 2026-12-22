@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
 import { runExecBrokerChild } from './execBrokerChild'
+import { placedCall } from './brokerPlace'
 import { brokerPair, type BrokerError, type BrokerPort, type BrokerSpawnOptions, type ChildMessage, type MainMessage } from './execBrokerWire'
 
 /**
@@ -121,7 +122,9 @@ export class BrokerChild extends EventEmitter {
     this.link = link
     this.id = id
     link.calls.set(id, this)
-    link.link.wire.post({ t: this.mode, id, file: this.file, args: [...this.args], opts: this.opts })
+    // Where the child runs is read from the call itself (brokerPlace.ts): jobs unless it is a bounded read of the process table.
+    const c = placedCall(this.file, this.args, this.mode, this.opts)
+    link.link.wire.post({ t: this.mode, id, file: c.file, args: c.args, opts: c.place ? { ...this.opts, place: c.place } : this.opts, ...(c.cmd ? { cmd: c.cmd } : {}) })
     for (const chunk of this.pendingStdin.splice(0)) link.link.wire.post({ t: 'stdin', id, chunk })
     if (this.pendingKill) link.link.wire.post({ t: 'kill', id, signal: this.pendingKill })
   }

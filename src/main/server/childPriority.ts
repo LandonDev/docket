@@ -83,8 +83,8 @@ interface Lowered {
 /** The bash script a Linux child starts under: it joins the jobs group, takes the default OOM score, closes descriptors, then execs the rest. */
 function scriptPrefix(o: LowerOptions): Lowered {
   const keep = o.keepFds !== false
-  const join = split.jobsProcs
-  const oom = split.hostOom < 0
+  const { jobsProcs: join, hostOom } = look()
+  const oom = hostOom < 0
   if (o.script === false || !hasBash() || !(keep || join || oom)) return { argv: [], placed: false }
   const script = (join ? JOIN_JOBS : '') + (oom ? DEFAULT_OOM : '') + (keep ? CLOSE_FDS : 'exec "$@"')
   return { argv: [BASH, '-c', script, 'tc-close', ...(join ? [join] : []), ...(keep ? [String(o.keepFds ?? 3)] : [])], placed: Boolean(join) }
@@ -163,6 +163,20 @@ export function cleanCommand(file: string, args: readonly string[], opts: SpawnO
   return first ? { file: first, args: [...rest, file, ...args], placed: script.placed } : { file, args: [...args], placed: false }
 }
 
+/** Whether this host places its children at all: a delegated unit's jobs group, or a host score to hand back. Linux alone. */
+export const placing = (): boolean => look().jobsProcs !== null || look().hostOom < 0
+
+/**
+ * A command under the joining script alone: it joins the jobs group and takes the default OOM score, and no descriptor
+ * is closed (the exec broker's children: the broker holds none of Electron main's). Where nothing is placed the command
+ * is returned as it came.
+ */
+export function jobsCommand(file: string, args: readonly string[]): { file: string; args: string[]; placed: boolean } {
+  const script = placing() ? scriptPrefix({ keepFds: false }) : { argv: [], placed: false }
+  const [first, ...rest] = script.argv
+  return first ? { file: first, args: [...rest, file, ...args], placed: script.placed } : { file, args: [...args], placed: false }
+}
+
 /** node's `spawn` under `cleanCommand`; the host places the child by pid where no script could run first. */
 export const spawnClean = ((file: string, args?: unknown, options?: unknown) => {
   const { argv, opts } = spawnParts(args, options)
@@ -214,6 +228,44 @@ export function jobsMemory(cap: number): { high: number; max: number } {
 
 /** What a spawn reads: the jobs group's cgroup.procs (null: no split), the host's OOM score, and /proc. */
 const split = { jobsProcs: null as string | null, hostOom: 0, proc: '/proc' }
+/** Where a process that never ran the setup looks: the real mount and /proc; a test hands its own. */
+let lazyAt: { root: string; self?: string } = { root: '/sys/fs/cgroup' }
+/** The setup ran here, or a look found its answer: nothing more to find out. */
+let settled = false
+
+/**
+ * The split's state for a spawn. A process that never ran `setupCgroupSplit` (a utility process of the host: the Work
+ * service, the gateway, the sheet worker; or main before its boot reaches the setup) finds out by itself at its first
+ * start of a child: its own OOM score, and the jobs group main made beside its `server` group. It writes nothing but
+ * its children's own joins. Until main has made the group the look is made again at the next start.
+ */
+function look(): typeof split {
+  if (settled || process.platform !== 'linux') return split
+  split.hostOom = Number(attemptRead(join(split.proc, 'self', 'oom_score_adj')).trim()) || 0
+  const path = /^0::(\/.*)$/m.exec(attemptRead(lazyAt.self ?? join(split.proc, 'self', 'cgroup')))?.[1]?.trim()
+  if (!path?.endsWith('/server')) {
+    settled = true
+    return split
+  }
+  const procs = join(dirname(join(lazyAt.root, path)), 'jobs', 'cgroup.procs')
+  try {
+    accessSync(procs, constants.W_OK)
+  } catch {
+    return split
+  }
+  split.jobsProcs = procs
+  settled = true
+  return split
+}
+
+/** A test's reset: this process has run no setup, and looks under these roots at its next start of a child. */
+export function forgetCgroupSplit(at: { root: string; self: string; proc: string }): void {
+  settled = false
+  split.jobsProcs = null
+  split.hostOom = 0
+  split.proc = at.proc
+  lazyAt = { root: at.root, self: at.self }
+}
 let warned = false
 let warn: (line: string) => void = (line) => console.warn(line)
 
@@ -260,6 +312,7 @@ export function setupCgroupSplit(o: SplitOptions = {}): string | null {
   split.jobsProcs = null
   split.hostOom = 0
   split.proc = o.proc ?? '/proc'
+  settled = true
   warned = false
   if (o.log) warn = o.log
   if ((o.platform ?? process.platform) !== 'linux') return null
@@ -307,7 +360,7 @@ function attemptRead(file: string): string {
  */
 export function placeLowered(pid: number | null | undefined): void {
   if (!pid) return
-  const { jobsProcs, hostOom, proc } = split
+  const { jobsProcs, hostOom, proc } = look()
   if (jobsProcs) attempt(`moving pid ${pid} into jobs`, () => writeFileSync(jobsProcs, String(pid)))
   if (hostOom >= 0) return
   try {

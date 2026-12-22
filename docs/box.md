@@ -5172,8 +5172,8 @@ editor as he types) and tc-computer (tool calls and the picture he watches).
 Short helpers (version probes, `ps`, `git status`) are left alone.
 
 Priority is not the group: under the split a language server keeps the
-server's priority and still runs in `jobs` ("The host keeps its share",
-"Who runs where").
+server's priority and still runs in `jobs`, and so does every git the exec
+broker runs ("The host keeps its share", "Who runs where").
 
 A new site calls `spawnLowered(kind)` (or `lowerCommand` where it cannot
 take a spawn function, as node-pty, and `placeLowered` when the command
@@ -5266,7 +5266,8 @@ already starts under (the descriptor closer) first writes `0` to
 command and all it forks are born in `jobs`, and the host's main thread does
 nothing. The host moving the child by pid after the spawn was the other
 way: on the box one such write held the host's thread 13 ms, and a child
-could fork before the move landed. The host still moves by pid
+could fork before the move landed. The child's own join costs it about
+0.1 ms, after 0.5 ms for the shell. The host still moves by pid
 (`placeLowered`) where no script runs first: an SDK's own spawn, a
 `shell: true` line. A write that fails is silent in the child and logged
 once in the host; the child then runs in `server`.
@@ -5333,9 +5334,11 @@ its score:
 - every Formats tool, gentle or not (work/formats/tools.ts `runTool`);
 - a harness app's installer (drivers/binaries.ts `runInstaller`: npm, brew,
   a vendor's script);
-- a release's git: hostJobs.ts `gitThroughShell`, and the clean tree's git
-  in releaseTree.ts and publishWin.ts (up to five minutes over a whole
-  tree);
+- every git started from main (a release's in hostJobs.ts
+  `gitThroughShell`, the clean tree's in releaseTree.ts and publishWin.ts,
+  and the reads listed under "The exec broker's children" below);
+- every child of the exec broker but its `ps`, `ss` and `lsof` (the same
+  part below): all git, `gh`, the login shell's reads, `unzip`, `tar`;
 - ssh sessions: setup of another computer (devices/setup/overSsh.ts, up to
   15 minutes), the Windows guest's commands and the door's forward
   (winvm/sshGuest.ts);
@@ -5349,25 +5352,20 @@ In `server`, at the host's -500, each with its reason:
 - The utility processes (`utilityProcess.fork`): the exec broker, the
   gateway, the Work service, the sheet worker, the add-on host and the code
   warmer. Each is a few dozen MB and the host answers through it.
-- What the exec broker runs for the host (execBrokerChild.ts; every
-  `execFileBudgeted`, `spawnBudgeted` and `execFileOffBudget`): `git`,
-  `gh`, `ps`, `ss`, `lsof`, `unzip`, the Java probes, the login-shell PATH
-  reads. Reads the windows wait on, four at a time at most, each with a
-  deadline; joining `jobs` costs a child about 13 ms, more than most of
-  these calls. A git that runs for minutes does not go this way (above).
-- Short reads forked from main, a fixed tool with a deadline of seconds:
-  `git` (gateRun.ts `show`, sessionMove.ts `status`, work/oneKind.ts,
-  work/resources/house.ts `check-ignore`, reviews/material.ts with its
-  byte cap, modelTests/scratch.ts and facts.ts over a scratch copy, the
-  `git init` of antigravityWork.ts and museConfigDirs.ts); `ps` and `lsof`
-  (pty.ts, codeChoice.ts, portLog.ts, taskLog.ts, slides/resident.ts);
-  version probes (drivers/binaries.ts, codexVersion.ts, the box browser's
-  Chromium); `openssl` for the host's own certificate (tls.ts); `tar` and
-  `chmod` of the host's own code update (codeUpdates.ts); the model tests'
-  one-time `bwrap` probe (modelTests/wall.ts) and the meeting tools'
-  one-time network-block probe (work/meetings/egress.ts, `/bin/sh -c
-  'exit 0'`); `qemu-img` snapshot and create and the `setxkbmap` and QEMU
-  display probes (winvm/points.ts, standing.ts, window.ts: seconds, MB);
+- The exec broker's own process, and of its children only the bounded
+  reads of the process table and the sockets (`ps`, `ss`, `lsof`: "The exec
+  broker's children" below). They police the jobs and must not wait behind
+  them.
+- Short reads forked from main, a fixed system tool with a deadline of
+  seconds, none of them git: `ps` and `lsof` (pty.ts, codeChoice.ts,
+  portLog.ts, taskLog.ts, slides/resident.ts); version probes
+  (drivers/binaries.ts, codexVersion.ts, the box browser's Chromium);
+  `openssl` for the host's own certificate (tls.ts); `tar` and `chmod` of
+  the host's own code update (codeUpdates.ts); the model tests' one-time
+  `bwrap` probe (modelTests/wall.ts) and the meeting tools' one-time
+  network-block probe (work/meetings/egress.ts, `/bin/sh -c 'exit 0'`);
+  `qemu-img` snapshot and create and the `setxkbmap` and QEMU display
+  probes (winvm/points.ts, standing.ts, window.ts: seconds, MB);
   `gio trash` (work/files/bin.ts); `xclip` for the box browser's clipboard
   (browser/box/video.ts); the 1Password CLI on a terminal of its own
   (keys/onePassword.ts: it holds a secret and ends with the answer).
@@ -5392,6 +5390,73 @@ Never under the split, so the question does not arise:
 
 The 8 GiB reserve is sized on the `server` list (3.4 GB at its most).
 A new process start takes its place in this list by the rule above.
+
+**The exec broker's children: placed call by call.** The broker itself is
+the host's and sits in `server`, but where each child of it runs is a fact
+of the call, read from the call in one place (brokerPlace.ts `placedCall`,
+at the one door every broker call leaves by, `BrokerChild.attach`). No
+caller names a place, so none can name the wrong one.
+
+- The default is `jobs`, at OOM score 0 and the call's own priority. The
+  child starts under the joining script (`jobsCommand`), so its hooks and
+  all it forks are born there. Joining costs a child about 0.6 ms (0.5 for
+  the shell, 0.1 for the move; 200 runs in a delegated unit on the box).
+- **Every git is a `jobs` call**, whatever its subcommand, deadline or
+  caller. A commit, a merge, a checkout or a push runs the repo's hooks
+  (this repo's own post-commit starts a release); a merge's post-merge hook
+  is given five minutes for an install; a fetch, a pull or a clone moves
+  objects for minutes with no deadline and can leave a `gc` behind. A read
+  is no exception: `status` and `diff` run the checkout's clean filters
+  (Git LFS) and fsmonitor hook, `log -p` its textconv. Git reads shared the
+  throttle with the jobs before the split too, so nothing is slower than it
+  was, and the host's reserve is not spent on them.
+- `gh`, the login shell's reads (they run the user's rc files), `unzip`,
+  `tar`, the Java probes, `systemctl`, a tool's `--version`: `jobs`.
+- `server` is for the reads that police the jobs and must not wait behind
+  them when the jobs are throttled: the process table and the sockets. A
+  call goes there only when all of these hold: its tool is `ps`, `ss` or
+  `lsof` (`SERVER_READS`); the file a spawn would start is in /usr/bin,
+  /bin, /usr/sbin or /sbin (`SERVER_DIRS`: not a script of that name
+  earlier on a PATH a thread can write); it is buffered; and its deadline
+  is 60 s or less (`SERVER_DEADLINE_MS`, the broker's own default).
+- A tool that is not there starts as it came, so the caller still gets
+  ENOENT; a failure's words name the caller's command, not the script.
+
+Every caller of the broker (`execFileBudgeted`, `execFileChildBudgeted`,
+`spawnBudgeted`, `execFileOffBudget`, readiness.ts `brokerRun`), read
+2026-12-22:
+
+| Caller | What it runs | Place |
+| --- | --- | --- |
+| git.ts | status, diff, log, branch reads; `commit` (pre-commit, post-commit hooks), add, restore, reset, stash, checkout | jobs |
+| gitops.ts | commit, push (pre-push), pull, fetch, merge, rebase, checkout, branch, worktree, clone | jobs |
+| mergeBranch.ts | merge, push, update-ref, worktree, the post-merge hook (`postMerge`, 5 minutes), rev-parse and merge-base reads | jobs |
+| build.ts | `git fetch --progress` (`pullBranch`, streamed, no deadline), worktree, checkout, merge, rev-parse | jobs |
+| checkpoint.ts | add, write-tree, commit-tree, update-ref, read-tree, diff over a thread's tree | jobs |
+| livediff.ts, wsicon.ts, orchestration.ts, sessionMoveBranch.ts, fspaths.ts, search.ts | git reads (diff, status, ls-files, rev-parse, `git grep`), branch moves, `rg` | jobs |
+| remote/wipRefs.ts | bundle, pack-objects, index-pack, update-ref, push and fetch of a thread's work in progress | jobs |
+| github.ts | `gh` (reads and writes), `git clone`, remote reads | jobs |
+| lsp.ts | `unzip`, `tar`, the login shell's `command -v java`, `readlink`, `git`; `/usr/libexec/java_home` (a Mac) | jobs |
+| lsp.ts, processGuard.ts, threadPorts.ts, admission.ts, load/host.ts | `ps` with a deadline of 5 or 10 s | server |
+| portSweep.ts, threadPorts.ts | `ss`, `lsof`, `ps` with a deadline of 3 or 5 s | server |
+| readiness.ts, index.ts (`brokerRun`) | `systemctl show`, `git`, each tool's `--version`; Mac and Windows tools | jobs |
+| computer/settingsRpc.ts | tc-computer's `permissions` (a Mac) | not placed |
+
+Git started from main by node's own `child_process` goes the same way,
+through `cleanCommand`: gateRun.ts (`show`), sessionMove.ts (`status`),
+work/oneKind.ts, work/resources/house.ts (`check-ignore`),
+reviews/material.ts (a review's diff, no deadline), modelTests/scratch.ts
+and facts.ts, and the `git init` of antigravityWork.ts and
+museConfigDirs.ts. So no git runs in `server`. brokerPlace.test.ts holds
+all of this: every git subcommand, mode and deadline is a `jobs` call; a
+real child through the broker writes itself into the group file; a `ps`
+does not; broker calls leave by one door; and no file in src/main starts
+`git` by node's own `child_process`.
+
+A helper process of the host (the Work service, the gateway, the sheet
+worker, the add-on host) places its own children the same way: at its
+first start of a child it finds the jobs group main made beside `server`
+(`look` in childPriority.ts) and writes nothing but those joins.
 
 **Applying it: root, in this order.** `box-update` runs no install stage.
 It runs as root and will not run a script from a checkout the agents user
@@ -5501,6 +5566,9 @@ surface they use. Still forked from main, on purpose: a language server
 (`spawnTracked`, a protocol over its stdio), the harness CLIs the SDKs
 spawn (claude, codex, cursor), PTYs, the Mac bridge's commands and jobs,
 and the host jobs' login shells; those are a handful a minute, not dozens.
+In a delegated unit each child of the broker is placed as it starts: all
+but the bounded `ps`, `ss` and `lsof` join the `jobs` group ("The host
+keeps its share", "The exec broker's children").
 
 A broker that exits is respawned and the asks it held fail with `EBROKER`
 (the caller retries or reports, as for any child that died); three exits in
