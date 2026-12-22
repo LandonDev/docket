@@ -935,7 +935,7 @@ does not say, sees plain code threads and what a link grants. The reader's compu
 workspace and `routine`; a workspace and a clean line count only beside the fence stamp. Subagents and archived threads
 are not listed. The Purdue PC, being managed, neither reads nor is read.
 
-A list judges a computer's threads newest first and stops once it holds `FLEET_LIST_MAX` (100) it may show, so a
+A far list judges a computer's threads live ones first, then the newest, and stops once it holds `FLEET_LIST_MAX` (100) it may show, so a
 computer with thousands of threads judges about as many as it lists. Within one ask, a job's host is asked once
 whether its link still stands, however many of its threads are judged. A search still judges every thread, since any
 of them may hold the words.

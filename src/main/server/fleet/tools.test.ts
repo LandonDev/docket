@@ -11,6 +11,7 @@ import { cancelMirrors, cappedThreadDigest } from '../mirror'
 import { SessionRegistry } from '../sessions'
 import { scopeFactsOf, workspaceOfSession } from '../work/scope'
 import { markNarrowed, narrowedAbove } from '../work/narrowing'
+import { INDEX_ROWS } from './find'
 import { setReadGate } from './keptJobs'
 import { gateFor } from './readGate.fixture'
 import { FleetThreads, type FleetPeer } from './threads'
@@ -66,7 +67,7 @@ function fleetOf(h: Host, envId: string, over: Partial<ConstructorParameters<typ
     facts: () => ({ ...scopeFactsOf(h.reg), host: envId }),
     pull: () => null,
     projectLinkId: (id) => (id ? (h.reg.getProject(id)?.linkId ?? null) : null),
-    search: async (query, sessionIds) => (await h.store.searchEvents({ query, sessionIds, perThread: true, limit: 20 })).hits,
+    search: async (query, sessionIds) => (await h.store.searchEvents({ query, sessionIds, perThread: true, limit: INDEX_ROWS })).hits,
     digest: (meta) => ({ digest: cappedThreadDigest(h.reg, meta) }),
     selfTarget: () => 'box',
     call: async () => {

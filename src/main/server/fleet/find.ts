@@ -41,8 +41,9 @@ export function cappedHits<T extends { title: string; snippet: string }>(query: 
   return [...titles, ...said.filter((h) => h.snippet && !taken.has(h)).slice(0, FLEET_HITS_MAX)]
 }
 
-/** The rows a computer asks its index for: every title place may be a thread the index finds too, and the words keep theirs. */
-export const INDEX_ROWS = FLEET_HITS_MAX * 2
+/** The rows a computer asks its index for: enough for both sets of places, when every thread is found in its messages and
+ *  again in its notes. */
+export const INDEX_ROWS = FLEET_HITS_MAX * 4
 
 /** One computer's hits of `query` over the threads a reader may read, given newest first, one a thread, with the first
  *  row the index found in it. A thread found by its title alone has no snippet, and its last change for a time. */
