@@ -5356,8 +5356,10 @@ In `server`, at the host's -500, each with its reason:
   reads of the process table and the sockets (`ps`, `ss`, `lsof`: "The exec
   broker's children" below). They police the jobs and must not wait behind
   them.
-- Short reads forked from main, a fixed system tool with a deadline of
-  seconds, none of them git: `ps` and `lsof` (pty.ts, codeChoice.ts,
+- Short reads forked from main, a fixed system tool that ends in seconds
+  by its nature (most with a deadline, a few `ps` calls with none), none of
+  them git, started by its bare name on the host's own PATH (the full-path
+  rule above covers the broker's reads only): `ps` and `lsof` (pty.ts, codeChoice.ts,
   portLog.ts, taskLog.ts, slides/resident.ts); version probes
   (drivers/binaries.ts, codexVersion.ts, the box browser's Chromium);
   `openssl` for the host's own certificate (tls.ts); `tar` and `chmod` of
@@ -5506,23 +5508,28 @@ go in one sitting without a restart between, 85 still goes first.
 Until root does this the host does nothing new: the unit is not delegated,
 `setupCgroupSplit` returns before it writes, and children start as before.
 
-**To undo.** Reapply stage 85 from the commit before this change and
-restart the unit: it is one group again and the host writes nothing. The
-unit and the build go back together: a build from before this change must
-not be left running under the new unit (above: its jobs would keep the
-host's -500 and its older split would come on), so when `box-update` goes
-back to such a build, stage 85 goes back with it. Do
-NOT reapply the old stage 40. Its file says `MemoryHigh=80G`,
-`MemoryMax=88G`, `TasksMax=6000`; the box ran at 90G, 100G and 16000 only
-through `set-property` drop-ins, and the new stage 40 removed them. The old
-file would put the cap under what the slice holds (the kernel reclaims,
-then ends processes) and fail forks at 6000. Set the slice by hand:
+**To undo.** The slice's throttle goes back first, then the unit, for the
+reason the apply order has: a unit of one group with no throttle above it
+and a plain service's `OOMPolicy=stop` ends the host at the first process
+the kernel ends. So, in this order:
 
 ```bash
 sudo systemctl set-property agents.slice MemoryHigh=90G MemoryMax=100G TasksMax=16000
 ```
 
-That is the slice as it was on 2026-12-22, throttle and all.
+That is the slice as it was on 2026-12-22, throttle and all. Do NOT
+reapply the old stage 40 to get there. Its file says `MemoryHigh=80G`,
+`MemoryMax=88G`, `TasksMax=6000`; the box ran at 90G, 100G and 16000 only
+through `set-property` drop-ins, and the new stage 40 removed them. The old
+file would put the cap under what the slice holds (the kernel reclaims,
+then ends processes) and fail forks at 6000.
+
+Then reapply stage 85 from the commit before this change and restart the
+unit: it is one group again and the host writes nothing. The unit and the
+build go back together: a build from before this change must not be left
+running under the new unit (above: its jobs would keep the host's -500 and
+its older split would come on), so when `box-update` goes back to such a
+build, stage 85 goes back with it.
 
 **Proof without root** (2026-12-22): `bun scripts/box/prove-host-share.ts`
 runs the app's own code in a transient unit of the agents user's systemd

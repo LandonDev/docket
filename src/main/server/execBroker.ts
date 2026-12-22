@@ -146,10 +146,11 @@ export class BrokerChild extends EventEmitter {
   /** @internal */
   done(given: BrokerOutcome): void {
     if (this.exited) return
-    // A spawn that failed names the caller's own file, not the script or the found path the call went out as.
+    // A spawn that failed names the caller's own file, not the script or the found path the call went out as. Any
+    // other failed call (a kill) keeps its own words.
     const e = given.error
     const outcome: BrokerOutcome =
-      e?.syscall && this.sentAs ? { ...given, error: { ...e, path: this.file, syscall: `spawn ${this.file}`, message: e.message.split(this.sentAs).join(this.file) } } : given
+      e?.syscall?.startsWith('spawn') && this.sentAs ? { ...given, error: { ...e, path: this.file, syscall: `spawn ${this.file}`, message: e.message.split(this.sentAs).join(this.file) } } : given
     this.exitCode = outcome.code
     this.signalCode = outcome.signal
     this.link?.calls.delete(this.id)

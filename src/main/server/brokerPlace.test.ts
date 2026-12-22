@@ -164,6 +164,16 @@ describe.runIf(linux)('a real child through the broker', () => {
     expect(settled?.error).toEqual({ message: 'spawn git EAGAIN', code: 'EAGAIN', errno: -11, syscall: 'spawn git', path: 'git' })
   })
 
+  it('a failed kill of a wrapped call keeps its own words: only a failed spawn is renamed', () => {
+    host(`${SERVICE}/server`, '0')
+    let settled: BrokerOutcome | undefined
+    const child = new BrokerChild('git', ['push'], 'exec', { timeout: 300_000 }, (o) => (settled = o))
+    child.attach({ link: { wire: { post: () => {} } }, calls: new Map() } as never, 1)
+    const error = { message: 'kill ESRCH', code: 'ESRCH', errno: -3, syscall: 'kill' }
+    child.done({ t: 'done', id: 1, code: null, signal: null, error })
+    expect(settled?.error).toEqual(error)
+  })
+
   it('a failure reads as the caller\'s own command, and a missing tool is still ENOENT', async () => {
     host(`${SERVICE}/server`, '0')
     const failed = await run('/bin/sh', ['-c', 'echo no >&2; exit 3'])
