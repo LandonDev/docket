@@ -1,5 +1,5 @@
 import { normalizeProjectPath } from "../../lib/recents";
-import { openWorkView, workEnterPort, type WorkEntry, type OpenWorkView } from "../../lib/workSwitch";
+import { openWorkView, workAddPort, workEnterPort, type WorkEntry, type OpenWorkView } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell, shellStore } from "../../stores/shell";
 import type { TodayWorkspace } from "./types";
@@ -24,10 +24,15 @@ export function toggleToday(): void {
  * was, since the store keeps its rows, folds and scroll.
  */
 export function goTo(workspace: Pick<TodayWorkspace, "path"> & WorkEntry, target: Omit<OpenWorkView, "workspaceId">): void {
+  goInto(workspace, () => openWorkView({ ...target, workspaceId: workspace.workspaceId }));
+}
+
+/** The window moves to the job's workspace and Today closes, then `open` runs in the entry's own commit: a row whose
+ *  thing needs more than a view (a file's tab). */
+export function goInto(workspace: Pick<TodayWorkspace, "path"> & WorkEntry, open: () => void): void {
   // As a press on the job's rail row: the window's workspace, its column and its landing thread, Today closing inside
   // the entry's commit so the dissolve starts from Today. With no window to ask (a test, a preview) the workspace alone
   // is entered.
-  const open = (): void => openWorkView({ ...target, workspaceId: workspace.workspaceId });
   const enter = workEnterPort.get();
   if (enter) return enter(workspace.path, open, workspace);
   shell.closeViews();
@@ -36,11 +41,14 @@ export function goTo(workspace: Pick<TodayWorkspace, "path"> & WorkEntry, target
 }
 
 /**
- * The rail's Add Work workspace menu, from the page's "No jobs yet". The
- * menu is the rail's own and opens at its control, so the control is pressed
- * for him; with the rail folded it is unfolded first.
+ * "No jobs yet"'s one press. A layout without the rail opens its own dialog
+ * (`workAddPort`). Else it is the rail's Add Work workspace menu: it opens at
+ * its control, so the control is pressed for him; with the rail folded it is
+ * unfolded first.
  */
 export function openAddWorkspace(): void {
+  const add = workAddPort.get();
+  if (add) return add();
   const press = (): boolean => {
     const control = document.querySelector<HTMLElement>('nav [aria-label="Add Work workspace…"], nav [aria-label="Add Work workspace"]');
     control?.click();

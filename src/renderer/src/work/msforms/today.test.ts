@@ -4,10 +4,14 @@ import type { TodayWorkspace } from "../today/types";
 
 const opened: unknown[] = [];
 vi.mock("../files/openFrom", () => ({ openInFiles: async (workspace: unknown, what: unknown) => void opened.push([workspace, what]) }));
+// The window's own move is Today's (today/open.ts `goInto`): here it is noted, then runs what lands with it.
+const entered: unknown[] = [];
+vi.mock("../today/open", () => ({ goInto: (workspace: TodayWorkspace, open: () => void) => { entered.push(workspace.path); open(); } }));
 vi.mock("../canvas/frame", () => ({ sayError: () => {} }));
 vi.mock("../today/read", () => ({ useEachWorkspace: () => ({ answers: [], loading: false, failed: [] }), readState: () => ({}) }));
 
 const { responseRows, source } = await import("./today");
+const { workViewNow } = await import("../../lib/workSwitch");
 const { TODAY_SOURCES } = await import("../today/sources");
 
 const purdue: TodayWorkspace = { environmentId: "box", workspaceId: "ws-purdue", sector: "purdue", name: "Purdue Esports", path: "/work/Purdue", open: true };
@@ -27,6 +31,8 @@ describe("Microsoft forms on Today", () => {
       { key: "msforms:box:ws-purdue:f2", section: "msforms", sector: "purdue", job: "Purdue Esports", title: "Coach check-in", detail: "1 new response" },
     ]);
     rows[0]!.open!();
+    expect(entered).toEqual(["/work/Purdue"]);
+    expect(workViewNow()).toEqual({ workspaceId: "ws-purdue", view: "files" });
     expect(opened).toEqual([[{ id: "ws-purdue", environmentId: "box" }, { ref: { at: "msform", host: "box", workspaceId: "ws-purdue", formId: "f1", tenant: "purdue0" }, name: "Spring LAN sign-up" }]]);
   });
 

@@ -492,7 +492,7 @@ live in `features/workspaceMenu`. The New workspace dialog lives in
 | Doors | Classic action | Tab or dialog |
 | --- | --- | --- |
 | 1 | Add workspace | New… → Code folder → Choose folder… uses `onOpenProject`. |
-| 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. |
+| 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. Today’s Add workspace, shown while no job exists, opens the same dialog (`workAddPort`, which `WorkspaceRow` holds). |
 | 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
 | 16, 17 | Pin, Unpin and manual order | Move → Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
 | 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |
@@ -611,7 +611,7 @@ narrow window when a top bar shortcut drops out.
 | Attention marks (42) | Pages and the Inbox, Masters, Computers and Outbox entries show the rail’s counts and warnings. |
 | Unused sidebar props and startup work (43, 44) | Unused props add no commands. `features/doors/Notices.tsx` reports resumed threads once and warms the editor for the selected folder. |
 | Panel and Build (46, 75) | Panel stays at the pane’s top right. Its views include Build. |
-| Work heading, workspace and Work pages (48, 64–66) | The open thread keeps its heading. Pages lists the job’s views. Across Work holds Today, All projects and Review. |
+| Work heading, workspace and Work pages (48, 64–66) | The open thread keeps its heading. Pages lists the job’s views. Across Work holds Today, All projects and Review. No side column stands beside those three, so frame.css hides their header’s Sidebar button. |
 | Outbox and Work search (49, 56, 63) | Pages → Across Work. Connections also lives here. |
 | Chats and Work Chats (51, 52) | Open Chats in the tab row. Find Work Chats below Chats when Work is on, or under Across Work. |
 | Search and Inbox (53, 54) | Search in the top bar. Inbox has a wide-screen shortcut. Pages → Docket also offers both. |

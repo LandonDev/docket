@@ -226,6 +226,10 @@
 .one-window .app-shell [data-tauri-drag-region="deep"] > div[class~="w-[78px]"].shrink-0:first-child:empty {
   display: none;
 }
+/* No side column stands beside Today, Projects or Review, so their header's Sidebar would show nothing. */
+.one-window .app-shell [data-work-place] > [data-tauri-drag-region] button[aria-label="Sidebar"] {
+  display: none;
+}
 .one-notice {
   position: absolute;
   inset: 100% 0 auto;

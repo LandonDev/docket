@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import type { MsFormView } from "@shared/contract-work-msforms";
+import { openWorkView } from "../../lib/workSwitch";
 import { sayError } from "../canvas/frame";
 import { openInFiles } from "../files/openFrom";
 import { readState, useEachWorkspace } from "../today/read";
+import { goInto } from "../today/open";
 import type { TodayAnswer, TodayEnv, TodayRow, TodaySource, TodayWorkspace } from "../today/types";
 
 /**
@@ -36,11 +38,15 @@ export function responseRows(answers: readonly { workspace: TodayWorkspace; valu
           detail: formDetail(f),
           // the longest waiting first
           ...(f.lastAnswerAt !== null ? { at: f.lastAnswerAt } : {}),
+          // The job first, on Files: a view of a workspace the window is not in would close again, behind Today.
           open: () =>
-            void openInFiles(
-              { id: workspace.workspaceId, environmentId: workspace.environmentId },
-              { ref: { at: "msform", host: workspace.environmentId, workspaceId: workspace.workspaceId, formId: f.formId, tenant: f.tenant }, name: f.title },
-            ).catch((err: unknown) => sayError(err, "Couldn't open the form")),
+            goInto(workspace, () => {
+              openWorkView({ workspaceId: workspace.workspaceId, view: "files" });
+              void openInFiles(
+                { id: workspace.workspaceId, environmentId: workspace.environmentId },
+                { ref: { at: "msform", host: workspace.environmentId, workspaceId: workspace.workspaceId, formId: f.formId, tenant: f.tenant }, name: f.title },
+              ).catch((err: unknown) => sayError(err, "Couldn't open the form"));
+            }),
         }),
       ),
   );
