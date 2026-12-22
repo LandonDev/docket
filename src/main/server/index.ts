@@ -584,7 +584,7 @@ import {
   resolveBuildDir
 } from './build'
 import { closeAllLiveWatchers, onLiveEdit } from './livediff'
-import { AnswerParts, carriesBytes, eventsWindowMs, frameJson, profileFor, PushCoalescer, SocketBudget, remoteDeflateOptions, serveResume, sessionEvents, sessionPage } from './wire'
+import { AnswerParts, carriesBytes, eventsWindowMs, frameJson, profileFor, PushCoalescer, SocketBudget, remoteDeflateOptions, serveResume, sessionEvents, sessionPage, shedMeta } from './wire'
 import type { ResumeAsk } from '@shared/resumeAsk'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
@@ -5702,7 +5702,7 @@ export async function startServer(
         return
       }
       // An answer may carry a thread's meta newer than the last push: the coalescer forgets what it last sent (wire.ts `unsent`).
-      if ('id' in frame) coalescer.answered()
+      if ('id' in frame) coalescer.forgetSent()
       if (!socketBudget) {
         socketBudget = new SocketBudget({
           buffered: () => ws.bufferedAmount,
@@ -5713,6 +5713,9 @@ export async function startServer(
         ws.once('close', () => socketBudget?.dispose())
       }
       const allowed = socketBudget.filter(frame)
+      // A meta the budget shed never reached the reader, though the coalescer counted it sent: it forgets, so the
+      // thread's next meta goes even if it says the same.
+      if (shedMeta(frame, allowed)) coalescer.forgetSent()
       if (!allowed) return
       // A file's bytes go with no deflate (wire.ts carriesBytes); every other frame as the socket was set up.
       const text = frameJson(allowed)

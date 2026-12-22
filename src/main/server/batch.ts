@@ -1179,13 +1179,18 @@ export class Batches {
    * What a watching master's status line says of its batch: the thread that blocks it, else the step that runs. The
    * same row, steps and block `get` answers with, and no member: a master's row is decorated on every push and every
    * `registry.get` of it, and listing the batch there decorated each of its threads each time (210 for one line).
-   * The blocked thread's title is read only when one blocks.
+   * The blocked thread's title is read only when one blocks, and from that thread alone: its stored row here, its
+   * record for one on another computer (a blocked batch stays blocked for as long as its master is looked at).
    */
   reasonOf(masterId: string): { blocked: BatchState['blocked']; who?: string; running: Pick<BatchStep, 'name' | 'startedAt'> | null } {
     const row = this.row(masterId)
     resolveSteps(row.steps, row.finishedAt, this.specs(row))
     const blocked = this.visibleBlock(row)
-    if (blocked) return { blocked, who: this.members(masterId).find((m) => m.id === blocked.sessionId)?.title, running: null }
+    if (blocked) {
+      const id = blocked.sessionId
+      const who = this.stored(id)?.title ?? this.deps.remote?.children(masterId).find((r) => encodeAgentId(r.environmentId, r.sessionId) === id)?.title
+      return { blocked, ...(who !== undefined ? { who } : {}), running: null }
+    }
     // The steps as `get` shows them (his project's over the row's) keep each step's state from the row and add none
     // that runs: with nothing running in the row there is nothing to name, and his project's steps are not read.
     const any = (steps: readonly BatchStep[]): boolean => steps.some((s) => s.status === 'running')

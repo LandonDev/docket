@@ -766,6 +766,15 @@ function isPartialCall(row: EventRow): row is EventRow & { event: Extract<AgentE
 /** How many threads' last sent meta a socket's coalescer remembers (`PushCoalescer.unsent`). */
 export const SENT_METAS = 512
 
+/**
+ * Whether the socket's budget shed a thread's meta from a frame its coalescer had handed over (`SocketBudget.filter`
+ * answered null, or the frame with fewer metas): the reader never got it, so the coalescer must forget what it
+ * counted as sent (`PushCoalescer.forgetSent`).
+ */
+export function shedMeta(frame: ServerFrame, allowed: ServerFrame | null): boolean {
+  return allowed !== frame && 'push' in frame && (frame.push === 'session' || frame.push === 'sessions')
+}
+
 /** Per connection (remote and local alike; index.ts), three lanes:
  *  - events: stored rows (text deltas, tool calls, results, status), a
  *    PUSH_EVENTS_COALESCE_MS window with a leading edge: the first row of
@@ -775,7 +784,8 @@ export const SENT_METAS = 512
  *  - rest: metas (the newest per session) and build lines (joined per
  *    run), a PUSH_COALESCE_MS window with the same leading edge. A meta
  *    that is byte for byte what the socket was last sent for its thread
- *    is not sent again (`unsent`), until an answer goes to the socket.
+ *    is not sent again (`unsent`), until an answer goes to the socket or
+ *    the socket sheds one (`forgetSent`).
  *  - previews: partial tool calls (the newest per call) and live edits,
  *    a PUSH_COALESCE_MS window with no leading edge: the first preview
  *    opens the window and everything in it leaves when it closes. Each
@@ -864,6 +874,8 @@ export class PushCoalescer {
         return
       default:
         this.flush()
+        // A thread that is gone from this host is forgotten: an id made again starts with nothing said of it.
+        if (frame.push === 'session-removed' || frame.push === 'session-moved') for (const id of frame.sessionIds) this.sent.delete(id)
         this.emit(frame)
         return
     }
@@ -984,7 +996,8 @@ export class PushCoalescer {
    * The metas that say something this socket has not just been told: one whose JSON is what the socket was last sent
    * for that thread is left out. The registry says a root's meta again for each move of a subagent under it, and a
    * thread's own for a change that does not reach its row, so the same bytes came again and again. The memory is by
-   * thread, for the newest `SENT_METAS` threads, and `answered` empties it.
+   * thread, for the newest `SENT_METAS` threads; `forgetSent` empties it, and a thread that was removed or moved away
+   * leaves it.
    */
   private unsent(metas: SessionMeta[]): SessionMeta[] {
     return metas.filter((meta) => {
@@ -999,10 +1012,12 @@ export class PushCoalescer {
   private readonly sent = new Map<string, string>()
 
   /**
-   * An answer went to this socket. It may carry a thread's meta (a list, a page, a get) newer than the last push, so
-   * what the pushes last said is no longer what the reader holds: the next meta of every thread is sent whatever it says.
+   * What the pushes last said is no longer what the reader holds, so the next meta of every thread is sent whatever
+   * it says. The server calls this when an answer goes to the socket (a list, a page or a get may carry a thread's
+   * meta newer than the last push) and when the socket's budget sheds a meta this coalescer had handed over
+   * (`SocketBudget.filter`: the reader never got it).
    */
-  answered(): void {
+  forgetSent(): void {
     this.sent.clear()
   }
 

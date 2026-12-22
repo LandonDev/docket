@@ -18,7 +18,8 @@ import {
   sessionPage,
   eventsWindowMs,
   LAGGING_EVENTS_MS,
-  SENT_METAS
+  SENT_METAS,
+  shedMeta
 } from './wire'
 import { BACKPRESSURE_BYTES } from './stalls'
 import { FocusSet } from './focus'
@@ -1058,7 +1059,7 @@ describe('PushCoalescer: a second of status pushes', () => {
     expect(sent(out)).toHaveLength(2)
     // A list answered between two pushes may hold a newer meta than the push before it: the same bytes go again.
     vi.advanceTimersByTime(PUSH_COALESCE_MS)
-    c.answered()
+    c.forgetSent()
     c.push({ push: 'session', session: meta('a', { status: 'idle' }) })
     vi.advanceTimersByTime(PUSH_COALESCE_MS)
     expect(sent(out)).toHaveLength(3)
@@ -1072,6 +1073,78 @@ describe('PushCoalescer: a second of status pushes', () => {
     c.push({ push: 'session', session: meta('a', { status: 'running' }) })
     c.push({ push: 'event', row: { sessionId: 'a', seq: 4, ts: 4, event: { type: 'status', status: 'running' } } })
     expect(out.map((f) => f.push)).toEqual(['sessions', 'events'])
+  })
+
+  it('pushes the coalescer does not hold send the waiting metas sooner, in the order made, and never more metas than changed', () => {
+    const out: ServerPush[] = []
+    const c = new PushCoalescer((f) => out.push(f))
+    let changes = 0
+    for (let ms = 0; ms < 1000; ms++) {
+      if (ms % 10 === 0) {
+        const id = `t${(ms / 10) % 7}`
+        // Each thread's meta moves on every other say; between them it is said again unchanged.
+        const moved = (ms / 10) % 14 < 7
+        if (moved) changes++
+        c.push({ push: 'session', session: meta(id, { status: 'running', activity: moved ? `Step ${ms}` : `Step ${ms - 70}` }) })
+      }
+      // A board line every 25 ms, as a window on a master's board gets: it goes at once and flushes what waits.
+      if (ms % 25 === 0) c.push({ push: 'board-seen', masterId: 'm', seen: ms })
+      // A status row of one thread now and then: its meta rides ahead of it.
+      if (ms % 130 === 0) c.push({ push: 'event', row: { sessionId: 't0', seq: ms + 1, ts: ms, event: { type: 'status', status: 'running' } } })
+      vi.advanceTimersByTime(1)
+    }
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    const frames = sent(out)
+    // More frames than windows (each board line may carry the waiting metas out), never more than the board lines and windows together …
+    expect(frames.length).toBeLessThanOrEqual(40 + 11)
+    // … and no meta that says what the socket already holds: at most one per real change.
+    expect(frames.flat().length).toBeLessThanOrEqual(changes)
+    for (const frame of frames) expect(new Set(frame.map((m) => m.id)).size).toBe(frame.length)
+    // The order made holds: a thread's metas arrive in the order it said them.
+    for (let i = 0; i < 7; i++) {
+      const steps = frames.flat().filter((m) => m.id === `t${i}`).map((m) => Number(String(m.activity).slice('Step '.length)))
+      expect(steps).toEqual([...steps].sort((a, b) => a - b))
+    }
+  })
+
+  it('a meta the socket shed was never told: the coalescer forgets, and the same meta goes again', () => {
+    const out: ServerPush[] = []
+    let buffered = 0
+    const budget = new SocketBudget({ buffered: () => buffered, focused: (id) => id === 'shown', resync: () => {}, close: () => {} })
+    const c = new PushCoalescer((frame) => {
+      const allowed = budget.filter(frame)
+      if (shedMeta(frame, allowed)) c.forgetSent()
+      if (allowed && 'push' in allowed) out.push(allowed)
+    })
+    buffered = BACKPRESSURE_BYTES + 1
+    c.push({ push: 'session', session: meta('a', { status: 'running' }) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    // Shed: the socket is past its mark and does not show the thread.
+    expect(sent(out)).toHaveLength(0)
+    buffered = 0
+    c.push({ push: 'session', session: meta('a', { status: 'running' }) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS * 2)
+    expect(sent(out).flat().map((m) => m.id)).toEqual(['a'])
+    // A frame the budget cut to the shown thread alone forgets too; one it passed whole does not.
+    expect(shedMeta({ push: 'sessions', sessions: [meta('a')] }, { push: 'sessions', sessions: [] })).toBe(true)
+    const whole: ServerPush = { push: 'sessions', sessions: [meta('a')] }
+    expect(shedMeta(whole, whole)).toBe(false)
+    expect(shedMeta({ push: 'resync' }, null)).toBe(false)
+    budget.dispose()
+  })
+
+  it('a thread removed or moved away leaves the memory: the same meta of an id made again is sent', () => {
+    const out: ServerPush[] = []
+    const c = new PushCoalescer((f) => out.push(f))
+    c.push({ push: 'session', session: meta('a') })
+    c.push({ push: 'session', session: meta('b') })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS * 2)
+    c.push({ push: 'session-removed', sessionIds: ['a'] })
+    c.push({ push: 'session-moved', id: 'b', sessionIds: ['b'], to: 'env_other' })
+    c.push({ push: 'session', session: meta('a') })
+    c.push({ push: 'session', session: meta('b') })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS * 2)
+    expect(sent(out).flat().map((m) => m.id)).toEqual(['a', 'b', 'a', 'b'])
   })
 
   it('remembers the last meta of the newest threads only', () => {

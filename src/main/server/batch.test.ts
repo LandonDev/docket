@@ -571,6 +571,33 @@ describe("Batches: what a watching master's line costs (reasonOf)", () => {
     expect(b.reasonOf('m').blocked).toEqual({ sessionId: 'b', why: 'errored' })
   })
 
+  it('a blocked batch names its thread from that thread alone: nothing is listed or decorated, however long it stays blocked', async () => {
+    const { w, reads, clear } = counted()
+    const b = w.make()
+    b.landed(w.landed('a'))
+    w.set('b', { status: 'error' })
+    await b.review('m')
+    clear()
+    for (let i = 0; i < 5; i++) expect(b.reasonOf('m').who).toBe('T b')
+    expect(reads.listed).toBe(0)
+    expect(reads.get).toEqual([])
+    expect(new Set(reads.rowOf)).toEqual(new Set(['m', 'b']))
+  })
+
+  it('names a blocked thread on another computer from its record, with nothing listed', async () => {
+    const { w, reads, clear } = counted()
+    const remote = fakeRemote([far('x1', { status: 'error' })])
+    const b = w.make({ remote })
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    const blocked = b.get('m').blocked
+    expect(blocked?.sessionId).toBe(`${MACID}:x1`)
+    clear()
+    expect(b.reasonOf('m')).toEqual({ blocked, who: 'Far x1', running: null })
+    expect(reads.listed).toBe(0)
+    expect(reads.get).toEqual([])
+  })
+
   it("reads its own master's stored row, never its decorated one: a row, an open check and a listing of masters ask `get` of no master", async () => {
     const { w, reads, clear } = counted()
     const b = w.make()
