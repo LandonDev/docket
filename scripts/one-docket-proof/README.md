@@ -314,8 +314,17 @@ the older kind made); only a signed-in computer makes the project thread. His ow
 repos are read-only in the run and a started thread needs a worktree of its
 own, so the repo is a scratch one the proof makes and links on the copy alone.
 
+It also reports the job the host recorded for his plain repo threads
+(docs/agents/workspace-links.md "A plain thread carries its job"): `plain`
+counts the records the boot left (all, Purdue's and those on a thread that
+carries its job another way, both of which must be 0, the jobs they name, and
+the unfenced repo threads without one), and `plain.born` is the row of a
+thread started in the linked scratch repo with no job named.
+
 ```bash
 "$P" onekind "$NAME" "$THREAD" > "$E/onekind.json"
+jq -e '.plain.born.recorded == 1 and .plain.born.stamped == 0 and .plain.born.scope == "code" and .plain.born.marked == 0' "$E/onekind.json"
+jq -e '.plain.purdue == 0 and .plain.notPlain == 0 and .plain.alsoStamped == 0' "$E/onekind.json"
 jq -e '.stamps.purdue == 0 and .thread.stamped == 1' "$E/onekind.json"
 jq -e '[.results[] | select(.refused)] | length == 0' "$E/onekind.json"
 jq -e '.results[1].started.row.carriesJob == 0' "$E/onekind.json"

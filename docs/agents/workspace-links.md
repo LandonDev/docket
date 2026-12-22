@@ -1072,8 +1072,8 @@ predates this slice.
   its spawn, which a running thread's shell can write before the next start puts it back.
 - The fence on every provider, the Outbox hold, Purdue's withholds (keyed on its sector) and A4's refusal of
   instruction files in a landing where Purdue's shelf holds the repo.
-- The wire. `scope` and `linkFrom` are as before; a plain code thread in a linked repo is still plain (the next
-  build, `r11-one-kind-plain`).
+- The wire. `scope` and `linkFrom` are as before; a plain code thread in a linked repo is still plain, and the host
+  records which job it carries ([below](#a-plain-thread-carries-its-job)).
 
 ### Words
 
@@ -1112,3 +1112,104 @@ withheld now carries its repo's files.
 work/oneKind.test.ts (the setting's read, the press, the start and batch rules, the instruction files and the fence),
 work/oneKindBirth.test.ts (a real registry and the Work mount: the default, his off, Purdue, the backfill, the next
 turn, a move, a relay, a silent home), JobSwitches.dom.test.tsx, door.dom.test.ts, promptBudget.test.ts.
+
+## A plain thread carries its job
+
+A thread he starts in a repo he linked to a job is his own thread: no fence, no mark, his servers, the repo's hooks.
+It stays that. The host now records which job it carries, in `session_job` (db.ts: the thread, the job's id here, when),
+a table only the host reads. Nothing of it is on the wire, and the row's `scope` and `linkFrom` are untouched.
+
+**The record changes nothing he can see yet.** No tool, fence, hold, add-on or rule reads it: a plain thread in a
+linked repo has the tools, servers and reach it had. This is the first slice of "a plain thread gets its job's
+things", not the whole of it. It is the pick, made once and kept, that the next build reads (`carriedJob`,
+work/scope.ts; `scopeFactsOf` supplies the record, so the question answers wherever it is asked). `jobOf` does not
+answer for a plain thread, on purpose: one flip of it would swap a code thread's add-ons for the job's and hold its
+screen acts, for every repo thread he has, at its next turn.
+
+### What the next build must decide
+
+Each is a yes or a no of its own, and some are his:
+
+1. The job's tools that write, in place of the read-only link tools (`linkMount`, work/ctx.ts), with the scope from
+   `carriedJob`. Writes still go through `ctx.held.create`. A plain thread has no fence, runs the repo's hooks and
+   loads his own servers; it reads the job's mail and chat today (`LINK_READ_TOOLS`).
+2. The job's house rules and the lines that explain its tools, in the first message (`workPreambleOf`): standing
+   text on every such thread ([prompt overhead](prompt-overhead.md)).
+3. The job's add-ons, beside his own and never in place of them (`workAddonScope`).
+4. Holds: whether a plain thread's add-on sends and screen acts wait for his press as a job thread's do.
+5. Masters that mix his threads with a job's (`batchMayHold`).
+6. The Windows VM (`vmOffered`).
+7. A computer that only stands in for the job: its home would have to answer, as `confirmJob` does.
+8. A repo with two jobs: a choice of his for the repo's job, and the line that tells him.
+
+### Which job (`plainJobOf`, work/scope.ts)
+
+- The repo's link rows name one job, and it is this computer's: that job.
+- Two jobs or more: never both, and no guess. A repo names no job of its own today (its sector cannot be set once
+  it has a link, work/lifeos `SECTOR_FROM_LINKS`, and a sector left on its row from before decides nothing). The
+  thread carries none. Every row that names the repo counts (`jobRowsOfRepo`): this computer's own, and its copies
+  of rows another computer's job made (`replaceCopies`). Purdue counts too: a repo linked to Purdue and one other job
+  is two.
+- His own thread from a job (`linkFrom.by: 'owner'`, what One Docket sends from a job's tab) carries that job while
+  its link stands, and no other job in its place. That is how a thread in a repo with two jobs carries one.
+- A thread another thread made carries what that thread carries, while both are plain threads of one repo: its
+  job, or none (sessions.ts `plainJobFor`). That is a helper (`parentId`) and a thread it started (`startedBy`: a
+  planner's build, a master's lanes). So a thread and what it makes never hold different jobs. His own thread from
+  Unify in a repo with two jobs carries Unify, and so does every helper and lane under it; a thread born in Cosmic
+  keeps Cosmic after a second job is linked, and so does what it makes later; once he removes the link his thread
+  named, neither it nor anything it then makes takes the repo's other job.
+- Never: Purdue (`ONE_KIND_WITHHELD`), a reviewer or a thread under one (they read text that is not his), a master's
+  sister (a side session, not a thread of his in the repo), a Work thread, a thread a job's thread marked (its scope
+  or its mark names its job already), a repo with no job, a job of another computer.
+
+A repo with two jobs is named once in the host's log (`logTwoJobs`; `PLAIN_TWO_JOBS_SAID_KEY` keeps the list).
+Nothing is written in a thread: a plain thread there reads each linked job as before
+([Read reach](#read-reach)), so nothing is lost yet. The build that hands a job's things to a plain thread is the
+one to tell him in his window, and to give him a way to name the repo's job.
+
+**Rows for the pick, the live link for the use.** How many jobs a repo has, which one, and whether a record's link
+was removed are read from the link rows alone (`plainJobOf`, `recordedJobStands`): the row, the job's own row here,
+and the sector the link was made for. `linkedJob` asks more, the LifeOS owner of a sector he made, and that answer
+is absent until LifeOS connects, a moment after every boot. Read through it, "cannot ask yet" looked like "no link":
+a boot would have recorded a repo's other job, or written over a good record. `carriedJob`, the question a later
+build asks before it hands anything out, does ask `linkedJob`, each time.
+
+A job of another computer is not recorded here: a stand-in keeps no links, and the copy of its row says only that
+the repo has that job. So a plain thread on a computer that only stands in for the job carries none there.
+
+### When
+
+- At birth, in `SessionRegistry.create` (`recordPlainJob`), which every start goes through: One Docket, Classic, the
+  phone, a thread's `app_start_thread`, a subagent, a relayed start. A fault in the record never costs the thread.
+- From before: `backfillPlainJobs` runs when Work mounts, after the kind's own backfill, and again 1.5 s after a
+  link changes on this computer (`onLinksChange`, `PLAIN_AFTER_LINK_MS`), so a repo he links reaches the threads it
+  already holds with no restart. One read of the plain threads of linked repos with the job recorded for each
+  (`Store.plainThreads`), one write (`Store.markJobs`). A thread is read in full only where it can take a job now:
+  not one whose record stands (one lookup), not a repo with no job this computer records (Purdue's alone, another
+  computer's alone: left out of the read), and in a repo with two jobs only a thread with his own mark or with a
+  maker there that may carry one. Rows of threads that moved away are left out. A second run records nothing and
+  writes nothing in any thread; what it still reads in full, and never records, is a helper under a reviewer and
+  his own thread from a job whose link he removed, with what that thread made.
+- On arrival from another computer (`arrived`).
+
+### What the record means
+
+The record is the job a thread was born in, as `linkFrom` is for a thread a job started. It stands while he still
+links the thread's repo to that job (`recordedJobStands`). A second job he links to the repo later changes nothing
+for a thread recorded before; a thread born after carries none.
+
+A link he removed is no job at the next ask (`carriedJob`). The record itself waits: the next backfill or arrival
+replaces a record that no longer stands with the repo's job now, where the repo has one. So after he moves a repo
+from one job to another, its threads, old and new, carry the new job.
+
+`carriedJob` also answers none while he keeps that job's work and code apart (`oneKind: false`); the record waits
+for the day he lifts that.
+
+### Tests and proof
+
+work/plainJob.test.ts, on a real registry and the Work mount: each way in, each thread that takes none, his own
+thread from a job, two jobs (and a second job linked later), a job of another computer, a job with a sector he made
+while LifeOS cannot be asked, a helper under each of those, a master's sister, Purdue, what the backfill reads, its second
+run, an arrival, his limit, a removed link and the next job, a link made while threads exist; and that the thread's
+scope, mark, fence, kind and rows are as before. On a copy of his data: `proof onekind`
+(scripts/one-docket-proof/README.md) reports `plain`.

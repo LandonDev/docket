@@ -94,6 +94,13 @@ export function openDb(path: string): DatabaseSync {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+    -- The job a plain repo thread carries (sessions.ts recordPlainJob): his own unfenced thread in a repo he linked to a job. Read
+    -- by the host alone, never sent on the wire; its fence, scope and mark are untouched.
+    CREATE TABLE IF NOT EXISTS session_job (
+      session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+      workspace_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
     -- One kind of thread (work/oneKind.ts): one row per thread that carries its job, read by the host alone, never sent on the wire.
     CREATE TABLE IF NOT EXISTS session_one_kind (
       session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -1470,6 +1477,44 @@ export class Store {
   /** Whether the thread carries the stamp. */
   isOneKind(sessionId: string): boolean {
     return !!this.stmt('SELECT 1 FROM session_one_kind WHERE session_id = ?').get(sessionId)
+  }
+
+  /** Record the job each plain repo thread carries (sessions.ts `recordPlainJob`), at a birth or by the backfill, in one
+   *  transaction. A thread recorded already takes the new job: the caller writes only where the old one no longer stands. */
+  markJobs(rows: readonly { sessionId: string; workspaceId: string }[]): void {
+    if (!rows.length) return
+    const now = Date.now()
+    const put = this.stmt(`INSERT INTO session_job (session_id, workspace_id, created_at) VALUES (?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET workspace_id = excluded.workspace_id, created_at = excluded.created_at`)
+    this.db.exec('BEGIN')
+    try {
+      for (const row of rows) put.run(row.sessionId, row.workspaceId, now)
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+  }
+
+  /** The job a plain repo thread was recorded as carrying, or null. */
+  jobOfSession(sessionId: string): string | null {
+    return (this.stmt('SELECT workspace_id FROM session_job WHERE session_id = ?').get(sessionId) as { workspace_id: string } | undefined)?.workspace_id ?? null
+  }
+
+  /** The plain threads of these code workspaces that are here (`VISIBLE`: not moved away), each with its repo, the job
+   *  recorded for it, the thread that made it (its parent, else its starter) and whether it is his own from a job
+   *  (`by: 'owner'`): the plain backfill's read. Never a Work thread, a thread a job's thread
+   *  marked (its mark names its job), a reviewer or a master's sister. */
+  plainThreads(codeWorkspaceIds: readonly string[]): { id: string; workspaceId: string; job: string | null; parentId: string | null; owner: boolean }[] {
+    if (!codeWorkspaceIds.length) return []
+    const marks = codeWorkspaceIds.map(() => '?').join(', ')
+    const rows = this.db.prepare(`SELECT s.id, COALESCE(p.workspace_id, s.workspace_id) AS workspaceId, j.workspace_id AS job,
+      COALESCE(s.parent_id, s.started_by) AS parentId, s.link_from IS NOT NULL AS owner
+      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id LEFT JOIN session_job j ON j.session_id = s.id
+      WHERE s.moved_to IS NULL AND s.moving_from IS NULL AND s.scope <> 'work' AND s.agent_type <> 'reviewer' AND s.sister_of IS NULL
+      AND (s.link_from IS NULL OR json_extract(s.link_from, '$.by') <> 'thread')
+      AND COALESCE(p.workspace_id, s.workspace_id) IN (${marks})`).all(...codeWorkspaceIds) as unknown as { id: string; workspaceId: string; job: string | null; parentId: string | null; owner: number }[]
+    return rows.map((r) => ({ ...r, owner: !!r.owner }))
   }
 
   /** The fenced threads with no stamp: Work threads and code threads a job's thread marked. The backfill's read. */

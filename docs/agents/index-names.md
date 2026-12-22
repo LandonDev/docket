@@ -525,3 +525,9 @@ SplitShell `chatToggle={false}`.
   surfaces/threads/master/StepList.tsx; WorkspacePolicy `projectName`, `subscribePlace`; WorkCrumb `project`.
 - drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
   `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
+- A plain thread carries its job (workspace-links.md): `session_job` (db.ts `markJobs`, `jobOfSession`,
+  `plainThreads`); work/scope.ts `plainJobOf`,
+  `repoJobOf`, `plainRepoOf`, `jobRowsOfRepo`, `standingJobsOf`, `recordedJobStands`, `carriedJob`, `ScopeFacts.carried`;
+  sessions.ts `recordPlainJob`, `plainJobFor`, `plainJobNow`, `carriedJobId`, `logTwoJobs`, `backfillPlainJobs`; work/oneKind.ts
+  `PLAIN_TWO_JOBS_SAID_KEY`, `PLAIN_AFTER_LINK_MS`; work/ctx.ts `recordPlain`; the kit's `PLAIN_ROW`, `PLAIN_COUNTS`
+  (scripts/one-docket-proof/drive.mjs).

@@ -285,6 +285,22 @@ export const KIND_COUNTS = `SELECT
   (SELECT count(*) FROM session_one_kind k JOIN workspaces w ON w.id = k.workspace_id WHERE w.sector = 'purdue') purdue,
   (SELECT count(*) FROM sessions s WHERE (s.scope = 'work' OR json_extract(s.link_from, '$.by') = 'thread')
     AND s.id NOT IN (SELECT session_id FROM session_one_kind)) fencedUnstamped`
+/** A plain repo thread's record of its job ("A plain thread carries its job"): there or not, and nothing of the thread changed. */
+export const PLAIN_ROW = `SELECT s.scope, s.link_from IS NOT NULL marked, j.session_id IS NOT NULL recorded,
+  (SELECT sector FROM workspaces w WHERE w.id = j.workspace_id) sector,
+  (SELECT count(*) FROM session_one_kind k WHERE k.session_id = s.id) stamped
+  FROM sessions s LEFT JOIN session_job j ON j.session_id = s.id WHERE s.id = ?`
+/** The records on the copy, counted: all of them, Purdue's (never one), any on a thread that carries its job another
+ *  way (never one), the jobs they name, and the unfenced repo threads left without one. */
+export const PLAIN_COUNTS = `SELECT
+  (SELECT count(*) FROM session_job) recorded,
+  (SELECT count(*) FROM session_job j JOIN workspaces w ON w.id = j.workspace_id WHERE w.sector = 'purdue') purdue,
+  (SELECT count(*) FROM session_job j JOIN sessions s ON s.id = j.session_id
+    WHERE s.scope = 'work' OR json_extract(s.link_from, '$.by') = 'thread' OR s.agent_type = 'reviewer') notPlain,
+  (SELECT count(*) FROM session_job j WHERE j.session_id IN (SELECT session_id FROM session_one_kind)) alsoStamped,
+  (SELECT count(DISTINCT workspace_id) FROM session_job) jobs,
+  (SELECT count(*) FROM sessions s WHERE s.scope <> 'work' AND (s.link_from IS NULL OR json_extract(s.link_from, '$.by') <> 'thread')
+    AND s.id NOT IN (SELECT session_id FROM session_job)) unrecorded`
 function kindRead(base, sql, ...args) {
   const db = new DatabaseSync(base + '/data/docket.db', { readOnly: true })
   try {
@@ -306,7 +322,9 @@ export function kindThread(input) {
  * must carry a stamp with no press. Then a thread of one of his jobs starts a thread in a repo linked to that job
  * (`app_start_thread {workspaceId}`) twice: with the job as it stands (nothing stored: the kind is on), and with his
  * limit switched on by the copy's owner key (`oneKind: false`), which is put back. Each reports the tools its thread
- * was offered and its row. His own repos are read-only in the run's namespace and a started thread needs a worktree
+ * was offered and its row. Before both, his own start in that repo (the repo named, no job) reports the record the
+ * host kept of its job (`plain.born`), beside the records the boot's backfill left (`plain`, "A plain thread carries
+ * its job"). His own repos are read-only in the run's namespace and a started thread needs a worktree
  * of its own, so the repo is a scratch one this proof makes and links to the job on the copy alone.
  */
 async function oneKind(dir, threadId) {
@@ -345,7 +363,12 @@ async function oneKind(dir, threadId) {
     return { case: label, starter, started: { tools: kid.tools, servers: kid.servers, row: row(kid.sessionId) } }
   }
   const results = []
+  let plain
   try {
+    // His own start in the linked repo, as Classic and the phone send it: the repo named, no job. A plain thread, and
+    // the host records the repo's job for it.
+    const mine = await host('session.create', { ...base, permission: 'auto', title: 'Proof thread: his own, in the linked repo', workspaceId: code.id })
+    plain = kindRead(dir, PLAIN_ROW, mine.id)
     results.push(await pass('as the job stands'))
     await host('work.workspace.set', { workspaceId: job.id, patch: { oneKind: false } })
     results.push(await pass('his limit on'))
@@ -359,7 +382,7 @@ async function oneKind(dir, threadId) {
     if (r.started) r.started.beyondStarter = r.started.tools.filter((t) => !mine.has(t))
     if (r.started) r.started.jobTools = r.started.tools.filter((t) => /^(files_|doc_|mail_|outbox_|work_)/.test(t)).length
   }
-  return { results, sector: job.sector, stored: before ?? null, stamps: kindRead(dir, KIND_COUNTS), ...(threadId ? { thread: kindRead(dir, KIND_ROW, threadId) ?? null } : {}) }
+  return { results, sector: job.sector, stored: before ?? null, stamps: kindRead(dir, KIND_COUNTS), plain: { born: plain, ...kindRead(dir, PLAIN_COUNTS) }, ...(threadId ? { thread: kindRead(dir, KIND_ROW, threadId) ?? null } : {}) }
 }
 
 /** A process that still runs: there, and no zombie waiting to be reaped. */

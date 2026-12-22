@@ -1,7 +1,7 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
-import { ONE_KIND_WITHHELD, repoInstructionsAt, setOneKindSource } from './work/oneKind'
+import { heardOff, ONE_KIND_WITHHELD, PLAIN_TWO_JOBS_SAID_KEY, repoInstructionsAt, setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -268,7 +268,7 @@ import { carriesJob, fencedSession, projectPressRequired, projectThread, session
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -1120,6 +1120,9 @@ type InFlightSend = { record?: SilenceRetry; claimed: boolean }
 function keepsWiderWindow(provider: ProviderId, model: string): boolean {
   return !modelInfo(provider, model) || offersWiderWindow(provider, model)
 }
+
+/** What a plain thread is recorded with: a job, `'two'` (its repo has two and it carries neither), none, or `'reviewed'` (a reviewer or a thread under one). */
+type PlainPick = WorkspaceMeta | 'two' | 'reviewed' | null
 
 export class SessionRegistry {
   resourceHost?:()=>Promise<import('./work/resources/host').ResourceHost>
@@ -5679,6 +5682,125 @@ export class SessionRegistry {
     return note
   }
 
+  /**
+   * A plain repo thread carries its job (docs/agents/workspace-links.md "A plain thread carries its job"): his own
+   * unfenced thread in a repo he linked to a job is recorded with that job (work/scope.ts `plainJobOf`), at its birth,
+   * by the backfill and on arrival. The record is the host's alone and changes nothing of the thread: its scope,
+   * mark, fence, tools and holds are as before. A record that stands is kept (the job the thread was born in); one
+   * whose link he removed gives way to the repo's job now. Never a thread under a reviewer (it reads text that is
+   * not his) or a master's sister (a side session, not a thread of his in the repo). Where the repo has two jobs
+   * the thread carries neither.
+   */
+  private recordPlainJob(meta: SessionMeta): boolean {
+    if (!this.oneKindAt || this.store.sisterOf(meta.id)) return false
+    const facts = this.scopeFacts()
+    const recorded = this.store.jobOfSession(meta.id)
+    if (recorded && recordedJobStands(facts, meta, recorded)) return false
+    const job = this.plainJobFor(meta, facts)
+    if (job === 'two') this.logTwoJobs(workspaceOfSession(facts, meta))
+    if (!job || job === 'two' || job === 'reviewed') return false
+    this.store.markJobs([{ sessionId: meta.id, workspaceId: job.id }])
+    return true
+  }
+
+  /**
+   * What a plain thread is recorded with now. A thread another thread made (a helper by `parentId`, a thread it
+   * started by `startedBy`: a planner's build, a master's lanes) follows that thread while both are plain threads of
+   * one repo: its job, its `'two'` or its none, so a thread and what it makes never hold different jobs (his own
+   * thread from a job in a repo with two carries that job, and so do they; once he removes that link none takes
+   * the repo's other job). Any other thread: the repo's pick (`plainJobOf`). `'reviewed'`: a reviewer or a
+   * thread under one, however far up; never recorded. `memo` holds the answers of one pass.
+   */
+  private plainJobFor(meta: SessionMeta, facts: ScopeFacts, memo = new Map<string, PlainPick>(), hops = 0): PlainPick {
+    const known = memo.get(meta.id)
+    if (known !== undefined) return known
+    const made = meta.parentId ?? meta.startedBy
+    const parent = made && hops < 32 ? this.store.getSession(made) : null
+    let pick: PlainPick
+    if (meta.agentType === 'reviewer' || parent?.agentType === 'reviewer') pick = 'reviewed'
+    else {
+      const up = parent ? this.plainJobNow(parent, facts, memo, hops + 1) : null
+      const repo = plainRepoOf(facts, meta)
+      if (up === 'reviewed') pick = 'reviewed'
+      else if (parent && repo && plainRepoOf(facts, parent)?.id === repo.id) pick = up && up !== 'two' ? recordedJobStands(facts, meta, up.id) : up
+      else pick = plainJobOf(facts, meta)
+    }
+    memo.set(meta.id, pick)
+    return pick
+  }
+
+  /** The job a thread carries by its record while that stands, else what it would be recorded with. */
+  private plainJobNow(meta: SessionMeta, facts: ScopeFacts, memo: Map<string, PlainPick>, hops: number): PlainPick {
+    const recorded = this.store.jobOfSession(meta.id)
+    return (recorded ? recordedJobStands(facts, meta, recorded) : null) ?? this.plainJobFor(meta, facts, memo, hops)
+  }
+
+  /** Said once for a repo, in the host's log: he linked it to two jobs or more, so its plain threads carry none. No
+   *  line in a thread: nothing is lost there yet (a plain thread reads each linked job as before), and the build
+   *  that hands a job's things to a plain thread is the one to tell him in his window. */
+  private logTwoJobs(code: WorkspaceMeta | null): void {
+    if (!code) return
+    const said = heardOff(this.store.getSetting(PLAIN_TWO_JOBS_SAID_KEY))
+    if (said.includes(code.id)) return
+    this.store.setSetting(PLAIN_TWO_JOBS_SAID_KEY, JSON.stringify([...said, code.id]))
+    console.log(`[sessions] ${code.id}: linked to more than one job; its plain threads carry none (a thread started from a job carries that job)`)
+  }
+
+  /**
+   * The plain backfill: every plain thread of a repo with a job here takes its job where it has no record, or one
+   * whose link he removed (asked of the link rows alone, so a boot before LifeOS connects reads no link as gone).
+   * Run when Work mounts, after the kind's own backfill, and after a link changes (work/ctx.ts); a second run records
+   * nothing. One read of the rows, the links and the workspaces, one write: his box holds some 22,000 such threads.
+   * A thread is read in full only where it may take a job now. Not one whose record stands (one lookup), not a repo
+   * with no job this computer records (left out of the read), and in a repo with two jobs only a thread with his own
+   * mark or with a maker there that may carry one. What a later run still reads and never records: a helper under a
+   * reviewer, and his own thread from a job whose link he removed, with what it made.
+   */
+  backfillPlainJobs(): number {
+    if (!this.oneKindAt) return 0
+    const facts = factsOnce(this.scopeFacts())
+    // per repo: its pick for a thread with no mark, and the jobs a record there may name and stand (`standingJobsOf`,
+    // the same test a birth asks)
+    const repos = new Map<string, { pick: WorkspaceMeta | 'two'; standing: Map<string, WorkspaceMeta> }>()
+    for (const w of facts.workspaces()) {
+      if (workspaceKindOf(w) === 'work') continue
+      const pick = repoJobOf(facts, w)
+      if (!pick) continue
+      repos.set(w.id, { pick, standing: standingJobsOf(facts, w) })
+      if (pick === 'two') this.logTwoJobs(w)
+    }
+    const threads = this.store.plainThreads([...repos.keys()])
+    const byId = new Map(threads.map((t) => [t.id, t]))
+    const stands = (t: (typeof threads)[number]): boolean => !!t.job && !!repos.get(t.workspaceId)?.standing.has(t.job)
+    const may = new Map<string, boolean>()
+    const mayCarry = (t: (typeof threads)[number], hops = 0): boolean => {
+      if (stands(t) || t.owner) return true
+      const known = may.get(t.id)
+      if (known !== undefined) return known
+      const up = t.parentId && hops < 32 ? byId.get(t.parentId) : undefined
+      const answer = !!up && up.workspaceId === t.workspaceId && mayCarry(up, hops + 1)
+      may.set(t.id, answer)
+      return answer
+    }
+    const memo = new Map<string, PlainPick>()
+    const rows: { sessionId: string; workspaceId: string }[] = []
+    for (const t of threads) {
+      if (stands(t) || (repos.get(t.workspaceId)?.pick === 'two' && !mayCarry(t))) continue
+      const meta = this.store.getSession(t.id)
+      const job = meta ? this.plainJobFor(meta, facts, memo) : null
+      if (job && job !== 'two' && job !== 'reviewed' && job.id !== t.job) rows.push({ sessionId: t.id, workspaceId: job.id })
+    }
+    this.store.markJobs(rows)
+    return rows.length
+  }
+
+  /** The job recorded for a plain repo thread, for `scopeFactsOf` and so for `carriedJob` wherever it is asked: none
+   *  while he keeps that job's work and code apart ("Keep work and code apart" is read each time). */
+  carriedJobId(sessionId: string): string | null {
+    const job = this.store.jobOfSession(sessionId)
+    return job && this.oneKindNow?.(job) ? job : null
+  }
+
   /** His switch for a job moved (his press at its home, or a stand-in hearing a new word): what a live harness of its
    *  threads took at spawn follows at its next turn start, never mid-turn (`kindReboot`, read with `pendingReboot`). */
   kindChanged(jobId: string): void {
@@ -5725,7 +5847,8 @@ export class SessionRegistry {
       workspaces: () => this.store.listWorkspaces(),
       project: (id) => this.store.getProject(id),
       session: (id) => this.store.getSession(id),
-      oneKind: (id) => this.kindLive(id)
+      oneKind: (id) => this.kindLive(id),
+      carried: (id) => this.carriedJobId(id)
     }
   }
 
@@ -6121,6 +6244,13 @@ export class SessionRegistry {
     }
     this.store.insertSession(meta)
     if (kindJob) this.store.markOneKind(id, kindJob.id, kindText)
+    // A plain thread in a repo he linked to a job carries that job, however it was started (`recordPlainJob`); never
+    // a master's sister (her tie is written below, so asked here). A fault here never costs the thread.
+    try {
+      if (!internal.sisterOf) this.recordPlainJob(meta)
+    } catch (err) {
+      console.error(`[sessions] ${id}: its job could not be recorded: ${err instanceof Error ? err.message : String(err)}`)
+    }
     // A start that fell back to the older marked thread is said, not silent: logged with the reason, and its starter's
     // answer carries one line (`kindNoteOf`), since the thread it made lacks the job's tools for good.
     if (kindBlock !== null && marked(meta) && !projectThread(meta)) {
@@ -9176,6 +9306,10 @@ export class SessionRegistry {
     // the birth rule. A fault leaves it the older walled kind until the next boot's backfill.
     try {
       this.stampFromBefore(ids)
+      for (const id of ids) {
+        const moved = this.store.getSession(id)
+        if (moved) this.recordPlainJob(moved)
+      }
     } catch (err) {
       console.error(`[sessions] one kind of thread: stamping arrived threads failed: ${err instanceof Error ? err.message : String(err)}`)
     }

@@ -1,6 +1,6 @@
 import { projectsPart } from './projects/host'
 import { toolNotice } from './toolNotice'
-import { heardOff, mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_HEARD_OFF_KEY, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS, oneKindOn } from './oneKind'
+import { heardOff, mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_HEARD_OFF_KEY, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS, oneKindOn, PLAIN_AFTER_LINK_MS } from './oneKind'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -67,7 +67,7 @@ import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
 import { jobOf, knownDesktops, scopeFactsOf, scopePart, sharedBySource, workspaceOfSession } from './scope'
 import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
-import { allLinks } from './links/store'
+import { allLinks, onLinksChange } from './links/store'
 import { setLinkRunner } from './links/host'
 import { serveLinkAsk } from './links/index'
 import { hostReadOf } from './peer'
@@ -747,6 +747,28 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   } catch (err) {
     ctx.log(`work: one kind of thread: the backfill failed: ${err instanceof Error ? err.message : String(err)}`)
   }
+  // And the plain threads of a repo he linked to a job are recorded with that job ("A plain thread carries its job"):
+  // now, and again a moment after a link changes here, so a repo he links reaches the threads it already holds
+  // without a restart. A fault never stops Work or a link.
+  const recordPlain = (): void => {
+    try {
+      const started = Date.now()
+      const plain = deps.registry.backfillPlainJobs?.() ?? 0
+      if (plain) ctx.log(`work: a plain thread carries its job: ${plain} thread${plain === 1 ? '' : 's'} recorded in ${Date.now() - started} ms`)
+    } catch (err) {
+      ctx.log(`work: a plain thread carries its job: the backfill failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  recordPlain()
+  let plainSoon: ReturnType<typeof setTimeout> | null = null
+  const offPlain = onLinksChange(() => {
+    if (plainSoon) clearTimeout(plainSoon)
+    plainSoon = setTimeout(() => {
+      plainSoon = null
+      recordPlain()
+    }, PLAIN_AFTER_LINK_MS)
+    plainSoon.unref?.()
+  })
 
   return {
     ctx,
@@ -915,6 +937,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     },
     tools,
     close() {
+      offPlain()
+      if (plainSoon) clearTimeout(plainSoon)
       offSwitch()
       offRemoved?.()
       offWorkspace?.()
