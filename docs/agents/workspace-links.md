@@ -140,6 +140,7 @@ checkouts of the thread it helps, and a reviewer in none
 - **Pages, pictures and Resources.** `pagePathReach`, `ownFile` (looks.ts) and
   the resource tools read files of an open checkout by their full path. The
   rest of the computer stays shut to them.
+- **The window** shows it: [A repo a thread opened](#a-repo-a-thread-opened).
 
 ### Packages in a private worktree
 
@@ -786,6 +787,33 @@ The classic layout keeps these controls.
 - A rail row's menu, code or job, has Link to… (`WorkRailPort.linkRows`).
 - A job's column lists, under its own threads, Code: the code threads that came from it. A code workspace's column
   lists a group per job with the Work threads it started there (lib/linkedThreads.ts).
+
+### A repo a thread opened
+
+`src/renderer/src/lib/openedRepos.ts` is the window’s one answer. One Docket
+turns it on as it loads (`drawOpenedRepos`, OneApp.tsx). The old app never
+does, so it draws what it always drew.
+
+- **Changes and Files** show the opened checkout, on a job’s thread too, read
+  on the thread’s own computer. Their first row leads with the repo’s name
+  (`RepoHead`). More than one repo makes the name a menu, and the pick stays
+  with the thread. A code thread’s own checkout stands first in it.
+- **Changes** lists the edits, then what the private branch has against the
+  branch it lands on (`git.compare`), so work the thread committed shows
+  before it lands. He can stage, commit and discard. Nothing there pushes,
+  pulls, opens a pull request or switches the branch: `merge_branch` lands
+  it. A copy opened to read draws no control that writes.
+- **Undo and Keep** stand over the composer for the repos’ files. The host
+  keeps one checkpoint per opened repo (`checkpointRepos.ts`). A job’s own
+  files still go back through their History.
+- **An edit’s row** opens the editor in place for a repo’s file. A job’s file
+  keeps the job’s row.
+- **Terminal** opens in the repo when it is on this computer. **Dev server**
+  serves the repo’s project, from the project’s own folder.
+- **What the thread was told** (the fold over its first message) shows.
+
+`environmentOfCwd` asks this file for a private checkout’s computer, since no
+catalog lists one. A diff opened from there keeps the checkout as its folder.
 
 ## Across hosts
 

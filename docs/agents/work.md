@@ -73,7 +73,9 @@ with its six views, linking a workspace to a sector, and Settings' Work pages
   'work'`, `session.scope === 'work'`. The switch only decides whether Work
   things can be made, shown and started.
 - **No code parts on a Work thread or workspace** (the owner, 1.0.369: "still
-  references of code repos and git"). The window asks one rule,
+  references of code repos and git"), until the thread opens a repo: then One
+  Docket shows what reads that checkout and nothing else of a project’s
+  ([workspace-links.md](workspace-links.md#a-repo-a-thread-opened)). The window asks one rule,
   src/renderer/src/lib/workRow.ts (`isWorkThread`, `isWorkWorkspace`,
   `isWorkSession`, which counts a draft in a Work workspace before the host
   stamps it, and its hooks `useWorkSession`, `useWorkSessionId`). By it: the right panel lists

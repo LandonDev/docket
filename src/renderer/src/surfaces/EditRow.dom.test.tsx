@@ -10,6 +10,9 @@ import { EditRow } from './EditRow'
 import { diffChunk } from './chunks'
 import { BODY_FRAME } from './transcript/ActionRow'
 import { GroupHandContext } from './transcript/groupHand'
+import { drawOpenedRepos } from '../lib/openedRepos'
+import { sessionStore } from '../lib/tcserver/store'
+import { TranscriptSessionContext } from './transcriptSession'
 import type { Block } from '../lib/session'
 
 const edit: Block = {
@@ -206,3 +209,30 @@ vi.mock('../lib/tcserver/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tcserver/projects')>()),
   hostOfCwd: () => 'local',
 }))
+
+describe('a job thread that opened a repo (row 52)', () => {
+  it("edits a repo's file from its row and keeps the job's own files as the job reads them", async () => {
+    const repo = { linkId: 'l', sector: 'job', workspaceId: 'w', projectId: null, base: '/b', target: 'main', cwd: '/own' }
+    act(() => sessionStore.adopt({ id: 'w1', environmentId: 'local', scope: 'work', status: 'idle', title: 'T', updatedAt: 1, cwd: '/job', openedRepo: repo } as never))
+    const off = drawOpenedRepos()
+    const row = (path: string, id: string) =>
+      render(
+        <TranscriptSessionContext.Provider value="w1">
+          <EditRow block={withTool(edit, { input: { file_path: path, old_string: 'b', new_string: 'B' } }, id)} cwd="/job" />
+        </TranscriptSessionContext.Provider>
+      )
+    const code = row('/own/a.ts', 'r1')
+    await act(async () => {
+      fireEvent.click(code.getByRole('button', { name: 'Edited a.ts' }))
+      await diffChunk.load()
+    })
+    expect(code.getByRole('button', { name: 'Edit here' })).toBeTruthy()
+    code.unmount()
+    const job = row('/job/plan.md', 'r2')
+    await act(async () => {
+      fireEvent.click(job.getByRole('button', { name: 'Changed plan.md' }))
+    })
+    expect(job.queryByRole('button', { name: 'Edit here' })).toBeNull()
+    off()
+  })
+})

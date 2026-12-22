@@ -18,6 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MENU_COMMANDS } from "@shared/menuTree";
 import type { MenuRow } from "../chrome/menuRows";
 import { menuStateOf, type MenuFacts } from "./nativeMenuState";
+import { drawOpenedRepos } from "./openedRepos";
+import { registry } from "./connection";
 import { sectionsFor, SECTIONS, type PanelFacts } from "./rightPanel";
 import { sessionStore } from "./tcserver/store";
 import type { SessionMeta, SessionStatus } from "./tcserver/types";
@@ -258,5 +260,29 @@ describe.each(SURFACES)("%s", (surface) => {
 
   it("a code row keeps every code id", () => {
     expect(OFFERED[surface]("code")).toEqual(expect.arrayContaining([...CODE[surface]]));
+  });
+});
+
+// The one exception (docs/agents/workspace-links.md "In the window"): a repo the thread opened brings what reads that
+// checkout, and nothing of a project's (its build, its debugger, its plan, its types).
+describe("a Work thread that opened a repo", () => {
+  it("adds Changes and Files to the panel, Dev server to its menu and the terminal to the title bar", () => {
+    const facts: PanelFacts = { root: true, notes: true, project: true, checkout: true, agents: 0, activity: 0, computer: false, computerLive: false, results: 1, debug: true, work: true };
+    expect(sectionsFor({ ...facts, opened: true })).toEqual({ sections: ["results", "changes", "notes", "files"], defaultSection: "changes" });
+    const menu = { status: "idle", threadType: "chat", projectId: null, parentId: null, master: false, resources: 0, removable: 0, goal: null, moves: [], dev: { open: false }, work: true } as unknown as ThreadMenuFacts;
+    const ids = (repo: boolean) => threadMenuRows({ ...menu, repo }).flatMap((row) => (row.kind === "item" ? [row.id] : []));
+    expect(ids(true).filter((id) => !ids(false).includes(id))).toEqual(["dev"]);
+
+    const opened = { linkId: "l", sector: "job", workspaceId: WORKSPACE.code, projectId: "p1", base: "/w/code/app", target: "main", cwd: "/own" };
+    vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("env_a");
+    sessionStore.adopt({ title: "t", status: "idle", environmentId: "env_a", updatedAt: 2, ...ROWS.stamped, projectId: null, openedRepo: opened } as unknown as SessionMeta);
+    expect(headerIds("stamped")).not.toContain("terminal");
+    const off = drawOpenedRepos();
+    expect(headerIds("stamped")).toContain("terminal");
+    // A terminal runs on this computer: a repo opened on another offers none.
+    vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("env_b");
+    expect(headerIds("stamped")).not.toContain("terminal");
+    off();
+    vi.restoreAllMocks();
   });
 });
