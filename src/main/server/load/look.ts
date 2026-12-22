@@ -65,6 +65,12 @@ export function unitOf(selfCgroup: string | null): string | null {
   return path
 }
 
+/** The jobs group of a host in its unit's `server` group (childPriority.ts), else null. */
+export function jobsOf(selfCgroup: string | null): string | null {
+  const path = selfCgroup?.split('\n').find((l) => l.startsWith('0::'))?.slice(3).trim() ?? ''
+  return path.endsWith('/server') ? `${dirname(path)}/jobs` : null
+}
+
 /** `usage_usec` of a cpu.stat, in ms. */
 export const cpuStatMs = (text: string | null): number | null => {
   const m = /^usage_usec\s+(\d+)/m.exec(text ?? '')
@@ -84,16 +90,21 @@ export function statField(text: string | null, key: string): number | null {
 }
 
 /**
- * Docket's unit and the limits above it. The memory limit is the group, from
+ * Docket's unit and the limits on it. The memory limit is the group, from
  * the unit up, whose ceiling (the lower of memory.high and memory.max, under
  * the machine's memory) is nearest reached; the process slots are those of the
  * group nearest its own cap, which may be another group. With neither there is
- * no limit and the machine is the whole.
+ * no limit and the machine is the whole. A host in its unit's `server` group
+ * reads the `jobs` group beside it too: that group carries the throttle its
+ * threads run under, and no group above it has one (docs/box.md "The host
+ * keeps its share"). Nothing is beside Docket in a limit inside its own unit.
  */
 export async function groupLook(io: Pick<LookIo, 'readFile'>, machineTotal: number, root = '/sys/fs/cgroup'): Promise<GroupLook> {
-  const unit = unitOf(await io.readFile('/proc/self/cgroup'))
+  const self = await io.readFile('/proc/self/cgroup')
+  const unit = unitOf(self)
   if (!unit) return { group: null, limit: null, beside: null }
-  const dirs: string[] = []
+  const jobs = jobsOf(self)
+  const dirs: string[] = jobs ? [jobs] : []
   for (let path = unit; path && path !== '/' && path !== '.'; path = dirname(path)) dirs.push(path)
   const read = (dir: string, file: string): Promise<number | null> => io.readFile(`${root}${dir}/${file}`).then(numberOf)
   const unitStat = await io.readFile(`${root}${unit}/memory.stat`)
@@ -128,7 +139,7 @@ export async function groupLook(io: Pick<LookIo, 'readFile'>, machineTotal: numb
       memory: memory ? { used: memory.used, max: memory.max, ...(reclaimable !== null ? { reclaimable } : {}) } : null,
       pids: pids ? { used: pids.used, max: pids.max } : null
     },
-    beside: memory && memory.dir !== unit && group.memory !== null ? Math.max(0, memory.used - group.memory) : null
+    beside: memory && memory.dir !== unit && memory.dir !== jobs && group.memory !== null ? Math.max(0, memory.used - group.memory) : null
   }
 }
 

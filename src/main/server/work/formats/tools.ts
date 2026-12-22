@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { placeLowered } from '../../childPriority'
+import { cleanCommand, placeLowered } from '../../childPriority'
 
 /**
  * The conversion toolchain on this host (docs/agents/work-formats.md, "The
@@ -240,14 +240,16 @@ export function runTool(cmd: string, args: string[], o: RunOpts = {}): Promise<R
   }
   return new Promise((resolve) => {
     if (o.signal?.aborted) return resolve({ code: 130, out: 'cancelled' })
-    const child = spawn(file, argv, {
+    // Every tool, gentle or not, runs in the jobs cgroup at the default OOM score (childPriority.ts): a converter is
+    // no part of the host. A gentle one already runs lower than that module's kinds (nice 19, idle I/O).
+    const c = cleanCommand(file, argv, { cwd: o.cwd })
+    const child = spawn(c.file, c.args, {
       cwd: o.cwd,
       env: { ...process.env, ...o.env },
       stdio: [o.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32'
     })
-    // A gentle tool already runs lower than childPriority.ts's kinds (nice 19, idle I/O); it joins the jobs cgroup with them.
-    if (o.gentle) placeLowered(child.pid)
+    if (!c.placed) placeLowered(child.pid)
     let out = ''
     const take = (d: Buffer): void => {
       out += d.toString()

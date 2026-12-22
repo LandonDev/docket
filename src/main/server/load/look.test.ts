@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cpuClock, cpuStatMs, groupLook, lookAt, meminfo, parseLoadPs, psStartMs, psTimeMs, statField, treeOf, unitOf, type LookIo } from './look'
+import { tightFacts } from '@shared/hostLoad'
+import { cpuClock, cpuStatMs, groupLook, jobsOf, lookAt, meminfo, parseLoadPs, psStartMs, psTimeMs, statField, treeOf, unitOf, type LookIo } from './look'
 
 const GIB = 1024 ** 3
 const files = (given: Record<string, string>) => ({ readFile: async (path: string) => given[path] ?? null })
@@ -104,6 +105,51 @@ describe('Docket\'s unit and the limits above it', () => {
     const look = await groupLook(files(roomy), 129414204 * 1024)
     // The unit holds 74 of 80 GiB; the slice 79 of 85 GiB (its hard max under its high): the slice is nearer its ceiling.
     expect(look.limit).toMatchObject({ name: 'agents.slice', memory: { used: 84685209600, max: 85 * GIB } })
+  })
+
+  it('finds the jobs group beside a host in its unit\'s server group, and none elsewhere', () => {
+    expect(jobsOf('0::/agents.slice/temp-code.service/server\n')).toBe('/agents.slice/temp-code.service/jobs')
+    expect(jobsOf('0::/agents.slice/temp-code.service\n')).toBeNull()
+    expect(jobsOf('0::/\n')).toBeNull()
+    expect(jobsOf(null)).toBeNull()
+  })
+
+  /** The box after the split: no throttle on the unit or the slice, the slice's cap at 100 GiB, the jobs throttled at 84. */
+  const SPLIT_FILES = {
+    ...BOX_FILES,
+    '/sys/fs/cgroup/agents.slice/memory.high': 'max\n',
+    '/sys/fs/cgroup/agents.slice/memory.max': String(100 * GIB),
+    '/sys/fs/cgroup/agents.slice/memory.current': String(89 * GIB),
+    '/sys/fs/cgroup/agents.slice/temp-code.service/memory.current': String(86 * GIB),
+    '/sys/fs/cgroup/agents.slice/temp-code.service/server/memory.high': 'max\n',
+    '/sys/fs/cgroup/agents.slice/temp-code.service/server/memory.max': 'max\n',
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.high': String(84 * GIB),
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.max': String(92 * GIB),
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.current': String(83 * GIB),
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.stat': `anon ${80 * GIB}\nfile ${3 * GIB}\ninactive_file ${2 * GIB}\n`
+  }
+
+  it('under the split the jobs group\'s throttle is the limit, and the page says tight when the threads are throttled', async () => {
+    const look = await groupLook(files(SPLIT_FILES), 129414204 * 1024)
+    // The jobs hold 83 of 84 GiB; the slice 89 of its 100 GiB cap, which alone would read as not tight.
+    expect(look.limit).toEqual({ name: 'jobs', memory: { used: 83 * GIB, max: 84 * GIB, reclaimable: 2 * GIB }, pids: { used: 5919, max: 16000 } })
+    // The limit is inside Docket's own unit: nothing is beside Docket in it.
+    expect(look.beside).toBeNull()
+    expect(look.group?.memory).toBe(86 * GIB)
+    const machine = { cores: 32, load: 4, cpu: 2, memory: { used: 100 * GIB, total: 123 * GIB } }
+    expect(tightFacts({ machine, limit: look.limit }).map((f) => f.short)).toEqual(['Memory limit nearly reached'])
+    // Without the jobs group's reading the same box would have said nothing.
+    const { ['/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.high']: _h, ['/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.max']: _m, ...blind } = SPLIT_FILES
+    const before = await groupLook(files(blind), 129414204 * 1024)
+    expect(before.limit?.name).toBe('agents.slice')
+    expect(tightFacts({ machine, limit: before.limit })).toEqual([])
+  })
+
+  it('under the split a slice nearer its cap than the jobs are to their throttle is still the limit, with what is beside Docket', async () => {
+    const full = { ...SPLIT_FILES, '/sys/fs/cgroup/agents.slice/memory.current': String(99 * GIB), '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.current': String(60 * GIB) }
+    const look = await groupLook(files(full), 129414204 * 1024)
+    expect(look.limit).toMatchObject({ name: 'agents.slice', memory: { used: 99 * GIB, max: 100 * GIB } })
+    expect(look.beside).toBe(13 * GIB)
   })
 
   it('takes the unit itself as the limit when it is the one nearest full, with nothing beside it', async () => {

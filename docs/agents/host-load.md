@@ -16,9 +16,13 @@ lane) answers `HostLoad` for the host it is asked of:
   busy, memory used of total.
 - `limit`: the ceilings this user's programs run under where one is tighter
   than the machine, else null. Memory: of the groups from Docket's unit up,
-  the one nearest its ceiling (the lower of `memory.high` and `memory.max`),
-  with its `inactive_file` as `reclaimable`; process slots: the group nearest
-  its `pids.max`, which may be another. On the box both are the agents slice.
+  and the unit's `jobs` group where the host sits in `server` beside it
+  (docs/box.md "The host keeps its share"), the one nearest its ceiling (the
+  lower of `memory.high` and `memory.max`), with its `inactive_file` as
+  `reclaimable`; process slots: the group nearest its `pids.max`, which may
+  be another. On the box both were the agents slice; once the unit is
+  delegated the memory limit is `jobs` (its 84 GiB throttle) unless the
+  slice is nearer its 100 GiB cap.
 - `docket`: Docket's own share, cores and bytes. Under a limit its memory is
   what the limit counts for Docket's unit (the unit's `memory.current`);
   elsewhere the resident memory of its processes, null when the table could

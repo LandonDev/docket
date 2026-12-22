@@ -13,6 +13,8 @@ import { NICE_LEVEL } from '@shared/bashMarks'
  *
  * What stays at the server's priority (the exec broker, the gateway, the
  * Work service, the sheet worker, the add-on host) says why where it starts.
+ * Priority and group are two things: a language server keeps the server's
+ * priority and still runs in the jobs group (`spawnClean`).
  */
 export const LOWERED = ['harness', 'mcp', 'job', 'devServer', 'vm', 'tool', 'browser', 'terminal'] as const
 export type LoweredKind = (typeof LOWERED)[number]
@@ -149,14 +151,25 @@ export function spawnLowered(kind: LoweredKind, lower: LowerOptions = {}): typeo
 }
 
 /**
- * node's `spawn` with the descriptor closer alone: a child that keeps the server's priority (a sign-in, a language
- * server) but none of Electron's descriptors. Elsewhere than Linux it is node's own.
+ * A command under the script alone, at the caller's own priority: none of Electron's descriptors and, under the
+ * split, in the jobs group at the default OOM score. For a child that must answer as fast as the host (a language
+ * server, a sign-in, a title, a Formats tool) yet is no part of the host: a JVM of several GB in the host's group
+ * would share its floor, escape the jobs' throttle and cap, and be shielded from the OOM killer at the host's score.
+ * Elsewhere than Linux, and for a path that is not there, the command is returned as it came.
  */
+export function cleanCommand(file: string, args: readonly string[], opts: SpawnOptions = {}): { file: string; args: string[]; placed: boolean } {
+  const script = process.platform === 'linux' && !missingPath(file, opts) ? scriptPrefix({ ...scriptFor(opts), keepFds: keepFor(opts) }) : { argv: [], placed: false }
+  const [first, ...rest] = script.argv
+  return first ? { file: first, args: [...rest, file, ...args], placed: script.placed } : { file, args: [...args], placed: false }
+}
+
+/** node's `spawn` under `cleanCommand`; the host places the child by pid where no script could run first. */
 export const spawnClean = ((file: string, args?: unknown, options?: unknown) => {
   const { argv, opts } = spawnParts(args, options)
-  const keep = keepFor(opts)
-  const close = process.platform === 'linux' && keep !== false && hasBash() && !missingPath(file, opts)
-  return close ? nodeSpawn(BASH, [...closeFdsPrefix(keep).slice(1), file, ...argv], opts) : nodeSpawn(file, argv, opts)
+  const c = cleanCommand(file, argv, opts)
+  const child = nodeSpawn(c.file, c.args, opts)
+  if (!c.placed) placeLowered(child.pid)
+  return child
 }) as typeof nodeSpawn
 
 // ── the cgroup split: inert until root delegates ───────────────────────

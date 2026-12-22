@@ -5169,6 +5169,10 @@ MCP servers run lowered), the pool's language servers (they answer the
 editor as he types) and tc-computer (tool calls and the picture he watches).
 Short helpers (version probes, `ps`, `git status`) are left alone.
 
+Priority is not the group: under the split a language server keeps the
+server's priority and still runs in `jobs` ("The host keeps its share",
+"Who runs where").
+
 A new site calls `spawnLowered(kind)` (or `lowerCommand` where it cannot
 take a spawn function, as node-pty, and `placeLowered` when the command
 answers `placed: false`);
@@ -5197,10 +5201,10 @@ is not:
 ```
 agents.slice                 MemoryHigh=infinity  MemoryMax=100G  MemoryMin=2G  MemoryLow=4G
 └─ temp-code.service         Delegate=cpu memory pids io, DelegateSubgroup=server,
-   │                         OOMScoreAdjust=-500, MemoryMin=2G, MemoryLow=4G
+   │                         OOMScoreAdjust=-500, OOMPolicy=continue, MemoryMin=2G, MemoryLow=4G
    ├─ server                 the host and its own helpers: cpu.weight 1000, io.weight 1000,
    │                         memory.min 2 GiB, memory.low 4 GiB, no memory.high, no memory.max
-   └─ jobs                   all the host starts lowered: cpu.weight 100, io.weight 100,
+   └─ jobs                   all the host starts that is not itself: cpu.weight 100, io.weight 100,
                              memory.high 84 GiB, memory.max 92 GiB, OOM score 0
 ```
 
@@ -5242,21 +5246,28 @@ src/main/server/childPriority.ts).
 - `OOMScoreAdjust=-500`: the kernel's score is a process's memory plus this
   many thousandths of the memory in play, so the host is picked only once it
   holds half of it. Not -1000: a host that leaks must still be endable. A
-  process inherits the score, so each lowered child writes 0 to its own
-  `oom_score_adj` before its command runs (raising is always allowed). The
-  host's own helpers (the exec broker, the gateway, the Work service, the
-  add-on host) keep -500.
+  process inherits the score, so each child bound for `jobs` writes 0 to its
+  own `oom_score_adj` before its command runs (raising is always allowed).
+  What keeps -500 is listed under "Who runs where".
+- `OOMPolicy=continue`: the kernel ending one job at the jobs' cap is a
+  planned event here, and the unit carries on. systemd's default for a plain
+  service is `stop`: one killed child ends the unit, the host and every
+  thread. The box's unit showed `stop` on 2026-12-22 (`systemctl show
+  temp-code.service -p OOMPolicy`) and keeps it until stage 85 is applied.
+  A delegated unit defaults to `continue` (seen in a transient delegated
+  unit of the user manager); the unit says so outright and 90-verify.sh
+  checks it.
 
-**Placing a child.** Under the split, the bash script a lowered child
+**Placing a child.** Under the split, the bash script such a child
 already starts under (the descriptor closer) first writes `0` to
 `jobs/cgroup.procs`, which moves the writer, then execs the command. So the
 command and all it forks are born in `jobs`, and the host's main thread does
 nothing. The host moving the child by pid after the spawn was the other
 way: on the box one such write held the host's thread 13 ms, and a child
-could fork before the move landed. The host still moves by pid (`placeLowered`) where no script
-runs first: an SDK's own spawn, a `shell: true` line, a gentle Formats
-tool. A write that fails is silent in the child and logged once in the
-host; the child then runs in `server` with `nice` and `ionice` alone.
+could fork before the move landed. The host still moves by pid
+(`placeLowered`) where no script runs first: an SDK's own spawn, a
+`shell: true` line. A write that fails is silent in the child and logged
+once in the host; the child then runs in `server`.
 
 **Detection, never assumption.** The host reads /proc/self/cgroup. Only
 when its path ends in `/server` and the parent's `cgroup.subtree_control`
@@ -5268,29 +5279,84 @@ reset theirs only when the host's is below 0.
 
 **What follows the split in the host.** Admission's memory budget and room
 read `jobs` first (`cgroupLimits` in admission.ts), since the threads it
-admits run there and the host's own group has no limit. The port ledger
-counts `jobs` as the app's own group, which marks no two processes as one
-server (`ownGroup` in threadPorts.ts). The process guard, `load.get` and
-readiness already read the unit above `server`.
+admits run there and the host's own group has no limit. `load.get`,
+readiness and the book of what is running take their limit from the same
+place: `groupLook` (load/look.ts) compares `jobs` with the unit and the
+groups above it and names the one nearest its ceiling, so "Memory limit
+nearly reached" is said when the jobs near their throttle. Without that
+read the only ceiling in sight would be the slice's 100 GiB cap, and the
+page would say nothing while every thread was throttled at 84. Their usage
+(the unit's `memory.current`, its process table) was already read from the
+unit above `server`, as the process guard's is. The port ledger counts
+`jobs` as the app's own group, which marks no two processes as one server
+(`ownGroup` in threadPorts.ts).
 
-**Applying it: root, in two steps.** `box-update` runs no install stage. It
-runs as root and will not run a script from a checkout the agents user can
-write. So:
+**Who runs where.** Priority and group are two things. In `jobs`, at OOM
+score 0:
+
+- every lowered kind (harness, MCP server, job, dev server, VM, resident
+  tool, box browser, terminal), at `nice 10`;
+- at the host's own priority, through `spawnClean` and `cleanCommand`: the
+  language servers (jdtls at `-Xmx1500m`, intellij-server at `-Xmx3g`,
+  vtsls: about 9 GB of heap at their caps), a sign-in's CLI, the title
+  writer, and every Formats tool, gentle or not. They answer someone who is
+  waiting, so they keep their priority; they are no part of the host, so
+  they do not share its floor or its score.
+
+In `server`, at the host's -500, and why:
+
+- Electron itself (main, GPU, network, the hidden window), Xvfb, the
+  private D-Bus and the unit's start script: they are the host.
+- The utility processes: the exec broker, the gateway, the Work service,
+  the sheet worker, the add-on host and the code warmer. Each is a few
+  dozen MB and the host answers through it. The add-on host's MCP servers
+  are lowered and join `jobs`.
+- What the exec broker runs: `git`, `gh`, `ps`, `ss`, `lsof`, `unzip`, the
+  Java probes, the login-shell PATH reads. Short reads the windows wait on;
+  a move per call would cost more than the call.
+- `tc-computer` (tool calls and the picture he watches) and the box
+  browser's `xclip`: small, and waited on.
+- One-shot `execFile` helpers in main (a hostname, a version probe).
+
+The 8 GiB reserve is sized on this list (3.4 GB at its most).
+
+**Applying it: root, in this order.** `box-update` runs no install stage.
+It runs as root and will not run a script from a checkout the agents user
+can write. So:
 
 ```bash
 # on a Mac, from a checkout at this commit or later
-scripts/box/apply.sh --from 40 --through 40   # the slice: counts at once (daemon-reload)
-scripts/box/apply.sh --from 85 --through 85   # the unit: counts at the unit's next start
-ssh box sudo box-update master                # restarts the unit: the split is on
+scripts/box/apply.sh --from 85 --through 85   # the unit first: counts at the unit's next start
+ssh box sudo box-update master                # restarts the unit: the split is on, jobs throttled
+scripts/box/apply.sh --from 40 --through 40   # the slice last: its throttle goes at once (daemon-reload)
 ssh box 'bash /opt/box-baseline/90-verify.sh' # as root: host in server, jobs throttled and capped
 ```
 
+Stage 85 goes before stage 40, never after. Stage 40 takes the slice's
+throttle away at once. If the unit has not restarted under stage 85 by
+then, nothing throttles before the slice's cap, and the unit still has the
+policy of a plain service, `OOMPolicy=stop`: the first process the kernel
+ends at the cap ends the host and every thread with it. In the order above
+there is no such window: between the restart and stage 40 the slice still
+has its old throttle at 90 GiB, above the jobs' 84. If the two stages must
+go in one sitting without a restart between, 85 still goes first.
+
 Until root does this the host does nothing new: the unit is not delegated,
 `setupCgroupSplit` returns before it writes, and children start as before.
-Stage 40 alone already ends the throttling of the host, and until the
-restart the slice's 100 GiB cap is the one limit. Stage 85 alone changes
-nothing until the unit restarts. To undo: restore the two stages from the
-commit before, reapply them, and restart the unit.
+
+**To undo.** Reapply stage 85 from the commit before this change and
+restart the unit: it is one group again and the host writes nothing. Do
+NOT reapply the old stage 40. Its file says `MemoryHigh=80G`,
+`MemoryMax=88G`, `TasksMax=6000`; the box ran at 90G, 100G and 16000 only
+through `set-property` drop-ins, and the new stage 40 removed them. The old
+file would put the cap under what the slice holds (the kernel reclaims,
+then ends processes) and fail forks at 6000. Set the slice by hand:
+
+```bash
+sudo systemctl set-property agents.slice MemoryHigh=90G MemoryMax=100G TasksMax=16000
+```
+
+That is the slice as it was on 2026-12-22, throttle and all.
 
 **Proof without root** (2026-12-22): `bun scripts/box/prove-host-share.ts`
 runs the app's own code in a transient unit of the agents user's systemd

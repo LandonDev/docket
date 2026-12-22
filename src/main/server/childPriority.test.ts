@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NICE_LEVEL } from '@shared/bashMarks'
 import { spawn } from 'node:child_process'
-import { CLOSE_FDS, closeFdsPrefix, DEFAULT_OOM, JOIN_JOBS, jobsMemory, spawnClean, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
+import { runTool } from './work/formats/tools'
+import { cleanCommand, CLOSE_FDS, closeFdsPrefix, DEFAULT_OOM, JOIN_JOBS, jobsMemory, spawnClean, LOWERED, lowerCommand, lowerPrefix, placeLowered, setupCgroupSplit, spawnLowered, SPLIT, stdioCount, type LoweredKind } from './childPriority'
 
 const NICE = ['nice', '-n', String(NICE_LEVEL)]
 const CLOSE = closeFdsPrefix(3)
@@ -231,6 +232,40 @@ describe('the cgroup split', () => {
     lone.stderr!.on('data', (d: Buffer) => (err += d))
     await new Promise((r) => lone.on('close', r))
     expect([said.trim(), err]).toEqual(['ran', ''])
+  })
+
+  it.runIf(process.platform === 'linux')('a child at the host\'s own priority (a language server, a sign-in, a title) joins the jobs group and takes the default OOM score too', async () => {
+    const { root, self } = mount(`${SERVICE}/server`)
+    const procs = setupCgroupSplit({ root, self, proc: procWith('-500'), totalmem: 32 * GiB, platform: 'linux', log: () => {} })!
+    // The script alone: no nice, no ionice.
+    expect(cleanCommand('/bin/true', ['x'])).toEqual({ file: '/bin/bash', args: ['-c', JOIN_JOBS + DEFAULT_OOM + CLOSE_FDS, 'tc-close', procs, '3', '/bin/true', 'x'], placed: true })
+    expect(cleanCommand('/bin/true', [], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'] }).args.slice(3, 5)).toEqual([procs, '4'])
+    // A path that is not there starts plain, so its ENOENT reaches the caller.
+    expect(cleanCommand('/nonexistent/bin', [])).toEqual({ file: '/nonexistent/bin', args: [], placed: false })
+    const child = spawnClean('/bin/sh', ['-c', `cat "${procs}"; cut -d" " -f19 /proc/self/stat`], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    child.stdout!.on('data', (d: Buffer) => (out += d))
+    await new Promise((r) => child.on('close', r))
+    // It wrote itself into the group (`0`, as the fake file keeps it) and kept the host's nice level.
+    expect(out.trim().split('\n')).toEqual(['0', String(getPriority())])
+  })
+
+  it.runIf(process.platform === 'linux')('a Formats tool, gentle or not, joins the jobs group', async () => {
+    const { root, self } = mount(`${SERVICE}/server`)
+    const procs = setupCgroupSplit({ root, self, proc: procWith('0'), totalmem: 32 * GiB, platform: 'linux', log: () => {} })!
+    expect(await runTool('/bin/sh', ['-c', `cat "${procs}"`])).toEqual({ code: 0, out: '0\n' })
+    rmSync(procs)
+    writeFileSync(procs, '')
+    expect(await runTool('/bin/sh', ['-c', `cat "${procs}"`], { gentle: true })).toEqual({ code: 0, out: '0\n' })
+    // A tool that is not there still answers 127.
+    expect((await runTool('/nonexistent/tool', [])).code).toBe(127)
+  })
+
+  it('with no split and a host at the default score a clean child starts as it always did', () => {
+    const { root, self } = mount(SERVICE)
+    setupCgroupSplit({ root, self, proc: procWith('0'), platform: 'linux' })
+    if (process.platform === 'linux') expect(cleanCommand('/bin/true', [])).toEqual({ file: '/bin/bash', args: [...closeFdsPrefix(3).slice(1), '/bin/true'], placed: false })
+    else expect(cleanCommand('/bin/true', [])).toEqual({ file: '/bin/true', args: [], placed: false })
   })
 
   it('a host the unit gave a lower OOM score: its children take the default back, with or without the split', async () => {

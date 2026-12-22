@@ -168,6 +168,10 @@ Environment=HOME=$AGENTS_HOME
 Delegate=cpu memory pids io
 DelegateSubgroup=server
 OOMScoreAdjust=-500
+# The kernel ending one job at the jobs group's cap is a planned event: the
+# unit carries on. Under systemd's default for a plain service (stop), one
+# killed child ends the host and every thread with it.
+OOMPolicy=continue
 MemoryMin=2G
 MemoryLow=4G
 # No user session bus here on purpose: given one, Chromium registers itself
