@@ -258,7 +258,7 @@ export class WorkspaceServers {
           ...card, enabled: row.enabled, granted: this.granted(job, row),
           state: row.enabled ? states[row.id]?.state ?? 'starting' : 'off' as const,
           waiting: waiting.get(row.id) ?? 0,
-          sharedWith: row.workspaceId ? [] : others.filter(w => card.forWork || this.granted(w, row)).map(w => w.name),
+          sharedWith: row.workspaceId ? [] : others.filter(w => (card.forWork ? !this.off(w, row) : this.granted(w, row))).map(w => w.name),
           tools: card.tools.map(t => ({ ...t, effective: t.rule ?? (t.changed ? effectiveRule(this.store, addons, row, t.tool) : null) ?? t.suggested }))
         }
       })

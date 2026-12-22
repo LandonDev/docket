@@ -81,7 +81,7 @@ const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | 
   if (session.agentType === 'reviewer' && (session.scope === 'work' || session.linkFrom?.by === 'thread')) return WORK_UNSCOPED
   if (session.scope === 'work') return work ? (work.scopeOf(session) ?? WORK_UNSCOPED) : WORK_UNSCOPED
   if (projectThread(session)) {
-    // Keep only the job's managed LifeOS key and global add-ons marked for Work.
+    // Its job's scope: the job's managed LifeOS key, the global add-ons the job has, and the job's own rows (`LINKED_SCOPE`).
     const job = work?.scopeOf(session)
     return job ? `${LINKED_SCOPE}${job}` : WORK_UNSCOPED
   }
