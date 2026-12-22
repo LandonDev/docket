@@ -461,9 +461,11 @@ describe('the queue', () => {
     const names = ['A', 'B', 'C', 'D', 'E'].map((n) => `Dummy ${n}.webp`)
     for (const name of names) writeFileSync(join(rig.folder, name), name)
     const asks = names.map((name) => via(mine(name)))
-    await new Promise((r) => setTimeout(r, 30))
-    expect(running).toBe(2)
-    open()
+    try {
+      await vi.waitFor(() => expect(running).toBe(2))
+    } finally {
+      open()
+    }
     expect(await Promise.all(asks)).toEqual(names.map(() => 'picture'))
     expect(mostAtOnce).toBe(2)
   })

@@ -1461,7 +1461,7 @@ module's `mentions` for a kind still untaken (`listSources`, search/run.ts).
 | sheets | — (guests' Work service) | — | — (the search pillar's `file`) | — (files' `file`) |
 | office | yes: Office (the add-in, Office in the VM, Office for the web), Files (OneDrive, OneDrive in the VM) | — | — (Files' sources) | — |
 | google | yes: Google | — | — | — |
-| guests | yes: Work service | `guests.opened`, `guests.edited` | — | — |
+| guests | yes: Work service | `guests.opened`, `guests.edited`, `guests.codes` | — | — |
 | pdf | — | — | — | — |
 | slides | — | — | — | — |
 | media | — | — | — | — |
@@ -1482,7 +1482,7 @@ module's `mentions` for a kind still untaken (`listSources`, search/run.ts).
 | templates | — | — | — | — |
 | msforms | yes: Microsoft Forms, on the host whose box browser carries Forms | `msforms.responses` | `msform` | `msform` |
 | links | — | — | — | — |
-| resources | — | — | — | — |
+| resources | — | — | `made` | — |
 | meet | — | `meet.booking.made`, `meet.booking.asked`, `meet.booking.changed`, `meet.calendar.pending`, `meet.calendar.clash`, `meet.poll.complete`, `meet.poll.closing`, `meet.contact.unconfirmed`, `meet.codes.capped` | `meet` | `meet` |
 | digest | — | `routines.done`, `routines.failed`, `routines.stuck`, `routines.asks`, `connections.ending`, `mail.waiting`, `mail.missed`, `docs.guest`, `capture.unsorted`, `winvm.failed`, `prep.starting`, `prep.ready` (read from those pillars by digest/sources/) | — | — |
 

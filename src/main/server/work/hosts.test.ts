@@ -133,7 +133,10 @@ const linkFrom = (from: string): HostTransport => ({
       return { sessionId: child.id, title: child.title, cwd: child.cwd, projectId: null } as T
     }
     if (far.old && method === 'thread.start') {
-      const args = OldThreadStartArgs.parse(wire.args)
+      // A bad argument is a reply from the old host, not a lost reply.
+      const parsed = OldThreadStartArgs.safeParse(wire.args)
+      if (!parsed.success) throw new PeerRefusal(parsed.error.message)
+      const args = parsed.data
       const thread = await far.registry.startWith({ threadType: 'chat', provider: 'claude', cwd: far.dir, workspaceId: null, startedBy: wire.caller.sessionId }, args.firstMessage)
       if (lose.when?.(method, wire)) {
         lose.when = null
@@ -349,10 +352,10 @@ describe('a Work thread starts a thread on another host', () => {
     const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: purdueBox }, 'go')
     const started = (await start(box, caller)) as { threadId: string; host: string }
     expect(started.host).toBe(MAC)
-    const far = mac.registry.list().find((s) => s.startedBy === caller.id)!
+    const far = await madeOn(mac, caller.id)
     expect(started.threadId).toBe(`${MAC}:${far.id}`)
     expect(far).toMatchObject({ scope: 'work', workspaceId: purdueMac, threadType: 'chat', projectId: null })
-    expect(sent.get(far.id)?.[0]).toContain(WORK_PREAMBLE_HEADING)
+    await vi.waitFor(() => expect(sent.get(far.id)?.[0]).toContain(WORK_PREAMBLE_HEADING))
     expect(sent.get(far.id)?.[0]).toContain("Another of the owner's threads started this one")
     expect(sent.get(far.id)?.[0]).toContain('draft the reply to Dana')
     expect(sent.get(far.id)?.[0]).toContain('This workspace is Purdue on the Mac (purdue).')

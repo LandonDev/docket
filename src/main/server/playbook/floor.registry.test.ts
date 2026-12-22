@@ -82,6 +82,7 @@ describe('a start sent to another computer', () => {
     setCrossHostAgents({
       resolveHost: () => 'env_mac',
       children: () => [],
+      spawnedTotal: () => 0,
       spawn: async (_p: SessionMeta, host: string, resolved: { task: string }[]) => ((sentTasks = resolved.map((r) => r.task)), resolved.map((_, i) => ({ agentId: `${host}:c${i}`, title: 't', host }))),
       isRemote: () => false
     } as unknown as CrossHostAgents)

@@ -148,7 +148,7 @@ describe('two openers of one file upgrading it at once (Sol R3-S8)', () => {
     })
     try {
       expect(ensureWorkTables(second, [outbox])).toEqual(new Map())
-      expect((second.prepare(`SELECT name FROM ${DONE_TABLE}`).all() as { name: string }[]).map((r) => r.name)).toEqual(['press_only'])
+      expect((second.prepare(`SELECT name FROM ${DONE_TABLE} ORDER BY name`).all() as { name: string }[]).map((r) => r.name)).toEqual(['press_only', 'stale_away'])
       expect(second.isTransaction).toBe(false)
     } finally {
       first.close()

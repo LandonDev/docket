@@ -87,7 +87,8 @@ describe("a workspace's Work settings", () => {
     await call('work.workspace.set', { workspaceId: id, patch: { mayUseDesktop: ['mac'], model: 'claude-opus-5-5' } })
     expect(await call('work.workspace.set', { workspaceId: id, patch: { voice: true } })).toEqual({ mayUseDesktop: ['mac'], model: 'claude-opus-5-5', voice: true, windowsVm: true })
     expect(await call('work.workspace.set', { workspaceId: id, patch: { model: null } })).toEqual({ mayUseDesktop: ['mac'], voice: true, windowsVm: true })
-    expect(JSON.parse(store.getWorkspaceWorkSettings(id) ?? '{}')).toEqual({ mayUseDesktop: ['mac'], voice: true, windowsVm: true })
+    // All known desktops are allowed. Saving the list would exclude the next one.
+    expect(JSON.parse(store.getWorkspaceWorkSettings(id) ?? '{}')).toEqual({ voice: true, windowsVm: true })
   })
 
   it('refuses an unknown workspace, and a change while Work is off', async () => {

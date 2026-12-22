@@ -140,6 +140,7 @@ export function makeRig(o: { host?: string; base?: string } = {}): Rig {
     // No LifeOS session on this host unless a test stands one in (places/lifeos.test.ts).
     lifeos: { connected: () => false, owner: () => ({ query: async () => Promise.reject(new Error('LifeOS is not signed in')), mutation: async () => Promise.reject(new Error('LifeOS is not signed in')), action: async () => null }), jwt: async () => '', subscribe: () => () => {} },
     canvas: {
+      check: (sessionId: string) => canvas.check(sessionId),
       open: (sessionId: string, kind: CanvasItem['kind'], source: CanvasItem['source'], title: string) => canvas.open(sessionId, { kind, source, title }),
       close: (itemId: string) => canvas.close(itemId),
       replace: (sessionId: string, oldItemId: string | null | undefined, kind: CanvasItem['kind'], source: CanvasItem['source'], title: string) => canvas.replace(sessionId, oldItemId, { kind, source, title }),

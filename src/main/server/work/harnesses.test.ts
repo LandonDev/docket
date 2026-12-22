@@ -198,7 +198,7 @@ describe('Codex and Muse', () => {
   })
 
   it('without the token the bridge asks the app nothing new and lists what it listed before', async () => {
-    const plain = await startBridge({ TEMP_CODE_SESSION: 't-code' }, app)
+    const plain = await startBridge({ TEMP_CODE_SESSION: 't-code', TEMP_CODE_LINKS_PROPOSE: '1' }, app)
     const list = await plain.request(1, 'tools/list')
     expect(plain.requests).toEqual([])
     expect(list.result.tools.some((t) => t.name === 'mail_fake_search')).toBe(false)
