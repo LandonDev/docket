@@ -1372,7 +1372,7 @@ describe('a message the thread\'s fence refuses changes nothing (R2-S6)', () => 
     await fail(session.id, LIMIT)
     for (let n = 0; n < RESUME_CAP; n++) registry.resumer.take(session.id)
     now += 1
-    await expect(registry.send(session.id, 'go on', { by: { kind: 'owner' }, provider: 'cursor' })).rejects.toThrow('not offered for Work')
+    await expect(registry.send(session.id, 'go on', { by: { kind: 'owner' }, provider: 'cursor' })).rejects.toThrow('not offered in a job')
     expect(registry.resumer.made(session.id)).toBe(RESUME_CAP)
     expect(registry.resumer.rowOf(session.id)?.halted).toBeFalsy()
   })

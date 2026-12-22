@@ -7,18 +7,19 @@ import type { Caller } from './modules'
 const execFileP = promisify(execFile)
 
 /**
- * One kind of thread (docs/agents/workspace-links.md, model plan A7).
+ * One kind of thread (docs/agents/workspace-links.md, model plan A7). His words: "just threads".
  *
- * A workspace he flips (`work_settings.oneKind`) starts the walled kind, grown: a Work thread or a project thread of
- * that job with both tool sets behind the fence. The kind is stamped once, at birth, in `session_one_kind` (db.ts),
- * and read by the host alone: on the wire a thread of the one kind is what a Work thread or a project thread is today,
- * so Classic and the phone read it as before, and a move to another host leaves it the older walled kind there
- * (it keeps its fence).
+ * Every thread of a job is the one kind unless he turned it off for that job (`work_settings.oneKind`, absent reads
+ * as on): a Work thread or a project thread of the job with both tool sets behind the fence. A thread carries its
+ * job's stamp in `session_one_kind` (db.ts), written at its birth or by the backfill for a thread from before
+ * (sessions.ts `kindJobOf`, `backfillOneKind`), and whether it is the kind is read from his switch each time
+ * (`kindLive`). The host alone reads it: on the wire a thread of the one kind is what a Work thread or a project thread
+ * is today, so Classic and the phone read it as before.
  */
 
-export { ONE_KIND_WITHHELD } from '@shared/work'
+export { ONE_KIND_WITHHELD, oneKindOn } from '@shared/work'
 
-/** The words a refused flip for such a job says. */
+/** The words a refused switch for such a job says. */
 export const ONE_KIND_WITHHELD_WORDS = 'refused: this workspace keeps its own rules; one kind of thread stays off here'
 
 /**
@@ -31,24 +32,38 @@ export function mustPressOneKind(by: Caller): void {
     throw new Error(NOT_A_PERSON)
 }
 
-/** How long a thread's birth waits on the job's home for the flip before it reads as off. */
+/** The jobs a stand-in heard his off for, by their ids on this computer: a host setting, kept across its restarts. */
+export const ONE_KIND_HEARD_OFF_KEY = 'work.oneKind.heardOff'
+/** The stored list, read: anything but an array of ids is none. */
+export function heardOff(raw: string | null | undefined): string[] {
+  try {
+    const list: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200).slice(0, 1_000) : []
+  } catch {
+    return []
+  }
+}
+
+/** How long a thread's birth waits on the job's home for the switch before it reads as the home's last word, else on. */
 export const ONE_KIND_ASK_MS = 3_000
 
 let source: { kind(sessionId: string): boolean; instructions(sessionId: string): string | null } = { kind: () => false, instructions: () => null }
 
-/** The registry's read of the birth stamp (sessions.ts). A host with no registry knows no thread of the one kind. */
+/** The registry's read of the kind as it is now (sessions.ts `kindLive`). A host with no registry knows no thread of the one kind. */
 export const setOneKindSource = (next: typeof source): void => void (source = next)
 
-/** Whether the thread was born the one kind. */
+/** Whether the thread is the one kind now. */
 export const oneKindOf = (sessionId: string | null | undefined): boolean => !!sessionId && source.kind(sessionId)
 
-/** The repo instructions the thread was born with (`repoInstructionsAt` at its birth), or null. */
+/** The repo instructions kept with the thread's stamp, its root's for a subagent (`repoInstructionsAt`), or null. */
 export const oneKindInstructionsOf = (sessionId: string | null | undefined): string | null => (sessionId ? source.instructions(sessionId) : null)
 
 /** The instruction files a code thread's Claude Code reads at the root of its checkout. */
 export const REPO_INSTRUCTION_FILES: readonly string[] = ['CLAUDE.md', '.claude/CLAUDE.md']
 /** Both files together are cut here: Claude Code itself warns at 40 KB. */
 export const REPO_INSTRUCTION_MAX = 40_000
+/** The most of one file read from git before the cut: a larger one is skipped. */
+export const REPO_INSTRUCTION_READ_MAX = 4 << 20
 /** How long a birth waits on the remote for the commit it reads them at. */
 export const REPO_INSTRUCTION_ASK_MS = 15_000
 
@@ -72,32 +87,46 @@ export function formatRepoInstructions(files: readonly { path: string; text: str
 }
 
 /**
- * The repo's own instruction files for a root project thread of the one kind, read once at its birth from git's copy at
+ * The repo's own instruction files for a root project thread of the one kind, read once (at its birth, or at the first
+ * spawn after the backfill stamped it) from git's copy at
  * the commit the remote holds now (`ls-remote`, then a fetch of that very commit), never from a working tree or a
  * local branch pointer, which any thread's shell on this computer can move without a push. A file is taken only as a
  * plain blob (mode 100644): a link or a submodule standing at the name gives nothing. The fence's setting tier stays
- * user-only (drivers/claude.ts `fenceWorkOptions`): no `.claude/settings.json`, hooks, `.mcp.json` or plugins. Empty
- * when there is none, or when the remote cannot be read in time.
+ * user-only (drivers/claude.ts `fenceWorkOptions`): no `.claude/settings.json`, hooks, `.mcp.json` or plugins.
+ *
+ * Empty is an answer: there is no `origin`, the remote holds no such branch, or its commit holds no such file. Null
+ * is no answer, and only that: the remote could not be asked or its commit could not be fetched in time, so the caller
+ * keeps nothing and a later spawn asks again. Once the commit is held nothing answers null: a file too large to read
+ * (over `REPO_INSTRUCTION_READ_MAX`) is skipped and the other kept.
  */
-export async function repoInstructionsAt(cwd: string, branch: string | null): Promise<string> {
+export async function repoInstructionsAt(cwd: string, branch: string | null): Promise<string | null> {
   const git = (args: string[], maxBuffer = 1 << 20) =>
     execFileP('git', ['-C', cwd, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: REPO_INSTRUCTION_ASK_MS, maxBuffer, encoding: 'utf8' })
+  // No `origin`, or no checkout at all: nothing to ask, now or later.
+  if (!(await git(['remote', 'get-url', 'origin']).then(() => true, () => false))) return ''
+  let sha: string | undefined
   try {
     const ref = branch ? `refs/heads/${branch}` : 'HEAD'
     const { stdout: listed } = await git(['ls-remote', '--exit-code', 'origin', ref])
-    const sha = /^([0-9a-f]{40,64})\s/m.exec(listed)?.[1]
+    sha = /^([0-9a-f]{40,64})\s/m.exec(listed)?.[1]
     if (!sha) return ''
     await git(['fetch', '--no-tags', '--no-write-fetch-head', 'origin', sha])
+  } catch (err) {
+    // `ls-remote --exit-code` exits 2 when the remote answered and holds no such ref: that is an answer.
+    return (err as { code?: unknown }).code === 2 ? '' : null
+  }
+  const files: { path: string; text: string }[] = []
+  try {
     const { stdout: tree } = await git(['ls-tree', '-z', sha, '--', ...REPO_INSTRUCTION_FILES])
-    const files: { path: string; text: string }[] = []
     for (const path of REPO_INSTRUCTION_FILES) {
       const entry = tree.split('\0').map((e) => /^(\d+) (\w+) ([0-9a-f]+)\t(.+)$/.exec(e)).find((m) => m?.[4] === path)
       if (!entry || entry[1] !== '100644' || entry[2] !== 'blob') continue
-      const { stdout } = await git(['cat-file', 'blob', entry[3]!], 4 * REPO_INSTRUCTION_MAX)
-      files.push({ path, text: stdout })
+      // Read whole and cut by `formatRepoInstructions`; one too large to read is skipped, the other still taken.
+      const text = await git(['cat-file', 'blob', entry[3]!], REPO_INSTRUCTION_READ_MAX).then((out) => out.stdout, () => null)
+      if (text !== null) files.push({ path, text })
     }
-    return formatRepoInstructions(files)
   } catch {
-    return ''
+    /* The commit is held and could not be listed: what was read so far stands. */
   }
+  return formatRepoInstructions(files)
 }

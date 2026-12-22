@@ -6,7 +6,7 @@ import { JobSwitches } from "./JobSwitches";
 import { SettingsSheet, UnusedStandIn } from "./ProjectSettings";
 import type { Homes } from "./homes";
 
-type Scene = "readonly" | "owner" | "offline" | "missing" | "second" | "standIn" | "oneKind" | "purdue" | "reading" | "unread";
+type Scene = "readonly" | "owner" | "offline" | "missing" | "second" | "standIn" | "oneKind" | "apart" | "purdue" | "reading" | "unread";
 const computer = "preview-box";
 const sector = "garden";
 const name = "Garden";
@@ -20,13 +20,13 @@ const links: WorkspaceLink[] = repos.map(repo => ({
 }));
 const idle = () => {};
 
-// The home's answer for its switches, in this preview alone.
-const answer = { mayUseDesktop: [], voice: false, windowsVm: true, oneKind: true };
-const switches = ["oneKind", "purdue", "reading", "unread"];
+// The home's answer for its switches, in this preview alone: nothing stored (the default), or his stored off for one kind.
+const stored = { mayUseDesktop: [], voice: false, windowsVm: true };
+const switches = ["oneKind", "apart", "purdue", "reading", "unread"];
 const answerSwitches = (scene: Scene) => {
   (registry as unknown as { link: unknown }).link = () => ({
     connected: true,
-    request: () => scene === "reading" ? new Promise(() => {}) : scene === "unread" ? Promise.reject(new Error("offline")) : Promise.resolve(answer),
+    request: () => scene === "reading" ? new Promise(() => {}) : scene === "unread" ? Promise.reject(new Error("offline")) : Promise.resolve(scene === "apart" ? { ...stored, oneKind: false } : stored),
   });
 };
 

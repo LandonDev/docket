@@ -536,6 +536,8 @@ export const IDLE_SWEEP_EVERY_MS = 20_000
 type HelperWait = { stale: boolean; back: (() => void) | null }
 /** An idle harness holds its slot this long before a queued thread may take it (reclaimIdle). */
 const RECLAIM_GRACE_MS = 3000
+/** How long after a remote gave no answer for a project thread's repo files before a spawn asks it again (`kindTextDue`). */
+const KIND_TEXT_RETRY_MS = 10 * 60_000
 /** How long a running thread may stand with no harness behind it before it reads stopped. */
 export const HARNESS_GONE_GRACE_MS = 20_000
 const HARNESS_GONE_SWEEP_MS = 5_000
@@ -1473,6 +1475,9 @@ export class SessionRegistry {
    *  (events drop, the thread wedges on "working"), so the drop waits
    *  for the settling status event. */
   private pendingReboot = new Set<string>()
+  /** The reboots one kind of thread owes (`kindRearm`), kept apart from every other reason's: a fresh spawn that heard
+   *  its job's home clears its own kind mark and no other (a tune or his rules saved during the boot still stand). */
+  private kindReboot = new Set<string>()
   /** Handles that sat through a pin or an unpin mid-turn (setMaster): put
    *  down at the next turn start, but never while the thread's own
    *  background tasks live on that process. Until then the notice in the
@@ -1658,12 +1663,12 @@ export class SessionRegistry {
   private notedDecisions = new Map<string, Set<string>>()
 
   constructor(private store: Store) {
-    // The birth kind, for the harnesses (work/oneKind.ts): this host's rows alone.
+    // The kind as it is now, for the harnesses (work/oneKind.ts): this host's rows and his switch.
     setOneKindSource({
-      kind: (id) => store.isOneKind?.(id) ?? false,
-      // A subagent is its parent's kind, so its root's text is its own: walk up through threads of the kind alone.
+      kind: (id) => this.kindLive(id),
+      // A subagent reads its root's text: walk up through threads that are the kind now (none while his switch is off).
       instructions: (id) => {
-        for (let at: string | null | undefined = id, hops = 0; at && hops < 32 && store.isOneKind?.(at); at = store.getSession(at)?.parentId, hops++) {
+        for (let at: string | null | undefined = id, hops = 0; at && hops < 32 && this.kindLive(at); at = store.getSession(at)?.parentId, hops++) {
           const text = store.oneKindInstructions?.(at)
           if (text) return text
         }
@@ -3643,6 +3648,7 @@ export class SessionRegistry {
       if (!s || s.account !== account || pickedProviderOf(s.provider, s.model) !== provider) continue
       if (LIVE_STATUSES.has(s.status) && s.status !== 'watching') await this.interrupt(id).catch(() => {})
       this.pendingReboot.delete(id)
+      this.kindReboot.delete(id)
       await this.dropHandle(id, { orphan: true })
       ended++
     }
@@ -4997,7 +5003,7 @@ export class SessionRegistry {
     // `cameAcross`: the create was another host's start across a link (crossHostThreads.ts startLinkedCode), which stamped the mark itself.
     const farMarked = marked(thread) && (cameAcross || thread.linkFrom!.host !== hostOf(facts))
     if (!master ? sessionScopeOf(thread) !== 'work' && (!marked(thread) || farMarked) : batchMayHold(facts, master, thread)) return
-    throw new WorkRefused('refused: a batch holds threads of one scope: a Work master takes only the Work threads of its own workspace and the code threads it started across a link, and a Work thread joins no batch but its own job\'s or a linked code workspace\'s.')
+    throw new WorkRefused("refused: a job's master holds the threads of its own job, in the job and in the repos linked to it, and a job's thread joins no batch but its own job's or a linked repo's.")
   }
 
   setWorkspacePreamble(workspaceId: string, preamble: string | null, enabled: boolean): void {
@@ -5442,50 +5448,156 @@ export class SessionRegistry {
 
   /** The rows Work's scope rule reads (work/scope.ts). */
   /**
-   * The job a new thread is born the one kind under, or null (docs/agents/workspace-links.md): a Work thread of a
-   * job, or a project thread whose job is on this host, while his flip for that job is on; a subagent is its parent's
-   * kind. Never a reviewer, a Work Chat, a free code thread or an owner's own thread from a
-   * job (`by: 'owner'`), which loads his servers: none of those has the fence the kind grows from.
-   */
-  /**
-   * Whether a thread born the one kind may act as one now: its birth stamp, and his flip for its job still on
-   * (`oneKindNow`). Off, it is the older walled kind for every start, subagent and batch it makes from then on
-   * (docs/agents/workspace-links.md, "Turning it off").
+   * Whether a thread is the one kind now (docs/agents/workspace-links.md): it carries its job's stamp (`kindJobOf`, at
+   * its birth or by the backfill), his switch for that job is not off (`oneKindNow`), and nothing narrows it. Asked each
+   * time: off, it is the older walled kind for every start, subagent and batch it makes from then on.
    */
   private kindLive(sessionId: string): boolean {
-    const job = this.store.isOneKind(sessionId) ? this.store.oneKindJobOf(sessionId) : null
-    return !!job && !!this.oneKindNow?.(job)
+    const job = this.store.oneKindJobOf?.(sessionId)
+    return !!job && !!this.oneKindNow?.(job) && !this.narrowingOf?.(sessionId).length
   }
 
-  /** `kindLive` after asking the job's home afresh (a stand-in's word may be old). */
+  /** `kindLive` after asking the job's home afresh (a stand-in's word may be old; a silent home leaves its last word). */
   private async kindLiveNow(sessionId: string): Promise<boolean> {
-    const jobId = this.store.isOneKind(sessionId) ? this.store.oneKindJobOf(sessionId) : null
+    const jobId = this.store.oneKindJobOf?.(sessionId)
     const job = jobId ? this.store.listWorkspaces().find((w) => w.id === jobId) : undefined
     if (!job) return false
-    try {
-      await this.oneKindAt?.(job)
-    } catch {
-      return false
-    }
+    await this.oneKindAt?.(job).catch(() => {})
     return this.kindLive(sessionId)
   }
 
-  private async oneKindJob(meta: SessionMeta, workHome: WorkspaceMeta | null): Promise<string | null> {
+  /**
+   * The job a thread carries the stamp of, or null: a Work thread of a job, or a project thread whose job this host
+   * holds (its own row, or its stand-in for the home the mark names), in a job that is not withheld. A subagent, a
+   * moved thread and one a relay started here are judged by the same rule as any other: none needs a parent's stamp.
+   * Never a reviewer or a thread under one (they read text that is not his), a Work Chat (no job), a free code thread
+   * or his own thread from a job (`by: 'owner'`): none of those has the fence the kind grows from.
+   */
+  private kindJobOf(meta: SessionMeta, workHome: WorkspaceMeta | null): WorkspaceMeta | null {
     if (meta.agentType === 'reviewer' || !fencedSession(meta)) return null
-    const facts = this.scopeFacts()
+    for (let at = meta.parentId, hops = 0; at && hops < 32; hops++) {
+      const up = this.store.getSession(at)
+      if (!up) break
+      if (up.agentType === 'reviewer') return null
+      at = up.parentId
+    }
+    const from = meta.linkFrom
+    const here = hostOf(this.scopeFacts())
     const job = sessionScopeOf(meta) === 'work'
       ? workHome
-      : projectThread(meta) && meta.linkFrom!.host === hostOf(facts)
-        ? this.store.listWorkspaces().find((w) => w.id === meta.linkFrom!.workspaceId && workspaceKindOf(w) === 'work') ?? null
+      : projectThread(meta)
+        ? this.store.listWorkspaces().find((w) => workspaceKindOf(w) === 'work' && w.sector === from!.projectSector && (from!.host === here ? w.id === from!.workspaceId : w.home === from!.host)) ?? null
         : null
-    if (!job || ONE_KIND_WITHHELD.includes(job.sector ?? '')) return null
-    // A subagent is its parent's kind while his flip is on; turned off, it is born the older kind.
-    if (meta.parentId) return (await this.kindLiveNow(meta.parentId)) ? job.id : null
+    return job && workspaceKindOf(job) === 'work' && !ONE_KIND_WITHHELD.includes(job.sector ?? '') ? job : null
+  }
+
+  /** A new thread's stamp: its job, and whether his switch is on now (asked at the job's home; a silent one reads as its
+   *  last word, else on). Null where Work is not mounted: no thread is the kind there. */
+  private async oneKindJob(meta: SessionMeta, workHome: WorkspaceMeta | null): Promise<{ id: string; on: boolean } | null> {
+    const job = this.oneKindAt ? this.kindJobOf(meta, workHome) : null
+    if (!job) return null
+    const on = await this.oneKindAt!(job).catch(() => !!this.oneKindNow?.(job.id))
+    return { id: job.id, on }
+  }
+
+  /**
+   * Every thread, not only new ones: stamp each thread here that the birth rule makes the kind and that has no stamp
+   * (a thread from before the kind, or before it was on by default). Run when Work mounts; a second run stamps
+   * nothing. No text is read here: a project thread's repo files come at its next spawn (`kindTextDue`). A harness
+   * already up is put down at its next turn start, never mid-turn. Answers how many it stamped.
+   */
+  backfillOneKind(): number {
+    return this.stampFromBefore(this.store.unstampedFenced())
+  }
+
+  /** The stamp for threads whose rows came some other way than `create` (from before the kind, or moved here from
+   *  another computer, sessionMove.ts): each by the birth rule, once. */
+  private stampFromBefore(ids: readonly string[]): number {
+    if (!this.oneKindAt) return 0
+    const facts = this.scopeFacts()
+    let stamped = 0
+    for (const id of ids) {
+      const meta = this.store.getSession(id)
+      if (!meta || this.store.isOneKind(id)) continue
+      const home = sessionScopeOf(meta) === 'work' ? workHomeOfSession(facts, meta) : null
+      const job = this.kindJobOf(meta, typeof home === 'string' ? null : home)
+      if (!job) continue
+      this.store.markOneKind(id, job.id, null)
+      this.kindRearm(meta)
+      stamped++
+    }
+    return stamped
+  }
+
+  /**
+   * Why a Work thread of the kind cannot start a project thread in the repo it names, here and now, or null: what a
+   * project thread's birth and every later spawn ask (`projectSites.confirm`: the job's row, its sector, its live link
+   * to the repo, and this computer signed in for the job). Where that fails the start is the older marked thread, as
+   * it was before the kind, and an unlinked repo is refused by the same rule as before. Null where the start is no
+   * Work thread's into a repo, and where nothing here confirms project threads (Work's stand-in calls not mounted).
+   */
+  private async kindStartBlock(starterId: string, project: ProjectMeta | null, workspace: WorkspaceMeta | null): Promise<string | null> {
+    const starter = this.store.getSession(starterId)
+    if (!starter || sessionScopeOf(starter) !== 'work' || !this.projectSites) return null
+    const facts = this.scopeFacts()
+    const job = workHomeOfSession(facts, starter)
+    const named = project ? this.store.listWorkspaces().find((w) => w.id === project.workspaceId) : workspace
+    if (typeof job === 'string' || !job.sector || !named || workspaceKindOf(named) === 'work') return null
+    const born = { ...starter, scope: 'code' as const, projectId: project?.id ?? null, workspaceId: named.id, linkFrom: { host: hostOf(facts), workspaceId: job.id, by: 'thread' as const, projectSector: job.sector } }
     try {
-      return (await this.oneKindAt?.(job)) ? job.id : null
-    } catch {
-      // A home that cannot say leaves the thread the older walled kind: the fence is the same, the code tools are not given.
+      await this.projectSites.confirm(born)
       return null
+    } catch (err) {
+      return (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 160) || 'no answer'
+    }
+  }
+
+  /** What a start that fell back says to its starter, by the thread it made (`kindStartBlock`): read once. */
+  private readonly kindNotes = new Map<string, string>()
+  kindNoteOf(sessionId: string): string {
+    const note = this.kindNotes.get(sessionId) ?? ''
+    this.kindNotes.delete(sessionId)
+    return note
+  }
+
+  /** His switch for a job moved (his press at its home, or a stand-in hearing a new word): what a live harness of its
+   *  threads took at spawn follows at its next turn start, never mid-turn (`kindReboot`, read with `pendingReboot`). */
+  kindChanged(jobId: string): void {
+    for (const id of new Set([...this.handles.keys(), ...this.starting.keys()])) {
+      const meta = this.store.oneKindJobOf(id) === jobId ? this.store.getSession(id) : null
+      if (meta) this.kindRearm(meta)
+    }
+  }
+
+  /** Only a Claude project thread took anything of the kind at its spawn (its repo's files on the system prompt): it
+   *  alone is put down at its next turn start. Every other thread's kind is read by the host at the call. */
+  private kindRearm(meta: SessionMeta): void {
+    if (meta.provider === 'claude' && projectThread(meta) && (this.handles.has(meta.id) || this.starting.has(meta.id))) this.kindReboot.add(meta.id)
+  }
+
+  /** When a root's repo files were last asked for and the remote gave no answer: asked again no sooner than this. */
+  private kindTextTried = new Map<string, number>()
+
+  /**
+   * Before a spawn: a project thread of the kind whose tree's root never had its repo's instruction files read (the
+   * backfill stamps without them, and so does a birth while his switch was off) reads them now, once, from the remote's
+   * commit (work/oneKind.ts `repoInstructionsAt`), and keeps them with the root's stamp. A remote that gives no answer
+   * is asked again at a later spawn, no sooner than `KIND_TEXT_RETRY_MS`.
+   */
+  private async kindTextDue(meta: SessionMeta): Promise<void> {
+    // Only Claude's spawn carries them (drivers/claude.ts `withRepoInstructions`): no other harness waits on a remote.
+    if (meta.provider !== 'claude' || !projectThread(meta) || !this.kindLive(meta.id)) return
+    const root = meta.parentId ? this.store.getSession(this.rootSessionOf(meta.id)) : meta
+    if (!root || !projectThread(root) || !this.store.oneKindTextDue(root.id)) return
+    const tried = this.kindTextTried.get(root.id)
+    if (tried !== undefined && Date.now() - tried < KIND_TEXT_RETRY_MS) return
+    const project = root.projectId ? this.store.getProject(root.projectId) : null
+    const text = await repoInstructionsAt(root.cwd, project?.branch ?? null)
+    // No answer from the remote keeps nothing: a later spawn asks again, so one bad moment never costs the files for good.
+    if (text === null) this.kindTextTried.set(root.id, Date.now())
+    else {
+      this.kindTextTried.delete(root.id)
+      this.store.setOneKindInstructions(root.id, text)
     }
   }
 
@@ -5698,8 +5810,11 @@ export class SessionRegistry {
       facts.host = site.from.host
       facts.links = () => site.links
     }
-    // A start from a thread of the kind reads his flip afresh first: turned off, the start is the older marked thread.
-    if (params.startedBy && !params.parentId) await this.kindLiveNow(params.startedBy)
+    // A start from a thread of the kind reads his switch afresh first: turned off, the start is the older marked thread.
+    // So is one whose job this computer cannot answer for now (`kindStartBlock`): the kind refuses no start the older
+    // kind made. Only this create reads the kind as off; the starter stays what it is.
+    const kindBlock = params.startedBy && !params.parentId && (await this.kindLiveNow(params.startedBy)) ? await this.kindStartBlock(params.startedBy, project ?? null, workspace ?? null) : null
+    if (kindBlock !== null) facts.oneKind = () => false
     const stamped = stampScope(facts, {
       inherited: internal.linkFrom,
       asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },
@@ -5868,24 +5983,33 @@ export class SessionRegistry {
     const writer = internal.writer?.kind === 'thread' ? internal.writer : null
     const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
     if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
-    // One kind of thread (work/oneKind.ts): stamped once, before the insert, and kept with the row; what it may do
-    // beyond the older kind follows his flip as it is now (`kindLive`).
+    // One kind of thread (work/oneKind.ts): its job is stamped once, before the insert, and kept with the row; whether
+    // it is the kind follows his switch as it is now (`kindLive`).
     const kindJob = await this.oneKindJob(meta, stamp?.workspace ?? null)
     // A root project thread of the kind keeps its repo's instruction files as the remote's commit holds them; a subagent
-    // reads its root's (`setOneKindSource` below), so the text is stored once.
-    const kindText = kindJob && !meta.parentId && projectThread(meta) ? await repoInstructionsAt(meta.cwd, project?.branch ?? null) : null
+    // reads its root's (`setOneKindSource`), so the text is stored once. Not read while his switch is off (`kindTextDue`).
+    // Only Claude reads them from here (drivers/claude.ts `withRepoInstructions`): no other harness waits on the remote.
+    const kindText = kindJob?.on && !meta.parentId && projectThread(meta) && meta.provider === 'claude' ? await repoInstructionsAt(meta.cwd, project?.branch ?? null) : null
     // A model-test attempt, and any thread under one (modelTests/fence.ts): marked before its row exists, so no
     // list, push or notice ever carries it. Never a Work thread or a batch's. A thread under an attempt takes its
     // attempt's fence; a fenced one runs only on a harness the fence is proven on.
     // The thread a plan of an attempt's names as its planner takes the mark too, by whatever way it was made.
     const trial = internal.trial ? { attemptId: internal.trial, fenced: internal.trialFenced !== false } : (trialMarkOf(params.parentId) ?? trialMarkOf(params.startedBy) ?? trialMarkOf(planner?.id))
     if (trial) {
-      const refused = trialProviderRefusal(meta.provider, trial.fenced) ?? (stamp || linkFrom ? 'refused: a model-test attempt is never a Work thread or a linked one' : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
+      const refused = trialProviderRefusal(meta.provider, trial.fenced) ?? (stamp || linkFrom ? "refused: a model-test attempt is never a job's thread or a linked one" : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
       if (refused) throw new Error(refused)
       markTrial(id, trial.attemptId, trial.fenced)
     }
     this.store.insertSession(meta)
-    if (kindJob) this.store.markOneKind(id, kindJob, kindText)
+    if (kindJob) this.store.markOneKind(id, kindJob.id, kindText)
+    // A start that fell back to the older marked thread is said, not silent: logged with the reason, and its starter's
+    // answer carries one line (`kindNoteOf`), since the thread it made lacks the job's tools for good.
+    if (kindBlock !== null && marked(meta) && !projectThread(meta)) {
+      console.log(`[sessions] ${id}: started with the repo's tools alone, not its job's (${kindBlock})`)
+      this.kindNotes.set(id, `this thread has the repo's tools but not the job's: this computer could not answer for the job just now (${kindBlock}). A thread started once that is put right has both.`)
+    }
+    // Asked at birth and the remote gave no answer: its first spawn does not ask a second time at once.
+    if (kindJob?.on && kindText === null && !meta.parentId && projectThread(meta) && meta.provider === 'claude') this.kindTextTried.set(id, Date.now())
     if (internal.sisterOf) this.store.setSisterOf(id, internal.sisterOf)
     // A start his lowest effort raised: the thread hears it ahead of its first message, and its starter reads `floorNoteOf`.
     if (floored.note) {
@@ -8804,12 +8928,17 @@ export class SessionRegistry {
   /** The Work mount checks a stand-in against this host and the job’s home. */
   withJobLinks?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
   jobGuidance?: Pick<import('./work/home/guidance').StandInGuidance, 'prepare' | 'changed'>
-  withJobSettings?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
+  /** `run` is told when the home gave no answer (`missing`); the settings it reads then are the unanswered ones. */
+  withJobSettings?: <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>) => Promise<T>
   checkStandIn?: (row: WorkspaceMeta) => Promise<void>
-  /** Whether his flip is on for this job now, read at its home (work/oneKind.ts); absent: no thread is born the one kind. */
+  /** Whether one kind of thread is on for this job now, read at its home (work/oneKind.ts): on unless he turned it off,
+   *  a silent home its last word. Absent (Work not mounted): no thread is the one kind. */
   oneKindAt?: (job: WorkspaceMeta) => Promise<boolean>
   /** The same, as the host last knew it, without waiting (work/ctx.ts); absent: off. */
   oneKindNow?: (jobId: string) => boolean
+  /** A stand-in heard its job's home answer its settings (home/calls.ts): every such answer is its last word on the
+   *  switch, whatever the answer was asked for. */
+  oneKindHeard?: (jobId: string, on: boolean) => void
   projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean }
   projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'departure' | 'arrival'>
   prepareRepoTools?: (sessionId: string) => Promise<void>
@@ -8839,7 +8968,7 @@ export class SessionRegistry {
     if (tree.some(s => marked(s) && (!projectThread(s) || !projectThread(tree[0])))) throw new WorkRefused("refused: a thread a job's thread started stays on its host; the thread stays here.")
     const work = tree.some(s => sessionScopeOf(s) === 'work' || projectThread(s))
     const gate = this.workMove
-    if (work && !gate) throw new WorkRefused('refused: this host cannot check that the other host keeps a Work thread a Work thread; the thread stays here.')
+    if (work && !gate) throw new WorkRefused("refused: this host cannot check that the other host keeps a job's thread in its job; the thread stays here.")
     freeze(ids)
     if (work && gate) {
       const to = this.store.movingTo(rootId)
@@ -8855,7 +8984,7 @@ export class SessionRegistry {
       if (refusal) {
         gate.thaw(ids)
         this.thawed(ids)
-        throw new WorkRefused(`refused: this Work thread stays here: ${refusal}`)
+        throw new WorkRefused(`refused: this thread stays here: ${refusal}`)
       }
     }
     // The threads it leaves here keep its line, as a delete's do: its rows go with it.
@@ -8887,6 +9016,7 @@ export class SessionRegistry {
       this.store.setSetting(`${LINE_PREFIX}${id}`, null)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
+      this.kindReboot.delete(id)
       this.pendingApprovals.delete(id)
       this.dropHeldQuestions(id)
       this.lastActivity.delete(id)
@@ -8917,6 +9047,13 @@ export class SessionRegistry {
   arrived(ids: string[]): void {
     // A stop that came with it is on the books here, his (limitMove.ts lands it so).
     this.resumer.reload(ids)
+    // One kind of thread: the stamp does not travel (a job's row has another id here), so each takes this host's, by
+    // the birth rule. A fault leaves it the older walled kind until the next boot's backfill.
+    try {
+      this.stampFromBefore(ids)
+    } catch (err) {
+      console.error(`[sessions] one kind of thread: stamping arrived threads failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
     for (const id of ids) {
       const fold = this.store.getFold(id)
       if (fold) this.folds.set(id, fold)
@@ -8996,6 +9133,7 @@ export class SessionRegistry {
       this.store.setSetting(`${STOP_MARK}${id}`, null)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
+      this.kindReboot.delete(id)
       this.pendingApprovals.delete(id)
       this.dropHeldQuestions(id)
       this.subscribers.delete(id)
@@ -9014,6 +9152,8 @@ export class SessionRegistry {
       this.forgetRuns(id)
       this.notices.delete(id)
       this.floorNotes.delete(id)
+      this.kindNotes.delete(id)
+      this.kindTextTried.delete(id)
       this.notesReminded.delete(id)
       this.turnCommitted.delete(id)
       this.turnNoted.delete(id)
@@ -9567,6 +9707,7 @@ export class SessionRegistry {
       return false
     }
     this.pendingReboot.delete(sessionId)
+    this.kindReboot.delete(sessionId)
     // The failure this continue is for: one that lands while the nudge goes out is a new stop, and keeps its card, its hold and its row.
     const failed = this.failureGen.get(sessionId) ?? 0
     await this.dropHandle(sessionId, { replacing: true })
@@ -9716,7 +9857,7 @@ export class SessionRegistry {
   /** `model`: the model this turn goes on when the row does not say it yet (his word taking a nudge's model). */
   private staleHandle(sessionId: string, model?: string): boolean {
     if (!this.handles.has(sessionId)) return false
-    if (this.pendingReboot.has(sessionId)) return true
+    if (this.pendingReboot.has(sessionId) || this.kindReboot.has(sessionId)) return true
     if (this.pinMoved.has(sessionId) && !this.watching.get(sessionId)?.length) return true
     const owed = this.handles.get(sessionId)?.needsReboot?.()
     if (owed) {
@@ -9754,6 +9895,7 @@ export class SessionRegistry {
     if (this.closed) return
     if (!this.staleHandle(sessionId, model)) return
     this.pendingReboot.delete(sessionId)
+    this.kindReboot.delete(sessionId)
     this.pinMoved.delete(sessionId)
     await this.dropHandle(sessionId, { replacing: true })
   }
@@ -9978,10 +10120,24 @@ export class SessionRegistry {
             this.settleGoneHarness(sessionId)
           }
         })
+        // A stamped project thread whose repo files were never read takes them at this spawn (the backfill's threads).
+        // On a stand-in only after the job's home answered its settings: his off there is heard first (`oneKindHeard`).
+        const kindText = async (): Promise<void> => {
+          await this.kindTextDue(meta).catch(() => {})
+          if (this.closed) throw new BootStopped()
+        }
         const job = meta.scope === 'work' ? workHomeOfSession(this.scopeFacts(), meta)
           : projectThread(meta) ? await this.projectSites?.confirm(meta) : null
-        if (!job || typeof job === 'string' || !job.home || !this.withJobSettings) return start()
+        if (!job || typeof job === 'string' || !job.home || !this.withJobSettings) {
+          await kindText()
+          return start()
+        }
         return this.withJobSettings(job, async () => {
+          await kindText()
+          // The home's answer just above may have moved the switch and marked this very thread: this spawn is the
+          // fresh one, so it owes itself no second for the kind. A reboot owed for any other reason (a tune or his
+          // rules saved while this boot ran) is not the kind's to clear: it stands.
+          this.kindReboot.delete(sessionId)
           if (meta.agentType !== 'reviewer') await this.prepareRepoTools?.(sessionId)
           if (this.closed) throw new BootStopped()
           return start()
@@ -10263,7 +10419,8 @@ export class SessionRegistry {
       // A pin that landed mid-turn waits here too (pinMoved).
       if (event.status === 'idle' || event.status === 'error') {
         const owed = this.pendingReboot.delete(sessionId)
-        if (this.pinMoved.delete(sessionId) || owed) void this.dropHandle(sessionId)
+        const kindOwed = this.kindReboot.delete(sessionId)
+        if (this.pinMoved.delete(sessionId) || owed || kindOwed) void this.dropHandle(sessionId)
       }
     }
     // The task fold is taken before the insert, so a warm-up it starts

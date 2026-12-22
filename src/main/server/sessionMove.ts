@@ -332,7 +332,7 @@ export function workLandingRefusal(
   landing: { name: string; path: string; sector: string | null; link_id: string | null; sectorOwner?: string },
   sameFolder: (senderPath: string) => boolean
 ): string | null {
-  if (!home) return `the thread has no Work workspace on the other host and would join ${landing.name} here`
+  if (!home) return `the thread has no workspace for its job on the other host and would join ${landing.name} here`
   if (!home.sector && !home.workspaceLinkId && !home.workspaceName && !home.workspacePath) return `a Work Chat would land in ${landing.name}, a job's workspace on this host`
   const job = home.sector ?? home.workspaceName ?? 'another job'
   const other = `the thread is from ${job} and would land in ${landing.name}, another job's workspace on this host`

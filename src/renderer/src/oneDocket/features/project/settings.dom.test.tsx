@@ -181,7 +181,7 @@ it.each([true, false])("keeps retained folders and orphaned drafts out of remova
 it("Purdue's sheet holds the limit on who reads its threads and no flip, only once its links are read", async () => {
   mount(home, {}, false, "ready");
   expect((await screen.findByRole("switch", { name: "Keep threads to this job" })).getAttribute("aria-checked")).toBe("true");
-  expect(screen.queryByRole("switch", { name: "One kind of thread" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "Keep work and code apart" })).toBeNull();
   cleanup();
   mount(home);
   await screen.findByText("Lives on the box");

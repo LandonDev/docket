@@ -782,7 +782,7 @@ it('opens only the live job link, keeps its private tree and press rule through 
     const child = await registry.create({ parentId: thread.id }, { eager: false })
     const get = (id: string) => store.getSession(id)
     expect(projectPressUp(get, child.id)).toBe(false)
-    expect(workBridgeRefusal('app.mergeBranch', { sessionId: thread.id }, get)).toContain('not a Work')
+    expect(workBridgeRefusal('app.mergeBranch', { sessionId: thread.id }, get)).toContain("not a tool of a job's thread")
     await expect(call('other')).rejects.toThrow(/other is not linked/)
     await expect(call(ws.id, 'unknown')).rejects.toThrow(/not a project/)
     expect(get(thread.id)?.openedRepo).toBeUndefined()
@@ -801,7 +801,7 @@ it('opens only the live job link, keeps its private tree and press rule through 
     expect(await call()).toEqual(result)
     expect(workScopeEnv(updated)).toMatchObject({ TEMP_CODE_SCOPE: 'work', TEMP_CODE_REPO_OPEN: '1' })
     expect(workBridgeRefusal('app.mergeBranch', { sessionId: thread.id }, get)).toBeNull()
-    expect(workBridgeRefusal('app.batchGate', { sessionId: thread.id }, get)).toContain('not a Work')
+    expect(workBridgeRefusal('app.batchGate', { sessionId: thread.id }, get)).toContain("not a tool of a job's thread")
     expect(get(child.id)).toMatchObject({ projectPress: true })
     const later = await registry.create({ parentId: thread.id }, { eager: false })
     const grandchild = await registry.create({ parentId: later.id }, { eager: false })
@@ -809,7 +809,7 @@ it('opens only the live job link, keeps its private tree and press rule through 
     for (const id of [child.id, later.id, grandchild.id]) {
       expect(get(id)?.openedRepo).toBeUndefined()
       expect(projectPressUp(key => key === id ? get(id) : null, id)).toBe(true)
-      expect(workBridgeRefusal('app.mergeBranch', { sessionId: id }, get)).toContain('not a Work')
+      expect(workBridgeRefusal('app.mergeBranch', { sessionId: id }, get)).toContain("not a tool of a job's thread")
     }
     const reviewer = await registry.create({ parentId: thread.id, agentType: 'reviewer' }, { cwd: tree, eager: false })
     expect(reviewer.cwd).toBe(tree)

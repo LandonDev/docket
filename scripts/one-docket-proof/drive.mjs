@@ -1,4 +1,5 @@
 import { createServer, request } from 'node:http'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -270,6 +271,97 @@ async function batch(dir, peer) {
   return { results }
 }
 
+/** A thread's stamp for one kind of thread as the copy holds it, and what its mark says: no name, no path. */
+export const KIND_ROW = `SELECT s.scope, s.is_master master, s.thread_type type,
+  json_extract(s.link_from, '$.by') markedBy, json_extract(s.link_from, '$.projectSector') IS NOT NULL carriesJob,
+  k.session_id IS NOT NULL stamped, k.instructions IS NOT NULL textRead, length(k.instructions) textBytes
+  FROM sessions s LEFT JOIN session_one_kind k ON k.session_id = s.id WHERE s.id = ?`
+/** The stamps on the copy, counted: every one of them, by what the thread is, and the fenced threads left without one. */
+export const KIND_COUNTS = `SELECT
+  (SELECT count(*) FROM session_one_kind) stamps,
+  (SELECT count(*) FROM session_one_kind k JOIN sessions s ON s.id = k.session_id WHERE s.scope = 'work') workThreads,
+  (SELECT count(*) FROM session_one_kind k JOIN sessions s ON s.id = k.session_id WHERE s.scope <> 'work') projectThreads,
+  (SELECT count(*) FROM session_one_kind k JOIN sessions s ON s.id = k.session_id WHERE s.is_master = 1) masters,
+  (SELECT count(*) FROM session_one_kind k JOIN workspaces w ON w.id = k.workspace_id WHERE w.sector = 'purdue') purdue,
+  (SELECT count(*) FROM sessions s WHERE (s.scope = 'work' OR json_extract(s.link_from, '$.by') = 'thread')
+    AND s.id NOT IN (SELECT session_id FROM session_one_kind)) fencedUnstamped`
+function kindRead(base, sql, ...args) {
+  const db = new DatabaseSync(base + '/data/docket.db', { readOnly: true })
+  try {
+    return db.prepare(sql).get(...args)
+  } finally {
+    db.close()
+  }
+}
+/** A thread id as a proof may name it: one of the copy's own rows, never a path or a statement. */
+export function kindThread(input) {
+  if (input === undefined || input === '') return undefined
+  if (typeof input !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input)) throw Error('Unsupported thread id')
+  return input
+}
+
+/**
+ * One kind of thread on the copy (docs/agents/workspace-links.md "One kind of thread"). It reports the stamps the
+ * boot's backfill left (`stamps`), and for a thread he names the row of it (`thread`): a thread from before the kind
+ * must carry a stamp with no press. Then a thread of one of his jobs starts a thread in a repo linked to that job
+ * (`app_start_thread {workspaceId}`) twice: with the job as it stands (nothing stored: the kind is on), and with his
+ * limit switched on by the copy's owner key (`oneKind: false`), which is put back. Each reports the tools its thread
+ * was offered and its row. His own repos are read-only in the run's namespace and a started thread needs a worktree
+ * of its own, so the repo is a scratch one this proof makes and links to the job on the copy alone.
+ */
+async function oneKind(dir, threadId) {
+  const host = client(dir)
+  const base = { provider: 'codex', model: 'gpt-6.3-astra', threadType: 'chat' }
+  const spaces = await host('workspace.list')
+  const links = (await host('work.links.list')).links ?? []
+  const job = spaces.find((w) => w.kind === 'work' && w.sector && w.sector !== 'purdue' && !w.home && links.some((l) => l.workWorkspaceId === w.id))
+  if (!job) throw Error('Expected a job with a linked repo')
+  const here = links.find((l) => l.workWorkspaceId === job.id).workHost
+  const before = (await host('work.workspace.get', { workspaceId: job.id })).oneKind
+  // A scratch repo with a remote that holds a CLAUDE.md, linked to the job by the copy's owner.
+  // A name of its own, so the proof runs again on the same pair.
+  const path = dir + '/kind-repo-' + randomBytes(4).toString('hex')
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=proof', '-c', 'user.email=proof@localhost', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
+  mkdirSync(path + '-seed', { recursive: true })
+  git(path + '-seed', 'init', '-q', '-b', 'main')
+  writeFileSync(path + '-seed/CLAUDE.md', 'Proof repo: run the tests.\n')
+  git(path + '-seed', 'add', '-A')
+  git(path + '-seed', 'commit', '-qm', 'first')
+  execFileSync('git', ['clone', '-q', '--bare', path + '-seed', path + '-remote.git'])
+  execFileSync('git', ['clone', '-q', path + '-remote.git', path])
+  const code = await host('workspace.create', { path, name: 'Proof repo' })
+  await host('work.links.set', { workWorkspaceId: job.id, code: { host: here, workspaceId: code.id, name: 'Proof repo' }, linked: true })
+  const row = (id) => ({ ...kindRead(dir, KIND_ROW, id), linkedRepo: stored(dir, id)?.repos })
+  const pass = async (label) => {
+    const child = turn(dir, [])
+    const parent = turn(dir, [{ tool: 'app_start_thread', args: { ...base, title: 'Proof thread: in the linked repo', workspaceId: code.id, firstMessage: child.text } }])
+    const session = await host('session.create', { ...base, permission: 'auto', title: 'Proof thread: of the job', workspaceId: job.id })
+    await host('session.send', { sessionId: session.id, text: parent.text })
+    const report = await parent.result()
+    const reply = report.results[0].result
+    const starter = { tools: report.tools, servers: report.servers, row: row(session.id) }
+    if (reply.isError) return { case: label, starter, refused: (reply.content?.map((c) => c.text).join(' ') ?? '').slice(0, 500) }
+    const kid = await child.result()
+    return { case: label, starter, started: { tools: kid.tools, servers: kid.servers, row: row(kid.sessionId) } }
+  }
+  const results = []
+  try {
+    results.push(await pass('as the job stands'))
+    await host('work.workspace.set', { workspaceId: job.id, patch: { oneKind: false } })
+    results.push(await pass('his limit on'))
+  } finally {
+    // As it stood: what he stored, or on where he stored nothing (the kit cannot unset a key; on reads the same).
+    await host('work.workspace.set', { workspaceId: job.id, patch: { oneKind: before !== false } })
+    await host('work.links.set', { workWorkspaceId: job.id, code: { host: here, workspaceId: code.id }, linked: false }).catch(() => {})
+  }
+  for (const r of results) {
+    const mine = new Set(r.starter.tools)
+    if (r.started) r.started.beyondStarter = r.started.tools.filter((t) => !mine.has(t))
+    if (r.started) r.started.jobTools = r.started.tools.filter((t) => /^(files_|doc_|mail_|outbox_|work_)/.test(t)).length
+  }
+  return { results, sector: job.sector, stored: before ?? null, stamps: kindRead(dir, KIND_COUNTS), ...(threadId ? { thread: kindRead(dir, KIND_ROW, threadId) ?? null } : {}) }
+}
+
 /** A process that still runs: there, and no zombie waiting to be reaped. */
 function alive(pid) {
   try {
@@ -375,8 +467,9 @@ export async function control(dir, peer) {
       let body = ''
       for await (const block of req) body += block
       const input = JSON.parse(body)
-      const output = input.away ? await away(dir, input.away) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : input.running === true ? await running(dir) : await drive(dir, peer, input)
-      if (output.results.some((r) => r.result?.isError) || (input.running === true && output.ok === false)) res.writeHead(422)
+      const output = input.away ? await away(dir, input.away) : input.onekind === true ? await oneKind(dir, kindThread(input.thread)) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : input.running === true ? await running(dir) : await drive(dir, peer, input)
+      // A refused start is a failure of the one-kind proof (a batch's own cases name the refusals they expect).
+      if (output.results.some((r) => r.result?.isError || (input.onekind === true && r.refused)) || (input.running === true && output.ok === false)) res.writeHead(422)
       res.end(JSON.stringify(output) + '\n')
     } catch (e) {
       res.writeHead(400)
@@ -392,7 +485,8 @@ if (process.argv[1] === import.meta.filename) {
   const batchRun = process.argv[2] === 'batch' || process.argv[2] === 'plan'
   const planRun = process.argv[2] === 'plan'
   const runningRun = process.argv[2] === 'running'
-  const [name, target, sector, raw = '[{"tool":"files_places"}]', type] = process.argv.slice(awayRun || batchRun || runningRun ? 3 : 2)
+  const kindRun = process.argv[2] === 'onekind'
+  const [name, target, sector, raw = '[{"tool":"files_places"}]', type] = process.argv.slice(awayRun || batchRun || runningRun || kindRun ? 3 : 2)
   if (ownedRun(name).mode !== 'pair') throw Error('Expected a named pair')
   const dir = root + '/' + name
   if (!read(dir + '/ready.json').peer) throw Error('Start proof pair first')
@@ -402,5 +496,6 @@ if (process.argv[1] === import.meta.filename) {
   })
   // `away NAME JSON`: the second argument is the steps.
   // `batch NAME`, `plan NAME` and `running NAME`: no more arguments.
-  req.end(JSON.stringify(runningRun ? { running: true } : planRun ? { plan: true } : batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
+  // `onekind NAME [THREAD]`: the second argument is a thread of the copy to report the stamp of.
+  req.end(JSON.stringify(kindRun ? { onekind: true, thread: kindThread(target) } : runningRun ? { running: true } : planRun ? { plan: true } : batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
 }

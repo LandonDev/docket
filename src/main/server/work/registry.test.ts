@@ -209,12 +209,12 @@ describe('with the Work switch on', () => {
     expect(await registry.create({ threadType: 'project-plan', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'project-plan', workspaceId: purdue.id, cwd: purdue.path, planPath: projectPlanPathFor(purdue.path) })
     expect(await registry.create({ threadType: 'prototype', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'prototype', workspaceId: purdue.id, cwd: purdue.path })
     await expect(registry.create({ threadType: 'orchestration', workspaceId: purdue.id })).rejects.toThrow(/a chat, a research, a planning, a project-plan, an implementation or a prototype thread/)
-    await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/not offered for Work/)
+    await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/not offered in a job/)
     // Codex and Muse are offered: the bridge answers only as its own thread (docs/agents/app-bridge.md), and each harness is fenced
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'codex', model: 'gpt-6.1-sol' })).toMatchObject({ scope: 'work', provider: 'codex' })
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'muse', model: 'muse-wonder-full-1.0' })).toMatchObject({ scope: 'work', provider: 'muse' })
     // Antigravity is fenced too (antigravityWork.ts), offered only where agy is installed and signed in
-    await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'antigravity', model: 'gemini-4-carbon' })).rejects.toThrow(/Antigravity is not offered for Work: agy is not installed and signed in/)
+    await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'antigravity', model: 'gemini-4-carbon' })).rejects.toThrow(/Antigravity is not offered in a job: agy is not installed and signed in/)
     setAntigravityHost({ installed: true, signedIn: true })
     try {
       expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'antigravity', model: 'gemini-4-carbon' })).toMatchObject({ scope: 'work', provider: 'antigravity' })
@@ -233,7 +233,7 @@ describe('with the Work switch on', () => {
     expect(registry.get(thread.id)).toMatchObject({ threadType: 'planning', scope: 'work' })
     await registry.retype(thread.id, 'research')
     expect(registry.get(thread.id)?.threadType).toBe('research')
-    await expect(registry.send(thread.id, 'hi', { provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/not offered for Work/)
+    await expect(registry.send(thread.id, 'hi', { provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/not offered in a job/)
     expect(registry.get(thread.id)?.provider).toBe('claude')
     expect(booted.some((b) => b.startsWith('cursor:'))).toBe(false)
   })
@@ -274,7 +274,7 @@ describe('with the Work switch on', () => {
     const before = registry.list().length
     for (const planPath of [codePlan.planPath!, otherJob.planPath!, join(root, 'anywhere.md')]) {
       const refused = await appStartThread(registry, registry.get(parent.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it', planPath } as never)
-      expect(refused).toBe(`refused: a Work build works only from a plan of its own workspace (purdue); ${planPath} is not one. Leave planPath out, or name the plan one of its planning threads wrote.`)
+      expect(refused).toBe(`refused: a build in a job works only from a plan of its own workspace (purdue); ${planPath} is not one. Leave planPath out, or name the plan one of its planning threads wrote.`)
     }
     expect(registry.list()).toHaveLength(before)
     expect(registry.get(codePlan.id)?.implementationId ?? null).toBeNull()
@@ -317,7 +317,7 @@ describe('with the Work switch on', () => {
     await new Promise((r) => setTimeout(r, 0))
     db.prepare(`UPDATE sessions SET provider = 'cursor', model = 'composer-2.5' WHERE id = ?`).run(thread.id)
     ;(registry as unknown as { handles: Map<string, unknown> }).handles.delete(thread.id)
-    await expect(registry.send(thread.id, 'hi')).rejects.toThrow(/not offered for Work/)
+    await expect(registry.send(thread.id, 'hi')).rejects.toThrow(/not offered in a job/)
     expect(booted.filter((b) => b.startsWith('cursor:'))).toEqual([])
   })
 
@@ -343,9 +343,9 @@ describe('with the Work switch on', () => {
       const parent = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id }, 'do the thing')
       const start = (over: Record<string, unknown>) => appStartThread(registry, registry.get(parent.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'carry on', ...over } as never)
       const before = registry.list().length
-      expect(await start({ projectId })).toMatch(/^refused: project "main" is outside this Work thread's workspace/)
+      expect(await start({ projectId })).toMatch(/^refused: project "main" is outside this thread's workspace/)
       expect(await start({ projectId: cosmicProject.id })).toMatch(/^refused: project "budget" is outside/)
-      expect(await start({ provider: 'cursor', model: 'auto' })).toMatch(/not offered for Work/)
+      expect(await start({ provider: 'cursor', model: 'auto' })).toMatch(/not offered in a job/)
       expect(registry.list()).toHaveLength(before)
       const started = (await start({})) as { threadId: string }
       expect(registry.get(started.threadId)).toMatchObject({ scope: 'work', workspaceId: purdue.id, startedBy: parent.id, parentId: null, cwd: purdue.path })
@@ -361,7 +361,7 @@ describe('with the Work switch on', () => {
       const parent = await registry.create({ threadType: 'chat', workspaceId: purdue.id })
       await expect(registry.create({ parentId: parent.id, projectId, cwd: path })).rejects.toThrow(/is outside it/)
       await expect(registry.create({ startedBy: parent.id, threadType: 'chat', projectId })).rejects.toThrow(WorkRefused)
-      await expect(registry.create({ startedBy: parent.id, threadType: 'chat', scope: 'code' })).rejects.toThrow(/is a Work thread/)
+      await expect(registry.create({ startedBy: parent.id, threadType: 'chat', scope: 'code' })).rejects.toThrow(/is a thread of that job/)
       // a child whose cwd is a code folder still belongs to the parent's workspace
       const child = await registry.create({ parentId: parent.id, cwd: path })
       expect(child).toMatchObject({ scope: 'work', workspaceId: purdue.id })
@@ -399,13 +399,13 @@ describe('with the Work switch on', () => {
       const codeMaster = await registry.create({ threadType: 'chat', projectId, master: true })
       const code = await registry.create({ threadType: 'chat', projectId })
       const work = await registry.create({ threadType: 'chat', workspaceId: purdue.id })
-      expect(() => registry.setBatchMembership(code.id, workMaster.id)).toThrow(/one scope/)
+      expect(() => registry.setBatchMembership(code.id, workMaster.id)).toThrow(/holds the threads of its own job/)
       expect(() => registry.setBatchMembership(work.id, codeMaster.id)).toThrow(WorkRefused)
       expect(() => registry.setBatchMembership(work.id, 'a-master-on-another-host')).toThrow(WorkRefused)
       registry.setBatchMembership(work.id, workMaster.id)
       registry.setBatchMembership(code.id, codeMaster.id)
       expect(registry.get(work.id)?.masterId).toBe(workMaster.id)
-      await expect(registry.create({ threadType: 'chat', projectId, masterId: workMaster.id })).rejects.toThrow(/one scope/)
+      await expect(registry.create({ threadType: 'chat', projectId, masterId: workMaster.id })).rejects.toThrow(/holds the threads of its own job/)
     })
   })
 
@@ -570,7 +570,7 @@ describe('with the Work switch on', () => {
           for (const id of ids) db.prepare(`UPDATE sessions SET moving_to = NULL, move_id = NULL WHERE id = ?`).run(id)
         }
       }
-      await expect(registry.freezeForMove(thread.id, freeze)).rejects.toThrow(`this Work thread stays here: env_mac runs a build from before Work (asked about ${thread.id})`)
+      await expect(registry.freezeForMove(thread.id, freeze)).rejects.toThrow(`this thread stays here: env_mac runs a build from before Work (asked about ${thread.id})`)
       expect(thawed).toEqual([[thread.id]])
       expect(movingTo(thread.id)).toBeNull()
       // a check that throws is a refusal too

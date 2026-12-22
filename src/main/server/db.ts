@@ -94,7 +94,7 @@ export function openDb(path: string): DatabaseSync {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
-    -- One kind of thread (work/oneKind.ts): stamped once at birth, read by the host alone, never sent on the wire.
+    -- One kind of thread (work/oneKind.ts): one row per thread that carries its job, read by the host alone, never sent on the wire.
     CREATE TABLE IF NOT EXISTS session_one_kind (
       session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
       workspace_id TEXT NOT NULL,
@@ -583,7 +583,7 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE sessions ADD COLUMN project_press INTEGER`,
     // JSON LinkFrom: the other side of a workspace link this thread came across, stamped once (docs/agents/workspace-links.md).
     `ALTER TABLE sessions ADD COLUMN link_from TEXT`,
-    // A root project thread of the one kind's repo instructions, as born (work/oneKind.ts); NULL for every other row.
+    // A root project thread of the one kind's repo instructions (work/oneKind.ts); NULL until read, '' when it has none.
     `ALTER TABLE session_one_kind ADD COLUMN instructions TEXT`,
     // JSON: what a Work subagent works on, with each thing's private source (work/working.ts); host-only, never on the row's meta.
     `ALTER TABLE sessions ADD COLUMN working_json TEXT`,
@@ -1439,26 +1439,43 @@ export class Store {
     return meta
   }
 
-  /** Stamp a thread the one kind, at its birth (work/oneKind.ts). `workspaceId` is the job whose flip it was born under;
-   *  `instructions` its repo's instruction files as its fresh checkout held them. */
+  /** Stamp a thread the one kind (work/oneKind.ts), at its birth or by the backfill; a second stamp changes nothing.
+   *  `workspaceId` is its job on this host. `instructions` is its repo's instruction files as the remote held them:
+   *  null while they were never read, '' once read and found none. */
   markOneKind(sessionId: string, workspaceId: string, instructions: string | null = null): void {
     this.stmt('INSERT OR IGNORE INTO session_one_kind (session_id, workspace_id, instructions, created_at) VALUES (?, ?, ?, ?)')
-      .run(sessionId, workspaceId, instructions || null, Date.now())
+      .run(sessionId, workspaceId, instructions, Date.now())
   }
 
-  /** The repo instructions a thread of the one kind was born with, or null. */
+  /** The repo instructions kept with a thread's stamp, or null (none read, or none there). */
   oneKindInstructions(sessionId: string): string | null {
-    return (this.stmt('SELECT instructions FROM session_one_kind WHERE session_id = ?').get(sessionId) as { instructions: string | null } | undefined)?.instructions ?? null
+    return (this.stmt('SELECT instructions FROM session_one_kind WHERE session_id = ?').get(sessionId) as { instructions: string | null } | undefined)?.instructions || null
   }
 
-  /** The job a thread of the one kind was born under, or null. */
+  /** Whether a stamped thread's repo instructions were never read: the backfill stamps without them. */
+  oneKindTextDue(sessionId: string): boolean {
+    return !!this.stmt('SELECT 1 FROM session_one_kind WHERE session_id = ? AND instructions IS NULL').get(sessionId)
+  }
+
+  /** Keep the repo instructions read for a stamped thread, once: a text already kept stands. */
+  setOneKindInstructions(sessionId: string, instructions: string): void {
+    this.stmt('UPDATE session_one_kind SET instructions = ? WHERE session_id = ? AND instructions IS NULL').run(instructions, sessionId)
+  }
+
+  /** The job a thread carries the stamp of, or null: no stamp. */
   oneKindJobOf(sessionId: string): string | null {
     return (this.stmt('SELECT workspace_id FROM session_one_kind WHERE session_id = ?').get(sessionId) as { workspace_id: string } | undefined)?.workspace_id ?? null
   }
 
-  /** Whether the thread was born the one kind. */
+  /** Whether the thread carries the stamp. */
   isOneKind(sessionId: string): boolean {
     return !!this.stmt('SELECT 1 FROM session_one_kind WHERE session_id = ?').get(sessionId)
+  }
+
+  /** The fenced threads with no stamp: Work threads and code threads a job's thread marked. The backfill's read. */
+  unstampedFenced(): string[] {
+    return (this.stmt(`SELECT id FROM sessions WHERE (scope = 'work' OR (link_from IS NOT NULL AND json_extract(link_from, '$.by') = 'thread'))
+      AND id NOT IN (SELECT session_id FROM session_one_kind)`).all() as { id: string }[]).map((r) => r.id)
   }
 
   openJobRepo(id: string, checkout: OpenedRepo | SessionRepo): SessionMeta {

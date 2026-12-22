@@ -344,7 +344,7 @@ describe('the fence a marked code thread runs inside', () => {
     const made = registry.get(into.threadId)!
     expect(made.cwd).not.toBe(project.cwd)
     expect(made.cwd).toContain(join('.temp-code', 'worktrees', `link-${made.id}`))
-    expect(await start(workThread.id, { workspaceId: project.workspaceId, provider: 'cursor', model: 'auto' })).toMatch(/not offered for Work/)
+    expect(await start(workThread.id, { workspaceId: project.workspaceId, provider: 'cursor', model: 'auto' })).toMatch(/not offered in a job/)
   })
 
   it('a marked thread with no project runs in its own worktree too: its report is never in the shared folder; a workspace that is no git checkout is refused (R1-O5)', async () => {
@@ -423,7 +423,7 @@ describe('the fence a marked code thread runs inside', () => {
     const purdue = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, title: 'Roster build', firstMessage: 'Export the Purdue roster with salaries' })) as { threadId: string }
     const theirs = (await start(cosmicThread.id, { workspaceId: code.id, projectId: project.id, title: 'Cosmic master' })) as { threadId: string }
     registry.setMaster(theirs.threadId, true)
-    expect(() => registry.setBatchMembership(purdue.threadId, theirs.threadId)).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(purdue.threadId, theirs.threadId)).toThrow(/a job's master holds the threads of its own job/)
     // A membership an older version let in: its settle reaches the master as state alone.
     store.updateSession(purdue.threadId, { masterId: theirs.threadId })
     const told: string[] = []
@@ -626,7 +626,7 @@ describe('supervision across a link', () => {
     const { code, workThread, codeThread } = await setup()
     const into = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
     registry.setMaster(into.threadId, true)
-    expect(() => registry.setBatchMembership(codeThread.id, into.threadId)).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(codeThread.id, into.threadId)).toThrow(/a job's master holds the threads of its own job/)
   })
 })
 
@@ -778,7 +778,7 @@ describe('the name is a word too (A R9-S4)', () => {
     await new Promise((r) => setTimeout(r, 0))
     const title = registry.get(build)!.title
     expect(title).toContain('Acme')
-    expect(() => registry.setBatchMembership(build, master.id)).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(build, master.id)).toThrow(/a job's master holds the threads of its own job/)
     // A batch saved before the refusal still has to keep its words from the settle.
     store.updateSession(build, { masterId: master.id })
     registry.setBatchMembership(codeThread.id, master.id)

@@ -136,7 +136,7 @@ export function agyNarrowRefusal(denied: readonly string[]): string | null {
 }
 
 /** The row's words when a Work thread's fence no longer holds. */
-export const agyFenceWords = (why: string): string => `Antigravity stopped: this Work thread's fence broke (${why}). Your next message starts it again inside the fence.`
+export const agyFenceWords = (why: string): string => `Antigravity stopped: this thread's fence broke (${why}). Your next message starts it again inside the fence.`
 
 /** A reply agy began by itself, silent this long with nothing running, is over. */
 export const OWN_REPLY_QUIET_MS = 2 * 60_000

@@ -82,8 +82,8 @@ const e = (
 
 // The project sheet owns this list. Classic has no destination for it in Settings search.
 export const PROJECT_SERVERS = e("job.servers", "job", "Servers", "Servers", "workspace", "host", [], "list");
-// His flip for one kind of thread (docs/agents/workspace-links.md), on the same sheet and kept off Classic's search the same way.
-export const PROJECT_ONE_KIND = e("job.oneKind", "job", "New threads", "One kind of thread", "workspace", "ws");
+// His limit on one kind of thread (docs/agents/workspace-links.md): off by default, on the same sheet and kept off Classic's search the same way.
+export const PROJECT_ONE_KIND = e("job.oneKind", "job", "Threads", "Keep work and code apart", "workspace", "ws");
 
 // Who reads this job's threads (docs/agents/workspace-links.md "Who reads what"); a refused read names it by this title (work/scope.ts).
 export const PROJECT_KEEP_THREADS = e("job.keepThreads", "job", "Threads", "Keep threads to this job", "workspace", "ws");

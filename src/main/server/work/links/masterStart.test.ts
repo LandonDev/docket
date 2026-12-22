@@ -135,7 +135,7 @@ describe('a Work thread starts a master', () => {
     expect(tools).toEqual(expect.arrayContaining(['adopt_thread', 'batch_rules', 'merge_branch']))
     expect(tools).not.toContain('batch_gate')
     const unmarked = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'his own')
-    expect(() => registry.setBatchMembership(unmarked.id, master.id)).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(unmarked.id, master.id)).toThrow(/a job's master holds the threads of its own job/)
     // a thread it starts is marked and in its batch
     const child = await made(master.id, { master: false })
     expect(child).toMatchObject({ masterId: master.id })

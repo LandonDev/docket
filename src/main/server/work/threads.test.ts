@@ -128,7 +128,7 @@ describe('ctx.threads.start', () => {
     // A routine's own effort reaches the create.
     expect(registry.get(await work.ctx.threads.start({ workspaceId: purdue, text: 'r', model: 'claude-opus-5-5', reasoning: 'max' }))).toMatchObject({ reasoning: 'max' })
     // a model of a harness with no fence is refused, whoever names it: the workspace's setting or the caller (Cursor; Codex is offered since F1)
-    await expect(work.ctx.threads.start({ workspaceId: purdue, text: 'x', model: 'composer-2.5' })).rejects.toThrow(/not offered for Work/)
+    await expect(work.ctx.threads.start({ workspaceId: purdue, text: 'x', model: 'composer-2.5' })).rejects.toThrow(/not offered in a job/)
     expect(registry.get(await work.ctx.threads.start({ workspaceId: purdue, text: 'e', model: 'gpt-6.1-sol' }))).toMatchObject({ scope: 'work', provider: 'codex' })
     const project = await registry.createProject(purdue, 'esports', 'local')
     expect(registry.get(await work.ctx.threads.start({ workspaceId: purdue, projectId: project.id, text: 'c' }))).toMatchObject({ scope: 'work', projectId: project.id })
@@ -150,7 +150,7 @@ describe('ctx.threads.start', () => {
   it('refuses a workspace that is not a Work workspace, and everything while Work is off', async () => {
     mkdirSync(join(root, 'repo'))
     const code = await registry.createWorkspace(join(root, 'repo'))
-    await expect(work.ctx.threads.start({ workspaceId: code.id, text: 'x' })).rejects.toThrow(/not a Work workspace/)
+    await expect(work.ctx.threads.start({ workspaceId: code.id, text: 'x' })).rejects.toThrow(/is not a job/)
     await expect(work.ctx.threads.start({ workspaceId: 'nope', text: 'x' })).rejects.toThrow(/unknown workspace/)
     work.settings.set({ enabled: false })
     await expect(work.ctx.threads.start({ workspaceId: await workWorkspace('purdue').catch(() => 'p'), text: 'x' })).rejects.toThrow('Work is off on this host')

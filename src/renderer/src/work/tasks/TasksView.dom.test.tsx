@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { registry as linkRegistry } from "../../lib/connection/registry";
 import { IDLE_STATUS, type EnvironmentStatus } from "../../lib/connection/types";
+import { registerWorkspacePolicy, type WorkspacePolicy } from "../../lib/workspacePolicy";
 /**
  * A Work workspace's Tasks over the shared task client (work-kit/views),
  * answered from memory: the lead and the groups, Start thread with the task
@@ -391,6 +392,20 @@ describe("the Tasks view", () => {
     expect(newestOpenThread([{ threadId: "a", state: "open", at: 1 }, { threadId: "b", state: "open", at: 2 }, { threadId: "c", state: "done", at: 3 }])).toBe("b");
     expect(newestOpenThread([{ threadId: "c", state: "done", at: 3 }])).toBeNull();
     expect(newestOpenThread(undefined)).toBeNull();
+  });
+
+  it("names no kind of thread where a layout registers a workspace policy: the menu, the sheet's foot and the dialog say a thread in a repo", async () => {
+    const drop = registerWorkspacePolicy({} as WorkspacePolicy);
+    try {
+      render(<Tasks client={fakeTasksClient(rows)} sector="purdue" startThread={vi.fn()} />);
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Open Send Dana the budget" }));
+      expect(screen.queryByRole("menuitem", { name: "Open a code thread…" })).toBeNull();
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Start a thread in a repo…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Start a thread in a repo" });
+      expect(dialog.textContent).not.toMatch(/code thread/i);
+    } finally {
+      drop();
+    }
   });
 
   it("opens a code thread from a row's menu in the workspace picked, the notes as text where it cannot read LifeOS", async () => {

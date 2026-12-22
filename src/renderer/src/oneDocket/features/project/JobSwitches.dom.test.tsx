@@ -20,23 +20,27 @@ function mount(request: ReturnType<typeof vi.fn>, sector = "cosmic") {
   render(<JobSwitches environmentId="home" workspaceId="ws" sector={sector} name="School" />);
   return link;
 }
-const KIND = "One kind of thread";
+const KIND = "Keep work and code apart";
 const KEEP = "Keep threads to this job";
 const toggle = (name: string) => screen.findByRole("switch", { name });
 const isOn = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
 const set = (patch: object) => ["work.workspace.set", { workspaceId: "ws", patch }, { retry: false }];
 
-it("reads both off in one read at the job's home, and sets each there", async () => {
-  const request = vi.fn().mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ oneKind: true })).mockResolvedValueOnce(settings({ oneKind: true, keepThreads: true }));
+it("reads both limits off in one read at the job's home, where nothing is stored, and sets each there", async () => {
+  const request = vi.fn().mockResolvedValueOnce(settings()).mockResolvedValueOnce(settings({ oneKind: false })).mockResolvedValueOnce(settings({ oneKind: false, keepThreads: true }));
   const link = mount(request);
   const [kind, keep] = [await toggle(KIND), await toggle(KEEP)];
   expect(link).toHaveBeenCalledWith("home");
   expect(request).toHaveBeenCalledTimes(1);
   expect([isOn(kind), isOn(keep)]).toEqual([false, false]);
   expect(document.getElementById(keep.getAttribute("aria-describedby")!)?.textContent).toBe("Every thread can read them");
+  // nothing stored is the default: every thread of the job does work and code, with no press
+  expect(document.getElementById(kind.getAttribute("aria-describedby")!)?.textContent).toBe("Threads do work and code");
   fireEvent.click(kind);
   await screen.findByText("Saved");
-  expect(request).toHaveBeenLastCalledWith(...set({ oneKind: true }));
+  // the switch is his limit: on stores his off
+  expect(request).toHaveBeenLastCalledWith(...set({ oneKind: false }));
+  expect(document.getElementById(kind.getAttribute("aria-describedby")!)?.textContent).toBe("New threads do work or code");
   fireEvent.click(keep);
   await waitFor(() => expect(request).toHaveBeenLastCalledWith(...set({ keepThreads: true })));
   await screen.findByText("Only this job and its linked repos read them");
@@ -94,8 +98,19 @@ it("a read that failed asks again by itself as the home comes back", async () =>
 });
 
 it("a read that fails is one line with one Retry, and a retry reads again", async () => {
-  const request = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(settings({ oneKind: true }));
+  const request = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(settings({ oneKind: false }));
   mount(request);
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   expect(isOn(await toggle(KIND))).toBe(true);
+});
+
+it("shows his stored off as the limit on, takes it away with one press, and names no kind of thread", async () => {
+  const request = vi.fn().mockResolvedValueOnce(settings({ oneKind: false })).mockResolvedValueOnce(settings({ oneKind: true }));
+  mount(request);
+  const kind = await toggle(KIND);
+  expect(isOn(kind)).toBe(true);
+  fireEvent.click(kind);
+  await waitFor(() => expect(request).toHaveBeenLastCalledWith(...set({ oneKind: true })));
+  await waitFor(() => expect(isOn(kind)).toBe(false));
+  expect(document.body.textContent).not.toMatch(/Work thread|code thread|project thread|kind of thread/i);
 });

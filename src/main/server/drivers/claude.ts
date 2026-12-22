@@ -842,8 +842,8 @@ export function fenceReviewSeat(options: Options, seat: boolean): Options {
 }
 
 /**
- * The repo's own instruction files for a project thread born the one kind (docs/agents/workspace-links.md), as
- * its checkout held them at its birth (work/oneKind.ts), on the system prompt as a code thread's Claude Code reads them. Nothing of the repo's settings tier comes with them: no
+ * The repo's own instruction files for a project thread of the one kind (docs/agents/workspace-links.md), as the
+ * remote's commit held them when the host read them (at its birth, or at its first spawn after the backfill: work/oneKind.ts), on the system prompt as a code thread's Claude Code reads them. Nothing of the repo's settings tier comes with them: no
  * hooks, no `.mcp.json`, no plugins. Any other thread's options are left as they were.
  */
 export function withRepoInstructions(options: Options, session: { id: string; scope?: 'code' | 'work'; linkFrom?: { by: string; projectSector?: string } | null; agentType?: string | null }): Options {

@@ -10,7 +10,7 @@ import { belongs, readOnly, skipSetup } from './window.mjs'
 import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
-import { awaySteps, kind, KINDS, steps } from './drive.mjs'
+import { awaySteps, kind, KIND_COUNTS, KIND_ROW, KINDS, kindThread, steps } from './drive.mjs'
 import { awaySaid, blocksSaid, invoke, scriptId } from './scripted.mjs'
 
 it('enables the layout switch only in the read-only window launch environment', () => {
@@ -64,6 +64,38 @@ describe('box proof', () => {
     expect(() => space(minimum, 0, NaN)).toThrow()
     expect(() => space(minimum + 30, 20, 10)).not.toThrow()
     for (const n of [NaN, 0, minimum - 1]) expect(() => space(n, 0, 0)).toThrow()
+  })
+
+  it("moves a thread's own mark to the copy's id with the links, and leaves another computer's mark alone", () => {
+    const db = new DatabaseSync(':memory:')
+    pendingDatabase(db)
+    db.exec(`ALTER TABLE sessions ADD COLUMN link_from TEXT;
+      UPDATE sessions SET link_from='{"host":"box","workspaceId":"job","by":"thread","projectSector":"garden"}' WHERE status='idle';
+      UPDATE sessions SET link_from='{"host":"mac","workspaceId":"job","by":"thread"}' WHERE status='running';`)
+    settle(db, 'box', 'copy')
+    const hosts = db.prepare("SELECT json_extract(link_from,'$.host') host, json_extract(link_from,'$.projectSector') sector, count(*) n FROM sessions WHERE link_from IS NOT NULL GROUP BY 1,2 ORDER BY 1").all()
+    expect(hosts).toEqual([
+      { host: 'copy', sector: 'garden', n: 1 },
+      { host: 'mac', sector: null, n: 1 }
+    ])
+    db.close()
+  })
+
+  it('closes a review that was mid-round or waiting when the copy was taken: none parks a report at boot', () => {
+    const db = new DatabaseSync(':memory:')
+    pendingDatabase(db)
+    db.exec(`CREATE TABLE reviews (id TEXT PRIMARY KEY, state TEXT NOT NULL, ended_at INTEGER);
+      INSERT INTO reviews VALUES ('reading', 'reading', NULL), ('waiting', 'waiting', NULL), ('passed', 'passed', 5), ('stopped', 'stopped', 6);`)
+    settle(db, 'box', 'copy')
+    const rows = db.prepare('SELECT id, state, ended_at IS NOT NULL ended FROM reviews ORDER BY id').all()
+    expect(rows).toEqual([
+      { id: 'passed', state: 'passed', ended: 1 },
+      { id: 'reading', state: 'stopped', ended: 1 },
+      { id: 'stopped', state: 'stopped', ended: 1 },
+      { id: 'waiting', state: 'stopped', ended: 1 }
+    ])
+    expect(db.prepare("SELECT ended_at FROM reviews WHERE id = 'passed'").get()).toEqual({ ended_at: 5 })
+    db.close()
   })
 
   it('removes pending work, strips copied secrets and maps only local links', () => {
@@ -323,6 +355,15 @@ describe('a second computer in the copy network', () => {
     expect(KINDS).toEqual(['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype', 'master'])
     for (const type of KINDS) expect(kind(type)).toBe(type)
     for (const type of ['orchestration', 'Chat', '', 'chat; rm', null, {}, ['chat']]) expect(() => kind(type as never)).toThrow('Unsupported thread type')
+  })
+
+  it('names a thread of the copy for the one-kind report by its id alone, and reads its stamp with no name or path', () => {
+    expect(kindThread(undefined)).toBeUndefined()
+    expect(kindThread('')).toBeUndefined()
+    expect(kindThread('5990cb60-aaaa_BBBB')).toBe('5990cb60-aaaa_BBBB')
+    for (const id of ["x' OR 1=1", '../data', 'a b', 'x'.repeat(65), 7, {}, ['x']]) expect(() => kindThread(id as never)).toThrow('Unsupported thread id')
+    // What the report reads of his rows: counts and flags, never a title, a cwd or the kept text.
+    for (const sql of [KIND_ROW, KIND_COUNTS]) expect(sql).not.toMatch(/title|cwd|name\b|k\.instructions(?! IS NOT NULL)(?!\))/)
   })
 
   it('lets Away cross as a read or one flip, on the copy or its paired computer, and nothing else of the host', () => {

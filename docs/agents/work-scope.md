@@ -28,7 +28,14 @@ and never changes. A thread is a Work thread when:
 
 The third is "scope follows the parent". A thread a Work thread spawns or
 starts is a Work thread of the parent's own workspace (a Work Chat's is a
-Work Chat). A start across a link into a repo makes a marked code thread.
+Work Chat). A start across a link into a repo on this computer makes a
+project thread of the job, with the job's tools and the code tools: one kind
+of thread is on in every job unless he turned it off
+([workspace-links.md](workspace-links.md), "One kind of thread"). The start
+makes a marked code thread (code tools alone) where he turned the kind off,
+in Purdue, where this computer cannot answer for the job just then (the
+start's answer says so), and, in this build, whenever the repo is on another
+computer.
 
 **Where a project thread lives.** A project thread can start on any of
 his own computers with the linked checkout or a way to fetch it. The box
@@ -71,11 +78,11 @@ before it lands.
 | Create | Answer |
 |---|---|
 | a Work thing while the switch is off | `Work is off on this host` |
-| a Work parent or starter naming a project or workspace outside its own | `a Work thread starts threads only in its own workspace …` |
-| a Work parent or starter asking `scope: 'code'` | `a thread a Work thread starts is a Work thread` |
-| `scope: 'work'` naming a code workspace or project without `fromJob` | `… is not a Work workspace` |
-| a root Work thread of the retired orchestration type, or of none | `a Work thread is a chat, a research, a planning, a project-plan, an implementation or a prototype thread` |
-| a Work thread on a harness that is not offered | `Work threads run on Claude, Codex or Muse Code. … is not offered for Work …` (Antigravity named among them where agy is installed and signed in) |
+| a Work parent or starter naming a project or workspace outside its own | `a job's thread starts threads only in its own workspace …` |
+| a Work parent or starter asking `scope: 'code'` | `a thread a job's thread starts is a thread of that job; leave scope out.` |
+| `scope: 'work'` naming a code workspace or project without `fromJob` | `… is not a job` |
+| a root Work thread of the retired orchestration type, or of none | `a thread of a job is a chat, a research, a planning, a project-plan, an implementation or a prototype thread` |
+| a Work thread on a harness that is not offered | `a job's threads run on Claude, Codex or Muse Code. … is not offered in a job …` (Antigravity named among them where agy is installed and signed in) |
 
 Code branches on the row (`session.scope === 'work'`), never on the switch.
 A Work row made while the switch was on keeps its fence with the switch
@@ -187,12 +194,12 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 
 | Tool or path | Rule | Where |
 |---|---|---|
-| `app_start_thread` | a chat, research, planning or implementation thread; a `projectId` outside its workspace is refused; seeds must be threads within its reach. With `workspaceId` of a linked code workspace it starts a marked code thread of any type there ([workspace-links.md](workspace-links.md)). `master: true` makes the new thread a master, on this host only: a Work master here, a marked code master across a link ([master-threads.md](master-threads.md)). A thread a Work master starts across its link is in its batch | `appStartThread`, `startAcrossLink`, apptools.ts |
+| `app_start_thread` | a chat, research, planning or implementation thread; a `projectId` outside its workspace is refused; seeds must be threads within its reach. With `workspaceId` of a linked code workspace it starts a project thread of its job there, of any type; a marked code thread where one kind of thread is off or withheld, where this computer cannot answer for the job (the answer's `job` line says so), and on another computer ([workspace-links.md](workspace-links.md)). `master: true` makes the new thread a master, on this host only: a Work master here, a marked code master across a link ([master-threads.md](master-threads.md)). A thread a Work master starts across its link is in its batch | `appStartThread`, `startAcrossLink`, apptools.ts |
 | `spawn_agent` | the child is a Work thread of the parent's workspace; with `environmentId`, of that host's own workspace for the job, or refused there | `orchSpawnAgent`, orchestration.ts; `spawn`, crossHostAgents.ts; `spawnWork`, crossHostThreads.ts |
 | `app_list_threads`, `app_read_thread` | every thread of his, on every computer, another job's under the line naming it; a job he keeps to itself, and a mail chat, only from inside ([workspace-links.md](workspace-links.md) "Who reads what"). A mail chat reads none; a routine's thread its own job and its links | `readAnswer`, work/scope.ts; apptools.ts |
 | a message he sends on (Send to thread…, Report to Docket…) | the quoted words cross the fence either way, by his press alone (the host refuses any caller but the owner); the reference to the thread rides only where the receiver may already read it, and a Work thread's words go under the material line to every receiver, kept through each further send. A press opens no read | `forwardMessage`, src/main/server/forward.ts; [send-to-thread.md](send-to-thread.md) |
 | `send_to_agent`, `wait_for_agent`, `check_agent`, `answer_agent`, `interrupt_agent` | never a thread outside its scope, however it came to hang under it; across a link it checks and waits on a linked code workspace's threads and sends to and interrupts only the marked ones of its own link | `supervisedBy`, orchestration.ts; `acrossLink`, work/scope.ts |
-| a batch | one scope: a Work master takes only Work threads of its workspace and the marked code threads of its own link; a Work thread joins no other batch but a linked code workspace's code master's, and none on another host; a pin brings in only what `batchMayHold` allows, checked at the pick, the engine's door and the write | `assertBatchScope`, sessions.ts (`batchMayHold`, work/scope.ts); `thread.adopt`, crossHostThreads.ts |
+| a batch | a master of the one kind (on unless he turned it off) takes every fenced thread of its own job: Work, project and marked threads. Where the kind is off or withheld, one scope: a Work master takes only Work threads of its workspace and the marked code threads of its own link; a Work thread joins no other batch but a linked code workspace's code master's, and none on another host; a pin brings in only what `batchMayHold` allows, checked at the pick, the engine's door and the write | `assertBatchScope`, sessions.ts (`batchMayHold`, work/scope.ts); `thread.adopt`, crossHostThreads.ts |
 | `merge_branch`, `report_findings`, `batch_gate`, `deploy_watch`, `batch_rules` | Work hides and refuses these tools by default. A successful `repo_open` adds only `merge_branch`. Its diff reviewer gets `report_findings` and no Work tools. A Work master gets `batch_rules` with the land step alone. Work plans keep `plan_complete`. | `codeToolsHidden`, `appToolsMcp`, `workBridgeRefusal`, `workScopeEnv`, scripts/app-mcp-bridge.mjs, `jobBatchProblem` |
 | the Mac bridge's tools, computer use carried to a Mac | only when the workspace's Work settings name that Mac (`mayUseDesktop`); a Work Chat never. Checked when the tools are mounted and again at every call, so taking a Mac off the list stops a running thread | `mayUseFarDesktop`, work/scope.ts; the hook in drivers/claude.ts; every `mac.*` call at dispatch in macTools.ts (`MAC_NOT_FOR_WORKSPACE`), whichever harness makes it |
 | `windows_apps`, `windows_observe`, `windows_act`, `windows_batch`, `windows_result` (the Windows VM) | only a thread of a workspace whose Work settings turn on "Windows VM" (a job's Computers its threads may use) (`windowsVm`, on for a new Work workspace), on the host that keeps the VM, once it is set up; a Work Chat never. Checked when the tools are listed and again at every call, so turning the setting off stops a running thread. One thread uses the VM at a time | `vmOffered`, work/winvm/tools.ts; the lease, work/winvm/lease.ts; [work-winvm.md](work-winvm.md) "The service on the box" |

@@ -193,7 +193,7 @@ describe('what a marked code thread keeps', () => {
     expect(toolNames(registry.get(plain.id)!)).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
     const build = await registry.startWith({ threadType: 'implementation', workspaceId: job.id }, 'tidy the job')
     for (const name of ['merge_branch', 'plan_complete', 'batch_rules', 'batch_gate', 'adopt_thread', 'archive_threads']) expect(toolNames(registry.get(build.id)!)).not.toContain(name)
-    for (const method of WORK_REFUSED) expect(workBridgeRefusal(method, { sessionId: plain.id }, (id) => registry.get(id))).toBe(`refused: ${method} is not a Work thread's tool`)
+    for (const method of WORK_REFUSED) expect(workBridgeRefusal(method, { sessionId: plain.id }, (id) => registry.get(id))).toBe(`refused: ${method} is not a tool of a job's thread`)
     const workPlan = await registry.startWith({ threadType: 'planning', workspaceId: job.id }, 'plan the tidy')
     const planTools = toolNames(registry.get(workPlan.id)!)
     expect(planTools).toContain('plan_complete')
@@ -203,7 +203,7 @@ describe('what a marked code thread keeps', () => {
     expect(tools).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
     for (const name of ['merge_branch', 'plan_complete', 'batch_gate']) expect(tools).not.toContain(name)
     for (const method of WORK_REFUSED)
-      expect(workBridgeRefusal(method, { sessionId: master.id }, (id) => registry.get(id))).toBe(method === 'app.batchRules' ? null : `refused: ${method} is not a Work thread's tool`)
+      expect(workBridgeRefusal(method, { sessionId: master.id }, (id) => registry.get(id))).toBe(method === 'app.batchRules' ? null : `refused: ${method} is not a tool of a job's thread`)
     // Its bridge hears the scope here and the pin beside it (TEMP_CODE_MASTER, bridgeMcpConfig): the two list it batch_rules.
     expect(workScopeEnv(registry.get(master.id))).toEqual({ TEMP_CODE_SCOPE: 'work' })
   })
@@ -273,7 +273,7 @@ describe("the Work master's batch", () => {
     expect(marked(registry.get(next.id))).toBe(true)
     // His own code thread there loads his servers: the Work master holds it never, by adoption or by create.
     const mine = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'his own')
-    expect(() => registry.setBatchMembership(mine.id, master.id)).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(mine.id, master.id)).toThrow(/a job's master holds the threads of its own job/)
     const facts = scopeFactsOf(registry)
     expect(batchMayHold(facts, registry.get(master.id)!, registry.get(build.id)!)).toBe(true)
     // Nor a marked thread of another job, or of this job's id on another host.
@@ -294,8 +294,8 @@ describe("the Work master's batch", () => {
     // A master nobody here holds takes no thread marked on this host, and no Work thread.
     const starter = await registry.startWith({ threadType: 'chat', workspaceId: job.id }, 'mind the job')
     const local = await startCode(starter.id, project)
-    expect(() => registry.setBatchMembership(local.id, 'box-master')).toThrow(/a batch holds threads of one scope/)
-    expect(() => registry.setBatchMembership(starter.id, 'box-master')).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(local.id, 'box-master')).toThrow(/a job's master holds the threads of its own job/)
+    expect(() => registry.setBatchMembership(starter.id, 'box-master')).toThrow(/a job's master holds the threads of its own job/)
   })
 })
 

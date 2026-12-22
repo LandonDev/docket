@@ -495,7 +495,7 @@ export const STARTER_PLAYS: Record<string, readonly StarterPlay[]> = {
         '1. Write it up as a task: what happens, what should happen, how to make it happen, and the server and player if it names them.',
         '2. If a task for the same problem is already open, add to that one instead.',
         '3. Draft a short reply that thanks the reporter and says we are looking into it.',
-        'I start the code work from the task with Open a code thread….'
+        'I start the code work from the task myself.'
       ].join('\n')
     }
   ],

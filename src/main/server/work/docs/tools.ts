@@ -358,7 +358,7 @@ const findInput = z.object({
  */
 async function find(ctx: ToolCtx, a: z.infer<typeof findInput>): Promise<WorkToolResult> {
   const { findDocs } = await import('./find')
-  if (orphaned(ctx)) return fail('This thread has no Work workspace, so it has no documents to find.')
+  if (orphaned(ctx)) return fail('This thread has no job here, so it has no documents to find.')
   const ids = ctx.scope.workspaceId
     ? [ctx.scope.workspaceId]
     : (ctx.db.prepare("SELECT id, sector FROM workspaces WHERE kind = 'work'").all() as { id: string; sector: string | null }[]).filter(w => !w.sector || AGENT_CHAT_SECTORS.includes(w.sector)).map((r) => r.id)

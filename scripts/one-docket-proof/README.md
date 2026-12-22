@@ -143,9 +143,13 @@ mail nudges, fleet update requests and waiting Outbox items. It stops active
 sessions, disarms batches and disables routines. Each copy
 detaches local and remote batch members and drops held landings and queued
 reports. Otherwise a stopped child can send a new report at boot. The copies
-keep master flags, threads, timelines and completed steps. A new parked report
+keep master flags, threads, timelines and completed steps. A review that was
+mid-round or waiting when the copy was taken is closed as stopped: the app
+would close it at boot and park its report. A new parked report
 still stops startup. The copy keeps historical key IDs. Its
-local Work links point to a fresh environment ID. Check `pending` in
+local Work links point to a fresh environment ID, and so does the mark of
+each thread the box started across a link (`sessions.link_from`): left at the
+old ID those threads would read as another computer's and lose their job. Check `pending` in
 `ready.json` for the post-boot counts, including saved environments.
 Every count must be zero. The host checkout stays read-only. An archive
 cleanup can report EROFS there.
@@ -291,6 +295,30 @@ thread names: keep it with the evidence.
 ```bash
 "$P" batch "$NAME" > "$E/batch.json"
 jq -e '[.results[] | select(.projectNames | length > 0)] | length == 0' "$E/batch.json"
+```
+
+### One kind of thread on the pair
+
+`onekind` proves that every thread of a job is the one kind with no press
+(docs/agents/workspace-links.md "One kind of thread"). It reports the stamps
+the boot's backfill left on the copy (`stamps`: all of them, Work threads,
+project threads, masters, Purdue's, which must be 0, and the fenced threads
+still without one), and for a thread you name the row of it (`thread`): scope,
+its mark, whether it is stamped. Then a thread of one of his jobs starts a
+thread in a repo linked to that job, twice: with the job as it stands, and
+with his limit switched on by the copy's owner key, which is put back. Each
+pass reports the tools both threads were offered and their rows. A copy is
+not signed in to LifeOS, and a project thread's birth needs that, so on a copy
+the first pass makes the older marked thread too (the kind refuses no start
+the older kind made); only a signed-in computer makes the project thread. His own
+repos are read-only in the run and a started thread needs a worktree of its
+own, so the repo is a scratch one the proof makes and links on the copy alone.
+
+```bash
+"$P" onekind "$NAME" "$THREAD" > "$E/onekind.json"
+jq -e '.stamps.purdue == 0 and .thread.stamped == 1' "$E/onekind.json"
+jq -e '[.results[] | select(.refused)] | length == 0' "$E/onekind.json"
+jq -e '.results[1].started.row.carriesJob == 0' "$E/onekind.json"
 ```
 
 ### Stop on the pair

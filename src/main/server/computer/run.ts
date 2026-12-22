@@ -255,7 +255,7 @@ export const HELD_PARTIAL = "refused: a field's text is longer than the window's
 /** The host's own read before a Work thread's step is made this many times, FRESH_READ_RETRY_MS apart. */
 export const FRESH_READ_TRIES = 2
 export const FRESH_READ_RETRY_MS = 300
-export const HELD_UNREAD = 'refused: the window could not be read just now, and in a Work thread nothing acts on a window the host has not read. Read it with computer_observe and try again.'
+export const HELD_UNREAD = "refused: the window could not be read just now, and in a job's thread nothing acts on a window the host has not read. Read it with computer_observe and try again."
 /** Microsoft Forms is reached only through the msform tools' own browser (docs/agents/work-msforms.md): a Work thread's step on a Forms page, or its open of a Forms address, is refused. */
 export const FORMS_STEP_REFUSED = 'refused: Microsoft Forms pages are reached only through the msform tools; nothing was pressed.'
 export const FORMS_OPEN_REFUSED = 'refused: Microsoft Forms pages are reached only through the msform tools; nothing was opened.'

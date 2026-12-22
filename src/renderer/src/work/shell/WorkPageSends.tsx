@@ -376,7 +376,7 @@ export function ToolsSheet({ open, onOpenChange }: { open: boolean; onOpenChange
               const failure = read?.error ? <ReadFailure key={`failed:${id}`} computer={id} error={read.error} retry={() => retry(id)} /> : null;
               if (!read?.cards) return failure ?? <PageRowsSkeleton key={id} rows={3} control="select" />;
               const cards = cardsOf(id);
-              if (cards.length === 0) return failure ?? (hosts.length > 1 ? null : <PageEmpty key={id}>No add-on reaches Work threads</PageEmpty>);
+              if (cards.length === 0) return failure ?? (hosts.length > 1 ? null : <PageEmpty key={id}>No add-on tools yet</PageEmpty>);
               const mayWrite = may(id, "work.outbox.setRules");
               return (
                 <div key={id} className="flex flex-col gap-6">

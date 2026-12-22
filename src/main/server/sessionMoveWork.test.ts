@@ -229,6 +229,6 @@ describe('whether a workspace is the job a thread is from', () => {
 
   it('refuses a Work Chat and a thread with no Work workspace, which would each gain a job', () => {
     expect(workLandingRefusal({ sector: null, workspaceLinkId: null, workspaceName: null, workspacePath: null }, landing(), never)).toBe("a Work Chat would land in Purdue, a job's workspace on this host")
-    expect(workLandingRefusal(undefined, landing(), never)).toBe('the thread has no Work workspace on the other host and would join Purdue here')
+    expect(workLandingRefusal(undefined, landing(), never)).toBe('the thread has no workspace for its job on the other host and would join Purdue here')
   })
 })

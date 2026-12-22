@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { CanvasSource } from './canvas'
 import type { HostId, SectorKey } from './ids'
+import { ONE_KIND_WITHHELD } from './oneKind'
 
 /**
  * What a Work thread may reach: its workspace, its sector and its host.
@@ -51,8 +52,9 @@ export interface WorkspaceWorkSettings {
    */
   windowsVm?: boolean
   /**
-   * One kind of thread (docs/agents/workspace-links.md): a thread born in this workspace while it is on is the walled
-   * kind with both tool sets, its job's Work tools and the code tools. His press alone sets it (work/ctx.ts); off when absent.
+   * One kind of thread (docs/agents/workspace-links.md): every thread of this workspace is the one kind, with its job's
+   * Work tools and the code tools, unless he turned it off here. Absent reads as on (`oneKindOn`); the stored `false`
+   * is his off, set by his press alone (work/ctx.ts).
    */
   oneKind?: boolean
   /**
@@ -61,9 +63,7 @@ export interface WorkspaceWorkSettings {
    */
   keepThreads?: boolean
 }
-/** The jobs whose threads are never born the one kind, and whose flip is refused and not offered: in Purdue only his own
- *  press makes a project thread (main work/scope.ts, the `fromJob` start), and the kind would let a thread start one. */
-export const ONE_KIND_WITHHELD: readonly string[] = ['purdue']
+export { ONE_KIND_WITHHELD, oneKindFor, oneKindOn } from './oneKind'
 /** Whether a job keeps its threads to itself: his choice, else on for a job with its own rules (Purdue) alone. */
 export const keepsThreads = (settings: Pick<WorkspaceWorkSettings, 'keepThreads'>, sector: string | null | undefined): boolean =>
   settings.keepThreads ?? ONE_KIND_WITHHELD.includes(sector ?? '')

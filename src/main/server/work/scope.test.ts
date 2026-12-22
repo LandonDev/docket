@@ -82,7 +82,7 @@ describe('what makes a thread a Work thread', () => {
     expect(stamp({ scope: 'work' }, { project: 'p-purdue' })).toMatchObject({ scope: 'work', workspace: purdue })
     // found by its folder, the create naming no workspace
     expect(stamp({}, { workspace: 'purdue' })).toMatchObject({ scope: 'work', workspace: purdue })
-    expect(() => stamp({ workspaceId: 'purdue', scope: 'code' }, { workspace: 'purdue' })).toThrow(/its threads are Work threads/)
+    expect(() => stamp({ workspaceId: 'purdue', scope: 'code' }, { workspace: 'purdue' })).toThrow(/a thread started in it is the job's own/)
   })
 
   it('a Work Chat is a Work thread with no workspace', () => {
@@ -92,7 +92,7 @@ describe('what makes a thread a Work thread', () => {
   })
 
   it('asking for Work inside a code workspace or project is refused', () => {
-    expect(() => stamp({ scope: 'work', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(/not a Work workspace/)
+    expect(() => stamp({ scope: 'work', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(/is not a job/)
     expect(() => stamp({ scope: 'work' }, { project: 'p-repo' })).toThrow(WorkRefused)
   })
 
@@ -170,7 +170,7 @@ describe('scope follows the parent', () => {
     expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-cosmic' })).toThrow(/its own workspace \(purdue\)/)
     expect(() => stamp({ startedBy: 'work-purdue', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(WorkRefused)
     expect(() => stamp({ startedBy: 'work-chat' }, { project: 'p-purdue' })).toThrow(/Work Chats/)
-    expect(() => stamp({ startedBy: 'work-purdue', scope: 'code' })).toThrow(/is a Work thread/)
+    expect(() => stamp({ startedBy: 'work-purdue', scope: 'code' })).toThrow(/is a thread of that job/)
   })
 
   it('a child found by a code folder still lands in the parent, never in that folder', () => {
@@ -179,7 +179,7 @@ describe('scope follows the parent', () => {
   })
 
   it('a Work thread with no Work home starts nothing', () => {
-    expect(() => stamp({ parentId: 'orphan', threadType: null })).toThrow(/no Work workspace on this host/)
+    expect(() => stamp({ parentId: 'orphan', threadType: null })).toThrow(/no workspace for its job on this host/)
     expect(() => stamp({ startedBy: 'gone' })).toThrow(WorkRefused)
   })
 })
@@ -238,14 +238,14 @@ describe('the harnesses offered for Work', () => {
   it('Claude Code, Codex, Muse Code and Antigravity, each fenced at the harness and bound to its own thread on the app side; no other', () => {
     expect([...WORK_PROVIDERS]).toEqual(['claude', 'codex', 'muse', 'antigravity'])
     for (const provider of ['claude', 'codex', 'muse'] as const) expect(workProviderRefusal(provider)).toBeNull()
-    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: Work threads run on Claude, Codex or Muse Code\. .+ is not offered for Work: it cannot yet be kept inside a Work thread's fence\.$/)
+    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: a job's threads run on Claude, Codex or Muse Code\. .+ is not offered in a job: it cannot yet be kept inside the fence of a job's thread\.$/)
   })
   it('Antigravity only where agy is installed and signed in', () => {
-    expect(workProviderRefusal('antigravity')).toBe('refused: Work threads run on Claude, Codex or Muse Code. Antigravity is not offered for Work: agy is not installed and signed in on this computer.')
+    expect(workProviderRefusal('antigravity')).toBe("refused: a job's threads run on Claude, Codex or Muse Code. Antigravity is not offered in a job: agy is not installed and signed in on this computer.")
     setAntigravityHost({ installed: true, signedIn: true })
     try {
       expect(workProviderRefusal('antigravity')).toBeNull()
-      expect(workProviderRefusal('cursor')).toMatch(/^refused: Work threads run on Claude, Codex, Muse Code or Antigravity\. /)
+      expect(workProviderRefusal('cursor')).toMatch(/^refused: a job's threads run on Claude, Codex, Muse Code or Antigravity\. /)
     } finally {
       setAntigravityHost({ installed: false, signedIn: false })
     }

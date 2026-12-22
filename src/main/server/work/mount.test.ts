@@ -436,7 +436,7 @@ describe('with Work on', () => {
     expect(seen.ran).toHaveLength(1)
     // a slip of a Work thread is answered in words with the nearest of its own tools; nothing runs
     expect(await work.tools.call(thread, 'mail_fake_serch', { query: 'x' }, signal)).toEqual({
-      content: [{ type: 'text', text: "Nothing ran: mail_fake_serch is not in this thread's tool list. A Work thread's tools depend on its workspace. Read the tool list again and call a tool it names; the nearest is mail_fake_search." }],
+      content: [{ type: 'text', text: "Nothing ran: mail_fake_serch is not in this thread's tool list. Its tools depend on its workspace. Read the tool list again and call a tool it names; the nearest is mail_fake_search." }],
       isError: true
     })
     expect((await work.tools.call(thread, 'mail_other', {}, signal)).content).toEqual([{ type: 'text', text: expect.not.stringContaining('nearest') }])

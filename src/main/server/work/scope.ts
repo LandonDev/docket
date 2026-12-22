@@ -42,7 +42,7 @@ export interface ScopeFacts {
   links?(): readonly WorkspaceLink[]
   /** this host's environment id, for the links; absent: the one `setLinkSource` gave */
   host?: string
-  /** whether a thread was born the one kind (db.ts `session_one_kind`, work/oneKind.ts); absent: none was */
+  /** whether a thread is the one kind now: its job's stamp (db.ts `session_one_kind`) and his switch not off (sessions.ts `kindLive`); absent: none is */
   oneKind?(sessionId: string): boolean
 }
 
@@ -168,7 +168,7 @@ export const WORK_OFF = 'Work is off on this host'
 export const WORK_THREAD_TYPES: readonly ThreadType[] = ['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype']
 /** The refusal for any other type, in the words a model reads. */
 export const notWorkTypeWords = (type: string): string =>
-  `refused: a Work thread is a chat, a research, a planning, a project-plan, an implementation or a prototype thread, not ${type}.`
+  `refused: a thread of a job is a chat, a research, a planning, a project-plan, an implementation or a prototype thread, not ${type}.`
 
 /**
  * The harnesses a Work thread may run on. One is offered only when every
@@ -202,8 +202,8 @@ const workProvidersHere = (): ProviderId[] => WORK_PROVIDERS.filter((p) => p !==
 export const workProviderRefusal = (provider: ProviderId): string | null => {
   const here = workProvidersHere()
   if (here.includes(provider)) return null
-  const why = WORK_PROVIDERS.includes(provider) ? 'agy is not installed and signed in on this computer.' : "it cannot yet be kept inside a Work thread's fence."
-  return `refused: Work threads run on ${orList(here.map((p) => CATALOG[p]?.label ?? p))}. ${CATALOG[provider]?.label ?? provider} is not offered for Work: ${why}`
+  const why = WORK_PROVIDERS.includes(provider) ? 'agy is not installed and signed in on this computer.' : "it cannot yet be kept inside the fence of a job's thread."
+  return `refused: a job's threads run on ${orList(here.map((p) => CATALOG[p]?.label ?? p))}. ${CATALOG[provider]?.label ?? provider} is not offered in a job: ${why}`
 }
 /** "a", "a or b", "a, b or c". */
 const orList = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
@@ -549,7 +549,7 @@ export function readRefusal(a: ReadWhy): string {
  * thread that is not marked from its own job, on this host: one of his own would lend it his servers.
  */
 export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: SessionMeta): boolean {
-  // One kind (docs/agents/workspace-links.md): a master born the one kind holds every fenced thread of its own job,
+  // One kind (docs/agents/workspace-links.md): a master of the one kind holds every fenced thread of its own job,
   // whatever its kind: Work threads, project and marked threads in any repo on the job's shelf, sub-masters. Never a
   // thread that loads his servers, never another job's.
   if (facts.oneKind?.(master.id)) {
@@ -599,7 +599,7 @@ export function earlierStarts(facts: ScopeFacts, master: SessionMeta, sessions: 
 }
 
 /** Why a Work thread may not reach `other`, in the words a model reads. */
-export const OUTSIDE_FENCE = "is outside this Work thread's workspace; a Work thread reaches only the threads of its own workspace and of the code workspaces linked to it"
+export const OUTSIDE_FENCE = "is outside this thread's workspace; a job's thread reaches only the threads of its own workspace and of the code workspaces linked to it"
 /** Why a code thread may not reach a Work thread: no link joins their workspaces. */
 export const OUTSIDE_LINKS = "is in a job this thread's workspace is not linked to; he links them in the job's settings"
 
@@ -825,7 +825,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     if (!input.enabled) throw new WorkRefused(WORK_OFF)
     const from = asked.fromJob
     if (!namedIsCode || asked.startedBy != null || asked.parentId != null)
-      throw new WorkRefused('A project thread needs the job and its linked repo.')
+      throw new WorkRefused("A job's thread in a repo needs the job and its linked repo.")
     const job = linkedJob(facts, from, named)
     if (!job?.sector) throw new WorkRefused('This computer cannot confirm the job and its link to this repo.')
     return { scope: 'code', linkFrom: { host: from.host, workspaceId: job.id, by: 'thread', projectSector: job.sector } }
@@ -844,9 +844,9 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
   const starter = work(asked.startedBy)
   if (starter && !asked.parentId && namedIsCode && asked.scope !== 'work') {
     const home = workHomeOfSession(facts, starter)
-    if (typeof home === 'string') throw new WorkRefused(`refused: ${home === 'chat' ? 'a Work Chat' : 'this Work thread'} has no job to link from, so it starts no code threads.`)
+    if (typeof home === 'string') throw new WorkRefused(`refused: ${home === 'chat' ? 'a Work Chat' : 'this thread'} has no job to link from, so it starts no threads in a repo.`)
     if (!workspacesLinked(facts, sideOf(facts, home), sideOf(facts, named!))) throw new WorkRefused(notLinkedWords(named!.name, home.name))
-    // One kind (docs/agents/workspace-links.md): a thread born the one kind starts a project thread of its own job,
+    // One kind (docs/agents/workspace-links.md): a thread of the one kind starts a project thread of its own job,
     // with the job's Work tools and the code tools, behind the same fence, its sends held for his press. Only on the
     // job's live link with its sector (`linkedJob`); else the older marked thread, which has code tools alone.
     if (facts.oneKind?.(starter.id)) {
@@ -860,17 +860,17 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
   let linkFrom: LinkFrom | undefined
   if (from) {
     const home = workHomeOfSession(facts, from)
-    if (home === 'orphan') throw new WorkRefused('refused: this Work thread has no Work workspace on this host, so it starts no threads.')
+    if (home === 'orphan') throw new WorkRefused('refused: this thread has no workspace for its job on this host, so it starts no threads.')
     const own = home === 'chat' ? null : home
     const where = own ? `its own workspace (${own.name})` : 'Work Chats, outside every workspace'
-    if (project && project.workspaceId !== own?.id) throw new WorkRefused(`refused: a Work thread starts threads only in ${where}; project "${project.name}" is outside it.`)
-    if (!project && asked.workspaceId && asked.workspaceId !== own?.id) throw new WorkRefused(`refused: a Work thread starts threads only in ${where}.`)
-    if (asked.scope === 'code') throw new WorkRefused('refused: a thread a Work thread starts is a Work thread.')
+    if (project && project.workspaceId !== own?.id) throw new WorkRefused(`refused: a job's thread starts threads only in ${where}; project "${project.name}" is outside it.`)
+    if (!project && asked.workspaceId && asked.workspaceId !== own?.id) throw new WorkRefused(`refused: a job's thread starts threads only in ${where}.`)
+    if (asked.scope === 'code') throw new WorkRefused("refused: a thread a job's thread starts is a thread of that job; leave scope out.")
     workspace = own
     // A Work thread's child keeps where its parent came from.
     linkFrom = from.linkFrom
   } else if (named && workspaceKindOf(named) === 'work') {
-    if (asked.scope === 'code') throw new WorkRefused(`refused: ${named.name} is a Work workspace; its threads are Work threads.`)
+    if (asked.scope === 'code') throw new WorkRefused(`refused: ${named.name} is a job, so a thread started in it is the job's own; leave scope out.`)
     // Code → Work: a code thread starts a Work thread only in a job its own workspace is linked to.
     const codeStarter = row(asked.startedBy)
     if (codeStarter && !asked.parentId) {
@@ -880,7 +880,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     }
     workspace = named
   } else if (asked.scope === 'work') {
-    if (project || asked.workspaceId) throw new WorkRefused(`refused: ${named?.name ?? 'that workspace'} is not a Work workspace. A Work thread lives in a Work workspace or in Work Chats.`)
+    if (project || asked.workspaceId) throw new WorkRefused(`refused: ${named?.name ?? 'that workspace'} is not a job. A thread with scope "work" lives in a job or in Work Chats.`)
     workspace = null
   } else {
     if (markedUp?.linkFrom) {
@@ -916,7 +916,7 @@ export function workPlanRefusal(facts: ScopeFacts, sessions: readonly SessionMet
   }
   if (sessions.some((s) => s.threadType === 'planning' && s.planPath === planPath && sessionScopeOf(s) === 'work' && ours(s))) return null
   const where = home ? `its own workspace (${home.name})` : 'Work Chats'
-  return `refused: a Work build works only from a plan of ${where}; ${planPath} is not one. Leave planPath out, or name the plan one of its planning threads wrote.`
+  return `refused: a build in a job works only from a plan of ${where}; ${planPath} is not one. Leave planPath out, or name the plan one of its planning threads wrote.`
 }
 
 /** Refuses, in the named sentence, a code workspace the job (here or on its own host) is not linked to. */
@@ -1161,7 +1161,7 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
       if (!admission) return
       if (admission === 'project') {
         if (by.fromThread || by.bare || by.kind === 'model' || (by.kind === 'remote' && !by.caps.includes('approve')))
-          throw new WorkRefused('Starting a project thread requires approval access.')
+          throw new WorkRefused('Starting a thread of a job in its repo requires approval access.')
       }
       if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
       // The scope is stamped, and a create Work cannot honour refused, where the row is made (stampScope).

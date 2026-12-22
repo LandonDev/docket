@@ -155,6 +155,10 @@ export function settle(db, oldId, id) {
     DELETE FROM remote_sessions;
     DELETE FROM remote_push_activities;
     DELETE FROM remote_push;`)
+  // A review cut mid-round closes at boot on what was reported and parks its report for the thread
+  // (src/main/server/reviews/engine.ts `boot`); a waiting one arms its timer. Neither runs on a copy.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviews'").get())
+    db.prepare("UPDATE reviews SET state='stopped', ended_at=COALESCE(ended_at, ?) WHERE state IN ('reading','waiting')").run(Date.now())
   remapLinks(db, oldId, id)
   db.exec('COMMIT')
 }
@@ -163,6 +167,11 @@ export function remapLinks(db, oldId, id) {
   for (const col of ['work_host', 'code_host', 'sector_owner']) {
     db.prepare('UPDATE work_links_rows SET ' + col + '=? WHERE ' + col + '=?').run(id, oldId)
   }
+  // A thread's own mark names its job's computer too (`sessions.link_from`). Left at the old id, every thread
+  // the box started across a link reads on the copy as another computer's and loses its job. Another
+  // computer's mark keeps its id.
+  if (db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name='link_from'").get())
+    db.prepare("UPDATE sessions SET link_from=json_set(link_from,'$.host',?) WHERE link_from IS NOT NULL AND json_extract(link_from,'$.host')=?").run(id, oldId)
 }
 
 export function space(bytes, hot, wal, location = root) {

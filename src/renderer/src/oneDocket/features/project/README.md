@@ -16,7 +16,8 @@ Only an owner window on the stand-in’s own computer can ask to remove it. The 
 
 ## A flipped workspace
 
-With his flip for one kind of thread on (`oneKind.ts`), New thread goes through `door.ts`: the project of the thread
+One kind of thread is on in every job unless he switched on its limit, "Keep work and code apart", and never in a
+withheld job (`oneKind.ts`; the code calls such a job flipped). There New thread goes through `door.ts`: the project of the thread
 on screen, or the workspace, with no kind asked. `ProjectSheet.tsx` shows a project's repo and ship steps; only his
 press saves steps. `start.ts`'s policy names the project in a thread's head. See
 [one-docket.md](../../../../../../docs/agents/one-docket.md), "A8 hand-off: the new shape in view".
