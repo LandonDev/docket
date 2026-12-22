@@ -14,7 +14,7 @@ import { file } from './file'
 import { ResourceHost } from './host'
 import { houseOf } from './house'
 import { madeUpBatches, madeUpSources, RUN_NOW, RUN_ZONE } from './run.fixtures'
-import { packRun, RUN_TIMELINE_MAX, runFacts, safe, unpackRun } from './runFacts'
+import { packRun, RUN_TIMELINE_MAX, runFacts, runFence, safe, unpackRun } from './runFacts'
 import { refuseRunWrites, RUN_NAME, RunRecords, writeRun, type RunInputs } from './runRecord'
 import { Store } from './store'
 
@@ -141,6 +141,52 @@ describe('a made-up batch, to run.json, to parts', () => {
     const f = (await runFacts(src, 'm-guide', RUN_NOW))!
     expect(asked).toContain('env_mac:g-work-1')
     expect(f.threads.some((t) => t.title === 'A thread kept to its job')).toBe(false)
+  })
+
+  it('judges a fence from the stored rows and each far record once a pass: thousands of asks in one record read each far thread once', async () => {
+    const farAsks: string[] = []
+    const rowAsks: string[] = []
+    const rows: Record<string, { scope?: 'work' | 'code' | null; linkFrom?: { by: string } | null }> = {
+      master: { scope: 'code' },
+      'work-master': { scope: 'work' },
+      'kid-code': { scope: 'code' },
+      'kid-work': { scope: 'work' },
+      'kid-linked': { scope: 'code', linkFrom: { by: 'thread' } }
+    }
+    const fenced = runFence({
+      far: (masterId, id) => (farAsks.push(`${masterId} ${id}`), id.startsWith('env_far:') ? id.endsWith('work') : id.startsWith('env_unknown:') ? undefined : null),
+      row: (id) => (rowAsks.push(id), (rows[id] as never) ?? null)
+    })
+    // His own master reads a code thread's words, and no fenced thread's: a local one by its row, a far one by its record.
+    expect(fenced('master', 'env_here:kid-code')).toBe(false)
+    expect(fenced('master', 'env_here:kid-work')).toBe(true)
+    expect(fenced('master', 'env_here:kid-linked')).toBe(true)
+    expect(fenced('master', 'env_far:code')).toBe(false)
+    expect(fenced('master', 'env_far:work')).toBe(true)
+    // Not known reads as fenced; an entry the timeline knew the fence of says it.
+    expect(fenced('master', 'env_unknown:x')).toBe(true)
+    expect(fenced('master', 'gone', { kind: 'thread-status', at: 1, work: false, fenceKnown: true } as never)).toBe(false)
+    expect(fenced('master', 'gone', { kind: 'thread-status', at: 1 } as never)).toBe(true)
+    // A master inside the fence reads its own job's threads; a master that is gone reads nothing.
+    expect(fenced('work-master', 'env_here:kid-work')).toBe(false)
+    expect(fenced('no-such-master', 'env_here:kid-code')).toBe(true)
+    // The row asked is the thread's own id, after its host's.
+    expect(rowAsks).toContain('kid-code')
+    expect(rowAsks).not.toContain('env_here:kid-code')
+
+    // One pass of a record: 4,000 timeline lines over two threads ask each far record once.
+    farAsks.length = 0
+    for (let i = 0; i < 2_000; i++) {
+      fenced('master', 'env_far:work')
+      fenced('master', 'env_here:kid-code')
+    }
+    expect(farAsks).toEqual([])
+    // The next run of the loop is another pass: what a far record says is read again.
+    await Promise.resolve()
+    await Promise.resolve()
+    fenced('master', 'env_far:work')
+    fenced('master', 'env_far:work')
+    expect(farAsks).toEqual(['master env_far:work'])
   })
 
   it('leaves the model and the time out of a narrow table, which stays one row a thread', () => {

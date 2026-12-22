@@ -763,6 +763,9 @@ function isPartialCall(row: EventRow): row is EventRow & { event: Extract<AgentE
   return row.event.type === 'tool-call' && row.event.partial === true
 }
 
+/** How many threads' last sent meta a socket's coalescer remembers (`PushCoalescer.unsent`). */
+export const SENT_METAS = 512
+
 /** Per connection (remote and local alike; index.ts), three lanes:
  *  - events: stored rows (text deltas, tool calls, results, status), a
  *    PUSH_EVENTS_COALESCE_MS window with a leading edge: the first row of
@@ -770,7 +773,9 @@ function isPartialCall(row: EventRow): row is EventRow & { event: Extract<AgentE
  *    the window closes, and a window that closes on waiting rows opens the
  *    next, so a stream leaves as one frame per window.
  *  - rest: metas (the newest per session) and build lines (joined per
- *    run), a PUSH_COALESCE_MS window with the same leading edge.
+ *    run), a PUSH_COALESCE_MS window with the same leading edge. A meta
+ *    that is byte for byte what the socket was last sent for its thread
+ *    is not sent again (`unsent`), until an answer goes to the socket.
  *  - previews: partial tool calls (the newest per call) and live edits,
  *    a PUSH_COALESCE_MS window with no leading edge: the first preview
  *    opens the window and everything in it leaves when it closes. Each
@@ -887,6 +892,7 @@ export class PushCoalescer {
     this.events.clear()
     this.partials.clear()
     this.sessions.clear()
+    this.sent.clear()
     this.liveEdits = []
     this.builds = []
   }
@@ -945,7 +951,8 @@ export class PushCoalescer {
             ahead.push(meta)
           }
         }
-        if (ahead.length > 0) this.emit({ push: 'sessions', sessions: ahead })
+        const fresh = this.unsent(ahead)
+        if (fresh.length > 0) this.emit({ push: 'sessions', sessions: fresh })
         this.flushEvents()
       }
     }
@@ -960,16 +967,43 @@ export class PushCoalescer {
     const meta = this.sessions.get(sessionId)
     if (meta && rows.some((r) => r.event.type === 'status')) {
       this.sessions.delete(sessionId)
-      this.emit({ push: 'sessions', sessions: [meta] })
+      const fresh = this.unsent([meta])
+      if (fresh.length > 0) this.emit({ push: 'sessions', sessions: fresh })
     }
     this.emit({ push: 'events', sessionId, rows })
   }
 
   private flushSessions(): void {
     if (this.sessions.size === 0) return
-    const sessions = [...this.sessions.values()]
+    const sessions = this.unsent([...this.sessions.values()])
     this.sessions.clear()
-    this.emit({ push: 'sessions', sessions })
+    if (sessions.length > 0) this.emit({ push: 'sessions', sessions })
+  }
+
+  /**
+   * The metas that say something this socket has not just been told: one whose JSON is what the socket was last sent
+   * for that thread is left out. The registry says a root's meta again for each move of a subagent under it, and a
+   * thread's own for a change that does not reach its row, so the same bytes came again and again. The memory is by
+   * thread, for the newest `SENT_METAS` threads, and `answered` empties it.
+   */
+  private unsent(metas: SessionMeta[]): SessionMeta[] {
+    return metas.filter((meta) => {
+      const json = jsonOf(meta)
+      if (this.sent.get(meta.id) === json) return false
+      this.sent.delete(meta.id)
+      this.sent.set(meta.id, json)
+      if (this.sent.size > SENT_METAS) this.sent.delete(this.sent.keys().next().value as string)
+      return true
+    })
+  }
+  private readonly sent = new Map<string, string>()
+
+  /**
+   * An answer went to this socket. It may carry a thread's meta (a list, a page, a get) newer than the last push, so
+   * what the pushes last said is no longer what the reader holds: the next meta of every thread is sent whatever it says.
+   */
+  answered(): void {
+    this.sent.clear()
   }
 
   private flushEvents(): void {

@@ -9,6 +9,28 @@ proof and the sizing rules; the pieces, by name:
   `currentLag()` and `untilLoopIdle()` in stalls.ts are what the lane and
   the host's own jobs read.
 - `session.focus` and the lanes: "The interactive lane" above.
+- What a read of a thread costs. `registry.get(id)` decorates the row (its
+  status words, its background work, its tree), and until 2026-12-22 a
+  watching master's decoration read its whole batch: `batchReason` asked the
+  engine's `get`, which lists the members, which decorates each thread of
+  the batch (210 for one status line), each with its runs' places read from
+  disk and a store read for whether it had finished a turn. A 60 s profile
+  of the box that morning, at 16 threads at work, had the loop busy 41% of
+  the time, 17.7 s of it in `decorate`, 11.8 s of that from the run record
+  alone (docs/box.md "A busy box still answers"). The rules since:
+  a reader that needs what the row itself holds (scope, link, project,
+  master, archived, title) asks `registry.rowOf`, never `get` (the batch
+  engine's `stored`, the run record's `runFence`); a watching master's line
+  comes from `Batches.reasonOf`, the block and the running step with no
+  member listed; `hasCompletedTurn` keeps a yes; `RunWatch.sourcesOf` keeps
+  the places of a run it does not watch for `PLACES_HOLD_MS` (5 s); a far
+  batch's list is read once per starter. Guards: batch.test.ts "what a
+  watching master's line costs", sessions-liveness.test.ts "decorated
+  without its batch", run.test.ts "judges a fence from the stored rows".
+  What is left, by the same measure: the engine's `review` and `open` still
+  list (and so decorate) the batch once per burst of a child's changes, and
+  the expected-time look (`eta/host.ts` `outlookOf`) is the largest single
+  cost of a busy minute.
 - Checkpoints are the host's (src/main/server/checkpointTurns.ts): every
   send refreshes the baseline (`CheckpointStore.ensure`: one `git diff`
   listing per send, none per path; a path that became dirty between turns

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RunLifeSchema } from '@shared/events'
-import { COUNT_REFRESH_MS, LAST_OUTPUT_REFRESH_MS, RunWatch, readableFor, readableLog, resolveLogPath, type RunWatchDeps, type WatchedItem } from './runWatch'
+import { COUNT_REFRESH_MS, LAST_OUTPUT_REFRESH_MS, PLACES_HOLD_MS, RunWatch, readableFor, readableLog, resolveLogPath, type RunWatchDeps, type WatchedItem } from './runWatch'
 
 const MIN = 60_000
 
@@ -410,6 +410,33 @@ describe('a log a command names', () => {
     expect(names('bun test > out/test.log 2>&1')).toEqual(['/home/me/repo/out/test.log'])
     expect(names('bun test > /mnt/disk/repo/out/test.log 2>&1')).toEqual(['/mnt/disk/repo/out/test.log'])
     expect(names('bun test > /mnt/disk/other/test.log 2>&1')).toEqual([])
+  })
+
+  it("keeps the places of an item it does not watch for a few seconds: a thread's decoration asks them of each run and reads the disk once", () => {
+    let resolved = 0
+    const r = rig([], { cwdOf: () => '/home/me/repo', dirOf: () => '/home/me/repo', realOf: (path) => (resolved++, path) })
+    const ended = shell({ id: 'done-1', command: 'bun test > out/test.log 2>&1' })
+    const first = r.watch.sourcesOf(ended)
+    expect(first).toEqual([{ name: 'test.log', path: '/home/me/repo/out/test.log' }])
+    for (let i = 0; i < 50; i++) expect(r.watch.sourcesOf(ended)).toBe(first)
+    expect(resolved).toBe(1)
+    // Another command, or the same one from another directory, is another item's places.
+    expect(r.watch.sourcesOf(shell({ id: 'done-2', command: 'bun test > out/other.log 2>&1' })).map((src) => src.name)).toEqual(['other.log'])
+    expect(resolved).toBe(2)
+    // Past the hold they are worked out again.
+    r.clock.now = PLACES_HOLD_MS
+    expect(r.watch.sourcesOf(ended)).toEqual(first)
+    expect(resolved).toBe(3)
+  })
+
+  it('an item under watch answers from what the watch holds, never the kept places', async () => {
+    let resolved = 0
+    const item = shell({ command: 'bun test > /tmp/p/suite.log 2>&1' })
+    const r = rig([item], { realOf: (path) => (resolved++, path) })
+    await r.at(1000)
+    const before = resolved
+    expect(r.watch.sourcesOf(item).map((src) => src.name)).toEqual(['suite.log'])
+    expect(resolved).toBe(before)
   })
 
   it("opens nothing through a task folder a thread turned into a link", async () => {

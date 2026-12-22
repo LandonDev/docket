@@ -9152,6 +9152,7 @@ export class SessionRegistry {
     // Its stops went with it (limitMove.ts): the resumer forgets them here.
     this.resumer.reload(ids)
     for (const l of this.movedListeners) l(rootId, ids, to)
+    for (const id of ids) this.turnsCompleted.delete(id)
     for (const l of this.removedListeners) l(ids)
     for (const id of ids) this.subscribers.delete(id)
   }
@@ -9295,6 +9296,7 @@ export class SessionRegistry {
       const cwd = this.store.getProject(root.projectId)?.cwd
       if (cwd) await appendJournal(cwd, `plan "${root.title}" thread deleted`)
     }
+    for (const id of ids) this.turnsCompleted.delete(id)
     for (const l of this.removedListeners) l(ids)
     for (const id of ids) unmarkTrial(id)
   }
@@ -11333,8 +11335,15 @@ export class SessionRegistry {
 
   /** Has the thread finished a turn (batch.ts: an idle child is done only then)? */
   hasCompletedTurn(sessionId: string): boolean {
-    return this.store.hasCompletedTurn(sessionId)
+    // A thread that finished a turn has finished one from then on: the yes is kept. The batch asks this of every idle
+    // thread of a batch at each look, and each ask of the store wrote out the waiting rows and read the fold's row.
+    if (this.turnsCompleted.has(sessionId)) return true
+    const done = this.store.hasCompletedTurn(sessionId)
+    if (done) this.turnsCompleted.add(sessionId)
+    return done
   }
+  /** Threads known to have finished a turn (`hasCompletedTurn`); a removed thread leaves it. */
+  private readonly turnsCompleted = new Set<string>()
 
   /** The thread's last turn ended on a person's Stop (batch.ts reads it as `interrupted`). */
   lastTurnStopped(sessionId: string): boolean {
@@ -11903,14 +11912,15 @@ export class SessionRegistry {
     if (!engine) return null
     this.decoratingBatch.add(session.id)
     try {
-      const state = engine.get(session.id)
+      // The block and the running step alone (batch.ts `reasonOf`): `get` lists the batch, which decorates every
+      // thread of it, and this runs on each decoration of a watching master.
+      const state = engine.reasonOf(session.id)
       if (state.blocked) {
         // A far child's id is `<env>:<session>`: its member row has the title.
-        const id = state.blocked.sessionId
-        const who = engine.members(session.id).find((m) => m.id === id)?.title ?? this.store.getSession(id)?.title
+        const who = state.who ?? this.store.getSession(state.blocked.sessionId)?.title
         return { line: blockedWords(state.blocked, who), detail: blockedDetail(state.blocked, who) }
       }
-      const running = state.steps.find((s) => s.status === 'running')
+      const running = state.running
       if (running) {
         const line = `${running.name} running`
         return { line, detail: line, ...(running.startedAt ? { since: running.startedAt } : {}) }

@@ -1092,6 +1092,25 @@ describe("CrossHostAgents: a batch's start whose answer never comes is pending, 
 })
 
 describe('CrossHostAgents: a master\'s batch across hosts', () => {
+  it("lists a batch's far threads with one read of each starter's list, however many threads it started", async () => {
+    const box = linkedBox()
+    const reads: string[] = []
+    // The store's settings, with each read counted.
+    const settings = new (class extends Map<string, string> {
+      override get(key: string): string | undefined {
+        reads.push(key)
+        return super.get(key)
+      }
+    })()
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master, settings })
+    for (let i = 0; i < 3; i++) await agents.startThread(master, 'box', { threadType: 'implementation', provider: 'codex', firstMessage: `go ${i}`, cwd: '/Users/landon/IdeaProjects/temp-code' })
+    reads.length = 0
+    expect(agents.batchChildren('master-1')).toHaveLength(3)
+    // The batch's pointers, then the one starter's list: two reads for three threads (it was one list read per thread).
+    expect(reads).toHaveLength(2)
+    expect(new Set(reads).size).toBe(2)
+  })
+
   it('a thread a master starts on another host carries the masterId there and is indexed under the master here', async () => {
     const box = linkedBox()
     const { agents, changed } = setup({ linked: { [BOX2]: box.request }, parent: master })

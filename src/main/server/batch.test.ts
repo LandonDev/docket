@@ -519,6 +519,80 @@ describe('Batches: the rows and the rules', () => {
   })
 })
 
+describe("Batches: what a watching master's line costs (reasonOf)", () => {
+  /** The world with a counter on each read of the registry, and `rowOf` as the registry gives it (the stored row). */
+  const counted = () => {
+    const w = world()
+    const reads = { get: [] as string[], listed: 0, rowOf: [] as string[] }
+    const { get, batchChildren } = w.registry
+    w.registry.get = (id) => (reads.get.push(id), get(id))
+    w.registry.batchChildren = (masterId) => (reads.listed++, batchChildren(masterId))
+    w.registry.rowOf = (id) => (reads.rowOf.push(id), w.sessions.get(id) ?? null)
+    const clear = (): void => {
+      reads.get.length = reads.rowOf.length = reads.listed = 0
+    }
+    return { w, reads, clear }
+  }
+
+  it('says the block and the running step `get` says, and lists no thread of the batch while none blocks', async () => {
+    const { w, reads, clear } = counted()
+    const b = w.make()
+    b.get('m')
+    clear()
+    expect(b.reasonOf('m')).toEqual({ blocked: null, running: null })
+    // Nothing blocks and nothing runs: no thread is listed and none is decorated; the master's stored row is all it reads.
+    expect(reads).toEqual({ get: [], listed: 0, rowOf: ['m'] })
+
+    // A step that runs is named as `get` names it, with when it began.
+    let release: (r: Partial<GateRunResult>) => void = () => {}
+    w.setOutcome(() => ({}))
+    const held = new Promise<Partial<GateRunResult>>((r) => (release = r))
+    const b2 = w.make({ runGate: async (o) => ({ ok: true, log: '', ms: 1, exitCode: 0, ...(await held), ...(o ? {} : {}) }) })
+    b2.landed(w.landed('a'))
+    w.set('b', { status: 'idle' })
+    void b2.review('m')
+    await until(() => b2.get('m').steps.some((x) => x.status === 'running' && x.kind !== 'land'))
+    const running = b2.get('m').steps.find((x) => x.status === 'running')!
+    clear()
+    expect(b2.reasonOf('m')).toEqual({ blocked: null, running: { name: running.name, ...(running.startedAt ? { startedAt: running.startedAt } : {}) } })
+    expect(reads.listed).toBe(0)
+    expect(reads.get).toEqual([])
+    release({})
+    await until(() => !b2.get('m').steps.some((x) => x.status === 'running'))
+  })
+
+  it('names the thread that blocks, as `get` and the members do', async () => {
+    const { w } = counted()
+    const b = w.make()
+    b.landed(w.landed('a'))
+    w.set('b', { status: 'error' })
+    await b.review('m')
+    expect(b.reasonOf('m')).toEqual({ blocked: b.get('m').blocked, who: 'T b', running: null })
+    expect(b.reasonOf('m').blocked).toEqual({ sessionId: 'b', why: 'errored' })
+  })
+
+  it("reads its own master's stored row, never its decorated one: a row, an open check and a listing of masters ask `get` of no master", async () => {
+    const { w, reads, clear } = counted()
+    const b = w.make()
+    b.get('m')
+    clear()
+    b.rules('m')
+    b.open('m')
+    b.openMasters()
+    b.get('m')
+    b.reasonOf('m')
+    expect(reads.get.filter((id) => id === 'm')).toEqual([])
+    expect(reads.rowOf).toContain('m')
+  })
+
+  it('without `rowOf` (an older registry) it reads as before', () => {
+    const w = world()
+    const b = w.make()
+    expect(b.reasonOf('m')).toEqual({ blocked: null, running: null })
+    expect(b.openMasters()).toEqual(b.open('m') ? ['m'] : [])
+  })
+})
+
 describe('Batches: land', () => {
   it('as they finish: land runs from the first landing with a log line and progress, and the batch stays open', () => {
     const w = world()

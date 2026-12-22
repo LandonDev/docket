@@ -1028,8 +1028,14 @@ export class CrossHostAgents {
   /** The threads of a master's batch on other hosts, with the state this host last saw, oldest first. */
   batchChildren(masterId: string): RemoteChildRecord[] {
     const out: RemoteChildRecord[] = []
+    // Each starter's list is read once: a batch's far threads mostly share one starter, and a list is a stored
+    // setting parsed whole, read here on every listing of the batch (once per pointer, it was a read and a parse of
+    // the same list for each far thread).
+    const lists = new Map<string, RemoteChildRecord[]>()
     for (const p of this.pointers(masterId)) {
-      const rec = this.children(p.parentId).find((r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId)
+      let list = lists.get(p.parentId)
+      if (!list) lists.set(p.parentId, (list = this.children(p.parentId)))
+      const rec = list.find((r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId)
       if (rec && rec.masterId === masterId) out.push(rec)
     }
     return out

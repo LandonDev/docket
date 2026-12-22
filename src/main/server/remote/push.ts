@@ -217,8 +217,11 @@ export class PushRegistry {
   }
 
   hasActivities(sessionId: string): boolean {
-    return (this.db.prepare(`SELECT 1 FROM remote_push_activities WHERE session_id = ? LIMIT 1`).get(sessionId) ?? null) !== null
+    // Asked on every status of every root thread (ActivityFeed `onMeta`): the statement is made once, not per ask.
+    this.hasActivity ??= this.db.prepare(`SELECT 1 FROM remote_push_activities WHERE session_id = ? LIMIT 1`)
+    return (this.hasActivity.get(sessionId) ?? null) !== null
   }
+  private hasActivity: ReturnType<DatabaseSync['prepare']> | null = null
 
   /**
    * Every activity token covering a thread, with all the threads that token

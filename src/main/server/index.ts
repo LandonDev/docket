@@ -464,7 +464,7 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
-import { carriesJob, fencedSession, protectedBatchThread, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
+import { carriesJob, fencedSession, protectedBatchThread, workAdmissionFor, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
@@ -499,7 +499,7 @@ import { hisZone, sayZone, workDeskZone } from './zone'
 import { StatusSummaries } from './statusSummary'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
-import type { MasterBriefs, TimelineEntry } from '@shared/contract-batch'
+import type { MasterBriefs } from '@shared/contract-batch'
 import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
 import { BatchLog } from './batchLog'
@@ -2470,7 +2470,8 @@ export async function startServer(
   // What each thread runs and whether it is alive, and the reads the Activity section's console makes (runWiring.ts).
   const { taskLogDeps, runWatch } = wireRuns({
     registry,
-    row: (id) => store.getSession(id),
+    // The row the registry holds in memory: asked for every run of a thread each time the thread is decorated.
+    row: (id) => registry.rowOf(id),
     pastTask: (sessionId, taskId) => store.backgroundTaskItem(sessionId, taskId),
     // A shell that opened a listed dev server is silent by nature.
     serves: (sessionId, callId) => resources.list(sessionId).some((r) => r.kind === 'port' && r.callId === callId)
@@ -4665,17 +4666,9 @@ export async function startServer(
   // runs and once at its end (docs/agents/resources.md "The run record"). No thread writes it.
   let runRecords: Promise<import('./work/resources/runRecord').RunRecords> | undefined
   const runsOf = () =>
-    (runRecords ??= Promise.all([resourceHost(), import('./work/resources/runRecord'), import('./work/resources/runFacts')]).then(([host, { RunRecords }, { wholeTimeline }]) => {
-      const fenced = (masterId: string, id: string, entry?: TimelineEntry) => {
-        // As the timeline judges a thread's words (batchTimeline.ts `sourceWork`); not known reads as fenced. A child
-        // comes as `<environmentId>:<sessionId>`: a far one's fence is the cross-host pointer's, a local one's its row.
-        const far = crossHostAgents.fenceOf(masterId, id)
-        const child = typeof far === 'boolean' ? null : registry.get(id.slice(id.indexOf(':') + 1))
-        const work =
-          typeof far === 'boolean' ? far : child ? entry?.work === true || fencedSession(child) : far === undefined ? (entry?.work === true ? true : undefined) : entry?.fenceKnown ? entry.work : entry?.work === true ? true : undefined
-        const master = registry.get(masterId)
-        return !master || !wordsReach(master, work)
-      }
+    (runRecords ??= Promise.all([resourceHost(), import('./work/resources/runRecord'), import('./work/resources/runFacts')]).then(([host, { RunRecords }, { wholeTimeline, runFence }]) => {
+      // Whose words stay out of a master's record, from the stored rows and the far threads' records (runFacts.ts `runFence`).
+      const fenced = runFence({ far: (masterId, id) => crossHostAgents.fenceOf(masterId, id), row: (id) => registry.rowOf(id) })
       return new RunRecords(host.store, {
         sessions: () => new Map(registry.listRaw({ archived: undefined }).map((s) => [s.id, s])),
         zone: () => hisZone(store, () => workDeskZone(db)),
@@ -4688,7 +4681,7 @@ export async function startServer(
             }
           },
           master: (m) => {
-            const s = registry.get(m)
+            const s = registry.rowOf(m)
             return s ? { title: s.title, createdAt: s.createdAt } : null
           },
           timeline: (m) => wholeTimeline((before) => batchTimeline.page(m, before, 200)),
@@ -5708,6 +5701,8 @@ export async function startServer(
         console.log(`[server] dropped the answer to ${frame.id} (TEMP_CODE_DROP_ANSWERS)`)
         return
       }
+      // An answer may carry a thread's meta newer than the last push: the coalescer forgets what it last sent (wire.ts `unsent`).
+      if ('id' in frame) coalescer.answered()
       if (!socketBudget) {
         socketBudget = new SocketBudget({
           buffered: () => ws.bufferedAmount,

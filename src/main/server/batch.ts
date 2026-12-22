@@ -1143,7 +1143,7 @@ export class Batches {
     const members = this.members(masterId)
     const ids = members.map((m) => m.id)
     this.listed.set(masterId, new Set(ids))
-    const known = (id: string): boolean => ids.includes(id) || (!isRemoteAgentId(id) && !!this.deps.registry.get(id))
+    const known = (id: string): boolean => ids.includes(id) || (!isRemoteAgentId(id) && !!this.stored(id))
     const landed = row.landed.filter(known)
     return {
       masterId,
@@ -1173,6 +1173,34 @@ export class Batches {
         ...(m.remote ? { seenAt: m.remote.seenAt, linkDown: this.unreachable.get(masterId)?.has(m.remote.environmentId) ?? false } : {})
       }))
     }
+  }
+
+  /**
+   * What a watching master's status line says of its batch: the thread that blocks it, else the step that runs. The
+   * same row, steps and block `get` answers with, and no member: a master's row is decorated on every push and every
+   * `registry.get` of it, and listing the batch there decorated each of its threads each time (210 for one line).
+   * The blocked thread's title is read only when one blocks.
+   */
+  reasonOf(masterId: string): { blocked: BatchState['blocked']; who?: string; running: Pick<BatchStep, 'name' | 'startedAt'> | null } {
+    const row = this.row(masterId)
+    resolveSteps(row.steps, row.finishedAt, this.specs(row))
+    const blocked = this.visibleBlock(row)
+    if (blocked) return { blocked, who: this.members(masterId).find((m) => m.id === blocked.sessionId)?.title, running: null }
+    // The steps as `get` shows them (his project's over the row's) keep each step's state from the row and add none
+    // that runs: with nothing running in the row there is nothing to name, and his project's steps are not read.
+    const any = (steps: readonly BatchStep[]): boolean => steps.some((s) => s.status === 'running')
+    if (!any(row.steps) && !any(row.shipSteps ?? [])) return { blocked: null, running: null }
+    const running = [...this.shipView(row).steps, ...(row.shipSteps ?? [])].find((s) => s.status === 'running')
+    return { blocked: null, running: running ? { name: running.name, ...(running.startedAt ? { startedAt: running.startedAt } : {}) } : null }
+  }
+
+  /**
+   * A thread's row as stored, undecorated, for a read of what the row itself holds (its scope, its link, its project,
+   * whether it is a master, archived or there at all). `registry.get` decorates, and a watching master's decoration
+   * reads its batch: the engine asked it of its own master on every `row()`.
+   */
+  private stored(id: string): SessionMeta | null {
+    return this.deps.registry.rowOf ? this.deps.registry.rowOf(id) : this.deps.registry.get(id)
   }
 
   /**
@@ -1389,7 +1417,7 @@ export class Batches {
   /** The masters here whose batch is open (open()): the status watch's list (boardDigest.ts tellStale). */
   openMasters(): string[] {
     return [...this.rows.keys()].filter((id) => {
-      const master = this.deps.registry.get(id)
+      const master = this.stored(id)
       return !!master?.isMaster && !master.archived && this.open(id)
     })
   }
@@ -2002,7 +2030,7 @@ export class Batches {
 
   /** The rules and steps a read shows, his project's over the row's while no end runs; the row itself is left alone. */
   private shipView(row: StoredBatch): { rules: BatchStepSpec[]; steps: BatchStep[] } {
-    const ship = this.gating.has(row.masterId) || this.stepRunning(row) ? null : this.ownShip(this.deps.registry.get(row.masterId))
+    const ship = this.gating.has(row.masterId) || this.stepRunning(row) ? null : this.ownShip(this.stored(row.masterId))
     if (!ship) return { rules: row.rules.steps, steps: row.steps }
     const named = this.shipNamed(row, ship)
     return { rules: named, steps: reconcileSteps(row.steps, withLandStep(named)) }
@@ -2106,7 +2134,7 @@ export class Batches {
   }
 
   private jobMaster(masterId: string): 'work' | 'marked' | null {
-    const master = this.deps.registry.get(masterId)
+    const master = this.stored(masterId)
     if (!master || !fencedSession(master)) return null
     return sessionScopeOf(master) === 'work' ? 'work' : 'marked'
   }

@@ -260,6 +260,51 @@ describe('the watching master', () => {
     expect(meta.busyWith).toEqual({ line: 'Gate running', since: gate.startedAt })
   })
 
+  it("a watching master's row is decorated without its batch: no thread of the batch is listed or decorated for its line", async () => {
+    const { master } = await pinnedMaster()
+    const kids = [await child(master, 'A', 'implementation'), await child(master, 'B', 'implementation'), await child(master, 'C', 'implementation')]
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('watching')
+    const listed = vi.spyOn(registry, 'batchChildren')
+    const decorated = vi.spyOn(registry as unknown as { decorate: (s: SessionMeta) => SessionMeta }, 'decorate')
+    const meta = registry.get(master)!
+    expect(meta.status).toBe('watching')
+    // The line of a batch with nothing blocked and no step running names its threads by count, read off the index.
+    expect(meta.background?.batch).toEqual({ out: kids.length, total: kids.length })
+    expect(listed).not.toHaveBeenCalled()
+    expect(decorated.mock.calls.map(([s]) => s.id)).toEqual([master])
+    // A status of one thread of the batch says that thread (and, by `queuedMoved`, the master at most): never each of the others.
+    decorated.mockClear()
+    emits.get(kids[0])!({ type: 'thinking', text: 'Reading the lane.', delta: true, msgId: 'm1', blockIndex: 0 })
+    expect(decorated.mock.calls.map(([s]) => s.id).filter((id) => id !== kids[0] && id !== master)).toEqual([])
+    listed.mockRestore()
+    decorated.mockRestore()
+  })
+
+  it('whether a thread has finished a turn is asked of the store until it has, then kept; a deleted thread is forgotten', async () => {
+    const { master } = await pinnedMaster()
+    const a = await child(master, 'A', 'implementation')
+    const asked = vi.spyOn(store, 'hasCompletedTurn')
+    expect(registry.hasCompletedTurn(a)).toBe(false)
+    expect(registry.hasCompletedTurn(a)).toBe(false)
+    // A no is asked again each time: the turn may end at any row.
+    expect(asked).toHaveBeenCalledTimes(2)
+    asked.mockClear()
+    finish(a)
+    expect(registry.hasCompletedTurn(a)).toBe(true)
+    for (let i = 0; i < 20; i++) expect(registry.hasCompletedTurn(a)).toBe(true)
+    // The batch asks this of every idle thread at each look (its review of this settle among them): after the first
+    // yes the store is not asked (each ask wrote out the waiting rows and read the fold's row).
+    await settle()
+    expect(asked).toHaveBeenCalledTimes(1)
+    await registry.delete(a)
+    asked.mockClear()
+    expect(registry.hasCompletedTurn(a)).toBe(false)
+    expect(asked).toHaveBeenCalledTimes(1)
+    asked.mockRestore()
+  })
+
   it('P3 a gate running at a restart is failed, the master told, and the batch closes', async () => {
     const { master } = await pinnedMaster()
     // A batch whose threads land nothing skips its gate (batch.ts, cbf1762b1): A is a build, so the gate runs.

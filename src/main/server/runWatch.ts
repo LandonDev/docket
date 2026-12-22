@@ -133,6 +133,10 @@ export function resolveLogPath(written: string, cwd: string | null): string | nu
   return cwd ? resolve(cwd, written) : null
 }
 
+/** How long the places of an item the watch does not hold are kept (`sourcesOf`), and how many items' at most. */
+export const PLACES_HOLD_MS = 5_000
+const PLACES_KEPT = 256
+
 /** Whether a log may be read for a reader: under the thread's folder or a temp folder, never anywhere else a command happened to name. */
 export function readableLog(path: string, cwd: string | null, tempRoots: readonly string[]): boolean {
   const under = (root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
@@ -207,6 +211,7 @@ export class RunWatch {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.watched.clear()
+    this.placed.clear()
   }
 
   /** What the wire carries of one item's life: undefined before the first look, and for an item with no file the
@@ -218,8 +223,23 @@ export class RunWatch {
 
   /** The files one item's output can be read from besides its own, the first the one to open: the logs its command names, then the file a waiter watches. */
   sourcesOf(item: WatchedItem): RunSource[] {
-    return (this.watched.get(key(item)) ?? this.adopt(item)).sources
+    const w = this.watched.get(key(item))
+    if (w) return w.sources
+    // An item the watch does not hold (a run that ended, one the next tick adopts): its places are worked out from
+    // its command, its directory and the real path of its thread's folder, and kept a few seconds. A thread's
+    // decoration asks this of each of its runs, and working them out each time read the disk on the host's loop.
+    const dir = this.deps.dirOf?.(item) ?? null
+    const k = `${item.sessionId}\n${dir ?? ''}\n${item.command ?? ''}`
+    const now = this.now()
+    const hit = this.placed.get(k)
+    if (hit && now - hit.at < PLACES_HOLD_MS && now >= hit.at) return hit.sources
+    const sources = this.placesOf(item.sessionId, item.command, dir).sources
+    this.placed.delete(k)
+    this.placed.set(k, { at: now, sources })
+    if (this.placed.size > PLACES_KEPT) this.placed.delete(this.placed.keys().next().value as string)
+    return sources
   }
+  private readonly placed = new Map<string, { at: number; sources: RunSource[] }>()
 
   /** The places a command's output goes, for a call the host has only just seen (its logs as they stand at its start). */
   sourcesOfCommand(sessionId: string, command: string, dir: string | null): RunSource[] {

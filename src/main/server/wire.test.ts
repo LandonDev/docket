@@ -17,7 +17,8 @@ import {
   seedRowJson,
   sessionPage,
   eventsWindowMs,
-  LAGGING_EVENTS_MS
+  LAGGING_EVENTS_MS,
+  SENT_METAS
 } from './wire'
 import { BACKPRESSURE_BYTES } from './stalls'
 import { FocusSet } from './focus'
@@ -964,6 +965,126 @@ describe('PushCoalescer', () => {
     c.push(evt('a', 3))
     vi.advanceTimersByTime(200)
     expect(out.flatMap(seqs)).toEqual([1])
+  })
+})
+
+describe('PushCoalescer: a second of status pushes', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  const sent = (out: ServerPush[]): SessionMeta[][] => out.filter((f) => f.push === 'sessions').map((f) => (f as Extract<ServerPush, { push: 'sessions' }>).sessions)
+
+  // The box's worst sample of 2026-12-21: `pushes=meta:234/14ids(status:234)`, 234 metas handed to the sockets'
+  // coalescers for 14 threads in one second. Replayed here into ONE socket's coalescer, spread over the second: seven
+  // roots with a subagent each, each subagent moving, each move saying its root again unchanged (sessions.ts
+  // `notifyMeta`), and one thread in three saying the same thing twice.
+  const replay = (c: PushCoalescer, at: { lastChange: Map<string, number> }): Map<string, SessionMeta> => {
+    const newest = new Map<string, SessionMeta>()
+    const roots = Array.from({ length: 7 }, (_, i) => `root-${i}`)
+    const rootMetas = new Map(roots.map((id) => [id, meta(id, { status: 'running' })]))
+    let pushed = 0
+    const say = (m: SessionMeta, changed: boolean): void => {
+      // A meta the registry makes is a new object each time, whatever it says.
+      const made = { ...m }
+      c.push({ push: 'session', session: made })
+      pushed++
+      newest.set(m.id, made)
+      // The first time a thread is said is a change too.
+      if (changed || !at.lastChange.has(m.id)) at.lastChange.set(m.id, Date.now())
+    }
+    for (let ms = 0; ms < 1000; ms++) {
+      // 234 pushes over the whole second: every 10 ms a subagent's, then its root's, and for one thread in three a repeat.
+      if (ms % 10 === 0 && pushed < 234) {
+        const i = (ms / 10) % 7
+        const sub = meta(`${roots[i]}-sub`, { parentId: roots[i], status: 'running', activity: `Reading file ${ms}`, lastEventAt: ms })
+        say(sub, true)
+        if (pushed < 234) say(rootMetas.get(roots[i])!, false)
+        if (i % 3 === 0 && pushed < 234) say(sub, false)
+      }
+      vi.advanceTimersByTime(1)
+    }
+    expect(pushed).toBe(234)
+    expect(newest.size).toBe(14)
+    return newest
+  }
+
+  it('234 status pushes of 14 threads leave as one frame per window, each thread once in a frame, nothing said twice', () => {
+    const out: ServerPush[] = []
+    const c = new PushCoalescer((f) => out.push(f))
+    const at = { lastChange: new Map<string, number>() }
+    const started = Date.now()
+    replay(c, at)
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    const frames = sent(out)
+    // The leading frame, then one per 100 ms window: about ten a second, however many metas came in.
+    expect(frames.length).toBeLessThanOrEqual(Math.ceil((Date.now() - started) / PUSH_COALESCE_MS) + 1)
+    expect(frames.length).toBeLessThanOrEqual(12)
+    expect(frames.length).toBeGreaterThanOrEqual(9)
+    for (const frame of frames) expect(new Set(frame.map((m) => m.id)).size).toBe(frame.length)
+    // A root whose meta never moved is told once, however often it was said again.
+    for (let i = 0; i < 7; i++) expect(frames.flat().filter((m) => m.id === `root-${i}`)).toHaveLength(1)
+    // 234 metas in, far fewer out: a subagent's newest per window, a root's once.
+    const metas = frames.flat().length
+    expect(metas).toBeLessThanOrEqual(7 * 11 + 7)
+    expect(metas).toBeLessThan(234 / 2)
+  })
+
+  it('what the socket holds is never older than one window: every change is on the wire within 100 ms of it', () => {
+    const out: { at: number; frame: ServerPush }[] = []
+    const c = new PushCoalescer((frame) => out.push({ at: Date.now(), frame }))
+    const at = { lastChange: new Map<string, number>() }
+    const newest = replay(c, at)
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    const held = new Map<string, { at: number; meta: SessionMeta }>()
+    for (const { at: when, frame } of out) if (frame.push === 'sessions') for (const m of frame.sessions) held.set(m.id, { at: when, meta: m })
+    for (const [id, last] of newest) {
+      // The reader holds what the thread last said (a repeat of the same bytes is the same thing held) …
+      expect(JSON.stringify(held.get(id)?.meta)).toBe(JSON.stringify(last))
+      // … and it left within a window of the change that made it.
+      expect(held.get(id)!.at - at.lastChange.get(id)!).toBeLessThanOrEqual(PUSH_COALESCE_MS)
+    }
+  })
+
+  it('an unchanged status is not sent again, a changed one is, and an answer to the socket makes the next one go whatever it says', () => {
+    const out: ServerPush[] = []
+    const c = new PushCoalescer((f) => out.push(f))
+    c.push({ push: 'session', session: meta('a', { status: 'running' }) })
+    expect(sent(out)).toHaveLength(1)
+    c.push({ push: 'session', session: meta('a', { status: 'running' }) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    expect(sent(out)).toHaveLength(1)
+    c.push({ push: 'session', session: meta('a', { status: 'idle' }) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    expect(sent(out)).toHaveLength(2)
+    // A list answered between two pushes may hold a newer meta than the push before it: the same bytes go again.
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    c.answered()
+    c.push({ push: 'session', session: meta('a', { status: 'idle' }) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    expect(sent(out)).toHaveLength(3)
+  })
+
+  it("a status row's meta that says nothing new does not ride ahead of the row", () => {
+    const out: ServerPush[] = []
+    const c = new PushCoalescer((f) => out.push(f), undefined, undefined, { immediate: () => true })
+    c.push({ push: 'session', session: meta('a', { status: 'running' }) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS)
+    c.push({ push: 'session', session: meta('a', { status: 'running' }) })
+    c.push({ push: 'event', row: { sessionId: 'a', seq: 4, ts: 4, event: { type: 'status', status: 'running' } } })
+    expect(out.map((f) => f.push)).toEqual(['sessions', 'events'])
+  })
+
+  it('remembers the last meta of the newest threads only', () => {
+    const out: ServerPush[] = []
+    const c = new PushCoalescer((f) => out.push(f))
+    for (let i = 0; i <= SENT_METAS; i++) c.push({ push: 'session', session: meta(`t${i}`) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS * 2)
+    const before = sent(out).flat().length
+    // The oldest left the memory: its same meta goes again. The newest did not.
+    c.push({ push: 'session', session: meta('t0') })
+    c.push({ push: 'session', session: meta(`t${SENT_METAS}`) })
+    vi.advanceTimersByTime(PUSH_COALESCE_MS * 2)
+    expect(sent(out).flat().slice(before).map((m) => m.id)).toEqual(['t0'])
   })
 })
 

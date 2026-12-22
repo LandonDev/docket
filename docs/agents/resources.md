@@ -160,7 +160,9 @@ batch row, `batch_timeline`, `eta_planned` (the run plan until a plan record lan
 the finish the ETA shows. `runFacts.ts` reads them into one `RunFacts`; `packRun` zips run.json, page.json (kit
 parts) and preview.md. `RunRecords` (`runRecord.ts`) rewrites a record at most once in `RUN_EVERY` (60 s) while
 `batchRuns.onChange` fires, and once more when the batch ends. A sub-master keeps its own record; its master's
-names it.
+names it. Whose words stay out of a record (`RunSources.fenced`) is `runFence` (runFacts.ts): it reads the stored
+rows (`registry.rowOf`) and each far thread's record once a pass, never the decorated thread, since a record asks
+it once per timeline line.
 
 - **No other writer.** `resource_file` refuses `.tcrun`; Files' edit verb and move refuse it
   (`refuseRunWrites`); a shell's write is replaced at the next rewrite. Rename and Move are refused in

@@ -9,7 +9,8 @@ import type { PlannedThread } from '@shared/contract-eta'
 import type { Review } from '@shared/contract-reviews'
 import type { ProviderId } from '@shared/catalog'
 import { modelInfo } from '@shared/catalog'
-import { FENCED_TITLE } from '@shared/work/ids'
+import { FENCED_TITLE, fencedSession, wordsReach } from '@shared/work/ids'
+import type { SessionMeta } from '@shared/events'
 import { clockWords, durationWords, etaWords } from '@shared/etaWords'
 import { readParts } from '@shared/pageKit/schema'
 
@@ -67,6 +68,45 @@ export interface RunSources {
   fenced(masterId: string, sessionId: string, entry?: TimelineEntry): boolean
   /** Whether the master may read the thread, so the record says its title though its words stay out. */
   named?(masterId: string, sessionId: string): boolean
+}
+
+/** What `runFence` reads: a far thread's fence as its record here says it, and a thread's row as stored. */
+export interface RunFenceDeps {
+  /** A batch child on another computer, by `<environmentId>:<sessionId>`: its fence, undefined when its record does not say, null when it has none (crossHostAgents.ts `fenceOf`). */
+  far(masterId: string, id: string): boolean | undefined | null
+  /** The row as the host stores it, undecorated (sessions.ts `rowOf`): a fence is the row's scope and link. */
+  row(sessionId: string): Pick<SessionMeta, 'scope' | 'linkFrom'> | null
+}
+
+/**
+ * `RunSources.fenced` for a host: as the timeline judges a thread's words (batchTimeline.ts `sourceWork`); not known
+ * reads as fenced. A child comes as `<environmentId>:<sessionId>`: a far one's fence is the cross-host record's, a
+ * local one's its row.
+ *
+ * A record asks this once per timeline line and once per child, thousands of times in one pass. It reads stored rows
+ * alone: the registry's `get` decorates a thread, which for a watching master read its whole batch each time, and on
+ * the box on 2026-12-22 that was 12 s of the host's loop in a minute. A far thread's answer is kept for the pass (the
+ * same run of the loop, where nothing can have changed it): each ask of it reads and parses the batch's stored lists.
+ */
+export function runFence(deps: RunFenceDeps): RunSources['fenced'] {
+  let pass: Map<string, boolean | undefined | null> | null = null
+  const farOf = (masterId: string, id: string): boolean | undefined | null => {
+    if (!pass) {
+      pass = new Map()
+      queueMicrotask(() => (pass = null))
+    }
+    const key = `${masterId}\n${id}`
+    if (!pass.has(key)) pass.set(key, deps.far(masterId, id))
+    return pass.get(key)
+  }
+  return (masterId, id, entry) => {
+    const far = farOf(masterId, id)
+    const child = typeof far === 'boolean' ? null : deps.row(id.slice(id.indexOf(':') + 1))
+    const work =
+      typeof far === 'boolean' ? far : child ? entry?.work === true || fencedSession(child) : far === undefined ? (entry?.work === true ? true : undefined) : entry?.fenceKnown ? entry.work : entry?.work === true ? true : undefined
+    const master = deps.row(masterId)
+    return !master || !wordsReach(master, work)
+  }
 }
 
 /** Reads a timeline back page by page, newest first, to RUN_TIMELINE_MAX lines. */

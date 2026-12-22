@@ -58,7 +58,19 @@
   project).
 - Pushes: a socket's own focused thread's rows go at once; other threads'
   rows wait 33 ms, or 100 ms locally and 250 ms remotely while the loop
-  lags (wire.ts `eventsWindowMs`). A socket whose send queue passes the
+  lags (wire.ts `eventsWindowMs`). A thread's meta goes at most once per
+  100 ms window per socket, the newest, and one that is byte for byte what
+  the socket was last sent for that thread is not sent again
+  (`PushCoalescer.unsent`: the registry says a root again for each move of a
+  subagent under it); an answer to the socket empties that memory
+  (`answered`), since a list or a page may carry a newer meta than the last
+  push. The stall log's `pushes=meta:<n>` counts metas handed to the
+  sockets' coalescers (each meta once per socket), not frames: the box's
+  `meta:234/14ids` of 2026-12-21 was about 20 metas made in that second for
+  14 threads, each given to 8 to 14 sockets, and at most ten frames a
+  second left each socket (wire.test.ts "a second of status pushes"
+  replays it: 234 in, 11 frames carrying 78 metas out, each change on the
+  wire within 100 ms). A socket whose send queue passes the
   backpressure mark sheds the unfocused session and event pushes (the
   replayable ones; control and peer frames stay) and tells the client to
   `resync` once it drained to half; one past 64 MiB is closed (1013,
