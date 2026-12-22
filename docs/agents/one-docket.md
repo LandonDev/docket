@@ -1134,7 +1134,7 @@ beside Resume. The cross’s tooltip and name say what a press clears, so
 it reads as neither Close nor Archive: “Clear Needs you”, counted where
 the mark stands for more than one need (“on 3 threads”, “on 1 of 3
 threads” where this window reaches only some, “on 2 items” for what a
-master raised, “on 3 needs” for both; `clearWords`). Where a press would
+master raised, “on 1 thread and 2 items” for both; `clearWords`). Where a press would
 clear nothing, the control is still
 drawn and is off, and its tooltip says why (`clearBlock`): “This window
 does not reach that thread’s computer”, “Clear it from a computer that
@@ -1151,14 +1151,16 @@ and says the reason in a toast, since the press closes the tooltip. No
 press of Clear is silent: a refused one says what stayed and the host’s
 words. It follows the links, each computer’s state and the session
 store, so it turns on when a thread’s computer becomes known. In the side column that is
-every row with the mark: a master among its place’s masters, a folded
-master for the threads it hides, and a row of a tab of one place, which
+every row with the mark: a master among its place’s masters, in Chats a
+folded master for the threads it hides, and a row of a tab of one place, which
 has no heading. It hides the need and performs nothing: a held mail stays in
 the Outbox, a question stays answerable in the thread, nothing is sent,
-approved, retried or stopped. The toast “Needs you cleared” has Undo.
+approved, retried or stopped. The toast “Needs you cleared” has Undo, but
+for an item a master raised (below).
 Where this window could clear only part of a mark, the toast says what
 stayed and where (“Needs you cleared, but 1 on the box stays”,
-`clearedWords`).
+`clearedWords`); where the mark also holds a need Clear does not put away,
+it says “Needs you cleared, but 1 stays” over what does.
 
 The record is the host’s, like the read mark, so it holds on every
 computer, after a reload and after a restart: `SessionMeta.clearedNeed`
@@ -1242,7 +1244,8 @@ from every row, count and the master’s board (`features/raised.ts`,
 `ClearedOfMaster.item`; the board’s Dismiss goes the same way through
 `needLinePort.adds.raised`), and comes back with the host’s words if it is
 refused. The same thing raised again shows. The host keeps no copy to
-bring back, so the toast of a press that cleared an item has no Undo. A
+bring back: a press of items alone has no Undo, and beside a thread’s own
+need Undo brings back the thread’s alone, as the toast says. A
 master’s X in a tab’s side column stands for its own needs, the items it
 raised and the questions its batch waits on, and never for a batch thread
 that failed or stopped: that thread’s row has its own. In Chats, where no

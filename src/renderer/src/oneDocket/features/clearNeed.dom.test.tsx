@@ -177,11 +177,12 @@ it("names what a press clears on the cross, so it reads as neither Close nor Arc
   expect(clearWords([own], [own])).toBe(CLEAR_NEED);
   expect(clearWords(two, two)).toBe("Clear Needs you on 2 threads");
   expect(clearWords(two, [two[1]!])).toBe("Clear Needs you on 1 of 2 threads");
-  // Items a master raised are counted one by one, since each goes for good; beside a thread's own need, all are needs.
+  // Items a master raised are counted one by one, since each goes for good; beside a thread's own need, each is named.
   const items = [{ id: "n1", at: 1 }, { id: "n2", at: 2 }];
   expect(clearWords([{ ref: ref("a"), items: [items[0]!] }], [])).toBe(CLEAR_NEED);
   expect(clearWords([{ ref: ref("a"), items }], [{ ref: ref("a"), items }])).toBe("Clear Needs you on 2 items");
-  expect(clearWords([{ ...own, items }], [{ ref: ref("a"), items }])).toBe("Clear Needs you on 2 of 3 needs");
+  expect(clearWords([{ ...own, items }], [{ ...own, items }])).toBe("Clear Needs you on 1 thread and 2 items");
+  expect(clearWords([{ ...own, items }], [{ ref: ref("a"), items }])).toBe("Clear Needs you, 2 of 3");
   draw(<Row />);
   expect(button()!.getAttribute("aria-label")).toBe("Clear Needs you on 2 threads for Report");
   fireEvent.focus(button()!);

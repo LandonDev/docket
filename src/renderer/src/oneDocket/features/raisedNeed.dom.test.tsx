@@ -185,7 +185,7 @@ it("a master's X takes the question its batch waits on with its item, and a fold
   metas = [LEAD, meta("asks", { title: "Asks", masterId: "lead", status: "waiting" }), meta("halted", { title: "Halted", masterId: "lead", status: "stopped" })];
   PLACES[0]![1]();
   const thread = (sessionId: string, own: string) => ({ sessionId, own });
-  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 2 needs for Lead" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 1 thread and 1 item for Lead" }));
   await waitFor(() => expect(toast).toHaveBeenCalled());
   expect(sent().map(([, method, params]) => [method, params.items ?? params.id])).toEqual([["session.clearNeed", [thread("asks", "waiting")]], ["batch.clearNeed", item.id]]);
   cleanup();
@@ -194,7 +194,7 @@ it("a master's X takes the question its batch waits on with its item, and a fold
   brief = { ...brief, needs: [item] };
   metas = metas.map((m) => ({ ...m, workspaceId: undefined, linkFrom: undefined }) as unknown as SessionMeta);
   render(<Live draw={() => <Sidebar ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />} />);
-  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 3 needs for Lead" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 2 threads and 1 item for Lead" }));
   await waitFor(() => expect(sent()).toHaveLength(2));
   expect(sent().map(([, method, params]) => [method, params.items ?? params.id])).toEqual([["session.clearNeed", [thread("asks", "waiting"), thread("halted", "stopped")]], ["batch.clearNeed", item.id]]);
 });
@@ -220,13 +220,20 @@ it("one mark over several needs clears the threads' own and the items, each its 
   const second = { id: item.id + "b", title: "Sign in to the store", at: item.at };
   brief = { ...brief, needs: [item, second], threads: [] };
   render(<Live draw={() => <Tile item={root()} {...still} />} />);
-  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 3 needs for Lead" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 1 thread and 2 items for Lead" }));
   await waitFor(() => expect(toast).toHaveBeenCalled());
   expect(sent()).toEqual([
     [MAC, "session.clearNeed", { items: [{ sessionId: "ask", own: "waiting" }] }, { retry: false }],
     [BOX, "batch.clearNeed", { masterId: "lead", id: item.id }, { retry: false }],
     [BOX, "batch.clearNeed", { masterId: "lead", id: second.id }, { retry: false }],
   ]);
+  // Undo brings the thread's own need back and no item, and the toast says so before he presses it.
+  const [words, { action, description }] = toast.mock.calls[0]!;
+  expect([words, description]).toEqual(["Needs you cleared", "Undo leaves what a master raised cleared"]);
+  request.mockClear();
+  action.onClick();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).toEqual([MAC, "session.clearNeed", { items: [{ sessionId: "ask", own: "waiting" }], undo: true }, { retry: false }]);
 });
 
 it("beside a failed step the item goes, and the X stays off with what puts the rest away", async () => {
