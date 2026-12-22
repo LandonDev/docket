@@ -65,9 +65,9 @@ export const SECTOR_FROM_LINKS = 'refused: its job comes from its links'
 /** The other host keeps the link and could not be asked: say so, never that he must link them. */
 export const unaskedWords = (code: string, job: string, host: string): string =>
   `refused: ${host} keeps the links of ${job} and could not be asked whether ${code} is linked to it; nothing was started. Retry in a moment.`
-/** A start whose thread has its repo's tools and not its job's, for good: `who` could not answer for the job, and why. */
+/** A start whose thread has its repo's tools and not its job's yet: `who` could not answer for the job, and why (home/lateJob.ts). */
 export const noJobWords = (who: string, why: string): string =>
-  `this thread has the repo's tools but not the job's: ${who} could not answer for the job just now (${why}). A thread started once that is put right has both.`
+  `this thread has the repo's tools but not the job's yet: ${who} could not answer for the job just now (${why}). They come at a later turn, once it can.`
 /** The same for his own plain thread in a repo of a job another computer keeps (home/plainHere.ts), which mends itself. */
 export const jobLaterWords = (job: string | null, who: string, why: string): string =>
   `this repo is ${job ? `linked to ${job}` : 'linked to a job'}, but the job's tools do not work in this thread yet: ${who} could not ask the computer that keeps the job (${why}). They come at a later turn, once it can.`

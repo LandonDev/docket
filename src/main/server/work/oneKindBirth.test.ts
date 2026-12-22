@@ -13,6 +13,7 @@ import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
+import { mountLateJobs } from './home/lateJob'
 import { withSettings } from './home/settings'
 import { addLink, ensureLinksRows } from './links/store'
 import { oneKindInstructionsOf, oneKindOf } from './oneKind'
@@ -251,6 +252,73 @@ describe('the kind a thread is born with', () => {
     mkdirSync(loose, { recursive: true })
     const other = await registry.createWorkspace(loose, 'Loose')
     await expect(registry.create({ threadType: 'chat', workspaceId: other.id, startedBy: w.id })).rejects.toThrow(/not linked/i)
+  })
+
+  it('a start whose job could not be confirmed gets it once the job answers, with what it spawned meanwhile: told once, its harness fresh at its next turn', async () => {
+    const cosmic = await job('cosmic')
+    const { plain } = await linkedRepo(cosmic, 'cosmic')
+    const w = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const away = async () => {
+      throw new Error('Sign in to LifeOS on this computer to run this job.')
+    }
+    registry.projectSites = { confirm: away } as never
+    const older = await registry.startWith({ ...plain, startedBy: w.id }, 'fix the form')
+    const helper = await registry.create({ parentId: older.id, projectId: plain.projectId, cwd: older.cwd })
+    const reviewer = await registry.create({ parentId: older.id, projectId: plain.projectId, cwd: older.cwd, agentType: 'reviewer' })
+    const inner = registry as unknown as { notices: Map<string, string[]>; kindReboot: Set<string>; handles: Map<string, unknown>; rebootIfStale(id: string): Promise<void> }
+    expect(registry.lateJobIds().sort()).toEqual([older.id, helper.id].sort())
+    expect(registry.lateJobOf(older.id)).toEqual({ sector: 'cosmic', why: 'Sign in to LifeOS on this computer to run this job.' })
+    const waiting = (id: string) => (inner.notices.get(id) ?? []).filter((t) => t.includes('They come at a later turn, once it can.'))
+    expect(waiting(helper.id)).toHaveLength(1)
+
+    let birth: () => Promise<unknown> = away
+    const off = mountLateJobs({ enabled: () => true } as never, { registry }, { birth: () => birth() } as never, async () => {})
+    await registry.lateJobHere!(older.id)
+    expect(registry.get(older.id)!.linkFrom?.projectSector).toBeUndefined()
+    birth = async () => ({ from: { host: HOST, workspaceId: cosmic } })
+    // He keeps the two apart: a start made now would have the repo's tools alone too.
+    await flip(cosmic, false)
+    await registry.lateJobHere!(older.id)
+    expect(registry.get(older.id)!.linkFrom?.projectSector).toBeUndefined()
+    await flip(cosmic, true)
+    registry.projectSites = { confirm: async () => undefined } as never
+    inner.handles.set(older.id, {})
+    await registry.lateJobHere!(older.id)
+    inner.handles.delete(older.id)
+    expect(inner.kindReboot.has(older.id)).toBe(true)
+    expect(registry.get(older.id)!.linkFrom).toMatchObject({ workspaceId: cosmic, by: 'thread', projectSector: 'cosmic' })
+    expect([oneKindOf(older.id), live(older.id)]).toEqual([true, true])
+    const told = () => (inner.notices.get(older.id) ?? []).filter((t) => t.startsWith("The job's tools work in this thread now."))
+    expect(told()).toHaveLength(1)
+    // Nothing is left to ask for it, and nothing is said twice.
+    await registry.lateJobHere!(older.id)
+    expect(told()).toHaveLength(1)
+    // Its helper has no message yet: its first one says it, so the line that it had none is taken back. A turn's start asks too.
+    await registry.lateJobHere!(helper.id)
+    expect(waiting(helper.id)).toEqual([])
+    expect((inner.notices.get(helper.id) ?? []).join()).not.toContain('work in this thread now')
+    expect(registry.get(helper.id)!.linkFrom?.projectSector).toBe('cosmic')
+    expect(registry.get(reviewer.id)!.linkFrom?.projectSector).toBeUndefined()
+    expect(registry.lateJobIds()).toEqual([])
+    off()
+    expect(registry.lateJobHere).toBeUndefined()
+  })
+
+  it('a turn of such a thread asks for its job first, and one whose thread is gone leaves no record', async () => {
+    const cosmic = await job('cosmic')
+    const { plain } = await linkedRepo(cosmic, 'cosmic')
+    const w = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    registry.projectSites = { confirm: async () => { throw new Error('away') } } as never
+    const older = await registry.startWith({ ...plain, startedBy: w.id }, 'fix the form')
+    const gone = await registry.create({ ...plain, startedBy: w.id })
+    registry.projectSites = { confirm: async () => undefined } as never
+    const off = mountLateJobs({ enabled: () => true } as never, { registry }, { birth: async () => ({ from: { host: HOST, workspaceId: cosmic } }) } as never, async () => {})
+    await (registry as unknown as { rebootIfStale(id: string): Promise<void> }).rebootIfStale(older.id)
+    expect(registry.get(older.id)!.linkFrom?.projectSector).toBe('cosmic')
+    await registry.delete(gone.id)
+    await registry.lateJobHere!(gone.id)
+    expect(registry.lateJobIds()).toEqual([])
+    off()
   })
 
   it('a subagent takes the kind from his switch as it is now, never from a stamp its parent lacked', async () => {

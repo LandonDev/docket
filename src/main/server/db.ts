@@ -1248,6 +1248,12 @@ export class Store {
     this.rowWritten(id)
   }
 
+  /** A mark told more than it knew at the thread's birth: the job that could not be confirmed then (sessions.ts `giveLateJob`). */
+  setLinkFrom(id: string, linkFrom: LinkFrom): SessionMeta | null {
+    this.stmt('UPDATE sessions SET link_from = ? WHERE id = ?').run(JSON.stringify(linkFrom), id)
+    return this.rowWritten(id)
+  }
+
   insertSession(meta: SessionMeta): void {
     this.turnIndex.markReady(meta.id)
     this

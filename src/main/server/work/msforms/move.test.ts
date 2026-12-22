@@ -62,7 +62,7 @@ let carrier: FakeCarrier
 const pushes: unknown[] = []
 const logged: string[] = []
 const sessions = new Map<string, SessionMeta>()
-const registry = { get: (id: string) => sessions.get(id) ?? null, onRemoved: () => () => {}, onWorkspaceDeleted: () => () => {}, refreshOwnMeta: () => {} } as unknown as SessionRegistry
+const registry = { get: (id: string) => sessions.get(id) ?? null, listWorkspaces: () => [], onRemoved: () => () => {}, onWorkspaceDeleted: () => () => {}, refreshOwnMeta: () => {} } as unknown as SessionRegistry
 
 const call = async <T = unknown,>(method: string, params: unknown): Promise<T> => {
   const out = await work.handle(ClientRequestSchema.parse({ id: '1', method, params } as ClientRequest), LOCAL_PRINCIPAL)

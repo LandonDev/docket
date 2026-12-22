@@ -675,13 +675,17 @@ describe('threads across a workspace link, on two hosts', () => {
     const told = vi.fn()
     ;(agentsOf(box) as unknown as { deps: { sessions: { whisper: unknown } } }).deps.sessions.whisper = told
     mac.registry.projectSites = { birth: async () => { throw new Error('LifeOS is not connected\n on this computer yet.') }, confirm: async () => undefined } as never
-    const words = "this thread has the repo's tools but not the job's: The Mac could not answer for the job just now (LifeOS is not connected on this computer yet.). A thread started once that is put right has both."
+    const words = "this thread has the repo's tools but not the job's yet: The Mac could not answer for the job just now (LifeOS is not connected on this computer yet.). They come at a later turn, once it can."
     expect(await start()).toMatchObject({ host: MAC, job: words })
     expect((await madeOn(mac, thread.id)).linkFrom).not.toHaveProperty('projectSector')
     const [helper] = await agentsOf(box).spawn(box.registry.get(thread.id)!, MAC, [
       { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, agentType: 'implementer', task: 'look', title: 'Look', useWorktree: true, preamble: true } as never
     ])
     expect(helper).toMatchObject({ job: words })
+    // Both keep what they wait for, whichever of the two made them.
+    expect(mac.registry.lateJobIds().map((id) => mac.registry.lateJobOf(id))).toEqual([
+      { sector: 'purdue', why: 'LifeOS is not connected on this computer yet.' }, { sector: 'purdue', why: 'LifeOS is not connected on this computer yet.' }
+    ])
     // a computer that can run the job says nothing
     const standIn = await workWorkspace(mac, 'purdue')
     mac.registry.projectSites = { birth: async () => ({ code, from: { host: MAC, workspaceId: standIn }, links: [{ ...allLinks(box.db)[0]!, workHost: MAC, workWorkspaceId: standIn }] }), confirm: async () => undefined } as never
@@ -750,7 +754,7 @@ describe('threads across a workspace link, on two hosts', () => {
     answer()
     await madeOn(mac, master.id)
     await vi.waitFor(async () => { await read(); expect(told).toHaveBeenCalledTimes(1) })
-    expect(told).toHaveBeenCalledWith(master.id, expect.stringMatching(/^"Fix the form" \(.+\): this thread has the repo's tools but not the job's: The Mac could not answer for the job just now \(Cannot reach this job\)/))
+    expect(told).toHaveBeenCalledWith(master.id, expect.stringMatching(/^"Fix the form" \(.+\): this thread has the repo's tools but not the job's yet: The Mac could not answer for the job just now \(Cannot reach this job\)/))
     await read()
     expect(told).toHaveBeenCalledTimes(1)
   }, 30_000)

@@ -243,7 +243,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer' | 'plainBlockOf'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer' | 'plainBlockOf' | 'lateJobOf'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** This computer's own name, for words read on another one. */
@@ -303,8 +303,6 @@ export interface CrossHostThreadsDeps {
 
 /** The last landing of a thread here that another host's batch counts (`keepLanded`), per thread. */
 const LANDED_PREFIX = 'crossHost.landed.'
-/** What a thread started here without its job says of it (`noJobWords`), for its owner's reads. */
-const NO_JOB_PREFIX = 'crossHost.noJob.'
 /** A report the owner can never take: a build without the method, or a host this one is no longer linked to. */
 const NEVER_TAKEN = /unknown method|method not found|invalid discriminator|no such method|is not linked|unknown host|not paired/i
 /** A give-up this host owes another host's thread (its settle, held while it was resumed here), by session: the owner. */
@@ -1767,7 +1765,7 @@ export class CrossHostThreads {
     const wanted = !task && sector && (!ONE_KIND_WITHHELD.includes(sector) || (starter && caller.projectPress))
     const block = wanted ? await this.jobBlock(source, code.id, sector) : null
     const mark = { host: source.host, workspaceId: source.workspaceId, by: 'thread' as const, ...(wanted && block === null ? { projectSector: sector } : {}) }
-    return { code, project, mark, ...(block === null ? {} : { job: noJobWords(this.hereName(), block) }) }
+    return { code, project, mark, ...(block === null ? {} : { late: { sector: sector!, why: block } }) }
   }
 
   /** Why this computer cannot run a thread of the job in that repo now, or null: its starter is told (`noJobWords`). */
@@ -1788,7 +1786,7 @@ export class CrossHostThreads {
   }
 
   private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Exclude<ThreadLink, { kind: 'work' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
-    const { code, project, mark, job } = await this.linkedDestination(caller, link, from, { ...args, id })
+    const { code, project, mark, late } = await this.linkedDestination(caller, link, from, { ...args, id })
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1810,14 +1808,13 @@ export class CrossHostThreads {
       link.message,
       { by: farBy(caller), projectPress: caller.projectPress, linkFrom: mark,
         ...(caller.carried ? { ceiling: caller.permission } : {}),
-        // Kept before its brief is stored, which ends the placement its owner reads: a start answered `starting` says it by its state.
-        ...(job ? { before: async (created: SessionMeta) => this.deps.store.setSetting(`${NO_JOB_PREFIX}${created.id}`, job) } : {}),
+        ...(late ? { lateJob: late } : {}),
         ...this.keptBy(id) }
     ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
     const created = this.deps.registry.get(thread.id) ?? thread
-    return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null, ...(job ? { job } : {}) }
+    return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null, ...(late ? { job: noJobWords(this.hereName(), late.why) } : {}) }
   }
 
   /**
@@ -1829,7 +1826,7 @@ export class CrossHostThreads {
     if (!link.starter) throw new Error('refused: the subagent names no repo as its parent’s')
     const refused = this.admitThread(caller.environmentId)
     if (!refused.ok) throw new Error(refused.reason)
-    const { code, project, mark, job } = await this.linkedDestination(caller, link, from, args)
+    const { code, project, mark, late } = await this.linkedDestination(caller, link, from, args)
     const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1848,6 +1845,7 @@ export class CrossHostThreads {
         by: farBy(caller), projectPress: caller.projectPress,
         ceiling: caller.permission,
         linkFrom: mark,
+        ...(late ? { lateJob: late } : {}),
         ...(args.rules ? { standing: args.rules } : {}),
         ...(args.noMerge ? { before: async (created: SessionMeta) => this.deps.store.setSetting(`${NO_MERGE_PREFIX}${created.id}`, '1') } : {})
       }
@@ -1861,7 +1859,7 @@ export class CrossHostThreads {
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, link.message)
     this.remember(caller, child.id)
     this.lastStatus.set(child.id, child.status)
-    return { sessionId: child.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null, ...(job ? { job } : {}) }
+    return { sessionId: child.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null, ...(late ? { job: noJobWords(this.hereName(), late.why) } : {}) }
   }
 
   /** One pull of a job host's link rows, through Work's links ask (`changed`); null while Work has not registered it. */
@@ -1999,10 +1997,11 @@ export class CrossHostThreads {
     return opensNow({ ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }, m)
   }
 
-  /** Why a thread here has not its job's tools, for its starter: for good (`noJobWords`), or until its job's home answers. */
+  /** Why a thread here has not its job's tools yet, for its starter. */
   private noJobOf(id: string): string | null {
     const block = this.deps.registry.plainBlockOf?.(id)
-    return block ? jobLaterWords(block.job, this.hereName(), block.why) : this.deps.store.getSetting(`${NO_JOB_PREFIX}${id}`)
+    const late = this.deps.registry.lateJobOf?.(id)
+    return block ? jobLaterWords(block.job, this.hereName(), block.why) : late ? noJobWords(this.hereName(), late.why) : null
   }
 
   private stateOf(m: SessionMeta): CrossHostThreadState {

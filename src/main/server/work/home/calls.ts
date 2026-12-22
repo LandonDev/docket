@@ -17,6 +17,7 @@ import { oneKindOn } from '../oneKind'
 import { standIns } from './standIn'
 import { codeSideIs } from '../links/rule'
 import { jobLinkReaders } from '../links/rows'
+import { mountLateJobs } from './lateJob'
 import { mountPlainHere } from './plainHere'
 
 export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
@@ -80,6 +81,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   // His "Keep work and code apart" as the home says it now. No answer is an error, never the last word heard.
   const hearKind = async (row: WorkspaceMeta): Promise<void> => void answered(row, (await service.read(row, 'settings')).settings!)
   const plainOff = mountPlainHere(work.ctx, deps, repos, hearKind)
+  const lateOff = mountLateJobs(work.ctx, deps, repos, hearKind)
 
   // A code thread a job's thread started, whose job lives on another computer (scope.ts `markedJob`): a stand-in of
   // the job here, or a job this computer has no row of. Its mark outlives an unlink, so the job's home is asked
@@ -182,6 +184,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     if (registry.jobGuidance === guidance) registry.jobGuidance = undefined
     service.cleanup.close()
     plainOff()
+    lateOff()
     work.close()
   }, async handle(req, by, socket) {
     if (req.method === 'work.home.fold') {
