@@ -11,7 +11,7 @@ import { accountTag } from '../lifeos/ctx'
 import { sameJob } from '../home/rule'
 import { standIns } from '../home/standIn'
 import type { WorkCtx } from '../modules'
-import { plainJobNow, scopeFactsOf, WORK_OFF, workspaceOfSession } from '../scope'
+import { plainJobNow, scopeFactsOf, workspaceOfSession } from '../scope'
 
 export const JOB_FILES = 'jobFolder'
 export const TAKE_JOB_FILES = 'takeJobFolder'
@@ -155,7 +155,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
       }
     },
     async receive(from: string, verb: string, raw: unknown) {
-      if (!ctx.enabled()) throw new Error(WORK_OFF)
+      if (!ctx.enabled()) throw new Error('Work is off on that computer.')
       if (!peer(from) || typeof raw !== 'string') throw new Error(denied)
       if (verb === TAKE_JOB_FILES) {
         const entry = pending.get(raw)
