@@ -229,7 +229,7 @@ describe('the reminder after a commit', () => {
     running()
     emit!({ type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'git commit -am "notes"' } })
     settle()
-    await flush()
+    await expect.poll(() => dispatchGate).toBeNull()
     await registry.pauseRun(id)
     go()
     await flush()
@@ -251,15 +251,14 @@ describe('the reminder after a commit', () => {
     emit!({ type: 'tool-call', callId: 'e1', name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
     emit!({ type: 'tool-result', callId: 'e1', output: 'ok' } as AgentEvent)
     settle()
-    await flush()
+    await expect.poll(() => dispatchGate).toBeNull()
     await registry.pauseRun(id)
     go()
     await flush()
     expect(sends.length).toBe(1)
     expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
     await registry.resumePausedRun(id)
-    await flush()
-    expect(sends.length).toBe(2)
+    await expect.poll(() => sends.length).toBe(2)
     expect(sends[1]).toContain('<turn-pass>')
   })
 
@@ -272,7 +271,7 @@ describe('the reminder after a commit', () => {
     emit!({ type: 'tool-call', callId: 'e1', name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
     emit!({ type: 'tool-result', callId: 'e1', output: 'ok' } as AgentEvent)
     settle()
-    await flush()
+    await expect.poll(() => dispatchGate).toBeNull()
     // His Pause lands while the pass prepares, and pauses the root uncut (a nudge on its way stands for its tree).
     const nudging = (registry as unknown as { nudging: Map<string, Promise<void>> }).nudging
     nudging.set(id, Promise.resolve())
@@ -293,11 +292,15 @@ describe('the reminder after a commit', () => {
     expect(sends[1]).not.toContain('<turn-pass>')
     expect(registry.eventsAfter(id, 0).some((r) => r.event.type === 'turn-pass')).toBe(false)
     // His message's turn settles: the pass it owed runs then, once (R4-S5).
+    // Wait for the actual pass, including its asynchronous Git check.
+    const passes = vi.spyOn(registry as unknown as { runTurnPass(id: string, pass: unknown): Promise<void> }, 'runTurnPass')
     settle()
-    await flush()
+    expect(passes).toHaveBeenCalledTimes(1)
+    await passes.mock.results[0].value
     expect(sends.filter((t) => t.includes('<turn-pass>'))).toHaveLength(1)
     settle()
     await flush()
+    expect(passes).toHaveBeenCalledTimes(1)
     expect(sends.filter((t) => t.includes('<turn-pass>'))).toHaveLength(1)
   })
 
@@ -313,7 +316,7 @@ describe('the reminder after a commit', () => {
     emit!({ type: 'tool-call', callId: 'e1', name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
     emit!({ type: 'tool-result', callId: 'e1', output: 'ok' } as AgentEvent)
     settle()
-    await flush()
+    await expect.poll(() => dispatchGate).toBeNull()
     const nudging = (registry as unknown as { nudging: Map<string, Promise<void>> }).nudging
     nudging.set(id, Promise.resolve())
     await registry.pauseRun(id)
@@ -326,7 +329,7 @@ describe('the reminder after a commit', () => {
     await registry.resumePausedRun(id)
     await flush()
     expect(goals).toEqual(['clear'])
-    expect(sends.slice(before).filter((t) => t.includes('<turn-pass>'))).toHaveLength(1)
+    await expect.poll(() => sends.slice(before).filter((t) => t.includes('<turn-pass>'))).toHaveLength(1)
   })
 
   it("his Stop after a commit, in Codex's order (the stopped turn still completes): no reminder turn, his Stop stands, and the reminder waits for his next turn (R4-S3)", async () => {
