@@ -8774,7 +8774,9 @@ export class SessionRegistry {
       if (LIVE_STATUSES.has(s.status) || this.starting.has(s.id)) return `${who} is working; stop it or wait for it to finish`
       if (s.status === 'paused') return `${who} is paused; stop it first`
       // A command it started still runs after its turn (Codex keeps its harness for one): a move would kill it.
-      if (this.holdsHarness(s.id)) return `${who} still runs a command; wait for it to end`
+      // Asked of the driver alone: the registry's wider "holds its harness" also covers queued messages and a
+      // settling turn, which have refusals of their own below.
+      if (this.handles.get(s.id)?.holdsHarness?.() === true) return `${who} still runs a command; wait for it to end`
       if (this.pendingApprovals.get(s.id)?.size) return `${who} is waiting on an approval`
       if (this.queues.get(s.id)?.length) return `${who} has queued messages`
       // Its owed start lives on this host (`owed_starts`), and no move carries it.

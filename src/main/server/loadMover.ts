@@ -295,9 +295,14 @@ export class LoadMover {
         })
       }
     }
-    // One project's threads at a time: a target must hold that project.
+    // One project's threads at a time: a target must hold that project. Slots a move of this pass took on a
+    // computer are gone for the next project too.
+    const taken = new Map<string, number>()
     for (const project of new Set(threads.map((t) => t.project))) {
-      const hosts = table.hosts.map((h) => this.hostOf(h, self, project, still, tightNow, now))
+      const hosts = table.hosts.map((h) => {
+        const host = this.hostOf(h, self, project, still, tightNow, now)
+        return { ...host, free: Math.max(0, host.free - (taken.get(host.id) ?? 0)) }
+      })
       for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now, (t, h) => this.deps.serves(h.id, t.id))) {
         if (this.disposed) return
         const thread = move.thread as (typeof threads)[number]
@@ -309,6 +314,7 @@ export class LoadMover {
           this.deps.log?.(`"${thread.title}" stays on ${move.from.name}: ${done.words.slice(0, 200)}`)
           continue
         }
+        taken.set(move.to.id, (taken.get(move.to.id) ?? 0) + 1)
         this.leftAt.set(move.from.id, [...(this.leftAt.get(move.from.id) ?? []), now])
         this.arrivedAt.set(move.to.id, [...(this.arrivedAt.get(move.to.id) ?? []), now])
         this.deps.setSetting(`${MOVED_PREFIX}${thread.id}`, null)

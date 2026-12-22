@@ -145,6 +145,9 @@ it('a thread whose command still runs after its turn is not moved to another com
   expect(registry.moveBlocker(id)).toBe('the thread still runs a command; wait for it to end')
   held.delete(id)
   expect(registry.moveBlocker(id)).toBeNull()
+  // A thread at work answers for itself, in its own words, never as a command.
+  await registry.send(id, 'again')
+  expect(registry.moveBlocker(id)).toMatch(/is working/)
 })
 
 describe("the model's own sleep", () => {

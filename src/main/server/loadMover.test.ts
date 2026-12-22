@@ -268,6 +268,14 @@ describe('LoadMover', () => {
     expect(w.moves.map((m) => `${m.id} to ${m.to}`).sort()).toEqual([`other to ${BOOK}`, `ours to ${MINI}`])
   })
 
+  it("two projects' threads share a target's one free slot in a pass", async () => {
+    const mini = entry(MINI, { free: 1 })
+    mini.facts.checkouts = { at: 1, rows: [P, 'link-other'].map((project) => ({ project, name: project, branch: 'master', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1 })) }
+    const w = engine({ hosts: () => [entry(BOX, { own: true, used: 0.96, tight: true }), mini], members: [member('ours'), member('other', { project: 'link-other' })] })
+    await w.settle()
+    expect(w.moves).toHaveLength(1)
+  })
+
   it('with Balance off, with no linked project, or with no computer that has room, nothing moves', async () => {
     for (const w of [engine({ hosts: tightBox, members: [member('a')], on: false }), engine({ hosts: tightBox, members: [member('a', { project: null })] })]) {
       await w.settle()
