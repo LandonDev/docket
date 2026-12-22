@@ -157,7 +157,7 @@ answered as if it did not exist when its sector differs (`chatIn`).
   'chats', id}`, label "Dana Lee in Slack"; the model reads "About this
   conversation: Dana Lee in Slack (LifeOS chats <id>)". `@` finds
   conversations by name with `chats:find`, kept to the thread's reach.
-  `typedWords` (work/threads.ts) knows the chip's head, so a message's
+  `typedWords` (src/shared/typedWords.ts) knows the chip's head, so a message's
   words quoted under it never count as words he typed.
 - A conversation that newly waits on him is told to the digest with
   `ctx.tell({kind: 'messages.new', workspaceId, title: 'Dana Lee wrote in

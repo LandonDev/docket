@@ -3,6 +3,7 @@ import { harnessDeniedOf, unloadedRefusal } from './narrowing'
 import { writtenByOwner, type SessionMeta, type UserTextBy } from '@shared/events'
 import { accessCeiling, type Capability } from '@shared/capabilities'
 import { projectThread, sessionScopeOf, WORK_HOME } from '@shared/work'
+import { typedWords } from '@shared/typedWords'
 import { OWNER_PREFIX } from '../remote/crossHostThreads'
 import type { CtxPart } from './ctx'
 import { WORK_MODULES, type WorkCtx, plainModules } from './modules'
@@ -68,29 +69,6 @@ export function ownerMessages(words: OwnerWords, sessionId: string): string[] {
       return legacyCounts && thread === top ? [row.text] : []
     })
   )
-}
-
-/** A chip's head as the composer writes it into a message (renderer work/canvas/chips.ts `chipLine`). */
-const CHIP_HEAD = /^About this (task|mail|event|selection|conversation|file): /
-
-/**
- * What the owner typed in a message, without the chips Ask put in it: a chip's head line and the
- * `> ` lines of the selection quoted under it are words of a mail, a task or the document itself,
- * which he selected and did not write. A `> ` line he typed himself, not under a chip, stays.
- */
-export function typedWords(text: string): string {
-  const kept: string[] = []
-  let inChip = false
-  for (const line of text.split('\n')) {
-    if (CHIP_HEAD.test(line)) {
-      inChip = true
-      continue
-    }
-    if (inChip && line.startsWith('> ')) continue
-    inChip = false
-    kept.push(line)
-  }
-  return kept.join('\n')
 }
 
 /** The shortest name of a thing that binds a message to it: a shorter one is in too many messages to say which thing was meant. */

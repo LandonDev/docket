@@ -861,7 +861,7 @@ document of another sector answers "LifeOS has no such document", and the
 service is told the thread's sectors, not "all" (a Work Chat reaches every
 sector). And the words Ask quotes into a message (a chip's head and its
 `> ` lines) are not the owner's words: `ownerSaid` reads only what he typed
-(`typedWords`, work/threads.ts).
+(`typedWords`, src/shared/typedWords.ts).
 
 ## Agent suggestions stay private
 

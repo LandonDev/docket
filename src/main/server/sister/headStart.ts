@@ -4,8 +4,8 @@ import { isCompactCommand } from '@shared/compactCommand'
 import { clockWords } from '@shared/etaWords'
 import { parseForward } from '@shared/forward'
 import { sectionBody } from '@shared/notes'
+import { typedWords } from '@shared/typedWords'
 import type { Store } from '../db'
-import { typedWords } from '../work/threads'
 import { quoteWords } from './reads'
 
 /**
@@ -154,10 +154,9 @@ export class HeadStarts {
 
   /** The block ahead of her next question, or null when she has heard it all; `heard` once her harness took it. */
   async of(sisterId: string, masterId: string): Promise<{ text: string; heard(): void } | null> {
-    let keys = this.told.get(sisterId)
-    if (!keys) this.told.set(sisterId, (keys = new Set()))
+    const told = this.told.get(sisterId) ?? new Set<string>()
+    this.told.set(sisterId, told)
     const all = await this.parts(masterId)
-    const told = keys
     const fresh = (items: Item[]): Item[] => items.filter((i) => !told.has(i.key))
     // A decision she was told that is gone from the notes: she is told them all as they stand now.
     const now = new Set(all.decisions.map((i) => i.key))
