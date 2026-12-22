@@ -62,8 +62,8 @@ export const CLEARED_SENDS_MAX = 200
  *   it blocks), cleared while the thread keeps the status he cleared it at. The host drops the mark
  *   when the status moves (`clearedAfterMove`), so the next question shows though the status reads the same;
  * - `send` is one held send, by its id, so another held send shows again.
- * A master's raised items keep their own clear (`batch.clearNeed`), and only he may write the
- * record (`session.clearNeed`, server/needClear.ts).
+ * A master's raised item needs no record: clearing it drops it from the batch (`batch.clearNeed`).
+ * Only he may write the record (`session.clearNeed`, server/needClear.ts).
  */
 export const needCleared = {
   own: (meta: { status: SessionStatus; clearedNeed?: ClearedNeed }): boolean =>

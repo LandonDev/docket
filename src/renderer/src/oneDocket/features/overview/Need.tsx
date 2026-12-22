@@ -31,7 +31,7 @@ function useFix(need: Need) {
  * one act and Clear, both at rest. The view is named Needs you, so a plain ask keeps its amber mark and its
  * words and drops the mark's word; Failed, Stopped and the rest keep theirs. A press on the row opens the
  * thread, where its question or its held item is; a held thread's way on is a press here. Clear puts away the
- * row's own need and performs nothing; where this window may not clear, it is drawn off with the reason in its
+ * row's own need and performs nothing; where a press would clear nothing, it is drawn off with the reason in its
  * tip (features/clearNeed.tsx).
  */
 export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
@@ -80,7 +80,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
             {asks ? 'Answer' : 'Open'}
           </Button>
         )}
-        {targets.length > 0 && <ClearNeed words targets={targets} title={title} />}
+        <ClearNeed words targets={targets} title={title} />
         <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + title} onClick={() => inspect(row.ref)}>
           <PanelRight />
         </Button>

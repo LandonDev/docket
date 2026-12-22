@@ -147,16 +147,22 @@ export type MasterNeed =
  * holds the threads' records says it: `ask` when the master's own question and its agents' are all
  * cleared, `thread` for a batch thread whose question is, `failure` when the master's own failed turn
  * is: that turn is the thread's own need, so the thread's record covers it until its status moves.
- * A raised item and a failed step are never cleared this way: they keep the board's own Dismiss and seen marks.
+ * `item` is a raised item he has just put away in this window, whose host has not said so yet: the record is the
+ * host's own (`batch.clearNeed` drops the item). A failed step is never cleared this way: it keeps its seen mark.
  */
-export type ClearedOfMaster = { ask?: boolean; thread?: (thread: HeldMaster['threads'][number]) => boolean; failure?: boolean }
+export type ClearedOfMaster = {
+  ask?: boolean
+  thread?: (thread: HeldMaster['threads'][number]) => boolean
+  failure?: boolean
+  item?: (item: NeedsYou) => boolean
+}
 
 /**
  * Every thing only he can do for a master, in the order `needsHim` says them: the menu says the first, the Masters page lists them all.
  * `cleared` leaves out the questions and the failed turn he cleared by hand; a reader that gives none lists them all.
  */
 export function needsOf(brief: HeldMaster, now: number, cleared?: ClearedOfMaster): MasterNeed[] {
-  const needs: MasterNeed[] = openNeeds(brief.needs, now).map((n) => ({ kind: 'item', id: n.id, title: n.title, ...(n.detail ? { detail: n.detail } : {}), at: n.at }))
+  const needs: MasterNeed[] = openNeeds(brief.needs, now).filter((n) => !cleared?.item?.(n)).map((n) => ({ kind: 'item', id: n.id, title: n.title, ...(n.detail ? { detail: n.detail } : {}), at: n.at }))
   if (!needEnds.question(brief.status, brief.asks) && !cleared?.ask) needs.push({ kind: 'ask' })
   for (const t of brief.threads) if (!needEnds.question(t.status, t.asks) && !cleared?.thread?.(t)) needs.push({ kind: 'thread', id: t.id, host: t.host, title: t.title })
   if (brief.failedStep && brief.seen?.step !== stepToken(brief)) needs.push({ kind: 'step', name: brief.failedStep.name, at: brief.failedStep.at })

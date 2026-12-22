@@ -4,7 +4,7 @@ import type { BoardDigest } from '@shared/contract-batch'
 import type { ActivityTime, EtaSummary } from '@shared/contract-eta'
 import { percentOf } from '@shared/etaPercent'
 import { etaLive } from '@shared/etaWords'
-import { finishOf, masterRunning, needsOf, ownWork, subsOf, threadOut, threadWorking, type HeldMaster } from '@shared/mastersRules'
+import { finishOf, masterRunning, needsOf, openNeeds, ownWork, subsOf, threadOut, threadWorking, type ClearedOfMaster, type HeldMaster } from '@shared/mastersRules'
 import { isStaleWatch } from '@shared/watch'
 import { sessionScopeOf } from '@shared/work/sessionScope'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
@@ -13,7 +13,8 @@ import { askWords } from '../../../lib/threads/askNeed'
 import { SIGN_IN_WAITS } from '../../../lib/threads/signInNeed'
 import { isTurnActive, turnElapsed } from '../../../lib/turnClock'
 import { housedIds } from '../../../lib/workspaceSessions'
-import type { OwnNeed } from '../../../lib/threads/needLinePort'
+import type { OwnNeed, RaisedItem } from '../../../lib/threads/needLinePort'
+import { raisedKey } from '../raised'
 import { boardGroupOf, waitOf, type RowFacts } from '../../../surfaces/threads/master/boardModel'
 
 export type ThreadRef = { host: string; sessionId: string }
@@ -31,8 +32,9 @@ export const threadKey = ({ host, sessionId }: ThreadRef): string =>
   NEEDS_JSON_ESCAPE.test(host) || NEEDS_JSON_ESCAPE.test(sessionId)
     ? JSON.stringify(['thread', host, sessionId])
     : `["thread","${host}","${sessionId}"]`
-/** One record a press of Clear writes on a thread's host: its own need at the status it holds, or its held sends by id. */
-export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[] }
+/** What a press of Clear puts away on a thread's host: its own need at the status it holds, its held sends by id
+ *  (one record, `session.clearNeed`), and on a master the items it raised (`batch.clearNeed`, one call each). */
+export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[]; items?: readonly RaisedItem[] }
 
 /**
  * Whether a thread itself needs him: the one rule a row and the line above an open thread's
@@ -112,13 +114,14 @@ export type ActivityRow = Pick<
   /** He cleared its own need by hand and its status has not moved since (`needCleared`, src/shared/needEnds.ts):
    *  it reads its true state without the mark, and waits where he can find it. */
   needCleared?: boolean
-  /** What a press of Clear writes for this row: its own need, its agents' questions, its held sends.
-   *  Absent when nothing here is cleared this way: a master's raised items keep the board's Dismiss. */
+  /** What a press of Clear puts away for this row: its own need, its agents' questions, its held sends, the items
+   *  a master raised. Absent when nothing here is cleared this way (a failed step, a sign-in card). */
   clear?: readonly NeedTarget[]
   /** Its held sends he cleared, by id: `withHeldSends` leaves them out. */
   clearedSends?: readonly string[]
-  /** What he cleared of a master, for `needsOf`: its own question and its agents', its batch threads' by id, its own failed turn. */
-  clearedOfMaster?: { ask: boolean; threads: readonly string[]; failure: boolean }
+  /** What he cleared of a master, for `needsOf` (`clearedReader`): its own question and its agents', its batch
+   *  threads' by id, its own failed turn, and the raised items he put away here, by id. */
+  clearedOfMaster?: { ask: boolean; threads: readonly string[]; failure: boolean; items?: readonly string[] }
   /** What the agents under it wait on him for ("An agent has a question"), unless the thread itself waits. */
   askNeed?: string
   /** Its waiting Outbox sends, its agents' too, as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
@@ -134,6 +137,15 @@ export type ActivityRow = Pick<
    *  Null while the host has no word of it: the threads' own times answer then. */
   passFloor: number | null
 }
+
+/** A row's `clearedOfMaster` as `needsOf` reads it: every reader of a master's brief asks the same way. */
+export const clearedReader = (cleared: ActivityRow['clearedOfMaster']): ClearedOfMaster | undefined =>
+  cleared && {
+    ask: cleared.ask,
+    thread: (t) => cleared.threads.includes(t.id),
+    failure: cleared.failure,
+    item: (n) => !!cleared.items?.includes(n.id)
+  }
 
 type Clocked = Pick<ActivityRow, 'activeSince' | 'activeElapsed'>
 
@@ -223,6 +235,8 @@ export type ActivityInput = {
   digests: ReadonlyMap<string, BoardDigest>
   /** threads whose sign-in waits on his card on this computer (lib/threads/signInNeed.ts) */
   signIns?: ReadonlySet<string>
+  /** the raised items he put away in this window (features/raised.ts), ahead of their host's word */
+  gone?: ReadonlySet<string>
 }
 
 /** SessionStore resolves moves before publishing its index. A brief may still name the old host. */
@@ -409,6 +423,10 @@ export function projectActivity(
     const cleared = ownNeed && needCleared.own(m)
     const asking = under.get(m.id)
     // A brief can lag the thread's row: a question counts as cleared only where the row here says so.
+    const raised = brief ? openNeeds(brief.needs, now) : []
+    const isGone = (n: RaisedItem): boolean => !!input.gone?.has(raisedKey(m.id, n))
+    const goneItems = raised.filter(isGone).map((n) => n.id)
+    const items = raised.filter((n) => !isGone(n)).map(({ id, at }) => ({ id, at }))
     const clearedOfMaster = brief && {
       ask:
         !needEnds.question(brief.status, brief.asks) &&
@@ -426,7 +444,8 @@ export function projectActivity(
         })
         .map((t) => t.id),
       // Its own failed turn is its own need: the record that clears the row clears it in the brief too.
-      failure: cleared
+      failure: cleared,
+      ...(goneItems.length ? { items: goneItems } : {})
     }
     // a sign-in waiting on his card is the thread's need until he answers it; Clear does not put it away
     const signIn = !!input.signIns?.has(m.id)
@@ -434,12 +453,11 @@ export function projectActivity(
       signIn ||
       (ownNeed && !cleared) ||
       !!asking ||
-      (!!brief &&
-        !!clearedOfMaster &&
-        needsOf(brief, now, { ask: clearedOfMaster.ask, thread: (t) => clearedOfMaster.threads.includes(t.id), failure: clearedOfMaster.failure }).length > 0)
+      (!!brief && needsOf(brief, now, clearedReader(clearedOfMaster)).length > 0)
     const clear: NeedTarget[] = [
       ...(ownNeed && !cleared ? [{ ref, own: m.status }] : []),
-      ...(asking ?? []).map((asker) => ({ ref: refOf(asker), own: asker.status }))
+      ...(asking ?? []).map((asker) => ({ ref: refOf(asker), own: asker.status })),
+      ...(items.length ? [{ ref, items }] : [])
     ]
     const available: ActivityTime | null = summary ? summary.time : brief ? finishOf(brief) : null
     const forecast =
@@ -515,7 +533,7 @@ export function projectActivity(
         ...(cleared ? { needCleared: true } : {}),
         ...(clear.length ? { clear } : {}),
         ...(m.clearedNeed?.sends?.length ? { clearedSends: m.clearedNeed.sends } : {}),
-        ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length || clearedOfMaster.failure) ? { clearedOfMaster } : {}),
+        ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length || clearedOfMaster.failure || goneItems.length) ? { clearedOfMaster } : {}),
         askNeed: signIn ? SIGN_IN_WAITS : (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,

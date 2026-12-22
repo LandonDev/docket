@@ -50,6 +50,7 @@ import {
   CROSS_HOST_OWNER_PROTOCOL,
   CROSS_HOST_READS_PROTOCOL,
   isCrossHostPeerMethod,
+  landingSubjects,
   type CrossHostCallParams,
   type CrossHostCaller,
   type CrossHostLanded,
@@ -2342,7 +2343,11 @@ export class CrossHostThreads {
   /** One report to the owner of a thread here, whichever way its socket runs. */
   private reportTo<T>(owner: string, method: 'crossHost.settled' | 'crossHost.landing' | 'crossHost.status' | 'crossHost.child', params: unknown): Promise<T> {
     // A landing says where it actually lands: the repository its thread's checkout reads here (batch.ts otherDestination).
-    if (method === 'crossHost.landing') params = this.withRepo(params as { sessionId?: string })
+    // Its subjects are cut here, on every word of it: the owner refuses the whole call for one past its limit.
+    if (method === 'crossHost.landing') {
+      const landing = params as CrossHostLanding
+      params = this.withRepo({ ...landing, subjects: landingSubjects(landing.subjects) })
+    }
     if (this.deps.links) return this.deps.links.call<T>(owner, method, params, CROSS_HOST_CALL_MS)
     const request = this.deps.link(owner)
     if (!request) return Promise.reject(new Error(`${owner} is not linked`))

@@ -4,11 +4,15 @@
 // the line also names the thread's own need (its question, its failed turn, its stop), as its
 // row does, and stays while a Work thread's head lists the held items.
 import { useSyncExternalStore, type ComponentType } from "react";
+import type { NeedsYou } from "@shared/contract-batch";
 import type { SessionMeta } from "../tcserver/types";
 
 /** One need the line names: a thread that asks, failed or stopped (the open one, or an agent
  *  under it), or a waiting send by its writer and its id (`<at>:<id>`). */
 export type LineNeed = { sessionId: string; send?: string };
+
+/** An item a master raised (`needs_you`), by its id and when it was raised. */
+export type RaisedItem = Pick<NeedsYou, "id" | "at">;
 
 /** What a thread itself needs: an answer or an approval, a failed turn, a stopped one. */
 export type OwnNeed = "asks" | "failed" | "stopped";
@@ -26,6 +30,14 @@ export type NeedLineAdds = {
   /** The open thread's need at the top of its pane, first of the alert rows (chrome/ThreadBanners.tsx): while it
    *  holds a thread (`needTop`), that thread's composer line says none of it. */
   Top?: ComponentType<{ sessionId: string; onOpen: (sessionId: string) => void }>;
+  /** The items his masters raised, on a master's board as on every row: the ones he put away in this window, and the
+   *  board's Dismiss, whose item goes at the press and comes back with the host's words if refused. */
+  raised?: {
+    subscribe: (listener: () => void) => () => void;
+    gone: () => ReadonlySet<string>;
+    has: (gone: ReadonlySet<string>, masterId: string, item: RaisedItem) => boolean;
+    clear: (masterId: string, item: RaisedItem) => void;
+  };
 };
 
 export const needLinePort: { adds: NeedLineAdds | null } = { adds: null };

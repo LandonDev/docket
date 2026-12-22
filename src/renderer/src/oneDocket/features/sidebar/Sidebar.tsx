@@ -230,8 +230,9 @@ function List({
     const key = threadKey(item.row.ref);
     setFolds(old => ({ ...old, [key]: !expanded(item, key) }));
   });
-  // Clear stands where the amber mark stands: a row's own need, or its family's while the row hides them or
-  // speaks for them alone (a master whose batch thread waits). The control says where it may not clear.
+  // Clear stands where the amber mark stands and puts away what that mark says: the row's own needs (a master's
+  // hold its batch's questions and the items it raised), or its family's while the row hides them. The control says
+  // where a press would clear nothing.
   const clears = new Map<string, NeedTarget[] | null>();
   function line(item: Item, section: string, group?: { place?: { label: string; mark?: WorkspaceGroup }; under?: string }): React.ReactNode {
     const { ref } = item.row;
@@ -240,9 +241,7 @@ function List({
     // In a tab a thread that needs him stands in the group at the top and nowhere else: its master says Needs you
     // only for itself. Chats have no group, so a folded master there still speaks for its batch.
     const needs = !col && !item.row.needsYou && !shown && stateOf(item) === "Needs you";
-    const own = item.row.needsYou || needs ? clearTargets(item, needs) : [];
-    const family = own.length === 0 && item.row.needsYou ? clearTargets(item, true) : own;
-    const clear = family.length > 0 ? family : null;
+    const clear = item.row.needsYou || needs ? clearTargets(item, needs) : null;
     clears.set(ref.sessionId, clear);
     const env = hosts.get(ref.host)?.environmentId;
     if (!provisional(ref.host)) refs.push(ref);

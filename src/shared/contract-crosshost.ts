@@ -5,6 +5,7 @@ import { ProjectLinkFactsSchema } from './projectLinks'
 import { AGENT_TYPES, REASONING_LEVELS } from './catalog'
 import { ThreadTypeSchema } from './domain'
 import { PermissionPolicySchema, type SessionStatus } from './events'
+import { fitLine } from './fitLine'
 import { EffectiveRulesSchema } from './rules'
 import { BRIDGE_FORWARD_MAX_MS, FORWARD_MAX_MS, type ForwardAsker } from './forwarding'
 import { RunSettingsSchema, SeatSchema, TestTaskSchema } from './modelTests'
@@ -1031,6 +1032,13 @@ export const CrossHostStatusSchema = z.object({
 })
 export type CrossHostStatus = z.infer<typeof CrossHostStatusSchema>
 
+/** A landing's commit subjects: each at most this long, and at most this many. The receiver refuses past either, so the
+ *  sender cuts (`landingSubjects`). */
+export const LANDING_SUBJECT_MAX = 500
+export const LANDING_SUBJECTS_MAX = 200
+/** A landing's subjects as its owner takes them: the newest, each one line cut at a word. */
+export const landingSubjects = (subjects: readonly string[]): string[] => subjects.slice(-LANDING_SUBJECTS_MAX).map((subject) => fitLine(subject, LANDING_SUBJECT_MAX))
+
 /**
  * A batch thread this host runs for another is landing (merge_branch on
  * this host): `ask` before the fast-forward, which the owner answers
@@ -1054,7 +1062,7 @@ export const CrossHostLandingSchema = z.object({
   phase: z.enum(['ask', 'landed', 'hold', 'confirm', 'check']),
   branch: z.string().min(1).max(300),
   target: z.string().min(1).max(300),
-  subjects: z.array(z.string().max(500)).max(200),
+  subjects: z.array(z.string().max(LANDING_SUBJECT_MAX)).max(LANDING_SUBJECTS_MAX),
   /** `landed`: the target's commit after the merge. `ask`/`hold` from a marked code thread's host: the one commit it checked and pushed, which a hold merges. */
   sha: z.string().max(64).optional(),
   /**

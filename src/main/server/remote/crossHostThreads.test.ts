@@ -1,5 +1,5 @@
 import { forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_REACH } from '@shared/contract-crosshost'
+import { CROSS_HOST_REACH, CrossHostLandingSchema } from '@shared/contract-crosshost'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
@@ -1422,6 +1422,20 @@ describe('CrossHostThreads: a batch thread here landing', () => {
     expect(svc.landingDone(session, { branch: 'free', target: 'master', sha: 'abc', subjects: [] })).toBe(true)
     await new Promise((r) => setTimeout(r, 0))
     expect(requests.filter((r) => r.method === 'crossHost.landing').at(-1)?.params).toMatchObject({ phase: 'landed', sha: 'abc', branch: 'free', at: expect.any(Number), repo: 'LandonDev/docket' })
+    // A commit whose first line is a paragraph, or a branch of many commits: cut here, so the owner takes the landing and counts it.
+    const long = 'word '.repeat(400).trim()
+    const report = (subjects: string[]) => svc.landingDone(session, { branch: 'free', target: 'master', sha: 'abc', subjects })
+    const lastLanding = () => CrossHostLandingSchema.parse(requests.filter((r) => r.method === 'crossHost.landing').at(-1)?.params)
+    expect(long.length).toBeGreaterThan(1_990)
+    expect(CrossHostLandingSchema.safeParse({ ...lastLanding(), subjects: [long] }).success).toBe(false)
+    expect(report([long, 'short'])).toBe(true)
+    const cut = lastLanding().subjects
+    expect(cut[0]!.length).toBeLessThanOrEqual(500)
+    expect(cut[0]).toMatch(/^word word .* word…$/)
+    expect(cut[1]).toBe('short')
+    report(Array.from({ length: 230 }, (_, at) => `commit ${at}`))
+    expect(lastLanding().subjects).toHaveLength(200)
+    expect(lastLanding().subjects.at(-1)).toBe('commit 229')
     // The receipt kept for a read after a lost report says where it landed too.
     svc.keepLanded(session, { sha: 'abd', branch: 'free', target: 'master', subjects: [] })
     expect(await svc.handle('thread.check', { caller: owner, args: { sessionId } }, ctx)).toMatchObject({ landed: { sha: 'abd', repo: 'LandonDev/docket' } })
