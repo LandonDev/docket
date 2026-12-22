@@ -683,7 +683,7 @@ the thread; the table of every reader against every thread, before and after, is
   check, wait and a file that rides a forward keep `withinFence` and `reachConfirmed`. A read is a digest: a row opened
   by this rule carries no transcript or plan path.
 - **Lists.** `app_list_threads` lists the thread's own project; from a thread with no project, its workspace, a job and
-  its repos together; with `allProjects`, everything. Every list holds 100 at most, live threads first and then the newest, and says how many more there are.
+  its repos together; with `allProjects`, everything. Every list holds 100 at most (fewer on Codex), live threads first and then the newest, and says how many more there are.
 - **A thread whose job is gone** (its workspace deleted, or no Work workspace now) has no switch left and is open. A
   marked thread of a deleted job keeps its sector's default.
 - **The older switch.** Read every Work thread (2026-12-17, a list of code workspaces on the box) is gone: what it gave

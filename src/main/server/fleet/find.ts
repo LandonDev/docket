@@ -1,4 +1,5 @@
-import { FLEET_HITS_MAX } from '@shared/contract-crosshost'
+import { FLEET_HITS_MAX, FLEET_LIST_MAX } from '@shared/contract-crosshost'
+import type { ProviderId } from '@shared/catalog'
 import type { SessionStatus } from '@shared/events'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 
@@ -65,6 +66,21 @@ export function hitsOf<S extends { id: string; title: string; updatedAt: number 
 const live = (s: { status: SessionStatus }): boolean => LIVE_STATUSES.has(s.status) || s.status === 'queued'
 export const liveFirst = (a: { status: SessionStatus; updatedAt: number }, b: { status: SessionStatus; updatedAt: number }): number =>
   Number(live(b)) - Number(live(a)) || b.updatedAt - a.updatedAt
+
+/** The bytes of a list a harness hands its model whole: Codex cuts the middle out of a tool's answer past about 12,000,
+ *  Claude Code hands over none of one past 25,000 tokens (both seen on his threads, 2026-12-22). */
+const listBytes = (provider: ProviderId): number => (provider === 'codex' ? 11_000 : 40_000)
+const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value)) + 1
+
+/** The first of `rows` that fit in one answer to a thread on `provider` (FLEET_LIST_MAX at most), then the notes: how many
+ *  are left out, and `notes`. `beside`: what else the answer says. */
+export function fittedList(provider: ProviderId, rows: readonly Record<string, unknown>[], notes: readonly string[], atLeast = false, beside: unknown = null): Record<string, unknown>[] {
+  const said = notes.map((note) => ({ note }))
+  let room = listBytes(provider) - bytesOf(said) - bytesOf(beside) - 200
+  const fits = rows.slice(0, FLEET_LIST_MAX).findIndex((row) => (room -= bytesOf(row)) < 0)
+  const listed = rows.slice(0, fits < 0 ? FLEET_LIST_MAX : fits)
+  return [...listed, ...olderNote(rows.length - listed.length, atLeast).map((note) => ({ note })), ...said]
+}
 
 /** What a list left out, and how to find it. `atLeast`: a computer gave as many rows as it gives, so it may hold more. */
 export function olderNote(count: number, atLeast = false): string[] {

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { FLEET_HITS_MAX } from '@shared/contract-crosshost'
-import { cappedHits, hitsOf, liveFirst, olderNote, titleRanker, titlesFirst } from './find'
+import { cappedHits, fittedList, hitsOf, liveFirst, olderNote, titleRanker, titlesFirst } from './find'
 
 it('ranks a title by its words: itself, its start, every word asked in any order, else no answer', () => {
   const rank = titleRanker('Update 42  master!')
@@ -45,4 +45,19 @@ it('lists live threads first, then the newest, and says what it left out', () =>
   expect(olderNote(1)).toEqual(['1 older thread not listed: search with query, by title or words.'])
   expect(olderNote(5, true)[0]).toMatch(/^At least 5 older threads not listed/)
   expect(olderNote(0, true)[0]).toMatch(/^Some older threads not listed/)
+})
+
+it('holds a list to what the harness hands its model whole, notes and all', () => {
+  const rows = Array.from({ length: 300 }, (_, i) => ({ threadId: `t${i}`, title: 'Überprüfung der Karte '.repeat(5), status: 'idle', transcript: `.temp-code/threads/t${i}.md` }))
+  const kept = ['1 thread left out: each is in Purdue.']
+  for (const [provider, max] of [['codex', 11_000], ['claude', 40_000]] as const) {
+    const beside = { notReached: ['Mac: offline'] }
+    const list = fittedList(provider, rows, kept, false, beside)
+    expect(Buffer.byteLength(JSON.stringify({ threads: list, ...beside }))).toBeLessThanOrEqual(max)
+    const listed = list.filter((r) => r.threadId).length
+    expect(listed).toBe(provider === 'codex' ? listed : 100)
+    expect(listed).toBeGreaterThan(30)
+    expect(list.slice(listed)).toEqual([{ note: `${300 - listed} older threads not listed: search with query, by title or words.` }, { note: kept[0] }])
+  }
+  expect(fittedList('codex', rows.slice(0, 3), [])).toEqual(rows.slice(0, 3))
 })

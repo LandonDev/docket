@@ -241,7 +241,7 @@ import {
   type Reach
 } from './orchestration'
 import { ANY_HOST_ALIAS, MAC_HOST_ALIAS, CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_LIST_MAX, type FleetAnswer, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
-import { hitsOf, liveFirst, olderNote, titlesFirst } from './fleet/find'
+import { fittedList, hitsOf, liveFirst, titlesFirst } from './fleet/find'
 import { keptLines, type FleetThreads } from './fleet/threads'
 
 /**
@@ -731,13 +731,12 @@ async function listedHere(reg: SessionRegistry, caller: SessionMeta, allProjects
 }
 
 /**
- * app_list_threads on this host (`listedHere`), each with its own title: live threads first, then the newest,
- * FLEET_LIST_MAX at most, which every harness takes whole (all of his were too long for Claude to read). A note says how
- * many are left out and how to find them.
+ * app_list_threads on this host (`listedHere`), each with its own title: live threads first, then the newest, as many as
+ * the caller's harness takes whole (fleet/find.ts `fittedList`). A note says how many are left out and how to find them.
  */
 export async function appListThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>[]> {
   const { rows, kept } = await listedHere(reg, caller, allProjects)
-  return [...rows.sort(liveFirst).slice(0, FLEET_LIST_MAX).map((r) => r.row()), ...[...olderNote(Math.max(0, rows.length - FLEET_LIST_MAX)), ...kept].map((note) => ({ note }))]
+  return fittedList(caller.provider, rows.sort(liveFirst).map((r) => r.row()), kept)
 }
 
 /** The threads of `candidates` the reader may read, with what it reads of each, and a line a job for the ones kept from it. */
@@ -786,9 +785,9 @@ export async function appListFleetThreads(reg: SessionRegistry, caller: SessionM
   // A computer that gave as many as it gives may hold more than it said.
   const from = new Map<string, number>()
   for (const r of a.rows) from.set(r.host, (from.get(r.host) ?? 0) + 1)
-  const older = olderNote(Math.max(0, rows.length - FLEET_LIST_MAX), [...from.values()].some((n) => n >= FLEET_LIST_MAX))
-  const notes = [...older, ...here.kept, ...(a.kept ?? [])]
-  return { threads: [...rows.slice(0, FLEET_LIST_MAX).map((r) => r.row()), ...notes.map((note) => ({ note }))], ...(a.missed.length ? { notReached: missedRows(a.missed) } : {}) }
+  const full = [...from.values()].some((n) => n >= FLEET_LIST_MAX)
+  const beside = a.missed.length ? { notReached: missedRows(a.missed) } : {}
+  return { threads: fittedList(caller.provider, rows.map((r) => r.row()), [...here.kept, ...(a.kept ?? [])], full, beside), ...beside }
 }
 
 /**

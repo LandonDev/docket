@@ -904,8 +904,9 @@ skills within 90 s.
 Lane N2 of plan two (src/main/server/fleet/). A thread reads his other computers' threads through the box, inside its
 fence:
 
-- `app_list_threads` gives 100 rows at most (`FLEET_LIST_MAX`), live threads first and then the newest, with or without
-  `allProjects`: all of his threads were too long for Claude to take. A note says how many are left out and to search.
+- `app_list_threads` gives live threads first and then the newest, with or without `allProjects`, as many as the asking
+  harness hands its model whole (`fittedList`, fleet/find.ts): 100 at most, about 40 on Codex, which cuts the middle out of
+  an answer past about 12,000 bytes. A note says how many are left out and to search.
 - `app_list_threads {hosts: 'all'}` lists this computer's threads and every other computer's in one such list: a far row
   has its `<host>:<id>` id and its `computer`, no transcript path. One linked project (its `linkId`), or every project
   with `allProjects`; a project kept on no other computer lists none there; a thread with no project lists every project there. A computer the box could not ask is named
