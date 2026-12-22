@@ -197,13 +197,13 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   expect(screen.queryByText("Claude Code threads only")).toBeNull();
   // true from any computer he looks from: the line speaks of the workspace's home, not of the window's
   expect(screen.getByText("Not installed where this workspace lives")).toBeTruthy();
-  expect(screen.getByText("Off in Settings where this workspace lives")).toBeTruthy();
+  expect(screen.getByText("Not set to start where this workspace lives")).toBeTruthy();
   // an older home does not say which of the two stands in the way
   expect(screen.getByText("Doesn’t start where this workspace lives")).toBeTruthy();
-  // one no thread starts reads off and is not his to press here
+  // the line is the home's alone: the switch still decides for the workspace's threads on his other computers
   for (const name of ["Allow Node REPL", "Allow HeroUI", "Allow Convex"]) {
     const held = screen.getByRole("switch", { name });
-    expect([held.getAttribute("aria-checked"), held.hasAttribute("disabled") || held.getAttribute("aria-disabled") === "true" || held.hasAttribute("data-disabled")]).toEqual(["false", true]);
+    expect([held.getAttribute("aria-checked"), held.hasAttribute("disabled") || held.getAttribute("aria-disabled") === "true" || held.hasAttribute("data-disabled")]).toEqual(["true", false]);
   }
   // his own server has no tools to class here: the row opens nothing
   expect(screen.queryByRole("button", { name: /Cosmic Admin tools/ })).toBeNull();

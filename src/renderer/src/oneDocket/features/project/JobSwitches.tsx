@@ -82,7 +82,7 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
       )}
       <Row setting={PROJECT_KEEP_THREADS} on={settings && keepsThreads(settings, sector)}
         // A job with its own rules has the wall both ways, so its line speaks of both.
-        line={on => ownRules ? on ? "Its threads and others don’t read each other" : "Its threads and others read each other"
+        line={on => ownRules ? on ? "Only this job and its linked repos read each other" : "Its threads and others read each other"
           : on ? "Only this job and its linked repos read them" : "Every thread can read them"}
         before={turnOff.before}
         set={keepThreads => set({ keepThreads })} />

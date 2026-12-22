@@ -53,7 +53,7 @@ it("Purdue shows the limit alone, on from the start, and asks once before it ope
   const keep = await toggle(KEEP);
   expect(isOn(keep)).toBe(true);
   // its wall stands both ways, and the line and the question say both
-  expect(screen.getByText("Its threads and others don’t read each other")).toBeTruthy();
+  expect(screen.getByText("Only this job and its linked repos read each other")).toBeTruthy();
   expect(screen.queryByRole("switch", { name: KIND })).toBeNull();
   fireEvent.click(keep);
   fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Turn off Keep threads to this job?" })).getByRole("button", { name: "Cancel" }));

@@ -363,10 +363,12 @@ Codex threads with the thread's access, or in Claude Code threads alone
 while his hold is on. The workspace's two switches are the sheet's own
 switch row (JobSwitches.tsx `Row`, settings map `job.holdOwnSends` and
 `job.fenceServers`), each with a line for what holds now. A stdio server
-his per-computer rule keeps from the workspace reads "Off in Settings where
-this workspace lives", and one whose program that computer lacks "Not
-installed where this workspace lives"; its switch reads off and waits. The
-list is the job's home's, whichever computer he looks from. A server only one app's config
+his per-computer rule keeps from the workspace reads "Not set to start
+where this workspace lives", and one whose program that computer lacks "Not
+installed where this workspace lives". Both speak of the home alone: the
+switch beside them stands for the workspace's threads on every computer, and
+one of his Macs may start the server. The list is the job's home's,
+whichever computer he looks from. A server only one app's config
 names loads in that app's threads alone, and its row says so ("Codex
 threads only").
 

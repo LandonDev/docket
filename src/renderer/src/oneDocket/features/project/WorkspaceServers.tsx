@@ -294,7 +294,7 @@ function OwnServerRow({
     ? row.held === "missing"
       ? "Not installed where this workspace lives"
       : row.held === "settings"
-        ? "Off in Settings where this workspace lives"
+        ? "Not set to start where this workspace lives"
         : // An older home does not say which of the two it is.
           "Doesn’t start where this workspace lives"
     : row.signIn === "all"
@@ -333,9 +333,9 @@ function OwnServerRow({
         <Switch
           aria-label={"Allow " + title}
           aria-describedby={detail ? detailId : undefined}
-          // One no thread starts reads off, as an add-on turned off in Settings does, and waits for what stands in its way.
-          checked={!fenced && !row.held && (pending ?? row.on)}
-          disabled={fenced || !!row.held}
+          // The switch is the workspace's on every computer; `held` is its home's alone, so the line says so and the switch stays his.
+          checked={!fenced && (pending ?? row.on)}
+          disabled={fenced}
           aria-busy={saving}
           onCheckedChange={(next) => void change(next)}
         />
