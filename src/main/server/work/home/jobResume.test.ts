@@ -227,13 +227,12 @@ it('an outage is waited out once, never by every ask', async () => {
   await expect(service.repoLinks(row)).rejects.toThrow('not connected on this computer yet')
   // A Mac with the box offline: a check that leaves the box out never starts the wait over.
   lifeos = 'connected'
-  const mac = service as unknown as { route: { box: boolean }; up(): Promise<void>; waits(box?: boolean): unknown }
   service.waits()
-  vi.spyOn(mac as never, 'route', 'get').mockReturnValue({ box: false, ownHost: () => true } as never)
+  Object.defineProperty(service, 'route', { value: { box: false, ownHost: () => true } })
   service.waits()
   expect(service.waits(false)).toBeNull()
   vi.spyOn(Date, 'now').mockReturnValue(now + 2 * JOB_WAIT_MS + 2_000)
-  await mac.up()
+  await (service as unknown as { up(): Promise<void> }).up()
 })
 
 it('names the failure for what it is, and one LifeOS ends by itself is a kind the host resumes', () => {
