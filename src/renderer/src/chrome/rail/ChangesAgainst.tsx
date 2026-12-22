@@ -237,12 +237,13 @@ export function useAgainst(projectId: string | null, onOpenDiff: (path: string) 
 /** The group for a repo a thread opened to change: its private branch against the branch it lands on, read again with
  *  every new index (a commit, an edit) and every change told of the checkout (a landing). Null for a read copy. A host
  *  that cannot say, an older Docket among them, is the red line. */
-export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex | null, onOpenDiff: (path: string) => void): AgainstModel | null {
+export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex | null, held: boolean, onOpenDiff: (path: string) => void): AgainstModel | null {
   const [read, setRead] = useState<{ cwd: string; compare?: CompareResult; failed: boolean } | null>(null);
   const [asked, ask] = useReducer((n: number) => n + 1, 0);
   const [commitsOpen, setCommitsOpen] = useState(false);
   const { cwd, environmentId, target, mode } = repo ?? {};
-  const asks = mode === "write" && !!index;
+  // The host away: its strip says why, so nothing is asked or red here, and its return asks again.
+  const asks = mode === "write" && !!index && !held;
   useEffect(() => {
     if (!asks || !cwd || !environmentId || !target) return;
     let live = true;
@@ -279,7 +280,7 @@ export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex
     moving: null,
     blocked: false,
     conflicts: null,
-    error: failed ? "Couldn't compare the branches" : null,
+    error: failed && !held ? "Couldn't compare the branches" : null,
     onRetry: ask,
     commitsOpen,
     onCommitsOpen: setCommitsOpen,

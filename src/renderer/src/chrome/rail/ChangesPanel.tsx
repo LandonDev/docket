@@ -252,7 +252,7 @@ export function ChangesPanel({
   const files = index?.files ?? [];
   const rules = changesRules(index, pr, message, !!shownBusy);
   const ofProject = useAgainst(project?.id ?? null, onOpenDiff);
-  const ofRepo = useRepoAgainst(repo, index, onOpenDiff);
+  const ofRepo = useRepoAgainst(repo, index, !!held, onOpenDiff);
   const against = repo ? ofRepo : ofProject;
   const drop = (key: string) =>
     setHunks((prev) => {

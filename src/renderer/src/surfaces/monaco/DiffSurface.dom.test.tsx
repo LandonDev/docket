@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { DiffSurface } from "./DiffSurface";
 
 const h = vi.hoisted(() => ({
+  diffOptions: vi.fn(),
   changes: [] as { modifiedStartLineNumber: number; modifiedEndLineNumber: number; originalStartLineNumber: number; originalEndLineNumber: number }[],
   position: 1,
   diffUpdate: () => {},
@@ -54,7 +55,7 @@ vi.mock("./monaco", () => ({
     editor: {
       EndOfLinePreference: { LF: 1 },
       createModel: () => ({ dispose: vi.fn(), getValue: () => h.originalText, setValue: h.setOriginal }),
-      createDiffEditor: () => ({
+      createDiffEditor: (_el: unknown, options: object) => (h.diffOptions(options), {
         setModel: vi.fn(), dispose: vi.fn(), getLineChanges: () => h.changes,
         onDidUpdateDiff: (cb: () => void) => { h.diffUpdate = cb; return { dispose: h.disposeDiff }; },
         getOriginalEditor: () => ({
@@ -117,6 +118,14 @@ describe("Monaco review header", () => {
     const { getByRole, queryByRole } = render(<DiffSurface path="/repo/src/file.ts" cwd="/repo" base="review-base" />);
     await waitFor(() => expect(getByRole<HTMLButtonElement>("button", { name: "Revert change" }).disabled).toBe(false));
     expect(queryByRole("button", { name: "Stage change" })).toBeNull();
+  });
+
+  it("a copy opened to read is its diff alone: no Revert, no Stage, an editor that takes no typing", async () => {
+    h.changes = [change(2, 2, 2, 2)];
+    const { container, queryByRole } = render(<DiffSurface path="/repo/src/file.ts" cwd="/repo" readOnly />);
+    await waitFor(() => expect(container.textContent).toContain("+1"));
+    expect(h.diffOptions).toHaveBeenLastCalledWith(expect.objectContaining({ readOnly: true }));
+    for (const name of ["Revert change", "Stage change"]) expect(queryByRole("button", { name })).toBeNull();
   });
 
   it("Revert puts the change back as one edit over just the span that changed", async () => {

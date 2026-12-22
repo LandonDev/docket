@@ -130,8 +130,9 @@ export function showRepoHolding(id: string, paths: readonly string[]): void {
 export function checkoutNames(id: string, paths: readonly string[]): string[] {
   const repos = threadRepos(id);
   const names = repos.filter((r) => paths.some((p) => inside(p, r.cwd))).map((r) => r.name);
+  if (!repos.length) return names;
   const meta = sessionStore.metaOf(id);
-  return repos.length && meta && paths.some((p) => !repos.some((r) => inside(p, r.cwd))) ? [ownCheckoutName(meta), ...names] : names;
+  return meta && paths.some((p) => !repos.some((r) => inside(p, r.cwd))) ? [ownCheckoutName(meta), ...names] : names;
 }
 
 /** A code thread's own checkout by its repo's name, as RepoHead lists it. */

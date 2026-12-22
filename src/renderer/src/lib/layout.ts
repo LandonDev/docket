@@ -346,12 +346,10 @@ export function openEditorTab(
     (entry) => editorTabKey(entry) === key,
   );
   if (existingPane && existingFile) {
-    // A note travels onto the tab already open for the path; opening the
-    // same file plainly again clears it (the file is editable once more).
+    // A note and read-only travel onto the tab already open for the path, each by itself (a copy a thread opened to
+    // read has no note); opening the same file plainly again clears them.
     const { note: _note, readOnly: _readOnly, ...plain } = existingFile;
-    const shown: FilePaneTab = file.note
-      ? { ...plain, note: file.note, ...(file.readOnly ? { readOnly: true } : {}) }
-      : plain;
+    const shown: FilePaneTab = { ...plain, ...(file.note ? { note: file.note } : {}), ...(file.readOnly ? { readOnly: true } : {}) };
     return {
       ...tab,
       focusedId: existingPane.id,
