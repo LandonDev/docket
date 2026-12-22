@@ -2234,7 +2234,8 @@ describe('CrossHostThreads: the linked project', () => {
     const l = linker([], { repo: async (repo, dest) => void cloned.push(`${repo} → ${dest}`) })
     const { svc } = service({ ensureLinked: l.ensure, exists: () => false })
     const args = { ...linkedArgs, project: { ...facts, workspaceGithubRepo: 'LandonDev/alpha' } }
-    const r = (await svc.handle('thread.start', { caller, args }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
+    // (the caller's host names the repo it works in, as every start from a repo does)
+    const r = (await svc.handle('thread.start', { caller: { ...caller, workspace: { id: 'w9', linkId: 'wl_alpha' } }, args }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
     expect(cloned).toEqual(['LandonDev/alpha → /Users/landon/IdeaProjects/alpha'])
     expect(l.workspaces).toEqual([expect.objectContaining({ path: '/Users/landon/IdeaProjects/alpha', linkId: 'wl_alpha' })])
     expect(r).toMatchObject({ projectId: l.projects[0].id, cwd: '/Users/landon/.temp-code/worktrees/alpha', cwdNote: 'cloned LandonDev/alpha into /Users/landon/IdeaProjects/alpha' })

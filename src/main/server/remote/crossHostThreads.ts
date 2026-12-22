@@ -1547,7 +1547,7 @@ export class CrossHostThreads {
     }
     // Never outside every repo and with no job: the caller hears it in the words a thread of a job hears.
     // A repo with no project of its own sends none: its workspace alone says the caller works in one.
-    const lost = placed.lost ?? (placed.cwdNote && caller.workspace ? { repo: folderName(args.cwd) } : null)
+    const lost = placed.lost ?? (!args.project && placed.cwdNote && caller.workspace ? { repo: folderName(args.cwd) } : null)
     if (lost) throw new Error(noCopyWords(this.hereName(), lost.repo, lost.why))
     const planPath =
       args.planPath && (args.threadType === 'implementation' || args.threadType === 'orchestration')
