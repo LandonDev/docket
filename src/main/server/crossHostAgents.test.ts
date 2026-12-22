@@ -453,8 +453,14 @@ describe('CrossHostAgents: placement (E2)', () => {
     it('stays where it was asked when no other computer fits, when none is open, or with no linked project', async () => {
       const alone = balanced([box(NIGHT)])
       expect(await alone.agents.placeBalanced({ project: P, serves: all })).toBeNull()
+      // Others fit and none is open: it stays here, and the answer says what is short on each.
       const tight = balanced([box(NIGHT), mini({ used: 0.95, what: ['memory'] }), book({ lagMs: 300, what: ['lag'] })])
-      expect(await tight.agents.placeBalanced({ project: P, serves: all })).toBeNull()
+      expect(await tight.agents.placeBalanced({ project: P, serves: all })).toEqual({
+        host: BOX,
+        here: true,
+        stays: true,
+        why: 'this computer: no computer of his is open: The box is at 97% memory and 700 ms behind; Mac mini is at 95% memory; MacBook Pro 14 is 300 ms behind'
+      })
       const unlinked = balanced([box(NIGHT), mini(), book()])
       expect(await unlinked.agents.placeBalanced({ project: null, serves: all })).toBeNull()
     })
@@ -490,8 +496,23 @@ describe('CrossHostAgents: placement (E2)', () => {
       expect(picks).toEqual([BOX, BOX, MINI])
       expect((await agents.placeBalanced({ project: P, serves: all }))?.why).toBe('Mac mini: The box has no free slot')
       // The box says its threads again (a newer stamp): its own count stands, and the picks before it no longer count.
-      rows[0] = { ...two, facts: { ...two.facts, threads: { at: Date.now() + 1_000, running: 7, waiting: 0, cap: 8, free: 1 } } }
+      rows[0] = { ...two, facts: { ...two.facts, threads: { at: 2, running: 7, waiting: 0, cap: 8, free: 1 } } }
       expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
+    })
+
+    it("counts a pick by the stamp the computer's own fact carried, never by comparing two computers' clocks", async () => {
+      // The box's clock is a week ahead of this one's, then a week behind: a pick counts all the same while its
+      // threads fact keeps the stamp it had, and stops once the box says its threads again.
+      for (const skew of [7 * 86_400_000, -7 * 86_400_000]) {
+        const stamp = Date.now() + skew
+        const one = { ...box(), facts: { ...box().facts, threads: { at: stamp, running: 7, waiting: 0, cap: 8, free: 1 } } }
+        const rows = [one, mini(), book()]
+        const { agents } = balanced(rows)
+        expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
+        expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MINI)
+        rows[0] = { ...one, facts: { ...one.facts, threads: { at: stamp + 15_000, running: 7, waiting: 0, cap: 8, free: 1 } } }
+        expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
+      }
     })
 
     it('a pick stops counting after a minute even when the computer never said its threads again', async () => {

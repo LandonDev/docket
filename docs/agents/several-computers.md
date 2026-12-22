@@ -1126,9 +1126,11 @@ build thread that names no computer and no need is placed by the app, not by the
 - **The pick.** `pickHost` with `balance`: his order, and where he set none `defaultOrder` (a computer with no
   screen first, the box; then those he is not at; then the one he is at; no name is written anywhere). The first
   that is open (a free slot and nothing tight, host-load.md "Tight, measured"). Each pick counts against that
-  computer's free slots until it says its threads again (or a minute, `PICKED_KEPT_MS`), so a burst of starts in one
+  computer's free slots while its `threads` fact still carries the stamp it had at the pick (a minute at most,
+  `PICKED_KEPT_MS`; the stamp is that computer's clock and is compared only with itself), so a burst of starts in one
   turn does not land on one stale "free". None open: no pick, and the start stays where it was asked, where the
-  running cap may hold it.
+  running cap may hold it; its answer's `placed` says why it was not spread ("this computer: no computer of his is
+  open: tempcode-box is at 97% memory; Mac mini has no free slot").
 - **What still checks it.** The far computer judges the start exactly as one sent by name: its link and kind
   (`mayAct`), its fence, its project by the link, its cap. A start the pick sent wrong is refused there, and
   because the app chose that computer and the caller did not, the refusal is not the call's: the start then runs
@@ -1146,8 +1148,16 @@ build thread that names no computer and no need is placed by the app, not by the
 
 Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a need beats load, none open,
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
-master's line), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. Not built yet: moving a
-resting thread off a tight computer, and holding a next turn there.
+master's line), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
+
+**The second lane, not built here.** The master's brief of 2026-12-21 split the work in its own words: "If the
+whole would take more than about four hours, land placement by load (points 1, 3's line and 5) first and the mover
+second, as two branches." This is the first. The second (`r11-load-balance-mover`) holds: a resting thread moved
+off a tight computer to one with room (`hasRoom`, once per thread per 15 minutes, never back unless the two swap
+states), a thread's next turn held on a tight box while another is open, a new helper queued with its reason while
+its computer is tight by the table (today the running cap holds it on memory alone), and the board's line for
+where a batch's threads run and which computer is tight. Until it lands, threads started while the box had room
+stay on it.
 
 `list_hosts` (orchestrator tool and the bridge's, `app.listHosts`) gives a thread the same rows: name, id, platform,
 kind, online, whether placement may pick it (the asker's own row too, for `any`), its place in his order, what it has, whether he is at it, load and
