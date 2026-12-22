@@ -7861,6 +7861,9 @@ export async function startServer(
             const frame = timed('session.list stringify', () =>
               JSON.stringify({ id: req.id, ok: true, result } satisfies ServerFrame)
             )
+            // This answer goes out by its own send, not `sendFrame`: it carries every thread's meta, so the coalescer
+            // forgets what its pushes last said here too (wire.ts `forgetSent`).
+            coalescer.forgetSent()
             if (ws.readyState === ws.OPEN) ws.send(frame)
             break
           }
