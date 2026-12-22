@@ -306,6 +306,21 @@ it("a Work thread's project context names no branch, plan files or merges; a cod
   expect(text).not.toMatch(CODE_WORDS)
 })
 
+it("a thread in a private worktree is told where the project's journal and transcripts are, whole, and a repo it opened reads as that repo's project (rows 28, 29)", async () => {
+  const { projectContext } = await import('./threads')
+  const project = { id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local' as const, branch: 'master', cwd: '/repos/app', archived: false, createdAt: 1 }
+  const mark = { host: 'h', workspaceId: 'job', by: 'thread' as const, projectSector: 'cosmic' }
+  const text = projectContext({ ...session('implementation'), cwd: '/private/link-1', linkFrom: mark }, project, 'repo', [])
+  expect(text).toContain('Shared context lives in /repos/app/.temp-code/ —')
+  expect(text).toContain('append ONE line to /repos/app/.temp-code/PROJECT.md under ## Log:')
+  expect(text).not.toContain('/private/link-1')
+  expect(text).toContain("put nothing of the job's mail, files or people there")
+  const opened = projectContext(work('chat'), project, 'repo', [], undefined, undefined, true)
+  expect(opened).toContain('The repo you opened is project "app" (workspace "repo", branch master).')
+  expect(opened).toContain('- plan-*.md — plan documents.\n')
+  expect(opened).toContain("put nothing of the job's mail, files or people there")
+})
+
 it('a prototype builds looks from the design system on a scratch branch, pins them, and never lands or reviews unasked', () => {
   const text = threadPreamble(session('prototype')) ?? ''
   expect(text).toContain('You are running a PROTOTYPE thread')

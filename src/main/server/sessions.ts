@@ -104,7 +104,8 @@ import {
 } from '@shared/session-lifecycle'
 import { isAccountProvider, isHeldProvider, pickedProviderOf, routedProviderOf, SIGN_IN_NAME, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
-import type { AwayNotice, EndedTask, LimitWindow, LinkFrom, PreambleStamp, RunLife, UserTextBy } from '@shared/events'
+import type { AwayNotice, EndedTask, LimitWindow, LinkFrom, PreambleStamp, RunLife, SessionRepo, UserTextBy } from '@shared/events'
+import { openedReposOf, reposOpenTo } from '@shared/openedRepos'
 import type { NeedClear } from '@shared/needEnds'
 import { writtenByOwner } from '@shared/events'
 import type { UsageWindow } from 'aliax-core'
@@ -257,7 +258,7 @@ import {
 } from './mirror'
 import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
-import { composePreambled, decidePreamble, normalizePreamble, PROJECT_RULE_WAIT_MS } from './projectPreamble'
+import { composePreambled, decidePreamble, houseRules, normalizePreamble, PROJECT_RULE_WAIT_MS } from './projectPreamble'
 import { MasterRules } from './masterRules'
 import { PlaybookPages } from './playbook/pages'
 import type { Fact } from '@shared/playbook/facts'
@@ -3304,6 +3305,39 @@ export class SessionRegistry {
     const workspaceId = project?.workspaceId ?? meta.workspaceId
     const ws = workspaceId ? this.store.listWorkspaces().find((w) => w.id === workspaceId) : null
     return ws?.path ?? meta.cwd
+  }
+
+  /** What a thread that opened a repo reads of it, once: what a thread started there reads in its first message, the
+   *  project's house rules, journal and past threads. Empty for a repo with no project. */
+  repoBriefOf(sessionId: string, repo: SessionRepo): string {
+    const meta = this.store.getSession(sessionId)
+    const project = repo.projectId ? this.store.getProject(repo.projectId) : null
+    if (!meta || !project) return ''
+    return [this.repoRulesOf(meta, repo), this.contextOf(meta, project, this.store.sessionsOfProject(project.id), true)].filter(Boolean).join('\n\n')
+  }
+
+  private repoRulesOf(meta: SessionMeta, repo: SessionRepo): string | null {
+    const rules = repo.projectId
+      ? houseRules({ store: this.store, projectId: repo.projectId, title: meta.title, workspaceProjectRules: (row) => this.workspaceProject?.(row, meta)?.rules })
+      : null
+    return rules && `## House rules of this repo\n\nYou already have a checkout of your own: skip a step that makes one.\n\n${rules}`
+  }
+
+  /** The `<project-context>` block of a project as this thread may read it. */
+  private contextOf(meta: SessionMeta, project: ProjectMeta, siblings: SessionMeta[], opened = false): string {
+    const ws = this.store.listWorkspaces().find((w) => w.id === project.workspaceId)
+    return projectContext(
+      meta,
+      project,
+      ws?.name ?? null,
+      siblings,
+      this.sharedReportsRootFor({ projectId: project.id, workspaceId: project.workspaceId, cwd: project.cwd }),
+      (id) => {
+        const s = this.store.getSession(id)
+        return !!s && fencedSession(s) && !(fencedSession(meta) && oneJob(meta, s))
+      },
+      opened
+    )
   }
 
   /** The explicit pin that applies to a thread (its project's, else its workspace's). */
@@ -6543,18 +6577,11 @@ export class SessionRegistry {
       if (first && !meta.parentId && meta.projectId) {
         const project = this.store.getProject(meta.projectId)
         if (project) {
-          const ws = this.store.listWorkspaces().find((w) => w.id === project.workspaceId)
-          const ctx = projectContext(
+          const ctx = this.contextOf(
             meta,
             project,
-            ws?.name ?? null,
             // The batch block above speaks for the master and the batch's threads: the list holds neither.
-            this.store.sessionsOfProject(meta.projectId).filter((s) => !masterId || (s.id !== masterId && (s.parentId || s.masterId !== masterId))),
-            this.sharedReportsRootFor(meta),
-            (id) => {
-              const s = this.store.getSession(id)
-              return !!s && fencedSession(s) && !(fencedSession(meta) && oneJob(meta, s))
-            }
+            this.store.sessionsOfProject(meta.projectId).filter((s) => !masterId || (s.id !== masterId && (s.parentId || s.masterId !== masterId)))
           )
           out = `${ctx}\n\n${out}`
         }
@@ -6718,9 +6745,15 @@ export class SessionRegistry {
         if (retryStill && !retryStill()) return stoodDown()
       }
       // Keep the checkout and the material rule through a resume or provider compaction.
-      const repos = meta.openedRepos ?? (meta.openedRepo ? [meta.openedRepo] : [])
-      if (!command && repos.length) {
-        const notices = repos.map(repo => repoNotice(repo, sessionId, meta.scope === 'work'))
+      // A helper works in the checkouts of the thread it helps: it reads their house rules once, as that thread did.
+      const repos = command ? [] : reposOpenTo(meta, (id) => this.store.getSession(id))
+      if (repos.length) {
+        const own = openedReposOf(meta).length
+        const notices = repos.map((repo, i) => {
+          const helper = i >= own
+          const rules = helper && first && opts?.preamble !== false ? this.repoRulesOf(meta, repo) : null
+          return [repoNotice(repo, meta.scope === 'work', helper), ...(rules ? [rules] : [])].join('\n\n')
+        })
         prompt = `${notices.join('\n')}\n\n${prompt}`
       }
       // What each mark of a capture was, under his words; built at each delivery, so a retry carries it once.

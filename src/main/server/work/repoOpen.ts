@@ -4,6 +4,7 @@ import { projectThread } from '@shared/work/ids'
 import type { LinkFrom, SessionMeta, SessionRepo } from '@shared/events'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
+import { openedReposOf as checkouts } from '@shared/openedRepos'
 import { branchOf, defaultBranchOf, worktreeOf } from '../mergeBranch'
 import { linkWorktreeFor, readWorktreeFor } from '../orchestration'
 import type { Work, WorkDeps } from './ctx'
@@ -22,9 +23,6 @@ const ticket = z.object({
 }).strict()
 export type ProjectTicket = z.infer<typeof ticket>
 type Asked = z.infer<typeof input>
-function checkouts(row: SessionMeta): SessionRepo[] {
-  return row.openedRepos ?? (row.openedRepo ? [{ ...row.openedRepo, mode: 'write', branch: linkBranch(row.id) }] : [])
-}
 const own = 'Only your own computers can open a job repo.'
 const changed = 'The job, its repo link or the checkout changed. Check the link before continuing.'
 
@@ -180,7 +178,8 @@ export class JobRepos {
       description: `Open a repo from ${list} by workspaceId. Read gives a detached copy of origin HEAD. Write (default) gives a private branch for merge_branch. An optional local projectId picks the target. ${work ? 'Sends will wait for approval.' : REPO_SEND_RULE}`,
       run: async (args, ctx) => {
         const repo = await this.open(id, input.parse(args), ctx.signal)
-        return { content: [{ type: 'text', text: repoNotice(repo, id, work) }],
+        // The same call again reads the brief again: a compaction may have dropped it.
+        return { content: [{ type: 'text', text: [repoNotice(repo, work), this.deps.registry.repoBriefOf(id, repo)].filter(Boolean).join('\n\n') }],
           structuredContent: { repo: repo.workspaceId, projectId: repo.projectId, cwd: repo.cwd, mode: repo.mode, branch: repo.branch, target: repo.target } }
       }
     }
