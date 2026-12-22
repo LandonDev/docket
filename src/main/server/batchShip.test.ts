@@ -28,6 +28,10 @@ function repo(name: string): string {
 
 const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, parentId: null, archived: false, createdAt: 1, status: 'idle', title: `T ${id}`, projectId: 'p1', threadType: 'implementation', ...patch }) as SessionMeta
+const until = async (met: () => boolean): Promise<void> => {
+  for (let i = 0; i < 400 && !met(); i++) await new Promise((r) => setTimeout(r, 5))
+  expect(met()).toBe(true)
+}
 const gate = { id: 'gate', name: 'Gate', kind: 'gate' } as const
 const release = { id: 'release', name: 'Release', kind: 'release' } as const
 const shell = (id: string, run: string, cwd?: string): BatchStepSpec => ({ id, name: id[0].toUpperCase() + id.slice(1), kind: 'shell', run, ...(cwd ? { cwd } : {}) })
@@ -390,17 +394,40 @@ describe('after the security review', () => {
     expect(said).not.toContain('/srv')
   })
 
-  it('the engine refuses batch_gate to a master whose batch came from a job, beside the bridge', async () => {
+  it('the engine refuses batch_gate to a job\'s master that a thread started, beside the bridge', async () => {
     const p1 = repo('master')
     const site = repo('site')
-    for (const master of [meta('m', { isMaster: true, scope: 'work' }), meta('m', { isMaster: true, linkFrom: { by: 'thread' } as SessionMeta['linkFrom'] })]) {
+    for (const master of [meta('m', { isMaster: true, scope: 'work', startedBy: 'a' }), meta('m', { isMaster: true, startedBy: 'a', linkFrom: { by: 'thread' } as SessionMeta['linkFrom'] })]) {
       const w = world([meta('a', { masterId: 'm', projectId: 'p2' })], { p1, p2: site }, { p1: { id: 'wp1', name: 'Docket', order: 1, steps: [gate] }, p2: { id: 'wp2', name: 'Site', order: 2, steps: [gate] } })
       w.sessions.set('m', master)
       const b = w.make()
       b.landed(w.landed('a'))
-      for (const args of [{ project: 'Site' }, { project: 'Docket' }, {}]) expect(await b.gate(master, args)).toMatch(/^refused: batch_gate is not offered to a master whose batch came from a job/)
+      for (const args of [{ project: 'Site' }, { project: 'Docket' }, {}]) expect(await b.gate(master, args)).toMatch(/^refused: batch_gate is for a master he started/)
       expect(w.gates).toEqual([])
-      expect(workBridgeRefusal('app.batchGate', { sessionId: 'm', project: 'Site' }, () => master)).toMatch(/^refused:/)
+      expect(workBridgeRefusal('app.batchGate', { sessionId: 'm', project: 'Site' }, (id) => w.sessions.get(id))).toMatch(/^refused:/)
     }
+  })
+
+  it('a job\'s master he started takes the steps of the repo it landed in, and gives them back once it has landed in a second', async () => {
+    const [p1, p2] = [repo('one'), repo('two')]
+    const w = world([meta('a', { masterId: 'm', projectId: 'p1' }), meta('b', { masterId: 'm', projectId: 'p2' })], { p1, p2 }, {
+      p1: { id: 'wp1', name: 'Game', order: 1, steps: [gate, shell('build', 'echo game')] },
+      p2: { id: 'wp2', name: 'Site', order: 2, steps: [shell('push', 'echo site')] }
+    })
+    w.sessions.set('m', meta('m', { isMaster: true, scope: 'work', projectId: null }))
+    const b = w.make()
+    expect(b.rules('m').steps.map((s) => s.kind)).toEqual(['land'])
+    b.landed(w.landed('a'))
+    expect(b.rules('m').steps.map((s) => s.id)).toEqual(['gate', 'build'])
+    expect(() => b.setRules('m', { steps: [] }, 'person')).toThrow(/Game has ship steps of its own/)
+    b.landed(w.landed('b'))
+    expect(b.rules('m').steps.map((s) => s.kind)).toEqual(['land'])
+    w.sessions.set('a', { ...w.sessions.get('a')!, status: 'done' })
+    w.sessions.set('b', { ...w.sessions.get('b')!, status: 'done' })
+    await b.review('m')
+    await until(() => w.shells.length === 2)
+    // Each project's own steps, once, in its own checkout, in his order.
+    expect(w.shells).toEqual([{ run: 'echo game', cwd: p1 }, { run: 'echo site', cwd: p2 }])
+    expect(w.gates.map((g) => g.cwd)).toEqual([p1])
   })
 })

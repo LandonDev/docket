@@ -16,7 +16,7 @@ import { MergeReviews, setMergeReviews } from '../../mergeReview'
 import { cancelMirrors } from '../../mirror'
 import { mountLinkedTasks } from './task'
 import { ensureOutboxTables, HeldStore } from '../outbox/store'
-import { notifyParentOfSettle, CODE_REPLY_IS_MATERIAL, JOB_MASTER_NOTE, masterMechanicsFor, masterPinNotice, mechanicsFor, setOrchestrationRegistry } from '../../orchestration'
+import { notifyParentOfSettle, CODE_REPLY_IS_MATERIAL, JOB_MASTER_NOTE, NARROW_MASTER_NOTE, masterMechanicsFor, masterPinNotice, mechanicsFor, setOrchestrationRegistry } from '../../orchestration'
 import { SessionRegistry } from '../../sessions'
 import { linkPreambleHead } from '../preamble'
 import { batchMayHold, marked, scopeFactsOf, setLinkSource } from '../scope'
@@ -174,20 +174,18 @@ describe('what a marked code thread keeps', () => {
     const plan = await startCode(master.id, project, { threadType: 'planning' })
     expect(toolNames(plan)).toEqual(expect.arrayContaining(['merge_branch', 'plan_complete']))
     for (const method of CODE_METHODS)
-      expect(workBridgeRefusal(method, { sessionId: build.id }, (id) => registry.get(id))).toBe(
-        method === 'app.batchGate' || method === 'app.deployWatch' ? `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done` : null
-      )
-    // The bridge is told it is marked, which keeps the gate early off its list; the app refuses that call too.
+      expect(workBridgeRefusal(method, { sessionId: build.id }, (id) => registry.get(id))).toBeNull()
+    // The bridge is told it is marked, which keeps the gate early off its list; the engine answers a master alone.
     expect(workScopeEnv(build)).toEqual({ TEMP_CODE_SCOPE: 'marked' })
     expect(workScopeEnv(registry.get(master.id) && { ...build, linkFrom: { ...build.linkFrom!, by: 'owner' } })).toEqual({})
     // A plain thread of the batch is no master: the batch's own tools are not its.
     for (const name of ['batch_rules', 'batch_gate', 'adopt_thread']) expect(toolNames(build)).not.toContain(name)
   })
 
-  it('a Work thread still has none of them but a plan\'s plan_complete; a Work master has its batch rules and no more', async () => {
+  it('a Work thread still has none of them but a plan\'s plan_complete; a Work master he started has a batch\'s tools', async () => {
     const { job, master } = await setup()
     const plain = await registry.startWith({ threadType: 'chat', workspaceId: job.id }, 'mind the job')
-    for (const name of ['merge_branch', 'plan_complete', 'batch_gate', 'deploy_watch', 'move_thread']) expect(toolNames(registry.get(plain.id)!)).not.toContain(name)
+    for (const name of ['merge_branch', 'plan_complete', 'restart_elsewhere']) expect(toolNames(registry.get(plain.id)!)).not.toContain(name)
     // A Work chat at the root may pin itself, so it lists a Work master's batch tools ahead of the pin, and the app refuses each
     // until then (work/chatMaster.test.ts). A Work thread that cannot pin, a build here, lists none.
     expect(toolNames(registry.get(plain.id)!)).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
@@ -200,17 +198,17 @@ describe('what a marked code thread keeps', () => {
     for (const name of ['merge_branch', 'batch_gate']) expect(planTools).not.toContain(name)
     expect(workScopeEnv(registry.get(plain.id))).toEqual({ TEMP_CODE_SCOPE: 'work' })
     const tools = toolNames(registry.get(master.id)!)
-    expect(tools).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
-    for (const name of ['merge_branch', 'plan_complete', 'batch_gate']) expect(tools).not.toContain(name)
+    expect(tools).toEqual(expect.arrayContaining(['batch_rules', 'batch_gate', 'deploy_watch', 'move_thread', 'adopt_thread', 'archive_threads']))
+    for (const name of ['merge_branch', 'plan_complete', 'restart_elsewhere']) expect(tools).not.toContain(name)
     for (const method of WORK_REFUSED)
-      expect(workBridgeRefusal(method, { sessionId: master.id }, (id) => registry.get(id))).toBe(method === 'app.batchRules' ? null : `refused: ${method} is not a tool of a job's thread`)
+      expect(workBridgeRefusal(method, { sessionId: master.id }, (id) => registry.get(id))).toBe(['app.batchRules', 'app.batchGate', 'app.deployWatch'].includes(method) ? null : `refused: ${method} is not a tool of a job's thread`)
     // Its bridge hears the scope here and the pin beside it (TEMP_CODE_MASTER, bridgeMcpConfig): the two list it batch_rules.
     expect(workScopeEnv(registry.get(master.id))).toEqual({ TEMP_CODE_SCOPE: 'work' })
   })
 
   it('the bridge lists a Work master its batch rules alone of the code tools, and a marked thread every one', async () => {
     const bridge = (await import(join(import.meta.dirname, '..', '..', '..', '..', '..', 'scripts', 'app-mcp-bridge.mjs'))) as {
-      listedTools: (macToken?: string, addons?: boolean, work?: boolean, linked?: boolean, master?: boolean, marked?: boolean) => { name: string; inputSchema: { properties: Record<string, unknown> } }[]
+      listedTools: (macToken?: string, addons?: boolean, work?: boolean, linked?: boolean, master?: boolean, marked?: boolean, ...rest: boolean[]) => { name: string; inputSchema: { properties: Record<string, unknown> } }[]
     }
     const linked = (work: boolean, master: boolean) => bridge.listedTools('', false, work, true, master).find((t) => t.name === 'app_start_thread')!.inputSchema.properties.linkedTask
     expect(linked(true, true)).toBeDefined()
@@ -224,12 +222,18 @@ describe('what a marked code thread keeps', () => {
     expect(names(true, false).filter((n) => code.includes(n))).toEqual(['plan_complete'])
     expect(names(true, true).filter((n) => code.includes(n))).toEqual(['plan_complete', 'batch_rules'])
     // A marked thread: every code tool but the gate early, the box's deploy, moving a thread and proposing a link (links_propose, his
-    // own code threads' alone since eae286773), asking for a review (review_request and review_read, since 0afa64403), and
+    // own code threads' alone since eae286773), asking for a review where none is offered, starting one again from the box's copy, and
     // nothing else taken from a code thread's list.
-    const hidden = ['batch_gate', 'deploy_watch', 'move_thread', 'links_propose', 'review_request', 'review_read']
+    const hidden = ['batch_gate', 'deploy_watch', 'move_thread', 'links_propose', 'review_request', 'review_read', 'restart_elsewhere']
     const kept = (n: string): boolean => !hidden.includes(n)
     expect(names(false, false, true)).toEqual(names(false, false).filter(kept))
     expect(names(false, true, true)).toEqual(names(false, true).filter(kept))
+    // A master he started, with reviews: the early gate, the deploy watch, the move and the two review tools, in the job or in its repo.
+    const whole = (work: boolean): string[] => bridge.listedTools('', false, work, true, true, !work, false, false, false, false, true, false, false, true, true).map((t) => t.name)
+    for (const work of [true, false]) {
+      expect(whole(work)).toEqual(expect.arrayContaining(['batch_gate', 'deploy_watch', 'move_thread', 'batch_rules', 'review_request', 'review_read']))
+      expect(whole(work)).not.toContain('restart_elsewhere')
+    }
   })
 
   it('its first message says how its branch lands, and still that nothing leaves by shell', () => {
@@ -246,12 +250,17 @@ describe("the Work master's batch", () => {
     expect(mechanicsFor(registry.get(master.id)!)).toContain(JOB_MASTER_NOTE)
     const marked = await startCode(master.id, project, { threadType: 'chat', master: true })
     expect(mechanicsFor(registry.get(marked.id)!)).toContain(JOB_MASTER_NOTE)
+    // Both go back to his press: this one a master of his started. One a helper started hears what it lacks.
+    for (const id of [master.id, marked.id]) expect(mechanicsFor(registry.get(id)!)).not.toContain(NARROW_MASTER_NOTE)
+    const helper = await startCode(master.id, project)
+    const under = await startCode(helper.id, project, { threadType: 'chat', master: true, workspaceId: undefined })
+    expect(mechanicsFor(registry.get(under.id)!)).toContain(NARROW_MASTER_NOTE)
     const his = await registry.startWith({ threadType: 'chat', projectId: project.id, master: true }, 'his own batch')
-    expect(mechanicsFor(registry.get(his.id)!)).not.toContain('Your batch came from a job')
+    expect(mechanicsFor(registry.get(his.id)!)).not.toContain('You carry a job')
     // Pinned while its harness is up, it hears the same in the conversation.
     expect(masterPinNotice(true, { mechanics: masterMechanicsFor(registry.get(master.id)!) })).toContain(JOB_MASTER_NOTE)
-    expect(masterPinNotice(true, { mechanics: masterMechanicsFor(registry.get(his.id)!) })).not.toContain('Your batch came from a job')
-    expect(JOB_MASTER_NOTE).toContain("a Work master's batch always lands as they finish")
+    expect(masterPinNotice(true, { mechanics: masterMechanicsFor(registry.get(his.id)!) })).not.toContain('You carry a job')
+    expect(JOB_MASTER_NOTE).toContain('the end steps are his')
   })
 
   it('a workspace that is no longer linked names none of its projects: the link is checked before the project', async () => {

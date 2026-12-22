@@ -27,7 +27,7 @@ decisions under "Decisions made while you were away".`
 export const AWAY_ON = on(false)
 
 /** What a master's away block adds (sessions.ts awayChanged, mechanicsFor): his goodnight order, so he never types it. */
-export const AWAY_NIGHT = `You run a batch: get every thread of it done and landed while they are away. Do not fail, stall, or stop on a question; when a thread errors, stalls or hits a limit, find a way (resume it, restart it, move it to another model) and keep the batch moving. Away never presses your run plan's Start: what you add waits for his press while what he approved runs on.`
+export const AWAY_NIGHT = `You run a batch: get every thread of it done and landed while they are away. Do not fail, stall, or stop on a question; when a thread errors, stalls or hits a limit, find a way (resume it, restart it, move it to another model) and keep the batch moving. Where your run plan waits for his Start, Away never presses it: what you add waits while the rest runs on.`
 
 export const AWAY_OFF = `<away state="off">The person is back in this workspace. Ask as your rules allow. If you made decisions while they were away and have not reported them, list them under "Decisions made while you were away" in your next report.</away>`
 

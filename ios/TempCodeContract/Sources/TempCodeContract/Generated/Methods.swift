@@ -589,13 +589,15 @@ public enum Methods {
                     public let tests: Tests?
                     public let ask: Ask?
                     public let lines: [String]?
+                    public let askPlan: Bool?
 
-                    public init(recipe: Recipe? = nil, review: Review? = nil, tests: Tests? = nil, ask: Ask? = nil, lines: [String]? = nil) {
+                    public init(recipe: Recipe? = nil, review: Review? = nil, tests: Tests? = nil, ask: Ask? = nil, lines: [String]? = nil, askPlan: Bool? = nil) {
                         self.recipe = recipe
                         self.review = review
                         self.tests = tests
                         self.ask = ask
                         self.lines = lines
+                        self.askPlan = askPlan
                     }
                 }
 
@@ -780,14 +782,16 @@ public enum Methods {
                 public let ask: Ask
                 public let lines: [String]
                 public let his: [String]?
+                public let askPlan: Bool?
 
-                public init(recipe: Recipe, review: Review, tests: Tests, ask: Ask, lines: [String], his: [String]? = nil) {
+                public init(recipe: Recipe, review: Review, tests: Tests, ask: Ask, lines: [String], his: [String]? = nil, askPlan: Bool? = nil) {
                     self.recipe = recipe
                     self.review = review
                     self.tests = tests
                     self.ask = ask
                     self.lines = lines
                     self.his = his
+                    self.askPlan = askPlan
                 }
             }
             public struct Item: Codable, Hashable, Sendable {
@@ -4224,13 +4228,15 @@ public enum Methods {
                     public let tests: Tests?
                     public let ask: Ask?
                     public let lines: [String]?
+                    public let askPlan: Bool?
 
-                    public init(recipe: Recipe? = nil, review: Review? = nil, tests: Tests? = nil, ask: Ask? = nil, lines: [String]? = nil) {
+                    public init(recipe: Recipe? = nil, review: Review? = nil, tests: Tests? = nil, ask: Ask? = nil, lines: [String]? = nil, askPlan: Bool? = nil) {
                         self.recipe = recipe
                         self.review = review
                         self.tests = tests
                         self.ask = ask
                         self.lines = lines
+                        self.askPlan = askPlan
                     }
                 }
 

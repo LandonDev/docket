@@ -88,8 +88,8 @@ Only the reviewer may report findings.
 `batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`, `restart_elsewhere`, `move_thread`) to a master
 (`TEMP_CODE_MASTER`) and to a chat that may pin itself by starting a
 thread (`TEMP_CODE_MAY_PIN`, sessions.ts `mayPinItself`: `chatPinsItself` and no unpin of his remembered), as Claude's `batchToolsFor`
-lists them, a Work chat's without the code ones (`workHides` drops `batch_gate`, `deploy_watch` and `move_thread`; `batch_rules`
-stays, as for a Work master); `needs_you` and `plan_threads` to a master alone; `report_findings`
+lists them. A job's thread is listed none of `restart_elsewhere`, and `batch_gate`, `deploy_watch` and `move_thread` only
+where he started it (`TEMP_CODE_WHOLE_MASTER`, `jobKeeps`); `review_request` and `review_read` where the app offers them (`TEMP_CODE_REVIEWS`); `needs_you` and `plan_threads` to a master alone; `report_findings`
 to a reviewer (`TEMP_CODE_REVIEWER`, the row's `agentType`); `pin_look` and
 `build_look` to a prototype; `ask_user_question` to a harness with no question
 tool of its own (`TEMP_CODE_ASK`, below); `app_linked_workspaces` with a link; the Mac's,

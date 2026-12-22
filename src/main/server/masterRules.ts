@@ -445,7 +445,8 @@ export class MasterRules {
   }
 }
 
-const isWork = (session: Pick<SessionMeta, 'scope'>): boolean => sessionScopeOf(session) === 'work'
+/** A job's thread with no repo open has no branch to review or test; one that opened a repo reads those rules as any thread. */
+const isWork = (session: Pick<SessionMeta, 'scope' | 'openedRepo'>): boolean => sessionScopeOf(session) === 'work' && !session.openedRepo
 
 function parseRules(raw: string | null): EffectiveRules | null {
   if (!raw) return null

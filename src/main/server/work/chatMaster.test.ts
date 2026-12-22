@@ -182,9 +182,9 @@ describe('a Work chat pins itself', () => {
     expect(sends.get(chat)).toHaveLength(1)
     const heard = whispers.get(chat)?.at(-1) ?? ''
     expect(heard).toContain('<master-pinned>')
-    expect(heard).toContain(masterToolsDeferred(batchToolsFor({ master: false, fenced: true, mayPin: true })))
+    expect(heard).toContain(masterToolsDeferred(batchToolsFor({ master: false, fenced: true, whole: true, mayPin: true })))
     expect(heard).toContain('mcp__app__batch_rules')
-    for (const name of ['batch_gate', 'deploy_watch', 'move_thread', 'merge_branch']) expect(heard).not.toContain(`mcp__app__${name}`)
+    for (const name of ['restart_elsewhere', 'merge_branch']) expect(heard).not.toContain(`mcp__app__${name}`)
   })
 
   it('the pin leaves its fence as it was born: Work scope, a Work master\'s tools, the land step alone, and every code step refused', async () => {
@@ -197,17 +197,17 @@ describe('a Work chat pins itself', () => {
     expect(sessionScopeOf(now)).toBe('work')
     const tools = toolNames(now)
     expect(tools).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads', 'app_start_thread']))
-    for (const name of ['batch_gate', 'deploy_watch', 'move_thread', 'merge_branch']) expect(tools).not.toContain(name)
+    for (const name of ['restart_elsewhere', 'merge_branch']) expect(tools).not.toContain(name)
     // Its end is the land step alone, which runs in no checkout: no step of a repo is added by the pin, or by its own word.
     expect(batches.get(chat).steps.map((s) => s.id)).toEqual(['land'])
     expect(batches.rulesTool(now)).toMatch(/^Rules: land as they finish · then notify\./)
-    expect(batches.rulesTool(now, { steps: [{ id: 'land', name: 'Land', kind: 'land' }, { id: 'gate', name: 'Gate', kind: 'gate' }] })).toMatch(/^refused: a Work master's batch has the land step alone/)
+    expect(batches.rulesTool(now, { steps: [{ id: 'land', name: 'Land', kind: 'land' }, { id: 'gate', name: 'Gate', kind: 'gate' }] })).toMatch(/^refused: "gate" is a gate step.* only he writes the steps/)
     expect(batches.rulesTool(now, { steps: [{ id: 'deploy', name: 'Deploy', kind: 'shell', run: 'bun run deploy' }] })).toMatch(/"deploy" is a shell step/)
-    expect(batches.rulesTool(now, { land: 'all-at-once' })).toMatch(/^refused: a Work master's batch lands as they finish/)
-    await expect(batches.gate(now)).resolves.toMatch(/^refused: batch_gate is not offered/)
+    // The gate early is its, as any master's he started; with nothing landed there is no repo to run it in.
+    await expect(batches.gate(now)).resolves.toMatch(/^refused: this batch has landed in no repo/)
     // The host's check on a bridge call says the same for a Codex or Muse Work chat.
-    for (const method of ['app.batchGate', 'app.deployWatch', 'app.moveThread', 'app.mergeBranch']) expect(workBridgeRefusal(method, { sessionId: chat }, (id) => registry.get(id)), method).toMatch(/^refused: /)
-    expect(workBridgeRefusal('app.batchRules', { sessionId: chat }, (id) => registry.get(id))).toBeNull()
+    expect(workBridgeRefusal('app.mergeBranch', { sessionId: chat }, (id) => registry.get(id))).toMatch(/^refused: /)
+    for (const method of ['app.batchRules', 'app.batchGate', 'app.deployWatch', 'app.moveThread']) expect(workBridgeRefusal(method, { sessionId: chat }, (id) => registry.get(id)), method).toBeNull()
   })
 
   it('a Work chat that has not pinned is listed the batch tools and each one refuses: the list is no grant', async () => {
@@ -217,10 +217,10 @@ describe('a Work chat pins itself', () => {
     expect(batches.rulesTool(get(chat))).toMatch(/^refused: /)
     await expect(batches.adoptTool(get(chat), { threadId: 'x' })).resolves.toMatch(/^refused: /)
     await expect(batches.archiveTool(get(chat), { which: 'done' })).resolves.toMatch(/^refused: /)
-    // What a chat that may pin is listed: a Work master's tools, never the code batch's.
-    const listed = batchToolsFor({ master: false, fenced: true, mayPin: true })
-    expect(listed).toEqual(batchToolsFor({ master: true, fenced: true, mayPin: false }))
-    for (const name of ['batch_gate', 'deploy_watch']) expect(listed).not.toContain(name)
+    // What a chat that may pin is listed: a Work master's tools.
+    const listed = batchToolsFor({ master: false, fenced: true, whole: true, mayPin: true })
+    expect(listed).toEqual(batchToolsFor({ master: true, fenced: true, whole: true, mayPin: false }))
+    expect(listed).not.toContain('restart_elsewhere')
   })
 
   it('a Work Chat, in no job: it pins the same way and its thread is a Work Chat of its batch', async () => {
@@ -231,7 +231,7 @@ describe('a Work chat pins itself', () => {
     const child = await started(chat.id)
     expect(registry.isMaster(chat.id)).toBe(true)
     expect(child).toMatchObject({ scope: 'work', workspaceId: null, projectId: null, masterId: chat.id, startedBy: chat.id })
-    expect(toolNames(get(chat.id))).not.toContain('batch_gate')
+    expect(toolNames(get(chat.id))).toContain('batch_gate')
     expect(batches.get(chat.id).steps.map((s) => s.id)).toEqual(['land'])
   })
 
@@ -549,7 +549,7 @@ describe('a thread brought in keeps its own time and its unread mark', () => {
   })
 })
 
-describe("a Work master's model adopts only its own starts", () => {
+describe("what a job's master adopts by its own tool", () => {
   /** A done Work thread he started by hand in the job. */
   const byHand = async (at: Record<string, unknown>): Promise<string> => {
     const t = await registry.startWith({ threadType: 'research', ...at } as never, 'on its own')
@@ -559,7 +559,7 @@ describe("a Work master's model adopts only its own starts", () => {
     return t.id
   }
 
-  it('adopt_thread refuses a thread of its job it did not start, takes one it started, and his board still adds any', async () => {
+  it('a master he started takes any thread of its job; one a thread started takes its own starts alone, and his board still adds any', async () => {
     const { job, chat } = await world()
     await started(chat)
     const his = await byHand({ workspaceId: job.id })
@@ -571,26 +571,31 @@ describe("a Work master's model adopts only its own starts", () => {
     store.updateSession(chat, { isMaster: true })
     const now = get(chat)
     expect(now.isMaster).toBe(true)
-    await expect(batches.adoptTool(now, { threadId: his })).resolves.toBe('refused: a Work master adopts only a thread it started; the person adds any other from the board')
-    await expect(batches.adoptTool(now, { threadId: theirs })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
-    await expect(batches.adoptTool(now, { threadId: 'nope' })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
-    await expect(batches.adoptTool(now, { threadId: `env_far:${his}` })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
+    const under = await registry.create({ threadType: 'chat', workspaceId: job.id, startedBy: otherChat.id })
+    registry.setMaster(under.id, true)
+    for (const id of [his, theirs, 'nope', `env_far:${his}`]) await expect(batches.adoptTool(get(under.id), { threadId: id })).resolves.toBe('refused: a master a thread of the job started adopts only a thread it started; the person adds any other from the board')
+    await expect(batches.adoptTool(now, { threadId: 'nope' })).resolves.toBe('refused: unknown thread')
+    // Never one outside the job.
+    const outside = await registry.startWith({ threadType: 'research', cwd: job.path, workspaceId: null } as never, 'a code thread')
+    await expect(batches.adoptTool(now, { threadId: outside.id })).resolves.toMatch(/^refused: /)
+    expect(master(outside.id)).toBe(null)
     expect([master(his), master(theirs)]).toEqual([null, null])
     await expect(batches.adoptTool(now, { threadId: mine })).resolves.not.toMatch(/^refused/)
     expect(master(mine)).toBe(chat)
-    // The board's door is his: the job's whole reach, as before.
-    expect((await batches.adoptAll(chat, [his, theirs])).adopted.sort()).toEqual([his, theirs].sort())
+    // Its own tool, and his board, reach the whole job.
+    await expect(batches.adoptTool(now, { threadId: his })).resolves.toMatch(/^Adopted/)
+    expect((await batches.adoptAll(chat, [theirs])).adopted).toEqual([theirs])
     expect([master(his), master(theirs)]).toEqual([chat, chat])
   })
 
-  it('a Work Chat master, in no job, is held to its own starts the same way', async () => {
+  it('a Work Chat master he started, in no job, takes a Work Chat of his', async () => {
     const chat = await registry.create({ scope: 'work', threadType: 'chat' })
     await registry.send(chat.id, 'look into these')
     await settle()
     await started(chat.id)
     const his = await byHand({ scope: 'work' })
-    await expect(batches.adoptTool(get(chat.id), { threadId: his })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
-    expect(master(his)).toBe(null)
+    await expect(batches.adoptTool(get(chat.id), { threadId: his })).resolves.toMatch(/^Adopted/)
+    expect(master(his)).toBe(chat.id)
   })
 
   it('a code master adopts as it did: a thread of its project that it never started', async () => {
@@ -651,7 +656,7 @@ describe('a chat he unpinned is listed no batch tool', () => {
     await settle()
     const heard = whispers.get(chat)?.at(-1) ?? ''
     expect(heard).toContain('<master-pinned>')
-    expect(heard).not.toContain(masterToolsDeferred(batchToolsFor({ master: false, fenced: true, mayPin: true })))
+    expect(heard).not.toContain(masterToolsDeferred(batchToolsFor({ master: false, fenced: true, whole: true, mayPin: true })))
   })
 })
 

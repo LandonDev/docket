@@ -37,7 +37,8 @@ export function MasterRulesDialog({
   const master = useMetaById(masterId);
   const host = master?.environmentId ?? "";
   // A host from before the standing rules would take the save and keep nothing of it: only one whose hello lists them is offered the part.
-  const keeps = useEnvironmentStatus(host).lastHello?.features?.includes("rules.standing") ?? false;
+  const features = useEnvironmentStatus(host).lastHello?.features;
+  const keeps = features?.includes("rules.standing") ?? false;
   const mayStanding = useLinkMay(host, "session.setThreadRules") && keeps;
   const maySteps = useLinkMay(host, "batch.setRules");
   // Asked once when the board did not hand the steps over: `null` while it waits, `none` when the host did not answer.
@@ -79,7 +80,7 @@ export function MasterRulesDialog({
   return (
     <RulesDialog
       {...(showSteps ? { rules: steps ?? null, loading: !steps, onSave: onSaveRules ?? ((rules: Partial<Rules>) => setBatchRules(host, masterId, rules)) } : {})}
-      {...(mayStanding ? { standing: { inherited: inheritedBy(master, metaOf), effective: effectiveOf(master, metaOf), master, work: isWorkThread(master), onSave: saveStanding } } : {})}
+      {...(mayStanding ? { standing: { inherited: inheritedBy(master, metaOf), effective: effectiveOf(master, metaOf), master, work: isWorkThread(master), plans: features?.includes("rules.askPlan") ?? false, onSave: saveStanding } } : {})}
       tab={tab}
       onClose={onClose}
     />

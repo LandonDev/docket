@@ -850,7 +850,7 @@ it('the Claude SDK adds only merge_branch to the live app server after a success
     expect(tools.merge_branch).toBeUndefined()
     await expect(work.repo_open.handler({ workspaceId: ws.id }, {})).resolves.toMatchObject({ structuredContent: { target: 'master' } })
     expect(tools.merge_branch).toBeDefined()
-    expect(tools.batch_gate).toBeUndefined()
+    expect(tools.restart_elsewhere).toBeUndefined()
     const resumed = appToolsMcp(peer.registry.get(thread.id)!) as unknown as Server
     expect(resumed.instance._registeredTools.merge_branch).toBeDefined()
   } finally {

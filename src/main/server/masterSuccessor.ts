@@ -21,7 +21,7 @@ import { DEFAULT_BATCH_RULES, type BatchRules } from '@shared/contract-batch'
 import { SUCCESSOR_FOLDER_MAX, type CreateSessionInput, type SuccessorPick, type SuccessorPlan } from '@shared/contract'
 import { SUCCESSOR_HEADING } from '@shared/preamble'
 import { journalFollows, mirrorRelPath } from './mirror'
-import { fencedSession } from '@shared/work/ids'
+import { fencedSession, projectThread } from '@shared/work/ids'
 import { effectiveStanding, standingLine, type EffectiveRules } from '@shared/standingRules'
 
 /** Where a successor's block waits for its first message (sessions.ts firstStamp). */
@@ -35,6 +35,8 @@ export const ARCHIVE_PREFIX = 'successor-archive:'
 export interface SuccessorDeps {
   getSession(id: string): SessionMeta | null
   getProject(id: string): ProjectMeta | null
+  /** whether two threads carry the very same job (work/scope.ts `sameJob`) */
+  sameJob(a: SessionMeta, b: SessionMeta): boolean
   listProjects(): ProjectMeta[]
   createProject(workspaceId: string, name: string, mode: 'worktree'): Promise<ProjectMeta>
   /** The batch's rules, and whether the master or he wrote them (StoredBatch.stated): defaults nobody wrote carry nothing. */
@@ -63,9 +65,17 @@ export const nextTitle = (title: string): string => nextName(title) ?? `${title}
 export function successorRefusal(from: SessionMeta | null): string | null {
   if (!from) return 'refused: unknown master; app_list_threads shows the ids.'
   if (!from.isMaster || from.parentId) return `refused: "${from.title}" is not a master thread; only a master has a successor.`
-  // A master a job's thread started across a link is the job's: its successor starts there, with the link's mark.
-  if (from.linkFrom?.by === 'thread') return `refused: "${from.title}" was started by a job's thread; start its successor from that job.`
+  // A master that carries its job in a repo has a successor of the same kind. One whose mark names no job (from before
+  // the job came with it) is followed from that job.
+  if (from.linkFrom?.by === 'thread' && !projectThread(from)) return `refused: "${from.title}" was started by a job's thread; start its successor from that job.`
   return null
+}
+
+/** Why a thread may not start the successor of a job's master: only a thread of the same job does, so the notes it
+ *  carries stay in the job. His own press has no starter. */
+export function successorStarterRefusal(from: SessionMeta, starter: SessionMeta | null, sameJob: SuccessorDeps['sameJob']): string | null {
+  if (!fencedSession(from) || (starter && sameJob(starter, from))) return null
+  return `refused: "${from.title}" carries a job; a thread of that job starts its successor, or he does.`
 }
 
 /** What the sheet opens on: the next title, the next folder when the old one lives in a worktree project, what there is to carry. */
@@ -107,17 +117,23 @@ export async function successorCreate(
   const from = deps.getSession(pick.fromId)
   const refused = successorRefusal(from)
   if (refused) throw new Error(refused)
+  const outside = raw.startedBy ? successorStarterRefusal(from!, deps.getSession(raw.startedBy), deps.sameJob) : null
+  if (outside) throw new Error(outside)
   const old = from!.projectId ? deps.getProject(from!.projectId) : null
   const folder = pick.folder?.trim()
   if (folder && old?.mode !== 'worktree') throw new Error(`refused: "${from!.title}" runs in a checkout, not a worktree project; leave folder out and it runs there.`)
   const project = folder ? await folderProject(deps, old!, folder) : old
-  const standing = pick.rules !== false ? from!.threadRules?.standing : undefined
+  const had = from!.threadRules?.standing
+  // His limit on the run plan goes with it whatever he carries: a master that follows another is not past it.
+  const standing = pick.rules !== false ? had : had?.askPlan !== undefined ? { askPlan: had.askPlan } : undefined
   // It takes the old one's place: in the batch above when that one was a sub-master, else in none, whoever starts it.
   const { successor: _pick, masterId: _master, after: _after, ...rest } = raw
   const made: CreateSessionInput = {
     ...rest,
     master: true,
     parentId: null,
+    // Born as its predecessor was: a thread of the job in that repo. A thread's own start carries the mark by itself.
+    ...(projectThread(from!) && !raw.startedBy ? { scope: 'work' as const, fromJob: { host: from!.linkFrom!.host, workspaceId: from!.linkFrom!.workspaceId } } : {}),
     ...(from!.masterId ? { masterId: from!.masterId } : {}),
     projectId: project?.id ?? null,
     ...(project ? {} : { cwd: from!.cwd, workspaceId: from!.workspaceId ?? null }),

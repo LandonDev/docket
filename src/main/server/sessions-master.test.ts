@@ -2334,11 +2334,13 @@ describe('a chat pins itself (docs/master-threads.md)', () => {
     expect(whispers.get(t.id)?.at(-1)).not.toContain(MASTER_TOOLS_DEFERRED)
   })
 
-  it('who never pins itself: a marked code thread, a chat in a batch, a code chat with no project, another type, a subagent; a Work chat does, with a project or none', async () => {
+  it('who never pins itself: a chat that a thread of a job started, a chat in a batch, a code chat with no project, another type, a subagent; a Work chat does, with a project or none', async () => {
     const chat = { threadType: 'chat', parentId: null, isMaster: false, masterId: null, projectId: 'p' } as const
     expect(chatPinsItself(chat)).toBe(true)
-    expect(chatPinsItself({ ...chat, linkFrom: { by: 'thread' } as SessionMeta['linkFrom'] })).toBe(false)
-    expect(chatPinsItself({ ...chat, linkFrom: { by: 'thread', projectSector: 'x' } as SessionMeta['linkFrom'] })).toBe(false)
+    // A chat of a job in one of its repos pins itself where he started it, never one a thread, a routine or another computer did.
+    const inJob = { ...chat, linkFrom: { by: 'thread', projectSector: 'x' } as SessionMeta['linkFrom'] }
+    expect(chatPinsItself(inJob)).toBe(true)
+    for (const from of [{ startedBy: 'w' }, { routineRunId: 'r' }, { farStarter: 'project' as const }]) expect(chatPinsItself({ ...inJob, ...from })).toBe(false)
     expect(chatPinsItself({ ...chat, masterId: 'm' })).toBe(false)
     expect(chatPinsItself({ ...chat, projectId: null })).toBe(false)
     // A Work chat's batch runs in no checkout: it needs no project (a job's chat, a Work Chat), and the same walls hold.
@@ -2375,11 +2377,12 @@ describe('a chat pins itself (docs/master-threads.md)', () => {
   it('the batch tools a harness lists: a master\'s own, every one deferred for a chat that may pin itself, none for any other thread', () => {
     const all = ['batch_rules', 'batch_gate', 'deploy_watch', 'adopt_thread', 'archive_threads', 'restart_elsewhere', 'move_thread', 'needs_you']
     expect(batchToolsFor({ master: true, fenced: false, mayPin: false })).toEqual(all)
-    // A master whose batch came from a job has no early gate, no deploy watch and no move.
-    expect(batchToolsFor({ master: true, fenced: true, mayPin: false })).toEqual(['batch_rules', 'adopt_thread', 'archive_threads', 'restart_elsewhere', 'needs_you'])
+    // A job's master he started has all but the start again; one a thread started has no early gate, no deploy watch and no move.
+    expect(batchToolsFor({ master: true, fenced: true, whole: true, mayPin: false })).toEqual(all.filter((n) => n !== 'restart_elsewhere'))
+    expect(batchToolsFor({ master: true, fenced: true, mayPin: false })).toEqual(['batch_rules', 'adopt_thread', 'archive_threads', 'needs_you'])
     expect(batchToolsFor({ master: false, fenced: false, mayPin: true })).toEqual(all)
     expect(batchToolsFor({ master: false, fenced: false, mayPin: false })).toEqual([])
-    // A Work chat that may pin itself is listed what a Work master is, never the gate, the deploy watch or the move.
+    // A Work chat that may pin itself is listed what a Work master is.
     expect(batchToolsFor({ master: false, fenced: true, mayPin: true })).toEqual(batchToolsFor({ master: true, fenced: true, mayPin: false }))
     expect(batchToolsFor({ master: false, fenced: true, mayPin: false })).toEqual([])
     // The notice names every one of them for tool search, and for a Work chat only its own.

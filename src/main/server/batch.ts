@@ -45,10 +45,12 @@ import { DEPLOY_HELPERS_HINT, type DeployStatus, type HostJobStatus, type HostLo
 import { StandingPatchSchema } from '@shared/rules'
 import { PLAYBOOK_TOOL_NAME } from '@shared/playbook/tool'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
+import type { ProjectMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
-import { landsBranch, type LandFacts } from '@shared/openedRepos'
+import { landsBranch, openedReposOf, type LandFacts } from '@shared/openedRepos'
 import { passOf, passThread } from '@shared/batchPass'
 import { fencedSession, projectPressRequired, protectedBatchThread, sessionScopeOf } from '@shared/work/ids'
+import { ONE_KIND_WITHHELD } from '@shared/work/scope'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
@@ -75,7 +77,7 @@ import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, defaultBranchOf, la
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
-import { batchGone, isMasterSession, isSubMaster, REVIEW_SEAT_REFUSAL } from './orchestration'
+import { scopeFactsOf, sameJob, sideOf, wholeMaster, wireJobOf, workspaceOfSession, workspacesLinked, batchGone, isMasterSession, isSubMaster, REVIEW_SEAT_REFUSAL } from './orchestration'
 
 /**
  * A master thread's batch (contract-batch.ts): the steps its children
@@ -261,6 +263,9 @@ export interface BatchMember {
   remote: RemoteChildRecord | null
 }
 
+/** Why a job's master that runs in no repo has no checkout for a step (`homeOf`). */
+const NO_ONE_REPO = 'this batch has landed in no repo, or in more than one'
+
 /** A far start in placement: its answer still out (`pending`), or kept by its host and still placed (`placing`, from a
  *  `starting` answer or a read). It holds the end and arms nothing; the host watch reads it until it joins or its host
  *  refuses it. A thread whose harness boots says `starting` without it, and is no placement. */
@@ -346,9 +351,11 @@ export interface StoredBatch {
   /** this end's runs of the ship steps of the other projects it landed in (`otherShips`), each named `ship:<project>:<step>` */
   shipSteps?: BatchStep[]
   /** the project row each thread here landed in, at its landing (`landed`) */
-  landedIn?: Record<string, string>
+  landedIn?: Record<string, string[]>
   /** the steps the row held when its project's ship steps first took it (`bindShip`): kept, never run */
   priorSteps?: BatchStepSpec[]
+  /** the workspace project whose ship steps the list holds now (`bindShip`): a job's master takes the repo it landed in */
+  shipOf?: string
   /** the commit this cycle's release pushed, as release.ts names it ("pushed <branch> at <sha>", `releasedCommit`), else
    *  the branch's head as the release left it, read in its own turn at the queue: what a publish ships and what a
    *  deploy of the branch is bound to */
@@ -494,7 +501,7 @@ export interface BatchesDeps {
   hardware?: string
   /** this host's environment id, stamped on the local children of `batch.get` */
   environmentId?: string
-  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces' | 'rowOf' | 'archivingMaster' | 'masterArchive'>> & {
+  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listProjects' | 'listWorkspaces' | 'rowOf' | 'archivingMaster' | 'masterArchive'>> & {
     /** has the person written into the thread: an idle child with a user turn but no completed one blocks as `no-turn` */
     hasUserText?: (id: string) => boolean
     /** has the thread finished a turn: an idle child counts as done only then (a fresh thread between its first row and its first turn is idle too) */
@@ -570,7 +577,7 @@ export interface BatchesDeps {
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
   /** a thread moved between two computers, on this host's own word (remote/sessionMover.ts `move`): move_thread's */
-  move?: (p: { sessionId: string; from: string; to: string; byTool: true; cwd?: string }) => Promise<{ sessionId: string; to: string }>
+  move?: (p: { sessionId: string; from: string; to: string; byTool: true | 'job'; cwd?: string }) => Promise<{ sessionId: string; to: string }>
   /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
   landing?: (sessionId: string) => string | null
   /** the Mac's publish job over the peer link; absent where there is no peer link */
@@ -947,7 +954,7 @@ export class Batches {
       if (row.winOwed && master && !(publish && this.step(row, publish.id).status === 'running')) {
         const owed = row.winOwed
         const stepId = publish?.id ?? 'publish'
-        const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
+        const project = this.homeOf(master)
         // The Mac's own pass is given the rest of its time first (`windowsTail`).
         if (project && owed) void this.windowsTail(master, row, stepId, project.cwd)
       }
@@ -956,7 +963,7 @@ export class Batches {
           // The Mac restarted into the release its own publish step made: the step is done, the rest waits for a message.
           this.end(row, publish.id, 'passed', `v${row.version} published; this host restarted into it`)
           // Its Windows files, when the restart came during the wait for them, are looked at once more.
-          const cwd = master?.projectId ? this.deps.registry.getProject(master.projectId)?.cwd : null
+          const cwd = this.homeOf(master)?.cwd
           if (row.winOwed && master && cwd) void this.windowsTail(master, row, publish.id, cwd)
           // The steps after it wait for a rules call: the end stops here.
           delete row.phase
@@ -1382,8 +1389,9 @@ export class Batches {
     const job = this.jobMaster(masterId)
     // A project with ship steps holds every master to them, his own press on the batch too: they are set on the project.
     const ship = this.ownShip(this.deps.registry.get(masterId))
-    const problem = stepsProblem(next.steps) ?? (ship ? (patch.steps ? shipStepsProblem(next.steps, ship, by) : null) : job ? jobBatchProblem(job, next, row.rules.steps, by) : null)
+    const problem = stepsProblem(next.steps) ?? (ship ? (patch.steps ? shipStepsProblem(next.steps, ship, by) : null) : job ? jobBatchProblem(next, row.rules.steps, by) : null)
     if (problem) throw new Error(problem)
+    if (job && patch.startAgainAfter !== undefined) throw new Error("a job's thread is not started again on another computer yet: leave startAgainAfter out")
     // His rules the same as they stand change nothing and arm nothing: a Save that only checked them must not run the end
     // again. The master's own batch_rules call, even with the same steps, is its hand re-run.
     const same = by === 'person' && JSON.stringify(next) === JSON.stringify(row.rules)
@@ -1590,7 +1598,13 @@ export class Batches {
         refused.push({ sessionId: id, why })
         continue
       }
-      if (s!.masterId !== masterId) this.deps.registry.setBatchMembership?.(id, masterId)
+      try {
+        if (s!.masterId !== masterId) this.deps.registry.setBatchMembership?.(id, masterId)
+      } catch (err) {
+        // The fence's word (sessions.ts `assertBatchScope`): a thread of another job, or of none.
+        refused.push({ sessionId: id, why: (err instanceof Error ? err.message : String(err)).replace(/^refused: /, '') })
+        continue
+      }
       adopted.push(id)
     }
     if (adopted.length) {
@@ -1611,7 +1625,7 @@ export class Batches {
    */
   joinEarlier(masterId: string, sessionIds: readonly string[]): string[] {
     const master = this.deps.registry.get(masterId)
-    if (this.disposed || !master?.isMaster || master.parentId || master.masterId || this.jobMaster(masterId) !== 'work') return []
+    if (this.disposed || !master?.isMaster || master.parentId || master.masterId || sessionScopeOf(master) !== 'work') return []
     const joined: string[] = []
     for (const id of new Set(sessionIds)) {
       const s = this.deps.registry.get(id)
@@ -1651,14 +1665,14 @@ export class Batches {
   }
 
   /** The `adopt_thread` tool: one thread into the caller's batch, here or (`<envId>:<sessionId>`) on another host. Never throws.
-   *  A Work master's model takes only a thread that master started: one he started by hand in the job is his to add
-   *  (the board's `batch.adopt` keeps the job's whole reach). */
+   *  A job's master he started takes any thread of its job (`setBatchMembership` holds the fence); one a thread started
+   *  takes only its own starts, and the rest is his to add (the board's `batch.adopt`). */
   async adoptTool(master: SessionMeta, args: { threadId: string }): Promise<string> {
     const refusal = this.refusal(master, ADOPT_THREAD_TOOL_NAME)
     if (refusal) return refusal
     if (isReviewSeat(args.threadId)) return REVIEW_SEAT_REFUSAL
-    if (sessionScopeOf(master) === 'work' && this.deps.registry.get(args.threadId)?.startedBy !== master.id)
-      return 'refused: a Work master adopts only a thread it started; the person adds any other from the board'
+    if (this.narrow(master, ADOPT_THREAD_TOOL_NAME) && this.deps.registry.get(args.threadId)?.startedBy !== master.id)
+      return 'refused: a master a thread of the job started adopts only a thread it started; the person adds any other from the board'
     const result = await this.adoptAll(master.id, [args.threadId])
     if (result.refused.length) return `refused: ${result.refused[0].why}`
     const title = isRemoteAgentId(args.threadId) ? this.members(master.id).find((m) => m.id === args.threadId)?.title : this.deps.registry.get(args.threadId)?.title
@@ -1833,6 +1847,8 @@ export class Batches {
   async moveTool(master: SessionMeta, args: { threadId: string; to: string }): Promise<string> {
     const refusal = this.refusal(master, MOVE_THREAD_TOOL_NAME)
     if (refusal) return refusal
+    const narrow = this.narrow(master, MOVE_THREAD_TOOL_NAME)
+    if (narrow) return narrow
     return (await this.moveMember(master, args.threadId, args.to)).words
   }
 
@@ -1860,11 +1876,20 @@ export class Batches {
     if (from === to) return refused(`refused: "${m.title}" is already on that computer`)
     if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error') return refused(`refused: "${m.title}" is ${m.status}; a thread moves only at rest`)
     // A far member's host checks the frozen rows. Never trust the batch's cached scope.
-    if (m.local && (projectPressRequired(m.local) || m.local.farStarter === 'project' || m.local.linkFrom?.by === 'thread'))
+    // A job's master he started moves its own job's threads as he would: both computers still ask the job's home first.
+    // The app's own move for load (`cwd`) stays `true`: it moves no protected thread, a job's among them.
+    const job = !cwd && fencedSession(master)
+    if (job) {
+      // Known before anything moves: a thread the batch could not take back there stays where it is.
+      const carried = wireJobOf(this.facts(), master)
+      if (!carried || ONE_KIND_WITHHELD.includes(carried.sector)) return refused(`refused: "${m.title}" stays where it is: ${carried ? 'the threads of this job stay on their computer' : 'a thread in no job has none another computer could take it back into your batch by'}; he moves it from its menu`)
+      if (m.local && !sameJob(this.facts(), master, m.local)) return refused(`refused: "${m.title}" is not a thread of your job`)
+    }
+    if (!job && m.local && (projectPressRequired(m.local) || m.local.farStarter === 'project' || m.local.linkFrom?.by === 'thread'))
       return refused('refused: only the person can move a protected thread from a window')
     let moved: { sessionId: string; to: string }
     try {
-      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: true, ...(cwd ? { cwd } : {}) })
+      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: job ? 'job' : true, ...(cwd ? { cwd } : {}) })
     } catch (err) {
       return refused(`refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`)
     }
@@ -1963,25 +1988,19 @@ export class Batches {
 
   /**
    * A job batch's row takes the job rule once (`jobRules`). One kept from before such a batch had rules of its own is
-   * put right: a Work master's whatever it held (it has no checkout to run a step in), a marked master's when it
-   * holds the code default, which nobody chose then.
+   * put right when it holds the code default, which nobody chose then.
    */
   private jobRow(row: StoredBatch, stored: boolean): void {
     const job = this.jobMaster(row.masterId)
     if (!job) return
     const codeDefault = JSON.stringify(row.rules.steps) === JSON.stringify(DEFAULT_BATCH_RULES.steps)
-    if (stored && (job === 'work' ? !!jobBatchProblem('work', row.rules, [], 'person') : codeDefault)) {
-      row.rules = { ...JOB_BATCH_RULES, ...(job === 'marked' ? { land: row.rules.land } : {}), then: row.rules.then, ...(row.rules.summary ? { summary: row.rules.summary } : {}) }
+    if (stored && codeDefault) {
+      row.rules = { ...JOB_BATCH_RULES, land: row.rules.land, then: row.rules.then, ...(row.rules.summary ? { summary: row.rules.summary } : {}) }
       row.steps = reconcileSteps(row.steps, withLandStep(row.rules.steps))
     }
     row.jobRules = true
   }
 
-  /**
-   * A master whose batch came from a job (docs/agents/workspace-links.md "A batch that came from a job"): a Work
-   * master, whose batch is the code threads it started across a link, or a marked code master. Null for his own.
-   * A Work master has no code checkout: its end merges and fetches nothing here.
-   */
   /** The ship steps of the project a `projects` row files under (docs/agents/master-threads.md), or null: none written, a
    *  host that is not the job's home, or a read that failed (a batch then runs its own rules, as before). */
   private shipFor(projectId: string | null | undefined, session?: SessionMeta | null): ProjectShip | null {
@@ -1994,10 +2013,27 @@ export class Batches {
     }
   }
 
-  /** The ship steps of a master's own project, the batch's own steps from then on. A Work master has no checkout of its own. */
+  /**
+   * The project whose checkout a master's steps run in: its own. A job's master that runs in no repo (a Work thread)
+   * has the one its batch landed in, once every landing is in the same one; null with none, or with several, whose
+   * projects each run their own ship steps (`otherShips`).
+   */
+  private homeOf(master: SessionMeta | null | undefined): ProjectMeta | null {
+    if (!master) return null
+    if (sessionScopeOf(master) !== 'work') return master.projectId ? this.deps.registry.getProject(master.projectId) : null
+    // Read without making a row: `ownShip` is asked while one is made.
+    const row = this.rows.get(master.id)
+    const landings = row ? [...row.landed, ...Object.keys(row.below)] : []
+    if (!row || !landings.length) return null
+    const ids = new Set(landings.flatMap((id) => row.landedIn?.[id] ?? ['']))
+    const [id] = ids
+    return ids.size === 1 && id ? this.deps.registry.getProject(id) : null
+  }
+
+  /** The ship steps of the project a master's steps run in (`homeOf`), the batch's own steps from then on. */
   private ownShip(master: SessionMeta | null): ProjectShip | null {
-    if (!master || sessionScopeOf(master) === 'work') return null
-    return this.shipFor(master.projectId, master)
+    const home = this.homeOf(master)
+    return home ? this.shipFor(home.id, sessionScopeOf(master!) === 'work' ? undefined : master) : null
   }
 
   /**
@@ -2010,7 +2046,17 @@ export class Batches {
     // The end's own start (`finish`, which holds the guard already) is where the list is taken.
     if ((!endStarts && this.gating.has(row.masterId)) || this.stepRunning(row)) return
     const ship = this.ownShip(this.deps.registry.get(row.masterId))
+    // A job's master whose batch has landed in a second repo since: the first one's steps are its project's to run, and
+    // the list the batch held before them is the batch's again.
+    const back = this.shipLeft(row, ship)
+    if (back) {
+      row.rules = { ...row.rules, steps: back }
+      row.steps = reconcileSteps(row.steps, withLandStep(back))
+      delete row.priorSteps
+      delete row.shipOf
+    }
     if (!ship) return
+    row.shipOf = ship.id
     const named = this.shipNamed(row, ship)
     if (JSON.stringify(named) === JSON.stringify(row.rules.steps) && row.stated) return
     // The first time his project's steps take the row, the list it held (his own per-batch steps, perhaps) is kept.
@@ -2018,6 +2064,12 @@ export class Batches {
     row.rules = { ...row.rules, steps: named }
     row.stated = true
     row.steps = reconcileSteps(row.steps, withLandStep(named))
+  }
+
+  /** The list a job's master with no repo held before the ship steps it holds now, once those are no longer its own. */
+  private shipLeft(row: StoredBatch, ship: ProjectShip | null): BatchStepSpec[] | null {
+    if (!row.shipOf || row.shipOf === ship?.id || !row.priorSteps) return null
+    return sessionScopeOf(this.deps.registry.get(row.masterId) ?? {}) === 'work' ? row.priorSteps : null
   }
 
   /** A step of the end's running now; the land step runs from the first landing until the end closes it, and is none. */
@@ -2035,8 +2087,10 @@ export class Batches {
 
   /** The rules and steps a read shows, his project's over the row's while no end runs; the row itself is left alone. */
   private shipView(row: StoredBatch): { rules: BatchStepSpec[]; steps: BatchStep[] } {
-    const ship = this.gating.has(row.masterId) || this.stepRunning(row) ? null : this.ownShip(this.stored(row.masterId))
-    if (!ship) return { rules: row.rules.steps, steps: row.steps }
+    if (this.gating.has(row.masterId) || this.stepRunning(row)) return { rules: row.rules.steps, steps: row.steps }
+    const ship = this.ownShip(this.stored(row.masterId))
+    const back = this.shipLeft(row, ship)
+    if (!ship) return back ? { rules: back, steps: reconcileSteps(row.steps, withLandStep(back)) } : { rules: row.rules.steps, steps: row.steps }
     const named = this.shipNamed(row, ship)
     return { rules: named, steps: reconcileSteps(row.steps, withLandStep(named)) }
   }
@@ -2048,18 +2102,20 @@ export class Batches {
    */
   private otherProjects(master: SessionMeta, row: StoredBatch): OtherProject[] {
     const own = this.ownShip(master)
+    const home = this.homeOf(master)?.id
     const found = new Map<string, OtherProject>()
     for (const id of row.landed) {
       if (isRemoteAgentId(id)) continue
       // The project the thread landed in, kept at its landing: a thread moved since does not move its landing.
-      const projectId = row.landedIn?.[id]
-      if (!projectId || projectId === master.projectId) continue
-      const session = this.deps.registry.get(id)
-      const ship = this.shipFor(projectId, session)
-      if (!ship || ship.id === own?.id || found.has(ship.id)) continue
-      const project = this.deps.registry.getProject(projectId)
-      if (!project?.cwd) continue
-      found.set(ship.id, { ship, cwd: project.cwd, branch: project.branch, projectId, session })
+      for (const projectId of row.landedIn?.[id] ?? []) {
+        if (!projectId || projectId === home) continue
+        const session = this.deps.registry.get(id)
+        const ship = this.shipFor(projectId, session)
+        if (!ship || ship.id === own?.id || found.has(ship.id)) continue
+        const project = this.deps.registry.getProject(projectId)
+        if (!project?.cwd) continue
+        found.set(ship.id, { ship, cwd: project.cwd, branch: project.branch, projectId, session })
+      }
     }
     return [...found.values()].sort((a, b) => a.ship.order - b.ship.order)
   }
@@ -2138,10 +2194,16 @@ export class Batches {
     ].join('')
   }
 
-  private jobMaster(masterId: string): 'work' | 'marked' | null {
+  /** Whether a master carries a job (a Work thread, or a thread of the job in one of its repos): its steps are his alone. */
+  private jobMaster(masterId: string): boolean {
     const master = this.stored(masterId)
-    if (!master || !fencedSession(master)) return null
-    return sessionScopeOf(master) === 'work' ? 'work' : 'marked'
+    return !!master && fencedSession(master)
+  }
+
+  /** Why a job's master that a thread started may not call a tool, or null (work/scope.ts `wholeMaster`). */
+  private narrow(master: SessionMeta, tool: string): string | null {
+    if (wholeMaster((id) => this.deps.registry.get(id), master)) return null
+    return `refused: ${tool} is for a master he started, or one a master of his started; a thread of the job started this one. The batch's steps run when its threads are done`
   }
 
   /** Persist the row and push it (coalesced). Not once the engine is closed: the store may be closed with it,
@@ -2416,15 +2478,34 @@ export class Batches {
     if (!masterId || this.disposed) return
     const row = this.liveRow(masterId)
     if (!row) return
-    this.record(row, l.session.id, l.branch, l.subjects)
     // Which project it landed in, as its landing says: the project whose ship steps it owes (`otherProjects`).
-    if (l.session.projectId) row.landedIn = { ...row.landedIn, [l.session.id]: l.session.projectId }
+    this.landedAt(row, l.session.id, this.projectOf(l.session, l.branch))
+    this.record(row, l.session.id, l.branch, l.subjects)
     // The landing and its own commands in one write.
     const debt = this.oweCommands(row)
     this.save(row)
     // Under boot's hold its commands wait, owed on the row: the review after the look runs them.
     if (debt && !this.gating.all) this.runLandingSteps(row, debt)
     this.schedule(masterId)
+  }
+
+  /** A project row a thread landed in (`landedIn`), beside any it landed in before; '' for a landing in none here. */
+  private landedAt(row: StoredBatch, id: string, projectId: string | null | undefined): void {
+    row.landedIn = { ...row.landedIn, [id]: [...new Set([...(row.landedIn?.[id] ?? []), projectId ?? ''])] }
+  }
+
+  /** The project row a thread's branch lands in: that of the repo it opened to change where the branch is that one's,
+   *  else its own. A job's thread that runs in no repo has the first it opened. */
+  private projectOf(session: SessionMeta, branch: string, checkout?: string): string | null {
+    const opened = openedReposOf(session).filter((r) => r.mode === 'write')
+    const repo = opened.find((r) => r.branch === branch && (!checkout || r.base === checkout)) ?? opened.find((r) => r.branch === branch) ?? (sessionScopeOf(session) === 'work' ? opened[0] : undefined)
+    return repo ? repo.projectId : (session.projectId ?? null)
+  }
+
+  /** The rows the scope rule reads (work/scope.ts), from this engine's registry. */
+  private facts(): ReturnType<typeof scopeFactsOf> {
+    const { registry } = this.deps
+    return scopeFactsOf({ listWorkspaces: () => registry.listWorkspaces?.() ?? [], getProject: (id) => registry.getProject(id), get: (id) => registry.get(id) })
   }
 
   private record(row: StoredBatch, sessionId: string, branch: string, subjects: string[], arm = true): void {
@@ -2482,7 +2563,9 @@ export class Batches {
   /** A sub-master's batch landed a branch: the project head moved for the
    *  batch above too, so its row keeps the landing (its notes, its early
    *  gate) and its end steps run again once every thread is done. Only
-   *  within one project: a batch gates and releases its own checkout. */
+   *  within one project: a batch gates and releases its own checkout. A job's
+   *  master that runs in no repo has the one its landings are in, those from
+   *  below too, so it keeps each with where it landed (`homeOf`). */
   private landedBelow(masterId: string, sessionId: string, subjects: string[], seen = new Set<string>()): void {
     const master = this.deps.registry.get(masterId)
     if (!master || !isSubMaster(master) || seen.has(masterId)) return
@@ -2490,11 +2573,12 @@ export class Batches {
     const top = this.deps.registry.get(master.masterId!)
     const leaf = this.deps.registry.get(sessionId)
     // A leaf that names another project landed in another checkout (one with none took its master's).
-    if (!top || top.projectId !== master.projectId || (leaf?.projectId && leaf.projectId !== top.projectId)) return
+    if (!top || (sessionScopeOf(top) !== 'work' && (top.projectId !== master.projectId || (leaf?.projectId && leaf.projectId !== top.projectId)))) return
     const above = this.liveRow(top.id)
     if (!above) return
     this.reopen(above)
     above.below[sessionId] = subjects
+    for (const projectId of this.rows.get(masterId)?.landedIn?.[sessionId] ?? ['']) this.landedAt(above, sessionId, projectId)
     above.armed = true
     if (this.gating.has(top.id)) above.landedLate = true
     this.save(above)
@@ -2515,6 +2599,23 @@ export class Batches {
     if (project.branch && l.target !== project.branch) return true
     const own = this.deps.registry.listWorkspaces?.().find((w) => w.id === project.workspaceId)?.githubRepo
     return !!own && !!l.repo && own.toLowerCase() !== l.repo.toLowerCase()
+  }
+
+  /** This host's own copy of the repo a far thread landed in, for a job's master that runs in none (`homeOf`): the one
+   *  project on that repository and branch, in a workspace he linked to the job. One that names no branch may be it:
+   *  the steps refuse a checkout that lacks the commit that landed (`syncOrigin`). */
+  private copyOf(l: RemoteLanding): string | null {
+    const master = this.deps.registry.get(l.masterId)
+    if (!master || sessionScopeOf(master) !== 'work' || !l.repo) return null
+    const repo = l.repo.toLowerCase()
+    const facts = this.facts()
+    const job = workspaceOfSession(facts, master)
+    if (!job) return null
+    const here = facts.workspaces().filter((w) => w.githubRepo?.toLowerCase() === repo && workspacesLinked(facts, sideOf(facts, job), sideOf(facts, w))).map((w) => w.id)
+    const all = (this.deps.registry.listProjects?.() ?? []).filter((p) => !p.archived && here.includes(p.workspaceId))
+    const named = all.filter((p) => p.branch === l.target)
+    const found = named.length ? named : all.filter((p) => !p.branch)
+    return found.length === 1 ? found[0].id : null
   }
 
   /** The name of the host an encoded id lives on, for the log. */
@@ -2558,7 +2659,9 @@ export class Batches {
     // A gone batch holds, confirms and records nothing: its thread lands on its own.
     const row = this.liveRow(l.masterId)
     if (!row) return { hold: false }
-    if (l.phase === 'check') return { hold: row.rules.land === 'all-at-once' && !this.otherDestination(l) }
+    // A job's master that runs in no repo has no checkout to merge a far host's branch in: that thread lands there.
+    const holds = row.rules.land === 'all-at-once' && !this.otherDestination(l) && sessionScopeOf(this.deps.registry.get(l.masterId) ?? {}) !== 'work'
+    if (l.phase === 'check') return { hold: holds }
     const land = this.landId(row)
     if (l.phase === 'confirm') {
       // Its host took the hold: the one of that id stands. One gone (withdrawn, merged, its thread out of the batch,
@@ -2574,7 +2677,7 @@ export class Batches {
       return { hold: true }
     }
     if (l.phase === 'ask' || l.phase === 'hold') {
-      if (row.rules.land !== 'all-at-once' || this.otherDestination(l)) return { hold: false }
+      if (!holds) return { hold: false }
       if (!row.held.includes(id)) row.held.push(id)
       // A `hold` asked again (its answer was lost) is the same hold, as it stood.
       const again = l.phase === 'hold' && l.holdId && row.holds[id]?.holdId === l.holdId ? row.holds[id] : null
@@ -2611,10 +2714,12 @@ export class Batches {
     // landing stays what the batch shows (its branch, subjects and time), and nothing reopens for what is already in.
     if (l.at !== undefined && (row.farLandedAt?.[id] ?? -Infinity) > l.at) {
       this.logLine(row, this.landId(row), `${l.branch} at ${(l.sha ?? '').slice(0, 10)}: an earlier landing on ${this.hostName(id)}, reported late; the newer one stands`)
+      this.landedAt(row, id, this.copyOf(l))
       this.save(row)
       return { hold: false }
     }
     if (l.at !== undefined) row.farLandedAt = { ...row.farLandedAt, [id]: l.at }
+    this.landedAt(row, id, this.copyOf(l))
     this.record(row, id, l.branch, l.subjects)
     const debt = this.oweCommands(row)
     this.save(row)
@@ -2671,7 +2776,7 @@ export class Batches {
       try {
         if (this.disposed) return
         const master = this.deps.registry.get(masterId)
-        const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
+        const project = this.stepsIn(master)
         // Nowhere to run them (no master, no project): the run ends, and this landing owes nothing.
         if (!master || !project) return this.clearDebt(row, debt)
         for (const spec of specs) {
@@ -3201,11 +3306,12 @@ export class Batches {
   /** The land step (what was held, in landing order), then the steps the
    *  rules name in order; a red one stops the rest. */
   private async finish(master: SessionMeta, row: StoredBatch, members: BatchMember[]): Promise<void> {
-    // A Work master has no code checkout: nothing is held for it (its batch lands as they finish), nothing is fetched,
-    // and its list is the land step alone, so the end closes that step and tells it.
+    // A job's master that runs in no repo has the checkout its batch landed in, once it has (`homeOf`), read again
+    // below when the held branches are in.
     const work = sessionScopeOf(master) === 'work'
-    const project = work ? { cwd: '', branch: null } : master.projectId ? this.deps.registry.getProject(master.projectId) : null
-    if (!project) return
+    const begun = this.stepsIn(master)
+    if (!begun) return
+    let project = begun
     // An end step still running is no run of this end's (the guard was free): a publish the restart cut, watched on
     // the feed, or one an act left when it gave way. This end runs it again, so it is reset now, and what watched it
     // ends there (`publishLostAtBoot` holds to the step's run): it settles nothing on this end's steps or its record.
@@ -3229,7 +3335,7 @@ export class Batches {
     this.working.add(master.id)
     let handedOff = false
     try {
-      const target = work ? null : (project.branch ?? (await this.branchOf(project.cwd)))
+      let target = project.cwd ? (project.branch ?? (await this.branchOf(project.cwd))) : null
       // Closed since the end began (here and at each wait below): it stops where it stands and writes nothing more.
       if (this.disposed) return
       const land = this.landId(row)
@@ -3323,7 +3429,7 @@ export class Batches {
                 { what: 'land', line }
               )
             result = h.host
-              ? await turn(() => this.mergeFromOrigin(project.cwd, held.branch, held.target, held.push, held.head, this.closing.signal, live))
+              ? await turn(() => this.mergeFromOrigin(begun.cwd, held.branch, held.target, held.push, held.head, this.closing.signal, live))
               : this.deps.landHeld && thread
                 ? await this.deps.landHeld(thread, { ...h, head: h.head }, { checked, rebased, signal: this.closing.signal, atTurn, live })
                 : await turn(() => this.merge(held.cwd, held.branch, held.target, held.push, held.head, atFirstWrite(live)))
@@ -3363,6 +3469,7 @@ export class Batches {
         // Its thread called merge_branch again while this hold landed: the newer hold is another landing, kept for the next pass.
         const newer = row.holds[id] !== h ? row.holds[id] : null
         // This pass is the end for what it merges itself: only a landing or a hold from outside it arms another.
+        this.landedAt(row, id, here ? this.projectOf(here, h.branch, h.cwd) : null)
         this.record(row, id, h.branch, h.subjects, false)
         // A merge the end made is a landing: its each-landing commands are owed in the same write, and run before the
         // end goes on (`drainLandings`).
@@ -3394,6 +3501,12 @@ export class Batches {
             ? `The batch's merge of ${out[0].branch} failed: ${out[0].why}.`
             : `The batch could not land ${out.length} held branches; they stay held.\n${out.map((o) => `- ${o.branch}: ${o.why}`).join('\n')}\n`
         return this.fail(master, row, land, `${what}${out.length === 1 ? ' ' : ''}${next}`)
+      }
+      if (work && toMerge.length) {
+        project = this.stepsIn(master)!
+        this.bindShip(row, true)
+        target = project.cwd ? (project.branch ?? (await this.branchOf(project.cwd))) : null
+        if (this.disposed) return
       }
       // A child on another host landed through its own host's merge_branch,
       // which pushed: the checkout here takes the project branch's origin
@@ -3462,6 +3575,13 @@ export class Batches {
       this.logLine(row, stepId, `== ${text}`)
       this.tell(master, 'done', text)
     } else if (phases.times.has('proofs')) this.logLine(row, stepId, `== the proofs after v${version} are green in ${formatDuration(phases.times.get('proofs')!)}`)
+  }
+
+  /** The checkout a master's steps run in (`homeOf`). A job's master with none (nothing landed, or landed in several
+   *  repos) has a nameless one: a step that needs it says so (`noCheckout`), and a command he gave a folder runs there. */
+  private stepsIn(master: SessionMeta | null | undefined): { cwd: string; branch: string | null } | null {
+    if (!master) return null
+    return this.homeOf(master) ?? (sessionScopeOf(master) === 'work' ? { cwd: '', branch: null } : null)
   }
 
   // ── the publish step ─────────────────────────────────────────────────
@@ -4079,7 +4199,7 @@ export class Batches {
     }
     delete row.publishAsked
     if (found && shipped(found)) {
-      const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
+      const project = this.homeOf(master)
       // The steps after it wait for a rules call: the end stops here.
       delete row.phase
       if (!(await this.passLive(master, row, stepId, found, row.released ?? '', project?.cwd ?? '', `this host restarted during the publish, and v${version} is live: ${foundWords(found)}`, mine))) return
@@ -4195,6 +4315,15 @@ export class Batches {
       if (script && !row.stated && !this.hasScript(project.cwd, script)) {
         skip(spec.id, `no ${script} in this project`)
         continue
+      }
+      if (!project.cwd && !(spec.kind === 'shell' && spec.cwd?.trim())) {
+        if (!row.landed.length && !Object.keys(row.below).length) {
+          skip(spec.id, 'nothing landed')
+          continue
+        }
+        this.begin(row, spec.id, '')
+        this.fail(master, row, spec.id, `"${spec.name}" has no one repo to run in: ${NO_ONE_REPO}. He sets such steps on each project, which runs its own.`)
+        return 'failed'
       }
       switch (spec.kind) {
         case 'gate': {
@@ -4695,7 +4824,7 @@ export class Batches {
     this.working.add(row.masterId)
     try {
       const master = this.disposed ? null : this.deps.registry.get(row.masterId)
-      const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
+      const project = this.stepsIn(master)
       if (!master || !project) {
         if (!this.disposed && row.phase) this.setPhase(row, null)
         return
@@ -4703,7 +4832,7 @@ export class Batches {
       // Gone since the end stood (a restart, the deploy it followed): nothing runs, and its phase stays.
       if (this.gone(row.masterId)) return
       this.bindShip(row)
-      const target = project.branch ?? (await this.branchOf(project.cwd))
+      const target = project.cwd ? (project.branch ?? (await this.branchOf(project.cwd))) : null
       const at = fromOf(this.specs(row))
       const { from, nothing, resumeTo } = typeof at === 'number' ? { from: at, nothing: false, resumeTo: undefined } : at
       const outcome = await this.runSteps(master, row, project, target, from, !!nothing, resumeTo)
@@ -5060,9 +5189,7 @@ export class Batches {
   /** Who may call: a master thread of a project. Null when the caller is. */
   private refusal(master: SessionMeta, tool: string): string | null {
     if (!master.isMaster || master.parentId) return `refused: ${tool} is for a master thread; this thread is not pinned as one`
-    // A batch that came from a job never runs the gate or the release on a thread's word, with notes the thread wrote: the steps run at the end, as he listed them.
-    if (fencedSession(master) && tool === BATCH_GATE_TOOL_NAME) return `refused: ${tool} is not offered to a master whose batch came from a job; the batch's steps run when its threads are done`
-    // A Work master's batch runs in no checkout of its own (jobMaster): it needs no project.
+    // A Work master's batch runs in no checkout of its own (`homeOf`): it needs no project.
     if (sessionScopeOf(master) === 'work') return null
     const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
     if (!project) return 'refused: this thread has no project'
@@ -5354,8 +5481,9 @@ export class Batches {
    *  nothing. Never throws. */
   async gate(master: SessionMeta, args: { notes?: string; release?: boolean; project?: string } = {}): Promise<string> {
     if (this.disposed) return `refused: ${CLOSED}`
-    // The engine's own check, beside the bridge's: a batch that came from a job never runs a gate or a release on a thread's word.
-    if (fencedSession(master)) return `refused: ${BATCH_GATE_TOOL_NAME} is not offered to a master whose batch came from a job; the batch's steps run when its threads are done`
+    // The engine's own check, beside the bridge's: a gate never runs early for a job's master that a thread started.
+    const narrow = this.narrow(master, BATCH_GATE_TOOL_NAME)
+    if (narrow) return narrow
     const named = args.project?.trim()
     const own = this.ownShip(master)
     const ownNamed = !!named && !!own && [own.id, own.name].some((n) => n.toLowerCase() === named.toLowerCase())
@@ -5363,9 +5491,10 @@ export class Batches {
     // A project's ship steps are his: batch_gate runs them early for any master, with the release's notes the app's own.
     const refused = ownNamed || own ? (!master.isMaster || master.parentId ? `refused: ${BATCH_GATE_TOOL_NAME} is for a master thread; this thread is not pinned as one` : null) : this.refusal(master, BATCH_GATE_TOOL_NAME)
     if (refused) return refused
-    if (own) args = { release: args.release }
-    const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
-    if (!project) return 'refused: this thread has no project'
+    // Nor do a job's master's own words reach the release: it reads mail and files strangers wrote.
+    if (own || fencedSession(master)) args = { release: args.release }
+    const project = this.homeOf(master)
+    if (!project) return sessionScopeOf(master) === 'work' ? `refused: ${NO_ONE_REPO}. Pass \`project\` to gate one of the projects it landed in` : 'refused: this thread has no project'
     const row = this.row(master.id)
     if (this.gating.all) return `refused: ${BOOTING}`
     // Let go here, the batch is looked at again whatever this call answers: an end that was due runs.
@@ -5966,6 +6095,7 @@ export class Batches {
       run = first.run
       cwd = first.cwd
     }
+    if (!cwd) return refuse(NO_ONE_REPO)
     /** why the check at the spawn refused, when it did */
     let refusedAtStart: string | null = null
     this.begin(row, id, 'queued')
@@ -6090,8 +6220,8 @@ export class Batches {
   async deployWatchTool(master: SessionMeta): Promise<string> {
     if (this.disposed) return `refused: ${CLOSED}`
     if (!master.isMaster || master.parentId) return `refused: ${DEPLOY_WATCH_TOOL_NAME} is for a master thread; this thread is not pinned as one`
-    // The box's deploy is no business of a batch that came from a job.
-    if (fencedSession(master)) return `refused: ${DEPLOY_WATCH_TOOL_NAME} is not offered to a master whose batch came from a job`
+    const narrow = this.narrow(master, DEPLOY_WATCH_TOOL_NAME)
+    if (narrow) return narrow
     const deploy = this.deps.deploy
     if (!deploy) return 'refused: this host has no deploy trigger (docs/box.md "Deploy from the app")'
     let now: DeployStatus
@@ -6410,8 +6540,10 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       ...(typeof v.deployUnbound === 'string' ? { deployUnbound: v.deployUnbound } : {}),
       ...(v.helpersTold === true ? { helpersTold: true as const } : {}),
       deployWatch: v.deployWatch ?? null,
-      ...(v.landedIn && typeof v.landedIn === 'object' ? { landedIn: v.landedIn } : {}),
+      // A row from before a thread could land in several names one project a thread.
+      ...(v.landedIn && typeof v.landedIn === 'object' ? { landedIn: Object.fromEntries(Object.entries(v.landedIn).map(([id, in_]) => [id, Array.isArray(in_) ? in_ : [String(in_)]])) } : {}),
       ...(Array.isArray(v.priorSteps) ? { priorSteps: v.priorSteps } : {}),
+      ...(typeof v.shipOf === 'string' ? { shipOf: v.shipOf } : {}),
       ...(Array.isArray(v.shipSteps) ? { shipSteps: v.shipSteps.filter((x) => typeof x?.id === 'string' && x.id.startsWith(SHIP_STEP)) } : {}),
       leftOut: v.leftOut ?? 0,
       stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null,

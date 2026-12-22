@@ -35,14 +35,16 @@ export class JobRepos {
   constructor(private work: Work, private deps: WorkDeps, private homes: Pick<StandIns, 'repoLinks' | 'projectJob'>) {}
 
   /** Resolve a remote job first. Only its home may name a checkout to fetch.
-   * The stamp sees the local id and only this grant for this operation. */
+   * The stamp sees the local id and this one job's links, as its home just gave them: the thread's repo, and the repo
+   * its starter works in, which may be another of the job's. */
   async birth(from: Pick<LinkFrom, 'host' | 'workspaceId'>, workspaceId: string) {
     const { registry, environmentId: host } = this.deps
     const codes = () => registry.listWorkspaces().filter(w => w.kind !== 'work')
     const local = codes().find(w => w.id === workspaceId)
     const matches = (l: WorkspaceLink) => local ? this.matches(l, local) : l.codeWorkspaceId === workspaceId
     const job = await this.homes.projectJob(from, matches)
-    const links = (await this.homes.repoLinks(job)).filter(l => (from.host === host || l.workWorkspaceId === from.workspaceId) && matches(l))
+    const all = (await this.homes.repoLinks(job)).filter(l => from.host === host || l.workWorkspaceId === from.workspaceId)
+    const links = all.filter(matches)
     if (links.length !== 1) throw new Error(changed)
     const link = links[0]
     let code = local ?? codes().find(w => this.matches(link, w))
@@ -51,7 +53,7 @@ export class JobRepos {
       code = codes().find(w => w.id === id && this.matches(link, w))
     }
     if (!code || !this.deps.homeRoute?.ownHost?.()) throw new Error(changed)
-    return { code, from: { host, workspaceId: job.id }, links: [{ ...link, workHost: host, workWorkspaceId: job.id }] }
+    return { code, from: { host, workspaceId: job.id }, links: all.map(l => ({ ...l, workHost: host, workWorkspaceId: job.id })) }
   }
 
   /** Whether a thread's job still holds it: true for one that needs no link. Throws when the job's home does not answer. `asked`: the links already asked for in one pass, by job. */

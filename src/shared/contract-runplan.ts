@@ -108,6 +108,7 @@ export const RunPlanSchema = z.object({
   ifLimited: RolePickSchema.optional(),
   end: PlanEndSchema.optional(),
   go: z.object({ at: z.number().int(), via: z.string(), armed: z.boolean() }).optional(),
+  itself: z.literal(true).optional(),
   hisRev: z.number().int().optional(),
   masterSaw: z.number().int().optional(),
   rounds: z.array(PlanRoundSchema).max(PLAN_ROUNDS_MAX),

@@ -33,8 +33,10 @@
  *                      listed, and a call to one is refused here and by the app; a Work
  *                      master (TEMP_CODE_MASTER) is listed batch_rules, for the code
  *                      threads it started across a workspace link;
- *                      'marked' for a code thread a job's thread started: batch_gate
- *                      and deploy_watch are not listed
+ *                      'marked' for a job's thread in one of its repos
+ *   TEMP_CODE_WHOLE_MASTER '1' for a job's master he started (or a chat of his that may pin
+ *                      itself): batch_gate, deploy_watch and move_thread are listed
+ *   TEMP_CODE_REVIEWS  '1' for a job's thread that is offered review_request
  *   TEMP_CODE_MASTER   '1' for a master: the batch's tools, needs_you, plan_threads and playbook are listed
  *   TEMP_CODE_MAY_PIN  '1' for a chat that may pin itself by starting a thread (a code chat, a Work chat): the
  *                      batch's tools are listed (BATCH_TOOLS)
@@ -1072,11 +1074,16 @@ export const ADDON_CALL_TOOLS = [
 /** The code tools a Work thread is not listed (apptools.ts WORK_HIDDEN_METHODS on the app's side). */
 export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules', 'move_thread', 'review_request', 'review_read'])
 
+/** What a job's thread is listed all the same: a master he started, its batch's early gate, deploy watch and move
+ *  (apptools.ts batchToolsFor); one with a branch or a batch, the reviews (offersReviewTools). */
+const WHOLE_MASTER_TOOLS = new Set(['batch_gate', 'deploy_watch', 'move_thread'])
+const jobKeeps = (name, { whole, reviews }) => (whole && WHOLE_MASTER_TOOLS.has(name)) || (reviews && (name === 'review_request' || name === 'review_read'))
+
 /** Whether a Work thread is not listed a tool: the code tools, but for a Work master, and a Work chat that may pin itself, its batch's rules. */
 const workHides = (name, { master, mayPin, reviewer, opened }) => WORK_HIDDEN.has(name) &&
   !((master || mayPin) && name === 'batch_rules') && !(reviewer && name === 'report_findings') &&
   !(opened && !reviewer && name === 'merge_branch')
-/** What a marked code thread is not listed of a code thread's tools: the gate early and the box's deploy (apptools.ts workBridgeRefusal). */
+/** What a job's thread in a repo is not listed of a code thread's tools but where `jobKeeps` says (apptools.ts workBridgeRefusal). */
 const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread', 'review_request', 'review_read'])
 
 /**
@@ -1268,7 +1275,7 @@ export const MASTER_TOOLS = [
     // src/shared/contract-runplan.ts (PLAN_THREADS_SHAPE); app-bridge.test.ts keeps them equal.
     name: 'plan_threads',
     description:
-      'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. It waits for his Start; then the host starts them in order and tells you their ids. Titles with no brief only list what is coming.',
+      'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. Filed, it begins by itself, or at his Start where he asks first; the host starts them in order and tells you their ids. Titles with no brief only list what is coming.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1422,14 +1429,14 @@ const REVIEW_ASK = new Set(['review_request', 'review_read'])
  * the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread.
  * Every variant is held to the bridge budgets (promptBudget.test.ts).
  */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true, seat = REVIEW_SEAT, trial = TRIAL) {
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true, seat = REVIEW_SEAT, trial = TRIAL, whole = false, reviews = false) {
   // A review seat reads and reports: nothing else is listed to it, and the app refuses it every other call (apptools.ts).
   if (seat) return REVIEW_SEAT_TOOLS
-  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, propose, trial })
+  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, propose, trial, whole, reviews })
 }
 
 /** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
-function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose, seat, trial }) {
+function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose, seat, trial, whole, reviews }) {
   if (seat) return REVIEW_SEAT_TOOLS
   const tools = [
     ...table.filter((t) => ((propose && !work && !marked) || t.name !== 'links_propose') && (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings') && !(reviewer && REVIEW_ASK.has(t.name))),
@@ -1456,8 +1463,11 @@ function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, 
     }
   }
   if (trial) return tools.filter((t) => TRIAL_TOOLS.has(t.name))
-  if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
-  return work ? tools.filter((t) => !workHides(t.name, { master, mayPin, reviewer, opened })) : tools
+  if (!marked && !work) return tools
+  // No job's thread is started again from the box's copy yet (startAgain.ts).
+  const job = tools.filter((t) => t.name !== 'restart_elsewhere')
+  if (marked) return job.filter((t) => !MARKED_HIDDEN.has(t.name) || jobKeeps(t.name, { whole, reviews }))
+  return job.filter((t) => !workHides(t.name, { master, mayPin, reviewer, opened }) || jobKeeps(t.name, { whole, reviews }))
 }
 
 /** One Work tool as MCP lists it: the app's name, words and input schema, and its read-only word as an annotation. */
@@ -1677,7 +1687,9 @@ export function bridgeFor(env, send, notify) {
     ask: env.TEMP_CODE_ASK === '1',
     // A review seat (src/main/server/reviews/): listed report_review alone, in this mode as in the stdio child's.
     seat: env.TEMP_CODE_REVIEW_SEAT === '1',
-    trial: env.TEMP_CODE_TRIAL === '1'
+    trial: env.TEMP_CODE_TRIAL === '1',
+    whole: env.TEMP_CODE_WHOLE_MASTER === '1',
+    reviews: env.TEMP_CODE_REVIEWS === '1'
   }
   const appRequest = (method, params, timeoutMs) => send(method, callParams(params, session, appToken), timeoutMs)
   const computerCalls = new Set()

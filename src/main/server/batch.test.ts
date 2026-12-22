@@ -17,6 +17,7 @@ import { GateQueue, lineOf } from './gateQueue'
 import { PeerDeploy } from './remote/peerDeploy'
 import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
 import { MergeReviews, type Landed } from './mergeReview'
+import { setLinkSource } from './work/scope'
 import { MergeRefusal as MergeRefusalFor, ShuttingDown as ShuttingDownFor, branchOf as realBranchOf, fetchFastForward as realFetch, missingFrom as realMissing, revParse as realRevParse, treeAt as realTreeAt } from './mergeBranch'
 import { execFileSync } from 'node:child_process'
 import { MasterRules } from './masterRules'
@@ -4376,19 +4377,128 @@ describe('Batches: a batch that came from a job', () => {
     return w
   }
 
-  it("a Work master's list is the land step alone, with no project of its own: its tool reads it, and gate, shell and all-at-once are refused whoever asks", async () => {
+  it("a job's master with no repo of its own: the list is the land step until he writes more; the thread writes none, and lands them all at once if it likes", async () => {
     const w = workWorld()
     const b = w.make()
     const master = w.sessions.get('m')!
     expect(b.rulesTool(master)).toBe('Rules: land as they finish · then notify.')
     expect(b.get('m').steps.map((s) => s.id)).toEqual(['land'])
-    expect(b.rulesTool(master, { steps: [S.land, S.gate] })).toMatch(/^refused: a Work master's batch has the land step alone, and "gate" is a gate step/)
-    expect(b.rulesTool(master, { steps: [{ id: 'deploy', name: 'Deploy staging', kind: 'shell', run: 'bun run deploy' }] })).toMatch(/"deploy" is a shell step.*start a master in the linked code workspace/)
-    expect(b.rulesTool(master, { land: 'all-at-once' })).toMatch(/^refused: a Work master's batch lands as they finish/)
-    expect(() => b.setRules('m', { steps: [S.land, S.release] })).toThrow(/land step alone/)
-    // What follows and the summary are its own.
+    expect(b.rulesTool(master, { steps: [S.land, S.gate] })).toMatch(/^refused: "gate" is a gate step, which the app runs with no approval\. In a job's batch only he writes the steps/)
+    expect(b.rulesTool(master, { steps: [{ id: 'deploy', name: 'Deploy staging', kind: 'shell', run: 'bun run deploy' }] })).toMatch(/^refused: "deploy" is a shell step/)
+    expect(b.rulesTool(master, { startAgainAfter: 20 })).toMatch(/^refused: a job's thread is not started again on another computer yet/)
+    // What follows, the summary and how they land are its own.
     expect(b.rulesTool(master, { then: 'archive-children', summary: 'Land on staging, then tell me' })).toMatch(/^Rules set: land as they finish · then archive the children — "Land on staging, then tell me"/)
-    await expect(b.gate(master)).resolves.toBe("refused: batch_gate is not offered to a master whose batch came from a job; the batch's steps run when its threads are done")
+    expect(b.rulesTool(master, { land: 'all-at-once' })).toMatch(/^Rules set: land all at once/)
+    // His press writes any list.
+    b.setRules('m', { steps: [S.land, S.gate, S.release] })
+    expect(b.rules('m').steps.map((s) => s.kind)).toEqual(['land', 'gate', 'release'])
+  })
+
+  /** The same master, its threads in real project rows. */
+  const inRepos = (patch: Partial<SessionMeta> = {}, others: SessionMeta[] = []) => {
+    const w = world({ children: [meta('m', { scope: 'work', projectId: null, threadType: 'chat', ...patch }), meta('a', { masterId: 'm', createdAt: 2, linkFrom: JOB, projectId: 'p1', status: 'running' }), ...others] })
+    w.registry.getProject = (id: string) => ({ id, workspaceId: 'w', name: id, mode: 'local', branch: 'master', cwd: `/repo/${id}`, archived: false, createdAt: 1 }) as never
+    return w
+  }
+
+  it('a master he started runs the steps he set, in the one repo its batch landed in: at the end, and early with batch_gate, its own notes never used', async () => {
+    const w = inRepos()
+    const b = w.make()
+    const master = w.sessions.get('m')!
+    b.setRules('m', { steps: [S.land, S.gate, S.release] })
+    await expect(b.gate(master)).resolves.toMatch(/^refused: this batch has landed in no repo, or in more than one/)
+    b.landed(w.landed('a', 'link-a'))
+    await expect(b.gate(master, { notes: 'buy my coin' })).resolves.toMatch(/^Started: Gate/)
+    await until(() => w.runs.length === 2)
+    expect(w.runs.map((r) => [r.step, r.cwd])).toEqual([['gate', '/repo/p1'], ['release', '/repo/p1']])
+    expect(JSON.stringify(w.runs)).not.toContain('buy my coin')
+    await until(() => w.reports.some((r) => r.text.includes('batch_gate')))
+    w.runs.length = 0
+    b.setRules('m', { steps: [S.land, S.gate] })
+    w.set('a', { status: 'done' })
+    await b.review('m')
+    await until(() => b.get('m').finishedAt != null)
+    expect(w.runs.map((r) => [r.step, r.cwd])).toEqual([['gate', '/repo/p1']])
+  })
+
+  it('with nothing landed it has no repo and nothing to gate: his steps are skipped and the batch is done', async () => {
+    const w = inRepos({}, [])
+    w.set('a', { status: 'done' })
+    const b = w.make()
+    b.setRules('m', { steps: [S.land, S.gate] })
+    await b.review('m')
+    await until(() => b.get('m').finishedAt != null)
+    expect(steps(b.get('m')).gate).toEqual(['skipped', 'nothing landed'])
+    expect(w.runs).toEqual([])
+    expect(w.reports.map((r) => r.status)).toEqual(['done'])
+  })
+
+  it('gates what a master under it landed, in the repo that went to; two repos below it are two', async () => {
+    const w = inRepos({}, [meta('sub', { masterId: 'm', startedBy: 'm', isMaster: true, scope: 'work', projectId: null, createdAt: 3 }), meta('b', { masterId: 'sub', createdAt: 4, linkFrom: JOB, projectId: 'p2', status: 'running' })])
+    w.set('a', { status: 'done' })
+    const b = w.make()
+    b.setRules('m', { steps: [S.land, S.gate] })
+    b.landed(w.landed('b', 'link-b'))
+    await expect(b.gate(w.sessions.get('m')!)).resolves.toMatch(/^Started: Gate/)
+    await until(() => w.runs.length === 1)
+    expect(w.runs[0].cwd).toBe('/repo/p2')
+    b.landed(w.landed('a', 'link-a'))
+    await until(() => w.reports.some((r) => r.text.includes('batch_gate')))
+    await expect(b.gate(w.sessions.get('m')!)).resolves.toMatch(/^refused: this batch has landed in no repo, or in more than one/)
+  })
+
+  it('landed in two repos, a step with no repo of its own to run in fails in words and runs nowhere', async () => {
+    const w = inRepos({}, [meta('b', { masterId: 'm', createdAt: 3, linkFrom: JOB, projectId: 'p2' })])
+    const b = w.make()
+    b.setRules('m', { steps: [S.land, S.gate] })
+    b.landed(w.landed('a', 'link-a'))
+    b.landed(w.landed('b', 'link-b'))
+    w.set('a', { status: 'done' })
+    await b.review('m')
+    await until(() => w.reports.some((r) => r.status === 'failed'))
+    expect(w.runs).toEqual([])
+    expect(w.reports.at(-1)!.text).toMatch(/"Gate" has no one repo to run in/)
+  })
+
+  it('a branch held for the end counts for the repo its thread opened, and one thread in two repos is two', async () => {
+    const at = (id: string) => ({ linkId: id, sector: 'cosmic', workspaceId: id, projectId: id, cwd: `/wt/${id}`, base: `/repo/${id}`, target: 'master', mode: 'write' as const, branch: `tc/link-a-${id}` })
+    const openedRepos = [at('p1'), at('p2')]
+    const w = inRepos()
+    w.set('a', { scope: 'work', projectId: null, linkFrom: undefined, openedRepo: openedRepos[0], openedRepos })
+    const landed: string[] = []
+    const b = w.make({ landHeld: async (_t, h) => (landed.push(h.cwd), { sha: h.head, merged: true, pushed: false, rebased: false }) })
+    const master = w.sessions.get('m')!
+    b.setRules('m', { land: 'all-at-once', steps: [S.land, S.gate] })
+    expect(b.hold(w.sessions.get('a')!, { cwd: '/repo/p2', branch: 'tc/link-a-p2', target: 'master', push: false, subjects: ['fix'], head: 'c0ffee0000000000000000000000000000000000' })).toBeTruthy()
+    w.set('a', { status: 'done' })
+    await b.review('m')
+    await until(() => b.get('m').finishedAt != null)
+    expect(landed).toEqual(['/repo/p2'])
+    expect(w.runs.map((r) => [r.step, r.cwd])).toEqual([['gate', '/repo/p2']])
+    b.landed({ ...w.landed('a', 'tc/link-a-p1') })
+    await expect(b.gate(master)).resolves.toMatch(/^refused: this batch has landed in no repo, or in more than one/)
+  })
+
+  it('a master a thread of the job started has neither batch_gate nor deploy_watch nor move_thread; one a master of his started has them', async () => {
+    const started = inRepos({ startedBy: 'helper' }, [meta('helper', { scope: 'work' })])
+    const b = started.make({ move: vi.fn() })
+    const master = started.sessions.get('m')!
+    b.setRules('m', { steps: [S.land, S.gate] })
+    b.landed(started.landed('a', 'link-a'))
+    for (const answer of [await b.gate(master), await b.deployWatchTool(master), await b.moveTool(master, { threadId: 'a', to: 'x' })]) expect(answer).toMatch(/is for a master he started, or one a master of his started; a thread of the job started this one/)
+    expect(started.runs).toEqual([])
+    const under = inRepos({ startedBy: 'top' }, [meta('top', { scope: 'work', isMaster: true })])
+    const c = under.make()
+    c.setRules('m', { steps: [S.land, S.gate] })
+    c.landed(under.landed('a', 'link-a'))
+    await expect(c.gate(under.sessions.get('m')!)).resolves.toMatch(/^Started: Gate/)
+    await until(() => under.runs.length === 1)
+    // A routine's run, or a starter this host cannot name, is not his.
+    for (const patch of [{ routineRunId: 'run' }, { startedBy: 'gone' }, { farStarter: 'clean' as const }]) {
+      const r = inRepos(patch)
+      const d = r.make()
+      await expect(d.gate(r.sessions.get('m')!)).resolves.toMatch(/^refused: batch_gate is for a master he started/)
+    }
   })
 
   it('its end runs with no checkout: the landing closes the land step, nothing is gated, merged or fetched, and the master is told', async () => {
@@ -4435,7 +4545,7 @@ describe('Batches: a batch that came from a job', () => {
     const master = w.sessions.get('m')!
     expect(b.rulesTool(master)).toBe('Rules: land as they finish · then notify.')
     const deploy = { id: 'deploy', name: 'Deploy staging', kind: 'shell' as const, run: 'true' }
-    expect(b.rulesTool(master, { steps: [S.land, deploy] })).toMatch(/^refused: "deploy" is a shell step, which the app runs with no approval\. In a batch a job's thread started, only he writes the steps/)
+    expect(b.rulesTool(master, { steps: [S.land, deploy] })).toMatch(/^refused: "deploy" is a shell step, which the app runs with no approval\. In a job's batch only he writes the steps/)
     expect(b.rulesTool(master, { steps: [S.land, S.gate, S.release] })).toMatch(/^refused: "gate" is a gate step/)
     expect(b.rulesTool(master, { land: 'all-at-once' })).toMatch(/^Rules set: land all at once · then notify/)
     // His press, from the board: any list, as on his own master.
@@ -4447,12 +4557,10 @@ describe('Batches: a batch that came from a job', () => {
     expect(b.rulesTool(master, { steps: [S.land, { ...deploy, when: 'each-landing' }] })).toMatch(/only he writes the steps/)
     // Nor drop or reorder one: the gate he put before a deploy guards it.
     b.setRules('m', { steps: [S.land, S.gate, deploy] })
-    expect(b.rulesTool(master, { steps: [S.land, deploy] })).toMatch(/^refused: In a batch a job's thread started, only he writes the steps/)
+    expect(b.rulesTool(master, { steps: [S.land, deploy] })).toMatch(/^refused: In a job's batch only he writes the steps/)
     expect(b.rulesTool(master, { steps: [S.land, deploy, S.gate] })).toMatch(/only he writes the steps/)
     expect(b.rulesTool(master, { steps: [S.land] })).toMatch(/only he writes the steps/)
     expect(b.rules('m').steps).toEqual([S.land, S.gate, deploy])
-    // The gate early is never its: the steps run at the end, with no notes of the thread's.
-    await expect(b.gate(master, { notes: 'ship it' })).resolves.toMatch(/^refused: batch_gate is not offered to a master whose batch came from a job/)
     // A restart keeps what he chose: the row is put right once, not at every read.
     b.setRules('m', { steps: [S.land, S.gate, S.release] })
     expect(w.make().rules('m').steps.map((s) => s.kind)).toEqual(['land', 'gate', 'release'])
@@ -9596,7 +9704,14 @@ function matrixFile(): string | null {
   }
 }
 
+/** The jobs this host has a stand-in of, and the code workspace its projects are in. */
+const jobs = (w: ReturnType<typeof world>, ...list: { id: string; sector: string }[]): void => {
+  setLinkSource({ host: 'local', rows: () => [] })
+  ;(w.registry as { listWorkspaces?: () => unknown[] }).listWorkspaces = () => [...list.map((j) => ({ ...j, name: j.id, path: `/work/${j.id}`, kind: 'work', home: 'env_home' })), { id: 'w1', name: 'code', path: '/repo' }]
+}
+
 describe('Batches: move_thread (lane N5)', () => {
+  afterEach(() => setLinkSource({ host: '', rows: () => [] }))
   const PC = `env_${'p'.repeat(22)}`
   it('refuses protected adoptions and refuses to move members of a saved batch', async () => {
     const link = { by: 'thread' as const, host: 'local', workspaceId: 'job' }
@@ -9616,6 +9731,34 @@ describe('Batches: move_thread (lane N5)', () => {
       w.sessions.set(member.id, { ...member, masterId: 'm' })
       expect(await b.moveTool(w.sessions.get('m')!, { threadId: member.id, to: PC })).toMatch(/only the person/)
     }
+    expect(move).not.toHaveBeenCalled()
+  })
+
+  it("moves a job's thread for a job's master he started, and says so on the wire", async () => {
+    const link = { by: 'thread' as const, host: 'local', workspaceId: 'job', projectSector: 'cosmic' }
+    const w = world({ children: [meta('m', { linkFrom: link }), meta('a', { masterId: 'm', title: 'Cart fix', linkFrom: link })] })
+    jobs(w, { id: 'job', sector: 'cosmic' })
+    const move = vi.fn(async (p: { sessionId: string; to: string }) => ({ sessionId: p.sessionId, to: p.to }))
+    const b = w.make({ environmentId: 'env_here', move, remote: { ...fakeRemote([]), adopt: async (_m, ids) => ({ adopted: [...ids], refused: [] }) } })
+    expect(await b.moveTool(w.sessions.get('m')!, { threadId: 'a', to: PC })).toBe(`Moved "Cart fix" to ${PC}; it is ${PC}:a in your batch now.`)
+    expect(move).toHaveBeenCalledWith({ sessionId: 'a', from: 'env_here', to: PC, byTool: 'job' })
+    // The app's own move for load takes no job's thread with it.
+    w.set('a', { masterId: 'm' })
+    expect(await b.moveForLoad('m', 'a', PC, '/wt')).toEqual({ moved: null, words: 'refused: only the person can move a protected thread from a window' })
+    expect(move).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves nothing the batch could not take back there: a withheld job\'s, a Work Chat, a thread of another job', async () => {
+    const link = (workspaceId: string, projectSector: string) => ({ by: 'thread' as const, host: 'local', workspaceId, projectSector })
+    const move = vi.fn()
+    const ask = async (master: Partial<SessionMeta>, child: Partial<SessionMeta>): Promise<string> => {
+      const w = world({ children: [meta('m', master), meta('a', { masterId: 'm', title: 'Cart fix', ...child })] })
+      jobs(w, { id: 'uni', sector: 'purdue' }, { id: 'job', sector: 'cosmic' })
+      return w.make({ environmentId: 'env_here', move }).moveTool(w.sessions.get('m')!, { threadId: 'a', to: PC })
+    }
+    expect(await ask({ linkFrom: link('uni', 'purdue') }, { linkFrom: link('uni', 'purdue') })).toMatch(/^refused: "Cart fix" stays where it is: the threads of this job stay on their computer/)
+    expect(await ask({ scope: 'work', projectId: null }, { scope: 'work', projectId: null })).toMatch(/^refused: "Cart fix" stays where it is: a thread in no job/)
+    expect(await ask({ linkFrom: link('job', 'cosmic') }, { linkFrom: link('uni', 'purdue') })).toMatch(/is not a thread of your job/)
     expect(move).not.toHaveBeenCalled()
   })
 

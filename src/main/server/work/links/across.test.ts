@@ -483,10 +483,10 @@ describe('the fence a marked code thread runs inside', () => {
     registry.awayKeyOf = storeWorkspaceKeys(store, HERE, () => allLinks(db))
     const into = (await start(workThread.id, { workspaceId: workspace.id })) as { threadId: string }
     const m = registry.get(into.threadId)!
-    // It lands its own branch and plans (landing.test.ts): the bridge refuses it no code tool but the gate early.
+    // It lands its own branch and plans (landing.test.ts): the bridge refuses it no code tool but the gate early, which a thread's start never has.
     for (const method of ['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchRules'])
       expect(workBridgeRefusal(method, { sessionId: m.id }, (id) => registry.get(id))).toBeNull()
-    expect(workBridgeRefusal('app.batchGate', { sessionId: m.id }, (id) => registry.get(id))).toMatch(/^refused: app\.batchGate is not offered to a thread a job's thread started/)
+    expect(workBridgeRefusal('app.batchGate', { sessionId: m.id }, (id) => registry.get(id))).toMatch(/^refused: app\.batchGate is for a master he started/)
     expect(workAddonArgs(m, { scope: 'workspace' as const })).toBe(MARKED_ADDON_REFUSAL)
     expect(workSkillRefusal(m, workspace.id)).toBe(MARKED_SKILL_REFUSAL)
     expect(mayUseFarDesktop(m, 'mac')).toBe(false)

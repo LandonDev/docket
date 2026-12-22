@@ -174,8 +174,8 @@ describe('a Work thread starts a master', () => {
     // a Work Chat reaches into no job: a start naming one is refused
     const job = await registry.createWorkspace(folder('Work/elsewhere'), 'Elsewhere', { kind: 'work', sector: 'cosmic' })
     expect(await start(master.id, { master: false, workspaceId: job.id })).toMatch(/^refused: /)
-    expect(toolNames(registry.get(master.id)!)).toEqual(expect.arrayContaining(['batch_rules']))
-    expect(toolNames(registry.get(master.id)!)).not.toContain('batch_gate')
+    // He started it, so it has a batch's tools; the gate has no repo to run in, and says so.
+    expect(toolNames(registry.get(master.id)!)).toEqual(expect.arrayContaining(['batch_rules', 'batch_gate']))
   })
 
   it('a Work master in a job with no repo starts every type, each a Work thread of its job in its batch, and none lands', async () => {

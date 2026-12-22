@@ -278,9 +278,14 @@ const request = <M extends string, P extends z.ZodType>(
   params: P
 ): z.ZodObject<{ id: z.ZodString; method: z.ZodLiteral<M>; params: P }> => z.object({ id: z.string(), method: z.literal(method), params })
 
+/** A move a master's `move_thread` asked. `job`: a job's master he started, for a thread of its own job, which `true`
+ *  never moves (sessionMove.ts `checkToolMove`); a host from before it refuses the word, and nothing moves. */
+const ByToolSchema = z.union([z.literal(true), z.literal('job')])
+export type ByTool = z.infer<typeof ByToolSchema>
+
 export const SessionMoveRequestSchemas = [
   /** Move a thread from `from` (default this host) to `to`: run here when this host is an end that reaches the other, else carried by the box (shared/moving.ts). → SessionMoveResult. */
-  request('session.move', z.object({ sessionId: ID, to: ID, from: ID.optional(), byTool: z.literal(true).optional() })),
+  request('session.move', z.object({ sessionId: ID, to: ID, from: ID.optional(), byTool: ByToolSchema.optional() })),
   /** Peer RPCs, admin. The receiver of a push. → SessionImportBeginAnswer. */
   /** `asker`: the box carried this move for another (shared/moving.ts); the receiver judges it again of itself. */
   request('session.import.begin', z.object({ manifest: SessionMoveManifestSchema, relaySource: ID.optional(), asker: MoveAskerSchema.optional() })),
@@ -294,7 +299,7 @@ export const SessionMoveRequestSchemas = [
   request('session.import.release', z.object({ moveId: ID.optional(), sessionId: ID })),
   request('session.import.abort', z.object({ moveId: ID.optional(), sessionId: ID.optional() })),
   /** The source of a pull. → SessionMoveManifest (the thread is frozen here from now). */
-  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID, byTool: z.literal(true).optional(), asker: MoveAskerSchema.optional() })),
+  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID, byTool: ByToolSchema.optional(), asker: MoveAskerSchema.optional() })),
   /** The puller names the commits it holds; the source makes the bundle (when it needs one). → SessionExportBranchAnswer. */
   request('session.export.branch.begin', z.object({ moveId: ID, have: z.array(COMMIT).max(16) })),
   /** → SessionMoveBlobFrame. */

@@ -1,11 +1,40 @@
 # The run plan
 
 A master's plan of the threads it will start: rounds, each thread's brief, model, review and computer, what it waits
-for, and the end steps. The master proposes it with `plan_threads`. He presses Start. Then the host starts each
-thread itself, in the plan's order, when its round has begun and what it waits for is met. The plan:
+for, and the end steps. The master files it with `plan_threads`, and it begins ("Beginning" below); with his limit on,
+it waits for his Start. The host starts each thread itself, in the plan's order, when its round has begun and what it
+waits for is met. The plan:
 `.temp-code/plans/r7-run-plan.md`. This page covers slice P1, the host's side. The card (P2) is the window's side
 (docs/agents/master-threads.md "The run plan card"). The refusal of a master's own `app_start_thread` (P3) comes
 later. Until P3 a master may still start threads as before.
+
+## Beginning
+
+His words, 2026-12-22: "The plan build system needs to be able to auto build and queue/start everything properly and
+automatically". So a plan begins as it is filed, for every master alike, with a job or none:
+
+| The master | Its plan |
+|---|---|
+| he started it | begins as it files it |
+| a master he started started it | begins once every batch above it has begun (a thread of that master's plan let go or started, or no plan at all) |
+| anything else started it: a helper, a routine, a thread this host cannot name | waits for his Start |
+| his limit is on, "Run plan: Asks you first" | waits for his Start or his "just go"; Away presses neither |
+
+- **The rule** is `planBegins` (work/scope.ts), by the line a job's master is judged by (`startedByHim`), under
+  `askPlan` in the batch's standing rules, which follows down the chain of masters and the line of starters
+  (`asksForPlan`). It is asked at the filing and at every look, so the limit turned on later stops what has not been let
+  go. Only his press writes it: at `session.setThreadRules`, at a thread's birth (`session.create`), and a master that
+  follows another keeps it.
+- **What it does** (`beginItself`, src/shared/runPlan.ts): the host approves each thread not begun as it stands
+  (`approved.by: 'host'`, via `itself`), additions and changes among them, but never one he pressed Start on himself: a
+  change of the master's to that one waits for his next Start. Rounds, `after`, `atOnce`, the running cap
+  and the queue then run as after his Start. A round the master set to begin on his word still waits for his word. A
+  start that failed is left for the master's fix, never tried again in a loop.
+- **What stays the master's:** what the host let go it may still move, change or drop until it begins. A thread he
+  pressed Start on it may still `set`, never move, and the change waits for his next Start.
+- **A plan filed before this** carries no `itself` mark and waits for his Start, so an update starts nothing old.
+- **What it gives away:** nothing a master could not do before. It may start each of those threads itself with
+  `app_start_thread`; the plan only keeps their order.
 
 ## The object
 
@@ -25,7 +54,7 @@ A plan, its briefs and its log go with their master when it is deleted for good 
 `threadStateOf` gives *proposed*, *changed*, *waiting*, *due*, *starting*, *held*, *queued*, *running*, *rest*,
 *landed* or *dropped*. Both read the document's facts and the host's facts about sessions (`PlanFacts`).
 
-**He approves content, not a name.** Start stores, on each thread, the sha256 of `contentOf`: title, kind, the
+**An approval covers content, not a name.** Start, or the host where the plan begins by itself, stores, on each thread, the sha256 of `contentOf`: title, kind, the
 model as resolved (its own pick, else its role's recipe row), the review as resolved (its own scores, none, or the
 batch's bar as it stands), computer, needs, waits, round, how the round begins and which round comes before, and the
 brief's sha. A thread starts only while its content still hashes to that. So a change by the master, a recipe or a
@@ -66,7 +95,8 @@ else is the run plan:
   would fail at Start fails when proposed.
 - `basedOn` is the rev the master last read. If he edited the plan since, the call is refused and the answer lists
   his changes. His presses (Start, a release, a go) are not edits (`PlanWrite.edit`).
-- The answer gives the rev, each thread's id, and "It waits for his Start. End your turn."
+- The answer gives the rev, each thread's id, and whether it begins now, waits for its starter's batch, or waits for
+  his Start.
 - The master never writes `approved`, `go`, `hisRev` or a round's release: zod strips keys that are not in the
   tool's shape, and no op sets them.
 
@@ -248,7 +278,7 @@ master with no run plan starts as before; slice P3 makes the plan every master's
 
 ## Away
 
-Away never presses Start and never takes a go: an addition waits for his press while he is away, and what he
+Where a plan waits for his Start, Away never presses it and never takes a go: an addition waits for his press while he is away, and what he
 approved keeps running by its rounds. A master's away block says so (`AWAY_NIGHT`). The one case that would stall a
 night is a model that runs out: the plan's "If a model is out, use …" (`ifLimited`, approved with Start: `planDigest`
 covers it) is acted on at start. A thread whose model is out on every account (`accounts.opensAt`) starts on the

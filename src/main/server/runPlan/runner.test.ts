@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openDb } from '../db'
 import { applyOps, type PlanOp, type PlanThread, type RunFact } from '@shared/runPlan'
 import { briefSha, RunPlanStore } from './store'
@@ -84,6 +84,102 @@ const settle = (w: World, id: string, fact: Partial<RunFact>) => {
   const s = w.sessions.get(sessionOf(w, id))!
   w.sessions.set(sessionOf(w, id), { ...s, at: 'rest', ...fact })
 }
+
+describe('a plan that begins by itself (his words: "queue/start everything properly and automatically")', () => {
+  /** Files a plan as `plan_threads` does where plans begin by themselves. */
+  const file = (w: World, ...args: Parameters<typeof propose> extends [World, ...infer R] ? R : never): void => {
+    propose(w, ...args)
+    w.store.write('m', { by: 'master', via: 'tool', op: 'filed' }, (p) => ({ ...p, itself: true }))
+  }
+
+  it('starts its rounds in order with no press, by round, wait and cap, and asks him for nothing', async () => {
+    const w = world()
+    w.deps.begins = () => 'now'
+    file(w, [['r1', 'rest'], ['r2', 'rest']], [['A', 'r1'], ['B', 'r1', { after: ['A'] }], ['C', 'r2']])
+    for (const upTo of [['A'], ['A', 'B'], ['A', 'B', 'C']]) {
+      await w.runner.tick('m')
+      expect(w.calls.map(([t]) => t)).toEqual(upTo)
+      settle(w, upTo.at(-1)!, {})
+    }
+    expect(w.needs.filter(Boolean)).toEqual([])
+    expect(thread(w, 'A').approved).toMatchObject({ by: 'host', via: 'itself' })
+  })
+
+  it('a round on his word still waits for his word, and a start that failed is not tried again in a loop', async () => {
+    const w = world()
+    w.deps.begins = () => 'now'
+    w.answer.set('A', { refused: 'refused: no room' })
+    file(w, [['r1', 'rest'], ['r2', 'press']], [['A', 'r1'], ['B', 'r2']])
+    await w.runner.tick('m')
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    expect(w.woke.at(-1)).toContain('it starts by itself once fixed')
+    w.answer.delete('A')
+    w.store.write('m', { by: 'master', via: 'tool', op: 'fixed', briefs: [{ itemId: 'A', text: 'brief of A' }] }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: { minutes: 7 } }], 'master', 2).plan)
+    await w.runner.tick('m')
+    settle(w, 'A', {})
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'A'])
+  })
+
+  it('a thread he pressed Start on and its master changed since waits for his next press', async () => {
+    const w = world()
+    let how: 'now' | 'ask' = 'ask'
+    w.deps.begins = () => how
+    file(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1', { after: ['A'] }]])
+    w.runner.start('m', rev(w), 'all', 'window')
+    how = 'now'
+    w.store.write('m', { by: 'master', via: 'tool', op: 'changed' }, (p) => applyOps(p, [{ op: 'set', id: 'B', fields: { computer: 'env_mac' } }], 'master', 3).plan)
+    await w.runner.tick('m')
+    settle(w, 'A', {})
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    expect(thread(w, 'B')).toMatchObject({ approved: { by: 'him' } })
+  })
+
+  it('a plan that waited for another master\'s batch is looked at as that batch begins, not at the next poll', async () => {
+    const w = world()
+    w.deps.masterHere = () => true
+    w.deps.begins = (id) => (id === 'm' || w.calls.length ? 'now' : 'starter')
+    file(w, [['r1', 'rest']], [['A', 'r1']])
+    w.store.write('sub', { by: 'master', via: 'tool', op: 'filed', briefs: [{ itemId: 'S', text: 'brief of S' }] }, (p) => ({ ...applyOps(p, [{ op: 'addRound', id: 'r1', begins: 'rest' }, { op: 'add', id: 'S', round: 'r1', thread: { title: 'S', threadType: 'implementation', brief: { sha: briefSha('brief of S'), chars: 1 } } }], 'master', 1).plan, itself: true }))
+    await w.runner.tick('sub')
+    expect(w.calls).toEqual([])
+    await w.runner.tick('m')
+    await vi.waitFor(() => expect(w.calls.map(([t]) => t)).toEqual(['A', 'S']))
+  })
+
+  it('waits for its starter\'s batch, then begins; with his limit on, or one filed before plans began by themselves, it waits for his Start', async () => {
+    const w = world()
+    let how: 'now' | 'starter' | 'ask' = 'starter'
+    w.deps.begins = () => how
+    file(w, [['r1', 'rest']], [['A', 'r1']])
+    await w.runner.tick('m')
+    how = 'ask'
+    await w.runner.tick('m')
+    expect(w.calls).toEqual([])
+    how = 'now'
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    const old = world()
+    old.deps.begins = () => 'now'
+    propose(old, [['r1', 'rest']], [['A', 'r1']])
+    await old.runner.tick('m')
+    expect(old.calls).toEqual([])
+    expect(old.needs.at(-1)?.title).toMatch(/waits for your Start/)
+  })
+
+  it('what the host let go stays the master\'s to move, change and drop until it begins; what he pressed Start on does not', async () => {
+    const w = world()
+    w.deps.begins = () => 'now'
+    file(w, [['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['A', 'r1'], ['B', 'r2'], ['C', 'r3']])
+    await w.runner.tick('m')
+    w.store.write('m', { by: 'master', via: 'tool', op: 'moved' }, (p) => applyOps(p, [{ op: 'move', id: 'B', round: 'r3' }, { op: 'drop', id: 'B' }, { op: 'setRound', id: 'r3', begins: 'landed' }], 'master', 3).plan)
+    settle(w, 'A', {})
+    for (let i = 0; i < 3; i++) await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'C'])
+  })
+})
 
 describe('RunPlanRunner', () => {
   it('starts nothing the master proposed until he presses Start', async () => {

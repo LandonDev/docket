@@ -6,7 +6,7 @@ import type { WorkHome } from '@shared/contract-crosshost'
 import { SessionMoveManifestSchema } from '@shared/contract-session-move'
 import type { SessionMeta } from '@shared/events'
 import { openDb, Store } from './db'
-import { finalDigest, MoveExport, MoveImports, MoveRefused, workHomesOf, workLandingRefusal, type MoveHost } from './sessionMove'
+import { checkToolMove, finalDigest, MoveExport, MoveImports, MoveRefused, workHomesOf, workLandingRefusal, type MoveHost } from './sessionMove'
 
 /**
  * A Work thread keeps its job across a move (docs/agents/work-scope.md "A
@@ -57,6 +57,21 @@ function workspace(h: Host, id: string, folder: string, over: { kind?: 'work'; s
   h.store.insertWorkspace({ id, name: folder, path, git: false, createdAt: 1, ...over })
   return path
 }
+
+describe('what move_thread may move', () => {
+  const mark = (projectSector?: string) => JSON.stringify({ by: 'thread', host: 'h', workspaceId: 'job', ...(projectSector ? { projectSector } : {}) })
+  const work = { scope: 'work', workspace_id: 'w', link_from: null }
+  it('a job\'s master moves threads that carry a job; never one whose mark names none, one in no job, or a withheld job\'s', () => {
+    const cosmic = { scope: 'code', link_from: mark('cosmic'), project_press: 1 }
+    expect(() => checkToolMove([cosmic, cosmic], 'job')).not.toThrow()
+    expect(() => checkToolMove([work], 'job', () => 'cosmic')).not.toThrow()
+    for (const row of [{ scope: 'code', link_from: mark() }, { scope: 'code', link_from: mark('purdue') }, { scope: 'code', link_from: null }]) expect(() => checkToolMove([cosmic, row], 'job')).toThrow(/Only the person/)
+    for (const sector of [null, 'purdue']) expect(() => checkToolMove([work], 'job', () => sector)).toThrow(/Only the person/)
+    // A plain master's, as before.
+    expect(() => checkToolMove([cosmic], true)).toThrow(/Only the person/)
+    expect(() => checkToolMove([{ scope: 'code', link_from: null }], true)).not.toThrow()
+  })
+})
 
 /** The Mac's Purdue workspace with a Work thread and its subagent in it. */
 function purdueOnMac(over: { linkId?: string; sector?: string | null } = {}): void {

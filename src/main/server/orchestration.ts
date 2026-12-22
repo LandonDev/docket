@@ -70,7 +70,7 @@ import { materialLineOf } from '@shared/forward'
 import { taskAccess } from './work/links/rows'
 import { taskReport } from './work/links/rule'
 export { taskChip } from './work/links/rule'
-import { acrossLink, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, readsNow, scopeFactsOf, withinFence, type Reach } from './work/scope'
+import { acrossLink, wholeMaster, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, readsNow, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
 import { sharePackages } from './worktreePackages'
 import { deferredTool } from './addons/exposure'
@@ -79,7 +79,7 @@ import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRe
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
 export type { ScopeFacts } from './work/scope'
-export { acrossLink, codeSideIs, confirmFarDesktop, jobHereOf, linkedWorkspaceName, LOST_JOB, ONE_KIND_WITHHELD, otherJobWords, shareJob, workPlanRefusal, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, readRefusal, readsNow, jobOfThread, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused, type Reach } from './work/scope'
+export { acrossLink, codeSideIs, confirmFarDesktop, jobHereOf, linkedWorkspaceName, LOST_JOB, ONE_KIND_WITHHELD, otherJobWords, shareJob, workPlanRefusal, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, readRefusal, readsNow, jobOfThread, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused, asksForPlan, planBegins, startedByHim, wholeMaster, oneJob, sameJob, wireJobOf, type Reach } from './work/scope'
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).
@@ -816,12 +816,12 @@ const text = (t: string): { content: [{ type: 'text'; text: string }] } => ({
  *  (sessions.ts selfPin)? A chat at the root that is no master and in no
  *  batch: a code chat with a project (its batch runs its steps on one), and
  *  a Work chat, in a job or in Work Chats (a Work master's batch runs in no
- *  checkout, so it needs no project: batch.ts JOB_BATCH_RULES). A marked
- *  code thread is left out: a job's thread started it, and the batch it
- *  works in is that job's. */
-export function chatPinsItself(thread: Pick<SessionMeta, 'parentId' | 'threadType' | 'isMaster' | 'masterId' | 'projectId' | 'scope' | 'linkFrom'>): boolean {
+ *  checkout, so it needs no project: batch.ts JOB_BATCH_RULES). A chat of a
+ *  job in one of its repos pins itself where he started it himself; one a
+ *  job's thread started works in that job's batch. */
+export function chatPinsItself(thread: Pick<SessionMeta, 'parentId' | 'threadType' | 'isMaster' | 'masterId' | 'projectId' | 'scope' | 'linkFrom'> & Partial<Pick<SessionMeta, 'startedBy' | 'farStarter' | 'routineRunId'>>): boolean {
   if (thread.threadType !== 'chat' || thread.parentId || thread.isMaster || thread.masterId) return false
-  return sessionScopeOf(thread) === 'work' || (!!thread.projectId && !fencedSession(thread))
+  return sessionScopeOf(thread) === 'work' || (!!thread.projectId && (!fencedSession(thread) || !(thread.startedBy || thread.farStarter || thread.routineRunId)))
 }
 /** The setting that remembers his "Remove as master" on a thread: it does not pin itself again (sessions.ts mayPinItself). */
 export const masterDeclinedKey = (sessionId: string): string => `master-declined:${sessionId}`
@@ -2125,11 +2125,12 @@ judgment and user-facing work, low effort for trivial tasks.`
 export const MASTER_MECHANICS = `${playbookCore()}\n\n${BATCH_REPORT}`
 
 /**
- * What follows the block above for a master whose batch came from a job (a Work master, a marked code master): the
- * block was written for a code master, and two of its lines do not hold (docs/agents/workspace-links.md "A batch
- * that came from a job").
+ * What follows the block above for a master that carries a job: the block tells it to write its steps, and they are
+ * his (docs/agents/master-threads.md "A master that carries a job"). `NARROW_MASTER_NOTE` adds what one that a
+ * thread started lacks.
  */
-export const JOB_MASTER_NOTE = `Your batch came from a job, so two things above differ. You write no steps: the list is the land step alone, a Work master's always, and on a code master only the person adds more, from the board. batch_rules sets what follows and the summary; a Work master's batch always lands as they finish. batch_gate is not yours. A Work master's code threads are those it starts with app_start_thread and a linked workspaceId (app_linked_workspaces); each lands its own branch with merge_branch.`
+export const JOB_MASTER_NOTE = `You carry a job, so one thing above differs: the end steps are his. He sets them on the project or on your board; batch_rules sets how the batch lands, what follows and the summary. In a list that is the land step alone, ask him for the gate, release or deploy the work needs. Threads in the job's repos start with app_start_thread and a workspaceId (app_linked_workspaces); each lands its own branch.`
+export const NARROW_MASTER_NOTE = `A thread started you, not he: batch_gate, deploy_watch and move_thread are not yours. The steps run when your threads are done.`
 
 /** A sub-master's one more line: a master in another master's batch
  *  (docs/master-threads.md "Sub-masters"). */
@@ -2150,7 +2151,7 @@ export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' 
   const instructions = `${playbookCore(job)}\n\n${quietAway(session.id) ? `${QUIET_REPORT} ${QUIET_BATCH}` : BATCH_REPORT}`
   // His playbook page (playbook/pages.ts): a top master reads it after its own block; a sub-master hears it through its chain.
   const playbook = registry?.playbookBlockFor?.(live as SessionMeta) ?? ''
-  return `${instructions}${job ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}${playbook ? `\n\n${playbook}` : ''}`
+  return `${instructions}${job ? `\n\n${JOB_MASTER_NOTE}` : ''}${job && !wholeMaster((id) => registry?.get(id), live) ? `\n\n${NARROW_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}${playbook ? `\n\n${playbook}` : ''}`
 }
 
 /** The `playbook` tool's answer for a thread (Claude's app server and the bridge's app.playbook): a chapter, or the list;

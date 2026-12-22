@@ -183,7 +183,7 @@ import { localComputerPlatform } from '@shared/computer/descriptions'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { CrossHostAgents } from './crossHostAgents'
 import type { ProjectPlans } from './projectPlan'
-import { successorPlan, successorRefusal } from './masterSuccessor'
+import { successorPlan, successorRefusal, successorStarterRefusal } from './masterSuccessor'
 import {
   latestTurnRows,
   turnTail,
@@ -202,6 +202,7 @@ import {
   hostServing,
   isMasterSession,
   playbookFor,
+  wholeMaster,
   toolLine,
   // Work's scope rule (work/scope.ts), by way of orchestration.ts: this file loads nothing under work/ but the loader and the input helper (work/load.test.ts).
   codeSideIs,
@@ -224,6 +225,7 @@ import {
   marked,
   needsJobPlacement,
   providerIds,
+  sameJob,
   scopeFactsOf,
   sideOf,
   withinFence,
@@ -479,32 +481,45 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
 /** The code tools' methods: merge, a merge review's findings, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. A Work plan completes as a code plan does (`plan_complete` is not among them). */
 export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.linksPropose', 'app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules', 'app.moveThread', 'app.reviewRequest', 'app.reviewRead'])
 
+/** What a job's master has only where he started it (`workBridgeRefusal`, `batchToolsFor`). */
+const WHOLE_MASTER_METHODS: ReadonlySet<string> = new Set(['app.batchGate', 'app.deployWatch', 'app.moveThread'])
+
 /**
  * Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks
  * (the bridge lists them none). A Work master keeps `batch_rules`, for the batch of code threads it started across a
- * link (batch.ts holds its list to the land step). A marked code thread lands its own branch and plans
- * (`codeToolsHidden`, docs/agents/workspace-links.md); the gate early is refused it.
+ * link (its steps are his alone). A marked code thread lands its own branch and plans
+ * (`codeToolsHidden`, docs/agents/workspace-links.md).
  */
 export function workBridgeRefusal(method: string, params: unknown, get: (sessionId: string) => Pick<SessionMeta, 'scope' | 'isMaster' | 'parentId' | 'linkFrom' | 'openedRepo'> & Partial<Pick<SessionMeta, 'agentType'>> | null | undefined): string | null {
   if (!WORK_HIDDEN_METHODS.has(method)) return null
   const { sessionId } = (params ?? {}) as { sessionId?: unknown }
   const caller = typeof sessionId === 'string' ? get(sessionId) : undefined
   if (method === 'app.linksPropose') return canPropose(caller) ? null : refusesProposal
-  // The gate early, and the box's deploy, are no fenced master's, a marked code master's neither (batch.ts `refusal` says why).
-  if (caller && (method === 'app.batchGate' || method === 'app.deployWatch' || method === 'app.moveThread') && fencedSession(caller) && !codeToolsHidden(caller)) return `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done`
-  if (!caller || !codeToolsHidden(caller, method)) return null
+  if (!caller || !fencedSession(caller)) return null
+  // The gate early, the box's deploy and a move are a job's master's as any master's where he started it (work/scope.ts
+  // `wholeMaster`); batch.ts asks the same again.
+  if (WHOLE_MASTER_METHODS.has(method) && (!codeToolsHidden(caller) || (caller.isMaster && !caller.parentId)))
+    return wholeMaster(get as Parameters<typeof wholeMaster>[0], { ...caller, id: sessionId as string }) ? null : `refused: ${method} is for a master he started, or one a master of his started; a thread of the job started this one`
+  // Council reads a job's branch inside the job's fence (reviews/engine.ts).
+  if ((method === 'app.reviewRequest' || method === 'app.reviewRead') && caller.agentType !== 'reviewer') return null
+  if (!codeToolsHidden(caller, method)) return null
   if (method === 'app.batchRules' && caller.isMaster && !caller.parentId) return null
   return `refused: ${method} is not a tool of a job's thread`
 }
 
 /**
  * What the bridge is told of a fenced thread (scripts/app-mcp-bridge.mjs `listedTools`): a Work thread its scope (with
- * `TEMP_CODE_MASTER`, a Work master is listed its batch's rules); a marked code thread that it is one, which keeps
- * the gate early off its list.
+ * `TEMP_CODE_MASTER`, a Work master is listed its batch's rules); a marked code thread that it is one. `whole`: a master
+ * he started, or a chat of his that may pin itself, which is listed the early gate, the deploy watch and the move.
  */
-export function workScopeEnv(session: Pick<SessionMeta, 'scope' | 'linkFrom' | 'openedRepo'> | null | undefined): Record<string, string> {
+export function workScopeEnv(session: (Pick<SessionMeta, 'scope' | 'linkFrom' | 'openedRepo'> & Partial<Pick<SessionMeta, 'id' | 'isMaster' | 'parentId' | 'agentType'>>) | null | undefined, whole = false): Record<string, string> {
   if (!session || !fencedSession(session)) return {}
-  return { TEMP_CODE_SCOPE: codeToolsHidden(session) ? 'work' : 'marked', ...(session.openedRepo ? { TEMP_CODE_REPO_OPEN: '1' } : {}) }
+  return {
+    TEMP_CODE_SCOPE: codeToolsHidden(session) ? 'work' : 'marked',
+    ...(session.openedRepo ? { TEMP_CODE_REPO_OPEN: '1' } : {}),
+    ...(whole ? { TEMP_CODE_WHOLE_MASTER: '1' } : {}),
+    ...(session.id && offersReviewTools(session as SessionMeta) ? { TEMP_CODE_REVIEWS: '1' } : {})
+  }
 }
 
 /** MCP server entry for a codex thread's config override (config.toml
@@ -558,7 +573,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       ...browserEnv,
       // A Work thread says so to its bridge, which lists less for it (the code tools: merge, plan, batch gate); a marked
       // code thread keeps the code tools but the gate early (docs/agents/workspace-links.md).
-      ...workScopeEnv(row),
+      ...workScopeEnv(row, !!row && (isMaster(row) || mayPin(row)) && isWhole(row)),
       ...(offersProposal(row) ? { TEMP_CODE_LINKS_PROPOSE: '1' } : {}),
       // A prototype is listed pin_look and build_look (the bridge's PROTOTYPE_TOOLS), fixed at spawn: a retype reboots the harness.
       ...(isPrototype(row) ? { TEMP_CODE_PROTOTYPE: '1' } : {}),
@@ -1491,7 +1506,7 @@ async function startThread(
     // Its title is a word too: a caller that may not read it reads the kept label in every refusal,
     // asked before any refusal names it (R1-S8).
     const from = found && !readsNow(scopeFactsOf(reg), reg.get(caller.id) ?? caller, found) ? { ...found, title: FENCED_TITLE } : found
-    const refused = successorRefusal(from)
+    const refused = successorRefusal(from) ?? successorStarterRefusal(from!, reg.get(caller.id) ?? caller, (a, b) => sameJob(scopeFactsOf(reg), a, b))
     if (refused) return refused
     if (!withinFence(scopeFactsOf(reg), reg.get(caller.id) ?? caller, from!)) return `refused: master "${args.from}" ${OUTSIDE_FENCE}. Nothing was started.`
     // A successor archives the old master: a thread may follow only a master of its own kind, never one across a link.
@@ -2364,13 +2379,18 @@ const mayPin = (row: SessionMeta): boolean => registry?.mayPinItself?.(row) ?? c
 
 /** The batch tools a thread's `app` server lists at its spawn: a master's,
  *  and the same ones for a chat that may yet pin itself, which lists them
- *  deferred (appToolsMcp). A thread inside the fence (a Work thread, a
- *  marked code one) has no early gate, no deploy watch and no move, pinned
- *  or not: a Work chat that pins itself is listed what a Work master is. */
-export function batchToolsFor(t: { master: boolean; fenced: boolean; mayPin: boolean }): string[] {
+ *  deferred (appToolsMcp). A thread that carries a job (`fenced`) has them
+ *  too where he started it (`whole`, work/scope.ts `wholeMaster`), else no
+ *  early gate, no deploy watch and no move. No job's thread is started again
+ *  from the box's copy yet (startAgain.ts), so none is listed that. */
+export function batchToolsFor(t: { master: boolean; fenced: boolean; whole?: boolean; mayPin: boolean }): string[] {
   if (!t.master && !t.mayPin) return []
-  return [BATCH_RULES_TOOL_NAME, ...(t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, ...(t.fenced ? [] : [MOVE_THREAD_TOOL_NAME]), NEEDS_YOU_TOOL_NAME]
+  const whole = !t.fenced || !!t.whole
+  return [BATCH_RULES_TOOL_NAME, ...(whole ? [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME] : []), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, ...(t.fenced ? [] : [RESTART_ELSEWHERE_TOOL_NAME]), ...(whole ? [MOVE_THREAD_TOOL_NAME] : []), NEEDS_YOU_TOOL_NAME]
 }
+
+/** Whether a thread, as a master, runs its batch as any master does (work/scope.ts `wholeMaster`). */
+export const isWhole = (session: SessionMeta): boolean => wholeMaster((id) => registry?.get(id), session)
 
 /** A master thread (the pin on its row), which alone gets the batch tools. */
 export function isMaster(session: SessionMeta): boolean {
@@ -2412,9 +2432,11 @@ function reviewSeatMcp(session: SessionMeta): McpSdkServerConfigWithInstance {
   })
 }
 
-/** Whether a thread is offered review_request and review_read: a code thread that is no reviewer of either kind. */
-export function offersReviewTools(session: Pick<SessionMeta, 'id' | 'agentType' | 'scope' | 'linkFrom'>): boolean {
-  return !!reviews() && session.agentType !== 'reviewer' && !isReviewSeat(session.id) && !fencedSession(session)
+/** Whether a thread is offered review_request and review_read: one with a branch to review, or a batch whose threads
+ *  have them, that is no reviewer of either kind. A job's thread with no repo open has neither. */
+export function offersReviewTools(session: Pick<SessionMeta, 'id' | 'agentType' | 'scope' | 'openedRepo' | 'isMaster' | 'parentId'>): boolean {
+  if (!reviews() || session.agentType === 'reviewer' || isReviewSeat(session.id)) return false
+  return sessionScopeOf(session) !== 'work' || !!session.openedRepo || (!!session.isMaster && !session.parentId)
 }
 
 export const REPORT_FINDINGS_SHAPE = {
@@ -2479,7 +2501,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
   // Opening a linked repo adds only merge_branch. The Work scope stays fixed.
   // A marked code thread keeps them, inside the rest of the fence: it lands its own branch (docs/agents/workspace-links.md).
   const master = isMaster(session)
-  const batchTools = batchToolsFor({ master, fenced: fencedSession(session), mayPin: mayPin(session) })
+  const batchTools = batchToolsFor({ master, fenced: fencedSession(session), whole: isWhole(session), mayPin: mayPin(session) })
   const batchTool = <T extends { _meta?: Record<string, unknown> }>(def: T): T => (master ? def : deferredTool(def))
   // Tools few threads call ride by name alone on a thread that builds, plans, researches or runs for a parent, and load
   // on its first tool search for them: of 500 threads on the box in December, 11 started a thread, 18 showed a page and
@@ -2742,14 +2764,18 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
               })
             ),
             // restart_elsewhere: a thread whose computer dropped, started again on another from the box's copy (startAgain.ts).
-            batchTool(
-              tool(RESTART_ELSEWHERE_TOOL_NAME, RESTART_ELSEWHERE_TOOL_DESCRIPTION, RESTART_ELSEWHERE_SHAPE, async (args) => {
-                const b = batches()
-                const live = registry?.get(session.id) ?? session
-                return text(b ? await b.restartElsewhereTool(live, args) : 'refused: batches are not available here')
-              })
-            ),
-            // move_thread: a thread of the batch, at rest, to another of his computers (lane N5); never a job's batch.
+            ...(batchTools.includes(RESTART_ELSEWHERE_TOOL_NAME)
+              ? [
+                  batchTool(
+                    tool(RESTART_ELSEWHERE_TOOL_NAME, RESTART_ELSEWHERE_TOOL_DESCRIPTION, RESTART_ELSEWHERE_SHAPE, async (args) => {
+                      const b = batches()
+                      const live = registry?.get(session.id) ?? session
+                      return text(b ? await b.restartElsewhereTool(live, args) : 'refused: batches are not available here')
+                    })
+                  )
+                ]
+              : []),
+            // move_thread: a thread of the batch, at rest, to another of his computers (lane N5).
             ...(batchTools.includes(MOVE_THREAD_TOOL_NAME)
               ? [
                   batchTool(

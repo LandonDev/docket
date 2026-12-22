@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, resolve, sep } from 'node:path'
-import { applyOps, approve, begun, emptyPlan, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type PlanView, type RunPlan, type ThreadDraft } from '@shared/runPlan'
+import { applyOps, approve, beginItself, begun, emptyPlan, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type PlanView, type RunPlan, type ThreadDraft } from '@shared/runPlan'
 import type { PlanChangeArg, PlanThreadArg, PlanThreadsArgs } from '@shared/contract-runplan'
 import type { RolePick } from '@shared/standingRules'
 import type { ThreadType } from '@shared/domain'
@@ -30,6 +30,8 @@ export interface ToolDeps {
   readFile(path: string, root: string): string | null
   /** the hash his approval of a thread holds (runner.ts `facts`): the same one Start uses */
   hash(plan: RunPlan, thread: PlanThread): string
+  /** how a plan of this master begins (work/scope.ts `planBegins`, his `askPlan`); absent: it waits for his Start */
+  begins?(masterId: string): 'now' | 'starter' | 'ask'
   /** his press made early: look at the plan now */
   started?(masterId: string): void
   /** how the plan reads now, for the notes beside each row where it differs from his ways */
@@ -275,6 +277,7 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
   }
   let plan: RunPlan
   let approvedByGo: string[] = []
+  const begins = deps.begins?.(masterId) ?? 'ask'
   try {
     const { ops, briefs } = opsOf(before ?? emptyPlan(masterId), args, caller, deps.readFile)
     if (!ops.length) return `noted: nothing changed. The plan is at rev ${before?.rev ?? 0}.`
@@ -287,7 +290,8 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
         const why = deps.check(caller, t)
         if (why) throw new PlanRefused(`"${t.title}": ${why.replace(/^refused:\s*/, '')}`)
       }
-      return next
+      const { itself: _itself, ...filed } = next
+      return begins === 'ask' ? filed : { ...filed, itself: true }
     })
     // A go he gave with his message before this proposal: his press, made early, spent here. Only an armed one: a go
     // that came into the turn this call is part of stays unarmed, since this proposal may predate his words.
@@ -305,6 +309,12 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
         return rest
       })
     }
+    // It begins by itself: the host lets it go in the write after the filing, and the look that follows starts it.
+    if (begins === 'now')
+      plan = deps.store.write(masterId, { by: 'host', via: 'itself', quiet: true, op: 'Began by itself' }, (p) => {
+        const out = beginItself(p, (t) => deps.hash(p, t), now)
+        return out.approved.length ? out.plan : p
+      })
   } catch (err) {
     if (err instanceof PlanRefused || err instanceof ToolRefused || err instanceof StaleRev) return `refused: ${err.message}`
     throw err
@@ -314,7 +324,11 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
   const head = `noted: run plan rev ${plan.rev}, ${live.length} thread${live.length === 1 ? '' : 's'}${plan.rounds.length > 1 ? ` in ${plan.rounds.length} rounds` : ''}. Use these ids to change it (changes) and pass basedOn: ${plan.rev}.`
   const tail = approvedByGo.length
     ? `He said go with his message: the host starts ${approvedByGo.length === 1 ? 'it' : 'them'} now, in order, and tells you their ids.`
-    : 'It waits for his Start. End your turn; the host tells you when it starts them.'
+    : begins === 'now'
+      ? 'It begins now, by itself: the host starts the threads in order, by round, wait and cap, and tells you their ids. End your turn.'
+      : begins === 'starter'
+        ? 'It begins by itself once the batch of the master that started you has begun. End your turn; the host tells you when it starts them.'
+        : 'It waits for his Start. End your turn; the host tells you when it starts them.'
   // His ways beside each row, as the card shows them, so the master can mend a row before he looks.
   const view = deps.view?.(plan)
   const notesOf = (id: string): string[] => view?.threads.find((v) => v.id === id)?.notes ?? []

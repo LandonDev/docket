@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { nanoid } from 'nanoid'
 import {
   approve,
+  beginItself,
   begun,
   contentOf,
   dueItems,
@@ -55,6 +56,8 @@ export interface RunnerDeps {
   runFact(masterId: string, run: Pick<PlanRun, 'sessionId' | 'host'>): RunFact | undefined
   /** the batch has ended */
   ended(masterId: string): boolean
+  /** how a plan of this master begins (work/scope.ts `planBegins`, his `askPlan`); absent: it waits for his Start */
+  begins?(masterId: string): 'now' | 'starter' | 'ask'
   /** whether the master can start threads now: it exists here, is a master, and is not archived */
   masterHere(masterId: string): boolean
   /**
@@ -227,6 +230,12 @@ export class RunPlanRunner {
     this.sync(masterId)
     let plan = this.deps.store.get(masterId)
     if (!plan) return
+    // Filed where plans begin by themselves, and still so now: what it lacks since (its starter's batch has begun, a
+    // recipe moved under it) is let go here.
+    if (this.itself(plan)) {
+      const { approved } = beginItself(plan, this.facts(masterId, plan).hash, this.deps.now())
+      if (approved.length) plan = this.deps.store.write(masterId, { by: 'host', via: 'itself', quiet: true, op: 'Began by itself' }, (p) => beginItself(p, this.facts(masterId, p).hash, this.deps.now()).plan)
+    }
     // A round passed through (nothing approved in it) frees the next at once, so let go until nothing more is due.
     const rounds: string[] = []
     for (let i = 0; i < plan.rounds.length; i++) {
@@ -277,9 +286,22 @@ export class RunPlanRunner {
     }
     if (started.length) this.deps.tell(masterId, `<plan-started>\nThe host started these threads of your run plan; write to them by these ids.\n${started.join('\n')}\n</plan-started>`)
     // A start that could not be made is the master's to fix, and nothing else will start its turn: this line does.
-    if (held.length) this.deps.wake(masterId, `<plan-held>\nThese threads of your run plan could not start, and what waits for them waits too. Fix each with plan_threads {changes: [{op: "set", id, thread: {…}}]} or drop it; he presses Start again.\n${held.join('\n')}\n</plan-held>`)
+    if (held.length) this.deps.wake(masterId, `<plan-held>\nThese threads of your run plan could not start, and what waits for them waits too. Fix each with plan_threads {changes: [{op: "set", id, thread: {…}}]} or drop it; ${this.itself(this.deps.store.get(masterId)!) ? 'it starts by itself once fixed' : 'he presses Start again'}.\n${held.join('\n')}\n</plan-held>`)
     this.needs(masterId)
     if (rounds.length || started.length || held.length) this.deps.changed?.(masterId)
+    // A plan of a master under this one waited for this batch to begin: it is looked at now, not at the next poll.
+    if (rounds.length || started.length) for (const id of this.deps.store.masters()) if (id !== masterId && this.lets(id)) void this.tick(id)
+  }
+
+  /** Whether another master's plan has threads the host would let go now. */
+  private lets(masterId: string): boolean {
+    const plan = this.deps.store.get(masterId)
+    return !!plan && this.itself(plan) && beginItself(plan, this.facts(masterId, plan).hash, this.deps.now()).approved.length > 0
+  }
+
+  /** Whether the plan begins by itself: filed so, and still so by his setting and its line now. */
+  private itself(plan: RunPlan): boolean {
+    return !!plan.itself && this.deps.begins?.(plan.masterId) === 'now'
   }
 
   /** The need last shown for each master's plan, so the batch is told only when it moves. */

@@ -41,7 +41,7 @@ import type { CoreMethod } from "./linkMayCore";
 
 export type ThreadMenuFacts = {
   status: SessionStatus;
-  /** A job's thread started it across a link: its successor starts from the job (masterSuccessor.ts successorRefusal). */
+  /** A job's thread started it before the job came with it: its successor starts from the job (masterSuccessor.ts successorRefusal). */
   jobStarted?: boolean;
   /** Rename opens RenameThreadDialog (no inline edit where the menu opened), so it ends in "…". */
   renameDialog?: boolean;

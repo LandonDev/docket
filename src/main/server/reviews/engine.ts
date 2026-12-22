@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import type { SessionMeta } from '@shared/events'
 import { ReviewRequestSchema, ReviewReadSchema, reviewOpen, summaryOf, type Review, type ReviewFinding, type ReviewRequest, type ReviewSeat, type ReviewsListParams, type ReviewSummary, type WorkKind } from '@shared/contract-reviews'
-import { fencedSession } from '@shared/work/ids'
+import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { BUILT_IN_RECIPES, DEFAULT_RECIPE_ID, recipeNamed, recipeProblems, roundVerdict, seatLabel, type Recipe } from '@shared/reviewRecipe'
+import { openedReposOf } from '@shared/openedRepos'
 import type { MergeBundle } from '../mergeBranch'
 import type { SessionRegistry } from '../sessions'
 import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
@@ -50,6 +51,8 @@ export interface ReviewsDeps {
   store: ReviewStore
   registry: Pick<SessionRegistry, 'create' | 'send' | 'get' | 'eventsRange' | 'interrupt' | 'onMeta' | 'getProject' | 'nextSteer' | 'deliverAgentReport'> &
     Partial<Pick<SessionRegistry, 'onRemoved'>>
+  /** Whether two fenced threads carry the very same job (work/scope.ts `sameJob`); absent: none do. */
+  sameJob?: (a: SessionMeta, b: SessionMeta) => boolean
   git: Git
   /** The checks a seat must pass, for the thread reviewed (his rules are its workspace's). */
   canRun: CanRunDeps | ((thread: SessionMeta | undefined) => CanRunDeps)
@@ -85,10 +88,16 @@ interface Live {
 }
 
 /** Why a thread may not ask for a review in this build, or null. */
-export function requestRefusal(caller: Pick<SessionMeta, 'agentType' | 'scope' | 'linkFrom'>, isSeat: boolean): string | null {
-  if (isSeat || caller.agentType === 'reviewer') return `refused: a reviewer does not ask for reviews; call ${REPORT_REVIEW_TOOL_NAME} with your own.`
-  // A Work or project thread's material needs a fenced reviewer and the Work rules around it: not in this build.
-  if (fencedSession(caller)) return 'refused: review_request does not review a Work or project thread yet; review it by hand as before.'
+export function requestRefusal(caller: Pick<SessionMeta, 'agentType'>, isSeat: boolean): string | null {
+  return isSeat || caller.agentType === 'reviewer' ? `refused: a reviewer does not ask for reviews; call ${REPORT_REVIEW_TOOL_NAME} with your own.` : null
+}
+
+/** The thread a branch of its own names (work/links/rule.ts `linkBranch`: `tc/link-<id>`, or `tc/link-<id>-<link>` for a repo it opened). */
+function threadOfBranch(branch: string, get: (id: string) => SessionMeta | null | undefined): SessionMeta | null {
+  for (let id = /^tc\/link-([\w-]+)$/.exec(branch.trim())?.[1] ?? ''; id; id = id.slice(0, Math.max(id.lastIndexOf('-'), 0))) {
+    const found = get(id)
+    if (found) return found
+  }
   return null
 }
 
@@ -196,11 +205,14 @@ export class Reviews {
     const refused = requestRefusal(caller, this.isSeat(caller.id))
     if (refused) return refused
     let thread = caller
-    if (args.thread && args.thread !== caller.id) {
-      const child = this.deps.registry.get(args.thread)
-      if (!child || (child.masterId !== caller.id && child.parentId !== caller.id)) return `refused: ${args.thread} is not a thread of yours to review.`
+    // A master that names a batch thread's own branch means that thread: a job's threads each work on one of their own.
+    const named = args.thread ?? (caller.isMaster && args.branch ? threadOfBranch(args.branch, (id) => this.deps.registry.get(id))?.id : undefined)
+    if (named && named !== caller.id) {
+      const child = this.deps.registry.get(named)
+      if (!child || (child.masterId !== caller.id && child.parentId !== caller.id)) return `refused: ${named} is not a thread of yours to review.`
       const why = requestRefusal(child, this.isSeat(child.id))
       if (why) return why
+      if (!this.mayRead(caller, child)) return `refused: ${named} is a job's thread, and a review of it is read inside that job; it asks for its own.`
       thread = child
     }
     // One call at a time per thread from here to its review's start: two at once make one review, never two.
@@ -231,6 +243,10 @@ export class Reviews {
       this.stop(open.id)
       return { said: `Stopped review ${open.id}. Nothing it found is lost; call ${REVIEW_REQUEST_TOOL_NAME} again for a fresh one.` }
     }
+    // One review a thread: another branch of its (a second repo it opened) is not read as the one under review.
+    const asked = args.branch?.trim()
+    if (open?.subject.kind === 'branch' && asked && asked !== open.subject.branch)
+      return `refused: this thread's review of ${open.subject.branch} is still open. Finish it, or stop it with cancel: true, then ask for ${asked}.`
     if (open?.state === 'reading') return { joined: open.id }
     if (open?.state === 'waiting') return { said: roundResult(open, this.now()) }
     return open?.state === 'fixing' ? this.again(thread, open, args) : this.begin(caller, thread, args)
@@ -251,7 +267,8 @@ export class Reviews {
     const parsed = ReviewReadSchema.safeParse(raw ?? {})
     if (!parsed.success) return 'refused: give the finding\'s id, as `id` (M1, S2)'
     const review = parsed.data.review ? this.deps.store.get(parsed.data.review) : this.deps.store.newestFor(caller.id)
-    const mine = review && (review.sessionId === caller.id || review.masterId === caller.id || this.deps.registry.get(review.sessionId)?.parentId === caller.id)
+    const subject = review ? this.deps.registry.get(review.sessionId) : null
+    const mine = review && (review.sessionId === caller.id || ((review.masterId === caller.id || subject?.parentId === caller.id) && this.mayRead(caller, subject)))
     if (!review || !mine) return 'refused: no review of yours by that id.'
     const f = review.findings.find((x) => x.id.toLowerCase() === parsed.data.id.toLowerCase())
     if (!f) return `No finding ${parsed.data.id} in review ${review.id}. It has: ${review.findings.map((x) => x.id).join(', ') || 'none'}.`
@@ -308,15 +325,30 @@ export class Reviews {
     this.timers.clear()
   }
 
+  /**
+   * Whether a thread may read another's review: a review of a job's thread holds the job's words, so only the thread
+   * itself and threads of the same job do (docs/agents/workspace-links.md "Reach between threads").
+   */
+  private mayRead(reader: SessionMeta, subject: SessionMeta | null | undefined): boolean {
+    if (subject?.id === reader.id) return true
+    return !!subject && (!fencedSession(subject) || (fencedSession(reader) && !!this.deps.sameJob?.(reader, subject)))
+  }
+
   // ── starting ────────────────────────────────────────────────────────
 
   private async subjectOf(thread: SessionMeta, branchAsked: string | undefined): Promise<{ repo: string; bundle: MergeBundle } | string> {
-    const project = thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
-    const repo = project?.cwd ?? thread.cwd
-    const target = project?.branch ?? (await this.deps.git.defaultBranchOf(repo))
-    if (!target) return `refused: ${repo} has no project branch and no master or main to review against.`
-    const own = await this.deps.git.branchOf(thread.cwd)
     const asked = branchAsked?.trim()
+    // A thread works on a private branch in each repo it opened to change (work/repoOpen.ts): the branch names which. With
+    // none named it is the thread's own checkout, or the first it opened where its own folder is no repo.
+    const work = sessionScopeOf(thread) === 'work'
+    const writes = openedReposOf(thread).filter((r) => r.mode === 'write')
+    const opened = writes.find((r) => r.branch === asked) ?? (work ? writes[0] : undefined)
+    if (!opened && work) return 'refused: this thread has no repo open, so there is no branch to review. Open one with repo_open, or name a thread of yours in `thread`.'
+    const project = !opened && thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
+    const repo = opened?.base ?? project?.cwd ?? thread.cwd
+    const target = opened?.target ?? project?.branch ?? (await this.deps.git.defaultBranchOf(repo))
+    if (!target) return `refused: ${repo} has no project branch and no master or main to review against.`
+    const own = await this.deps.git.branchOf(opened?.cwd ?? thread.cwd)
     // A thread's review is of its own branch: a thread on a branch of its own names no other. One that sits on the
     // project branch (it has none of its own) names the branch it built.
     if (asked && own && own !== target && asked !== own) return `refused: this thread works on ${own}; review_request reviews that branch, not ${asked}.`
@@ -499,6 +531,8 @@ export class Reviews {
           this.deps.store.putSeat(review.id, { ...seat, reviewerId, state: 'reading', beganAt: this.now() })
         }
       }
+      // A job's thread is read inside the job's fence or not at all: the seat's own row says so before it hears a word.
+      if (fencedSession(live) && !fencedSession(this.deps.registry.get(reviewerId) ?? {})) throw new Error("its reviewer was not made inside the job's fence")
       await this.deps.registry.send(reviewerId, brief)
     } catch (err) {
       run.reports.delete(reviewerId)

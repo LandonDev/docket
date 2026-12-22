@@ -1721,6 +1721,28 @@ describe('CrossHostThreads: a landing handshake cut off by its host exiting (R3-
   })
 })
 
+describe("CrossHostThreads: a job's master on another computer adopts a thread of its job here", () => {
+  const adopt = async (thread: Partial<SessionMeta>, args: object, by: Partial<CrossHostCaller> = {}, own = true) => {
+    const { svc, registry } = service()
+    const joined: unknown[][] = []
+    Object.assign(registry, {
+      listWorkspaces: () => [{ id: 'j', name: 'Cosmic', kind: 'work', sector: 'cosmic' }, { id: 'p', name: 'Purdue', kind: 'work', sector: 'purdue' }],
+      projectMovePeer: () => ({ name: 'box', allowed: own, relay: false }),
+      setBatchMembership: (...a: unknown[]) => void joined.push(a)
+    })
+    registry.sessions.set('t', { id: 't', title: 'T', parentId: null, status: 'idle', scope: 'work', workspaceId: 'j', cwd: '/x', ...thread } as SessionMeta)
+    const answer = await svc.handle('thread.adopt', { caller: { ...caller, fenced: true, ...by }, args: { sessionId: 't', masterId: 'm', ...args } }, ctx).then(() => 'adopted', (e: Error) => e.message)
+    return { answer, joined }
+  }
+  it('its own job alone, asked by one of his own computers for a thread inside the fence', async () => {
+    const job = { job: { sector: 'cosmic' } }
+    expect(await adopt({}, job)).toEqual({ answer: 'adopted', joined: [['t', 'm', { sameJob: true }]] })
+    const refused = [await adopt({}, {}), await adopt({}, { job: { sector: 'other' } }), await adopt({}, job, { fenced: false }), await adopt({}, job, {}, false), await adopt({ workspaceId: 'p' }, { job: { sector: 'purdue' } }), await adopt({ scope: undefined, workspaceId: undefined }, job)]
+    expect(refused.map((r) => r.answer)).toEqual([expect.stringMatching(/a master outside that job takes none/), ...Array(5).fill(expect.stringMatching(/not a thread of that master's job/))])
+    expect(refused.flatMap((r) => r.joined)).toEqual([])
+  })
+})
+
 describe("CrossHostThreads: a marked thread's landing reads its link", () => {
   afterEach(() => setLinkSource({ host: '', rows: () => [] }))
   const link = (codeWorkspaceId: string): WorkspaceLink => ({ id: `l-${codeWorkspaceId}`, workHost: MAC, workWorkspaceId: 'job', workName: 'Purdue', workSector: null, codeHost: MAC, codeWorkspaceId, codeLinkId: null, codeName: 'Site', madeAt: 1 })

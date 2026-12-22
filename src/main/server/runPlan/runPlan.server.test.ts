@@ -61,7 +61,8 @@ const ask = async (c: ProbeClient, method: string, params: unknown): Promise<Ans
 
 /** A master with a two-round plan it proposed through its own tool: `a` in round one, `b` in round two on his press. */
 async function planned(title: string): Promise<{ id: string; rev: number }> {
-  const master = await server.registry.create({ cwd: root, master: true, title }, { eager: false })
+  // His limit on: this master's plan waits for his Start (standingRules.ts `askPlan`).
+  const master = await server.registry.create({ cwd: root, master: true, title, threadRules: { standing: { askPlan: true } } }, { eager: false })
   const said = runPlans()!.propose(server.registry.get(master.id)!, PlanThreadsArgsSchema.parse({
     rounds: [{ id: 'r1' }, { id: 'r2', begins: 'press' }],
     threads: [{ id: 'a', title: 'Thread A', threadType: 'research', brief: 'do A' }, { id: 'b', title: 'Thread B', threadType: 'research', round: 'r2', brief: 'do B' }]
@@ -300,3 +301,45 @@ it('refuses a master that keeps a run plan its own start (it reads no Away, so A
   expect(await appStartThread(server.registry, server.registry.get(free.id)!, args).catch((e: Error) => e.message)).not.toBe(PLAN_FIRST_REFUSAL)
   setPlanFirst(false)
 }, 60_000)
+
+it('with his limit off a plan of a master he started begins as it is filed; one of a master a thread started waits for his Start', async () => {
+  const registry = server.registry
+  const file = (id: string): string => runPlans()!.propose(registry.get(id)!, PlanThreadsArgsSchema.parse({ threads: [{ id: 'a', title: `Of ${id}`, threadType: 'research', brief: 'do A' }] }))
+  const his = await registry.create({ cwd: root, master: true, title: 'His own' }, { eager: false })
+  expect(file(his.id)).toMatch(/It begins now, by itself/)
+  await vi.waitFor(() => expect(batchOf(his.id).map((t) => t.title)).toEqual([`Of ${his.id}`]))
+  const helper = await registry.create({ cwd: root, threadType: 'research', title: 'A helper' }, { eager: false })
+  const under = await registry.create({ cwd: root, master: true, title: 'Of a helper', startedBy: helper.id }, { eager: false })
+  expect(file(under.id)).toMatch(/It waits for his Start/)
+  // A master his master started begins too: that batch has begun, since it holds this very thread.
+  const sub = await registry.create({ cwd: root, master: true, title: 'Of his master', startedBy: his.id }, { eager: false })
+  expect(file(sub.id)).toMatch(/It begins now, by itself/)
+  await runPlans()!.runner.tick(under.id)
+  expect(batchOf(under.id)).toEqual([])
+})
+
+it('his limit is set and lifted by his own press alone', async () => {
+  const m = await planned('A limit of his')
+  const bare = await openClient(localUrl(server), 10000, { hello: true })
+  const window = await openClient(localUrl(server), 10000, { hello: true })
+  try {
+    window.say(windowText(SECRET))
+    const lift = { sessionId: m.id, threadRules: { standing: { askPlan: false } } }
+    expect(errorOf(await ask(bare, 'session.setThreadRules', lift))).toBeTruthy()
+    // Nor at a thread's birth: a master under this one would be past the limit.
+    const born = { cwd: root, master: true, title: 'Born past it', threadRules: { standing: { askPlan: false } } }
+    expect(errorOf(await ask(bare, 'session.create', born))).toMatch(/his own press/)
+    expect(server.registry.masterRules.effectiveOf(m.id).askPlan).toBe(true)
+    // A save from a window older than the limit names no such field, and leaves it as it was.
+    expect((await ask(window, 'session.setThreadRules', { sessionId: m.id, threadRules: { standing: { tests: 'suite' } } }))?.ok).toBe(true)
+    expect(server.registry.masterRules.effectiveOf(m.id)).toMatchObject({ askPlan: true, tests: 'suite' })
+    // The master's own tool has no field for it.
+    server.registry.patchStanding(m.id, { ask: 'interview', askPlan: false } as never)
+    expect(server.registry.masterRules.effectiveOf(m.id).askPlan).toBe(true)
+    expect((await ask(window, 'session.setThreadRules', lift))?.ok).toBe(true)
+    expect(server.registry.masterRules.effectiveOf(m.id).askPlan).toBeUndefined()
+  } finally {
+    bare.close()
+    window.close()
+  }
+})

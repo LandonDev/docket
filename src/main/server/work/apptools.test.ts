@@ -94,7 +94,7 @@ afterEach(async () => {
 })
 
 describe('the tools a Work thread is listed', () => {
-  it('no merge, and for a master no gate: its batch rules and the two that manage its threads; a code thread lists what it did', async () => {
+  it('no merge until a repo is open; a chat of his that may pin itself, and a master he started, have a batch\'s tools but the start again; a code thread lists what it did', async () => {
     expect(Object.keys(toolsOf(code))).toContain('merge_branch')
     expect(Object.keys(toolsOf(work))).not.toContain('merge_branch')
     expect(Object.keys(toolsOf(chat))).not.toContain('merge_branch')
@@ -106,18 +106,22 @@ describe('the tools a Work thread is listed', () => {
     expect(names(build)).toEqual(fenced)
     expect(names({ ...work, masterId: build.id })).toEqual(fenced)
     // A Work chat at the root may pin itself (orchestration.ts chatPinsItself), in a job or in Work Chats: it is listed what a Work
-    // master is of a batch, each one refused until the pin (batch.ts refusal), and no gate, deploy watch or move. This code chat has
-    // no project, so it lists none.
-    const mayPin = ['adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'playbook', 'restart_elsewhere']
+    // master is of a batch, each one refused until the pin (batch.ts refusal). This code chat has no project, so it lists none.
+    const mayPin = ['adopt_thread', 'archive_threads', 'batch_gate', 'batch_rules', 'deploy_watch', 'move_thread', 'needs_you', 'plan_threads', 'playbook']
     expect(names(work)).toEqual([...fenced, ...mayPin].sort())
     expect(names(chat)).toEqual(names(work))
-    for (const name of ['batch_gate', 'deploy_watch', 'move_thread']) expect(names(work)).not.toContain(name)
+    expect(names(work)).not.toContain('restart_elsewhere')
     registry.setMaster(work.id, true)
     registry.setMaster(code.id, true)
     const batch = ['batch_gate', 'batch_rules', 'adopt_thread', 'archive_threads']
     expect(batch.filter((n) => names(registry.get(code.id)!).includes(n))).toEqual(batch)
-    // A Work master runs the batch of code threads it started across a link: the rules are its, the gate a code batch's.
-    expect(batch.filter((n) => names(registry.get(work.id)!).includes(n))).toEqual(['batch_rules', 'adopt_thread', 'archive_threads'])
+    // A job's master he started has the same; one a thread started has no early gate.
+    expect(batch.filter((n) => names(registry.get(work.id)!).includes(n))).toEqual(batch)
+    expect(workBridgeRefusal('app.batchGate', { sessionId: work.id }, (id) => registry.get(id))).toBeNull()
+    const under = await registry.create({ threadType: 'chat', workspaceId: purdueId, startedBy: build.id })
+    registry.setMaster(under.id, true)
+    expect(batch.filter((n) => names(registry.get(under.id)!).includes(n))).toEqual(['batch_rules', 'adopt_thread', 'archive_threads'])
+    expect(workBridgeRefusal('app.batchGate', { sessionId: under.id }, (id) => registry.get(id))).toMatch(/for a master he started/)
   })
 
   it("the app refuses a Work thread's code-tool calls whichever harness asks, and a code thread's pass on", () => {
