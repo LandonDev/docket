@@ -4582,15 +4582,19 @@ export async function startServer(
         // Idle is not rest while a helper works under it, its landing runs or is held, or its start is still out.
         // Nor while a review of it is open (its seats run beside it on this computer and report to it here).
         busy: m.local
-          ? (m.local.background?.agents.length ?? 0) > 0 || !!m.local.landing || engineReviewing(m.local.id) || batchRuns.settledMember(masterId, m.id)
+          ? (m.local.background?.agents.length ?? 0) > 0 || !!m.local.landing || engineReviewing(m.local.id) || batchRuns.settledMember(masterId, m.id) ||
+            // Whatever the registry itself would refuse a move for: a command still running under it, an approval or
+            // a message waiting, a last turn still settling.
+            registry.moveBlocker(m.local.id) !== null
           : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id),
         // Its own worktree by this computer's ledger; null for a far thread and for one that holds a server, an
         // instance, a simulator or a computer session, or whose work is in the shared checkout.
+        // Its own project's link: a target must hold that project, which is not always its master's.
+        project: m.local?.projectId ? (registry.getProject(m.local.projectId)?.linkId ?? null) : null,
         cwd: m.local
           ? workFolderOf(m.local, (m.local.projectId ? registry.getProject(m.local.projectId)?.cwd : null) ?? null, resources.list(m.local.id), environmentId, existsSync)
           : null
       })),
-    projectOf: (master) => (master.projectId ? (registry.getProject(master.projectId)?.linkId ?? null) : null),
     movable: (id) => crossHostAgents.movable(id),
     markMovable: (id) => crossHostAgents.markMovable(id),
     move: (masterId, id, to, cwd) => batchRuns.moveForLoad(masterId, id, to, cwd),

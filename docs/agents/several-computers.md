@@ -1174,7 +1174,7 @@ is moved to one of his computers with room, by the app, and its master's model i
   two of its own reads, never one reading seen twice): its threads at rest that the app may place, has not moved
   in the last 15 minutes (`MOVE_EVERY_MS`) and was not refused a moment ago, until two have left it within the
   minute (`MOVES_PER_PASS`, `MOVE_WINDOW_MS`: the time a load average takes to move); each to the first computer
-  in his order (the default order where he set none) that is his own, reachable, holds the project, is not tight
+  in his order (the default order where he set none) that is his own, reachable, holds the thread's own project (not always its master's), is not tight
   at this read, has room by the table's second column (`hasRoom`: memory under 75%, a load under 1 a core, cores
   under 70% busy, the loop under 100 ms behind), has a slot left after the moves already chosen, has taken
   fewer than two within the minute, and serves the thread as it runs (its catalog holds the thread's provider,
@@ -1184,7 +1184,9 @@ is moved to one of his computers with room, by the app, and its master's model i
   is in are read in this computer's resources ledger. A thread on another tight computer is moved by that
   computer's own mover, where its master is; one whose master is elsewhere stays (a limit, named under Not built).
 - **At rest** is `idle` with no helper at work under it, no landing under way or held, no review of it open (its
-  seats run beside it on this computer and report to it here), and no start still out. A
+  seats run beside it on this computer and report to it here), no start still out, and nothing the registry itself
+  refuses a move for (`moveBlocker`: an approval or a message waiting, a last turn still settling, and now a
+  command still running after its turn, which a move would kill; that refusal holds for every move, his too). A
   running thread never moves; nor one that asks him something, is paused, stopped, errored or done.
 - **What it carries** (`workFolderOf`). A build thread starts in the project's shared checkout and makes a worktree
   of its own; a move by default carries the folder a thread started in. So the app's move names the folder: the

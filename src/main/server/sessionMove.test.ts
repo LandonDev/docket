@@ -516,6 +516,34 @@ describe('the branch travels', { timeout: 20_000 }, () => {
     expect(git(boxProject(), 'rev-parse', 'HEAD')).toBe(head)
   })
 
+  it("a move that names the thread's own worktree carries that worktree, though the thread is recorded in the shared checkout: its branch and changes land, and nothing of the shared checkout crosses", async () => {
+    repos()
+    seedBox()
+    // A build thread as the batch starts it: recorded in the project's shared checkout, its work in a worktree it made.
+    const wt = join(macProject(), '.claude', 'worktrees', 'ios-home')
+    const head = featureOn(wt, true)
+    // The shared checkout holds someone else's uncommitted work.
+    put(join(macProject(), 'src', 'theirs.ts'), 'export const theirs = 1\n')
+    seedMac()
+    expect(mac.store.getSession(ROOT)?.cwd).toBe(macProject())
+
+    const out = await mac.mover.move({ sessionId: ROOT, to: BOX, cwd: wt })
+    const boxWt = join(boxProject(), '.claude', 'worktrees', 'ios-home')
+    expect(out.branch).toMatchObject({ branch: 'ios/home', head, worktree: true, dirty: ['src/a.ts', 'notes.md'] })
+    expect(out.branch!.landing).toMatchObject({ mode: 'worktree', cwd: boxWt, created: true, patch: 'applied' })
+    expect(box.store.getSession(ROOT)?.cwd).toBe(boxWt)
+    expect(git(boxWt, 'rev-parse', 'HEAD')).toBe(head)
+    expect(git(boxWt, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('ios/home')
+    expect(status(boxWt)).toEqual([' M src/a.ts', '?? notes.md'])
+    // The box's own checkout is as it was: still on master, clean, and their file never crossed.
+    expect(git(boxProject(), 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('master')
+    expect(status(boxProject()).filter((l) => !l.includes('.claude/'))).toEqual([])
+    expect(existsSync(join(boxProject(), 'src', 'theirs.ts'))).toBe(false)
+    expect(existsSync(join(boxWt, 'src', 'theirs.ts'))).toBe(false)
+    // And the Mac's shared checkout still holds it, untouched.
+    expect(status(macProject()).filter((l) => !l.includes('.claude/'))).toEqual(['?? src/theirs.ts'])
+  })
+
   it('a cwd that is not a checkout moves as before: no branch, the dirty list only', async () => {
     seedMac()
     seedBox()

@@ -138,6 +138,15 @@ it('the sweep leaves a harness that holds a background exec session, and frees i
   expect(await registry.sweepIdle(later)).toEqual([id])
 })
 
+it('a thread whose command still runs after its turn is not moved to another computer: the move would kill it', async () => {
+  const id = await ran('codex')
+  expect(registry.moveBlocker(id)).toBeNull()
+  held.add(id)
+  expect(registry.moveBlocker(id)).toBe('the thread still runs a command; wait for it to end')
+  held.delete(id)
+  expect(registry.moveBlocker(id)).toBeNull()
+})
+
 describe("the model's own sleep", () => {
   it('reads "Waiting 30m" with its start and end, never quiet', async () => {
     const s = await registry.create({ cwd: root, provider: 'codex', model: 'gpt-6.2-sol' })

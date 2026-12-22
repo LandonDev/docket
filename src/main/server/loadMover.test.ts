@@ -155,7 +155,7 @@ function entry(id: string, o: { used?: number; lagMs?: number; tight?: boolean; 
   } as HostEntry
 }
 
-function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; movable?: (id: string) => boolean; refuse?: string; project?: string | null; reachable?: (id: string) => boolean; unadopted?: boolean; serves?: (host: string, threadId: string) => boolean }) {
+function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; movable?: (id: string) => boolean; refuse?: string; reachable?: (id: string) => boolean; unadopted?: boolean; serves?: (host: string, threadId: string) => boolean }) {
   const settings = new Map<string, string>()
   const moves: { id: string; to: string; cwd?: string }[] = []
   const told: string[] = []
@@ -171,7 +171,6 @@ function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: bool
     serves: o.serves ?? (() => true),
     masters: () => [master],
     members: () => o.members,
-    projectOf: () => (o.project === undefined ? P : o.project),
     movable: o.movable ?? (() => true),
     markMovable: (id) => marked.push(id),
     move: async (_masterId, id, to, cwd) => {
@@ -200,7 +199,7 @@ function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: bool
 }
 
 const WT = (id: string): string => `/srv/work/docket/.claude/worktrees/${id}`
-const member = (id: string, over: Partial<MoverMember> = {}): MoverMember => ({ id, sessionId: id, environmentId: null, title: `Thread ${id}`, status: 'idle', busy: false, cwd: WT(id), ...over })
+const member = (id: string, over: Partial<MoverMember> = {}): MoverMember => ({ id, sessionId: id, environmentId: null, title: `Thread ${id}`, status: 'idle', busy: false, cwd: WT(id), project: P, ...over })
 const tightBox = (): HostEntry[] => [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI), entry(BOOK)]
 
 describe('LoadMover', () => {
@@ -260,9 +259,17 @@ describe('LoadMover', () => {
     expect(nowhere.moves.map((m) => [m.id, m.to])).toEqual([['claude', MINI]])
   })
 
+  it("a target must hold the thread's own project, which is not always its master's", async () => {
+    // The mini holds the batch's project and not the second one; the MacBook holds both.
+    const book = entry(BOOK)
+    book.facts.checkouts = { at: 1, rows: [P, 'link-other'].map((project) => ({ project, name: project, branch: 'master', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1 })) }
+    const w = engine({ hosts: () => [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI), book], members: [member('other', { project: 'link-other' }), member('ours')] })
+    await w.settle()
+    expect(w.moves.map((m) => `${m.id} to ${m.to}`).sort()).toEqual([`other to ${BOOK}`, `ours to ${MINI}`])
+  })
+
   it('with Balance off, with no linked project, or with no computer that has room, nothing moves', async () => {
-    for (const o of [{ on: false }, { project: null }]) {
-      const w = engine({ hosts: tightBox, members: [member('a')], ...o })
+    for (const w of [engine({ hosts: tightBox, members: [member('a')], on: false }), engine({ hosts: tightBox, members: [member('a', { project: null })] })]) {
       await w.settle()
       expect(w.moves).toEqual([])
     }

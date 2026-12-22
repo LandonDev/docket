@@ -133,6 +133,8 @@ export interface MoverMember {
    * server on a port, an isolated instance, a simulator, a computer session).
    */
   cwd: string | null
+  /** The link id of its own project, or null when that project is not linked (then it does not move). */
+  project: string | null
 }
 
 /**
@@ -175,8 +177,6 @@ export interface LoadMoverDeps {
   /** Whether a computer serves a thread as it runs now (its catalog holds the thread's provider, model and effort):
    *  a thread is never moved where its model does not run. */
   serves: (host: string, threadId: string) => boolean
-  /** The link id of the master's project, or null when it is not linked (then nothing moves). */
-  projectOf: (master: SessionMeta) => string | null
   /** Whether the app may place a thread (marked at its start, crossHostAgents.ts `movable`). */
   movable: (id: string) => boolean
   /** The mark follows the thread to its new id. */
@@ -278,10 +278,9 @@ export class LoadMover {
     // Every batch here at once: two masters share one computer's slots and one minute's count.
     const threads: (MoverThread & { cwd: string; masterId: string; project: string })[] = []
     for (const master of masters) {
-      const project = this.deps.projectOf(master)
-      if (!project) continue
       for (const m of this.deps.members(master.id)) {
-        if (m.environmentId !== null || !m.cwd) continue
+        const project = m.project
+        if (m.environmentId !== null || !m.cwd || !project) continue
         threads.push({
           id: m.id,
           title: m.title,

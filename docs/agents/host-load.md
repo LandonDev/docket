@@ -321,7 +321,7 @@ never pass a thread back and forth. The mover reads it
 (several-computers.md "Moving for load").
 
 Who reads it: placement (`isOpen` reads `load.tight`; several-computers.md
-"Placement by load"), the mover (loadMover.ts: tight two passes in a row to
+"Placement by load"), the mover (loadMover.ts: tight for 30 s without a break to
 leave, `hasRoom` to arrive), `list_hosts` (`load.why`, "at 97% memory and 700 ms
 behind", `pressureWords` over `numbersOf`). The measure moves no admission:
 the running cap still holds new starts on memory alone ("Waiting for
