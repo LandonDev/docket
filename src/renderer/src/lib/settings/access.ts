@@ -1,9 +1,9 @@
-import { RUNTIME_MODE_HINT, RUNTIME_MODE_LABEL } from "../session";
+import { RUNTIME_MODE_HINT, RUNTIME_MODE_LABEL } from "../tcserver/access";
 import type { PermissionPolicy, ThreadDefaults } from "../tcserver/types";
 
 /**
  * Access, as Settings says it wherever it is chosen (plan section 3): the composer's three names, each with its one
- * line, read from the composer's own table (lib/session.ts). Away's own line tells it apart from Full access.
+ * line, read from the composer's own table (lib/tcserver/access.ts). Away's own line tells it apart from Full access.
  */
 export const ACCESS_LABEL: Record<ThreadDefaults["permission"], string> = {
   safe: RUNTIME_MODE_LABEL.supervised,

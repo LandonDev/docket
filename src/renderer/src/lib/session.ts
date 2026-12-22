@@ -363,23 +363,7 @@ export function shownRuntimeMode(mode: RuntimeMode): RuntimeMode {
   return mode === "auto" ? "auto-accept-edits" : mode;
 }
 
-export const RUNTIME_MODE_LABEL: Record<RuntimeMode, string> = {
-  supervised: "Supervised",
-  "auto-accept-edits": "Auto-accept edits",
-  auto: "Auto-accept edits",
-  "full-access": "Full access",
-};
-
-// The words Settings → Thread defaults says for the same three policies
-// (SETTINGS's lib/settings/access.ts): one sentence each, the composer's
-// picker and Settings alike. Sends, posts and payments wait for his press
-// whatever the mode (the hold), so Full access says so.
-export const RUNTIME_MODE_HINT: Record<RuntimeMode, string> = {
-  supervised: "Asks before every step",
-  "auto-accept-edits": "Asks before anything but edits",
-  auto: "Asks before anything but edits",
-  "full-access": "Asks before nothing. Sends, posts and payments still wait.",
-};
+export { RUNTIME_MODE_LABEL, RUNTIME_MODE_HINT } from "./tcserver/access";
 
 export type Session = {
   id: string;

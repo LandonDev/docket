@@ -1,9 +1,9 @@
 import type { StartOn } from "@server/shared/defaults"
 import { DEFAULT_THREAD_DEFAULTS } from "@server/shared/threadDefaults";
 import { REASONING_LEVELS as LEVELS, isModeRung } from "@server/shared/catalog";
-import { HARNESSES, HARNESS_TITLE, RUNTIME_MODE_HINT, RUNTIME_MODE_LABEL, type HarnessId, type ModelSeed, type RuntimeMode } from "../session";
+import { HARNESSES, HARNESS_TITLE, type HarnessId, type ModelSeed, type RuntimeMode } from "../session";
 import { loadLastModelSettings, mergeModelSettings, modelsFor, offeredHarnesses, resolveModel, type AgentModel } from "../models";
-import { modeForPolicy } from "./access";
+import { modeForPolicy, RUNTIME_MODE_HINT, RUNTIME_MODE_LABEL } from "./access";
 import type { ThreadDefaults, ThreadType } from "./types";
 import { readHome, type SettingsHome } from "../settingsHome";
 

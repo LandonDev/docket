@@ -526,7 +526,9 @@ describe("a document's History in its Files tab", () => {
     const side = document.querySelector<HTMLElement>('[data-files-side][aria-label="History"]')!;
     expect(side).toBeTruthy();
     await waitFor(() => expect(side.textContent).toContain("Practice is on Tuesday"));
-    expect(side.querySelectorAll('[role="checkbox"]').length).toBe(2);
+    // The departing loading sample has three rows of its own. Check the
+    // final DOM once the two versions are the only checkboxes left.
+    await waitFor(() => expect(side.querySelectorAll('[role="checkbox"]')).toHaveLength(2));
     expect(disk.calls.find((c) => c.method === "work.history.versions")?.params).toMatchObject({ source: { at: "file", path } });
   });
 
