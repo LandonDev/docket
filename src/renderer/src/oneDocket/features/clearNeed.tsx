@@ -155,13 +155,18 @@ const subscribeHosts = (fn: () => void): (() => void) => {
   };
 };
 
+const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
+
 /** What a press puts away, for the control's tooltip and name: Needs you, counted where the mark stands for more
  *  than one need, in the plainest word that is true of them all. */
 export function clearWords(targets: readonly NeedTarget[], mine: readonly NeedTarget[]): string {
   const all = total(targets);
   if (all < 2) return CLEAR_NEED;
   const some = total(mine);
-  const what = targets.every((target) => !target.items?.length) ? "threads" : targets.some(ofThread) ? "needs" : "items";
+  const threads = targets.filter(ofThread).length;
+  const items = all - threads;
+  if (threads && items) return some < all ? `${CLEAR_NEED}, ${some} of ${all}` : `${CLEAR_NEED} on ${counted(threads, "thread")} and ${counted(items, "item")}`;
+  const what = items ? "items" : "threads";
   return some < all ? `${CLEAR_NEED} on ${some} of ${all} ${what}` : `${CLEAR_NEED} on ${all} ${what}`;
 }
 
@@ -184,6 +189,9 @@ const ask = (environmentId: string | undefined, method: string, params: unknown)
   const link = environmentId && registry.link(environmentId);
   return link ? link.request(method, params, { retry: false }) : Promise.reject(new Error("not connected"));
 };
+
+/** Said beside an Undo that brings back less than the press cleared. */
+const UNDO_THREADS = "Undo leaves what a master raised cleared";
 
 /** What one press did: the parts of the needs it cleared, and the first refusal, if a computer refused one. */
 type Pressed = { cleared: NeedTarget[]; refused?: unknown };
@@ -229,8 +237,9 @@ async function bringBack(targets: readonly NeedTarget[]): Promise<void> {
 
 /**
  * One press: the needs he may clear put away on their computers. The toast says what stayed, out of this window's
- * reach or refused, with the host's words for a refusal, and its Undo brings the threads' own needs back; an item a
- * master raised is dropped by its host, so a press that cleared one has no Undo. No press is silent: one that would
+ * reach or refused, with the host's words for a refusal, and its Undo brings the threads' own needs back. An item a
+ * master raised is dropped by its host: Undo leaves it cleared and the toast says so, and a press of items alone has
+ * no Undo. No press is silent: one that would
  * clear nothing says why. Where the row's going is answer enough (the board's own Dismiss), `quiet` leaves out the
  * toast of a press that worked.
  */
@@ -242,8 +251,9 @@ export function clearNeeds(targets: readonly NeedTarget[], quiet = false): void 
   void settle([...recordCalls(mine, false), ...itemCalls(mine)]).then(async ({ cleared, refused }) => {
     if (quiet && refused === undefined) return;
     const toast = await loadToast();
-    const undo = cleared.some((target) => target.items?.length) ? {} : { action: { label: "Undo", onClick: () => void bringBack(cleared) } };
-    const rest = total(cleared) === total(targets) && keptWords(targets);
+    const undo = cleared.some(ofThread) ? { action: { label: "Undo", onClick: () => void bringBack(cleared) } } : {};
+    const mixed = cleared.some(ofThread) && cleared.some((target) => target.items?.length);
+    const rest = (total(cleared) === total(targets) && keptWords(targets)) || (mixed && UNDO_THREADS);
     if (refused === undefined) return void toast(clearedWords(targets, cleared), { ...(rest ? { description: rest } : {}), ...undo });
     const description = failureReason(refused);
     if (total(cleared) === 0) return void toast.error("Could not clear Needs you", { description });
