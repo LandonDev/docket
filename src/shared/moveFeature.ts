@@ -10,3 +10,7 @@ export const CROSS_HOST_PRESS = 'threads.projectPress'
 
 /** Both endpoints can keep project approvals, the job and the private worktree. */
 export const PROJECT_MOVE_FEATURE = 'threads.projectMove'
+
+/** The host checks the job a master carries before it gives the master a thread (`thread.adopt` `job`): one from before
+ *  drops the field unread and would give it a thread of no job. */
+export const JOB_ADOPT_FEATURE = 'threads.adoptJob'

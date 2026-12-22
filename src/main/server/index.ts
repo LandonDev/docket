@@ -4000,6 +4000,7 @@ export async function startServer(
       adopt: (master, ids) => crossHostAgents.adopt(master, ids),
       movedAway: (masterId, envId, sessionId) => crossHostAgents.movedAway(masterId, envId, sessionId),
       hostName: hostNameOf,
+      offers: (host, what) => hostLinks.offers(host, what),
       retry: () => crossHostAgents.retryArchives()
     },
     // move_thread (lane N5): this host's own ask, run here or carried by the box (remote/sessionMover.ts).

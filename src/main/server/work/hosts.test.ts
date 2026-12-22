@@ -518,7 +518,7 @@ describe('a Work thread starts a thread on another host', () => {
     const mac = makeHost(MAC, [])
     const work = await mac.registry.create({ threadType: 'chat', workspaceId: await workWorkspace(mac, 'purdue') })
     const caller = { environmentId: BOX, sessionId: 'box-master', title: 'Master', permission: 'auto' as const }
-    await expect(mac.threads.handle('thread.adopt', { caller, args: { sessionId: work.id, masterId: 'box-master' } }, { from: BOX, deadlineAt: Date.now() + 1000 })).rejects.toThrow(/it is a Work thread/)
+    await expect(mac.threads.handle('thread.adopt', { caller, args: { sessionId: work.id, masterId: 'box-master' } }, { from: BOX, deadlineAt: Date.now() + 1000 })).rejects.toThrow(/it is a job's thread, and a master outside that job takes none/)
     expect(mac.registry.get(work.id)?.masterId ?? null).toBeNull()
     void box
   })

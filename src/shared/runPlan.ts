@@ -232,6 +232,8 @@ export interface PlanFacts {
   hash(thread: PlanThread): string
   /** the batch has ended: its end steps ran, or the master was archived */
   ended?: boolean
+  /** how a plan of this master begins now (server: work/scope.ts `planBegins`, his `askPlan`); absent: by his Start */
+  begins?: 'now' | 'starter' | 'ask'
 }
 
 // ── Content: what an approval covers ────────────────────────────────────────────────────────────────────────────
@@ -447,16 +449,18 @@ const andJoin = (parts: string[]): string => (parts.length < 2 ? (parts[0] ?? ''
 /**
  * The one line saying what waits for him, or null when nothing does. A start the host could not make comes first;
  * then, before his first Start, the plan itself; after it, the threads the master added or changed since he
- * pressed, and a round that is ready and begins on his word. A round he held himself is his own and is not said.
+ * pressed, and a round that is ready and begins on his word. A round he held himself is his own and is not said. A
+ * plan that begins by itself, or once the batch above it has begun, waits for him only where he pressed Start himself.
  */
 export function waitLineOf(plan: RunPlan, facts: PlanFacts): WaitLine | null {
   const threads = plan.threads.filter((t) => live(t) && !begun(t))
   const stuck = threads.filter((t) => !!t.held)
   if (stuck.length) return { title: stuck.length === 1 ? 'Look at the run plan: a thread could not start' : `Look at the run plan: ${stuck.length} threads could not start`, detail: stuck[0].held!.why.slice(0, 80) }
   const started = plan.threads.some((t) => !!t.approved || begun(t))
-  if (!started) return threads.length ? { title: `The run plan waits for your Start: ${count(threads.length, 'thread', 'threads')}` } : null
-  const added = threads.filter((t) => !t.approved)
-  const changed = threads.filter((t) => t.approved && !approvedNow(t, facts))
+  const itself = !!plan.itself && !!facts.begins && facts.begins !== 'ask'
+  if (!started) return threads.length && !itself ? { title: `The run plan waits for your Start: ${count(threads.length, 'thread', 'threads')}` } : null
+  const added = itself ? [] : threads.filter((t) => !t.approved)
+  const changed = threads.filter((t) => t.approved && !approvedNow(t, facts) && !(itself && t.approved.by !== 'him'))
   const dropped = new Set(plan.threads.filter((t) => t.dropped && t.dropped.by !== 'him' && holdsRound(t) && !begun(t)).map((t) => t.id))
   const rounds = plan.rounds.filter((r, at) => {
     if (at === 0 || r.releasedAt || r.holdAt || !plan.threads.some((t) => t.round === r.id && live(t) && approvedNow(t, facts))) return false
@@ -720,7 +724,8 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
         const t = free(thread(op.id))
         if ('title' in op.fields && !op.fields.title) refuse('every planned thread needs a title.')
         const fields = moved(t, op.fields)
-        if (!fields.length) break
+        // Set as it stands, a thread that could not start is tried once more: what stopped it may be outside it.
+        if (!fields.length && !t.held) break
         const { held: _held, ...clean } = withFields(t, op.fields, by)
         const done = markChanged(t, clean, fields, by, at)
         put(by === 'him' ? (({ changed: _c, ...rest }) => rest)(done) : done)

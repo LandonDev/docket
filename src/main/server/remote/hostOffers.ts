@@ -1,6 +1,6 @@
 import { BROWSER_PAGES_OFFER } from '@shared/contract-browsercall'
 import { PORTS_OFFER } from '@shared/contract-ports'
-import { MOVE_FEATURE, PROJECT_MOVE_FEATURE, PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
+import { JOB_ADOPT_FEATURE, MOVE_FEATURE, PROJECT_MOVE_FEATURE, PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
 import { addonSignInOffers } from '../addons/signInPeer'
 import { hostDevicesOffers } from '../devices/hostDevices'
 import { videoOffers } from '../video/publisher'
@@ -25,5 +25,6 @@ export const hostOffers = (has: { addonSignIn: boolean; video: boolean; pages?: 
   PORTS_OFFER,
   MOVE_FEATURE,
   PROJECT_THREAD_FEATURE,
-  PROJECT_MOVE_FEATURE
+  PROJECT_MOVE_FEATURE,
+  JOB_ADOPT_FEATURE
 ]

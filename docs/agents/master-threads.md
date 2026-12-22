@@ -2446,6 +2446,8 @@ kept: **a step is his**. The app runs a step with no approval, and this master r
   thread (`checkToolMove`). As `job` it moves only rows that carry a job, read on the computer that holds them: never one
   from before the job came with it, one in no job, or one of a withheld job (Purdue), which the batch could not take
   back. Both ends ask the job's home, as for his own move, and the thread rejoins the batch by `thread.adopt`.
+  Both the move and an adoption ask first whether that computer checks a job (`threads.adoptJob`): an older one drops the
+  job unread.
 - **Not yet: `restart_elsewhere`** and `startAgainAfter`. The box keeps no copy of a job's thread (wipRefs.ts), a start
   from it makes a plain thread, and a job's thread lands only from its own `tc/link-<id>` branch. No job's master is
   listed the tool, and the rule is refused in words.

@@ -1,3 +1,4 @@
+import { JOB_ADOPT_FEATURE } from '@shared/moveFeature'
 import type { LinkedTaskReceipt } from '@shared/contract-work-links'
 import { isTrial, TRIAL_STAYS_HERE } from './modelTests/fence'
 import type { TaskBinding } from './work/links/task'
@@ -1332,6 +1333,10 @@ export class CrossHostAgents {
       }
       if (!decoded) {
         refused.push({ sessionId: id, why: 'not a thread on another host' })
+        continue
+      }
+      if (job && !this.offers(decoded.environmentId, JOB_ADOPT_FEATURE)) {
+        refused.push({ sessionId: id, why: `${this.deps.hostName?.(decoded.environmentId) ?? 'that computer'} is out of reach, or runs an older Docket that cannot check a thread's job; update it` })
         continue
       }
       try {

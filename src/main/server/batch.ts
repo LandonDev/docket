@@ -50,6 +50,7 @@ import type { SessionMeta } from '@shared/events'
 import { landsBranch, openedReposOf, type LandFacts } from '@shared/openedRepos'
 import { passOf, passThread } from '@shared/batchPass'
 import { fencedSession, projectPressRequired, protectedBatchThread, sessionScopeOf } from '@shared/work/ids'
+import { JOB_ADOPT_FEATURE } from '@shared/moveFeature'
 import { ONE_KIND_WITHHELD } from '@shared/work/scope'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
@@ -297,6 +298,8 @@ export interface RemoteBatchLike {
   /** a far thread of the batch moved off its host (move_thread): its record there goes, so the batch reads it where it went */
   movedAway?(masterId: string, environmentId: string, sessionId: string): void
   hostName?(id: string): string | null
+  /** whether a host says it takes `what` (its registration's offers, its hello's features) */
+  offers?(host: string, what: string): boolean
   /** the archives owed to hosts that were out of reach, made on those that answer now (the minute watch) */
   retry?(): void | Promise<void>
 }
@@ -1883,6 +1886,7 @@ export class Batches {
       // Known before anything moves: a thread the batch could not take back there stays where it is.
       const carried = wireJobOf(this.facts(), master)
       if (!carried || ONE_KIND_WITHHELD.includes(carried.sector)) return refused(`refused: "${m.title}" stays where it is: ${carried ? 'the threads of this job stay on their computer' : 'a thread in no job has none another computer could take it back into your batch by'}; he moves it from its menu`)
+      if (to !== here && !this.deps.remote?.offers?.(to, JOB_ADOPT_FEATURE)) return refused(`refused: "${m.title}" stays where it is: ${this.deps.remote?.hostName?.(to) ?? to} is out of reach, or runs an older Docket that could not give it back to your batch; update it`)
       if (m.local && !sameJob(this.facts(), master, m.local)) return refused(`refused: "${m.title}" is not a thread of your job`)
     }
     if (!job && m.local && (projectPressRequired(m.local) || m.local.farStarter === 'project' || m.local.linkFrom?.by === 'thread'))
@@ -2481,12 +2485,19 @@ export class Batches {
     // Which project it landed in, as its landing says: the project whose ship steps it owes (`otherProjects`).
     this.landedAt(row, l.session.id, this.projectOf(l.session, l.branch))
     this.record(row, l.session.id, l.branch, l.subjects)
+    this.bindLanded(row)
     // The landing and its own commands in one write.
     const debt = this.oweCommands(row)
     this.save(row)
     // Under boot's hold its commands wait, owed on the row: the review after the look runs them.
     if (debt && !this.gating.all) this.runLandingSteps(row, debt)
     this.schedule(masterId)
+  }
+
+  /** A job's master that runs in no repo has its project's steps from the landing that gives it the project: that
+   *  landing owes the each-landing ones among them too. */
+  private bindLanded(row: StoredBatch, inEnd = false): void {
+    if (sessionScopeOf(this.deps.registry.get(row.masterId) ?? {}) === 'work') this.bindShip(row, inEnd)
   }
 
   /** A project row a thread landed in (`landedIn`), beside any it landed in before; '' for a landing in none here. */
@@ -2721,6 +2732,7 @@ export class Batches {
     if (l.at !== undefined) row.farLandedAt = { ...row.farLandedAt, [id]: l.at }
     this.landedAt(row, id, this.copyOf(l))
     this.record(row, id, l.branch, l.subjects)
+    this.bindLanded(row)
     const debt = this.oweCommands(row)
     this.save(row)
     // Under boot's hold its commands wait, owed on the row: the review after the look runs them.
@@ -3348,7 +3360,7 @@ export class Batches {
       /** the held branches this pass did not land, each with why: they stay held, and the master is told every one */
       const out: { branch: string; why: string }[] = []
       /** the branch whose merge may have moved the target, where the pass stopped, and the branches after it, never tried */
-      let stoppedAt: string | null = null
+      let stopped: HeldLanding | null = null
       const untried: string[] = []
       for (const [i, id] of toMerge.entries()) {
         let h = row.holds[id]
@@ -3363,7 +3375,7 @@ export class Batches {
           this.leave(row, [id])
           continue
         }
-        if (stoppedAt) {
+        if (stopped) {
           untried.push(h.branch)
           continue
         }
@@ -3456,7 +3468,7 @@ export class Batches {
           // A merge that may have moved the target (merged here with the push refused, or a target nobody could
           // read back) ends the pass: the next branch would land on a target nobody is sure of. Any other branch
           // that does not land is left held and the pass goes on: the ones after it may still apply.
-          if (err instanceof MergeRefusal && (err.merged || err.unknown)) stoppedAt = h.branch
+          if (err instanceof MergeRefusal && (err.merged || err.unknown)) stopped = h
           continue
         }
         if (this.disposed) return
@@ -3471,6 +3483,7 @@ export class Batches {
         // This pass is the end for what it merges itself: only a landing or a hold from outside it arms another.
         this.landedAt(row, id, here ? this.projectOf(here, h.branch, h.cwd) : null)
         this.record(row, id, h.branch, h.subjects, false)
+        this.bindLanded(row, true)
         // A merge the end made is a landing: its each-landing commands are owed in the same write, and run before the
         // end goes on (`drainLandings`).
         this.oweCommands(row)
@@ -3489,10 +3502,10 @@ export class Batches {
       if (out.length) {
         // What to do next, by what went wrong: a branch that did not apply is its thread's to fix; a merge whose push
         // was refused (or whose target could not be read) is fixed in the checkout, and the end is run again.
-        const fixes = out.filter((o) => o.branch !== stoppedAt)
+        const fixes = out.filter((o) => o.branch !== stopped?.branch)
         const next = [
           fixes.length ? `${fixes.length === 1 ? 'Its thread puts it right' : 'Each thread puts its own right'} as the reason says (a rebase, or its access or link back) and calls merge_branch again; the batch finishes once every thread is done.` : '',
-          stoppedAt ? `The pass stopped at ${stoppedAt}: put that right in ${project.cwd} (the push, or the state of ${target ?? 'the project branch'}), then set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.${untried.length ? ` Not tried, still held: ${untried.join(', ')}.` : ''}` : ''
+          stopped ? `The pass stopped at ${stopped.branch}: put that right in ${stopped.cwd || project.cwd} (the push, or the state of ${stopped.target}), then set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.${untried.length ? ` Not tried, still held: ${untried.join(', ')}.` : ''}` : ''
         ]
           .filter(Boolean)
           .join(' ')

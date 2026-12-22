@@ -99,7 +99,8 @@ export class RunPlanRunner {
     return {
       run: (run) => this.deps.runFact(masterId, run),
       hash: (t) => sha(contentOf(plan, t, this.deps.pickOf(masterId, t), bar)),
-      ended: this.deps.ended(masterId)
+      ended: this.deps.ended(masterId),
+      ...(this.deps.begins ? { begins: this.deps.begins(masterId) } : {})
     }
   }
 
@@ -286,7 +287,7 @@ export class RunPlanRunner {
     }
     if (started.length) this.deps.tell(masterId, `<plan-started>\nThe host started these threads of your run plan; write to them by these ids.\n${started.join('\n')}\n</plan-started>`)
     // A start that could not be made is the master's to fix, and nothing else will start its turn: this line does.
-    if (held.length) this.deps.wake(masterId, `<plan-held>\nThese threads of your run plan could not start, and what waits for them waits too. Fix each with plan_threads {changes: [{op: "set", id, thread: {…}}]} or drop it; ${this.itself(this.deps.store.get(masterId)!) ? 'it starts by itself once fixed' : 'he presses Start again'}.\n${held.join('\n')}\n</plan-held>`)
+    if (held.length) this.deps.wake(masterId, `<plan-held>\nThese threads of your run plan could not start, and what waits for them waits too. Fix each with plan_threads {changes: [{op: "set", id, thread: {…}}]} or drop it; ${this.itself(this.deps.store.get(masterId)!) ? 'it starts by itself once fixed, and set as it stands (thread: {}) it is tried once more' : 'he presses Start again'}.\n${held.join('\n')}\n</plan-held>`)
     this.needs(masterId)
     if (rounds.length || started.length || held.length) this.deps.changed?.(masterId)
     // A plan of a master under this one waited for this batch to begin: it is looked at now, not at the next poll.

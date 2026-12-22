@@ -1,5 +1,5 @@
 import type { ClientRequest } from './contract'
-import { CROSS_HOST_PRESS, PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE } from './moveFeature'
+import { CROSS_HOST_PRESS, JOB_ADOPT_FEATURE, PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE } from './moveFeature'
 import { MODEL_TESTS_CAPS } from './contract-modelTests'
 import { WORK_CAPS } from './contract-work'
 import { DEVICES_CAPS } from './contract-devices'
@@ -82,7 +82,7 @@ export const CONTRACT_VERSION = 1
  *  `resources.made`: it answers `resources.made.list`, the Resources tab's read (contract-resources-made.ts).
  *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
  *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.recipes', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'rules.askPlan', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.trial', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'reviews.history', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made', 'askList'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.recipes', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'rules.askPlan', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.trial', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, JOB_ADOPT_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'reviews.history', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made', 'askList'] as const
 export { SECTOR_DIRECTORY_FEATURE } from './sectorFeature'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */

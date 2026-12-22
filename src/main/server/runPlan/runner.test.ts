@@ -115,7 +115,7 @@ describe('a plan that begins by itself (his words: "queue/start everything prope
     expect(w.calls.map(([t]) => t)).toEqual(['A'])
     expect(w.woke.at(-1)).toContain('it starts by itself once fixed')
     w.answer.delete('A')
-    w.store.write('m', { by: 'master', via: 'tool', op: 'fixed', briefs: [{ itemId: 'A', text: 'brief of A' }] }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: { minutes: 7 } }], 'master', 2).plan)
+    w.store.write('m', { by: 'master', via: 'tool', op: 'fixed', briefs: [{ itemId: 'A', text: 'brief of A' }] }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: {} }], 'master', 2).plan)
     await w.runner.tick('m')
     settle(w, 'A', {})
     await w.runner.tick('m')
@@ -158,6 +158,8 @@ describe('a plan that begins by itself (his words: "queue/start everything prope
     how = 'ask'
     await w.runner.tick('m')
     expect(w.calls).toEqual([])
+    // His limit asks him; the wait for the batch above does not.
+    expect(w.needs.map((n) => n?.title ?? null)).toEqual([null, expect.stringMatching(/waits for your Start/)])
     how = 'now'
     await w.runner.tick('m')
     expect(w.calls.map(([t]) => t)).toEqual(['A'])

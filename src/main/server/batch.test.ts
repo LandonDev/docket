@@ -9738,8 +9738,13 @@ describe('Batches: move_thread (lane N5)', () => {
     const link = { by: 'thread' as const, host: 'local', workspaceId: 'job', projectSector: 'cosmic' }
     const w = world({ children: [meta('m', { linkFrom: link }), meta('a', { masterId: 'm', title: 'Cart fix', linkFrom: link })] })
     jobs(w, { id: 'job', sector: 'cosmic' })
+    let takes = false
     const move = vi.fn(async (p: { sessionId: string; to: string }) => ({ sessionId: p.sessionId, to: p.to }))
-    const b = w.make({ environmentId: 'env_here', move, remote: { ...fakeRemote([]), adopt: async (_m, ids) => ({ adopted: [...ids], refused: [] }) } })
+    const b = w.make({ environmentId: 'env_here', move, remote: { ...fakeRemote([]), offers: () => takes, adopt: async (_m, ids) => ({ adopted: [...ids], refused: [] }) } })
+    // An older computer could not check its job at the adoption: the thread stays.
+    expect(await b.moveTool(w.sessions.get('m')!, { threadId: 'a', to: PC })).toMatch(/^refused: "Cart fix" stays where it is: .* older Docket/)
+    expect(move).not.toHaveBeenCalled()
+    takes = true
     expect(await b.moveTool(w.sessions.get('m')!, { threadId: 'a', to: PC })).toBe(`Moved "Cart fix" to ${PC}; it is ${PC}:a in your batch now.`)
     expect(move).toHaveBeenCalledWith({ sessionId: 'a', from: 'env_here', to: PC, byTool: 'job' })
     // The app's own move for load takes no job's thread with it.
