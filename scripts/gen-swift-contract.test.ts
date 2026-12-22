@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { METHOD_CAPABILITY } from '../src/shared/capabilities'
 import * as W from '../src/shared/wireSchemas'
@@ -7,7 +7,14 @@ import { SUBSET, generate, jsonSchemas, method, pascal, type } from './gen-swift
 // The generator's rules, pinned on the generated text: the box cannot build
 // Swift, so the names a sibling codes against are proven here.
 
-const files = generate()
+// Each full pass walks the whole wire schema. Give setup and each repeated
+// pass their own budget under gate load, without raising other test limits.
+const FULL_GENERATE_MS = 180_000
+let files: ReturnType<typeof generate>
+beforeAll(() => {
+  files = generate()
+}, FULL_GENERATE_MS)
+
 const pushNames = W.RemotePushSchema.options.map((o) => o.shape.push.value)
 
 const camel = (text: string): string => {
@@ -64,10 +71,6 @@ describe('Meta on the wire', () => {
 function empty() {
   return { pinned: null, profiles: [], reports: [] }
 }
-
-// Each of these two builds the whole contract again (a full generate or two jsonSchemas): 19 s alone on
-// the box at load 54, 31 s beside the gate's other lanes, against vitest's 20 s. Their own budget fits that.
-const FULL_GENERATE_MS = 120_000
 
 describe('the subset', () => {
   it('refuses a local-only method', () => {

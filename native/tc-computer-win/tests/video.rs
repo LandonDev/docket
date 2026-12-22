@@ -223,7 +223,8 @@ impl Rig {
     fn picture(&self, at_us: u64, size: (usize, usize)) {
         self.fake.feed.lock().unwrap().push_back(Ok(Picture::solid(size.0, size.1, [40, 80, 120, 255], at_us)));
         assert!(eventually(|| self.fake.feed.lock().unwrap().is_empty()));
-        // and its stream's thread has had it
+        // Allow a quiet interval for tests that expect no output. Tests that
+        // need a specific frame also wait for the writer.
         std::thread::sleep(Duration::from_millis(40));
     }
 
@@ -233,6 +234,19 @@ impl Rig {
         assert!(bytes.len() >= 64);
         assert_eq!(&bytes[..64], TOKEN.as_bytes(), "the token goes first");
         RecordReader::default().push(&bytes[64..]).unwrap()
+    }
+
+    // Taking a picture from the feed does not mean the writer has sent it.
+    // A viewer can only acknowledge a frame it has received.
+    fn wait_frame(&self, stream: u32, generation: u32, sequence: u32) {
+        assert!(eventually(|| self.records().iter().any(|r|
+            (r.stream, r.generation, r.sequence) == (stream, generation, sequence)
+        )), "missing stream {stream} generation {generation} frame {sequence}");
+    }
+
+    fn ack_frame(&self, stream: u32, generation: u32, sequence: u32) {
+        self.wait_frame(stream, generation, sequence);
+        self.ack(stream, generation, sequence);
     }
 
     fn ack(&self, stream: u32, generation: u32, sequence: u32) {
@@ -349,6 +363,7 @@ fn frames_go_out_in_order_and_the_acks_open_the_window() {
     let stream = rig.stream(json!({ "maxEdge": 320 }));
     let t0 = mono_us() + 100_000;
     rig.picture(t0, (640, 400));
+    rig.wait_frame(stream, 1, 1);
     // before any ack the window is one frame
     rig.picture(t0 + 10_000, (640, 400));
     assert!(eventually(|| rig.records().len() == 1));
@@ -357,10 +372,10 @@ fn frames_go_out_in_order_and_the_acks_open_the_window() {
     assert_eq!(&first.payload[..4], &[0x01, 0x40, 0x00, 0xc8], "320 × 200");
     assert_eq!(u64::from_be_bytes(first.payload[4..12].try_into().unwrap()), t0);
     assert_eq!(&first.payload[12..20], &SPS, "a keyframe leads with its SPS");
-    rig.ack(stream, 1, 1);
+    rig.ack_frame(stream, 1, 1);
     assert!(rig.acked(stream, 1));
     rig.picture(t0 + 20_000, (640, 400));
-    rig.ack(stream, 1, 2);
+    rig.ack_frame(stream, 1, 2);
     assert!(rig.acked(stream, 2));
     rig.picture(t0 + 30_000, (640, 400));
     assert!(eventually(|| rig.records().len() == 3));
@@ -385,10 +400,10 @@ fn a_new_generation_starts_at_sequence_one_with_a_keyframe() {
     let stream = rig.stream(json!({}));
     let t0 = mono_us() + 100_000;
     rig.picture(t0, (640, 400));
-    rig.ack(stream, 1, 1);
+    rig.ack_frame(stream, 1, 1);
     assert!(rig.acked(stream, 1));
     rig.picture(t0 + 10_000, (640, 400));
-    rig.ack(stream, 1, 2);
+    rig.ack_frame(stream, 1, 2);
     assert!(rig.acked(stream, 2));
     // the window changed size: a new encoder
     rig.picture(t0 + 20_000, (480, 300));
@@ -416,15 +431,16 @@ fn no_frame_goes_out_until_a_keyframe() {
     let t0 = mono_us() + 100_000;
     // the encoder dropped its forced keyframe: the P-frame that came is not sent, and the next picture asks again
     rig.picture(t0, (640, 400));
-    assert_eq!(rig.fake.count("encode key"), 1);
+    assert!(eventually(|| rig.fake.count("encode key") == 1));
     assert!(rig.records().is_empty());
     rig.picture(t0 + 10_000, (640, 400));
-    assert_eq!(rig.fake.count("encode key"), 2);
+    assert!(eventually(|| rig.fake.count("encode key") == 2));
     assert!(eventually(|| rig.records().len() == 1));
     assert_eq!((rig.records()[0].sequence, rig.records()[0].flags), (1, KEYFRAME_FLAG));
-    rig.ack(stream, 1, 1);
+    rig.ack_frame(stream, 1, 1);
     assert!(rig.acked(stream, 1));
     rig.picture(t0 + 20_000, (640, 400));
+    rig.wait_frame(stream, 1, 2);
     assert_eq!(rig.fake.log.lock().unwrap().last().unwrap(), "encode", "once a keyframe went, no more are forced");
 }
 
@@ -433,7 +449,7 @@ fn a_still_window_is_sent_again_and_the_repeats_skip_the_pacing() {
     let mut rig = Rig::ready();
     let stream = rig.stream(json!({}));
     rig.picture(mono_us(), (640, 400));
-    rig.ack(stream, 1, 1);
+    rig.ack_frame(stream, 1, 1);
     assert!(rig.acked(stream, 1));
     // 150 ms at rest: the last picture again, as a frame of its own, without a new picture
     assert!(eventually(|| rig.records().len() == 2));
@@ -512,8 +528,8 @@ fn session_close_ends_its_streams_with_no_notice() {
 fn no_ack_for_three_seconds_ends_the_stream_with_error() {
     let mut rig = Rig::ready();
     let stream = rig.stream(json!({}));
-    rig.picture(mono_us(), (640, 400));
     let started = Instant::now();
+    rig.picture(mono_us(), (640, 400));
     let ended = rig.w.note("capture/videoEnded");
     assert_eq!((ended["params"]["stream"].as_u64(), ended["params"]["reason"].as_str()), (Some(stream as u64), Some("error")));
     assert!(started.elapsed() >= Duration::from_millis(2500), "{:?}", started.elapsed());
@@ -557,20 +573,25 @@ fn budget_follows_the_flow_and_quality_keeps_its_rate() {
     let budget = rig.stream(json!({ "mode": "budget", "maxEdge": 1280 }));
     let t0 = mono_us() + 100_000;
     rig.picture(t0, (640, 400));
-    rig.ack(budget, 1, 1);
+    rig.ack_frame(budget, 1, 1);
     assert!(rig.acked(budget, 1));
     // two large frames the viewer never acks: the queue stands, and the flow cuts the rate by a quarter
     rig.picture(t0 + 10_000, (640, 400));
+    rig.wait_frame(budget, 1, 2);
     rig.picture(t0 + 20_000, (640, 400));
+    rig.wait_frame(budget, 1, 3);
     assert_eq!(rig.records().len(), 3);
     assert!(eventually(|| rig.fake.count("setBitrate 6000000") == 1), "{:?}", rig.fake.log.lock().unwrap());
 
     let mut quality = Rig::new(true, &["video"], |f| *f.unit_bytes.lock().unwrap() = 100_000);
     let q = quality.stream(json!({}));
     quality.picture(t0, (640, 400));
-    quality.ack(q, 1, 1);
+    quality.ack_frame(q, 1, 1);
+    assert!(quality.acked(q, 1));
     quality.picture(t0 + 10_000, (640, 400));
+    quality.wait_frame(q, 1, 2);
     quality.picture(t0 + 20_000, (640, 400));
+    quality.wait_frame(q, 1, 3);
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(quality.fake.count("setBitrate"), 0);
 }
