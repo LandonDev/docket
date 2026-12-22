@@ -95,11 +95,11 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
     const no = docs ? docsDenied : denied
     const thread = deps.registry.get(scope.sessionId)
     const plain = !!thread && !fencedSession(thread)
-    if (signal?.aborted || !thread || thread.archived || thread.agentType === 'reviewer' || (plain && !docs)) throw new Error(no)
-    // A project runs in the code checkout. The home must confirm the
+    if (signal?.aborted || !thread || thread.archived || thread.agentType === 'reviewer') throw new Error(no)
+    // A project, or his own plain thread there, runs in the code checkout. The home must confirm the
     // grant again when it takes the ticket, before it sees the request.
     const row = sessionScopeOf(thread) === 'work' ? workspaceOfSession(facts, thread)
-      : projectThread(thread) ? await deps.registry.projectSites?.confirm(thread) : plain ? plainJobNow(facts, thread) : null
+      : projectThread(thread) ? await deps.registry.projectSites?.confirm(thread) : plain ? (await deps.registry.projectSites?.confirm(thread)) ?? plainJobNow(facts, thread) : null
     if (signal?.aborted || !row || row.kind !== 'work' || row.id !== scope.workspaceId || (!docs && row.home !== home) ||
         !row.sector || row.sector !== scope.sector) throw new Error(no)
     const e = { source: ctx.host, session: thread.id, workspace: row.id, home: row.home ?? ctx.host, job: standIns(ctx).checkLocal(row), request }

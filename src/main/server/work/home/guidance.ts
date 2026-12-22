@@ -50,7 +50,8 @@ export class StandInGuidance {
     return stands ? rules : stands === false ? null : this.unavailable(row)
   }
 
-  async prepare(sessionId: string, text: string, first: boolean): Promise<string> {
+  /** `quiet`: a plain repo thread's (sessions.ts): rules that could not be read are left out, not said. */
+  async prepare(sessionId: string, text: string, first: boolean, quiet = false): Promise<string> {
     const row = this.rowOf(sessionId)
     if (!row?.home || this.closed) return text
     const reply = this.readFor(sessionId, row)
@@ -76,6 +77,7 @@ export class StandInGuidance {
       this.timer = setInterval(() => { if (!this.refreshing) this.refresh() }, 15_000)
       this.timer.unref()
     }
+    if (quiet && part === this.unavailable(row)) return text
     const at = first ? text.indexOf('\n\n' + WORK_TASK_HEADING + '\n\n') : -1
     if (at >= 0) return text.slice(0, at) + '\n\n' + part + text.slice(at)
     return this.update(part) + '\n\n' + text

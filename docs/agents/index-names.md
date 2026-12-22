@@ -525,6 +525,9 @@ SplitShell `chatToggle={false}`.
   surfaces/threads/master/StepList.tsx; WorkspacePolicy `projectName`, `subscribePlace`; WorkCrumb `project`.
 - drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
   `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
+- A plain thread on a second computer (workspace-links.md): work/home/plainHere.ts `mountPlainHere`; sessions.ts
+  `plainJobHere`, `askPlainHome`, `plainJobAtSpawn`, `plainBlockOf`; work/scope.ts `farJobRowOf`, `repoLifeosOf`;
+  addons/scope.ts `withStandInKey`; work/links/rule.ts `jobLaterWords`; projectLinks.ts `jobHome`
 - A plain thread has its job's things (workspace-links.md): work/scope.ts `plainJobNow`, `jobOf`, `mentionReachOf`;
   work/ctx.ts `tools.of`, `moduleTools`, `firstNotice`; work/modules.ts `PLAIN_WITHHELD_MODULES`, `PLAIN_KEPT_TOOLS`,
   `plainModules`; work/scope.ts `pressOnlyLine`, `repoTextUp`; work/outbox/ctx.ts `needsProjectPress`; work/preamble.ts

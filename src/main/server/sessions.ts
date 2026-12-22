@@ -1,7 +1,7 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
-import { heardOff, ONE_KIND_WITHHELD, PLAIN_TWO_JOBS_SAID_KEY, repoInstructionsAt, setOneKindSource } from './work/oneKind'
+import { heardOff, ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, PLAIN_TWO_JOBS_SAID_KEY, repoInstructionsAt, setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import type { EventsPage } from '@shared/wire'
@@ -267,10 +267,11 @@ import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
-import { LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
+import { jobLaterWords, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
+import type { PlainBlock, PlainFar } from './work/home/plainHere'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobNow, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, jobRowsOfRepo, plainJobNow, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, plainJobHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -562,6 +563,9 @@ export type RunSettings = {
 }
 
 /** What a thread's first message carries into `startWith`. */
+/** How the line that a plain thread's job does not work here yet opens (`sayPlainBlock`), so it is found again when it does. */
+const PLAIN_BLOCK_LEAD = 'About this thread\'s job: '
+
 export type StartWithOpts = RunSettings & {
   attachments?: Attachment[]
   /** `false`: the spawner opted this thread out of the project preamble */
@@ -580,6 +584,9 @@ export type StartWithOpts = RunSettings & {
   ceiling?: SessionMeta['permission']
   /** A thread of another host started this one across a workspace link (remote/crossHostThreads.ts, which checked the link): the stamp its row carries. */
   linkFrom?: LinkFrom
+  /** A plain thread or a helper another host started here (work/home/plainHere.ts): its repo's links are brought up to
+   *  date and the job's home is asked before the thread is made. */
+  plainFar?: PlainFar
   /** Who wrote the first message; its user row carries it (events.ts UserTextBySchema). Absent: the app. */
   by?: UserTextBy
   /** A model-test attempt (modelTests/runner.ts): the trial mark and the scratch folder it runs in. The host's word alone, never a client's. */
@@ -4869,6 +4876,8 @@ export class SessionRegistry {
       this.store.setProjectLink(p.id, linkId)
       this.notifyCatalog('projects')
     }
+    const jobs = jobRowsOfRepo(this.scopeFacts(), ws)
+    const jobHome = jobs.length === 1 && !ONE_KIND_WITHHELD.includes(jobs[0]!.workSector ?? '') ? jobs[0]!.workHost : null
     return {
       linkId,
       workspaceLinkId,
@@ -4877,8 +4886,17 @@ export class SessionRegistry {
       mode: p.mode,
       workspacePath: ws.path,
       cwd: p.cwd,
-      ...(ws.githubRepo ? { workspaceGithubRepo: ws.githubRepo } : {})
+      ...(ws.githubRepo ? { workspaceGithubRepo: ws.githubRepo } : {}),
+      ...(jobHome ? { jobHome } : {})
     }
+  }
+
+  /** The project at the folder of the repo a thread was started in, for a thread in no project: what a start or a helper
+   *  on another computer sends, so that computer finds its copy of the repo. */
+  repoProjectOf(session: SessionMeta): string | null {
+    if (session.projectId || fencedSession(session) || !session.workspaceId) return null
+    const repo = this.store.listWorkspaces().find((w) => w.id === session.workspaceId && workspaceKindOf(w) !== 'work')
+    return (repo && this.store.listProjects().find((p) => p.workspaceId === repo.id && !p.archived && p.cwd === repo.path)?.id) ?? null
   }
 
   /** Everything the project's settings home holds for it, as one bundle. */
@@ -5739,6 +5757,62 @@ export class SessionRegistry {
     return pick
   }
 
+  /** Asks the home of a plain repo thread's job where another computer keeps it (work/home/plainHere.ts): why the job's
+   *  tools do not work here yet, or null. Nothing to ask for a thread that would never have them. */
+  private async askPlainHome(meta: SessionMeta, far?: PlainFar): Promise<PlainBlock | null> {
+    const facts = this.scopeFacts()
+    const repo = this.plainJobHere && plainRepoOf(facts, meta)
+    if (!repo || !(WORK_PROVIDERS as readonly string[]).includes(meta.provider) || isReviewSeat(meta.id) || isTrial(meta.id) || this.store.sisterOf(meta.id)) return null
+    if (this.plainJobFor(meta, facts) === 'reviewed') return null
+    return this.plainJobHere!(repo.id, far).catch(() => null)
+  }
+
+  /** The plain threads whose job's home could not be asked at their start or last spawn, and why. */
+  private plainBlocks = new Map<string, PlainBlock>()
+  plainBlockOf(sessionId: string): PlainBlock | null {
+    return this.plainBlocks.get(sessionId) ?? null
+  }
+
+  /** The home answered for a repo's job: each thread there that was told its job's tools do not work yet has them, and
+   *  reads what they are ahead of its next message (its first says so itself, `workPreambleOf`). */
+  plainJobCame(repoId: string): void {
+    for (const id of [...this.plainBlocks.keys()]) {
+      const row = this.store.getSession(id)
+      if (row && plainRepoOf(this.scopeFacts(), row)?.id === repoId) this.endPlainBlock(row)
+    }
+  }
+
+  private endPlainBlock(meta: SessionMeta): void {
+    const job = plainJobNow(this.scopeFacts(), meta)
+    if (!job || !this.plainBlocks.delete(meta.id)) return
+    if (this.store.hasUserText(meta.id)) this.holdNotice(meta.id, `The job's tools work in this thread now.\n\n${plainJobHead({ job: job.name, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })}`)
+    else this.dropNotices(meta.id, (text) => text.startsWith(PLAIN_BLOCK_LEAD))
+  }
+
+  /** Keeps it, and tells the thread ahead of its next message, once. */
+  private sayPlainBlock(id: string, block: PlainBlock | null): void {
+    if (!block) return
+    const told = this.plainBlocks.has(id)
+    this.plainBlocks.set(id, block)
+    if (told) return
+    console.log(`[sessions] ${id}: started without its job's tools (${block.why})`)
+    this.holdNotice(id, `${PLAIN_BLOCK_LEAD}${jobLaterWords(block.job, 'this computer', block.why)} If the task needs the job's files, documents, mail or Outbox before then, say so in your reply; do not go another way to them.`)
+  }
+
+  /** At a spawn: the plain thread's job from its home, recorded, and that job where this computer only stands in for it. */
+  private async plainJobAtSpawn(meta: SessionMeta): Promise<WorkspaceMeta | null> {
+    // One told that its job's home could not be asked has the home asked again, though this computer stands in for the job.
+    const block = await this.askPlainHome(meta, this.plainBlocks.has(meta.id) ? { jobHome: null, again: true } : undefined)
+    if (this.closed || !this.store.getSession(meta.id)) return null
+    this.recordPlainJob(meta)
+    this.sayPlainBlock(meta.id, block)
+    const job = plainJobNow(this.scopeFacts(), meta)
+    // The job came: a start's own block (a home only its starter's computer could name, Work off here) ends with it alone.
+    if (job && !block) this.endPlainBlock(meta)
+    this.plainTold.set(meta.id, job?.name ?? null)
+    return job?.home ? job : null
+  }
+
   /** The job a thread carries by its record while that stands, else what it would be recorded with. */
   private plainPickNow(meta: SessionMeta, facts: ScopeFacts, memo: Map<string, PlainPick>, hops: number): PlainPick {
     const recorded = this.store.jobOfSession(meta.id)
@@ -5939,11 +6013,11 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, kept, trial, ...sendOpts } = opts
+    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, plainFar, kept, trial, ...sendOpts } = opts
     // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
     // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
     // than keep an empty thread a batch waits on.
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}), ...(trial ? { trial: trial.attemptId, trialFenced: trial.fenced !== false, cwd: trial.cwd } : {}) })
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}), ...(plainFar ? { plainFar } : {}), ...(trial ? { trial: trial.attemptId, trialFenced: trial.fenced !== false, cwd: trial.cwd } : {}) })
     if (this.closed) throw new BootStopped()
     if (before) {
       try {
@@ -6048,7 +6122,7 @@ export class SessionRegistry {
   }
 
   /** `sisterOf`: the row is that master's sister (sister/open.ts), tied before anything hears of it. Only the host sets it. */
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean; sisterOf?: string; hisPick?: true; trial?: string; trialFenced?: boolean } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean; sisterOf?: string; hisPick?: true; trial?: string; trialFenced?: boolean; plainFar?: PlainFar } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -6287,6 +6361,8 @@ export class SessionRegistry {
       updatedAt: now
     }
     if (projectThread(meta)) await this.projectSites?.confirm(meta)
+    // His own thread in a repo whose job another computer keeps: that home is asked before the row is written.
+    const plainBlock = internal.sisterOf || internal.trial ? null : await this.askPlainHome(meta, internal.plainFar)
     if (stamp?.workspace?.home) {
       if (!this.checkStandIn) throw new WorkRefused('Work could not check this job.')
       await this.checkStandIn(stamp.workspace)
@@ -6328,6 +6404,8 @@ export class SessionRegistry {
     } catch (err) {
       console.error(`[sessions] ${id}: its job could not be recorded: ${err instanceof Error ? err.message : String(err)}`)
     }
+    this.sayPlainBlock(id, plainBlock)
+    if (plainBlock && !internal.plainFar) this.kindNotes.set(id, jobLaterWords(plainBlock.job, 'this computer', plainBlock.why))
     // A start that fell back to the older marked thread is said, not silent: logged with the reason, and its starter's
     // answer carries one line (`kindNoteOf`), since the thread it made lacks the job's tools for good.
     if (kindBlock !== null && marked(meta) && !projectThread(meta)) {
@@ -7220,8 +7298,11 @@ export class SessionRegistry {
       // The home's rules belong only in this delivery. Neither the stored
       // preamble nor the watchdog's retry keeps them. A retry asks again.
       let prompt = out
-      if (carriesJob(meta) && !command && this.jobGuidance) {
-        prompt = await this.jobGuidance.prepare(sessionId, out, first)
+      // His own plain thread hears them where the job's home answers, and nothing of a home that does not: its turn is
+      // the repo's work, and the job's tools refuse by themselves until that home is back.
+      const plain = !carriesJob(meta) && !!plainJobNow(this.scopeFacts(), meta)?.home
+      if ((plain ? !this.plainBlocks.has(sessionId) && !this.jobWaits?.() : carriesJob(meta)) && !command && this.jobGuidance) {
+        prompt = await this.jobGuidance.prepare(sessionId, out, first, plain)
         if (this.closed) return 'failed'
         if (retryStill && !retryStill()) return stoodDown()
       }
@@ -7465,7 +7546,8 @@ export class SessionRegistry {
     if (sessionScopeOf(meta) !== 'work') {
       // His own plain thread in a repo he linked to one job has that job's things (work/scope.ts `plainJobNow`): it is
       // told so, whose word counts, and the job's house rules and tool lines, as a thread of the job is.
-      const job = plainJobNow(this.scopeFacts(), meta)
+      // One whose job's home could not be asked is told that instead (`sayPlainBlock`), and this once it answers.
+      const job = this.plainBlocks.has(meta.id) ? null : plainJobNow(this.scopeFacts(), meta)
       return job ? [plainJobHead({ job: job.name, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) }), ...this.workPartsOf(meta)].join('\n\n') : null
     }
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.
@@ -9269,7 +9351,7 @@ export class SessionRegistry {
   withJobLinks?: <T>(row: WorkspaceMeta, run: () => T | Promise<T>) => Promise<T>
   jobGuidance?: Pick<import('./work/home/guidance').StandInGuidance, 'prepare' | 'changed'>
   /** `run` is told when the home gave no answer (`missing`); the settings it reads then are the unanswered ones. */
-  withJobSettings?: <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>) => Promise<T>
+  withJobSettings?: <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>, waitMs?: number) => Promise<T>
   /** The job of a code thread a job's thread started, where this computer can name it (work/scope.ts `markedJob`); set by Work's scope part. */
   markedJob?: (session: SessionMeta) => WorkspaceMeta | null
   /** Such a thread's start, for a job that lives elsewhere: inside the home's settings while the home says its repo is still linked (work/home/calls.ts). */
@@ -9285,6 +9367,9 @@ export class SessionRegistry {
   /** A stand-in heard its job's home answer its settings (home/calls.ts): every such answer is its last word on the
    *  switch, whatever the answer was asked for. */
   oneKindHeard?: (jobId: string, on: boolean) => void
+  /** The job of a plain thread's repo where another computer keeps it: asks its home, and answers why its tools do not
+   *  work here yet, or null (work/home/plainHere.ts). Unset: this computer stands in for no job. */
+  plainJobHere?: (workspaceId: string, far?: PlainFar) => Promise<PlainBlock | null>
   projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean }
   /** Whether a start by this thread into a repo of its job carries the job there (`kindLive`), as a start on another computer asks. */
   kindLiveOf(sessionId: string): Promise<boolean> {
@@ -9292,7 +9377,7 @@ export class SessionRegistry {
   }
   /** Why a thread of a job may not use this computer's screen, or null (work/scope.ts); absent while Work is not mounted. */
   mayUseScreen?: (sessionId: string) => Promise<string | null>
-  projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'departure' | 'arrival'>
+  projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'confirmKey' | 'departure' | 'arrival'>
   prepareRepoTools?: (sessionId: string) => Promise<void>
   checkOpenedRepo?: (session: SessionMeta) => Promise<void>
 
@@ -9540,6 +9625,7 @@ export class SessionRegistry {
       if (cwd) await appendJournal(cwd, `plan "${root.title}" thread deleted`)
     }
     for (const id of ids) this.turnsCompleted.delete(id)
+    for (const id of ids) this.plainBlocks.delete(id)
     for (const l of this.removedListeners) l(ids)
     for (const id of ids) unmarkTrial(id)
   }
@@ -10537,6 +10623,16 @@ export class SessionRegistry {
         }
         const job = meta.scope === 'work' ? workHomeOfSession(this.scopeFacts(), meta)
           : projectThread(meta) ? await this.projectSites?.confirm(meta) : null
+        // His own thread in a repo has its work to do whether or not the job's home answers: it waits for that home
+        // `ONE_KIND_ASK_MS` at most, and for no list of repos (repo_open is offered to it by this computer's links).
+        const plain = !job && this.plainJobHere && !fencedSession(meta) ? await this.plainJobAtSpawn(meta) : null
+        if (plain && this.withJobSettings) {
+          return this.withJobSettings(plain, () => {
+            this.kindReboot.delete(sessionId)
+            if (this.closed) throw new BootStopped()
+            return start()
+          }, ONE_KIND_ASK_MS)
+        }
         if (!job || typeof job === 'string' || !job.home || !this.withJobSettings) {
           await kindText()
           return start()

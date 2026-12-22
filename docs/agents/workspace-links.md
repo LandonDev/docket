@@ -20,7 +20,7 @@ removes a link. No start, message, wait or job tool reaches a workspace that is 
 - A copy holds every row of a job that names a workspace here (`copiesFor`), its other repos with it. A code
   workspace's host pulls its copy from each job host at start, every five minutes, when that host comes back,
   and on `work.links.list {refresh: true}` (the code workspace's page asks it, and `setWorkspaceLink` asks it after
-  each press). A press on the job's host also tells the code host at once (`changed`), so the copy follows within a
+  each press). A press on the job's host also tells every computer it reaches at once (`changed`), so each copy follows within a
   second. All of it rides the links ask, `thread.start`'s `work: {kind: 'link', op}` (contract-crosshost.ts,
   answered by links/index.ts `serveLinkAsk`): the link is the grant, checked against the asking peer and the job
   host's own rows, and the bridge policy (Settings → Hosts), which lends a desktop, has no say. A job host the pull
@@ -1152,7 +1152,8 @@ thread in a repo with one job has that job's tools. `carriedJob` (work/scope.ts)
 
 ### Which job (`plainJobOf`, work/scope.ts)
 
-- The repo's link rows name one job, and it is this computer's: that job.
+- The repo's link rows name one job, and this computer has it: that job. It has a job it keeps, and one another
+  computer keeps once it stands in for it ([on a second computer](#on-a-second-computer)).
 - Two jobs or more: never both, and no guess. A repo names no job of its own today (its sector cannot be set once
   it has a link, work/lifeos `SECTOR_FROM_LINKS`, and a sector left on its row from before decides nothing). The
   thread carries none. Every row that names the repo counts (`jobRowsOfRepo`): this computer's own, and its copies
@@ -1168,7 +1169,7 @@ thread in a repo with one job has that job's tools. `carriedJob` (work/scope.ts)
   named, neither it nor anything it then makes takes the repo's other job.
 - Never: Purdue (`ONE_KIND_WITHHELD`), a reviewer or a thread under one (they read text that is not his), a master's
   sister (a side session, not a thread of his in the repo), a Work thread, a thread a job's thread marked (its scope
-  or its mark names its job already), a repo with no job, a job of another computer.
+  or its mark names its job already), a repo with no job.
 
 A repo with two jobs is named once in the host's log (`logTwoJobs`; `PLAIN_TWO_JOBS_SAID_KEY` keeps the list).
 Nothing is written in a thread: a plain thread there reads each linked job as before
@@ -1182,8 +1183,8 @@ is absent until LifeOS connects, a moment after every boot. Read through it, "ca
 a boot would have recorded a repo's other job, or written over a good record. `carriedJob`, the question a later
 build asks before it hands anything out, does ask `linkedJob`, each time.
 
-A job of another computer is not recorded here: a stand-in keeps no links, and the copy of its row says only that
-the repo has that job. So a plain thread on a computer that only stands in for the job carries none there.
+A job another computer keeps is recorded by this computer's stand-in of it, never by the copy of the link alone: until
+its home has answered, the thread carries none ([on a second computer](#on-a-second-computer)).
 
 ### When
 
@@ -1215,7 +1216,8 @@ for the day he lifts that.
 
 ### Tests and proof
 
-work/plainJob.test.ts, on a real registry and the Work mount: each way in, each thread that takes none, his own
+work/home/plainHere.test.ts, on two real registries and Work mounts: a second computer. work/plainJob.test.ts, on a
+real registry and the Work mount: each way in, each thread that takes none, his own
 thread from a job, two jobs (and a second job linked later), a job of another computer, a job with a sector he made
 while LifeOS cannot be asked, a helper under each of those, a master's sister, Purdue, what the backfill reads, its second
 run, an arrival, his limit, a removed link and the next job, a link made while threads exist; and that the thread's
@@ -1296,11 +1298,53 @@ thread born in the first job too.
 - A repo with two jobs has fewer tools than a repo with one, and the only sign is a host log line (`logTwoJobs`).
   Open: a choice of his for the repo's job, and the line that tells him in his window.
 - The screen families, the job's own add-ons and the window, each as said above.
-- A computer that only stands in for the job: nothing is recorded there, so a plain thread there has only its reads.
 - A Work thread a plain thread starts on another computer is press-only there (`farStarter: 'project'`), and that
   stamp also reads as an unknown routine (`routineRunUp`): Purdue's form and poll answers are refused in it, and
   what it holds is recorded under an unknown run. Keeping "press" and "no routine" apart is the far host's trust of
   a starter's answer (remote/crossHostThreads.ts).
+
+### On a second computer
+
+The link rows live on the job's home. Another computer of his has a copy of them, pulled every five minutes, and a
+stand-in of the job once something there needed one. So a plain thread there has its job's things only after its home
+says so (work/home/plainHere.ts, `registry.plainJobHere`):
+
+- **Which job.** The repo's one job by this computer's copies of the rows (`farJobRowOf`, scope.ts), under the rules
+  above: two jobs give none, Purdue none. A start another computer sent (`plainFar`) first pulls every reachable
+  computer's rows, 2 seconds at most, since a repo copied here a moment ago has none yet.
+- **The home's word.** `JobRepos.birth` asks the job's home, through the box, whether the repo is linked now, and
+  makes the stand-in. The stand-in's id is what the thread is recorded with. Then his "Keep work and code apart" for
+  that job is asked (`hearKind`, calls.ts: no answer is a fault, never the last word heard). A start from another
+  computer waits 10 seconds at most, one made here 3, and one made here where the stand-in exists does not wait.
+  Nothing the starter says gives a job. A computer that is not his own asks nothing and has no job.
+- **A start from the repo itself.** A thread he started in the repo's workspace, in no project, sends the project at
+  the repo's folder with its far start or helper (`repoProjectOf`, sessions.ts); with none sent, the thread landed in
+  the other computer's work root, in no repo.
+- **At a spawn** (`plainJobAtSpawn`, sessions.ts) the same is asked, so a thread from before takes its job at its next
+  start. The job's settings are asked for 3 seconds at most and its house rules for 3 at each message, and neither
+  holds a thread whose link to the box is down: its work in the repo needs nothing of the job.
+- **At each call** of a Work tool the home is asked again whether the repo is still the job's (`JobRepos.confirm`) and
+  whether he keeps work and code apart. This computer's copy of a link he removed gives nothing; a home that does not
+  answer refuses the call in words.
+- **His press reaches every copy.** `setLink` (links/index.ts) tells every reachable computer, not the one the row
+  names alone, so an unlink or a second job takes the tools away there at once, and a new link gives them. A second
+  job another computer keeps counts once its row arrives, as on the job's own computer.
+- **When the home cannot be asked** the thread has no job's tools, never a guess. It is told so ahead of its first
+  message, in place of the head that says it has the tools, and its starter in the answer's `job` line, or once with
+  the thread's next state for a batch's start (`jobLaterWords`, links/rule.ts; `plainBlockOf`). This computer asks
+  again every 30 seconds; once the home answers, the repo's threads take the job, a live harness starts afresh at its
+  next turn, and the ones that were told hear that the tools work now (`plainJobCame`). Where no row of the repo has
+  reached this computer, the start's `jobHome` (projectLinks.ts, an environment id) lets it say that a job was missed.
+  It is used for those words alone.
+- **LifeOS.** The repo's LifeOS key is minted on the computer that keeps its add-ons, and stays there: a computer
+  bound by a setup link is handed no add-on key (remote/accountSync.ts `pullFor`), so the repo's row there read
+  `needs-grant` for ever. The thread uses this computer's own key for the job, held by the stand-in, in place of a row
+  with no value (`withStandInKey`, addons/scope.ts). Each call with that key asks the job's home whether the repo is
+  still the job's (`JobRepos.confirmKey`, outbox/ctx.ts `authorize`). A computer whose LifeOS sign-in came by a setup
+  link may mint no key at all ([work-lifeos.md](work-lifeos.md)): there no thread reads mail until he signs it in to
+  LifeOS himself, and Connections says so.
+
+What it holds waits in that computer's Outbox for his press alone, as every hold there does.
 
 ### What it keeps
 

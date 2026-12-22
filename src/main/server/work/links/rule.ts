@@ -68,6 +68,9 @@ export const unaskedWords = (code: string, job: string, host: string): string =>
 /** A start whose thread has its repo's tools and not its job's, for good: `who` could not answer for the job, and why. */
 export const noJobWords = (who: string, why: string): string =>
   `this thread has the repo's tools but not the job's: ${who} could not answer for the job just now (${why}). A thread started once that is put right has both.`
+/** The same for his own plain thread in a repo of a job another computer keeps (home/plainHere.ts), which mends itself. */
+export const jobLaterWords = (job: string | null, who: string, why: string): string =>
+  `this repo is ${job ? `linked to ${job}` : 'linked to a job'}, but the job's tools do not work in this thread yet: ${who} could not ask the computer that keeps the job (${why}). They come at a later turn, once it can.`
 /** A fault as those words carry it: one short line. */
 export const whyOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 160) || 'no answer'
 /** A start named a project the code workspace does not hold on the host it runs on: the refusal names the ones it does, so the next call is right. */

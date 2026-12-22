@@ -175,7 +175,10 @@ export const ProjectLinkFactsSchema = z.object({
   /** the caller's project cwd (its host's path) */
   cwd: z.string().max(2_000),
   /** the caller's workspace repo (owner/name), so a host whose folder sits elsewhere still finds it */
-  workspaceGithubRepo: z.string().max(300).optional()
+  workspaceGithubRepo: z.string().max(300).optional(),
+  /** the computer that keeps the workspace's one job, as the caller's has it: it only words a job the far host could not
+   *  ask, and gives nothing (work/home/plainHere.ts) */
+  jobHome: z.string().min(1).max(64).optional()
 })
 export type ProjectLinkFacts = z.infer<typeof ProjectLinkFactsSchema>
 

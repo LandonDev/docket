@@ -185,7 +185,7 @@ function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old
     })
   const threads = threadsOver(registry)
   const host: Host = { id, dir, db, store, registry, threads, threadsOver, work: null as never, policy: 'read+run', old: opts.old === true }
-  const agents = new CrossHostAgents({ environmentId: id, store, sessions: opts.deliver ? registry : { get: (sid) => registry.get(sid), append: () => {}, deliverAgentReport: () => {} }, links: linkFrom(id), macPeerOf: () => null, workRoot: () => dir, workHomeOf: (s) => farWorkHomeOf(scopeFactsOf(registry), s),
+  const agents = new CrossHostAgents({ environmentId: id, store, sessions: opts.deliver ? registry : { get: (sid) => registry.get(sid), repoProjectOf: (s) => registry.repoProjectOf(s), append: () => {}, deliverAgentReport: () => {} }, links: linkFrom(id), macPeerOf: () => null, workRoot: () => dir, workHomeOf: (s) => farWorkHomeOf(scopeFactsOf(registry), s),
     workspaceOf: s => {
       const row = workspaceOfSession(scopeFactsOf(registry), s)
       return row ? { id: row.id, linkId: row.linkId ?? null } : null
@@ -688,6 +688,48 @@ describe('threads across a workspace link, on two hosts', () => {
     mac.registry.checkStandIn = async () => {}
     expect(await start()).not.toHaveProperty('job')
     expect(told).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it("a plain thread's start and helper there ask that computer for the repo's job, and say so while its home cannot be asked", async () => {
+    const { box, mac, code, project, hereProject } = await repoPair()
+    ;(mac.threads as unknown as { place: () => Promise<unknown> }).place = async () => ({ cwd: code.path, projectId: project.id })
+    const mine = await box.registry.startWith({ threadType: 'implementation', projectId: hereProject.id }, 'mind the repo')
+    ;(agentsOf(box) as unknown as { deps: { projectLink: (id: string) => unknown } }).deps.projectLink = (id) => box.registry.projectLinkFacts(id)
+    const asked = vi.fn(async () => ({ job: 'Purdue', why: 'Cannot reach this job on the box.' }) as { job: string; why: string } | null)
+    mac.registry.plainJobHere = asked
+    const start = () => appStartThread(box.registry, box.registry.get(mine.id)!, { threadType: 'chat', provider: 'claude', title: 'Look', firstMessage: 'look', environmentId: MAC })
+    const words = "this repo is linked to Purdue, but the job's tools do not work in this thread yet: The Mac could not ask the computer that keeps the job (Cannot reach this job on the box.). They come at a later turn, once it can."
+    expect(await start()).toMatchObject({ host: MAC, job: words })
+    // a withheld job's home is named to nobody: the ask says only that the start came from elsewhere
+    expect(asked).toHaveBeenCalledWith(code.id, { jobHome: null })
+    const [helper] = await agentsOf(box).spawn(box.registry.get(mine.id)!, MAC, [
+      { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, agentType: 'implementer', task: 'look', title: 'Look', useWorktree: false, preamble: true } as never
+    ])
+    expect(helper).toMatchObject({ job: words })
+    // a thread he started in the repo itself, in no project, sends the repo's own, so that computer finds its copy
+    const loose = await box.registry.startWith({ threadType: 'implementation', workspaceId: hereProject.workspaceId }, 'mind the repo')
+    const sentProject = vi.fn((id: string) => box.registry.projectLinkFacts(id))
+    ;(agentsOf(box) as unknown as { deps: { projectLink: unknown } }).deps.projectLink = sentProject
+    await appStartThread(box.registry, box.registry.get(loose.id)!, { threadType: 'chat', provider: 'claude', title: 'Look', firstMessage: 'look', environmentId: MAC })
+    expect(sentProject).toHaveBeenCalledWith(hereProject.id)
+    // and so does a helper of it
+    sentProject.mockClear()
+    await agentsOf(box).spawn(box.registry.get(loose.id)!, MAC, [
+      { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, agentType: 'implementer', task: 'look', title: 'Look', useWorktree: false, preamble: true } as never
+    ])
+    expect(sentProject).toHaveBeenCalledWith(hereProject.id)
+    // a batch's start may be answered before it is placed: its master hears it once, in the answer or with that thread's next state
+    const told = vi.fn()
+    ;(agentsOf(box) as unknown as { deps: { sessions: { whisper: unknown } } }).deps.sessions.whisper = told
+    const master = await box.registry.startWith({ threadType: 'chat', projectId: hereProject.id, master: true }, 'run the batch')
+    const got = await appStartThread(box.registry, box.registry.get(master.id)!, { threadType: 'implementation', provider: 'claude', title: 'Fix it', firstMessage: 'fix it', environmentId: MAC }) as { job?: string }
+    await madeOn(mac, master.id)
+    const heard = () => [...(got.job ? [got.job] : []), ...told.mock.calls.map((c) => c[1] as string)]
+    await vi.waitFor(async () => { await agentsOf(box).refreshBatch(master.id); expect(heard()).toEqual([expect.stringContaining('this repo is linked to Purdue')]) })
+    await agentsOf(box).refreshBatch(master.id)
+    expect(heard()).toHaveLength(1)
+    asked.mockResolvedValue(null)
+    expect(await start()).not.toHaveProperty('job')
   }, 30_000)
 
   it("a master's far start is answered before it is placed, so that its job did not come is told once it is", async () => {

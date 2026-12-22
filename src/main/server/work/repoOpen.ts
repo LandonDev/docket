@@ -11,6 +11,7 @@ import type { Work, WorkDeps } from './ctx'
 import type { WorkTool } from './modules'
 import type { StandIns } from './home/standIn'
 import { allLinks } from './links/rows'
+import { plainJobNow, plainRepoOf, repoLifeosOf, scopeFactsOf } from './scope'
 import { codeSideIs, linkBranch, notItsProjectWords, notLinkedWords } from './links/rule'
 import { REPO_SEND_RULE, repoNotice } from './preamble'
 
@@ -58,25 +59,42 @@ export class JobRepos {
 
   /** Whether a thread's job still holds it: true for one that needs no link. Throws when the job's home does not answer. `asked`: the links already asked for in one pass, by job. */
   async stands(session: SessionMeta, asked?: AskedLinks): Promise<boolean> {
-    if (!projectThread(session)) return true
+    if (!this.asksHome(session)) return true
     return !!(await this.jobOver(session, asked))
   }
 
+  /** A thread in a repo whose job's home says, each time, whether the repo is still that job's: a project thread, and
+   *  his own plain thread on a computer that only stands in for the job (its copy of the link can lag his unlink). */
+  private asksHome(session: SessionMeta): boolean {
+    return projectThread(session) || !!plainJobNow(scopeFactsOf(this.deps.registry), session)?.home
+  }
+
   async confirm(session: SessionMeta) {
-    if (!projectThread(session)) return
+    if (!this.asksHome(session)) return
     const job = await this.jobOver(session)
     if (!job) throw new Error(changed)
     return job
   }
 
-  /** The job of a project thread as its home says it now; null once its link to the repo is gone. */
+  /** Throws unless the home says the repo of a plain thread is still its job's: for the job's LifeOS key this computer
+   *  holds, which the thread uses whether or not he keeps work and code apart, as it uses the repo's at home
+   *  (addons/scope.ts `withStandInKey`). */
+  async confirmKey(session: SessionMeta): Promise<void> {
+    const facts = scopeFactsOf(this.deps.registry)
+    const code = plainRepoOf(facts, session)
+    const id = code && repoLifeosOf(facts, code.id)
+    const job = id && this.deps.registry.listWorkspaces().find(w => w.id === id)
+    if (!code || !job || !(await this.homes.repoLinks(job)).some(l => this.matches(l, code))) throw new Error(changed)
+  }
+
+  /** The job of a thread in a repo as its home says it now; null once its link to the repo is gone. */
   private async jobOver(session: SessionMeta, asked: AskedLinks = new Map()): Promise<WorkspaceMeta | null> {
     const { registry, environmentId } = this.deps
-    const from = session.linkFrom!
-    const job = registry.listWorkspaces().find(w => w.id === from.workspaceId && w.kind === 'work')
+    const from = projectThread(session) ? session.linkFrom! : null
+    const job = from ? registry.listWorkspaces().find(w => w.id === from.workspaceId && w.kind === 'work') : plainJobNow(scopeFactsOf(registry), session)
     const workspaceId = session.projectId ? registry.getProject(session.projectId)?.workspaceId : session.workspaceId
     const code = registry.listWorkspaces().find(w => w.id === workspaceId)
-    if (!job || !code || from.host !== environmentId || job.sector !== from.projectSector) return null
+    if (!job || !code || (from && (from.host !== environmentId || job.sector !== from.projectSector))) return null
     const links = asked.get(job.id) ?? this.homes.repoLinks(job)
     asked.set(job.id, links)
     if (!(await links).some(l => this.matches(l, code))) return null
@@ -187,8 +205,10 @@ export class JobRepos {
   tool(id: string): WorkTool | null {
     if (!this.deps.homeRoute?.ownHost?.()) return null
     const job = this.job(id)
-    if (!job && !this.source(id)) return null
-    if (job && (job.home ? !this.linked.has(job.id) : !allLinks(this.deps.db).some(l =>
+    const source = this.source(id)
+    if (!job && !source) return null
+    // A plain thread's own copy of the link offers the tool, as it did before the thread had its job's others.
+    if (job && !source && (job.home ? !this.linked.has(job.id) : !allLinks(this.deps.db).some(l =>
       l.workHost === this.deps.environmentId && l.workWorkspaceId === job.id && l.workSector === job.sector))) return null
     const work = this.deps.registry.rowOf(id)?.scope === 'work'
     const list = work ? 'app_linked_workspaces' : 'repo_list'

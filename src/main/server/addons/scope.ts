@@ -43,6 +43,9 @@ export interface AddonWorkScope {
   safe?(row: AddonRow): boolean
   /** Whether a row is a workspace's managed LifeOS row (its role mark): what a marked code thread sees of its workspace. */
   lifeosRow?(addonId: string): boolean
+  /** The workspace whose managed LifeOS row a repo's own plain threads use here in place of the repo's: this computer's
+   *  stand-in of the repo's one job (work/scope.ts `repoLifeosOf`); null: the repo's own. */
+  lifeosOf?(workspaceId: string): string | null
   /** The id of the job a code thread a job's thread started belongs to, where this computer can name it (work/scope.ts `markedJob`); null: none. */
   markedJob?(session: SessionMeta): string | null
 }
@@ -111,6 +114,23 @@ export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): st
   return (root.projectId ? sessions.getProject(root.projectId)?.workspaceId : null) ?? root.workspaceId ?? null
 }
 
+/**
+ * A repo's LifeOS key is minted on the computer that keeps the repo's add-ons, and a key never leaves it for another of
+ * his computers but the one that gave them (remote/accountSync.ts `pullFor`): on any other the repo's row stands with
+ * no value (`needs-grant`), and a plain thread read no mail. Where this computer stands in for the repo's one job it
+ * holds a key of its own for that job, of the same sector: that row takes the place of the one with no value, or of
+ * none. A row that works here, or one he pointed elsewhere, stays.
+ */
+function withStandInKey(store: ScopeStore, all: AddonRow[], rows: AddonRow[], workspaceId: string | null): AddonRow[] {
+  const job = workspaceId === null ? null : (work?.lifeosOf?.(workspaceId) ?? null)
+  const key = job ? all.find((row) => row.workspaceId === job && row.enabled && !!work?.lifeosRow?.(row.id)) : undefined
+  if (!key) return rows
+  const named = rows.find((row) => row.name === key.name)
+  const urlOf = (row: AddonRow): string | null => (row.spec.transport === 'http' ? row.spec.url : null)
+  if (named && (named.workspaceId !== workspaceId || urlOf(named) !== urlOf(key) || store.status()[named.id]?.state !== 'needs-grant')) return rows
+  return [...rows.filter((row) => row !== named), key].sort((a, b) => (a.name < b.name ? -1 : 1))
+}
+
 /** The visible rows, disabled ones included (a disabled workspace row still shadows its global namesake). In a Work scope a global row shows only when it is marked for Work; in the closed scope nothing shows. */
 export const visibleAddons = (store: ScopeStore, workspaceId: string | null): AddonRow[] => {
   if (workspaceId === WORK_UNSCOPED) return []
@@ -138,7 +158,8 @@ export const visibleAddons = (store: ScopeStore, workspaceId: string | null): Ad
         (row.workspaceId === null && ((marks.forWork(row.id) && !(job && marks.off?.(job, row))) || (!!job && !!marks.granted?.(job, row)))) ||
         (!!mine && row.workspaceId === job && !marks.lifeosRow?.(row.id)))))
   }
-  const rows = visibleRows(store.list(), workspaceId)
+  const all = store.list()
+  const rows = withStandInKey(store, all, visibleRows(all, workspaceId), workspaceId)
   return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter(row =>
     marks.safe?.(row) !== false && (row.workspaceId !== null || (marks.forWork(row.id) && !marks.off?.(workspaceId, row)) || marks.granted?.(workspaceId, row))) : rows
 }

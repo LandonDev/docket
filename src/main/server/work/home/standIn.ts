@@ -26,7 +26,7 @@ import { sameJob } from './rule'
 import { JobNotReady, lifeosWait } from './jobWait'
 
 type Answer = { servers?: import('../outbox/workspaceServers').ServerAccess[]; /** with `servers`: the add-ons he switched off for the workspace, by id */ off?: string[]; claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[]; projects?: ProjectList }
-const denied = 'Only your own computers can run this job.'
+export const denied = 'Only your own computers can run this job.'
 const wrong = 'This job belongs to another LifeOS account or sector.'
 const unavailable = (name: string) => new JobNotReady(`Cannot reach this job on ${name}. Check that Work is on there and try again.`, `Waiting for ${name}`)
 const BOX_OFFLINE = 'The box is offline. It must confirm this job first.'

@@ -190,6 +190,12 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       if (!session) throw new Error('Cannot verify this thread for an add-on call.')
       const scope = workspaceIdOf(deps.registry, session)
       if (scope === WORK_UNSCOPED) throw new Error('Cannot verify this workspace.')
+      // A plain repo thread on this computer's own LifeOS key for a job another computer keeps (addons/scope.ts
+      // `withStandInKey`): that home says at each call whether the repo is still the job's, as for the job's tools.
+      if (!fencedSession(session) && addon.workspaceId !== null && addon.workspaceId !== scope && addons.workMarks(addon.id)?.role === 'lifeos') {
+        if (!deps.registry.projectSites) throw new Error('Cannot verify this repo with the job’s home.')
+        await deps.registry.projectSites.confirmKey(session)
+      }
       if (!work && !fencedSession(session) && !(scope && (isWorkScope(scope) || scope.startsWith(LINKED_SCOPE)))) return
       if (session.agentType === 'reviewer') throw new Error('Reviewers cannot use workspace grants.')
       // A linked scope names the workspace whose LifeOS row it reads and, for a code thread a job's thread started,

@@ -15,6 +15,7 @@ import { oneKindOn } from '../oneKind'
 import { standIns } from './standIn'
 import { codeSideIs } from '../links/rule'
 import { jobLinkReaders } from '../links/rows'
+import { mountPlainHere } from './plainHere'
 
 export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   if (!deps.homeRoute) return work
@@ -57,16 +58,19 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   }
   // A missing answer never grants use of another desktop or VM. Mask any
   // outer call's reply too, and never retry an action that already ran.
-  const optionalSettings = async <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>) => {
+  const optionalSettings = async <T>(row: WorkspaceMeta, run: (missing?: Error) => T | Promise<T>, waitMs?: number) => {
     // A job with no row here is asked by this computer's copy of its link (scope.ts `FarJob`).
-    const answer = await (isFarJob(row) ? service.linkRead(row.far, 'settings') : service.read(row, 'settings')).catch((err: Error) => err)
+    const answer = await (isFarJob(row) ? service.linkRead(row.far, 'settings', waitMs) : service.read(row, 'settings', waitMs)).catch((err: Error) => err)
     return answer instanceof Error
       ? withSettings(row.id, { ...UNANSWERED_WORKSPACE_WORK_SETTINGS, mayUseDesktop: [] }, () => run(answer))
       // A job with no row here hears nothing for one kind of thread: that word is kept per row of this computer.
       : withSettings(row.id, isFarJob(row) ? answer.settings! : answered(row, answer.settings!), () => run())
   }
   // `run` hears a missing answer too: one kind of thread reads a silent home as its last word (ctx.ts `oneKindAt`).
-  registry.withJobSettings = (row, run) => optionalSettings(row, run)
+  registry.withJobSettings = (row, run, waitMs) => optionalSettings(row, run, waitMs)
+  // His "Keep work and code apart" as the home says it now. No answer is an error, never the last word heard.
+  const hearKind = async (row: WorkspaceMeta): Promise<void> => void answered(row, (await service.read(row, 'settings')).settings!)
+  const plainOff = mountPlainHere(work.ctx, deps, repos, hearKind)
 
   // A code thread a job's thread started, whose job lives on another computer (scope.ts `markedJob`): a stand-in of
   // the job here, or a job this computer has no row of. Its mark outlives an unlink, so the job's home is asked
@@ -129,7 +133,13 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     const run = async () => {
       const live = registry.rowOf(session.id)
       if (!live) throw new Error('Cannot verify this thread for a Work call.')
-      if (live.linkFrom?.projectSector) await repos.confirm(live)
+      // A thread in a repo: the job's home says the repo is still the job's. His own plain thread hears his "Keep work
+      // and code apart" there too, which takes the job's tools from it (`tools.of` reads the answer).
+      const plain = row && live.scope !== 'work' && !live.linkFrom?.projectSector
+      await Promise.all([repos.confirm(live), plain && hearKind(row)])
+      // One without the job's tools hears here that he keeps the two apart no more, for its next turn.
+      const repo = !row && live.scope !== 'work' ? repoOf(live) : undefined
+      if (repo) void registry.plainJobHere?.(repo.id).catch(() => {})
       return call(session, name, args, signal)
     }
     const row = forThread(session.id)
@@ -151,6 +161,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     guidance.close()
     if (registry.jobGuidance === guidance) registry.jobGuidance = undefined
     service.cleanup.close()
+    plainOff()
     work.close()
   }, async handle(req, by, socket) {
     if (req.method === 'work.home.fold') {

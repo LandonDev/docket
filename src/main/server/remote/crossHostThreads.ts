@@ -116,7 +116,7 @@ import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
 import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
 import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
-import { briefAllowed, LOST_JOB, noJobWords, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, whyOf, type LinkSide } from '../work/links/rule'
+import { briefAllowed, jobLaterWords, LOST_JOB, noJobWords, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, whyOf, type LinkSide } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
 /**
@@ -242,7 +242,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer' | 'plainBlockOf'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** This computer's own name, for words read on another one. */
@@ -1378,7 +1378,8 @@ export class CrossHostThreads {
     // The answer reads as the same start sent again would: placement while the kept record stands, else the thread
     // (its brief stored already, its harness still booting).
     const placed = this.startingOf(childId) ? null : this.deps.registry.get(childId)
-    if (placed) return { sessionId: placed.id, title: placed.title, cwd: placed.cwd, projectId: placed.projectId ?? null, ...(sessionScopeOf(placed) === 'work' ? { scope: 'work' as const } : {}) }
+    const job = placed && this.noJobOf(placed.id)
+    if (placed) return { sessionId: placed.id, title: placed.title, cwd: placed.cwd, projectId: placed.projectId ?? null, ...(sessionScopeOf(placed) === 'work' ? { scope: 'work' as const } : {}), ...(job ? { job } : {}) }
     return { sessionId: childId, title: start.title ?? '', cwd: start.cwd, projectId: null, starting: true }
   }
 
@@ -1569,7 +1570,7 @@ export class CrossHostThreads {
       },
       args.firstMessage,
       {
-        by: farBy(caller), projectPress: caller.projectPress,
+        by: farBy(caller), projectPress: caller.projectPress, plainFar: { jobHome: args.project?.jobHome ?? null },
         ...(caller.carried ? { ceiling: caller.permission } : {}),
         ...this.keptBy(id)
       }
@@ -1578,7 +1579,8 @@ export class CrossHostThreads {
     this.lastStatus.set(thread.id, thread.status)
     if (notes?.trim()) this.deps.seedNotes?.(thread.id, notes)
     const created = this.deps.registry.get(thread.id) ?? thread
-    return { sessionId: thread.id, title: created.title, cwd: placed.cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}) }
+    const job = this.noJobOf(thread.id)
+    return { sessionId: thread.id, title: created.title, cwd: placed.cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}), ...(job ? { job } : {}) }
   }
 
   // ── Work ────────────────────────────────────────────────────────────
@@ -1963,7 +1965,7 @@ export class CrossHostThreads {
       args.task,
       {
         preamble: args.preamble !== false,
-        by: farBy(caller), projectPress: caller.projectPress,
+        by: farBy(caller), projectPress: caller.projectPress, plainFar: { jobHome: args.project?.jobHome ?? null },
         ...(args.rules ? { standing: args.rules } : {}),
         // Spawned from under a prototype: merge_branch refuses this child and its own subagents here (landsNothing.ts).
         // Marked between the create and the first message, so no call of its first turn can come before the mark.
@@ -1980,7 +1982,8 @@ export class CrossHostThreads {
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, args.task)
     this.remember(caller, child.id)
     this.lastStatus.set(child.id, child.status)
-    return { sessionId: child.id, title: child.title, cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}) }
+    const job = this.noJobOf(child.id)
+    return { sessionId: child.id, title: child.title, cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}), ...(job ? { job } : {}) }
   }
 
   /** Whether his other threads may read a thread here (work/scope.ts `opensNow`), for its owner's lines. */
@@ -1988,9 +1991,15 @@ export class CrossHostThreads {
     return opensNow({ ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }, m)
   }
 
+  /** Why a thread here has not its job's tools, for its starter: for good (`noJobWords`), or until its job's home answers. */
+  private noJobOf(id: string): string | null {
+    const block = this.deps.registry.plainBlockOf?.(id)
+    return block ? jobLaterWords(block.job, this.hereName(), block.why) : this.deps.store.getSetting(`${NO_JOB_PREFIX}${id}`)
+  }
+
   private stateOf(m: SessionMeta): CrossHostThreadState {
     const landed = this.landedOf(m.id)
-    const noJob = this.deps.store.getSetting(`${NO_JOB_PREFIX}${m.id}`)
+    const noJob = this.noJobOf(m.id)
     const prototype = m.threadType === 'prototype' && !m.parentId ? this.prototypeOf(m) : null
     return {
       ...(prototype ? { prototype } : {}),

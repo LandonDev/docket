@@ -1562,8 +1562,10 @@ async function startThread(
     const pin = reg.selfPin(caller.id)
     const callerNow = reg.get(caller.id) ?? caller
     // The project whose link facts ride along: the one named when this host
-    // has it, else the caller's own (projectLinks.ts on the far host).
-    const sent = known ?? (callerNow.projectId ? reg.getProject(callerNow.projectId) : null)
+    // has it, else the caller's own (projectLinks.ts on the far host). A thread started in the repo itself, in no
+    // project, sends the one at the repo's folder, or the far host knows no repo and starts it in its work root.
+    const own = callerNow.projectId ?? (work ? null : reg.repoProjectOf?.(callerNow))
+    const sent = known ?? (own ? reg.getProject(own) : null)
     const cwd = sent?.cwd ?? callerNow.cwd
     try {
       const started = await crossHost.startThread(callerNow, args.environmentId, {

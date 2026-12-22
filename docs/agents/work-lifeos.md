@@ -121,6 +121,9 @@ A session made by a setup link (`enrolled` in LifeOS) may mint no key:
 `bots:mint` answers `forbidden`, every scope this host would mint for reads
 `enrolled` with `ENROLLED_WORDS`, Connections shows one row ("Agents' LifeOS
 keys"), and no pass asks again until the host holds another session.
+A linked repo's key stays on the computer that keeps the repo's add-ons. On another computer of his its plain threads
+use that computer's key for the job (`withStandInKey`, addons/scope.ts;
+[workspace-links.md](workspace-links.md#on-a-second-computer)).
 `work.lifeos.status` lists each scope's key state (`ready`, `waiting`,
 `elsewhere`, `failed`, `enrolled`) beside the session's.
 

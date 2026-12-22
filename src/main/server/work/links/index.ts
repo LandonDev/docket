@@ -155,7 +155,9 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
   }
   if (params.linked) addLink(ctx.db, { ...pair, ...(sectorOwner ? { sectorOwner } : {}), workName: work.name, workSector: work.sector ?? null, codeName: code.name }, Date.now(), press)
   else dropLink(ctx.db, pair)
-  tellCodeHost(ctx, code.host)
+  // Every computer that may hold a copy of the repo keeps a copy of the row, not the one it names alone: each hears it
+  // now, so a plain thread there gains a job, or loses one to an unlink or a second job, without waiting for its pull.
+  for (const host of new Set([code.host, ...(hostReadOf(ctx)?.hosts() ?? [])])) tellCodeHost(ctx, host)
   return { links: allLinks(ctx.db), ...(press && { receipts: receipts(ctx.db, press.id) }) }
 }
 

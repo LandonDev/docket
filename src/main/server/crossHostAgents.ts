@@ -317,6 +317,7 @@ export interface CrossHostAgentsDeps {
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
     admitThreadWrite?(target: string, writer: true): void
     whisper?(id: string, text: string): void
+    repoProjectOf?(session: SessionMeta): string | null
     deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; settleSeq?: number; gaveUp?: boolean; fenced?: boolean }): void
   }
   /** How the other hosts are reached (remote/hostLinks.ts). */
@@ -1862,7 +1863,7 @@ export class CrossHostAgents {
     const host = this.resolveHost(session.id, environmentId)
     const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string; job?: string }[] = []
     // A Work child lands in that host's workspace for the job, never in a code project.
-    const project = home ? null : this.projectFacts(session.projectId)
+    const project = home ? null : this.projectFacts(session.projectId ?? this.deps.sessions.repoProjectOf?.(session))
     // The standing rules its subagents obey go with each: the far host holds no row for this parent to find them by.
     const rules = this.deps.rulesUnder?.(session) ?? null
     const noMerge = landsNothing(session, { get: (id) => this.deps.sessions.get(id), getSetting: (key) => this.deps.store.getSetting(key) })
