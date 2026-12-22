@@ -33,8 +33,10 @@ export const threadKey = ({ host, sessionId }: ThreadRef): string =>
     ? JSON.stringify(['thread', host, sessionId])
     : `["thread","${host}","${sessionId}"]`
 /** What a press of Clear puts away on a thread's host: its own need at the status it holds, its held sends by id
- *  (one record, `session.clearNeed`), and on a master the items it raised (`batch.clearNeed`, one call each). */
-export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[]; items?: readonly RaisedItem[] }
+ *  (one record, `session.clearNeed`), and on a master the items it raised (`batch.clearNeed`, one call each).
+ *  `kept` is why the mark stands for something Clear does not put away: a failure his look at the board puts away, a sign-in card, or
+ *  a thread of its batch this window has no row for. */
+export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[]; items?: readonly RaisedItem[]; kept?: 'failed' | 'signIn' | 'far' }
 
 /**
  * Whether a thread itself needs him: the one rule a row and the line above an open thread's
@@ -115,7 +117,7 @@ export type ActivityRow = Pick<
    *  it reads its true state without the mark, and waits where he can find it. */
   needCleared?: boolean
   /** What a press of Clear puts away for this row: its own need, its agents' questions, its held sends, the items
-   *  a master raised. Absent when nothing here is cleared this way (a failed step, a sign-in card). */
+   *  a master raised; and why it stays marked after a press (`kept`). Absent on a row with no need. */
   clear?: readonly NeedTarget[]
   /** Its held sends he cleared, by id: `withHeldSends` leaves them out. */
   clearedSends?: readonly string[]
@@ -449,15 +451,20 @@ export function projectActivity(
     }
     // a sign-in waiting on his card is the thread's need until he answers it; Clear does not put it away
     const signIn = !!input.signIns?.has(m.id)
-    const needsYou =
-      signIn ||
-      (ownNeed && !cleared) ||
-      !!asking ||
-      (!!brief && needsOf(brief, now, clearedReader(clearedOfMaster)).length > 0)
+    const raisedNeeds = brief ? needsOf(brief, now, clearedReader(clearedOfMaster)) : []
+    const needsYou = signIn || (ownNeed && !cleared) || !!asking || raisedNeeds.length > 0
+    const kept = signIn
+      ? ('signIn' as const)
+      : raisedNeeds.some((n) => n.kind === 'step' || (n.kind === 'failure' && !ownNeed))
+        ? ('failed' as const)
+        : raisedNeeds.some((n) => n.kind === 'thread' && !byId.has(n.id))
+          ? ('far' as const)
+          : undefined
     const clear: NeedTarget[] = [
       ...(ownNeed && !cleared ? [{ ref, own: m.status }] : []),
       ...(asking ?? []).map((asker) => ({ ref: refOf(asker), own: asker.status })),
-      ...(items.length ? [{ ref, items }] : [])
+      ...(items.length ? [{ ref, items }] : []),
+      ...(kept ? [{ ref, kept }] : [])
     ]
     const available: ActivityTime | null = summary ? summary.time : brief ? finishOf(brief) : null
     const forecast =

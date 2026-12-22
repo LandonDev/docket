@@ -1138,15 +1138,18 @@ master raised, “on 3 needs” for both; `clearWords`). Where a press would
 clear nothing, the control is still
 drawn and is off, and its tooltip says why (`clearBlock`): “This window
 does not reach that thread’s computer”, “Clear it from a computer that
-manages the box”, the link’s own words while a computer is away, or
-“Nothing here to clear” where the mark stands for nothing Clear puts
-away (a failed step, a sign-in card);
+manages the box”, the link’s own words while a computer is away, or,
+where the mark stands for a need Clear does not put away
+(`NeedTarget.kept`), what does: “Open it to see what failed”, “Answer its
+sign-in card”. A mark with no cause the window knows says “Nothing here
+to clear”;
 the menu’s row is disabled with the same words. Off, it is
 `aria-disabled` and not `disabled`: Tab still stops on it, the tooltip
 opens on focus, and the reason is its description, so he can read it
 without a pointer; a press on it clears nothing, does not open the row,
 and says the reason in a toast, since the press closes the tooltip. No
-press of Clear is silent: a refused one says the host’s words. It follows the links, each computer’s state and the session
+press of Clear is silent: a refused one says what stayed and the host’s
+words. It follows the links, each computer’s state and the session
 store, so it turns on when a thread’s computer becomes known. In the side column that is
 every row with the mark: a master among its place’s masters, a folded
 master for the threads it hides, and a row of a tab of one place, which

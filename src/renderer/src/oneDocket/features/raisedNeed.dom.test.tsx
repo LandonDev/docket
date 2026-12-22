@@ -15,7 +15,7 @@ import { needLinePort } from "../../lib/threads/needLinePort";
 import { workspaceIdentity } from "../identity";
 import type { FramePorts, Route } from "../ports";
 import { projectActivity, threadKey, type ActivityRow } from "./activity/activity";
-import { bindNeedLine, CLEAR_NOTHING, clearNeeds, clearRow } from "./clearNeed";
+import { bindNeedLine, CLEAR_FAILED, CLEAR_NO_REACH, CLEAR_NOTHING, clearNeeds, clearRow } from "./clearNeed";
 import { dataset, type Item } from "./overview/model";
 import overview from "./overview/entry";
 import { Peek } from "./overview/Peek";
@@ -141,7 +141,7 @@ it.each(PLACES)("on %s the X clears the master's item on the master's computer, 
   expect(toast).not.toHaveBeenCalled();
   answer();
   // The host dropped it, so there is nothing to bring back: no Undo.
-  await waitFor(() => expect(toast).toHaveBeenCalledWith("Needs you cleared", { id: "clear-need" }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("Needs you cleared", {}));
   expect(clear()).toBeNull();
   expect(openThread).not.toHaveBeenCalled();
 });
@@ -150,7 +150,7 @@ it.each(PLACES)("on %s a refusal brings the item back and says the host's words"
   request.mockImplementation((_id, method: string) => (method === "batch.clearNeed" ? Promise.reject(new Error("forbidden: batch.clearNeed needs operate")) : Promise.resolve({ rows: [] })));
   show();
   fireEvent.click(clear()!);
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not clear Needs you", { id: "clear-need", description: "Forbidden: batch.clearNeed needs operate" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not clear Needs you", { description: "Forbidden: batch.clearNeed needs operate" }));
   await waitFor(() => expect(clear()).not.toBeNull());
   expect(toast).not.toHaveBeenCalled();
 });
@@ -160,9 +160,9 @@ it.each(PLACES)("on %s an X that would clear nothing is off with words, and a pr
   brief = { ...brief, needs: [], failedStep: { name: "Gate", at: NOW } } as typeof brief;
   show();
   expect(clear()!.getAttribute("aria-disabled")).toBe("true");
-  expect(clear()!.getAttribute("aria-description")).toBe(CLEAR_NOTHING);
+  expect(clear()!.getAttribute("aria-description")).toBe(CLEAR_FAILED);
   fireEvent.click(clear()!);
-  await waitFor(() => expect(toast).toHaveBeenCalledWith(CLEAR_NOTHING, { id: "clear-need" }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith(CLEAR_FAILED, { id: "clear-need-off" }));
   expect(sent()).toEqual([]);
   expect(openThread).not.toHaveBeenCalled();
 });
@@ -211,6 +211,20 @@ it("one mark over several needs clears the threads' own and the items, each its 
   ]);
 });
 
+it("beside a failed step the item goes, and the X stays off with what puts the rest away", async () => {
+  brief = { ...brief, failedStep: { name: "Gate", at: NOW } } as typeof brief;
+  render(<Live draw={() => <Tile item={root()} {...still} />} />);
+  fireEvent.click(clear()!);
+  await waitFor(() => expect(clear()!.getAttribute("aria-description")).toBe(CLEAR_FAILED));
+  expect(sent()).toHaveLength(1);
+});
+
+it("a batch thread this window has no row for is out of its reach, and the X says so", () => {
+  brief = { ...brief, needs: [], threads: [{ host: MAC, id: "afar", title: "Afar", status: "waiting" }] as HeldMaster["threads"] };
+  PLACES[0]![1]();
+  expect(clear()!.getAttribute("aria-description")).toBe(CLEAR_NO_REACH);
+});
+
 it("the board's Dismiss goes the same way, with no toast when it worked: the row's going is the answer", async () => {
   const release = bindNeedLine();
   const board = needLinePort.adds!.raised!;
@@ -221,7 +235,7 @@ it("the board's Dismiss goes the same way, with no toast when it worked: the row
   request.mockRejectedValue(new Error("linkDown: Box"));
   const next = { ...item, id: item.id + "c" };
   board.clear("lead", next);
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not clear Needs you", { id: "clear-need", description: "Its host is not connected" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not clear Needs you", { description: "Its host is not connected" }));
   expect(board.has(board.gone(), "lead", next)).toBe(false);
   expect(shown()).toBe(false);
   expect(toast).not.toHaveBeenCalled();
@@ -231,6 +245,6 @@ it("the board's Dismiss goes the same way, with no toast when it worked: the row
 it("the menu's row is off with the same words, and a call with nothing in it still answers", async () => {
   expect(clearRow([])).toMatchObject({ disabled: true, reason: CLEAR_NOTHING });
   clearNeeds([]);
-  await waitFor(() => expect(toast).toHaveBeenCalledWith(CLEAR_NOTHING, { id: "clear-need" }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith(CLEAR_NOTHING, { id: "clear-need-off" }));
   expect(request).not.toHaveBeenCalled();
 });
