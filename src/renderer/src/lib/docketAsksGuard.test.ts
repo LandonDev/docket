@@ -323,6 +323,14 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
     linkDown: ["surfaces/threads/master/BoardRows.dom.test.tsx", "holds Dismiss while the master's host is away"],
   },
   {
+    method: "batch.clearNeed",
+    need: "operate",
+    control: "One Docket's Clear on an item a master raised: its row, its menu, Overview, a peek and the board's Dismiss",
+    file: "oneDocket/features/clearNeed.tsx",
+    readKey: ["oneDocket/features/clearNeed.dom.test.tsx", "clears what this window's key may: an operating key puts away the items and leaves the thread's own need"],
+    linkDown: ["oneDocket/features/clearNeed.dom.test.tsx", "holds Clear with the computer's words while its link is down"],
+  },
+  {
     method: "session.clearNeed",
     need: "approve",
     control: "One Docket's Clear on a thread that needs him: its row, its menu, Overview and the line above the composer",

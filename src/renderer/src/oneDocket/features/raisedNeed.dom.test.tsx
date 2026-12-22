@@ -253,7 +253,7 @@ it("a mixed press refused in part says the host's words, then what Undo leaves",
   render(<Live draw={() => <Tile item={root()} {...still} />} />);
   fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 1 thread and 2 items for Lead" }));
   await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith("Needs you cleared, but 1 on Box stays", { description: "The batch is moving. Undo does not bring back the master's items", action: expect.anything() }),
+    expect(toast.error).toHaveBeenCalledWith("Needs you cleared, but 2 stay", { description: `The batch is moving. ${CLEAR_FAILED}. Undo does not bring back the master's items`, action: expect.anything() }),
   );
 });
 
