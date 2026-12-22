@@ -177,16 +177,21 @@ export class SessionMover {
    * other, or (on the box) when it reaches both; otherwise the box this host links to runs it and judges this host as
    * the asker. `asker`: who the box vouched for, passed to each end it calls; absent for this host's own window.
    */
-  async move(params: { sessionId: string; to: string; from?: string; byTool?: true }, asker?: MoveAsker): Promise<SessionMoveResult> {
+  async move(params: { sessionId: string; to: string; from?: string; byTool?: true; cwd?: string }, asker?: MoveAsker): Promise<SessionMoveResult> {
     const from = params.from ?? this.me
     if (from === params.to) throw new Error('the thread is already on that host')
+    // `cwd`: the folder whose branch and changes the move carries in place of the thread's recorded one (its own
+    // worktree, as this host's resources ledger has it; loadMover.ts). This host's own word about a thread it holds:
+    // never another's ask, and only for a move that leaves from here.
+    if (params.cwd && (asker || from !== this.me)) throw new Error('forbidden: a move names its folder only from the computer that holds the thread')
     // Another's ask is judged here of this host when it is an end, as on every end the box calls.
     if (asker && (from === this.me || params.to === this.me)) this.judge(asker)
     const hub = this.deps.hub?.() ?? null
     const route = moveRoute({ me: this.me, from, to: params.to, reach: (id) => !!this.reach(id), hub: !!hub })
     // This host's own ask (its window, or a master's move_thread here) is his; the box judges a Mac's by its socket.
     const by: MoveAsker = asker ?? { environmentId: this.me, kind: 'giver' }
-    if (route === 'push') return this.push(params.sessionId, params.to, by, params.byTool)
+    if (route === 'push') return this.push(params.sessionId, params.to, by, params.byTool, params.cwd)
+    if (params.cwd) throw new Error('a move that names its folder goes straight to the other computer, which this one cannot reach')
     if (route === 'pull') return this.pull(params.sessionId, from, by, params.byTool)
     if (route === 'relay') return this.relay(params.sessionId, from, params.to, by, params.byTool)
     // Another's ask goes no further from here: he asks the box, which judges him; this host's own ask goes to the box,
@@ -201,7 +206,7 @@ export class SessionMover {
     throw new Error('a thread moves between this host and another; move it here first')
   }
 
-  private async push(sessionId: string, to: string, asker?: MoveAsker, byTool?: true): Promise<SessionMoveResult> {
+  private async push(sessionId: string, to: string, asker?: MoveAsker, byTool?: true, cwd?: string): Promise<SessionMoveResult> {
     const { host, registry } = this.deps
     const link = this.link(to)
     const rootId = registry.rootSessionOf(sessionId)
@@ -217,7 +222,7 @@ export class SessionMover {
       let branchLanding: SessionMoveBranchLanding | null = null
       try {
         this.deps.flush?.()
-        const branch = await this.prepare(rootId, moveId, to, byTool)
+        const branch = await this.prepare(rootId, moveId, to, byTool, cwd)
         exp = await MoveExport.build(host, rootId, moveId, to, branch)
         landed = await link.request<SessionImportBeginAnswer>('session.import.begin', { manifest: exp.manifest, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
         if (branch && landed.branchPlan) branchLanding = await this.sendBranch(link, exp, branch, landed.branchPlan.have)
@@ -252,7 +257,7 @@ export class SessionMover {
   }
 
   /** The source's branch step: inspect the root's cwd, push to origin, write the patch. Null when the cwd is not a checkout or the thread is empty. */
-  private async prepare(rootId: string, moveId: string, to: string, byTool?: true): Promise<PreparedBranch | null> {
+  private async prepare(rootId: string, moveId: string, to: string, byTool?: true, cwd?: string): Promise<PreparedBranch | null> {
     // Refuse before prepareBranch can push to origin, then recheck on export.
     const ids = subtreeIds(this.deps.host.db, rootId)
     const mark = this.deps.host.db.prepare('SELECT link_from, far_starter, opened_repo, project_press FROM sessions WHERE id = ?')
@@ -277,7 +282,8 @@ export class SessionMover {
     const row = this.deps.host.db.prepare(`SELECT cwd FROM sessions WHERE id = ?`).get(rootId) as { cwd: string } | undefined
     // A thread nobody wrote to yet carries nothing: no push, bundle or patch; it lands in the project copy there.
     if (!row || !hasUserText(this.deps.host.db, ids)) return null
-    return prepareBranch(row.cwd, staging, { git: this.deps.host.git ?? runGit, push: !rows.some(protectedMove) })
+    // The thread's own worktree when the move names it: its branch and changes go, never the shared checkout's.
+    return prepareBranch(cwd ?? row.cwd, staging, { git: this.deps.host.git ?? runGit, push: !rows.some(protectedMove) })
   }
 
   /** Send the blobs and run the branch step on the receiver; a fetch from origin that fails there is retried as a bundle. */

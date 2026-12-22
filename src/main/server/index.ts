@@ -589,7 +589,7 @@ import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { HostFactsCollector, pressureSeam } from './hostFacts'
-import { LoadMover, setLoadMover } from './loadMover'
+import { LoadMover, setLoadMover, workFolderOf } from './loadMover'
 import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
@@ -4573,12 +4573,18 @@ export async function startServer(
         title: m.title,
         status: m.status,
         // Idle is not rest while a helper works under it, its landing runs or is held, or its start is still out.
-        busy: m.local ? (m.local.background?.agents.length ?? 0) > 0 || !!m.local.landing || batchRuns.settledMember(masterId, m.id) : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id)
+        busy: m.local ? (m.local.background?.agents.length ?? 0) > 0 || !!m.local.landing || batchRuns.settledMember(masterId, m.id) : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id),
+        // Its own worktree by this computer's ledger; null for a far thread and for one that holds a server, an
+        // instance, a simulator or a computer session, or whose work is in the shared checkout.
+        cwd: m.local
+          ? workFolderOf(m.local, (m.local.projectId ? registry.getProject(m.local.projectId)?.cwd : null) ?? null, resources.list(m.local.id), environmentId, existsSync)
+          : null
       })),
     projectOf: (master) => (master.projectId ? (registry.getProject(master.projectId)?.linkId ?? null) : null),
     movable: (id) => crossHostAgents.movable(id),
     markMovable: (id) => crossHostAgents.markMovable(id),
-    move: (masterId, id, to) => batchRuns.moveForLoad(masterId, id, to),
+    move: (masterId, id, to, cwd) => batchRuns.moveForLoad(masterId, id, to, cwd),
+    note: (masterId, id, why) => crossHostAgents.notePlaced(masterId, id, why),
     tell: (masterId, line) => registry.whisper(masterId, line),
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),

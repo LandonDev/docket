@@ -9545,6 +9545,7 @@ describe('Batches: move_thread (lane N5)', () => {
 
   it("the app's own move for load is the same move with the same checks: at rest only, a member only, a live master only", async () => {
     const w = world({ children: [meta('m'), meta('a', { masterId: 'm', title: 'Cart fix' }), meta('busy', { masterId: 'm', status: 'running', title: 'Busy' }), meta('loose')] })
+    const WT = '/srv/work/docket/.claude/worktrees/cart-fix'
     const moves: { sessionId: string; from: string; to: string }[] = []
     let fail: string | null = null
     const b = w.make({
@@ -9557,17 +9558,26 @@ describe('Batches: move_thread (lane N5)', () => {
       }
     })
     // No tool call stands behind it, and its answer names the thread's new id in the batch.
-    expect(await b.moveForLoad('m', 'a', PC)).toEqual({ moved: `${PC}:a`, words: `Moved "Cart fix" to ${PC}; it is ${PC}:a in your batch now.` })
-    expect(moves).toEqual([{ sessionId: 'a', from: 'env_here', to: PC, byTool: true }])
-    expect(await b.moveForLoad('m', 'busy', PC)).toEqual({ moved: null, words: 'refused: "Busy" is running; a thread moves only at rest' })
-    expect(await b.moveForLoad('m', 'loose', PC)).toEqual({ moved: null, words: 'refused: loose (not in your batch)' })
+    expect(await b.moveForLoad('m', 'a', PC, WT)).toEqual({ moved: `${PC}:a`, words: `Moved "Cart fix" to ${PC}; it is ${PC}:a in your batch now.` })
+    // The move is told which folder to carry: the thread's own worktree.
+    expect(moves).toEqual([{ sessionId: 'a', from: 'env_here', to: PC, byTool: true, cwd: WT }])
+    expect(await b.moveForLoad('m', 'busy', PC, WT)).toEqual({ moved: null, words: 'refused: "Busy" is running; a thread moves only at rest' })
+    expect(await b.moveForLoad('m', 'loose', PC, WT)).toEqual({ moved: null, words: 'refused: loose (not in your batch)' })
     // A thread that is no master, or a master that is gone, moves nothing.
-    expect(await b.moveForLoad('loose', 'a', PC)).toEqual({ moved: null, words: 'refused: its master is gone' })
-    expect(await b.moveForLoad('nobody', 'a', PC)).toEqual({ moved: null, words: 'refused: its master is gone' })
+    expect(await b.moveForLoad('loose', 'a', PC, WT)).toEqual({ moved: null, words: 'refused: its master is gone' })
+    expect(await b.moveForLoad('nobody', 'a', PC, WT)).toEqual({ moved: null, words: 'refused: its master is gone' })
     // The far computer's own refusal of the move is kept as the answer: nothing moved.
     fail = 'forbidden: a managed computer neither gives nor takes threads'
-    expect((await b.moveForLoad('m', 'a', PC)).moved).toBeNull()
+    expect((await b.moveForLoad('m', 'a', PC, WT)).moved).toBeNull()
     expect(moves).toHaveLength(2)
+    // Landed there but not taken back into the batch: said apart, with its new id, never as "it stays".
+    fail = null
+    const lost = w.make({
+      environmentId: 'env_here',
+      remote: { ...fakeRemote([]), adopt: async (_m, ids) => ({ adopted: [], refused: ids.map((sessionId) => ({ sessionId, why: 'its computer did not answer' })) }) },
+      move: async (p) => ({ sessionId: p.sessionId, to: p.to })
+    })
+    expect(await lost.moveForLoad('m', 'a', PC, WT)).toMatchObject({ moved: `${PC}:a`, adopted: false })
   })
 })
 

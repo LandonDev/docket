@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
-import { LoadMover, MOVED_PREFIX, MOVE_EVERY_MS, MOVES_PER_PASS, movedLine, movesFor, type LoadMoverDeps, type MoverHost, type MoverMember, type MoverThread } from './loadMover'
+import { LoadMover, MOVE_EVERY_MS, MOVE_WINDOW_MS, MOVES_PER_PASS, REFUSED_PREFIX, RETRY_MS, STILL_TIGHT_MS, movedLine, movesFor, workFolderOf, type LoadMoverDeps, type MoverHost, type MoverMember, type MoverThread } from './loadMover'
 
 // The mover (docs/agents/several-computers.md "Moving for load"): the rule as a pure table, then the engine over
 // fake computers.
@@ -21,6 +21,7 @@ describe('movesFor', () => {
     const moves = movesFor([thread('a')], NIGHT, ORDER, 1_000_000)
     expect(moves.map((m) => [m.thread.id, m.from.id, m.to.id])).toEqual([['a', BOX, MINI]])
     expect(movedLine(moves[0])).toBe('Moved "Thread a" to Mac mini: tempcode-box was at 96% memory.')
+    expect(movedLine(moves[0], `${MINI}:a2`)).toBe(`Moved "Thread a" to Mac mini (${MINI}:a2): tempcode-box was at 96% memory.`)
   })
 
   it('a running thread does not move, nor one waiting on him, nor one the app may not place', () => {
@@ -57,9 +58,62 @@ describe('movesFor', () => {
     expect(movesFor(many, oneSlot, ORDER, 1).map((m) => [m.thread.id, m.to.id])).toEqual([['a', MINI], ['b', BOOK]])
   })
 
+  it('counts the minute: a computer two threads already left sends none, one two already reached takes none, and one refused a moment ago waits', () => {
+    const many = ['a', 'b', 'c'].map((id) => thread(id))
+    expect(movesFor(many, [{ ...NIGHT[0], left: 2 }, host(MINI), host(BOOK)], ORDER, 1)).toEqual([])
+    expect(movesFor(many, [{ ...NIGHT[0], left: 1 }, host(MINI), host(BOOK)], ORDER, 1).map((m) => m.thread.id)).toEqual(['a'])
+    expect(movesFor(many, [NIGHT[0], host(MINI, { arrived: 2 }), host(BOOK)], ORDER, 1).map((m) => m.to.id)).toEqual([BOOK, BOOK])
+    expect(movesFor(many, [NIGHT[0], host(MINI, { arrived: 1 })], ORDER, 1).map((m) => m.to.id)).toEqual([MINI])
+    // A computer tight at this very read, though not yet "still tight", is no place to send work.
+    expect(movesFor(many, [NIGHT[0], host(MINI, { tightNow: true })], ORDER, 1)).toEqual([])
+    expect(movesFor([thread('a', { notBefore: 500 })], NIGHT, ORDER, 400)).toEqual([])
+    expect(movesFor([thread('a', { notBefore: 500 })], NIGHT, ORDER, 500)).toHaveLength(1)
+  })
+
+  it("two masters' threads share one computer's slots and one minute's count", () => {
+    const both = [thread('a', { masterId: 'm1' }), thread('b', { masterId: 'm2' }), thread('c', { masterId: 'm2' })]
+    expect(movesFor(both, [NIGHT[0], host(MINI, { free: 1 }), host(BOOK, { fits: false })], ORDER, 1).map((m) => m.thread.id)).toEqual(['a'])
+    expect(movesFor(both, NIGHT, ORDER, 1).map((m) => m.thread.id)).toEqual(['a', 'b'])
+  })
+
   it('his order decides the target, and without one the names do', () => {
     expect(movesFor([thread('a')], NIGHT, [BOX, BOOK, MINI], 1)[0].to.id).toBe(BOOK)
     expect(movesFor([thread('a')], NIGHT, [], 1)[0].to.id).toBe(MINI)
+  })
+})
+
+describe('workFolderOf', () => {
+  const PROJECT = '/srv/work/docket'
+  const WT = `${PROJECT}/.claude/worktrees/fix-parser`
+  const row = (kind: string, identifier: string, over: Partial<{ environmentId: string; removedAt: number | null }> = {}) => ({ kind, identifier, environmentId: BOX, removedAt: null, ...over })
+  const all = (): boolean => true
+
+  it("a build thread's one worktree is its work: the move carries that, never the shared checkout it started in", () => {
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT)], BOX, all)).toBe(WT)
+    // A worktree it removed no longer counts.
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', `${WT}-old`, { removedAt: 5 }), row('worktree', WT)], BOX, all)).toBe(WT)
+  })
+
+  it('with no worktree of its own its work is in the shared checkout: it stays, unless its own folder is another', () => {
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [], BOX, all)).toBeNull()
+    expect(workFolderOf({ cwd: WT }, PROJECT, [], BOX, all)).toBe(WT)
+  })
+
+  it('several worktrees, a folder that is gone, or a worktree on another computer: it stays', () => {
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row('worktree', `${WT}-2`)], BOX, all)).toBeNull()
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT)], BOX, () => false)).toBeNull()
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT, { environmentId: MINI })], BOX, all)).toBeNull()
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', 'relative/path')], BOX, all)).toBeNull()
+  })
+
+  it('a thread that holds a dev server, an isolated instance, a simulator or a computer session stays with it', () => {
+    for (const kind of ['port', 'devInstance', 'simulator', 'computer']) {
+      expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row(kind, 'x')], BOX, all), kind).toBeNull()
+      // Even one that lives on his Mac through the bridge.
+      expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row(kind, 'x', { environmentId: MINI })], BOX, all), kind).toBeNull()
+    }
+    // One it stopped no longer holds it.
+    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row('port', '5173', { removedAt: 9 })], BOX, all)).toBe(WT)
   })
 })
 
@@ -89,11 +143,12 @@ function entry(id: string, o: { used?: number; lagMs?: number; tight?: boolean; 
   } as HostEntry
 }
 
-function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; movable?: (id: string) => boolean; refuse?: string; project?: string | null; reachable?: (id: string) => boolean }) {
+function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; movable?: (id: string) => boolean; refuse?: string; project?: string | null; reachable?: (id: string) => boolean; unadopted?: boolean }) {
   const settings = new Map<string, string>()
-  const moves: { id: string; to: string }[] = []
+  const moves: { id: string; to: string; cwd?: string }[] = []
   const told: string[] = []
   const marked: string[] = []
+  const notes: string[] = []
   let now = 1_000_000
   const master = { id: 'master-1', isMaster: true, title: 'Round eleven' } as unknown as SessionMeta
   const deps: LoadMoverDeps = {
@@ -106,76 +161,91 @@ function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: bool
     projectOf: () => (o.project === undefined ? P : o.project),
     movable: o.movable ?? (() => true),
     markMovable: (id) => marked.push(id),
-    move: async (_masterId, id, to) => {
+    move: async (_masterId, id, to, cwd) => {
       if (o.refuse) return { moved: null, words: o.refuse }
-      moves.push({ id, to })
+      moves.push({ id, to, cwd })
       const m = o.members.find((x) => x.id === id)!
       // The batch follows the thread: it is `<host>:<id>` on its new computer now.
       m.id = `${to}:${m.sessionId}-moved`
       m.environmentId = to
-      return { moved: m.id, words: 'Moved.' }
+      return o.unadopted ? { moved: m.id, adopted: false as const, words: 'Moved, not adopted.' } : { moved: m.id, words: 'Moved.' }
     },
+    note: (_masterId, id, why) => notes.push(`${id} ${why}`),
     tell: (_masterId, line) => told.push(line),
     getSetting: (k) => settings.get(k) ?? null,
     setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)),
     now: () => now
   }
-  return { mover: new LoadMover(deps), moves, told, marked, settings, later: (ms: number) => (now += ms) }
+  const mover = new LoadMover(deps)
+  /** Two passes half a minute apart: a computer tight at both is still tight. */
+  const settle = async (): Promise<void> => {
+    await mover.tick()
+    now += STILL_TIGHT_MS
+    await mover.tick()
+  }
+  return { mover, moves, told, marked, notes, settings, settle, later: (ms: number) => (now += ms) }
 }
 
-const member = (id: string, over: Partial<MoverMember> = {}): MoverMember => ({ id, sessionId: id, environmentId: null, title: `Thread ${id}`, status: 'idle', busy: false, ...over })
+const WT = (id: string): string => `/srv/work/docket/.claude/worktrees/${id}`
+const member = (id: string, over: Partial<MoverMember> = {}): MoverMember => ({ id, sessionId: id, environmentId: null, title: `Thread ${id}`, status: 'idle', busy: false, cwd: WT(id), ...over })
 const tightBox = (): HostEntry[] => [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI), entry(BOOK)]
 
 describe('LoadMover', () => {
-  it('a resting thread on a tight computer moves once, after the computer was tight two passes in a row, and its master is told in one line', async () => {
+  it('a resting thread on a tight computer moves once, after the computer stayed tight half a minute, carrying its own worktree, and its master is told in one line with its new id', async () => {
     const w = engine({ hosts: tightBox, members: [member('a')] })
     await w.mover.tick()
-    expect(w.moves).toEqual([]) // one pass tight is a spike, not yet a tight computer
+    await w.mover.tick() // the same reading seen twice is still one reading
+    expect(w.moves).toEqual([])
+    w.later(STILL_TIGHT_MS)
     await w.mover.tick()
-    expect(w.moves).toEqual([{ id: 'a', to: MINI }])
-    expect(w.told).toEqual(['Moved "Thread a" to Mac mini: tempcode-box was at 96% memory.'])
+    expect(w.moves).toEqual([{ id: 'a', to: MINI, cwd: WT('a') }])
+    expect(w.told).toEqual([`Moved "Thread a" to Mac mini (${MINI}:a-moved): tempcode-box was at 96% memory.`])
     expect(w.marked).toEqual([`${MINI}:a-moved`])
-    // It is on the mini now, and the mini is not tight: later passes move nothing more.
-    await w.mover.tick()
-    await w.mover.tick()
+    expect(w.notes).toEqual([`${MINI}:a-moved Mac mini: moved for load, tempcode-box was at 96% memory`])
+    // It is on the mini now: later passes move nothing more.
+    w.later(MOVE_WINDOW_MS)
+    await w.settle()
     expect(w.moves).toHaveLength(1)
   })
 
   it('a running thread does not move; it moves once it rests', async () => {
     const members = [member('a', { status: 'running' })]
     const w = engine({ hosts: tightBox, members })
-    await w.mover.tick()
-    await w.mover.tick()
+    await w.settle()
     expect(w.moves).toEqual([])
     members[0].status = 'idle'
     await w.mover.tick()
-    expect(w.moves).toEqual([{ id: 'a', to: MINI }])
+    expect(w.moves.map((m) => m.id)).toEqual(['a'])
   })
 
-  it('never a thread the app may not place, one with a helper or a landing under way, or one waiting on him', async () => {
+  it('never a thread the app may not place, one with a helper or a landing under way, one waiting on him, or one whose work cannot be carried', async () => {
     const w = engine({
       hosts: tightBox,
-      members: [member('pinned'), member('busy', { busy: true }), member('asks', { status: 'waiting' }), member('done', { status: 'done' }), member('stopped', { status: 'stopped' })],
+      members: [member('pinned'), member('busy', { busy: true }), member('asks', { status: 'waiting' }), member('done', { status: 'done' }), member('stopped', { status: 'stopped' }), member('holds-a-server', { cwd: null })],
       movable: (id) => id !== 'pinned'
     })
-    await w.mover.tick()
-    await w.mover.tick()
-    await w.mover.tick()
+    await w.settle()
+    await w.settle()
     expect(w.moves).toEqual([])
     expect(w.told).toEqual([])
+  })
+
+  it("only this computer's own threads are moved: one on another tight computer is that computer's to move", async () => {
+    const hosts = (): HostEntry[] => [entry(BOX, { own: true }), entry(MINI, { used: 0.96, tight: true }), entry(BOOK)]
+    const w = engine({ hosts, members: [member('far', { id: `${MINI}:far`, environmentId: MINI, cwd: null })] })
+    await w.settle()
+    expect(w.moves).toEqual([])
   })
 
   it('with Balance off, with no linked project, or with no computer that has room, nothing moves', async () => {
     for (const o of [{ on: false }, { project: null }]) {
       const w = engine({ hosts: tightBox, members: [member('a')], ...o })
-      await w.mover.tick()
-      await w.mover.tick()
+      await w.settle()
       expect(w.moves).toEqual([])
     }
     // The mini between the lines (80% memory), the MacBook his but out of reach: the thread stays and runs on the box.
     const none = engine({ hosts: () => [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI, { used: 0.8 }), entry(BOOK)], members: [member('a')], reachable: (id) => id !== BOOK })
-    await none.mover.tick()
-    await none.mover.tick()
+    await none.settle()
     expect(none.moves).toEqual([])
   })
 
@@ -184,41 +254,46 @@ describe('LoadMover', () => {
       hosts: () => [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI, { kind: 'given' }), entry(BOOK, { kind: 'managed' }), entry('env_pc', { holds: false }), entry('env_off', { link: 'down' })],
       members: [member('a')]
     })
-    await w.mover.tick()
-    await w.mover.tick()
+    await w.settle()
     expect(w.moves).toEqual([])
   })
 
-  it('does not flap: moved to the mini, it stays a quarter hour though the two computers swap states', async () => {
-    let swapped = false
-    const hosts = (): HostEntry[] => (swapped ? [entry(BOX, { own: true }), entry(MINI, { used: 0.95, tight: true })] : tightBox())
-    const w = engine({ hosts, members: [member('a')] })
+  it('two threads a minute leave a tight computer, however many passes run and however many masters share it', async () => {
+    const w = engine({ hosts: tightBox, members: ['a', 'b', 'c', 'd', 'e'].map((id) => member(id)) })
+    await w.settle()
+    for (let i = 0; i < 5; i++) await w.mover.tick() // a thread rested: a pass every two seconds
+    expect(w.moves.map((m) => m.id)).toEqual(['a', 'b'])
+    w.later(MOVE_WINDOW_MS)
     await w.mover.tick()
-    await w.mover.tick()
-    expect(w.moves).toEqual([{ id: 'a', to: MINI }])
-    swapped = true
-    await w.mover.tick()
-    await w.mover.tick()
-    await w.mover.tick()
-    expect(w.moves).toHaveLength(1)
-    w.later(MOVE_EVERY_MS)
-    await w.mover.tick()
-    expect(w.moves).toEqual([{ id: 'a', to: MINI }, { id: `${MINI}:a-moved`, to: BOX }])
+    expect(w.moves.map((m) => m.id)).toEqual(['a', 'b', 'c', 'd'])
+    expect(MOVES_PER_PASS).toBe(2)
   })
 
-  it('a move an end refuses leaves the thread where it is, tells no one, and is not asked again for a quarter hour', async () => {
-    const w = engine({ hosts: tightBox, members: [member('a')], refuse: 'refused: "Thread a" is running; a thread moves only at rest' })
-    await w.mover.tick()
-    await w.mover.tick()
-    await w.mover.tick()
+  it('a move an end refuses leaves the thread where it is, tells no one, and is asked again in two minutes, not a quarter hour', async () => {
+    const o = { hosts: tightBox, members: [member('a')], refuse: 'refused: "Thread a" is running; a thread moves only at rest' as string | undefined }
+    const w = engine(o)
+    await w.settle()
     expect(w.told).toEqual([])
-    expect(w.settings.get(`${MOVED_PREFIX}a`)).toBe('1000000')
+    expect(Number(w.settings.get(`${REFUSED_PREFIX}a`))).toBeGreaterThan(0)
+    o.refuse = undefined
+    await w.mover.tick()
+    expect(w.moves).toEqual([])
+    w.later(RETRY_MS)
+    await w.mover.tick()
+    expect(w.moves.map((m) => m.id)).toEqual(['a'])
+    expect(RETRY_MS).toBeLessThan(MOVE_EVERY_MS)
+  })
+
+  it('a thread that landed and did not rejoin the batch is said so, with the id that brings it back', async () => {
+    const w = engine({ hosts: tightBox, members: [member('a')], unadopted: true })
+    await w.settle()
+    expect(w.told).toEqual([`Moved "Thread a" to Mac mini (${MINI}:a-moved): tempcode-box was at 96% memory. It did not rejoin your batch there: adopt_thread {threadId: "${MINI}:a-moved"} brings it back.`])
   })
 
   it('passes never overlap', async () => {
     const w = engine({ hosts: tightBox, members: [member('a')] })
-    await w.mover.tick()
+    await w.settle()
     await Promise.all([w.mover.tick(), w.mover.tick(), w.mover.tick()])
-    expect(w.moves).toEqual([{ id: 'a', to: MINI }])
+    expect(w.moves.map((m) => m.id)).toEqual(['a'])
   })
 })

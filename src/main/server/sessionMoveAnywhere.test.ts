@@ -304,6 +304,21 @@ describe('a move between two computers, through the box', () => {
     expect(row(mini, 'child')).toMatchObject({ moved_to: null, archived: 0 })
   })
 
+  it("a move that names the folder it carries (the app's move for load) is this computer's own word about its own thread, and goes straight to the other end", async () => {
+    seed(mini, true)
+    seed(pc)
+    const folder = '/Users/tc/work/shop/.claude/worktrees/fix'
+    // Another's ask never names a folder on this computer.
+    await expect(mini.mover.move({ sessionId: ROOT, to: pc.env, cwd: folder }, { environmentId: pc.env, kind: 'own' })).rejects.toThrow(/names its folder only from the computer that holds the thread/)
+    // Nor does this computer name one for a thread another computer holds.
+    await expect(mini.mover.move({ sessionId: ROOT, from: pc.env, to: mini.env, cwd: folder })).rejects.toThrow(/names its folder only from the computer that holds the thread/)
+    // The Mac mini reaches the PC only through the box: such a move is not carried by a third computer.
+    await expect(mini.mover.move({ sessionId: ROOT, to: pc.env, cwd: folder })).rejects.toThrow(/goes straight to the other computer/)
+    expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
+    expect(row(pc)).toBeUndefined()
+    expect(relays(box)).toBe(0)
+  })
+
   it('Mac to Mac: the Mac mini asks its own server, the box carries the thread to the PC and keeps none of it', async () => {
     seed(mini, true)
     seed(pc)
