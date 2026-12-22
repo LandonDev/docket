@@ -86,15 +86,22 @@ function ComputersSection() {
     flights.current.push(change);
     const held = confirmed.current ?? state.settings;
     const { marks: _marks, balance: _balance, ...kept } = Object.assign({}, held, ...flights.current) as HostSettings;
-    try {
-      await link.request("hosts.set", { settings: { ...kept, ...("balance" in change ? { balance: change.balance } : {}) } });
-      confirmed.current = { ...(confirmed.current ?? state.settings), ...change };
-      read.set({ ...state, settings: confirmed.current, overridden: true });
-    } finally {
+    // With nothing left in flight the page's own read is the set again. No try/finally: the React Compiler takes none.
+    const landed = (): void => {
       flights.current = flights.current.filter((c) => c !== change);
-      // With nothing in flight the page's own read is the set again.
       if (!flights.current.length) confirmed.current = null;
-    }
+    };
+    await link.request("hosts.set", { settings: { ...kept, ...("balance" in change ? { balance: change.balance } : {}) } }).then(
+      () => {
+        confirmed.current = { ...(confirmed.current ?? state.settings), ...change };
+        read.set({ ...state, settings: confirmed.current, overridden: true });
+        landed();
+      },
+      (refused: unknown) => {
+        landed();
+        throw refused;
+      },
+    );
   };
   const macs = computers.filter((c) => c.platform === "darwin");
   const releaseMac = state.settings.releaseMac;
