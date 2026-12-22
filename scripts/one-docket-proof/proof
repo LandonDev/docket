@@ -74,7 +74,7 @@ case ${1:-} in
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
   drive) shift; exec node "$bin/drive.mjs" "$@" ;;
-  away|batch|plan|running) exec node "$bin/drive.mjs" "$@" ;;
+  away|batch|plan|running|onekind) exec node "$bin/drive.mjs" "$@" ;;
   audit|revoke) exec node --disable-warning=ExperimentalWarning "$bin/audit.mjs" "$@" ;;
   line|record) exec node --disable-warning=ExperimentalWarning "$bin/line.mjs" "$@" ;;
   sweep) exec node --disable-warning=ExperimentalWarning "$bin/sweep.mjs" sweep ;;

@@ -293,6 +293,27 @@ thread names: keep it with the evidence.
 jq -e '[.results[] | select(.projectNames | length > 0)] | length == 0' "$E/batch.json"
 ```
 
+### One kind of thread on the pair
+
+`onekind` proves that every thread of a job is the one kind with no press
+(docs/agents/workspace-links.md "One kind of thread"). It reports the stamps
+the boot's backfill left on the copy (`stamps`: all of them, Work threads,
+project threads, masters, Purdue's, which must be 0, and the fenced threads
+still without one), and for a thread you name the row of it (`thread`): scope,
+its mark, whether it is stamped. Then a thread of one of his jobs starts a
+thread in a repo linked to that job, twice: with the job as it stands, and
+with his limit switched on by the copy's owner key, which is put back. Each
+pass reports the tools both threads were offered and their rows. His own
+repos are read-only in the run and a started thread needs a worktree of its
+own, so the repo is a scratch one the proof makes and links on the copy alone.
+
+```bash
+"$P" onekind "$NAME" "$THREAD" > "$E/onekind.json"
+jq -e '.stamps.purdue == 0 and .thread.stamped == 1' "$E/onekind.json"
+jq -e '.results[0].started.row | .carriesJob == 1 and .stamped == 1' "$E/onekind.json"
+jq -e '.results[1].started.row.carriesJob == 0' "$E/onekind.json"
+```
+
 ### Stop on the pair
 
 `running` proves his Stop (`running.stop`, docs/agents/what-is-running.md) against real processes that are the

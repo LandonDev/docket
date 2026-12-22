@@ -10,7 +10,7 @@ import { belongs, readOnly, skipSetup } from './window.mjs'
 import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
-import { awaySteps, kind, KINDS, steps } from './drive.mjs'
+import { awaySteps, kind, KIND_COUNTS, KIND_ROW, KINDS, kindThread, steps } from './drive.mjs'
 import { awaySaid, blocksSaid, invoke, scriptId } from './scripted.mjs'
 
 it('enables the layout switch only in the read-only window launch environment', () => {
@@ -323,6 +323,15 @@ describe('a second computer in the copy network', () => {
     expect(KINDS).toEqual(['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype', 'master'])
     for (const type of KINDS) expect(kind(type)).toBe(type)
     for (const type of ['orchestration', 'Chat', '', 'chat; rm', null, {}, ['chat']]) expect(() => kind(type as never)).toThrow('Unsupported thread type')
+  })
+
+  it('names a thread of the copy for the one-kind report by its id alone, and reads its stamp with no name or path', () => {
+    expect(kindThread(undefined)).toBeUndefined()
+    expect(kindThread('')).toBeUndefined()
+    expect(kindThread('5990cb60-aaaa_BBBB')).toBe('5990cb60-aaaa_BBBB')
+    for (const id of ["x' OR 1=1", '../data', 'a b', 'x'.repeat(65), 7, {}, ['x']]) expect(() => kindThread(id as never)).toThrow('Unsupported thread id')
+    // What the report reads of his rows: counts and flags, never a title, a cwd or the kept text.
+    for (const sql of [KIND_ROW, KIND_COUNTS]) expect(sql).not.toMatch(/title|cwd|name\b|k\.instructions(?! IS NOT NULL)(?!\))/)
   })
 
   it('lets Away cross as a read or one flip, on the copy or its paired computer, and nothing else of the host', () => {
