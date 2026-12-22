@@ -347,7 +347,7 @@ export const fileActKind: ActKindDef<z.infer<typeof JobAct>, never> = {
   store: 'host',
   payload: JobAct,
   words: p => p.jobFolder === 'edit'
-    ? { summary: `Save changes to ${p.things[0]!.key} in the job folder. Others can open it.`, verb: 'Save' }
+    ? { summary: `Save changes to ${p.things[0]!.key} in the job folder. ${p.audience}`, verb: 'Save' }
     : fileActWords(p),
   // A rename, a move or a copy among his places and a new folder stay with him: in a thread he asked they raise no card.
   stays: (p) => !p.jobFolder && fileActStays(p),

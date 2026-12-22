@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { COPY_ACROSS_MAX } from '@shared/work/files'
 import { jobName } from '../../jobAuthority'
 import type { ToolCtx, WorkCtx } from '../modules'
-import { FolderRefused, JOB_FILES } from './jobLink'
+import { FolderAway, FolderRefused, JOB_FILES } from './jobLink'
 import { jobResult } from './jobTools'
 import type { JobReply } from './jobFolder'
 import { readWhole } from './save'
@@ -28,8 +28,8 @@ export interface Draft {
   tried?: string[]
 }
 
-/** What a send came to: the job's own file holds the copy, or a shared file's change waits for his press. */
-export type Sent = 'home' | 'held'
+/** What a send came to: the job's own file holds the copy, its change waits for his press, or he turned that change down. */
+export type Sent = 'home' | 'held' | 'declined'
 
 /** The home did not answer a send. */
 class Away extends Error {}
@@ -79,8 +79,8 @@ function draftOf(raw: unknown): Draft | undefined {
   const { triedJson, ...row } = raw as Draft & { triedJson: string }
   return { ...row, tried: JSON.parse(triedJson) as string[] }
 }
-/** How many unanswered sends a copy names: the home holds one of the last. */
-const TRIED_MAX = 8
+/** How many sends that left and were not answered a copy names. */
+const TRIED_MAX = 64
 function keepSent(ctx: WorkCtx, row: Draft) {
   if (row.held || row.tried?.length) ctx.db.prepare('INSERT OR REPLACE INTO work_job_sent VALUES (?,?,?)').run(row.id, row.held ?? null, JSON.stringify(row.tried ?? []))
   else ctx.db.prepare('DELETE FROM work_job_sent WHERE id=?').run(row.id)
@@ -161,7 +161,7 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     // The home has (or holds for his press) what this copy says: nothing to send twice.
     if (holds === row.confirmed) {
       settle()
-      return row.held ? 'held' : 'home'
+      return stands()
     }
     const live: ToolCtx = { ...ctx, scope, sessionId: row.thread, signal: AbortSignal.timeout(30_000) }
     const tried = row.tried ?? []
@@ -172,7 +172,11 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     keepSent(ctx, row)
     const reply = await live.peer(row.home).call('files', JOB_FILES, {
       tool: 'save', path: row.path, version: row.version, data: data.toString('base64'), ...(known.length ? { tried: known } : {})
-    }).catch(err => { throw err instanceof FolderRefused ? err : new Away(err instanceof Error ? err.message : String(err)) }) as JobReply
+    }).catch(err => {
+      if (!(err instanceof FolderAway && err.sent)) row.tried = tried
+      keepSent(ctx, row)
+      throw err instanceof FolderRefused ? err : new Away(err instanceof Error ? err.message : String(err))
+    }) as JobReply
     // An answer, whatever it says: only one of the sends before it can still be what the home holds.
     row.tried = tried
     const result = jobResult(live, row.home, reply)
@@ -183,7 +187,9 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
       keepSent(ctx, row)
       throw new Error(result.content.find(c => c.type === 'text')?.text ?? missing)
     }
-    if (typeof next === 'string') row.version = next
+    // A proposal is made over the file as the home found it, which may be this copy's own words he pressed before.
+    const base = reply.held?.things[0]?.version ?? next
+    if (typeof base === 'string') row.version = base
     row.confirmed = holds
     settle()
     const older = row.held
@@ -194,6 +200,18 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     if (older) await ctx.held.withdraw?.(older, 'A newer save of this file takes its place.')
       .catch(err => ctx.log(`Job file: an older proposal stayed. ${err instanceof Error ? err.message : err}`))
     return row.held ? 'held' : 'home'
+  }
+  /** What became of what this copy last sent: his press or his no on its card since is read off the card. */
+  const stands = (): Sent => {
+    if (!row.held) return 'home'
+    const state = ctx.held.get(row.held)?.state
+    if (state === 'discarded' || state === 'stale') return 'declined'
+    if (state !== 'sent') return 'held'
+    // The file holds these words now, at a version this computer was not told.
+    row.held = null
+    row.tried = [row.confirmed]
+    keepSent(ctx, row)
+    return 'home'
   }
   const settle = () => {
     row.dirty = active.get(row.id) === sent ? 0 : 1

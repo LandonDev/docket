@@ -30,8 +30,14 @@ const check = (ok: unknown): void => { if (!ok) throw new Error(denied) }
 const offline = 'That computer is not connected.'
 const linked = (ok: unknown): void => { if (!ok) throw new Error(offline) }
 
-/** The job's folder refused this thread: asking again changes nothing. Any other fault is a home that did not answer. */
+/** The job's folder refused this thread: asking again changes nothing. */
 export class FolderRefused extends Error {}
+/** The home did not answer. `sent`: the request had left this computer, so what the home did is not known here. */
+export class FolderAway extends Error {
+  constructor(words: string, readonly sent: boolean) {
+    super(words)
+  }
+}
 const id = z.string().min(1).max(200)
 const envelope = z.object({
   source: id, session: id, workspace: id, home: id, job: StandInRequest.shape.job, request: z.unknown()
@@ -124,6 +130,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
     async start(scope: WorkScope, home: string, request: unknown, signal?: AbortSignal) {
       const current = () => callOf(scope, home, request, signal)
       let asked = false
+      let sent = false
       try {
         const before = await current()
         asked = true
@@ -132,6 +139,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         const result = await offer(next, async () => {
           const now = await current()
           check(sameJob(before.job, now.job))
+          sent = true
           return now
         })
         check(sameJob(before.job, (await current()).job))
@@ -142,7 +150,8 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         // A thread refused before the home was asked says nothing of the home: no other thread's copy closes for it.
         dropJobCopies(ctx, home, asked ? undefined : scope.sessionId)
         const words = `The job folder on ${jobName(ctx.db, home)} is out of reach. Retry when Work is available there. ${why}`
-        throw why === denied ? new FolderRefused(words) : new Error(words)
+        // The box says so of a home it has no link to: it took the request and could not pass it on.
+        throw why === denied ? new FolderRefused(words) : new FolderAway(words, sent && why !== offline)
       }
     },
     async receive(from: string, verb: string, raw: unknown) {

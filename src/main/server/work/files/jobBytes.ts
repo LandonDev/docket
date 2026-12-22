@@ -22,7 +22,7 @@ const payload = z.discriminatedUnion('tool', [
   z.object({ tool: z.literal('save'), path: z.string().min(1).max(4096), version: z.string().max(200),
     data: z.string().max(Math.ceil(BYTES_MAX / 3) * 4),
     /** What the copy held at sends whose answer was lost (`digestOf`). */
-    tried: z.array(z.string().max(64)).max(16).optional() }).strict(),
+    tried: z.array(z.string().max(64)).max(200).optional() }).strict(),
   z.object({ tool: z.literal('undoEdit'), op: z.string().uuid() }).strict()
 ])
 
@@ -102,10 +102,10 @@ export async function jobBytes(ctx: ToolCtx, root: string, request: unknown, che
  * shows it, Save As carries it to a file others open, or he set the document to take an agent's changes as suggestions.
  * The thread's own computer knows none of these, so its tool wrote straight into the copy.
  */
-function asksFirst(ctx: ToolCtx, path: string): string | null {
+function asksFirst(ctx: ToolCtx, path: string): { why: string; others: boolean } | null {
   const doc = fileDocName(path)
-  if (othersOpen(ctx, { at: 'file', doc, path, source: { at: 'file', host: ctx.host, path } }, null)) return 'Others see what this file says.'
-  return /\.tcdoc$/i.test(path) && modeOf(ctx, doc) === 'suggests' ? 'This document takes an agent’s changes as suggestions.' : null
+  if (othersOpen(ctx, { at: 'file', doc, path, source: { at: 'file', host: ctx.host, path } }, null)) return { why: 'Others see what this file says.', others: true }
+  return /\.tcdoc$/i.test(path) && modeOf(ctx, doc) === 'suggests' ? { why: 'This document takes an agent’s changes as suggestions.', others: false } : null
 }
 
 async function replace(ctx: ToolCtx, root: string, path: string, version: string, data: Buffer, check: () => void,
@@ -129,7 +129,7 @@ async function replace(ctx: ToolCtx, root: string, path: string, version: string
   const verdict = asks ? 'hold' : admitted
   const name = basename(disk)
   if (verdict === 'hold') {
-    if (how === 'undo') throw new Error(`${admitted === 'hold' ? 'Others can open this file.' : asks} Ask the owner to undo the change.`)
+    if (how === 'undo') throw new Error(`${admitted === 'hold' ? 'Others can open this file.' : asks!.why} Ask the owner to undo the change.`)
     if (how === 'save') {
       const stored = await journal(ctx).stage(data)
       let op: string
@@ -139,9 +139,9 @@ async function replace(ctx: ToolCtx, root: string, path: string, version: string
       } catch (err) { stored.cancel(); throw err }
       return { result: workText(''), held: {
         jobFolder: 'edit', verb: 'copy', host: ctx.host, workspaceId, op, digest: before.sha256,
-        request: { refs: [ref] }, things: [{ key: path, version, name, shared: true }],
+        request: { refs: [ref] }, things: [{ key: path, version, name, shared: admitted === 'hold' || asks!.others }],
         from: { name: 'Job folder', place: 'job', trail: path.split('/').slice(0, -1) },
-        audience: admitted === 'hold' ? 'Others can open this file.' : asks!
+        audience: admitted === 'hold' ? 'Others can open this file.' : asks!.why
       } }
     }
     // A document he has since set to take an agent's changes at once keeps the press he made.

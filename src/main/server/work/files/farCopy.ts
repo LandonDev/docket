@@ -258,8 +258,10 @@ export async function jobCopyAnswer(ctx: WorkCtx, path: string): Promise<{ text:
   const on = jobName(ctx.db, ('row' in copy ? copy.row : copy).home)
   try {
     if (/\.tcdoc$/i.test(path)) await storeDoc(ctx, path)
-    return { text: (await saveCopyNow(ctx, copy)) === 'home' ? `The job’s file on ${on} has it.`
-      : `The job’s file on ${on} does not have it yet: the change waits for the owner’s press.` }
+    const sent = await saveCopyNow(ctx, copy)
+    return { text: sent === 'home' ? `The job’s file on ${on} has it.`
+      : sent === 'held' ? `The job’s file on ${on} does not have it yet: the change waits for the owner’s press.`
+      : `The job’s file on ${on} does not have it: the owner turned this change down.` }
   } catch (err) {
     if (err instanceof NotSent && err.away) return { text: `The job’s file on ${on} does not have it yet: ${on} did not answer. The change is kept here and is sent when ${on} answers.` }
     const why = err instanceof NotSent ? err.why : err instanceof Error ? err.message : String(err)
@@ -287,7 +289,9 @@ export async function homeToo(ctx: WorkCtx, result: WorkToolResult, wrote: Reado
 export async function jobDocStored(ctx: WorkCtx, name: string): Promise<void> {
   const path = trackedDisks(ctx).find((disk) => /\.tcdoc$/i.test(disk) && docNameOf(disk) === name)
   const copy = path && copyAt(ctx, path)
-  if (copy && (await saveCopyNow(ctx, copy)) === 'held') throw new Error("It waits for your press in the Outbox before the job's file changes.")
+  const sent = copy && (await saveCopyNow(ctx, copy))
+  if (sent === 'held') throw new Error("It waits for your press in the Outbox before the job's file changes.")
+  if (sent === 'declined') throw new Error('You turned this change down in the Outbox.')
 }
 
 /** A window can edit an open item locally. This never grants a peer or a

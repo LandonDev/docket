@@ -217,6 +217,12 @@ describe("a job's document opened on another computer", () => {
     await vi.waitFor(async () => expect((await call('files_places', {})).text).not.toContain('Save again'))
     link = 'lost save'
     await call('doc_write', { item, markdown: 'Unheard again.', because: 'own', revision: await revision({ item }) })
+    // What was typed with no link never left, and does not crowd out the one that did.
+    link = 'down'
+    for (let n = 0; n < 70; n++) {
+      await desk.ctx.service.internal('/internal/docs/write', { file: path, shared: false, fence: { sectors: 'all' }, markdown: `Typed ${n}.`, because: 'asked', principal: 'owner' })
+      await jobDocStored(desk.ctx, fileDocName(path)).catch(() => {})
+    }
     link = 'up'
     expect((await write({ item }, 'And more.')).text).toContain('Copy box has it.')
     expect(atHome('Plan.tcdoc')).toContain('And more.')
@@ -262,14 +268,22 @@ describe("a job's document opened on another computer", () => {
     expect((await outboxHostOf(desk.ctx)!.outbox.send(held()[0]!.ref)).state).toBe('sent')
     expect(atHome('OneDrive/Team.tcdoc')).toContain('Third.')
     // Pressed, the file holds this copy's own words: the next edit is no conflict.
-    expect((await write({ item }, 'Fourth.')).text).toContain('waits for the owner’s press.')
+    await jobDocStored(desk.ctx, fileDocName(path))
+    for (const text of ['Fourth.', 'Fifth.', 'Sixth.']) expect((await write({ item }, text)).text).toContain('waits for the owner’s press.')
+    expect(held()).toHaveLength(1)
+    // Turned down, it is not said to wait, and the next edit is proposed.
+    await outboxHostOf(desk.ctx)!.outbox.discard(held()[0]!.ref)
+    await expect(jobDocStored(desk.ctx, fileDocName(path))).rejects.toThrow('turned this change down')
+    expect(atHome('OneDrive/Team.tcdoc')).toContain('Third.')
+    expect((await write({ item }, 'Seventh.')).text).toContain('waits for the owner’s press.')
   })
 
   it('waits for his press on a document he set to take suggestions', async () => {
     setMode(box.ctx, fileDocName(join(folder, 'Plan.tcdoc')), 'suggests')
     const item = await open('Plan.tcdoc')
     expect((await write({ item }, 'My idea.')).text).toContain('waits for the owner’s press.')
-    expect(held()[0]!.payload).toMatchObject({ audience: expect.stringContaining('suggestions') })
+    expect(held()[0]!.payload).toMatchObject({ audience: expect.stringContaining('suggestions'), things: [{ shared: false }] })
+    expect(held()[0]!.summary).not.toContain('Others')
     expect(atHome('Plan.tcdoc')).not.toContain('My idea.')
     // Switched back since: his press still stands.
     setMode(box.ctx, fileDocName(join(folder, 'Plan.tcdoc')), 'writes')
