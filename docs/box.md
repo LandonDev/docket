@@ -1506,16 +1506,66 @@ keep `<userData>/memory-sync/state.json`: per peer, the hashes the two
 agreed on last time; and the host's own tombstones. Slow requests for
 `memory.exchange` and `memory.files` log the local scan time (`stat`),
 content read and hash time (`hash`), reconciliation and state work
-(`peer`), files found (`files`), and hashes taken (`hashed`).
+(`peer`), files found (`files`), hashes taken (`hashed`) and files sent
+to the driver (`sent`).
 
 Each exchange checks every memory file's size and mtime, since harnesses
-write these files directly. The host keeps one digest per scanned path
-in memory. It reuses the digest when size and mtime match and drops paths
-the scan no longer finds. File reads and SHA-256 run asynchronously, two
-at a time. A transfer still hashes the bytes it sends or verifies. The
-digests also live in `<userData>/memory-sync/hash-cache.json`
-(`PersistedHashCache`, remote/hashCacheFile.ts), so the first exchange after
-a restart hashes only files whose dev, inode, size or mtime moved.
+write these files directly. The host keeps one digest per walked path. It
+reuses the digest when dev, inode, size and mtime match and drops paths the
+walk no longer finds. A transfer still hashes the bytes it sends or
+verifies (`sent` on the slow-request line: a file sent is read and hashed
+whatever the table holds). The digests also live in
+`<userData>/memory-sync/hash-cache.json` (`PersistedHashCache`,
+remote/hashCacheFile.ts), so the first exchange after a restart hashes only
+files whose dev, inode, size or mtime moved; a walk that found every file
+as it was does not write the table again.
+
+**The walk runs on a thread.** The walk (an lstat and a real path for each
+of 5,600 files on the box, a read and a digest for each whose hash is not
+kept) and the first read of `state.json` run in a worker thread
+(remote/memoryWalk.ts `workerWalker` over `out/main/memoryWalkWorker.js`, a
+main entry; `MemoryWalk` is the walk, the same code in a test's own
+thread and where the worker cannot start). On the host's loop each of those
+11,000 file calls waited its turn behind every thread's events: a round that
+takes 0.3 s alone took 64 s at 50 threads on 2026-12-21 and held a bulk lane
+slot for it. The checks are unchanged: harnessSet's walk and its link rule,
+`readWalked`'s identity check, the 1 MiB cap. What stays on the loop:
+
+- A walk that found what the last one found crosses as one word, `same`,
+  and the host keeps the manifest it has. A changed walk crosses whole.
+- `state.json` (a ledger per computer, 9 MB on the box) is read once, on the
+  thread, as one JSON text per computer. A computer's text is parsed when it
+  first syncs, and the file is written only when that computer's ledger or
+  the tombstones changed: an idle round writes nothing.
+- The receiver's pass over the driver's entries gives the loop a turn every
+  8 ms, so no stretch passes 20 ms (`MEMORY_LOOP_BUDGET_MS`).
+- A round that changed no file here answers `memory.files` with the count
+  its exchange walked. Walks asked for before one starts are one walk, and on
+  a host an exchange uses a walk under 2 s old (`MEMORY_WALK_REUSE_MS`) unless
+  this host wrote or removed a memory file since.
+- A busy host turns an exchange away: with its loop 50 ms or more behind
+  over the last second (`MEMORY_LAG_MARK_MS`, stalls.ts `currentLag`) it
+  answers `memory.exchange: later`, as it does for a second exchange and for
+  /proc/pressure, and the driver comes back at its next round. A computer
+  turned away for 15 minutes has its next exchange taken
+  (`MEMORY_LAG_MAX_WAIT_MS`).
+
+`bun scripts/bench-memory-sync.ts` measures a round on a made-up home of the
+box's size (5,490 files; `--busy 1` holds the loop 1 ms a turn);
+remote/memoryWalk.test.ts builds the worker entry and walks through it.
+
+**Two folders here that are one folder there.** A file is sent to a driver
+only if its path comes back from that driver as itself (the path translated
+to the driver's spelling and back). On 2026-12-22 the box read and sent
+2,767 files, half its memory, to one PC every round: the PC's work root is
+its home, so the box's `-srv-agents-work-<project>` and
+`-srv-agents-home-<project>` both land there as `C--Users-<name>-<project>`,
+which the box read back as the home's. It had made the second set itself
+that way, and sent the first again each round. Such a computer's path now
+stands for the work root (peerHomes.ts `translationBetween`), and the file
+whose path folds is held back and logged once. The copies under
+`-srv-agents-home-<project>` made before then are still on the box and the
+Macs; nothing removes them.
 
 - unchanged on both sides since the last sync: nothing; same bytes once
   translated: nothing, remembered as synced

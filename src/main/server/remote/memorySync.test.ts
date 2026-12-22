@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
-import { webcrypto } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -220,57 +219,54 @@ describe('manifest hashes', () => {
       })
     const { push: [first] } = await exchange()
     const peerFile = { relPath: macMem('one.md'), sha256: first.sha256, size: 3, mode: 0o644, mtime: T0 }
-    const digest = vi.spyOn(webcrypto.subtle, 'digest')
-    try {
-      vi.mocked(lstat).mockClear()
-      vi.mocked(open).mockClear()
-      expect((await exchange([peerFile])).push).toEqual([])
-      expect(vi.mocked(lstat).mock.calls.filter(([name]) => name === path)).toHaveLength(1)
-      expect(vi.mocked(open).mock.calls.filter(([name]) => name === path)).toHaveLength(0)
-      expect(digest).toHaveBeenCalledTimes(0)
+    // A read is an open: the walk reads a file only to hash it (memoryWalk.ts), and sending one reads it again.
+    const reads = (): number => vi.mocked(open).mock.calls.filter(([name]) => name === path).length
+    vi.mocked(lstat).mockClear()
+    vi.mocked(open).mockClear()
+    expect((await exchange([peerFile])).push).toEqual([])
+    expect(vi.mocked(lstat).mock.calls.filter(([name]) => name === path)).toHaveLength(1)
+    expect(reads()).toBe(0)
 
-      utimesSync(path, new Date(T0 + 1000), new Date(T0 + 1000))
-      expect((await exchange([peerFile])).push).toEqual([])
-      expect(vi.mocked(open).mock.calls.filter(([name]) => name === path)).toHaveLength(1)
-      expect(digest).toHaveBeenCalledTimes(1)
-      expect((await exchange([peerFile])).push).toEqual([])
-      expect(digest).toHaveBeenCalledTimes(1)
+    utimesSync(path, new Date(T0 + 1000), new Date(T0 + 1000))
+    expect((await exchange([peerFile])).push).toEqual([])
+    expect(reads()).toBe(1)
+    expect((await exchange([peerFile])).push).toEqual([])
+    expect(reads()).toBe(1)
 
-      put(box, rel, 'two', T0 + 2000)
-      expect((await exchange([peerFile])).push).toMatchObject([{ dataBase64: Buffer.from('two').toString('base64') }])
-    } finally {
-      digest.mockRestore()
-    }
+    put(box, rel, 'two', T0 + 2000)
+    expect((await exchange([peerFile])).push).toMatchObject([{ dataBase64: Buffer.from('two').toString('base64') }])
   })
 
   it('drops a missing file from the hash table before it can be recreated with the same metadata', async () => {
     const rel = boxMem('one.md')
-    const { receiver, link } = pair()
+    const { link } = pair()
     put(box, rel, 'one', T0)
     const params = { from: 'env_mac', home: mac, generation: 'g1', entries: [], tombstones: [] }
     await link.request('memory.exchange', params)
     rmSync(join(box, rel))
+    // The walk that misses the file forgets its hash (memoryWalk.test.ts reads the table's size).
     await link.request('memory.exchange', params)
-    expect(receiver['cache'].size).toBe(0)
     put(box, rel, 'two', T0)
     const again = await link.request<{ push: { dataBase64: string }[] }>('memory.exchange', params)
     expect(again.push).toMatchObject([{ dataBase64: Buffer.from('two').toString('base64') }])
   })
 
-  it('starts two changed reads and holds the third until a slot opens', async () => {
+  it('reads the changed files one at a time: the walk is on its own thread and takes no second file call at once', async () => {
     const { receiver } = pair()
     const files = ['one', 'two', 'three'].map((name) => join(box, boxMem(name + '.md')))
     for (const name of ['one', 'two', 'three']) put(box, boxMem(name + '.md'), name, T0)
     vi.mocked(open).mockClear()
     const actual = vi.mocked(open).getMockImplementation()!
-    const finish: (() => void)[] = []
-    let firstPair!: () => void
-    const started = new Promise<void>((resolve) => { firstPair = resolve })
+    let release!: () => void
+    let held!: () => void
+    const started = new Promise<void>((resolve) => { held = resolve })
+    let first = true
     vi.mocked(open).mockImplementation(async (...args) => {
-      if (files.includes(String(args[0])) && finish.length < 2) {
+      if (files.includes(String(args[0])) && first) {
+        first = false
         await new Promise<void>((resolve) => {
-          finish.push(resolve)
-          if (finish.length === 2) firstPair()
+          release = resolve
+          held()
         })
       }
       return actual(...args)
@@ -278,13 +274,14 @@ describe('manifest hashes', () => {
     const scan = receiver.conflicts()
     try {
       await started
+      await new Promise((resolve) => setTimeout(resolve, 20))
       const reads = () => vi.mocked(open).mock.calls.filter(([name]) => files.includes(String(name)))
-      expect(reads()).toHaveLength(2)
-      for (const release of finish) release()
+      expect(reads()).toHaveLength(1)
+      release()
       await scan
       expect(reads()).toHaveLength(3)
     } finally {
-      for (const release of finish) release()
+      release?.()
       await scan
       vi.mocked(open).mockImplementation(actual)
     }

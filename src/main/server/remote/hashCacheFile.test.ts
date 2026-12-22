@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HashEntry } from './harnessSet'
 import { PersistedHashCache } from './hashCacheFile'
-import { MemorySync } from './memorySync'
+import { MemoryWalk } from './memoryWalk'
 
 let root = ''
 beforeEach(() => {
@@ -87,24 +87,8 @@ const readdirNames = (dir: string): string[] => readdirSync(dir).sort()
 describe('a memory walk', () => {
   const FILES = 200
   let home = ''
-  const receiver = () =>
-    new MemorySync({
-      environmentId: 'env_box',
-      store: { getSetting: () => null, setSetting: () => undefined },
-      peers: { get: () => undefined, all: () => [] },
-      dataDir: join(root, 'data'),
-      pathMap: () => ({ roots: {}, prefixes: {} }),
-      home: () => home,
-      hostName: () => 'box',
-      log: () => undefined,
-      pressure: async () => 0
-    } as never)
-  const timings = () => ({ statMs: 0, hashMs: 0, hashed: 0, files: 0, hashWork: <T>(run: () => Promise<T>) => run() })
-  const walk = async (sync: MemorySync) => {
-    const t = timings()
-    await (sync as unknown as { manifest(home: string, t: unknown): Promise<unknown> }).manifest(home, t)
-    return t.hashed
-  }
+  /** The walk as memory sync runs it (memoryWalk.ts), on the table kept under the data dir. */
+  const walker = () => new MemoryWalk(join(root, 'data', 'memory-sync', 'hash-cache.json'))
 
   beforeEach(() => {
     home = join(root, 'home')
@@ -121,21 +105,20 @@ describe('a memory walk', () => {
   })
 
   it('hashes nothing again after a restart', async () => {
-    const first = receiver()
-    expect(await walk(first)).toBe(FILES)
-    expect(await walk(first)).toBe(0)
-    first.close()
-    await (first as unknown as { cache: PersistedHashCache }).cache.close()
-    expect(await walk(receiver())).toBe(0)
+    const first = walker()
+    expect((await first.walk(home)).hashed).toBe(FILES)
+    expect((await first.walk(home)).hashed).toBe(0)
+    await first.close()
+    expect((await walker().walk(home)).hashed).toBe(0)
   })
 
   it('drops only the landed path when a landing comes during a walk', async () => {
-    const sync = receiver()
-    const landed = join(home, '.claude/projects/-p3/memory/note-4.md')
-    const scan = walk(sync)
-    while (!(sync as unknown as { droppedInScan: unknown }).droppedInScan) await new Promise((resolve) => setImmediate(resolve))
-    await (sync as unknown as { dropHash(path: string): Promise<void> }).dropHash(landed)
-    expect(await scan).toBe(FILES)
-    expect(await walk(sync)).toBe(1)
+    const walk = walker()
+    const landed = realpathSync(join(home, '.claude/projects/-p3/memory/note-4.md'))
+    const scan = walk.walk(home)
+    while (!(walk as unknown as { droppedInWalk: unknown }).droppedInWalk) await new Promise((resolve) => setImmediate(resolve))
+    walk.drop(landed)
+    expect((await scan).hashed).toBe(FILES)
+    expect((await walk.walk(home)).hashed).toBe(1)
   })
 })

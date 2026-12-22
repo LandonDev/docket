@@ -130,7 +130,8 @@ export const MAIN_INPUTS = {
   addonHost: resolve('src/main/addonHostProcess.ts'),
   workService: resolve('src/main/workServiceProcess.ts'),
   resourceWorker: resolve('src/main/server/work/resources/resourceWorker.ts'),
-  sheetWorker: resolve('src/main/server/work/sheets/worker.ts')
+  sheetWorker: resolve('src/main/server/work/sheets/worker.ts'),
+  memoryWalkWorker: resolve('src/main/server/remote/memoryWalkWorker.ts')
 }
 
 /** Main and preload are minified to ASCII (T3 Code #50119). V8 holds a script's source for as long as it runs, as
@@ -244,6 +245,8 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
     // sheetWorker.js is the sheet worker's utility process (work/sheets/spawnWorker.ts
     // forks it, found beside the main bundle at run time): an opened workbook is
     // read, patched and recalculated there, and IronCalc's native code loads only there.
+    // memoryWalkWorker.js is memory sync's worker thread (remote/memoryWalk.ts starts it): the walk of
+    // the host's memory files, their reads and digests run there, never on main's loop.
     esbuild: MAIN_ESBUILD,
     build: {
       ...MAIN_BUILD,

@@ -56,5 +56,11 @@ describe('a home per computer', () => {
     })
     // Two PCs with one home: nothing to translate.
     expect(translationBetween(MAP, { home: 'c:/Users/name' }, { home: 'C:\\Users\\name' })).toEqual({ roots: {}, prefixes: {} })
+    // A PC whose work root is its home has one path for both: it stands for the work root, where its projects are,
+    // and both of the other computer's paths land on it.
+    const flat = { home: 'C:\\Users\\name', workRoot: 'C:\\Users\\name' }
+    const box = { home: '/srv/agents/home', workRoot: '/srv/agents/work' }
+    expect(translationBetween(MAP, flat, box)).toEqual({ roots: {}, prefixes: { 'C:/Users/name': '/srv/agents/work' } })
+    expect(translationBetween(MAP, box, flat)).toEqual({ roots: {}, prefixes: { '/srv/agents/work': 'C:/Users/name', '/srv/agents/home': 'C:/Users/name' } })
   })
 })

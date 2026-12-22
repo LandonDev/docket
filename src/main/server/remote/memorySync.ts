@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, webcrypto } from 'node:crypto'
-import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
@@ -22,16 +22,15 @@ import { KIND_RULES, type BoundKind, type HostKind } from '@shared/computerKind'
 import { shortEnvId } from '@shared/hostNames'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { remapper, type HistoryMapping } from '../pathMap'
-import { noteRequest } from '../stalls'
-import { decodeText, manifestHash, sameFile, type HashEntry } from './harnessSet'
-import { PersistedHashCache } from './hashCacheFile'
+import { outFile } from '../appRoot'
+import { currentLag, noteRequest } from '../stalls'
+import { decodeText, type Manifest } from './harnessSet'
+import { localWalker, readBounded, readWalked, workerWalker, type MemoryWalker, type Walked } from './memoryWalk'
 import { exists, hostPressure, once, PRESSURE_MARK, realSpellingOf, slicer, type Probe } from './offLoop'
 import { decide, pruneTombstones, unionIndex, type Decision, type LedgerRow } from './memoryMerge'
 import {
   MEMORY_INDEX,
   conflictName,
-  listMemory,
-  MEMORY_MAX_BYTES,
   memoryRoot,
   memoryTranslatable,
   parseConflictName,
@@ -98,6 +97,20 @@ export const MEMORY_LATER = 'memory.exchange: later'
 /** The share of the last ten seconds some task waited on the disk or on memory (/proc/pressure) past which an
  *  exchange waits: on 2026-12-07 one held the box's loop 27.5 s at a load of 100. */
 export const MEMORY_PRESSURE_MARK = PRESSURE_MARK
+/** The host's own measure of being tight: its loop this far behind over the last second (stalls.ts `currentLag`), and
+ *  an exchange waits, as it does for pressure. The thread starts and replies of 50 threads are what the loop is for. */
+export const MEMORY_LAG_MARK_MS = 50
+/** A busy host turns a computer's exchanges away for this long at most; then it takes one, so memory still crosses
+ *  on a box that is busy all day. The walk is on a thread by then, and what is left on the loop works in turns of 20 ms. */
+export const MEMORY_LAG_MAX_WAIT_MS = 15 * 60_000
+/** A receiver's walk this young serves the next exchange too (the host sets it; a walk is asked for at once without
+ *  it). Rounds come in bursts: the second round of a trigger, each Mac after a nudge. A file a thread wrote is older
+ *  than this by the time its settle is told (IDLE_DEBOUNCE_MS), and what this host lands itself ends the reuse. */
+export const MEMORY_WALK_REUSE_MS = 2_000
+/** The longest an exchange or its landing works on the host's loop before it gives the loop a turn. */
+export const MEMORY_LOOP_BUDGET_MS = 20
+/** How long its passes work between turns: under half the budget, so a slice and the one step after it fit in it. */
+const MEMORY_SLICE_MS = 8
 
 type Why = 'manual' | 'periodic' | 'link-up' | 'idle' | 'nudge' | 'again'
 
@@ -125,6 +138,8 @@ interface Generation {
   /** What this host sent, by its own relPath, with the hash sent: the ledger row waits for the driver's landed hash. */
   pushed: Map<string, string>
   staged: Map<string, { file: MemoryFile; data: Buffer }>
+  /** The files here when the exchange walked: the round's count when it lands nothing here. */
+  files: number
   deleted: number
   conflicts: number
   again: boolean
@@ -136,6 +151,8 @@ class MemoryTimings {
   hashMs = 0
   hashed = 0
   files = 0
+  /** Files of this host read to send to the driver: each is read and hashed again, whatever the cache holds. */
+  sent = 0
 
   async hashWork<T>(run: () => Promise<T>): Promise<T> {
     const started = performance.now()
@@ -154,6 +171,7 @@ class MemoryTimings {
     noteRequest('peer', `${Math.round(Math.max(0, elapsed - this.statMs - this.hashMs))}ms`)
     noteRequest('files', this.files)
     noteRequest('hashed', this.hashed)
+    if (this.sent) noteRequest('sent', this.sent)
   }
 }
 
@@ -206,6 +224,12 @@ export interface MemorySyncDeps {
   peerKind?: (environmentId: string) => HostKind | null
   /** The host's disk and memory pressure, percent (tests); /proc/pressure otherwise. */
   pressure?: () => Promise<number | null>
+  /** How far the host's loop is behind, ms (tests); stalls.ts `currentLag().meanMs` otherwise. */
+  lag?: () => number
+  /** The walk (tests, the bench); a worker thread otherwise, and this thread's own in a test (memoryWalk.ts). */
+  walker?: MemoryWalker
+  /** How young a walk may be for an exchange to use it instead of walking again (MEMORY_WALK_REUSE_MS on a host). */
+  walkReuseMs?: number
 }
 
 /**
@@ -237,37 +261,7 @@ export const copyHost = (name: string, environmentId: string): string => `${name
 
 const within = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
 
-/** The file a walk checked, as it was then: its device and inode (the walk's stat follows a link it allowed), its size and time. */
-export interface Walked {
-  dev: number
-  ino: number
-  size: number
-  mtimeMs: number
-}
-
-/**
- * The bytes at `path`, only if the file opened there is the one the walk checked. A read waits its turn after the
- * walk (two slots for every peer), and a transfer reads later still: a file swapped for a link in between would
- * otherwise send bytes from outside the memory set. Undefined when it is another file or is gone.
- */
-type Opened = Awaited<ReturnType<typeof open>>
-type Version = { dev: number; ino: number; size: number; mtimeMs: number }
-
-/** At most the set's size read from an open file, and only if it is still the version it was before the read. */
-async function readBounded(handle: Opened, before: Version): Promise<Buffer | undefined> {
-  if (before.size > MEMORY_MAX_BYTES) return undefined
-  const buf = Buffer.alloc(MEMORY_MAX_BYTES + 1)
-  let got = 0
-  for (;;) {
-    const { bytesRead } = await handle.read(buf, got, buf.length - got, got)
-    if (bytesRead === 0) break
-    got += bytesRead
-    if (got > MEMORY_MAX_BYTES) return undefined
-  }
-  const after = await handle.stat()
-  if (after.dev !== before.dev || after.ino !== before.ino || after.size !== before.size || after.mtimeMs !== before.mtimeMs || got !== before.size) return undefined
-  return buf.subarray(0, got)
-}
+export { readWalked, type Walked } from './memoryWalk'
 
 /** Not a refusal: the file is not there. */
 export class MissingFile extends Error {}
@@ -304,36 +298,28 @@ export async function readInRoot(path: string, root: string, home: string): Prom
   }
 }
 
-/**
- * The bytes at `path`, only if the file opened there is the one the walk checked, as it was then: the same device and
- * inode (that binds the bytes to the checked file, whatever path led to it), size and time, unchanged through the
- * read. A read waits its turn after the walk (two slots for every peer), and a transfer reads later still: a file
- * swapped for a link in between would otherwise send bytes from outside the memory set. Undefined when it is another
- * file, another version, or gone.
- */
-export async function readWalked(path: string, walked: Walked | undefined): Promise<Buffer | undefined> {
-  if (!walked) return undefined
-  const handle = await open(path, 'r').catch(() => undefined)
-  if (!handle) return undefined
-  try {
-    const st = await handle.stat()
-    if (!st.isFile() || st.dev !== walked.dev || st.ino !== walked.ino || st.size !== walked.size || st.mtimeMs !== walked.mtimeMs) return undefined
-    return await readBounded(handle, st)
-  } catch {
-    return undefined
-  } finally {
-    await handle.close().catch(() => {})
-  }
-}
-
 export class MemorySync {
-  /** Hashes by real path, kept on disk across restarts (hashCacheFile.ts). */
-  private readonly cache: PersistedHashCache
+  /** The walk of this host's memory files, with its hashes by real path kept on disk across restarts (memoryWalk.ts). */
+  private readonly walker: MemoryWalker
   /** Each walk's files by relPath, kept with the manifest it made: a round's transfer reads by its own walk. */
   private readonly walkOf = new WeakMap<object, Map<string, Walked>>()
-  /** The paths a landing dropped while a walk ran: only they lose the walk's hashes. */
-  private droppedInScan: Set<string> | null = null
   private scanQueue: Promise<unknown> = Promise.resolve()
+  /** A walk asked for and not yet started: whoever asks before it starts shares it. */
+  private queuedWalk: { home: string; run: Promise<{ manifest: Manifest; hashMs: number; hashed: number }> } | null = null
+  /** The last walk, and how many files this host had written or removed when it started. */
+  private lastWalk: { home: string; at: number; changes: number; manifest: Manifest } | null = null
+  /** A manifest's files by path, for the receiver's pass. */
+  private readonly byPath = new WeakMap<Manifest, Map<string, MemoryEntry>>()
+  /** Files this host wrote or removed (dropHash): a walk from before one is not reused. */
+  private changes = 0
+  /** state.json as kept in memory: read once, each peer's ledger parsed when that peer first syncs, written only when it changed. */
+  private kept: Promise<{ state: State; raw: Map<string, string>; tombs: string }> | null = null
+  /** When each computer's exchange was last taken (since this started, before its first): a busy host turns one
+   *  away only so long (MEMORY_LAG_MAX_WAIT_MS). */
+  private readonly lastTaken = new Map<string, number>()
+  private readonly startedAt: number
+  /** Per peer, how many files were last held back because their paths fold there: logged when it changes. */
+  private readonly folded = new Map<string, number>()
   // Reads and digests share two slots across all peers and scans on this host.
   private readonly contentSlots = [Promise.resolve(), Promise.resolve()]
   private nextContentSlot = 0
@@ -353,8 +339,11 @@ export class MemorySync {
   private readonly homes: PeerHomes
 
   constructor(private readonly deps: MemorySyncDeps) {
-    this.cache = new PersistedHashCache(join(deps.dataDir, 'memory-sync', 'hash-cache.json'))
+    const cachePath = join(deps.dataDir, 'memory-sync', 'hash-cache.json')
+    // A test walks in its own thread: its files are TypeScript, which a worker thread cannot load.
+    this.walker = deps.walker ?? (process.env.VITEST || process.env.NODE_ENV === 'test' ? localWalker(cachePath) : workerWalker(cachePath, outFile('main', 'memoryWalkWorker.js'), (line) => this.log(line)))
     this.homes = deps.homes ?? new PeerHomes(deps.store)
+    this.startedAt = this.now()
   }
 
   // ── the peers' homes ───────────────────────────────────────────────────
@@ -579,21 +568,45 @@ export class MemorySync {
     return join(this.deps.dataDir, 'memory-sync')
   }
 
-  private async loadState(): Promise<State> {
-    try {
-      const parsed = JSON.parse(await readFile(join(this.syncDir, 'state.json'), 'utf8')) as State
-      if (parsed.version === STATE_VERSION && parsed.peers) return { version: STATE_VERSION, peers: parsed.peers, tombstones: parsed.tombstones ?? {} }
-    } catch {
-      /* none yet */
+  /**
+   * The state, with `peer`'s ledger ready. state.json holds a ledger per peer, 9 MB on the box: it is read once, on
+   * the walk's thread, and comes back as one JSON text per peer; a peer's text is parsed when it first syncs (1 MB,
+   * a few ms). Every round of every peer works on this one copy.
+   */
+  private async loadState(peer: string): Promise<State> {
+    this.kept ??= this.walker.readState(join(this.syncDir, 'state.json')).then((split) => ({
+      state: { version: STATE_VERSION, peers: {}, tombstones: split?.tombstones ?? {} },
+      raw: new Map(Object.entries(split?.peers ?? {})),
+      tombs: JSON.stringify(split?.tombstones ?? {})
+    }))
+    const { state, raw } = await this.kept
+    if (!state.peers[peer]) {
+      let parsed: { files?: Record<string, LedgerRow> } | null = null
+      try {
+        parsed = JSON.parse(raw.get(peer) ?? 'null') as { files?: Record<string, LedgerRow> } | null
+      } catch {
+        /* a bad ledger reads as none */
+      }
+      state.peers[peer] = { files: parsed?.files ?? {} }
     }
-    return { version: STATE_VERSION, peers: {}, tombstones: {} }
+    return state
   }
 
-  private async saveState(state: State): Promise<void> {
+  /** Write the state when `peer`'s ledger or the tombstones changed in this round; an idle round writes nothing. */
+  private async saveState(state: State, peer: string): Promise<void> {
+    const kept = await this.kept
+    if (!kept) return
+    const text = JSON.stringify(state.peers[peer] ?? { files: {} })
+    const tombs = JSON.stringify(state.tombstones)
+    if (kept.raw.get(peer) === text && kept.tombs === tombs) return
+    kept.raw.set(peer, text)
+    kept.tombs = tombs
+    // The other peers' ledgers go as the texts they were read as: only this peer's is made again.
+    const peers = [...kept.raw].map(([id, json]) => `${JSON.stringify(id)}:${json}`).join(',')
     await mkdir(this.syncDir, { recursive: true, mode: 0o700 })
     const path = join(this.syncDir, 'state.json')
     const tmp = `${path}.${randomBytes(4).toString('hex')}`
-    await writeFile(tmp, JSON.stringify(state), { mode: 0o600 })
+    await writeFile(tmp, `{"version":${STATE_VERSION},"peers":{${peers}},"tombstones":${tombs}}`, { mode: 0o600 })
     await rename(tmp, path)
   }
 
@@ -608,11 +621,11 @@ export class MemorySync {
    * them (or now), and the ledger row goes. A tombstone whose file is back
    * (the harness wrote it again) goes.
    */
-  private async noticeDeletions(state: State, peer: string, present: Set<string>): Promise<void> {
+  private async noticeDeletions(state: State, peer: string, present: { has(relPath: string): boolean }): Promise<void> {
     const ledger = this.ledgerOf(state, peer)
     const home = this.home()
     const now = this.now()
-    const slice = slicer()
+    const slice = slicer(MEMORY_SLICE_MS)
     state.tombstones = pruneTombstones(state.tombstones, now)
     for (const relPath of Object.keys(ledger)) {
       await slice()
@@ -706,8 +719,8 @@ export class MemorySync {
 
   private async dropHash(path: string): Promise<void> {
     const real = await realSpellingOf(path)
-    this.droppedInScan?.add(real)
-    this.cache.delete(real)
+    this.changes++
+    this.walker.drop(real)
   }
 
   private content<T>(run: () => Promise<T>): Promise<T> {
@@ -734,7 +747,7 @@ export class MemorySync {
   }
 
   /** The file to send, or undefined when it is no longer the file the walk checked (it goes next round). */
-  private async fileOf(relPath: string, entry: MemoryEntry, walked: ReadonlyMap<string, Walked> | undefined, timings?: MemoryTimings): Promise<MemoryFile | undefined> {
+  private async fileOf(relPath: string, entry: MemoryEntry, walked: { get(relPath: string): Walked | undefined } | undefined, timings?: MemoryTimings): Promise<MemoryFile | undefined> {
     const run = () => this.content(async () => {
       const data = await readWalked(join(this.home(), relPath), walked?.get(relPath))
       if (!data) {
@@ -747,55 +760,41 @@ export class MemorySync {
     return timings ? timings.hashWork(run) : run()
   }
 
-  private manifest(home: string, timings?: MemoryTimings) {
-    const scan = this.scanQueue.then(async () => {
-      const started = performance.now()
-      const hashBefore = timings?.hashMs ?? 0
-      await this.cache.load()
-      const dropped = (this.droppedInScan = new Set<string>())
-      const next = new Map<string, HashEntry>()
-      const walked = new Map<string, Walked>()
-      const manifest = await listMemory(home, async (files) => {
-        const hashes = new Array<HashEntry | undefined>(files.length)
-        const needsHash: number[] = []
-        for (const [index, file] of files.entries()) {
-          const hit = this.cache.get(file.real)
-          if (sameFile(hit, file.stat)) hashes[index] = hit
-          else needsHash.push(index)
-        }
-        for (let i = 0; i < needsHash.length; i += 2) {
-          const batch = needsHash.slice(i, i + 2)
-          const run = async () => {
-            await Promise.all(batch.map((index) => this.content(async () => {
-              const file = files[index]
-              const data = await readWalked(file.path, file.stat)
-              if (data) hashes[index] = manifestHash(file.stat, data, await this.digest(data, timings))
-            })))
-          }
-          if (timings) await timings.hashWork(run)
-          else await run()
-        }
-        for (const [index, file] of files.entries()) {
-          const hash = hashes[index]
-          if (hash) next.set(file.real, hash)
-          walked.set(file.relPath, { dev: file.stat.dev, ino: file.stat.ino, size: file.stat.size, mtimeMs: file.stat.mtimeMs })
-        }
-        return hashes
+  /**
+   * This host's memory files. The walk runs on its thread (memoryWalk.ts), one at a time; whoever asks while one
+   * waits to start shares it, and with `maxAgeMs` a walk that young is used as it is, unless this host has written
+   * or removed a memory file since it started.
+   */
+  private async manifest(home: string, timings?: MemoryTimings, maxAgeMs = 0): Promise<Manifest> {
+    const last = this.lastWalk
+    if (maxAgeMs > 0 && last && last.home === home && last.changes === this.changes && performance.now() - last.at < maxAgeMs) {
+      if (timings) timings.files += last.manifest.entries.length
+      return last.manifest
+    }
+    const started = performance.now()
+    let queued = this.queuedWalk?.home === home ? this.queuedWalk : null
+    if (!queued) {
+      const mine: NonNullable<MemorySync['queuedWalk']> = (queued = { home, run: null as never })
+      mine.run = this.scanQueue.then(async () => {
+        if (this.queuedWalk === mine) this.queuedWalk = null
+        const changes = this.changes
+        const at = performance.now()
+        const { manifest, walked, hashMs, hashed } = await this.walker.walk(home)
+        this.walkOf.set(manifest, walked)
+        this.lastWalk = { home, at, changes, manifest }
+        return { manifest, hashMs, hashed }
       })
-      // A landing during the scan can preserve an old mtime: the hash read before that write is not kept for its
-      // path. Every other file's hash stands.
-      this.droppedInScan = null
-      for (const real of dropped) next.delete(real)
-      this.cache.replace(next)
-      this.walkOf.set(manifest, walked)
-      if (timings) {
-        timings.statMs += performance.now() - started - (timings.hashMs - hashBefore)
-        timings.files += manifest.entries.length
-      }
-      return manifest
-    })
-    this.scanQueue = scan.catch(() => {})
-    return scan
+      this.queuedWalk = mine
+      this.scanQueue = mine.run.catch(() => {})
+    }
+    const { manifest, hashMs, hashed } = await queued.run
+    if (timings) {
+      timings.hashMs += hashMs
+      timings.hashed += hashed
+      timings.statMs += Math.max(0, performance.now() - started - hashMs)
+      timings.files += manifest.entries.length
+    }
+    return manifest
   }
 
   // ── the driver ─────────────────────────────────────────────────────────
@@ -808,7 +807,7 @@ export class MemorySync {
     // Read the manifest before deciding or landing any of this round.
     const manifest = await this.manifest(home)
     const walked = this.walkOf.get(manifest)
-    const state = await this.loadState()
+    const state = await this.loadState(environmentId)
     this.skipped = manifest.skipped.length
     const byPath = new Map(manifest.entries.map((e) => [e.relPath, e]))
     await this.noticeDeletions(state, environmentId, new Set(byPath.keys()))
@@ -901,7 +900,7 @@ export class MemorySync {
       }
       // The driver's ledger: what it has now, so a later deletion here is noticed.
       for (const [relPath, entry] of byPath) ledger[relPath] = { remote: ledger[relPath]?.remote ?? '', local: entry.sha256 }
-      await this.serial(() => this.saveState(state))
+      await this.serial(() => this.saveState(state, environmentId))
       const result = done!
       const conflicts = carried + result.conflicts
       this.record(environmentId, { files: result.files, syncedAt: this.now(), error: null, conflicts })
@@ -941,6 +940,10 @@ export class MemorySync {
     try {
       const pressure = await (this.deps.pressure ?? hostPressure)()
       if (pressure !== null && pressure >= MEMORY_PRESSURE_MARK) throw new Error(`${MEMORY_LATER}: the disk or memory is under pressure (${pressure}%)`)
+      // The host's own measure: a loop that is behind is serving threads, and this can wait a round.
+      const lag = (this.deps.lag ?? (() => currentLag().meanMs))()
+      if (lag >= MEMORY_LAG_MARK_MS && this.now() - (this.lastTaken.get(params.from) ?? this.startedAt) < MEMORY_LAG_MAX_WAIT_MS) throw new Error(`${MEMORY_LATER}: the host is busy (its loop is ${Math.round(lag)} ms behind)`)
+      this.lastTaken.set(params.from, this.now())
       return await this.serial(() => measureMemory((timings) => this.exchange(params, timings)))
     } finally {
       this.exchanging = false
@@ -953,15 +956,31 @@ export class MemorySync {
     if (notOwn) throw new Error(`memory.exchange: ${notOwn}`)
     this.generation = null
     const home = this.home()
-    const myManifest = await this.manifest(home, timings)
+    // One clock for the whole pass: every step below that touches each file gives the loop a turn first when
+    // MEMORY_SLICE_MS has gone by, so no stretch of it passes MEMORY_LOOP_BUDGET_MS.
+    const slice = slicer(MEMORY_SLICE_MS)
+    const myManifest = await this.manifest(home, timings, this.deps.walkReuseMs ?? 0)
+    await slice()
     // This round's walk, and the conflict copies it writes itself (sent back in the same round).
-    const walked = new Map(this.walkOf.get(myManifest) ?? [])
+    const base = this.walkOf.get(myManifest)
     const own = new Map<string, Walked>()
-    const mine = new Map(myManifest.entries.map((e) => [e.relPath, e]))
-    const state = await this.loadState()
+    const walked = { get: (relPath: string): Walked | undefined => base?.get(relPath) ?? own.get(relPath) }
+    // The walk's files by path, made once for a manifest: an unchanged walk is the same manifest, round after round.
+    let mine = this.byPath.get(myManifest)
+    if (!mine) this.byPath.set(myManifest, (mine = new Map(myManifest.entries.map((e) => [e.relPath, e]))))
+    await slice()
+    const state = await this.loadState(params.from)
+    await slice()
     this.notePeerHome(params.from, params.home, params.workRoot)
     const mapping = this.translationFor(params.home, params.workRoot)
-    await this.noticeDeletions(state, params.from, new Set(mine.keys()))
+    // The map the driver lands this host's files under, to tell a path that folds there (`foldsAt` below).
+    const toDriver = translationBetween(
+      this.deps.pathMap(),
+      { home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) },
+      { home: params.home, ...(params.workRoot ? { workRoot: params.workRoot } : {}) }
+    )
+    let folded = 0
+    await this.noticeDeletions(state, params.from, mine)
     const ledger = this.ledgerOf(state, params.from)
     const fromName = params.name ?? this.deps.peers.get(params.from)?.env.name ?? params.from
     // The driver's files and tombstones, by this host's spelling of each path.
@@ -969,7 +988,6 @@ export class MemorySync {
     const theirTombs = new Map<string, number>()
     let refused = 0
     const memo: Probe = new Map()
-    const slice = slicer()
     for (const entry of params.entries) {
       await slice()
       const localRel = translateMemoryPath(entry.relPath, mapping)
@@ -986,8 +1004,11 @@ export class MemorySync {
       const localRel = translateMemoryPath(t.relPath, mapping)
       if (memoryRoot(localRel) && !theirs.has(localRel)) theirTombs.set(localRel, t.at)
     }
+    await slice()
     const paths = new Set<string>([...theirs.keys(), ...mine.keys(), ...Object.keys(ledger), ...theirTombs.keys(), ...Object.keys(state.tombstones)])
-    const g: Generation = { id: params.generation, from: params.from, fromName, mapping, landings: new Map(), pushed: new Map(), staged: new Map(), deleted: 0, conflicts: 0, again: false }
+    await slice()
+    const sorted = [...paths].sort()
+    const g: Generation = { id: params.generation, from: params.from, fromName, mapping, landings: new Map(), pushed: new Map(), staged: new Map(), files: myManifest.entries.length, deleted: 0, conflicts: 0, again: false }
     const pull: string[] = []
     const push: MemoryFile[] = []
     const remove: string[] = []
@@ -995,10 +1016,11 @@ export class MemorySync {
     const sendMine = async (localRel: string, entry: MemoryEntry): Promise<void> => {
       const file = await this.fileOf(localRel, entry, walked, timings)
       if (!file) return
+      timings.sent++
       push.push(file)
       g.pushed.set(localRel, file.sha256)
     }
-    for (const localRel of [...paths].sort()) {
+    for (const localRel of sorted) {
       await slice()
       if (!memoryRoot(localRel)) continue
       const remote = theirs.get(localRel)
@@ -1027,6 +1049,15 @@ export class MemorySync {
           g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'union' })
           break
         case 'push':
+          // A file whose path does not come back from the driver as itself: sent, it would land there on the path
+          // of another file and come back as that file, a second copy here, to be sent again every round after.
+          if (!remote) {
+            const back = translateMemoryPath(translateMemoryPath(localRel, toDriver), mapping)
+            if (back !== localRel) {
+              folded++
+              break
+            }
+          }
           await sendMine(localRel, local!)
           if (d.keep === 'conflict') {
             pull.push(remote!.relPath)
@@ -1052,8 +1083,6 @@ export class MemorySync {
             if ('refused' in dest) break
             if (data && await this.land(join(home, copy), data, local!.mode & 0o777, local!.mtime, own)) {
               g.conflicts++
-              const mine = own.get(copy)
-              if (mine && !walked.has(copy)) walked.set(copy, mine)
               await sendMine(copy, { ...local!, relPath: copy })
             }
           }
@@ -1072,8 +1101,13 @@ export class MemorySync {
           break
       }
     }
-    await this.saveState(state)
+    await slice()
+    await this.saveState(state, params.from)
     this.generation = g
+    if (folded !== (this.folded.get(params.from) ?? 0)) {
+      this.folded.set(params.from, folded)
+      if (folded) this.log(`${fromName}: ${folded} ${folded === 1 ? 'file here is' : 'files here are'} not sent: there each would land on the path of another file (two folders here are one folder there)`)
+    }
     if (g.deleted) this.log(`from ${fromName}: ${g.deleted} deleted here (its deletion won)`)
     return { generation: params.generation, name: this.hostName(), home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}), pull, push, remove, refused }
   }
@@ -1101,14 +1135,14 @@ export class MemorySync {
 
   private async commit(g: Generation, params: MemoryFilesParams, timings: MemoryTimings): Promise<MemoryFilesAnswer> {
     const home = this.home()
-    const state = await this.loadState()
+    const state = await this.loadState(g.from)
     const ledger = this.ledgerOf(state, g.from)
     const now = this.now()
     let written = 0
     let merged = 0
     const theirFiles = new Set<string>()
     for (const landing of g.landings.values()) theirFiles.add(landing.localRel)
-    const slice = slicer()
+    const slice = slicer(MEMORY_SLICE_MS)
     for (const [remoteRel, landing] of g.landings) {
       await slice()
       const staged = g.staged.get(remoteRel)
@@ -1194,11 +1228,14 @@ export class MemorySync {
       const landed = params.landed?.[localRel]
       if (landed) ledger[localRel] = { remote: landed, local: sha }
     }
-    await this.saveState(state)
+    await this.saveState(state, g.from)
     // What landed here from one host is news to the others linked here (the box's other Macs): they sync soon, not at
     // their next 5-minute round. Coalesced per sender, as a settle is.
     if (written || g.deleted || g.conflicts || merged) this.settleSoon(`${NUDGE_KEY}${g.from}`, () => this.deps.nudgePeers?.({ push: 'memory.nudge', from: this.deps.environmentId }, g.from))
-    const files = (await this.manifest(home, timings)).entries.length
+    // A round that changed no file here has the count its exchange walked; any other walks again.
+    const changed = written || g.deleted || g.conflicts || merged
+    const files = changed ? (await this.manifest(home, timings)).entries.length : g.files
+    if (!changed) timings.files += files
     if (written || g.deleted || g.conflicts || merged) this.log(`from ${g.fromName}: ${written} written, ${g.deleted} deleted${merged ? `, ${merged} merged` : ''}${g.conflicts ? `, ${g.conflicts} conflict copies` : ''}`)
     return { files, written, deleted: g.deleted, conflicts: g.conflicts, merged, again: g.again }
   }
@@ -1206,7 +1243,7 @@ export class MemorySync {
   close(): void {
     this.closed = true
     this.stop()
-    void this.cache.close()
+    void this.walker.close()
   }
 }
 

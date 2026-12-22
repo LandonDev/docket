@@ -740,7 +740,12 @@ memory sync and harness sync translate a writer's paths onto this host's (`trans
 a PC and any computer, the homes and work roots alone; to or from the box the shipped map with its Mac side moved onto the Mac's own home,
 `rebaseMacHome`), and a far start maps the caller's folder with its home (`hostPathFor`'s `homes`,
 crossHostThreads.ts; `callerHome` on `project.ensureLinked`), so a Mac whose user is not `landon` still finds its
-checkouts. Tests: `remote/peerHomes.test.ts`, `crossHostThreads.test.ts` ("a Mac whose user is not the one the map
+checkouts. A computer whose work root is its home (a PC set up from nothing) has one path for both: between a PC or
+two Macs and another computer that path stands for the work root, where its projects are, and memory sync sends a
+computer no file whose path does not come back from it as itself (docs/box.md "Two folders here that are one folder
+there": read as the home, the box kept every project's memory twice and sent half its files to the PC every round).
+Memory sync's walk of a host's files runs on a worker thread and a busy host turns an exchange away (docs/box.md "The
+walk runs on a thread"). Tests: `remote/peerHomes.test.ts`, `crossHostThreads.test.ts` ("a Mac whose user is not the one the map
 was written for").
 
 ## A managed computer

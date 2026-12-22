@@ -15,10 +15,10 @@ export const SLICE_MS = 20
 export const PRESSURE_MARK = 40
 
 /** A turn of the loop once `SLICE_MS` of work has gone by: sockets and timers run between the slices of a long pass. */
-export function slicer(): () => Promise<void> {
+export function slicer(sliceMs = SLICE_MS): () => Promise<void> {
   let at = performance.now()
   return async () => {
-    if (performance.now() - at < SLICE_MS) return
+    if (performance.now() - at < sliceMs) return
     await new Promise((resolve) => setImmediate(resolve))
     at = performance.now()
   }

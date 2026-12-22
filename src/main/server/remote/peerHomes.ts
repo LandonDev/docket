@@ -152,7 +152,10 @@ export function translationBetween(
   if ((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home)) {
     const prefixes: Record<string, string> = {}
     if (sender.workRoot && here.workRoot && pathKey(sender.workRoot) !== pathKey(here.workRoot)) prefixes[pathKey(sender.workRoot)] = pathKey(here.workRoot)
-    if (from !== home) prefixes[from] = home
+    // A computer whose work root is its home (a PC set up from nothing) has one path for both: it stands for the
+    // work root, where its projects are. Read as the home, its project folders landed beside the box's own under a
+    // second name, and the box sent the first set back every round (2,767 files, 2026-12-22).
+    if (from !== home && !(from in prefixes)) prefixes[from] = home
     return { roots: {}, prefixes }
   }
   const rebased = rebaseMacHome(base, macHomeOf(from, home))
