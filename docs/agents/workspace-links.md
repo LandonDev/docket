@@ -148,7 +148,8 @@ the ones of the checkout it was cut from: every private worktree (a helper’s,
 a project thread’s, a worktree project’s, an opened repo, a project thread
 that moved here). It runs in the background, one worktree at a time, at the
 lowest priority, and no start waits for it. The copy is made in
-`~/.temp-code/packages` and moved in whole.
+`~/.temp-code/packages` and moved in whole. A host that stops drops the copy
+under way, and that thread installs its own.
 
 On a Mac it is an APFS clone, on Linux a tree of hard links with each package
 that has a `binding.gyp` copied. This repo’s 2 GB in 126,000 files took 13 s

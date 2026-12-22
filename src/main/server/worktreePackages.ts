@@ -1,9 +1,9 @@
 import { existsSync, realpathSync, statSync } from 'node:fs'
-import { mkdir, rename, rm } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { spawnLowered } from './childPriority'
-import { modulesIn } from './mergeBranch'
+import { modulesIn, topOf } from './mergeBranch'
 
 /**
  * A new worktree's packages (docs/agents/workspace-links.md "Packages in a private worktree"). git leaves
@@ -29,6 +29,9 @@ const CACHES = ['.vite', '.vite-temp', '.cache']
 
 async function share(from: string, to: string, platform: NodeJS.Platform): Promise<void> {
   if (platform !== 'darwin' && platform !== 'linux') return
+  await (swept ??= sweep())
+  // A project may be a folder inside its repo; the worktree is the whole repo.
+  from = await topOf(from)
   for (const rel of await modulesIn(from)) {
     const target = join(to, rel)
     // A folder the worktree's commit has no package for is not its dependency (mergeBranch.ts `linkModules`).
@@ -38,7 +41,7 @@ async function share(from: string, to: string, platform: NodeJS.Platform): Promi
     // Tracked by nothing and ignored by nobody, it would ride the thread's next `git add`.
     if (!(await ran('git', ['-C', to, 'check-ignore', '-q', `${rel}/`]))) continue
     // Made beside the worktree and moved in whole, so no command there ever reads half of it.
-    const part = join(homedir(), '.temp-code', 'packages', basename(to))
+    const part = join(partsDir(), `${process.pid}-${basename(to)}`)
     await rm(part, { recursive: true, force: true })
     await mkdir(dirname(part), { recursive: true })
     try {
@@ -52,6 +55,23 @@ async function share(from: string, to: string, platform: NodeJS.Platform): Promi
     } finally {
       await rm(part, { recursive: true, force: true })
     }
+  }
+}
+
+const partsDir = (): string => join(homedir(), '.temp-code', 'packages')
+
+let swept: Promise<void> | undefined
+/** What a host that stopped in the middle of a copy left: its worktree goes without, and the thread installs. */
+async function sweep(): Promise<void> {
+  for (const name of await readdir(partsDir()).catch(() => [])) {
+    if (!alive(parseInt(name))) await rm(join(partsDir(), name), { recursive: true, force: true })
+  }
+}
+const alive = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0)
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
 

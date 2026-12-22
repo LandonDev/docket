@@ -310,7 +310,9 @@ it("a thread in a private worktree is told where the project's journal and trans
   const { projectContext } = await import('./threads')
   const project = { id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local' as const, branch: 'master', cwd: '/repos/app', archived: false, createdAt: 1 }
   const mark = { host: 'h', workspaceId: 'job', by: 'thread' as const, projectSector: 'cosmic' }
-  const text = projectContext({ ...session('implementation'), cwd: '/private/link-1', linkFrom: mark }, project, 'repo', [])
+  const past = { ...session('chat'), id: 'past1', title: 'Old fix' }
+  const text = projectContext({ ...session('implementation'), id: 'reader', cwd: '/private/link-1', linkFrom: mark }, project, 'repo', [past])
+  expect(text).toMatch(/"Old fix" \(.*\) — \/repos\/app\/\.temp-code\/threads\/past1-/)
   expect(text).toContain('Shared context lives in /repos/app/.temp-code/ —')
   expect(text).toContain('append ONE line to /repos/app/.temp-code/PROJECT.md under ## Log:')
   expect(text).not.toContain('/private/link-1')

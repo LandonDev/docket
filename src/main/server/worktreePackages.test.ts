@@ -51,6 +51,17 @@ it.runIf(cheap)('gives a new worktree the packages of the checkout it was cut fr
   expect(existsSync(join(repo, 'node_modules/.vite'))).toBe(true)
 })
 
+it.runIf(cheap)('shares the whole repo for a project in a folder of it, and clears what a stopped host left', async () => {
+  vi.resetModules()
+  const fresh = await import('./worktreePackages')
+  put(join(root, '.temp-code/packages/999999-tree/half.js'))
+  await fresh.sharePackages(join(repo, 'packages/a'), tree)
+  expect(existsSync(join(tree, 'node_modules/left/index.js'))).toBe(true)
+  expect(existsSync(join(tree, 'packages/a/node_modules/right/index.js'))).toBe(true)
+  expect(existsSync(join(tree, 'node_modules/right'))).toBe(false)
+  expect(readdirSync(join(root, '.temp-code/packages'))).toEqual([])
+})
+
 it.runIf(cheap)("keeps a thread's own packages, and shares none git would pick up", async () => {
   put(join(tree, 'node_modules/mine/index.js'), 'mine')
   await sharePackages(repo, tree)
