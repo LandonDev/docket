@@ -380,6 +380,7 @@ export const slidesTools: WorkTool[] = [
     run: async (args, ctx) => {
       const a = { ...(args as NewDeck & { save?: string }) }
       try {
+        const named = a.save !== undefined
         a.save ??= defaultResource(ctx, ctx.sessionId, a.title, '.pptx')
         if (a.save !== undefined) {
           if (!isAbsolute(a.save) || !/\.pptx$/i.test(a.save)) return fail('`save` is an absolute path ending in .pptx.')
@@ -388,6 +389,7 @@ export const slidesTools: WorkTool[] = [
           // A new file in a library shows on every teammate's screen the moment it syncs: that is the person's to put there.
           if (sharedOf(ctx, { at: 'file', host: ctx.host, path: a.save }))
             return fail(`${dirname(a.save)} is a place other people can open, and an agent does not put a new deck there. Leave out \`save\` to make it in this thread; the person can move it.`)
+          ;(await import('../files/named')).refuseOutside(ctx, a.save, named)
         }
         const bytes = await writeNewDeck({ title: a.title, slides: a.slides, ...(a.theme ? { theme: a.theme } : {}) })
         let it: CanvasItem

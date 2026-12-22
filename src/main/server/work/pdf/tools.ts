@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { BboxSchema, pdfCiteHref, PdfProvenanceSchema, type Bbox, type PdfField, type PdfProvenance } from '@shared/contract-work-pdf'
 import { agentPrincipal, workText, type CanvasItem, type WorkToolResult } from '@shared/work'
@@ -29,7 +28,7 @@ const ANSWER_MAX = 60_000
 const PDF_ITEM = z.string().describe("The id of a PDF item in this thread's canvas (from `canvas_open`).")
 const target = {
   item: z.string().optional().describe('The id of a PDF item in this thread\'s canvas (from `canvas_open`).'),
-  file: z.string().optional().describe('An absolute path to a PDF on this host, when it is not open in the canvas.')
+  file: z.string().optional().describe('A PDF on this computer that is not open in the canvas: its full path, or its name as files_list answers it.')
 }
 
 /** The file a tool acts on: an item of the thread's pane, or a path. */
@@ -39,10 +38,10 @@ async function fileOf(ctx: ToolCtx, a: { item?: string; file?: string }): Promis
     // A thread reads the file as it is now: a new version is copied, and the one before it stays for a load in flight.
     return { path: (await snapshot(ctx, item, { refresh: true })).stamp.path, item }
   }
-  if (!a.file) throw new Error('Pass `item` (a PDF open in the canvas) or `file` (an absolute path).')
-  if (!isAbsolute(a.file) || !existsSync(a.file)) throw new Error(`There is no file at ${a.file}.`)
-  if (!hasMagic(a.file, 'pdf')) throw new Error(`${a.file} is not a PDF.`)
-  return { path: a.file, item: null }
+  if (!a.file) throw new Error('Pass `item` (a PDF open in the canvas) or `file` (its full path, or its name as files_list answers it).')
+  const path = await (await import('../files/named')).pathNamed(ctx, a.file)
+  if (!hasMagic(path, 'pdf')) throw new Error(`${a.file} is not a PDF.`)
+  return { path, item: null }
 }
 
 async function extract(ctx: ToolCtx, path: string, pages: string | undefined, tables = true): Promise<PdfExtract> {

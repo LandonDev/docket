@@ -435,8 +435,8 @@ describe('the tools without pdf-tools on this host', () => {
     expect(textOf(r)).toMatch(/pdf-tools is not installed on env_test|no converter from pdf to extract/)
     const notPdf = await tool('pdf_extract', { file: put('x.pdf', 'hello') })
     expect(textOf(notPdf)).toBe(`${join(dir, 'x.pdf')} is not a PDF.`)
-    expect(textOf(await tool('pdf_extract', { file: 'relative.pdf' }))).toBe('There is no file at relative.pdf.')
-    expect(textOf(await tool('pdf_extract', {}))).toBe('Pass `item` (a PDF open in the canvas) or `file` (an absolute path).')
+    expect(textOf(await tool('pdf_extract', { file: join(dir, 'gone.pdf') }))).toContain(`There is no file at ${join(dir, 'gone.pdf')}.`)
+    expect(textOf(await tool('pdf_extract', {}))).toBe('Pass `item` (a PDF open in the canvas) or `file` (its full path, or its name as files_list answers it).')
   })
 })
 

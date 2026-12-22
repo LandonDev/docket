@@ -3,7 +3,7 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 import * as Y from 'yjs'
 import { readPage } from 'work-kit/editor/page'
@@ -19,6 +19,8 @@ import { startFakeConvex, type FakeConvex } from '../service/fakeConvex'
 import { startWorkService, type RunningService } from '../service/serve'
 import type { ServiceConfig } from '../service/wire'
 import { NEEDS_PRESS } from '../files/policy'
+import { ensureFilesTables } from '../files/tables'
+import { ensureFilesTables as ensureOfficeFiles } from '../office/files/library'
 import { docs } from './index'
 import { createRelay, SOCKETS_MAX, type RelayOut } from './relay'
 import { docsOf, stopDocs } from './state'
@@ -81,12 +83,14 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL)')
   db.prepare('INSERT INTO sessions (id, title) VALUES (?, ?)').run('t1', 'Northside PT kickoff')
-  db.exec('CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT)')
+  db.exec("CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT, name TEXT NOT NULL DEFAULT 'Unify', kind TEXT NOT NULL DEFAULT 'work', sector TEXT)")
   if (o.workspace) {
     mkdirSync(join(dir, 'Unify'), { recursive: true })
     db.prepare('INSERT INTO workspaces (id, path) VALUES (?, ?)').run('ws1', join(dir, 'Unify'))
   }
   docs.ensure(db)
+  ensureFilesTables(db)
+  ensureOfficeFiles(db)
   const path = join(dir, 'Onboarding plan.tcdoc')
   const source = { at: 'file', host: 'env_box', path } as const
   const item: CanvasItem = { id: 'i1', sessionId: 't1', kind: 'document', title: 'Onboarding plan', source, state: null, openedAt: 1, closedAt: null } as unknown as CanvasItem
@@ -112,7 +116,11 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
     reaches: (by: Caller) => by.kind !== 'remote',
     // The thread's scope, as the tool's own (below): no batch row here, so a made document keeps the folder or LifeOS.
     scopeOf: () => ({ sector: o.sector ?? null, workspaceId: o.workspace ? 'ws1' : null }),
+    settings: { workspace: () => ({ mayUseDesktop: [] }) },
     canvas: {
+      onReplaced: () => () => {},
+      forSession: () => [],
+      forWorkspace: () => [],
       check: () => {},
       get: (id: string) => items.get(id) ?? null,
       paneOf: (id: string) => o.pane ?? id,
@@ -155,7 +163,8 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
   const text = async () => (await service.collab.read(name, { path })).markdown
   const branches = async () => ((await post(config.socketPath, '/internal/history/branches', { file: path, fence: { sectors: 'all' } })) as { branches: unknown[] }).branches
   await service.collab.writeMarkdown(name, 'owner', md('# Week 1', 'Meet the team at 9:00 AM', '# Week 2', 'Shadow the front desk'), { path })
-  return { dir, path, source, name, service, ctx, pushes, touches, tool, ask, text, branches, convex, items, post: (route: string, body: unknown) => post(config.socketPath, route, body) }
+  await vi.waitFor(() => expect(existsSync(path)).toBe(true), 10_000)
+  return { dir, path, source, name, service, ctx, toolCtx, pushes, touches, tool, ask, text, branches, convex, items, post: (route: string, body: unknown) => post(config.socketPath, route, body) }
 }
 
 const docsPushes = (pushes: WorkPush[]) => pushes.filter((p): p is DocsPush => (p as { push: string }).push === 'work.docs')
@@ -451,7 +460,42 @@ describe('an agent writing a document', () => {
   it('a thread with no such item, or a path outside a .tcdoc, is told so', async () => {
     const r = await rig()
     expect(await r.tool('doc_read', { item: 'nope' })).toEqual({ text: 'This thread has no document nope in its canvas.', error: true })
+    writeFileSync(join(r.dir, 'notes.txt'), 'x')
     expect((await r.tool('doc_read', { file: join(r.dir, 'notes.txt') })).text).toMatch(/LifeOS document, a .tcdoc file or a Google Doc/)
+  })
+
+  it("a name files_list answers is the job's own file, read and written there", async () => {
+    const r = await rig({ workspace: true })
+    const path = join(r.dir, 'Unify', 'Plan.tcdoc')
+    await r.service.collab.writeMarkdown(fileDocName(path), 'owner', md('# Plan', 'Doors at nine'), { path })
+    await vi.waitFor(() => expect(existsSync(path)).toBe(true), 10_000)
+    expect((await r.tool('doc_read', { file: 'Plan.tcdoc' })).text).toMatch(/^# Plan\n\nDoors at nine/)
+    expect(await r.tool('doc_write', { file: 'Plan.tcdoc', markdown: md('# Plan', 'Doors at ten'), because: 'own' })).toEqual({ text: 'Wrote 1 section.', error: false })
+    expect((await r.service.collab.read(fileDocName(path), { path })).markdown).toContain('Doors at ten')
+  }, 20_000)
+
+  it('a file that is not there is an error, never an empty document, by any name and by any tool', async () => {
+    const r = await rig({ workspace: true })
+    const asked: string[] = []
+    const internal = r.toolCtx.service.internal
+    r.toolCtx.service = { ...r.toolCtx.service, internal: (route: string, body: unknown) => (asked.push(route), internal(route, body)) } as never
+    r.items.set('gone', { ...r.items.get('i1')!, id: 'gone', source: { at: 'file', host: 'env_box', path: join(r.dir, 'Gone.tcdoc') } } as CanvasItem)
+    r.items.set('bare', { ...r.items.get('i1')!, id: 'bare', source: { at: 'file', host: 'env_box', path: 'Never made.tcdoc' } } as CanvasItem)
+    const more = { doc_read: {}, doc_write: { markdown: 'x', because: 'own', revision: 'r0' }, doc_format: { on: { all: true }, run: { bold: true }, because: 'own' }, doc_suggest: { markdown: 'x' }, doc_comment: { quote: 'x', body: 'y' } }
+    for (const [name, args] of Object.entries(more))
+      for (const [named, words] of [[{ file: 'Never made.tcdoc' }, /^No file named "Never made.tcdoc"/], [{ file: join(r.dir, 'Unify', 'Never made.tcdoc') }, /^There is no file at /], [{ item: 'gone' }, /^There is no document at .*doc_create/], [{ item: 'bare' }, /without its full path/]] as const) {
+        const got = await r.tool(name, { ...args, ...named })
+        expect([name, got.error]).toEqual([name, true])
+        expect(got.text).toMatch(words)
+      }
+    // The service was never asked, so nothing was made: not in the job, not in the folder this process stands in.
+    expect(asked).toEqual([])
+    for (const dir of [process.cwd(), r.dir, join(r.dir, 'Unify')]) expect(existsSync(join(dir, 'Never made.tcdoc'))).toBe(false)
+  })
+
+  it("no window opens a name against the program's folder", async () => {
+    const r = await rig()
+    await expect(r.ask('work.docs.open', { source: { at: 'file', host: 'env_box', path: 'Never made.tcdoc' } })).rejects.toThrow(/without its full path/)
   })
 })
 

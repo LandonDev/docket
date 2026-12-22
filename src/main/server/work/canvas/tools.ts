@@ -1,6 +1,9 @@
+import { existsSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { CANVAS_KINDS, CanvasKindSchema, CanvasSourceSchema, workText, type CanvasItem, type CanvasKind, type CanvasSource, type WorkToolResult } from '@shared/work'
-import type { WorkTool } from '../modules'
+import type { ToolCtx, WorkTool } from '../modules'
+import { isGuestPath } from '../office/vm/files'
 import { itemTouch } from '../working'
 import { canvasStoreOf } from './store'
 
@@ -20,12 +23,31 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
  */
 export const MADE_WITH: Partial<Record<CanvasKind, string>> = { document: 'doc_create', sheet: 'sheet_create', slides: 'slides_new', form: 'form_create', dashboard: 'dashboard_create' }
 
+/** The kinds a thread's own tools write into: what it opens as one it may write (files/named.ts `refuseOutside`). */
+const WRITTEN: ReadonlySet<CanvasKind> = new Set(['document', 'sheet', 'slides'])
+/** The files whose service makes one where there is none: opened with no file there, the item would be a blank that is not the file asked for. */
+const MADE_BLANK = /\.tc(doc|sheet)$/i
+const FAR_NAME = 'That is a name on another computer: open it with files_open, by its `place`, `path` and `host`.'
+
+/** The source a thread opens, with a file on this computer by its full path: a bare name is looked up in the job's places, and nothing is opened outside what the thread may write. */
+async function sourceNamed(ctx: ToolCtx, kind: CanvasKind, source: CanvasSource): Promise<CanvasSource> {
+  if (source.at !== 'file' || isGuestPath(source.path)) return source
+  const { pathNamed, refuseOutside } = await import('../files/named')
+  if (!isAbsolute(source.path)) {
+    if (source.host !== ctx.host && source.host.startsWith('env_')) throw new Error(FAR_NAME)
+    source = { at: 'file', host: ctx.host, path: await pathNamed(ctx, source.path) }
+  } else if (source.host === ctx.host && MADE_BLANK.test(source.path)) await pathNamed(ctx, source.path)
+  // (a file of another host by this path is not here: the tools that write it refuse it)
+  if (WRITTEN.has(kind) && existsSync(source.path)) refuseOutside(ctx, source.path, true)
+  return source
+}
+
 export const canvasTools: WorkTool[] = [
   {
     name: 'canvas_open',
     description:
       `Opens an item in this thread's canvas pane, the tabs beside the chat that the person sees (a subagent's items show beside its root thread). A kind is one of ${CANVAS_KINDS.join(', ')}. ` +
-      '`source` says where the item\'s truth lives: `{ "at": "file", "host": "<host>", "path": "/abs/path.pdf" }` for a file on this host. ' +
+      '`source` says where the item\'s truth lives: `{ "at": "file", "host": "<host>", "path": "/abs/path.pdf" }` for a file on this host (or its name as files_list answers it). ' +
       'Pass `item` to open one of this thread\'s items again; otherwise pass `kind`, `title` and `source`. To make a new document use doc_create (a sheet sheet_create, a deck slides_new).',
     input: z.object({
       kind: CanvasKindSchema.optional(),
@@ -42,7 +64,8 @@ export const canvasTools: WorkTool[] = [
       const store = canvasStoreOf(ctx.db)
       const pane = store.paneOf(ctx.sessionId)
       try {
-        const item = store.open(pane, a.item ? { itemId: a.item } : { kind: a.kind, title: a.title, source: a.source })
+        const source = a.item || !a.source ? a.source : await sourceNamed(ctx, a.kind!, a.source)
+        const item = store.open(pane, a.item ? { itemId: a.item } : { kind: a.kind, title: a.title, source })
         ctx.touch?.(itemTouch(item, 'open'))
         return answer(`Opened ${item.title} (${item.id}).`, store.list(pane), { item })
       } catch (err) {

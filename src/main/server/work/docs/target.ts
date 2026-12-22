@@ -73,7 +73,11 @@ export async function targetOf(ctx: WorkCtx, by: Caller, method: string, source:
     refuseFar(ctx.host, by, source)
     if (source.host !== ctx.host && !existsSync(source.path)) throw new Error('This document is on another computer. Open it there.')
     if (!ctx.reaches(by, source.path)) throw new FenceError(method)
+    // Never read against the program's own working folder: a name is looked up before it comes here (files/named.ts).
+    if (!isAbsolute(source.path)) throw new Error(NOT_A_FULL_PATH)
     const path = canonicalPath(source.path)
+    // The service makes a document of a path with no file: a thread would read it as empty, then write it there.
+    if (by.kind === 'model' && !existsSync(path)) throw new Error(NO_DOCUMENT_AT(source.path))
     // A Google Doc's mirror is reached only through its item: a thread naming the file would write past Google's suggestions.
     if (by.kind === 'model' && ctx.dataDir && isInside(path, join(ctx.dataDir, 'google'))) throw new Error('That file is a Google Doc: read it with google_doc_read and change it with google_doc_suggest.')
     return { at: 'file', doc: fileDocName(path), path, source: { at: 'file', host: ctx.host, path } }
@@ -88,6 +92,9 @@ export async function targetOf(ctx: WorkCtx, by: Caller, method: string, source:
   }
   throw new Error('This is not a document: a document is a LifeOS document, a .tcdoc file or a Google Doc.')
 }
+
+export const NOT_A_FULL_PATH = 'This document is named without its full path, so it cannot be opened. Open it again from Files.'
+export const NO_DOCUMENT_AT = (path: string): string => `There is no document at ${path}: it was moved or deleted, or never made. Find it with files_list and open it with files_open; make a new one with doc_create.`
 
 /** A LifeOS note that is still markdown, which no editor opens (`projectDocs:open` answers null). */
 export const NOTE_IS_TEXT = 'LifeOS keeps this note as text, not as a document.'

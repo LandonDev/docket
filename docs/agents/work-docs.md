@@ -776,7 +776,10 @@ asked in plain words (run with `bun --preload scripts/lib/electron-stub.ts`).
 
 `doc_read`, `doc_write`, `doc_format`, `doc_suggest` and `doc_comment`, each taking
 `item` (a document in the thread's canvas), `doc` (a LifeOS document id) or
-`file` (a `.tcdoc` path). `doc_write` takes the whole new text as markdown;
+`file` (a `.tcdoc`: its full path, or its name as `files_list` answers it,
+looked up in the job's places; work-files.md "A file named to another
+tool"). A file that is not there is an error, never an empty document:
+`doc_create` makes one. `doc_write` takes the whole new text as markdown;
 blocks left as they were keep their ids and comments. `doc_read` ends with
 the text's revision (docs/revision.ts `revisionOf`, a hash of the markdown),
 which the service answers with the very text it read, styled reads too;

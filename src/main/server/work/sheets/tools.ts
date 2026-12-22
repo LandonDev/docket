@@ -41,7 +41,7 @@ export const WRITE_MAX = 1000
 
 const target = {
   item: z.string().optional().describe("The id of a sheet item in this thread's canvas (from `canvas_open` or `sheet_create`)."),
-  file: z.string().optional().describe('An absolute path to an .xlsx, .xlsm or .tcsheet on this host, when it is not open in the canvas.')
+  file: z.string().optional().describe('An .xlsx, .xlsm or .tcsheet on this computer that is not open in the canvas: its full path, or its name as files_list answers it.')
 }
 const CellSchema = z.object({
   at: z.string().min(2).max(300).describe("One cell: B4, or 'Q1 Budget'!B4 for another tab."),
@@ -77,12 +77,16 @@ async function targetOf(ctx: ToolCtx, a: { item?: string; file?: string }, chang
     held = h
     source = item.source
     refuseLocked(ctx, held, change)
+    if (change && source.at === 'file') (await import('../files/named')).refuseOutside(ctx, source.path, false)
     // (a thread's own item no window ever showed is held here: a shared workbook's copies go with the thread)
     if (held.at === 'package') (await sheetsOf(ctx)).packages.hold(held.path, item.id, ctx.sessionId)
   } else {
-    if (!a.file) throw new Error('Pass `item` (a sheet open in the canvas) or `file` (an absolute path).')
-    held = heldOfPath(a.file, ctx.dataDir)
-    source = { at: 'file', host: ctx.host, path: a.file }
+    if (!a.file) throw new Error('Pass `item` (a sheet open in the canvas) or `file` (its full path, or its name as files_list answers it).')
+    const { pathNamed, refuseOutside } = await import('../files/named')
+    const path = await pathNamed(ctx, a.file)
+    if (change) refuseOutside(ctx, path, true)
+    held = heldOfPath(path, ctx.dataDir)
+    source = { at: 'file', host: ctx.host, path }
     refuseLocked(ctx, held, change)
     // Read by its path, with no tab: this thread holds what is kept of it (a shared workbook's copies go with the thread).
     if (held.at === 'package') (await sheetsOf(ctx)).packages.hold(held.path, '', ctx.sessionId)

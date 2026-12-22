@@ -1,0 +1,159 @@
+import { statSync } from 'node:fs'
+import { basename, isAbsolute } from 'node:path'
+import { filesPaneOf } from '@shared/work'
+import type { FilesListing } from '@shared/contract-work-files'
+import { jobName } from '../../jobAuthority'
+import { appRoot } from '../../appRoot'
+import type { ToolCtx } from '../modules'
+import { canvasDirOf } from '../canvas/store'
+import { driveOf, probeDrive } from '../office/files/reach'
+import { canonicalPath } from '../service/ctx'
+import { JOB_PLACE, type JobReply } from './jobFolder'
+import { JOB_FILES } from './jobLink'
+import { jobHome } from './jobTools'
+import { isNotReachable, locate, NotReachable, within, workspaceHere } from './policy'
+import { allPlaces, ask, refIn, wordsIn } from './tools'
+
+/**
+ * The file a thread names to a tool that opens one by path (docs/agents/work-files.md "A file named to another
+ * tool"): `doc_read`, `sheet_read`, `pdf_extract`, `canvas_open` and their kin. A full path is taken as it is once a
+ * file is there. Anything else is a name as `files_list` answers it, looked up in the places of the thread's job on
+ * this computer: exactly one file of that name is opened, and every other answer is a refusal in words. A name is
+ * never read against the program's own working folder.
+ */
+
+const HOW = 'List the job\'s files with files_list, open the one you mean with files_open (its `place` and `path`), and pass the `item` it answers.'
+export const NO_FILE_AT = (path: string): string => `There is no file at ${path}. ${HOW}`
+export const NAME_IN_NO_JOB = (name: string): string => `"${name}" is not a full path, and this chat is in no job, so there is no folder to look it up in. Give the file's full path.`
+export const NOT_A_NAME = (name: string): string => `"${name}" is neither a full path nor a name files_list answers: no "." or ".." in it. ${HOW}`
+
+const isFile = (path: string): boolean => {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+const same = (a: string, b: string): boolean => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase()
+
+/** A file of the name, as `files_open` takes it; `path` when it lies on this computer. */
+interface Match {
+  place: string
+  file: string
+  path?: string
+}
+
+/** The full path of the one file `words` names for this thread, or a refusal that says how to name it. */
+export async function pathNamed(ctx: ToolCtx, words: string): Promise<string> {
+  if (isAbsolute(words)) {
+    // A drive that is away is said so, and never looked at.
+    if (!(await probeDrive(words))) throw new NotReachable(driveOf(words) ?? words)
+    if (!isFile(words)) throw new Error(NO_FILE_AT(words))
+    return words
+  }
+  const workspaceId = ctx.scope.workspaceId
+  if (!workspaceId) throw new Error(NAME_IN_NO_JOB(words))
+  const parts = words.split(/[\\/]+/).filter(Boolean)
+  if (!parts.length || parts.some((p) => p === '.' || p === '..')) throw new Error(NOT_A_NAME(words))
+  const file = parts.join('/')
+  const here = await matchesHere(ctx, workspaceId, parts)
+  const home = await matchesHome(ctx, workspaceId, file)
+  const all = [...here.found, ...home.found]
+  // Two spellings that differ in case alone: the one written as asked is meant.
+  const exact = all.filter((m) => m.file === file || (parts.length === 1 && basename(m.file) === file))
+  const found = exact.length ? exact : all
+  const only = found.length === 1 ? found[0]! : null
+  const unseen = [here.stopped ? 'the search stopped before it had seen every folder' : '', home.away ? `${home.away} is out of reach` : ''].filter(Boolean).join(', and ')
+  if (only?.path && !unseen) return only.path
+  const list = found.slice(0, 20).map(({ place, file: at }) => JSON.stringify({ place, path: at })).join('\n')
+  if (!found.length) throw new Error(`No file named "${file}" in this job's places on this computer${unseen ? ` so far: ${unseen}` : ''}. ${HOW}`)
+  if (found.length > 1) throw new Error(`${found.length} files are named "${file}", so none was opened:\n${list}\n${HOW}`)
+  if (unseen) throw new Error(`One file is named "${file}", but another may be: ${unseen}. Nothing was opened:\n${list}\n${HOW}`)
+  throw new Error(`"${file}" is in the job's folder on another computer:\n${list}\n${HOW}`)
+}
+
+/** The files of that name in the job's places on this computer's disk. A place in the Windows VM is not looked in: a name never wakes it. */
+async function matchesHere(ctx: ToolCtx, workspaceId: string, parts: readonly string[]): Promise<{ found: Match[]; stopped: boolean }> {
+  const { named, failed } = await allPlaces(ctx, workspaceId, ctx.host)
+  // This computer's places could not be read: said, never taken for a job with no such file.
+  if (failed.length) throw new Error(failed[0]!.error)
+  const places = named.filter((n) => n.place.root.at === 'file' && !n.place.vm)
+  const found = new Map<string, Match>()
+  let stopped = false
+  /** Kept only where the door lets the thread reach it, by its real path: a link out of the folder is not in it. */
+  const take = (path: string, place: (typeof places)[number]): void => {
+    try {
+      const at = locate(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, workspaceId, { at: 'file', host: ctx.host, path }, 'work.files.list')
+      if ((at.in !== 'folder' && at.in !== 'library') || found.has(at.path) || !isFile(at.path)) return
+      found.set(at.path, { place: place.place.id, file: wordsIn(place.place, path), path: at.path })
+    } catch (err) {
+      // A drive that is away may hold one; anything else is not there, or not this thread's.
+      if (isNotReachable(err)) stopped = true
+    }
+  }
+  for (const place of places) take(refIn(place.place, parts.join('/')).path, place)
+  // With a folder in it, the words are the path files_list answered: one look in each place.
+  if (parts.length > 1 || !places.length) return { found: [...found.values()], stopped }
+  const byId = new Map(places.map((n) => [n.place.id, n]))
+  let cursor: string | undefined
+  do {
+    const page: FilesListing = await ask<FilesListing>(ctx, ctx.host, 'search', { workspaceId, query: parts[0], filter: { places: [...byId.keys()] }, ...(cursor ? { cursor } : {}) })
+    for (const e of page.entries) {
+      const place = e.where ? byId.get(e.where.place) : undefined
+      if (place && e.kind !== 'folder' && e.ref?.at === 'file' && same(e.name, parts[0]!)) take(e.ref.path, place)
+    }
+    stopped ||= !!page.more || !!page.stale
+    cursor = page.next
+  } while (cursor)
+  return { found: [...found.values()], stopped }
+}
+
+/**
+ * Where this computer stands in for a job that lives on another, `files_list` answers names in the home's folder too
+ * (jobTools.ts), so a name found here alone may be the other file's. The home is asked for the same name.
+ */
+async function matchesHome(ctx: ToolCtx, workspaceId: string, file: string): Promise<{ found: Match[]; away?: string }> {
+  const home = jobHome(ctx, workspaceId)
+  if (!home) return { found: [] }
+  const whole = file.includes('/')
+  try {
+    const { result } = (await ctx.peer(home).call('files', JOB_FILES, { tool: 'files_search', args: { query: basename(file) } })) as JobReply
+    const got = result.structuredContent as { found?: { file?: unknown; kind?: unknown }[]; stopped?: unknown } | undefined
+    if (result.isError || got?.stopped) return { found: [], away: jobName(ctx.db, home) }
+    const rows = (got?.found ?? []).filter((h): h is { file: string; kind: string } => typeof h.file === 'string' && h.kind !== 'folder')
+    return { found: rows.filter((h) => same(whole ? h.file : basename(h.file), file)).map((h) => ({ place: JOB_PLACE, file: h.file })) }
+  } catch {
+    return { found: [], away: jobName(ctx.db, home) }
+  }
+}
+
+export const DOCKETS_OWN = 'That file is part of the Docket program, so nothing is written there.'
+export const ANOTHER_JOBS = "That file is in another job's folder, and a thread changes its own job's files. Ask the owner to open it beside this thread."
+export const KEPT_BY_DOCKET = 'That file is one Docket keeps for another thread or for itself, so this thread does not write there. Ask the owner to open it beside this thread.'
+
+/**
+ * Refuses a write to a file on this computer outside what the thread may reach, by its real path: Docket's own
+ * program folder whatever names it, and, for a path the thread names itself (`named`), another job's folder and what
+ * Docket keeps in its data folder. What is open beside this job's threads or in its Files tabs is there by his hand
+ * or this host's, so it stays writable. Everything else on the disk is as before: his own files, held where others
+ * can open them by the tools' own rules.
+ */
+export function refuseOutside(ctx: ToolCtx, path: string, named: boolean): void {
+  const at = canonicalPath(path)
+  const inside = (dir: string): boolean => within(at, canonicalPath(dir))
+  const workspaceId = ctx.scope.workspaceId
+  const own = workspaceId ? workspaceHere(ctx.db, workspaceId) : null
+  if (own && inside(own.path)) return
+  if ([appRoot(), process.resourcesPath].some((dir) => dir && inside(dir))) throw new Error(DOCKETS_OWN)
+  // A chat in no job reaches every job's documents, as it reads every sector's.
+  if (!named || !workspaceId) return
+  const jobs = ctx.db.prepare(`SELECT path FROM workspaces WHERE kind = 'work' AND path != '' AND id != ?`).all(workspaceId) as { path: string }[]
+  const theirs = jobs.some((w) => inside(w.path))
+  const pane = ctx.canvas.paneOf(ctx.sessionId)
+  const mine = [canvasDirOf(ctx.dataDir, pane), canvasDirOf(ctx.dataDir, ctx.sessionId), `${ctx.dataDir}/attachments`]
+  const kept = !theirs && inside(ctx.dataDir) && !mine.some(inside)
+  if (!theirs && !kept) return
+  const open = [...ctx.canvas.forSession(pane), ...ctx.canvas.forSession(filesPaneOf(workspaceId)), ...ctx.canvas.forWorkspace(workspaceId, { panes: true })]
+  if (open.some((i) => i.source.at === 'file' && canonicalPath(i.source.path) === at)) return
+  throw new Error(theirs ? ANOTHER_JOBS : KEPT_BY_DOCKET)
+}

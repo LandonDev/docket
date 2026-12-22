@@ -106,7 +106,7 @@ async function openFar(ctx: ToolCtx, workspaceId: string, named: Named, path: st
 // ── where a thread's words point ──────────────────────────────────────
 
 /** A place as a thread may name it: the place and the host that answers for it. */
-interface Named {
+export interface Named {
   host: string
   place: FilePlace
 }
@@ -119,7 +119,7 @@ const hostsOf = (ctx: ToolCtx): string[] => [...new Set([ctx.host, ...(ctx.scope
  * ask here is a request of its own, as one over the link is: a press that looked for a name before it made the file
  * must not read that look's "not there" from the press's own request memo after (requestMemo.ts).
  */
-async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
+export async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
   if (jobBound(ctx)) {
     if (host !== ctx.host) throw new Error(NOT_A_PATH)
     guardJobRefs(ctx, [params.at, ...(params.refs as unknown[] ?? [])], verb === 'stat')
@@ -133,7 +133,7 @@ async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<s
 }
 
 /** Every place the thread may name, each host answering in turn; a host that does not answer is named in `failed`. */
-async function allPlaces(ctx: ToolCtx, workspaceId: string, only?: string): Promise<{ named: Named[]; failed: { host: string; error: string }[] }> {
+export async function allPlaces(ctx: ToolCtx, workspaceId: string, only?: string): Promise<{ named: Named[]; failed: { host: string; error: string }[] }> {
   if (jobBound(ctx)) return { named: [{ host: ctx.host, place: homePlace(ctx) }], failed: [] }
   const named: Named[] = []
   const failed: { host: string; error: string }[] = []

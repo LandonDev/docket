@@ -38,7 +38,7 @@ const NOTHING_BEHIND = `That item is an empty tab with no document behind it. ${
 const target = {
   item: z.string().optional().describe("The id of a document item in this thread's canvas (from `canvas_open`)."),
   doc: z.string().optional().describe('A LifeOS document id, when it is not open in the canvas.'),
-  file: z.string().optional().describe('An absolute path to a .tcdoc on this host, when it is not open in the canvas.')
+  file: z.string().optional().describe('A .tcdoc on this computer that is not open in the canvas: its full path, or its name as files_list answers it.')
 }
 
 type TargetArgs = { item?: string; doc?: string; file?: string }
@@ -86,10 +86,11 @@ async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false
     // Google is the truth for a Google Doc: an agent's change goes there as a suggestion.
     if (source.at === 'google') throw new Error(`${item.title} lives in Google: read it with google_doc_read and change it with google_doc_suggest.`)
   } else if (a.doc) source = { at: 'lifeos', table: 'docs', id: a.doc }
-  else if (a.file) source = { at: 'file', host: ctx.host, path: a.file }
+  else if (a.file) source = { at: 'file', host: ctx.host, path: await (await import('../files/named')).pathNamed(ctx, a.file) }
   else throw new Error('Pass `item` (a document open in the canvas), `doc` (a LifeOS document id) or `file` (a .tcdoc path).')
   const t = await targetOf(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, 'doc', source)
   if (write && t.at === 'file' && fetchedItemOfPath(ctx, t.path)) throw new Error(ATTACHMENT_READ_ONLY)
+  if (write && t.at === 'file') (await import('../files/named')).refuseOutside(ctx, t.path, !a.item)
   const row = await lifeosRow(ctx, t)
   const fence = sectorsOf(ctx)
   // A document of another sector is not this thread's to see, whatever id it was handed.
@@ -417,7 +418,7 @@ export const docTools: WorkTool[] = [
   {
     name: 'doc_read',
     description:
-      'Reads a document as markdown, with its open comment threads after it. Use `with: "styles"` for styles and page setup. Pass `item` for a document open in the canvas, `doc` for a LifeOS document id, or `file` for a .tcdoc path.',
+      'Reads a document as markdown, with its open comment threads after it. Use `with: "styles"` for styles and page setup. Pass `item` for a document open in the canvas, `doc` for a LifeOS document id, or `file` for a .tcdoc.',
     input: z.object({ ...target, with: z.literal('styles').optional() }),
     readOnly: true,
     run: async (args, ctx) => {

@@ -282,7 +282,7 @@ never imported here.
 ## The tools
 
 A tool that takes `item` acts only on the thread's own pane (a subagent's
-pane is its root's). `file` is an absolute path on this host.
+pane is its root's). `file` is a full path on this host, or a name as `files_list` answers it.
 
 - `pdf_extract { item | file, pages?, format? }`: markdown with a
   citation code after each passage of a canvas item, or the JSON. The

@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { LOCAL_PRINCIPAL } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import type { WorkPush } from '@shared/contract-work'
@@ -1266,12 +1266,18 @@ describe('the module, on a fake deck tool', () => {
     const own = canvasStoreOf(db).get(id)!
     expect(own).toMatchObject({ kind: 'slides', source: { at: 'thread' } })
     expect(readFileSync(join(dir, 'canvas', 't1', id, 'deck.pptx')).subarray(0, 2).toString()).toBe('PK')
-    const save = join(dir, 'Saved.pptx')
+    const his = mkdtempSync(join(tmpdir(), 'tc-slides-his-'))
+    onTestFinished(() => rmSync(his, { recursive: true, force: true }))
+    const save = join(his, 'Saved.pptx')
     const s = await tool('slides_new', { title: 'Saved', slides: [{ layout: 'bullets', title: 'x', bullets: ['a'] }], save })
     expect(s.isError).toBeFalsy()
     expect(canvasStoreOf(db).get((s.structuredContent as { item: string }).item)?.source).toEqual(fileSource(save))
     expect(await tool('slides_new', { title: 'Saved', slides: [{ layout: 'title', title: 'x' }], save })).toMatchObject({ isError: true, content: [{ text: `There is already a file at ${save}.` }] })
     expect(await tool('slides_new', { title: 'R', slides: [{ layout: 'title', title: 'x' }], save: 'rel.pptx' })).toMatchObject({ isError: true })
+    // Docket's own program folder takes none.
+    const inside = join(process.cwd(), 'Never made.pptx')
+    expect(textOf(await tool('slides_new', { title: 'R', slides: [{ layout: 'title', title: 'x' }], save: inside }))).toContain('part of the Docket program')
+    expect(existsSync(inside)).toBe(false)
   })
 
   it('accepting a remove re-anchors an edit left waiting on that slide', async () => {

@@ -19,6 +19,7 @@ import { JOB_FILES, TAKE_JOB_FILES, jobFileLink } from './jobLink'
 import { readWhole, saveFile } from './save'
 import { clearAbandonedJobCopies, discardJobCopy, dropJobCopies } from './farCopy'
 import { filesTools } from './tools'
+import { pathNamed } from './named'
 import type { ToolCtx } from '../modules'
 
 let root: string
@@ -114,6 +115,21 @@ it('lists the home first, searches it and opens just the requested file, distinc
   expect((await call('list', { place: 'folder' })).text).not.toContain('Schedule.txt')
   expect((await call('search', { query: 'Schedule', place: 'job' })).text).toContain('Schedule.txt')
   expect((await open('Schedule.txt')).text).toContain('first draft')
+})
+
+it('a name another tool is given is not the scratch file while the home has one of that name, or cannot say', async () => {
+  const local = join(peer.store.listWorkspaces().find(w => w.id === scope.scope.workspaceId)!.path, 'Schedule.txt')
+  // Only the home has it: named, with the way to open it.
+  await expect(pathNamed(scope, 'Schedule.txt')).rejects.toThrow(/in the job's folder on another computer:\n\{"place":"job","path":"Schedule.txt"\}\n.*files_open/)
+  mkdirSync(join(local, '..'), { recursive: true })
+  writeFileSync(local, 'scratch')
+  await expect(pathNamed(scope, 'Schedule.txt')).rejects.toThrow(/^2 files are named "Schedule.txt"/)
+  const mine = join(local, '..', 'Mine.txt')
+  writeFileSync(mine, 'scratch')
+  expect(await pathNamed(scope, 'Mine.txt')).toBe(mine)
+  peers.delete('box')
+  await expect(pathNamed(scope, 'Mine.txt')).rejects.toThrow('is out of reach')
+  expect(await pathNamed(scope, mine)).toBe(mine)
 })
 
 it('saves a change through the working copy and refuses overwriting a newer home edit', async () => {

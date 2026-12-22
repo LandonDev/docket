@@ -1696,6 +1696,34 @@ files place."), and a thread of another workspace reaches only its own.
 | `files_trash {place, paths}` | to Trash in the workspace's folder; in a place others can open, held for his press, which sends them to that computer's own bin. One call for the things of one folder is one card that names each |
 | `files_undo {op}` | the inverse of a change this thread's own tool ran in his own place (`work_files_ops.session_id`); another thread's op is refused as unknown. (`acts` is his Undo's own word for a batch that ran with no card: a thread's call with it is refused) |
 
+**A file named to another tool** (files/named.ts, 2026-12-22). `doc_read`
+and its kin, `sheet_read` and its kin, `pdf_extract` and `canvas_open` take
+a file by path. Before this, `doc_read` with the bare name `files_list` had
+answered gave an empty document, and `doc_write` then wrote it into
+Docket's own program folder, which the next update takes away.
+
+- **A full path** is taken as it is once a file is there (`pathNamed`).
+- **Anything else is a name**, looked up in the job's places on this
+  computer's disk: with a folder in it (`Events/Plan.tcdoc`) one look in
+  each place, without one the places' own search too. Each match passes
+  `locate`, so a link out, another job and `..` give none. Exactly one is
+  opened. None, or several, is a refusal that names `files_list` and
+  `files_open` and lists the matches by place and path. One match is
+  refused too when another may be unseen: the search stopped early, or this
+  computer stands in for the job and its home holds the name or is away.
+  The Windows VM and his other computers are not looked in.
+- **Nothing is read as empty**: a `.tcdoc` or `.tcsheet` with no file is an
+  error for a thread, whether named by path or by an item
+  (`NO_DOCUMENT_AT`, docs/target.ts), and a document source with no full
+  path is one for every caller (`NOT_A_FULL_PATH`).
+- **Where a thread writes** (`refuseOutside`, by the real path): never in
+  Docket's program folder, however it is named. By a path it names itself,
+  never in another job's folder nor among what Docket keeps in its data
+  folder, attachments aside, unless that file is open beside a thread of its
+  job or in the job's Files. (A Work Chat, in no job, reaches every job's.) `canvas_open` holds a document, sheet or deck
+  to the same rule, so an item is no way round it. His other files on the
+  disk are as before, and so is reading.
+
 Each change asks the one door first (`admitChange`, over `admitWrite`), so
 the grammar's own refusal ("Copying out of R: Esports is off. …") comes before
 anything else. Then:
