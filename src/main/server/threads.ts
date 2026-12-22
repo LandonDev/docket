@@ -494,6 +494,8 @@ export function projectContext(
   const threads = threadLines.length
     ? `Most recent threads:\n${threadLines.join('\n')}${overflow}`
     : 'No other threads yet.'
+  // The files hold this computer's threads alone: a linked project's others answer to the app's tool.
+  const far = project.linkId ? `\nIts threads on the owner's other computers are not in these files: app_list_threads with hosts 'all'${opened ? ' and allProjects true' : ''} lists them.` : ''
   // A fenced thread's report, one an older version wrote into the shared folder, is no reader's outside the fence (A R9-S5).
   const reports = reportLines(reportsRoot, fencedReport)
   // a Work thread hears of no branch, plan files or merges: a job's work is its mail, files and documents
@@ -511,10 +513,10 @@ export function projectContext(
   return `<project-context>
 ${opened ? 'The repo you opened is' : 'This thread belongs to'} project "${project.name}"${where ? ` (${where})` : ''}.
 Shared context lives in ${shared}/ — FIND what you need, never bulk-read:
-- threads/INDEX.md — one line per thread: date · type · title · status · files touched · transcript path. Grep it by file path or topic to find the threads that touched what you're working on.
+- ${shared}/threads/INDEX.md — one line per thread: date · type · title · status · files touched · transcript path. Grep it by file path or topic to find the threads that touched what you're working on.
 - threads/<id>-<slug>.md — transcripts. Frontmatter and ## Outcome at the top summarize each one; read just the head (~40 lines) first, and the full body only when the outcome says it is the right thread.
-- PROJECT.md — the journal: one dated line per durable outcome. Skim the tail of ## Log for recent state; PROJECT-archive.md has older entries.
-${work ? '' : '- plan-*.md — plan documents.\n'}${reports.length ? `- ${reportsDirFor(reportsRoot)}/ — research reports (and their angle files under <id>/), citable by any thread:\n${reports.join('\n')}\n` : ''}${threads}
+- ${shared}/PROJECT.md — the journal: one dated line per durable outcome. Skim the tail of ## Log for recent state; PROJECT-archive.md has older entries.
+${work ? '' : '- plan-*.md — plan documents.\n'}${reports.length ? `- ${reportsDirFor(reportsRoot)}/ — research reports (and their angle files under <id>/), citable by any thread:\n${reports.join('\n')}\n` : ''}${threads}${far}
 Every file you open costs context — open transcripts one at a time, only when INDEX.md or the journal points there.
 
 When this thread produces a durable outcome (${work ? 'a decision, a document or file finished, an approach abandoned' : 'a decision, a plan written, work merged, an approach abandoned'}), append ONE line to ${join(shared, 'PROJECT.md')} under ## Log:

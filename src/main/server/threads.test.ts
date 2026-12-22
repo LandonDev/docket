@@ -321,6 +321,12 @@ it("a thread in a private worktree is told where the project's journal and trans
   expect(opened).toContain('The repo you opened is project "app" (workspace "repo", branch master).')
   expect(opened).toContain('- plan-*.md — plan documents.\n')
   expect(opened).toContain("put nothing of the job's mail, files or people there")
+  // Every name resolves from any folder, and the threads no file here holds are named where they are.
+  for (const file of ['threads/INDEX.md', 'PROJECT.md']) expect(text).toContain(`- /repos/app/.temp-code/${file} — `)
+  expect(text).not.toContain('other computers')
+  const linked = { ...project, linkId: 'pl_1' }
+  expect(projectContext(session('chat'), linked, 'repo', [])).toContain("app_list_threads with hosts 'all' lists them.")
+  expect(projectContext(work('chat'), linked, 'repo', [], undefined, undefined, true)).toContain("hosts 'all' and allProjects true")
 })
 
 it('a prototype builds looks from the design system on a scratch branch, pins them, and never lands or reviews unasked', () => {

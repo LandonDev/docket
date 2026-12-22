@@ -1182,27 +1182,50 @@ export function rotateJournal(cwd: string): Promise<void> {
   return inTurn(rotationsByCwd, cwd, () => rotateJournalNow(cwd))
 }
 
+/** A journal's `## Log` as whole entries, oldest first: a `- ` line plus whatever trails it (wrapped text, stray
+ *  sub-bullets) until the next. `loose` is what stands before the first; `start` and `end` are the region's lines. */
+function logOf(text: string): { lines: string[]; start: number; end: number; loose: string[]; entries: string[][] } | null {
+  const lines = text.split('\n')
+  const start = lines.findIndex((l) => l.startsWith('## Log'))
+  if (start < 0) return null
+  let end = lines.findIndex((l, i) => i > start && l.startsWith('## '))
+  if (end < 0) end = lines.length
+  return { lines, start, end, ...entriesIn(lines.slice(start + 1, end)) }
+}
+
+function entriesIn(lines: string[]): { loose: string[]; entries: string[][] } {
+  const loose: string[] = []
+  const entries: string[][] = []
+  for (const line of lines) {
+    if (line.startsWith('- ')) entries.push([line])
+    else if (entries.length) entries[entries.length - 1].push(line)
+    else loose.push(line)
+  }
+  return { loose, entries }
+}
+
+const entryText = (entry: string[]): string => entry.join('\n').trimEnd()
+
+/** Entries by their day, each day in the order it had; one with no day keeps the day of the one before it. */
+function byDay(entries: string[][]): string[][] {
+  let day = ''
+  return entries
+    .map((entry) => ({ entry, day: (day = dayOf(entry[0]) ?? day) }))
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+    .map((e) => e.entry)
+}
+
+const dayOf = (line: string | undefined): string | null => line?.match(/^- \**(\d{4}-\d\d-\d\d)/)?.[1] ?? null
+
 async function rotateJournalNow(cwd: string): Promise<void> {
   try {
     const path = journalPath(cwd)
     const text = await readFile(path, 'utf8').catch(() => null)
     if (text === null) return
     if (Buffer.byteLength(text) <= JOURNAL_MAX_BYTES) return
-    const lines = text.split('\n')
-    const start = lines.findIndex((l) => l.startsWith('## Log'))
-    if (start < 0) return
-    let end = lines.findIndex((l, i) => i > start && l.startsWith('## '))
-    if (end < 0) end = lines.length
-
-    // The log region as whole entries, oldest first: a `- ` line plus
-    // whatever trails it (wrapped text, stray sub-bullets) until the next.
-    const entries: string[][] = []
-    const preamble: string[] = []
-    for (const line of lines.slice(start + 1, end)) {
-      if (line.startsWith('- ')) entries.push([line])
-      else if (entries.length) entries[entries.length - 1].push(line)
-      else preamble.push(line)
-    }
+    const log = logOf(text)
+    if (!log) return
+    const { lines, start, end, entries, loose } = log
 
     const moved: string[][] = []
     let size = Buffer.byteLength(text)
@@ -1218,13 +1241,78 @@ async function rotateJournalNow(cwd: string): Promise<void> {
     const prior = archived !== null
       ? archived.replace(/\n+$/, '\n')
       : `# Journal archive\n\n_Entries rotated out of PROJECT.md, oldest first._\n`
-    await writeAtomic(archive, `${prior}${moved.map((e) => e.join('\n').trimEnd()).join('\n')}\n`)
+    const old = entriesIn(prior.trimEnd().split('\n'))
+    // Lines of another computer can be older than what the archive ends with (takeJournalEntries): it stays oldest first.
+    const late = (dayOf(moved[0][0]) ?? '9') < (dayOf(old.entries.at(-1)?.[0]) ?? '')
+    const next = late ? `${old.loose.join('\n').trimEnd()}\n\n${byDay([...old.entries, ...moved]).map(entryText).join('\n')}\n` : `${prior}${moved.map(entryText).join('\n')}\n`
+    await writeAtomic(archive, next)
 
-    const kept = preamble.filter((l) => l.trim() && l.trim() !== ARCHIVE_POINTER)
+    const kept = loose.filter((l) => l.trim() && l.trim() !== ARCHIVE_POINTER)
     const region = ['## Log', '', ARCHIVE_POINTER, ...(kept.length ? ['', ...kept] : []), '']
-    const next = [...lines.slice(0, start), ...region, ...entries.flat(), ...lines.slice(end)]
-    await writeAtomic(path, `${next.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`)
+    const left = [...lines.slice(0, start), ...region, ...entries.flat(), ...lines.slice(end)]
+    await writeAtomic(path, `${left.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`)
   } catch {
     // best-effort, like every other write in this file
   }
+}
+
+// ── the journal's copies on his other computers (remote/journalSync.ts) ──
+
+/** One entry on the wire at most; a longer one stays where it was written. */
+export const JOURNAL_ENTRY_MAX = 8_000
+/** The newest entries a journal offers another computer: weeks of work, so a computer that was off catches up. */
+export const JOURNAL_OFFER_ENTRIES = 400
+const JOURNAL_OFFER_BYTES = 96_000
+
+const archivePath = (cwd: string): string => join(cwd, '.temp-code', ARCHIVE_NAME)
+
+/** What tells one state of a journal from the next, or null when this checkout has none. A link in its place is no journal. */
+export async function journalMark(cwd: string): Promise<string | null> {
+  const [live, archive] = await Promise.all([lstat(journalPath(cwd)).catch(() => null), lstat(archivePath(cwd)).catch(() => null)])
+  if (!live?.isFile() || (archive && !archive.isFile())) return null
+  return [live, archive].map((s) => (s ? `${Math.floor(s.mtimeMs)}.${s.size}` : '')).join('-')
+}
+
+/** A journal's newest entries, oldest first, the archive's among them. The line the app opened it with is each computer's own. */
+export async function journalEntries(cwd: string): Promise<string[]> {
+  const [live, archive] = await Promise.all([readFile(journalPath(cwd), 'utf8').catch(() => ''), readFile(archivePath(cwd), 'utf8').catch(() => '')])
+  const all = [...entriesIn(archive.split('\n')).entries, ...(logOf(live)?.entries ?? [])].map(entryText).filter(crosses)
+  let bytes = 0
+  let from = all.length
+  while (from > 0 && all.length - from < JOURNAL_OFFER_ENTRIES && (bytes += Buffer.byteLength(all[from - 1])) <= JOURNAL_OFFER_BYTES) from--
+  return all.slice(from)
+}
+
+const crosses = (entry: string): boolean =>
+  entry.startsWith('- ') && entry.length <= JOURNAL_ENTRY_MAX && !/\n(- |#|\s*\n)/.test(entry) && !/^- \d{4}-\d\d-\d\d — project created \(/.test(entry)
+
+/**
+ * Entries another computer's journal of this project holds and this one lacks, written into the log. Nothing here is
+ * changed or taken out: an entry is new when neither the log nor its archive has it word for word. Answers how many
+ * were new; a checkout with no journal takes none.
+ */
+export async function takeJournalEntries(cwd: string, incoming: readonly string[]): Promise<number> {
+  let took = 0
+  await inTurn(rotationsByCwd, cwd, async () => {
+    if ((await journalMark(cwd)) === null) return
+    const path = journalPath(cwd)
+    const text = await readFile(path, 'utf8')
+    const log = logOf(text)
+    if (!log) return
+    const known = new Set([...entriesIn((await readFile(archivePath(cwd), 'utf8').catch(() => '')).split('\n')).entries, ...log.entries].map(entryText))
+    const fresh = [...new Set(incoming.map((e) => e.trimEnd()))].filter((e) => crosses(e) && !known.has(e))
+    if (!fresh.length) return
+    const last = dayOf(byDay(log.entries).at(-1)?.[0]) ?? ''
+    if (log.end === log.lines.length && fresh.every((e) => (dayOf(e) ?? last) >= last)) {
+      // An append is what a thread does too: neither loses the other's line.
+      await appendFile(path, `${text.endsWith('\n') ? '' : '\n'}${fresh.join('\n')}\n`)
+    } else {
+      const entries = byDay([...log.entries, ...fresh.map((e) => e.split('\n'))]).map(entryText)
+      const next = [...log.lines.slice(0, log.start + 1), ...log.loose, ...entries, '', ...log.lines.slice(log.end)]
+      await writeAtomic(path, `${next.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`)
+    }
+    took = fresh.length
+    await rotateJournalNow(cwd)
+  })
+  return took
 }

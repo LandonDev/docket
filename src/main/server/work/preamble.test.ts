@@ -1,7 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { WorkScope } from '@shared/work'
 import { decidePreamble } from '../projectPreamble'
-import { composeWorkPreambled, linkPreambleHead, modulePreambles, shellStartsElsewhere, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
+import { composeWorkPreambled, linkPreambleHead, modulePreambles, repoFilesNotice, shellStartsElsewhere, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
 
 /**
  * The Work preamble's text and how it is joined: the fixed head says whose
@@ -19,6 +22,23 @@ describe("a repo's thread of a job", () => {
     // `linkedWorkspaceName` answers 'a job' for a job this computer cannot name.
     expect([first('a job'), first(null)]).toEqual(['This thread works for a job.', 'This thread works for a job.'])
   })
+})
+
+it("names a repo's own instruction files as the thread's harness would load them, and the other kind where a repo has only that", () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tc-repo-files-'))
+  try {
+    expect(repoFilesNotice(cwd, 'claude')).toBeNull()
+    writeFileSync(join(cwd, 'CLAUDE.md'), 'secret words')
+    expect(repoFilesNotice(cwd, 'codex')).toContain(`read ${join(cwd, 'CLAUDE.md')}, and`)
+    mkdirSync(join(cwd, '.claude'))
+    writeFileSync(join(cwd, '.claude', 'CLAUDE.md'), 'more')
+    writeFileSync(join(cwd, 'AGENTS.md'), 'for the others')
+    expect(repoFilesNotice(cwd, 'claude')).toContain(`read ${join(cwd, 'CLAUDE.md')} and ${join(cwd, '.claude/CLAUDE.md')}, and`)
+    for (const other of ['codex', 'muse', 'antigravity']) expect(repoFilesNotice(cwd, other)).toContain(`read ${join(cwd, 'AGENTS.md')}, and`)
+    expect(repoFilesNotice(cwd, 'claude')).not.toContain('secret words')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
 })
 
 describe('the fixed head', () => {

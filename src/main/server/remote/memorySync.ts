@@ -43,6 +43,7 @@ import type { Peers } from './peers'
 import { PeerHomes, mappableHome, memoryTranslation, onePathSender, pcSyncRefusal, syncKindHere, translationBetween, type MemoryTranslation, type PeerHome } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
+import { JournalSync, type JournalPlace } from './journalSync'
 
 /**
  * Memory sync (docs/box.md "Memory: synced both ways"). The notes the
@@ -70,6 +71,7 @@ import type { SyncPolicyValue } from '@shared/syncPolicy'
  *    unless the other side edited after it.
  *  - state: `<userData>/memory-sync/state.json`: per peer, the hashes both
  *    sides agreed on last time (the ledger); and this host's tombstones.
+ *  - the journals of linked projects cross in the same exchange (journalSync.ts).
  *  - every relPath is checked on both ends (memoryRoot): inside the set,
  *    not a secret, not a transcript, no `..`, its real parent inside the
  *    real root. An encoded project dir is translated through the path map
@@ -147,6 +149,8 @@ interface Generation {
   deleted: number
   conflicts: number
   again: boolean
+  /** Journal lines this exchange brought here. */
+  journal: number
 }
 
 class MemoryTimings {
@@ -218,6 +222,8 @@ export interface MemorySyncDeps {
   homes?: PeerHomes
   /** Push a frame down every link another host's main process holds to this one (a receiver's nudge), but `except`'s. */
   nudgePeers?: (frame: ServerPush, except?: string) => void
+  /** The checkouts of this host's linked projects, whose journals cross too (journalSync.ts); none in a test without them. */
+  journals?: () => JournalPlace[]
   log?: (line: string) => void
   now?: () => number
   /** This host's platform (tests); process.platform otherwise. */
@@ -343,8 +349,10 @@ export class MemorySync {
 
   /** A home per computer (peerHomes.ts), shared with harness sync and a far start's paths. */
   private readonly homes: PeerHomes
+  private readonly journals: JournalSync
 
   constructor(private readonly deps: MemorySyncDeps) {
+    this.journals = new JournalSync(() => deps.journals?.() ?? [], (line) => this.log(line))
     const cachePath = join(deps.dataDir, 'memory-sync', 'hash-cache.json')
     // A test walks in its own thread: its files are TypeScript, which a worker thread cannot load.
     this.walker = deps.walker ?? (process.env.VITEST || process.env.NODE_ENV === 'test' ? localWalker(cachePath) : workerWalker(cachePath, outFile('main', 'memoryWalkWorker.js'), (line) => this.log(line)))
@@ -875,6 +883,8 @@ export class MemorySync {
     const generation = randomUUID()
     this.record(environmentId, { lastAttemptAt: this.now() })
     try {
+      if (why === 'link-up') this.journals.linkUp(environmentId)
+      const journals = await this.journals.offer(environmentId)
       const answer = await link.request<MemoryExchangeAnswer>(
         'memory.exchange',
         {
@@ -884,10 +894,12 @@ export class MemorySync {
           ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}),
           generation,
           entries: manifest.entries,
-          tombstones
+          tombstones,
+          ...(journals.length ? { journals } : {})
         },
         { timeoutMs: REQUEST_TIMEOUT_MS }
       )
+      await this.journals.settle(environmentId, journals, answer.journals)
       const ledger = this.ledgerOf(state, environmentId)
       // What the receiver wants, read before its pushes land (a conflict pulls the copy its push replaces), in frames of at most 200 files or 2 MiB.
       const frames: MemoryFile[][] = [[]]
@@ -1069,7 +1081,7 @@ export class MemorySync {
     const paths = new Set<string>([...theirs.keys(), ...mine.keys(), ...Object.keys(ledger), ...theirTombs.keys(), ...Object.keys(state.tombstones)])
     await slice()
     const sorted = [...paths].sort()
-    const g: Generation = { id: params.generation, from: params.from, fromName, mapping, landings: new Map(), pushed: new Map(), staged: new Map(), files: myManifest.entries.length, deleted: 0, conflicts: 0, again: false }
+    const g: Generation = { id: params.generation, from: params.from, fromName, mapping, landings: new Map(), pushed: new Map(), staged: new Map(), files: myManifest.entries.length, deleted: 0, conflicts: 0, again: false, journal: 0 }
     const pull: string[] = []
     const push: MemoryFile[] = []
     const remove: string[] = []
@@ -1170,7 +1182,9 @@ export class MemorySync {
       if (folded) this.log(`${fromName}: ${folded} ${folded === 1 ? 'file here is' : 'files here are'} not sent: there each would land on the path of another file (two folders here are one folder there)`)
     }
     if (g.deleted) this.log(`from ${fromName}: ${g.deleted} deleted here (its deletion won)`)
-    return { generation: params.generation, name: this.hostName(), home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}), pull, push, remove, refused }
+    const journals = params.journals ? await this.journals.answer(params.from, params.journals) : null
+    g.journal = journals?.took ?? 0
+    return { generation: params.generation, name: this.hostName(), home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}), pull, push, remove, refused, ...(journals ? { journals: journals.rows } : {}) }
   }
 
   handleFiles(params: MemoryFilesParams): Promise<MemoryFilesAnswer> {
@@ -1292,7 +1306,7 @@ export class MemorySync {
     await this.saveState(state, g.from)
     // What landed here from one host is news to the others linked here (the box's other Macs): they sync soon, not at
     // their next 5-minute round. Coalesced per sender, as a settle is.
-    if (written || g.deleted || g.conflicts || merged) this.settleSoon(`${NUDGE_KEY}${g.from}`, () => this.deps.nudgePeers?.({ push: 'memory.nudge', from: this.deps.environmentId }, g.from))
+    if (written || g.deleted || g.conflicts || merged || g.journal) this.settleSoon(`${NUDGE_KEY}${g.from}`, () => this.deps.nudgePeers?.({ push: 'memory.nudge', from: this.deps.environmentId }, g.from))
     // A round that changed no file here has the count its exchange walked; any other walks again.
     const changed = written || g.deleted || g.conflicts || merged
     const files = changed ? (await this.manifest(home, timings)).entries.length : g.files

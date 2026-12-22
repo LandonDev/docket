@@ -266,7 +266,7 @@ import { PlaybookPages } from './playbook/pages'
 import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { signInCame, startedUnsigned } from './addons/ownSignIn'
-import { ownServersStale } from './openServers'
+import { ownRulesAtStart, ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { jobLaterWords, listed, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
@@ -3444,13 +3444,19 @@ export class SessionRegistry {
     return meta ? reposOpenTo(meta, (id) => this.store.getSession(id)) : []
   }
 
-  /** What a thread that opened a repo reads of it, once: what a thread started there reads in its first message, the
-   *  project's house rules, journal and past threads. Empty for a repo with no project. */
+  /** What a thread that opened a repo reads of it, once: what a thread started there has from its first message, the
+   *  repo's own instruction files, then the project's house rules, journal and past threads. A repo with no project
+   *  has its files alone. */
   repoBriefOf(sessionId: string, repo: SessionRepo): string {
     const meta = this.store.getSession(sessionId)
+    if (!meta) return ''
     const project = repo.projectId ? this.store.getProject(repo.projectId) : null
-    if (!meta || !project) return ''
-    return [this.repoRulesOf(meta, repo), this.contextOf(meta, project, this.store.sessionsOfProject(project.id), true)].filter(Boolean).join('\n\n')
+    return [this.repoFilesOf(meta, repo), ...(project ? [this.repoRulesOf(meta, repo), this.contextOf(meta, project, this.store.sessionsOfProject(project.id), true)] : [])].filter(Boolean).join('\n\n')
+  }
+
+  /** The repo's CLAUDE.md or AGENTS.md by path. A job that keeps its own rules (Purdue) is given none of a repo's tier, here as at its start. */
+  private repoFilesOf(meta: SessionMeta, repo: SessionRepo): string | null {
+    return ownRulesAtStart(meta) ? null : repoFilesNotice(repo.cwd, meta.provider)
   }
 
   private repoRulesOf(meta: SessionMeta, repo: SessionRepo, helper = false): string | null {
@@ -7301,8 +7307,8 @@ export class SessionRegistry {
         const own = openedReposOf(meta).length
         const notices = repos.map((repo, i) => {
           const helper = i >= own
-          const rules = helper && first && opts?.preamble !== false ? this.repoRulesOf(meta, repo, true) : null
-          return [repoNotice(repo, meta.scope === 'work', helper), ...(rules ? [rules] : [])].join('\n\n')
+          const told = helper && first ? [this.repoFilesOf(meta, repo), opts?.preamble !== false ? this.repoRulesOf(meta, repo, true) : null] : []
+          return [repoNotice(repo, meta.scope === 'work', helper), ...told].filter(Boolean).join('\n\n')
         })
         prompt = `${notices.join('\n')}\n\n${prompt}`
       }

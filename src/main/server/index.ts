@@ -1629,6 +1629,11 @@ export async function startServer(
     pathMap: () => harnessSync.pathMap(),
     workRoot: () => workRoot(store).root,
     hostName: () => hostLabel(),
+    // Each repo has one journal: the copies of a linked project trade the lines the other lacks (remote/journalSync.ts).
+    journals: () => {
+      const code = new Set(registry.listWorkspaces().filter((w) => w.kind !== 'work').map((w) => w.id))
+      return registry.listProjects().flatMap((p) => (p.linkId && !p.archived && code.has(p.workspaceId) ? [{ linkId: p.linkId, cwd: p.cwd }] : []))
+    },
     // A PC syncs memory only as one of his own; the box takes a PC's exchange only from one (G3).
     kind: () => storedKind(store),
     peerKind: (id) => kindOfRef?.(id) ?? null,

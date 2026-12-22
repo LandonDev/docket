@@ -36,6 +36,16 @@ export const MemoryFileSchema = z.object({
 })
 export type MemoryFile = z.infer<typeof MemoryFileSchema>
 
+/** One linked project's journal (remote/journalSync.ts): its state where it is sent from, the state of the reader's own
+ *  that was last taken there, and its newest lines when the reader has not seen this state. */
+export const JournalRowSchema = z.object({
+  linkId: z.string().min(1).max(100),
+  mark: z.string().max(100),
+  have: z.string().max(100).optional(),
+  entries: z.array(z.string().max(8_000)).max(400).optional()
+})
+export type JournalRow = z.infer<typeof JournalRowSchema>
+
 export const MemoryExchangeParamsSchema = z.object({
   /** The driver's environment id. */
   from: z.string().min(1),
@@ -47,7 +57,9 @@ export const MemoryExchangeParamsSchema = z.object({
   workRoot: z.string().max(1024).optional(),
   generation: z.string().min(1).max(100),
   entries: z.array(MemoryEntrySchema).max(50_000),
-  tombstones: z.array(MemoryTombstoneSchema).max(50_000)
+  tombstones: z.array(MemoryTombstoneSchema).max(50_000),
+  /** The journals of the driver's linked projects; a build from before them sends none. */
+  journals: z.array(JournalRowSchema).max(1_000).optional()
 })
 export type MemoryExchangeParams = z.infer<typeof MemoryExchangeParamsSchema>
 
@@ -67,6 +79,8 @@ export interface MemoryExchangeAnswer {
   remove: string[]
   /** Entries the receiver refused (outside the set, a secret, a bad path); they never land. */
   refused: number
+  /** The receiver's own journals of the projects the driver named; absent from a build that takes none. */
+  journals?: JournalRow[]
 }
 
 export const MemoryFilesParamsSchema = z.object({
