@@ -1422,7 +1422,10 @@ servers (`src/shared/userServers.ts`, `src/main/server/userServers.ts`):
   is the setting `threads.userServers` in that computer's database.
 - **A program that is not here.** A server whose command is a path to a
   file this computer lacks (`/Applications/Codex.app/…/node_repl` on the
-  box) is never started, whatever the rule: it only ever failed. A path
+  box) is never started, whatever the rule: it only ever failed. A bare
+  name (`npx`) is looked up on the PATH the agent apps get (`onAgentPath`,
+  index.ts), and one found nowhere is not started either; an entry with a
+  PATH of its own is tried. A path
   that hangs on the folder (`./bin/x`) is judged from the thread's own
   folder at its start, never for the computer as a whole.
 - **Nothing of his is written.** The Claude driver names the held servers
@@ -1439,11 +1442,18 @@ servers (`src/shared/userServers.ts`, `src/main/server/userServers.ts`):
   tables only, lines inside a multi-line string skipped, a string's marks
   counted only in code, never in a comment or a one-line value); a server written
   as an inline table or with dotted keys is not found and starts as before.
+- **Asked again on 2026-12-22,** when every thread of a job got his servers:
+  the headless default stands. It carries out his words of 2026-12-08 ("Make
+  sure we are not spawning a bunch of child processes per thread"), and the
+  cost is still there: about six processes and 200 MB (PSS) a thread for
+  `heroui` and `convex`, used or not, on a box that had run out of memory the
+  night before. One press per server on the box's page starts it.
 - **What is left alone.** A server with an address (http, sse) costs no
   process and is never held. A server the thread's own folder names in
   `.mcp.json` is the project's: its entry is the one Claude runs, so
-  neither the rule nor a missing file in his own entry holds it. A Work
-  thread loads none of his servers at all (the fence). Muse's config holds
+  neither the rule nor a missing file in his own entry holds it. A job's
+  thread is handed his servers by Docket (docs/agents/add-ons.md "Workspace
+  servers") under the same rule. Muse's config holds
   http servers only, so Muse is not touched. One of the app's own servers
   (`app`, `orchestrator`, `mac`) is never named.
 - **What a thread loses.** On the box, until he turns a server on for a

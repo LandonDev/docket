@@ -117,7 +117,8 @@ import { BOX_DATA_DIR, DrainDoor, LogDrain, UpdateDrain, sameDir } from './updat
 import { DRAIN_CEILING_SETTING, DRAIN_WINDOW_SETTING, drainTimes, type DrainFact } from '@shared/updateDrain'
 import type { DrainSettings } from '@shared/contract-drain'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
-import { loginShell } from './loginShell'
+import { loginShell, whichWin } from './loginShell'
+import { onPath as programAt } from './brokerPlace'
 import { MEMORY_WALK_REUSE_MS, MemorySync, handleMemory, nudgeInTurn, takesMemoryNudge } from './remote/memorySync'
 import { ProjectLinker } from './remote/projectLinks'
 import { ProjectSettingsSync, withoutPreambles } from './remote/projectSettingsSync'
@@ -325,7 +326,7 @@ import { markOwnWindow, needClearRefusal } from './needClear'
 import { doctorDoor, localRefusal, markOwnerKey, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, type OperatorDoor } from './localCaller'
 import { randomUUID } from 'node:crypto'
 import { hisPress } from './hisPress'
-import { asksForPlan, planBegins, sameJob, wireJobOf } from './orchestration'
+import { asksForPlan, planBegins, sameJob, underOwnRules, wireJobOf } from './orchestration'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
 import { GO_QUEUE_MS, GO_WORDS_REFUSAL, goRides, goWords, type PlanThread, type RunFact } from '@shared/runPlan'
@@ -1713,13 +1714,20 @@ export async function startServer(
   // agy reads one skills folder per account's profile, so the global view: `<profile>/config/skills` (antigravityProfiles.ts);
   // a Work thread's own config dir links its workspace's (antigravityWork.ts).
   configureAntigravitySkills(skillScopePointers.path('antigravity', null), (session) => skillScopePointers.path('antigravity', skillScopeOf(session)))
-  // His own MCP servers (userServers.ts): which of them a thread of each workspace starts on this computer.
+  // His own MCP servers (userServers.ts): which of them a thread of each workspace starts on this computer. A bare command
+  // is looked up on the PATH every agent app gets; each look keeps that PATH for the next, so none waits on a login shell.
+  let agentEnv: NodeJS.ProcessEnv | null = null
+  const onAgentPath = (command: string): boolean => {
+    void harnessEnv().then((env) => void (agentEnv = env), () => {})
+    return !agentEnv || (process.platform === 'win32' ? whichWin(command, agentEnv) : programAt(command, { env: agentEnv })) !== null
+  }
   const userServers = new UserServerRules({
     claudeJson: personClaudeJson,
     codexToml: () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml'),
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
     headless: !!build.headless,
+    onPath: onAgentPath,
     workspaces: () => registry.listWorkspaces().filter((w) => w.kind !== 'work').map((w) => ({ id: w.id, name: w.name })),
     workspaceOf: skillScopeOf
   })
@@ -4240,7 +4248,11 @@ export async function startServer(
     },
     ended: (masterId) => registry.get(masterId)?.archived !== false,
     // A master he started begins its plan when it files it, unless he asked to be asked (standingRules.ts `askPlan`).
-    begins: (masterId) => (registry.masterRules.effectiveOf(masterId).askPlan || asksForPlan((id) => registry.get(id), masterId) ? 'ask' : planBegins((id) => registry.get(id), (id) => runPlans.begun(id), masterId)),
+    begins: (masterId) => {
+      if (registry.masterRules.effectiveOf(masterId).askPlan || asksForPlan((id) => registry.get(id), masterId)) return 'ask'
+      const master = registry.get(masterId)
+      return planBegins((id) => registry.get(id), (id) => runPlans.begun(id), masterId, !!master && underOwnRules(scopeFactsOf(registry), master))
+    },
     masterHere: (masterId) => {
       const m = registry.get(masterId)
       return !!m?.isMaster && !m.archived

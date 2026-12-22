@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import { UNANSWERED_WORKSPACE_WORK_SETTINGS } from '@shared/work'
-import { configureOpenServers, lifeosServer, noteOwnServers, openServersFor, ownHoldAtStart, ownSendHeld, startedWithRepoHooks, ownServerGone, ownServerRefusal, ownServerRows, ownServersStale, sendNamed, SETTINGS_FRESH_MS, STALE_ASK_MS, type OpenServersDeps } from './openServers'
+import { configureOpenServers, lifeosServer, noteOwnServers, openServersFor, ownHoldAtStart, ownRulesAtStart, ownSendHeld, startedWithRepoHooks, ownServerGone, ownServerRefusal, ownServerRows, ownServersStale, sendNamed, SETTINGS_FRESH_MS, STALE_ASK_MS, type OpenServersDeps } from './openServers'
 import { configureUserServers, UserServerRules } from './userServers'
 import { isFarJob, jobById, markedJob, reposOfJob, type ScopeFacts } from './work/scope'
 import { LINKED_SCOPE, linkedScopeOf } from './addons/scope'
@@ -17,7 +17,7 @@ import { LINKED_SCOPE, linkedScopeOf } from './addons/scope'
  */
 
 let dir: string
-const job = { id: 'ws-job', name: 'Job', kind: 'work', sector: 'purdue' } as unknown as WorkspaceMeta
+const job = { id: 'ws-job', name: 'Job', kind: 'work', sector: 'cosmic' } as unknown as WorkspaceMeta
 const standIn = { ...job, home: 'env_home' } as unknown as WorkspaceMeta
 const thread = (over: Partial<SessionMeta> = {}): SessionMeta => ({ id: 't1', cwd: '/x', scope: 'work', workspaceId: 'ws-job', projectId: null, ...over }) as SessionMeta
 const deps = (over: Partial<OpenServersDeps> = {}): OpenServersDeps => ({
@@ -86,6 +86,44 @@ describe('what a thread is handed', () => {
     expect(Object.keys(openServersFor('claude', thread(), []) ?? {})).toEqual(['docs'])
   })
 
+  it('fences a job with its own rules (Purdue) until he opens it, here and on a stand-in, whatever the older home says', async () => {
+    const purdue = { ...job, sector: 'purdue' } as WorkspaceMeta
+    for (const row of [purdue, { ...purdue, home: 'env_home' } as WorkspaceMeta]) {
+      // nothing stored: what every other job reads as open
+      configureOpenServers(deps({ jobOf: () => row }))
+      expect(openServersFor('claude', thread(), [])).toBeNull()
+      expect(openServersFor('codex', thread(), [])).toBeNull()
+      expect(ownRulesAtStart(thread())).toBe(true)
+      expect(await ownServerRefusal('claude', thread(), 'docs', [])).toMatch(/only its own servers/)
+      // a thread that mounted it before this rule is refused at its next call
+      expect(await ownServerGone(thread(), 'docs')).toMatch(/now use only its own servers/)
+      // his press on that job opens it, and his fence closes it again
+      configureOpenServers(deps({ jobOf: () => row, settings: () => ({ fenceServers: false }), settingsNow: async () => ({ fenceServers: false }) }))
+      expect(Object.keys(openServersFor('claude', thread(), []) ?? {})).toEqual(['docs'])
+      expect(ownRulesAtStart(thread())).toBe(false)
+      expect(await ownServerGone(thread(), 'docs')).toBeNull()
+      if (row.home) {
+        expect(await ownServersStale('claude', thread())).toBe(false)
+        configureOpenServers(deps({ jobOf: () => row }))
+        expect(await ownServersStale('claude', thread())).toBe(true)
+      }
+    }
+    // Every other job stands open with nothing stored, and a home that gives no answer leaves its settings folder as it was.
+    configureOpenServers(deps({ settings: () => UNANSWERED_WORKSPACE_WORK_SETTINGS }))
+    expect(ownRulesAtStart(thread())).toBe(false)
+    // A thread whose job this computer cannot name keeps Purdue's rules by its mark; a job that cannot be read keeps them.
+    configureOpenServers(deps({ jobOf: () => null }))
+    expect([ownRulesAtStart(thread()), ownRulesAtStart(thread({ scope: 'code', linkFrom: { host: 'x', workspaceId: 'y', by: 'thread', projectSector: 'purdue' } } as never))]).toEqual([false, true])
+    // The mark a Purdue thread leaves on a repo's thread names no sector: once the repo is unlinked, what this computer knows of the job decides (work/scope.ts `underOwnRules`).
+    const marked = thread({ scope: 'code', workspaceId: 'ws-code', linkFrom: { host: 'env_here', workspaceId: 'ws-job', by: 'thread' } } as never)
+    for (const own of [true, false]) {
+      configureOpenServers(deps({ jobOf: () => null, ownRules: () => own }))
+      expect(ownRulesAtStart(marked)).toBe(own)
+    }
+    configureOpenServers(deps({ settings: () => { throw new Error('gone') }, jobOf: () => purdue }))
+    expect(ownRulesAtStart(thread())).toBe(true)
+  })
+
   it('says in plain words why a server of his is absent when this computer cannot name the thread\'s job', async () => {
     configureOpenServers(deps({ jobOf: () => null }))
     const marked = thread({ scope: 'code', workspaceId: 'ws-code', linkFrom: { host: 'env_far', workspaceId: 'ws-job', by: 'thread' } } as never)
@@ -132,7 +170,7 @@ describe('what a thread is handed', () => {
     configureOpenServers(deps())
     noteOwnServers('claude', [{ name: 'docs', status: 'needs-auth' }, { name: 'app', status: 'needs-auth' }, { name: 'local', status: 'connected' }, 'junk'])
     // each row says which apps name it: a thread of another app has no such server
-    expect(ownServerRows(job)).toEqual([{ name: 'docs', apps: ['claude'], failed: false, on: true, held: null, signIn: 'all' }, { name: 'local', apps: ['claude'], failed: false, on: true, held: 'computer', signIn: null }])
+    expect(ownServerRows(job)).toEqual([{ name: 'docs', apps: ['claude'], failed: false, on: true, held: null, signIn: 'all' }, { name: 'local', apps: ['claude'], failed: false, on: true, held: 'settings', signIn: null }])
     // one that failed to start says so, until it next answers
     noteOwnServers('claude', [{ name: 'local', status: 'failed' }])
     expect(ownServerRows(job)[1]).toMatchObject({ name: 'local', failed: true })
@@ -237,7 +275,7 @@ describe('a thread whose job lives on another computer, when his switches change
     expect(await ownServerGone(thread(), 'docs')).toBeNull()
     expect(asked.length).toBeGreaterThan(0)
     // a project thread on a stand-in is asked the same way (scope.ts `linkStands` → repoOpen.ts `confirm`): closed once its home says unlinked
-    const project = thread({ id: 't-project', scope: 'code', workspaceId: 'ws-code', linkFrom: { host: 'env_here', workspaceId: 'ws-job', by: 'thread', projectSector: 'purdue' } } as never)
+    const project = thread({ id: 't-project', scope: 'code', workspaceId: 'ws-code', linkFrom: { host: 'env_here', workspaceId: 'ws-job', by: 'thread', projectSector: 'cosmic' } } as never)
     linked = true
     start()
     openServersFor('claude', project, [])
@@ -258,6 +296,26 @@ describe('a thread whose job lives on another computer, when his switches change
     const asked = ownServersStale('claude', thread())
     await vi.advanceTimersByTimeAsync(STALE_ASK_MS + 1)
     expect(await asked).toBe(false)
+  })
+})
+
+describe('a local program of his that no thread here starts', () => {
+  it('is left out of the thread, and the page and the refusal say which it is: not on this computer, or off in Settings', async () => {
+    writeFileSync(join(dir, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' }, local: { command: 'npx', args: ['local-mcp'] }, repl: { command: join(dir, 'not-here', 'repl') } } }))
+    writeFileSync(join(dir, 'config.toml'), `[mcp_servers.repl]\ncommand = 'C:\\Apps\\repl.exe'\n`)
+    const set = new Map<string, string>()
+    const rules = new UserServerRules({ claudeJson: () => join(dir, '.claude.json'), codexToml: () => join(dir, 'config.toml'), getSetting: (k) => set.get(k) ?? null, setSetting: (k, v) => void set.set(k, v ?? ''), headless: true, workspaces: () => [], workspaceOf: () => null })
+    configureUserServers(rules)
+    configureOpenServers(deps())
+    const held = () => Object.fromEntries(ownServerRows(job).map((row) => [row.name, row.held]))
+    expect(held()).toEqual({ docs: null, local: 'settings', repl: 'missing' })
+    expect(Object.keys(openServersFor('claude', thread(), []) ?? {})).toEqual(['docs'])
+    expect(await ownServerRefusal('claude', thread(), 'local', [])).toBe("local is off on this computer for this workspace's threads. He turns it on in Settings, on this computer's page (Your MCP servers).")
+    expect(await ownServerRefusal('claude', thread(), 'repl', [])).toBe('repl is not loaded here: its program is not on this computer.')
+    // his press on this computer's page starts it in every thread; a program that is not here stays out whatever he set
+    for (const name of ['local', 'repl']) rules.set(name, 'all')
+    expect(held()).toEqual({ docs: null, local: null, repl: 'missing' })
+    expect(Object.keys(openServersFor('claude', thread(), []) ?? {})).toEqual(['docs', 'local'])
   })
 })
 
@@ -289,7 +347,7 @@ describe('a started thread\'s add-on scope', () => {
 
 describe('the job of a code thread a job\'s thread started', () => {
   const code = { id: 'ws-code', name: 'Site', kind: 'code' } as unknown as WorkspaceMeta
-  const link = { id: 'l1', workHost: 'env_here', workWorkspaceId: 'ws-job', workName: 'Job', workSector: 'purdue', codeHost: 'env_here', codeWorkspaceId: 'ws-code', codeName: 'Site', codeLinkId: null, madeAt: 1 }
+  const link = { id: 'l1', workHost: 'env_here', workWorkspaceId: 'ws-job', workName: 'Job', workSector: 'cosmic', codeHost: 'env_here', codeWorkspaceId: 'ws-code', codeName: 'Site', codeLinkId: null, madeAt: 1 }
   const facts = (workspaces: WorkspaceMeta[], links: unknown[] = []): ScopeFacts => ({ workspaces: () => workspaces, project: () => null, session: () => null, links: () => links as never, host: 'env_here' })
   const marked = (host: string): SessionMeta => thread({ scope: 'code', workspaceId: 'ws-code', linkFrom: { host, workspaceId: 'ws-job', by: 'thread' } } as never)
 
@@ -307,7 +365,7 @@ describe('the job of a code thread a job\'s thread started', () => {
     expect(markedJob(facts([standIn, code], [copy]), far('ws-there'))?.id).toBe('ws-job')
     // no row of it here: the link copy names it, and everything read of it is its home's answer
     const named = markedJob(facts([code], [copy]), far('ws-there'))!
-    expect(named).toMatchObject({ id: 'far:env_home:ws-there', home: 'env_home', sector: 'purdue', kind: 'work' })
+    expect(named).toMatchObject({ id: 'far:env_home:ws-there', home: 'env_home', sector: 'cosmic', kind: 'work' })
     expect(isFarJob(named) && named.far).toEqual(copy)
     // the scope's id finds it again, and never a repo or another computer's row of this one
     expect(jobById(facts([code], [copy]), named.id)).toMatchObject({ id: named.id, home: 'env_home' })
@@ -317,7 +375,7 @@ describe('the job of a code thread a job\'s thread started', () => {
     // his per-computer rule for a stdio server reads the repos linked to the job on every kind of row
     expect(reposOfJob(facts([code], [copy]), named)).toEqual(['ws-code'])
     expect(reposOfJob(facts([standIn, code], [copy]), standIn)).toEqual(['ws-code'])
-    expect(reposOfJob(facts([standIn, code], [{ ...copy, workSector: 'cosmic' }]), standIn)).toEqual([])
+    expect(reposOfJob(facts([standIn, code], [{ ...copy, workSector: 'life' }]), standIn)).toEqual([])
     // a mark this computer holds no copy of the link for, or for another repo, names no job
     expect(markedJob(facts([code]), far('ws-there'))).toBeNull()
     expect(markedJob(facts([code], [copy]), far('ws-other'))).toBeNull()
@@ -329,6 +387,6 @@ describe('the job of a code thread a job\'s thread started', () => {
     // a thread of the job, a project thread and a reviewer are not this kind
     expect(markedJob(facts([standIn, code]), thread())).toBeNull()
     expect(markedJob(facts([standIn, code]), { ...marked('env_here'), agentType: 'reviewer' } as SessionMeta)).toBeNull()
-    expect(markedJob(facts([standIn, code]), thread({ scope: 'code', workspaceId: 'ws-code', linkFrom: { host: 'env_here', workspaceId: 'ws-job', by: 'thread', projectSector: 'purdue' } } as never))).toBeNull()
+    expect(markedJob(facts([standIn, code]), thread({ scope: 'code', workspaceId: 'ws-code', linkFrom: { host: 'env_here', workspaceId: 'ws-job', by: 'thread', projectSector: 'cosmic' } } as never))).toBeNull()
   })
 })

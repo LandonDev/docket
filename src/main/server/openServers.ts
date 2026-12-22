@@ -3,7 +3,8 @@ import type { WorkspaceMeta } from '@shared/domain'
 import { ownServerStrings, USER_SERVER_APPS, type OwnServerConfig, type UserServerApp } from '@shared/userServers'
 import { fencedSession } from '@shared/work/ids'
 import type { WorkspaceWorkSettings } from '@shared/work'
-import { userServersHeldBackIn, userServersWhole } from './userServers'
+import { fencesServers, ONE_KIND_WITHHELD } from '@shared/work/oneKind'
+import { userServersAbsent, userServersHeldBackIn, userServersWhole } from './userServers'
 
 /**
  * His own servers in a job's threads (docs/agents/add-ons.md "Workspace
@@ -16,7 +17,8 @@ import { userServersHeldBackIn, userServersWhole } from './userServers'
  *  - none for a thread a pillar narrowed (a mail chat reads strangers'
  *    words), a reviewer, a Work Chat, or a thread whose job this computer
  *    cannot name (its link gone, Work off);
- *  - none when the job's setting `fenceServers` is on, or its home gave no
+ *  - none when the job is fenced (`fencesServers`: his setting, and on from
+ *    the start for a job with its own rules, Purdue), or its home gave no
  *    answer (a stand-in reads the home's settings; unanswered reads fenced);
  *  - not one he switched off for the job (`serversOff`, as `own:<name>`);
  *  - not a stdio server his per-computer rule starts in none of the job's
@@ -41,6 +43,8 @@ export const OWN_SERVER = 'own:'
 export interface OpenServersDeps {
   /** The job a thread inside the fence belongs to on this computer, while Work is on and its link stands; null when there is none. */
   jobOf(session: SessionMeta): WorkspaceMeta | null
+  /** Whether the job a thread carries has its own rules (Purdue), or cannot be told not to (work/scope.ts `underOwnRules`): asked where `jobOf` names none. */
+  ownRules?(session: SessionMeta): boolean
   /** The job's settings as they are now: its own row's, or its home's answer inside a stand-in's start. */
   settings(jobId: string): Pick<WorkspaceWorkSettings, 'fenceServers' | 'serversOff' | 'holdOwnSends'>
   /** The same, asked at a call: a stand-in asks the job's home again, and a home that does not answer reads as fenced and held. */
@@ -94,8 +98,8 @@ export const handableName = (name: string): boolean => /^[A-Za-z0-9](?:[A-Za-z0-
 type FencedThread = Pick<SessionMeta, 'id' | 'cwd' | 'scope' | 'linkFrom' | 'agentType' | 'projectId' | 'workspaceId'>
 
 /** What decided a thread's servers when its CLI started, as one string: the job's fence, the servers of his switched off, and for an app with no hook his hold. */
-const decidedBy = (app: UserServerApp, settings: Pick<WorkspaceWorkSettings, 'fenceServers' | 'serversOff' | 'holdOwnSends'> | null): string =>
-  settings ? JSON.stringify([settings.fenceServers === true, (settings.serversOff ?? []).filter((id) => id.startsWith(OWN_SERVER)).sort(), app !== 'claude' && settings.holdOwnSends === true]) : 'none'
+const decidedBy = (app: UserServerApp, job: WorkspaceMeta | null, settings: Pick<WorkspaceWorkSettings, 'fenceServers' | 'serversOff' | 'holdOwnSends'> | null): string =>
+  job && settings ? JSON.stringify([fencesServers(settings, job.sector), (settings.serversOff ?? []).filter((id) => id.startsWith(OWN_SERVER)).sort(), app !== 'claude' && settings.holdOwnSends === true]) : 'none'
 /** Each live thread's `decidedBy` at its last start. */
 const started = new Map<string, string>()
 const startedWith = (session: FencedThread, sig: string): void => {
@@ -114,8 +118,8 @@ export function openServersFor(app: UserServerApp, session: FencedThread, denied
   try {
     const job = deps.jobOf(session as SessionMeta)
     const settings = job ? deps.settings(job.id) : null
-    startedWith(session, decidedBy(app, settings))
-    if (!job || !settings || settings.fenceServers) return null
+    startedWith(session, decidedBy(app, job, settings))
+    if (!job || !settings || fencesServers(settings, job.sector)) return null
     // No hook of Codex's could hold a send for his press: with his hold on, a Codex thread gets none of his servers.
     if (settings.holdOwnSends && app !== 'claude') return {}
     const off = new Set(settings.serversOff ?? [])
@@ -155,7 +159,7 @@ export async function ownServersStale(app: UserServerApp, session: FencedThread)
     try {
       const settings = await Promise.race([settingsFor(job, session), late])
       // His hold, turned on since a thread started with its repo's hooks loaded: its next turn starts without them.
-      return settings !== null && (decidedBy(app, settings) !== was || (repoHooks.has(session.id) && settings.holdOwnSends === true))
+      return settings !== null && (decidedBy(app, job, settings) !== was || (repoHooks.has(session.id) && settings.holdOwnSends === true))
     } finally {
       clearTimeout(timer)
     }
@@ -196,6 +200,26 @@ export function ownHoldAtStart(session: FencedThread): boolean {
   try {
     const job = deps?.jobOf(session as SessionMeta)
     return !!job && deps!.settings(job.id).holdOwnSends === true
+  } catch {
+    return true
+  }
+}
+/**
+ * Whether a thread keeps the bare fence because its job has its own rules (Purdue) and he has not opened its fence: it
+ * is given none of his listed settings, his AGENTS.md text or its repo's tier (drivers/claude.ts, drivers/codex.ts),
+ * as it is handed none of his servers. Asked as its CLI starts; a job that does not answer, a repo's thread whose
+ * link is gone and whose job may be such a one, and a fault keep it.
+ */
+export function ownRulesAtStart(session: FencedThread): boolean {
+  try {
+    const job = deps?.jobOf(session as SessionMeta)
+    if (!job) {
+      const sector = session.linkFrom?.projectSector
+      if (sector) return ONE_KIND_WITHHELD.includes(sector)
+      // Work's mount did not come up: nobody here can say whose thread it is.
+      return deps ? (deps.ownRules?.(session as SessionMeta) ?? false) : fencedSession(session)
+    }
+    return ONE_KIND_WITHHELD.includes(job.sector ?? '') && fencesServers(deps!.settings(job.id), job.sector)
   } catch {
     return true
   }
@@ -277,10 +301,13 @@ export async function ownServerRefusal(app: UserServerApp, session: FencedThread
     // A thread of a job this computer cannot name (no row and no copy of its link here, or its link is gone).
     if (!job) return session.scope === 'work' && !session.workspaceId && !session.projectId ? null : `${name} is not loaded here: this computer cannot name this thread's workspace, so the thread keeps the app's servers alone.`
     const settings = await settingsFor(job, session)
-    if (settings.fenceServers) return job.home ? `${name} is not loaded here: this workspace's threads use only its own servers, or its home computer did not answer when this thread started.` : `${name} is not loaded here: this workspace's threads use only its own servers (Project settings, Servers).`
+    if (fencesServers(settings, job.sector)) return job.home ? `${name} is not loaded here: this workspace's threads use only its own servers, or its home computer did not answer when this thread started.` : `${name} is not loaded here: this workspace's threads use only its own servers (Project settings, Servers).`
     if (settings.serversOff?.includes(OWN_SERVER + name)) return `${name} is switched off for this workspace's threads (Project settings, Servers).`
     if (settings.holdOwnSends && app !== 'claude') return `${name} is not loaded here: this workspace holds sends through his own servers (Project settings, Servers), and this thread's app cannot hold one for his press.`
-    if (userServersHeldBackIn(app, session.cwd, deps.workspacesOf(job, session as SessionMeta)).includes(name)) return `${name} does not start on this computer for this workspace (Settings, Threads, on this computer's page).`
+    if (userServersHeldBackIn(app, session.cwd, deps.workspacesOf(job, session as SessionMeta)).includes(name))
+      return userServersAbsent(app, session.cwd).includes(name)
+        ? `${name} is not loaded here: its program is not on this computer.`
+        : `${name} is off on this computer for this workspace's threads. He turns it on in Settings, on this computer's page (Your MCP servers).`
     return `${name} was switched on after this thread started. It loads at the thread's next start.`
   } catch {
     return null
@@ -298,7 +325,7 @@ export async function ownServerGone(session: FencedThread, name: string): Promis
     const job = deps?.jobOf(session as SessionMeta)
     if (!job) return `${name} is no longer available: this computer cannot name this thread's workspace.`
     const settings = await settingsFor(job, session)
-    if (settings.fenceServers) return job.home ? `${name} is no longer available: this workspace's threads now use only its own servers, or its home computer did not answer.` : `${name} is no longer available: this workspace's threads now use only its own servers (Project settings, Servers).`
+    if (fencesServers(settings, job.sector)) return job.home ? `${name} is no longer available: this workspace's threads now use only its own servers, or its home computer did not answer.` : `${name} is no longer available: this workspace's threads now use only its own servers (Project settings, Servers).`
     if (settings.serversOff?.includes(OWN_SERVER + name)) return `${name} was switched off for this workspace's threads (Project settings, Servers).`
     return null
   } catch {
@@ -312,8 +339,8 @@ export interface OwnServerRow {
   /** The agent apps whose config names it: a thread of another app has no such server. */
   apps: UserServerApp[]
   on: boolean
-  /** Why no thread of this job starts it here whatever the switch says: its file is not on this computer, or his rule for this computer starts it in none of the job's workspaces. */
-  held: 'computer' | null
+  /** Why no thread of this job starts it here whatever the switch says: `missing`, its program is not on this computer; `settings`, his rule for this computer starts it in none of the job's workspaces. */
+  held: 'settings' | 'missing' | null
   /** Where its last word to a thread was that he has not signed in: in every app that names it, or in one of them; `codex-here`: only in this kind of thread on Codex, whose home holds none of his sign-ins. Null: nowhere known. */
   signIn: 'all' | UserServerApp | 'codex-here' | null
   /** Its last word to a thread, in an app that names it, was that it failed to start. */
@@ -327,14 +354,16 @@ export function ownServerRows(job: WorkspaceMeta): OwnServerRow[] {
   const address = deps.lifeosAddress()
   const keys = deps.lifeosKeys()
   const ids = deps.workspacesOf(job)
-  const rows = new Map<string, { apps: UserServerApp[]; held: number }>()
+  const rows = new Map<string, { apps: UserServerApp[]; held: number; missing: number }>()
   for (const app of USER_SERVER_APPS) {
     const held = new Set(userServersHeldBackIn(app, '', ids))
+    const missing = new Set(userServersAbsent(app, ''))
     for (const [name, config] of userServersWhole(app)) {
       if (!handableName(name) || lifeosServer(name, config, address, keys)) continue
-      const row = rows.get(name) ?? { apps: [], held: 0 }
+      const row = rows.get(name) ?? { apps: [], held: 0, missing: 0 }
       row.apps.push(app)
       if (held.has(name)) row.held++
+      if (missing.has(name)) row.missing++
       rows.set(name, row)
     }
   }
@@ -344,7 +373,7 @@ export function ownServerRows(job: WorkspaceMeta): OwnServerRow[] {
       const here = row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'sign-in'
       const signIn = asks.length ? (asks.length === row.apps.length ? ('all' as const) : asks[0]) : here ? ('codex-here' as const) : null
       const failed = row.apps.some((app) => seen.get(name)?.[app] === 'failed') || (row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'failed')
-      return { name, apps: row.apps, failed, on: !off.has(OWN_SERVER + name), held: row.held === row.apps.length ? ('computer' as const) : null, signIn }
+      return { name, apps: row.apps, failed, on: !off.has(OWN_SERVER + name), held: row.held < row.apps.length ? null : row.missing === row.apps.length ? ('missing' as const) : ('settings' as const), signIn }
     })
     .sort((a, b) => a.name.localeCompare(b.name))
 }

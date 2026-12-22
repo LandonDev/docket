@@ -1,7 +1,7 @@
 import type { AddonRow } from '@shared/contract-addons'
 import type { ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
 import type { WorkspaceMeta } from '@shared/domain'
-import { parseWorkspaceWorkSettings, WorkspaceWorkSettingsSchema, type WorkspaceWorkSettings } from '@shared/work'
+import { fencesServers, parseWorkspaceWorkSettings, WorkspaceWorkSettingsSchema, type WorkspaceWorkSettings } from '@shared/work'
 import { OWN_SERVER, ownServerRows, serverSettingsChanged, type OwnServerRow } from '../../openServers'
 import { canonical, specDigest } from '../../addonStore'
 import { sha256Hex } from '@shared/sha256'
@@ -159,6 +159,11 @@ export class WorkspaceServers {
     return parseWorkspaceWorkSettings(this.deps.store.getWorkspaceWorkSettings(job.id))
   }
 
+  /** Whether only what he granted this workspace loads there: his switch, on from the start for a job with its own rules (Purdue). */
+  private fenced(job: WorkspaceMeta): boolean {
+    return fencesServers(this.settings(job), job.sector)
+  }
+
   visible(job: WorkspaceMeta, row: AddonRow): boolean {
     if (!job.home) return this.granted(job, row)
     return (
@@ -206,8 +211,7 @@ export class WorkspaceServers {
   granted(job: WorkspaceMeta, row: AddonRow): boolean {
     if (!this.deps.homeRoute?.ownHost?.() || !job.sector || job.kind !== 'work' || job.home || !this.eligible(row)) return false
     // Every workspace has an add-on of his unless he switched it off there. With the workspace's fence on, only one he granted it.
-    const settings = this.settings(job)
-    if (!settings.fenceServers) return !settings.serversOff?.includes(row.id)
+    if (!this.fenced(job)) return !this.settings(job).serversOff?.includes(row.id)
     const grant = this.deps.db
       .prepare('SELECT spec_digest FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?')
       .get(job.sector, job.id, row.id) as { spec_digest: string } | undefined
@@ -218,8 +222,8 @@ export class WorkspaceServers {
   }
 
   /**
-   * Whether a row is off for a workspace though it is marked for every job: he switched it off there and the workspace
-   * is not fenced. A job that lives elsewhere is judged by what its home last said he switched off (`offFor`); a home
+   * Whether a row is off for a workspace though it is marked for every job: he switched it off there, and that stands
+   * whether the workspace is fenced or not. A job that lives elsewhere is judged by what its home last said he switched off (`offFor`); a home
    * that said nothing of it (an older build, no answer yet) leaves this computer's own mark to decide, as before.
    */
   off(job: WorkspaceMeta, row: AddonRow): boolean {
@@ -233,11 +237,10 @@ export class WorkspaceServers {
     return this.deps.registry.listWorkspaces().some((w) => w.kind === 'work' && !w.home && this.granted(w, row))
   }
 
-  /** The add-ons he switched off for a workspace of this computer that is not fenced, by id: what a stand-in is told beside the list. */
+  /** The add-ons he switched off for a workspace of this computer, by id: what a stand-in is told beside the list. */
   offFor(job: WorkspaceMeta): string[] {
     if (job.home || job.kind !== 'work') return []
-    const settings = this.settings(job)
-    return settings.fenceServers ? [] : (settings.serversOff ?? []).filter((id) => !id.startsWith(OWN_SERVER))
+    return (this.settings(job).serversOff ?? []).filter((id) => !id.startsWith(OWN_SERVER))
   }
 
   list(id: string, by: Caller): WorkspaceServer[] {
@@ -255,7 +258,7 @@ export class WorkspaceServers {
       .map(row => {
         const card = rulesCard(this.store, addons, row, this.address())
         return {
-          ...card, enabled: row.enabled, granted: this.granted(job, row),
+          ...card, enabled: row.enabled, granted: card.forWork && !row.workspaceId ? !this.off(job, row) : this.granted(job, row),
           state: row.enabled ? states[row.id]?.state ?? 'starting' : 'off' as const,
           waiting: waiting.get(row.id) ?? 0,
           sharedWith: row.workspaceId ? [] : others.filter(w => (card.forWork ? !this.off(w, row) : this.granted(w, row))).map(w => w.name),
@@ -264,15 +267,14 @@ export class WorkspaceServers {
       })
   }
 
-  /** One switch, two records: the grant that stands while the workspace is fenced, and the off mark that stands while it is not. */
+  /** One switch, two records: the grant that stands while the workspace is fenced, and the off mark that stands while it is not (and always, for one he marked for every job). */
   change(id: string, addonId: string, grant: boolean, by: Caller): void {
     const job = this.job(id, by)
     const { addons, db } = this.deps
     const row = addons?.get(addonId)
     const off = new Set(this.settings(job).serversOff ?? [])
-    // A row marked for every job needs no grant: its switch here is the off mark alone, and with the workspace fenced it has none.
+    // A row marked for every job needs no grant: its switch here is the off mark alone.
     const forAll = !!row && !!addons?.workMarks(row.id)?.forWork
-    if (forAll && this.settings(job).fenceServers) throw new Error(unavailable)
     if (grant) {
       if (!row || !this.eligible(row) || addons?.byName(job.id, row.name)) throw new Error(unavailable)
       if (!forAll) db.prepare('INSERT OR REPLACE INTO work_addon_grants(sector,addon_id,granted_at,workspace_id,spec_digest) VALUES(?,?,?,?,?)').run(
@@ -294,8 +296,7 @@ export class WorkspaceServers {
   /** His own servers as this workspace's page lists them, and whether the workspace is fenced. Names alone. */
   own(id: string, by: Caller): { own: OwnServerRow[]; fenced: boolean; hold: boolean } {
     const job = this.job(id, by)
-    const settings = this.settings(job)
-    return { own: ownServerRows(job), fenced: settings.fenceServers === true, hold: settings.holdOwnSends === true }
+    return { own: ownServerRows(job), fenced: this.fenced(job), hold: this.settings(job).holdOwnSends === true }
   }
 
   /** His press on the page: one of his own servers on or off for this workspace, the workspace's fence, or its hold on sends through his own servers. */

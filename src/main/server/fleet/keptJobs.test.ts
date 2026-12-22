@@ -32,7 +32,8 @@ describe('a job whose home is here', () => {
   })
   it('is known by its sector alone, as a stand-in names it; a job no longer here keeps its sector default', async () => {
     expect(await kept.keeps(job({ workspaceId: null }))).toBe(true)
-    expect(await kept.keeps(job({ workspaceId: 'gone', sector: null }))).toBe(false)
+    // one that names no sector either is a job nobody can speak for
+    expect(await kept.keeps(job({ workspaceId: 'gone', sector: null }))).toBeNull()
     expect(await host('env_mac').kept.keeps(job({ workspaceId: 'gone', sector: 'purdue' }))).toBe(true)
     // Made again since, the sector's job here speaks for it.
     expect(await kept.keeps(job({ workspaceId: 'gone', sector: 'purdue' }))).toBe(false)

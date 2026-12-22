@@ -35,7 +35,7 @@ import { harnessDeniedOf } from '../work/narrowing'
 import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
 import { userServersHeldBack } from '../userServers'
-import { noteOwnServers, openServersFor } from '../openServers'
+import { noteOwnServers, openServersFor, ownRulesAtStart } from '../openServers'
 import { harnessEnvFor, isFenced, trialNetwork } from '../modelTests/fence'
 import { trialLaunch } from '../modelTests/wall'
 import { trialCodexHome } from '../modelTests/codexHome'
@@ -1767,7 +1767,7 @@ export const codexDriver: HarnessDriver = {
           // A Work thread's standing rule, where a compaction does not reach (work/preamble.ts).
           // A job's thread has his own AGENTS.md text with it (`personCodexAgents`); a narrowed thread the rule alone.
           // His own plain thread in a repo that has a job's things holds its own, shorter rule (`plainJobStandingRule`).
-          ...(work ? { developerInstructions: codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' ? null : personCodexAgents()) } : plainJob && !seat && !trial ? { developerInstructions: plainJobStandingRule(plainJob) } : {}),
+          ...(work ? { developerInstructions: codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' || ownRulesAtStart(session) ? null : personCodexAgents()) } : plainJob && !seat && !trial ? { developerInstructions: plainJobStandingRule(plainJob) } : {}),
           config: {
             // The structured-question tool (request_user_input) is
             // feature-gated off by default — without it the model dumps

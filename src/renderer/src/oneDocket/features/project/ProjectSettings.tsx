@@ -40,7 +40,7 @@ export function ProjectSettings(props: Props) {
             <JobSwitches key={"switches" + JSON.stringify([job.home.environmentId, job.home.id])}
               environmentId={job.home.environmentId} workspaceId={job.home.id} sector={props.sector} name={props.name} jobKey={job.key} />
             <WorkspaceServers key={JSON.stringify([job.home.environmentId, job.home.id])}
-              environmentId={job.home.environmentId} workspaceId={job.home.id} />
+              environmentId={job.home.environmentId} workspaceId={job.home.id} sector={props.sector} name={props.name} />
           </>
         )}
       {job && homes.own && <StandIn job={job} homes={homes} close={close} />}

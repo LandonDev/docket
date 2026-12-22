@@ -64,7 +64,7 @@ export interface WorkspaceWorkSettings {
   keepThreads?: boolean
   /**
    * "Only this workspace's own servers": its threads load the servers Docket serves and the add-ons he granted it, and
-   * none of his own (docs/agents/add-ons.md "Workspace servers"). His press alone sets it; off when absent.
+   * none of his own (docs/agents/add-ons.md "Workspace servers"). His press alone sets it; absent, `fencesServers` says.
    */
   fenceServers?: boolean
   /** His own servers, and the add-ons every workspace has, that he switched off for this workspace's threads: a server's name, an add-on's id. */
@@ -72,7 +72,7 @@ export interface WorkspaceWorkSettings {
   /** "Hold sends from your MCP servers": a send through one of his own servers waits for his press in this workspace's threads. His press alone sets it; off when absent. */
   holdOwnSends?: boolean
 }
-export { ONE_KIND_WITHHELD, oneKindFor, oneKindOn } from './oneKind'
+export { fencesServers, ONE_KIND_WITHHELD, oneKindFor, oneKindOn } from './oneKind'
 /** Whether a job keeps its threads to itself: his choice, else on for a job with its own rules (Purdue) alone. */
 export const keepsThreads = (settings: Pick<WorkspaceWorkSettings, 'keepThreads'>, sector: string | null | undefined): boolean =>
   settings.keepThreads ?? ONE_KIND_WITHHELD.includes(sector ?? '')

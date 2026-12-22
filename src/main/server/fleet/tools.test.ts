@@ -187,9 +187,22 @@ describe('a title on another computer', () => {
 
 describe("a Work thread and the box's threads", () => {
   it("reads its own job's as they are, his code threads, and another job's under its line", async () => {
+    const a = await appListFleetThreads(mac.reg, macThreads.hypixel, true)
+    expect(ids(a.threads).filter((id) => id.startsWith(BOX)).sort()).toEqual([boxThreads.code, boxThreads.hypixel].map(on).sort())
+    expect(await appReadThread(mac.reg, on(boxThreads.hypixel), macThreads.hypixel)).toMatch(/^(?!Material|refused)/)
+    expect(await appReadThread(mac.reg, on(boxThreads.code), macThreads.hypixel)).toContain('the quarterly budget build')
+  })
+
+  it("in Purdue, which keeps its own rules, reads its own job's alone and says why", async () => {
     const a = await appListFleetThreads(mac.reg, macThreads.purdue, true)
-    expect(ids(a.threads).filter((id) => id.startsWith(BOX)).sort()).toEqual([boxThreads.purdue, boxThreads.code, boxThreads.hypixel].map(on).sort())
+    expect(ids(a.threads).filter((id) => id.startsWith(BOX))).toEqual([on(boxThreads.purdue)])
+    expect(JSON.stringify(a.threads)).toContain("this thread's own job keeps its own rules")
     expect(await appReadThread(mac.reg, on(boxThreads.purdue), macThreads.purdue)).toMatch(/^(?!Material)[^]*esports/)
+    for (const t of [boxThreads.code, boxThreads.hypixel]) expect(await appReadThread(mac.reg, on(t), macThreads.purdue)).toMatch(/^refused: .* is outside what this thread may read/)
+  })
+
+  it('in Purdue, once he turned that off at its home, reads as every other job does', async () => {
+    setReadGate({ keeps: async () => false, keptNow: () => false, mailChat: () => false, lineKept: () => null })
     expect(await appReadThread(mac.reg, on(boxThreads.code), macThreads.purdue)).toContain('the quarterly budget build')
     expect(await appReadThread(mac.reg, on(boxThreads.hypixel), macThreads.purdue)).toMatch(new RegExp(`^${HYPIXEL_LINE}`))
   })

@@ -46,6 +46,8 @@ export interface UserServersDeps {
   /** The workspace a thread belongs to (skills/views.ts `workspaceOfThread`). */
   workspaceOf(session: ThreadPlace): string | null
   exists?: (path: string) => boolean
+  /** Whether a bare command (`npx`) is on the PATH the agent apps get on this computer; true while that PATH is not known. Absent: every one is. */
+  onPath?: (command: string) => boolean
   home?: string
 }
 
@@ -78,9 +80,17 @@ export class UserServerRules {
     }
   }
 
-  /** Whether a command names a file that is not there. A relative one (`./bin/x`) is judged only from a thread's folder. */
-  private missing(command: string, cwd?: string): boolean {
-    if (!isPathCommand(command)) return false
+  /**
+   * Whether a server's program is not on this computer. A path names a file; a relative one (`./bin/x`) is judged only
+   * from a thread's folder. A bare name is looked up on the agent apps' PATH, but for an entry that sets a PATH of its
+   * own or that could not be read whole: that one is tried.
+   */
+  private missing(app: UserServerApp, { name, command }: UserServerEntry, cwd?: string): boolean {
+    if (!isPathCommand(command)) {
+      const whole = this.whole(app).get(name)
+      const env = whole && typeof whole.env === 'object' && whole.env ? Object.keys(whole.env) : []
+      return !!whole && !env.some((key) => key.toUpperCase() === 'PATH') && this.deps.onPath?.(command) === false
+    }
     const exists = this.deps.exists ?? existsSync
     if (command.startsWith('~/')) return !exists(join(this.deps.home ?? homedir(), command.slice(2)))
     if (isAbsoluteCommand(command)) return !exists(command)
@@ -101,14 +111,14 @@ export class UserServerRules {
         if (row) {
           row.apps.push(app)
           // Held everywhere only when no app could start it: one app's path may exist where the other's does not.
-          row.missing &&= this.missing(entry.command)
+          row.missing &&= this.missing(app, entry)
           continue
         }
         const rule = rules.get(entry.name) ?? defaultUserServerRule(this.deps.headless)
         byName.set(entry.name, {
           name: entry.name,
           apps: [app],
-          missing: this.missing(entry.command),
+          missing: this.missing(app, entry),
           // A workspace since removed is no choice any more.
           rule: rule === 'all' ? rule : rule.filter((id) => live.has(id))
         })
@@ -154,9 +164,14 @@ export class UserServerRules {
     const out: string[] = []
     for (const entry of this.entries(app)) {
       const rule = rules.get(entry.name) ?? defaultUserServerRule(this.deps.headless)
-      if (this.missing(entry.command, cwd || undefined) || !(startsIn(rule, null) || workspaceIds.some((id) => startsIn(rule, id)))) out.push(entry.name)
+      if (this.missing(app, entry, cwd || undefined) || !(startsIn(rule, null) || workspaceIds.some((id) => startsIn(rule, id)))) out.push(entry.name)
     }
     return out.sort()
+  }
+
+  /** The stdio servers of one app whose program this computer does not have, by name: among those `heldBackIn` names, the ones no rule of his would start. */
+  absentHere(app: UserServerApp, cwd: string): string[] {
+    return this.entries(app).filter((entry) => this.missing(app, entry, cwd || undefined)).map((entry) => entry.name)
   }
 
   /** The servers one app is not to start for this thread, by name. */
@@ -167,7 +182,7 @@ export class UserServerRules {
       rules: this.rules(),
       headless: this.deps.headless,
       workspaceId: this.deps.workspaceOf(session),
-      missing: (command) => this.missing(command, session.cwd),
+      missing: (entry) => this.missing(app, entry, session.cwd),
       // Claude names a server and a project's .mcp.json may name the same one; Codex is told by its own config's entry.
       declared: app === 'claude' ? declaredIn(session.cwd) : undefined
     })
@@ -209,6 +224,15 @@ export function userServersWhole(app: UserServerApp): Map<string, OwnServerConfi
 export function userServersHeldBackIn(app: UserServerApp, cwd: string, workspaceIds: readonly string[]): string[] {
   try {
     return configured?.heldBackIn(app, cwd, workspaceIds) ?? []
+  } catch {
+    return []
+  }
+}
+
+/** The stdio servers of one app whose program this computer does not have; none when nothing is configured. */
+export function userServersAbsent(app: UserServerApp, cwd: string): string[] {
+  try {
+    return configured?.absentHere(app, cwd) ?? []
   } catch {
     return []
   }

@@ -528,7 +528,7 @@ describe('the fence a marked code thread runs inside', () => {
     expect(registry.list()).toHaveLength(before)
   })
 
-  it("two jobs linked to one code workspace: each job's marked thread sees in its project context its own job's alone, and lists the other's unless that job keeps its threads (R1-O4)", async () => {
+  it("two jobs linked to one code workspace: each job's marked thread sees in its project context its own job's alone, and lists the other's unless either job keeps its threads (R1-O4)", async () => {
     const { code, project, workThread } = await setup()
     const cosmic = await registry.createWorkspace(folder('Work/cosmic'), 'Cosmic', { kind: 'work', sector: 'cosmic' })
     addLink(db, { workHost: HERE, workWorkspaceId: cosmic.id, workName: cosmic.name, workSector: 'cosmic', codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null, codeName: code.name })
@@ -539,7 +539,8 @@ describe('the fence a marked code thread runs inside', () => {
     const listed = (await appListThreads(registry, registry.get(theirs.threadId)!, true)).map((t) => t.threadId)
     expect(listed).not.toContain(purdue.threadId)
     expect((await appListThreads(registry, registry.get(purdue.threadId)!, true)).map((t) => t.threadId)).toEqual(expect.arrayContaining([purdueToo.threadId]))
-    expect((await appListThreads(registry, registry.get(purdue.threadId)!, true)).map((t) => t.threadId)).toContain(theirs.threadId)
+    // Purdue keeps its own rules both ways: its thread lists no other job's either.
+    expect((await appListThreads(registry, registry.get(purdue.threadId)!, true)).map((t) => t.threadId)).not.toContain(theirs.threadId)
     // The project context of the Cosmic build names no Purdue thread; the second Purdue build's names its sibling.
     expect(sent.get(theirs.threadId)?.[0]).not.toContain('Purdue roster export')
     expect(sent.get(purdueToo.threadId)?.[0]).toContain('Purdue roster export')

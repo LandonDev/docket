@@ -52,6 +52,8 @@ it("Purdue shows the limit alone, on from the start, and asks once before it ope
   mount(request, "purdue");
   const keep = await toggle(KEEP);
   expect(isOn(keep)).toBe(true);
+  // its wall stands both ways, and the line and the question say both
+  expect(screen.getByText("Its threads and others don’t read each other")).toBeTruthy();
   expect(screen.queryByRole("switch", { name: KIND })).toBeNull();
   fireEvent.click(keep);
   fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Turn off Keep threads to this job?" })).getByRole("button", { name: "Cancel" }));
@@ -59,9 +61,11 @@ it("Purdue shows the limit alone, on from the start, and asks once before it ope
   expect(isOn(keep)).toBe(true);
   expect(request).toHaveBeenCalledTimes(1);
   fireEvent.click(keep);
-  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Turn off" }));
+  expect((await screen.findByRole("alertdialog")).textContent).toContain("School’s threads and your others can then read each other, quoted mail included.");
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Turn off" }));
   await waitFor(() => expect(request).toHaveBeenLastCalledWith(...set({ keepThreads: false })));
   await waitFor(() => expect(isOn(keep)).toBe(false));
+  expect(screen.getByText("Its threads and others read each other")).toBeTruthy();
 });
 
 it("two quick presses that both fail end on what the home has", async () => {

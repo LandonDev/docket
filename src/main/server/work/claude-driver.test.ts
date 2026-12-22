@@ -36,6 +36,7 @@ vi.mock('./scope', async (importOriginal) => ({
 const { claudeDriver, JOB_DENIED_TOOLS } = await import('../drivers/claude')
 const { setAppWork } = await import('../apptools')
 const { startWork } = await import('./ctx')
+const { configureOpenServers } = await import('../openServers')
 
 /**
  * The Claude driver's spawn with the real Work mount in place: Work on, a
@@ -56,12 +57,15 @@ let work: ReturnType<typeof startWork>
 const handles: DriverHandle[] = []
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tc-work-claude-'))
+  // The scope part is a stand-in here, so the job's own word is too: one with no rules of its own.
+  configureOpenServers({ jobOf: () => null, ownRules: () => false, settings: () => ({}), settingsNow: async () => ({}), workspacesOf: () => [], lifeosAddress: () => '', lifeosKeys: () => [] })
   db = openDb(join(dir, 'test.db'))
   work = startWork({ db, store: new Store(db), registry: { get: () => null } as unknown as SessionRegistry, environmentId: 'env_test', dataDir: dir, log: () => {} }, [mail])
 })
 afterEach(async () => {
   for (const handle of handles.splice(0)) await handle.dispose()
   setAppWork(null)
+  configureOpenServers(null)
   work.close()
   db.close()
   rmSync(dir, { recursive: true, force: true })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { registry } from "../../../lib/connection";
 import { WorkspaceServers } from "./WorkspaceServers";
@@ -21,9 +21,9 @@ const server = {
     { tool: "send", words: "Send message", rule: "off", effective: "off", suggested: "held" },
   ],
 };
-function mount(request: ReturnType<typeof vi.fn>) {
+function mount(request: ReturnType<typeof vi.fn>, sector = "cosmic") {
   const link = vi.spyOn(registry, "link").mockReturnValue({ connected: true, request } as never);
-  render(<WorkspaceServers environmentId="home" workspaceId="ws" />);
+  render(<WorkspaceServers environmentId="home" workspaceId="ws" sector={sector} name="School" />);
   return link;
 }
 
@@ -160,7 +160,9 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   const own = [
     { name: "cosmic-admin", apps: ["claude", "codex"], on: true, held: null, signIn: null },
     { name: "mobbin", on: true, held: null, signIn: "all" },
-    { name: "node_repl", on: true, held: "computer", signIn: null },
+    { name: "node_repl", on: true, held: "missing", signIn: null },
+    { name: "heroui", on: true, held: "settings", signIn: null },
+    { name: "convex", on: true, held: "computer", signIn: null },
     { name: "reui", on: true, held: null, signIn: "codex" },
     { name: "zeta", apps: ["claude", "codex"], on: true, held: null, signIn: "codex-here" },
     { name: "zulu", apps: ["codex"], on: true, held: null, signIn: null },
@@ -174,7 +176,7 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   const toggle = await screen.findByRole("switch", { name: "Allow Cosmic Admin" });
   // one list, by name: his servers and the add-on, each with its one line
   expect(screen.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual([
-    "Allow Cosmic Admin", "Allow Mobbin", "Allow Node REPL", "Allow Notes", "Allow ReUI", "Allow Zeta", "Allow Zulu", "Hold sends from your MCP servers", "Fence this workspace’s threads",
+    "Allow Convex", "Allow Cosmic Admin", "Allow HeroUI", "Allow Mobbin", "Allow Node REPL", "Allow Notes", "Allow ReUI", "Allow Zeta", "Allow Zulu", "Hold sends from your MCP servers", "Fence this workspace’s threads",
   ]);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   // which threads load his own servers, and how they run, is said once under the list; a server's row speaks only of what stands in its way
@@ -194,7 +196,15 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   expect(screen.getAllByText("Codex threads only")).toHaveLength(1);
   expect(screen.queryByText("Claude Code threads only")).toBeNull();
   // true from any computer he looks from: the line speaks of the workspace's home, not of the window's
+  expect(screen.getByText("Not installed where this workspace lives")).toBeTruthy();
+  expect(screen.getByText("Off in Settings where this workspace lives")).toBeTruthy();
+  // an older home does not say which of the two stands in the way
   expect(screen.getByText("Doesn’t start where this workspace lives")).toBeTruthy();
+  // one no thread starts reads off and is not his to press here
+  for (const name of ["Allow Node REPL", "Allow HeroUI", "Allow Convex"]) {
+    const held = screen.getByRole("switch", { name });
+    expect([held.getAttribute("aria-checked"), held.hasAttribute("disabled") || held.getAttribute("aria-disabled") === "true" || held.hasAttribute("data-disabled")]).toEqual(["false", true]);
+  }
   // his own server has no tools to class here: the row opens nothing
   expect(screen.queryByRole("button", { name: /Cosmic Admin tools/ })).toBeNull();
   fireEvent.click(toggle);
@@ -269,4 +279,47 @@ it("tells an add-on from his own server of the same name, says a failed one is n
   expect(weather.hasAttribute("disabled") || weather.getAttribute("aria-disabled") === "true" || weather.hasAttribute("data-disabled")).toBe(true);
   fireEvent.click(screen.getByRole("switch", { name: "Fence this workspace’s threads" }));
   await screen.findByText(/All jobs/);
+  // and his switch for this workspace is still his to press
+  const slack = screen.getAllByRole("switch", { name: "Allow Slack" })[0];
+  expect(slack.hasAttribute("disabled") || slack.getAttribute("aria-disabled") === "true" || slack.hasAttribute("data-disabled")).toBe(false);
+});
+
+it("asks once before it opens the fence of a job with its own rules", async () => {
+  let fenced = true;
+  const request = vi.fn(async (method: string, params: { fence?: boolean }) => {
+    if (method === "work.addons.list") return { servers: [{ ...server, granted: false }], own: [], fenced, hold: false };
+    if (method === "work.addons.set") return { own: [], fenced: (fenced = params.fence === true), hold: false };
+    throw new Error(method);
+  });
+  mount(request as never, "purdue");
+  const fence = await screen.findByRole("switch", { name: "Fence this workspace’s threads" });
+  expect(fence.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(fence);
+  const ask = await screen.findByRole("alertdialog", { name: "Turn off Fence this workspace’s threads?" });
+  expect(ask.textContent).toContain("Your MCP servers, add-ons and agent settings then load in School’s threads. Sends from your servers go out without a press.");
+  fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(fence);
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Turn off" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", fence: false }, { retry: false }));
+  await waitFor(() => expect(fence.getAttribute("aria-checked")).toBe("false"));
+  // turned on again, nothing is opened: no question
+  fireEvent.click(fence);
+  await waitFor(() => expect(fence.getAttribute("aria-checked")).toBe("true"));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("opens the fence of any other job with one press, and leaves the sends out of the question while they are held", async () => {
+  const answers = (hold: boolean) => vi.fn(async (method: string, params: { fence?: boolean }) =>
+    method === "work.addons.list" ? { servers: [], own: [], fenced: true, hold } : { own: [], fenced: params.fence === true, hold });
+  const request = answers(false);
+  mount(request as never);
+  fireEvent.click(await screen.findByRole("switch", { name: "Fence this workspace’s threads" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", fence: false }, { retry: false }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  cleanup();
+  mount(answers(true) as never, "purdue");
+  fireEvent.click(await screen.findByRole("switch", { name: "Fence this workspace’s threads" }));
+  expect((await screen.findByRole("alertdialog")).textContent).not.toContain("without a press");
 });

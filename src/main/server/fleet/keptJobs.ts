@@ -87,9 +87,9 @@ export class KeptJobs implements ReadGate {
   }
 
   /** The setting of a job whose home is here; null for another's, and for one a stand-in names here that is not. A job
-   *  that was here and is deleted keeps its sector's default. */
+   *  that was here and is deleted keeps its sector's default; with no sector either, nobody can say. */
   private here(job: KeptJob, row: WorkspaceMeta | undefined): boolean | null {
-    if (job.host !== this.deps.environmentId || (!row && job.workspaceId === null)) return null
+    if (job.host !== this.deps.environmentId || (!row && (job.workspaceId === null || !job.sector))) return null
     return keepsThreads(row ? parseWorkspaceWorkSettings(this.deps.settings(row.id)) : {}, row ? row.sector : job.sector)
   }
 

@@ -11,13 +11,15 @@ later. Until P3 a master may still start threads as before.
 ## Beginning
 
 His words, 2026-12-22: "The plan build system needs to be able to auto build and queue/start everything properly and
-automatically". So a plan begins as it is filed, for every master alike, with a job or none:
+automatically". So a plan begins as it is filed, for every master alike, with a job or none, but in a job
+with its own rules (Purdue):
 
 | The master | Its plan |
 |---|---|
 | he started it | begins as it files it |
 | a master he started started it | begins once every batch above it has begun (a thread of that master's plan let go or started, or no plan at all) |
 | anything else started it: a helper, a routine, a thread this host cannot name | waits for his Start, until he sets that very master to "Starts by itself" |
+| he started it, in a job with its own rules (Purdue: `underOwnRules`) | waits for his Start, until he sets that very master to "Starts by itself" |
 | his limit is on, "Run plan: Asks you first" | waits for his Start or his "just go"; Away presses neither |
 
 - **The rule** is `planBegins` (work/scope.ts), by the line a job's master is judged by (`startedByHim`), under

@@ -400,7 +400,7 @@ export function pullOnce(ask: ((host: string) => Promise<readonly { host: string
 }
 
 /** Why a read is refused, for the words a model hears (`readRefusal`). */
-export type ReadWhy = { why: 'mail-chat-reader' | 'routine' | 'mail-chat'; job?: string } | { why: 'kept' | 'unasked'; job: string }
+export type ReadWhy = { why: 'mail-chat-reader' | 'routine' | 'mail-chat' | 'own-rules'; job?: string } | { why: 'kept' | 'unasked'; job: string }
 /** What a read gives, and why it gives nothing. */
 export type ReadAnswer = { reach: Exclude<Reach, 'state'> } | ({ reach: 'state' } & ReadWhy)
 
@@ -410,6 +410,8 @@ export type ReadAnswer = { reach: Exclude<Reach, 'state'> } | ({ reach: 'state' 
  * under the line naming the job, and to its own job's threads as they are. What still holds:
  * - a job he keeps to itself (fleet/keptJobs.ts; Purdue from the start) is read by its own threads and, under the line,
  *   by those of the repos he linked to it; one whose home cannot say is read the same way;
+ * - a thread of a job with its own rules (`ONE_KIND_WITHHELD`, Purdue) reads its own job's threads and, from the job's
+ *   folder, the plain ones of the repos he linked to it here, until he turns that job's "Keep threads to this job" off: the wall stands both ways there;
  * - a mail chat reads nothing, and is read as a kept job's thread is;
  * - a thread a routine may sit above keeps the older reach (its own job, the links), and has no words of a job in
  *   `UNATTENDED_WITHHELD` that is not its own.
@@ -427,14 +429,17 @@ export async function readAnswer(
   const gate = readGate()
   if (at && gate?.mailChat(at.id)) return { reach: 'state', why: 'mail-chat-reader' }
   const routine = 'session' in reader ? routineMayRun(facts, reader.session.id) : reader.routine !== false
+  // Its home is asked, as for a read of its threads; one that cannot say leaves the wall up.
+  const ownRules = keepsOwnRules(facts, job) && (await gate?.keeps(job)) !== false
   if (!fencedSession(thread)) {
-    // A routine's thread inside the fence reads the plain threads its links let it, on this computer alone.
-    if (!fence || !routine || (at && withinFence(facts, at, thread, 'read'))) return { reach: 'words' }
-    return { reach: 'state', why: 'routine' }
+    // Such a thread, and a routine's inside the fence, reads the plain threads its links let it, on this computer alone.
+    if (!fence || !(routine || ownRules) || (at && withinFence(facts, at, thread, 'read'))) return { reach: 'words' }
+    return { reach: 'state', why: ownRules ? 'own-rules' : 'routine' }
   }
   const its = jobOfThread(facts, thread)
   // Its own job's threads, on any computer; two Work Chats of this one count as one.
   if (job ? its.job && sameKeptJob(job, its.job) : at && sessionScopeOf(at) === 'work' && sameScope(facts, at, thread)) return { reach: 'words' }
+  if (ownRules) return { reach: 'state', why: 'own-rules', job: its.name }
   const mail = !gate || gate.mailChat(thread.id)
   const kept = routine || mail ? null : its.job ? await gate.keeps(its.job) : false
   if (kept === false) return { reach: { job: its.name } }
@@ -455,10 +460,12 @@ export function readsNow(facts: ScopeFacts, reader: SessionMeta, thread: Session
   if (readGate()?.mailChat(reader.id)) return false
   const fence = fencedSession(reader)
   const routine = routineMayRun(facts, reader.id)
-  if (!fencedSession(thread)) return !fence || !routine || withinFence(facts, reader, thread, 'read')
+  const own = readerJob(facts, reader)
+  const ownRules = keepsOwnRules(facts, own) && readGate()?.keptNow(own) !== false
+  if (!fencedSession(thread)) return !fence || !(routine || ownRules) || withinFence(facts, reader, thread, 'read')
   const its = jobOfThread(facts, thread)
-  const own = fence ? jobOfThread(facts, reader).job : null
   if (own ? its.job && sameKeptJob(own, its.job) : fence && sessionScopeOf(reader) === 'work' && sameScope(facts, reader, thread)) return true
+  if (ownRules) return false
   if (!routine && opensNow(facts, thread)) return true
   // The older reach. A link of a job on another computer is this one's copy, which a line cannot wait to confirm.
   if ((fence && !routine) || (routine && UNATTENDED_WITHHELD.includes(its.job?.sector ?? ''))) return false
@@ -480,8 +487,34 @@ export const UNATTENDED_WITHHELD: readonly string[] = MSFORM_UNATTENDED_WITHHELD
 
 /** A reader as the rule reads it: its row when it is here, the job it carries, and whether it carries the fence. */
 function readerOf(facts: ScopeFacts, reader: Reader): { at: SessionMeta | null; job: KeptJob | null; fence: boolean } {
-  if ('session' in reader) return { at: reader.session, job: fencedSession(reader.session) ? jobOfThread(facts, reader.session).job : null, fence: fencedSession(reader.session) }
+  if ('session' in reader) return { at: reader.session, job: readerJob(facts, reader.session), fence: fencedSession(reader.session) }
   return { at: null, job: reader.fenced ? (reader.job ?? null) : null, fence: reader.fenced === true }
+}
+
+/**
+ * Whether a job has rules of its own (Purdue: `ONE_KIND_WITHHELD`): what every other job's threads have with no press, its
+ * threads have by his setting on it. A mark names its job by an id; a computer that lost its copy of the link (he
+ * unlinked the repo) no longer knows the sector, and the job then counts as one with its own rules until its home says.
+ */
+const keepsOwnRules = (facts: ScopeFacts, job: KeptJob | null): job is KeptJob => {
+  if (!job) return false
+  if (job.sector) return ONE_KIND_WITHHELD.includes(job.sector)
+  if (!job.workspaceId) return false
+  const row = job.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === job.workspaceId) : undefined
+  return !row || ONE_KIND_WITHHELD.includes(row.sector ?? '')
+}
+/** The same for the job a thread carries, by what this computer knows of it. */
+export const underOwnRules = (facts: ScopeFacts, session: SessionMeta): boolean => keepsOwnRules(facts, readerJob(facts, session))
+/**
+ * The job a reader inside the fence says it carries, here and to another computer; null for one outside it and a Work
+ * Chat. A Work thread whose workspace is gone here (a retired stand-in's, a deleted job's) still says the id it had: a
+ * job nobody can name, which counts as one with its own rules.
+ */
+export function readerJob(facts: ScopeFacts, session: SessionMeta): KeptJob | null {
+  if (!fencedSession(session)) return null
+  const { job } = jobOfThread(facts, session)
+  const lost = !job && sessionScopeOf(session) === 'work' && workHomeOfSession(facts, session) === 'orphan' ? (session.workspaceId ?? session.projectId) : null
+  return lost ? { host: hostOf(facts), workspaceId: lost, sector: null } : job
 }
 
 /** One job, however each side names it: by its sector (one home a sector), else by its home and its id there. */
@@ -543,6 +576,8 @@ export function readRefusal(a: ReadWhy): string {
       return `is in ${a.job}, and "${KEEP_THREADS_TITLE}" is on in its Project settings: only its own threads and those of the repos linked to it read it. He turns it off there`
     case 'unasked':
       return `is in ${a.job}, whose home computer did not say whether "${KEEP_THREADS_TITLE}" is on in its Project settings. Try again once that computer is back`
+    case 'own-rules':
+      return `is outside what this thread may read${a.job ? ` (it is in ${a.job})` : ''}: this thread's own job keeps its own rules (or this computer can no longer tell which job it is), so its threads read that job's threads (and, from the job's own folder, the plain ones of a repo linked to it here). He opens it with "${KEEP_THREADS_TITLE}" in the Project settings of this thread's job`
     case 'mail-chat':
       return `is a mail chat in ${a.job}; a mail chat is read only inside its job`
     case 'mail-chat-reader':
@@ -1317,7 +1352,7 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
       const job = jobById(facts, id)
       return !!job && ctx.enabled() && !!servers()?.visible(job, row)
     },
-    // His switch for one workspace wins over the mark for every job, while that workspace is not fenced.
+    // His switch for one workspace wins over the mark for every job, whether that workspace is fenced or not.
     off: (id, row) => {
       const job = jobById(facts, id)
       return !!job && !!servers()?.off(job, row)
@@ -1339,6 +1374,7 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
       return markedJob(facts, session)
     },
     settings: (jobId) => ctx.settings.workspace(jobId),
+    ownRules: (session) => underOwnRules(facts, session),
     // At a call: a stand-in asks the job's home again (home/calls.ts `withJobSettings`; no answer reads fenced and held).
     settingsNow: async (job) => (job.home && deps.registry.withJobSettings ? deps.registry.withJobSettings(job, () => ctx.settings.workspace(job.id)) : ctx.settings.workspace(job.id)),
     // A started thread's mark outlives an unlink at a home elsewhere: that home is asked (home/calls.ts `confirmMarked`).
@@ -1595,11 +1631,12 @@ export function startedByHim(get: (id: string) => (ProvenanceRow & Pick<SessionM
  * How a master's run plan begins where he has not asked to press Start himself (docs/agents/run-plan.md "Beginning"):
  * `now` for a master he started, and for one a master of his started once every batch above it has begun; `starter` until
  * then; `ask` for any other, whose line does not go back to his press: it waits for his Start, unless he set this very
- * master to start by itself (`askPlan: false` on its own row, which only his press writes). `begun` says whether a
+ * master to start by itself (`askPlan: false` on its own row, which only his press writes). `ask` too where the master's
+ * job has its own rules (`ownRules`, `underOwnRules`: Purdue), whoever started it. `begun` says whether a
  * master's own plan has begun, or that it keeps none.
  */
-export function planBegins(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'isMaster'> & Partial<Pick<SessionMeta, 'threadRules'>>) | null | undefined, begun: (masterId: string) => boolean, id: string): 'now' | 'starter' | 'ask' {
-  if (!startedByHim(get, id)) return get(id)?.threadRules?.standing?.askPlan === false ? 'now' : 'ask'
+export function planBegins(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'isMaster'> & Partial<Pick<SessionMeta, 'threadRules'>>) | null | undefined, begun: (masterId: string) => boolean, id: string, ownRules = false): 'now' | 'starter' | 'ask' {
+  if (ownRules || !startedByHim(get, id)) return get(id)?.threadRules?.standing?.askPlan === false ? 'now' : 'ask'
   for (let up = get(id)?.startedBy; up; up = get(up)?.startedBy) if (!begun(up)) return 'starter'
   return 'now'
 }

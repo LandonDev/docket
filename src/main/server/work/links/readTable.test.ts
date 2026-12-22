@@ -9,7 +9,7 @@ import { statusOnlyReport, titleInLine } from '@shared/work/ids'
 import { fleetSees } from '../../fleet/threads'
 import { setReadGate, type KeptJob, type ReadGate } from '../../fleet/keptJobs'
 import { MEET_UNATTENDED_WITHHELD } from '../meet/withhold'
-import { KEEP_THREADS_TITLE, opensNow, readAnswer, readRefusal, readsNow, routineMayRun, UNATTENDED_WITHHELD, type ReadAnswer, type ScopeFacts } from '../scope'
+import { KEEP_THREADS_TITLE, opensNow, readAnswer, readerJob, readRefusal, readsNow, routineMayRun, UNATTENDED_WITHHELD, type ReadAnswer, type ScopeFacts } from '../scope'
 
 /**
  * Who reads what (docs/agents/workspace-links.md "Who reads what"), every reader against every thread, on one computer
@@ -100,8 +100,9 @@ const AFTER: Record<string, string> = {
   // A mail chat reads nothing; it had no thread tool before either (work/narrowing.ts).
   'cosmic-mail': '........-.......',
   'life-work': 'WWWWWLLL.-..LWWL',
-  'purdue-work': 'WWWWWLLL.L-WLWWL',
-  'purdue-marked': 'WWWWWLLL.LW-LWWL',
+  // Purdue keeps its own rules: its threads read what they did before, until he opens it.
+  'purdue-work': '...W......-W..W.',
+  'purdue-marked': '..........W-....',
   'work-chat': 'WWWWWLLL.L..-WWL',
   'routine-plain': 'WWWWWLLLL....-WL',
   // Purdue's words, across the link he made, are withheld from a routine's thread.
@@ -148,7 +149,53 @@ describe('who reads what', () => {
       for (const r of ['plain', 'plain-none', 'cosmic-work', 'cosmic-project', 'life-work', 'far plain', 'far cosmic-work']) expect(cell(now[r]!, id)).toBe('L')
       for (const r of ['routine-plain', 'routine-other', 'routine-cosmic', 'far routine']) expect(cell(now[r]!, id)).toBe('.')
     }
+    // Open, its threads read what every other job's do.
+    expect([now['purdue-work'], now['purdue-marked']]).toEqual(['WWWWWLLL.L-WLWWL', 'WWWWWLLL.LW-LWWL'])
+    expect(SOURCES.filter((s) => s !== 'purdue-work' && !readsNow(facts, by('purdue-work'), by(s)))).toEqual(['cosmic-mail'])
     for (const sector of MEET_UNATTENDED_WITHHELD) expect(UNATTENDED_WITHHELD).toContain(sector)
+  })
+
+  it('a Purdue thread on another computer reads its own job here and nothing else, until he opens it', async () => {
+    const reader: FleetReader = { ...base, scope: 'work', fenced: true, sector: 'purdue', job: { host: HERE, workspaceId: null, sector: 'purdue' }, workspace: { id: 'far-purdue', linkId: null } }
+    expect(await far(reader)).toBe('..........WW....')
+    silent = true
+    expect(await far(reader)).toBe('..........WW....')
+    silent = false
+    kept.delete('purdue')
+    expect(await far(reader)).toBe('WWWWWLLL.LWWLWWL')
+  })
+
+  it("a thread a Purdue thread started keeps Purdue's wall after he unlinks its repo, on every computer; one of a job that keeps nothing reads on", async () => {
+    const unlinked: ScopeFacts = { ...facts, links: () => [] }
+    // at Purdue's home its own row names it, though the mark holds no sector
+    expect((await readAnswer(unlinked, { session: by('purdue-marked') }, by('plain'), null)).reach).toBe('state')
+    expect((await readAnswer(unlinked, { session: by('purdue-marked') }, by('purdue-work'), null)).reach).toBe('words')
+    expect((await readAnswer(unlinked, { session: by('cosmic-marked') }, by('plain'), null)).reach).toBe('words')
+    // on another computer the mark names an id alone: the home it names is asked, and says which it is
+    const byHome = (keep: boolean | null): ReadGate => ({ ...gate, keeps: async (job) => (job.sector === null ? keep : kept.has(job.sector ?? '')), keptNow: (job) => (job.sector === null ? keep : kept.has(job.sector ?? '')) })
+    const away = t('away', 'docket', { linkFrom: { host: 'env_home', workspaceId: 'ws-there', by: 'thread' } as never })
+    const at = { ...unlinked, session: (id: string) => (id === 'away' ? away : facts.session(id)) }
+    for (const [keep, reach] of [[true, 'state'], [null, 'state'], [false, 'words']] as const) {
+      setReadGate(byHome(keep))
+      expect((await readAnswer(at, { session: away }, by('plain'), null)).reach).toBe(reach)
+      expect(readsNow(at, away, by('plain'))).toBe(reach === 'words')
+      expect((await fleetSees(at, { ...base, scope: 'code', fenced: true, job: { host: 'env_home', workspaceId: 'ws-there', sector: null } }, by('plain'), null)).reach).toBe(reach)
+    }
+  })
+
+  it('a Work thread whose workspace is gone here names no job, so it reads as Purdue does: a retired stand-in never opens the wall', async () => {
+    const lost = work('lost', 'retired')
+    const at = { ...facts, session: (id: string) => (id === 'lost' ? lost : facts.session(id)) }
+    // its old id names no row and no sector, so no home can say it is open (fleet/keptJobs.ts)
+    setReadGate({ ...gate, keeps: async (job) => (job.sector ? gate.keeps(job) : null), keptNow: (job) => (job.sector ? gate.keptNow(job) : null) })
+    for (const s of ['plain', 'cosmic-work']) {
+      expect((await readAnswer(at, { session: lost }, by(s), null)).reach).toBe('state')
+      expect(readsNow(at, lost, by(s))).toBe(false)
+    }
+    // what it says of itself to his other computers: the id it had, which none of them can name either
+    const said = readerJob(at, lost)
+    expect(said).toEqual({ host: HERE, workspaceId: 'retired', sector: null })
+    expect((await fleetSees({ ...facts, host: 'env_other' }, { ...base, scope: 'work', fenced: true, sector: null, job: said }, by('plain'), null)).reach).toBe('state')
   })
 
   it('a job whose home did not say is read as a kept one, and the refusal says it is that', async () => {
@@ -169,6 +216,8 @@ describe('who reads what', () => {
     expect(await words('plain', 'purdue-work')).toBe(`is in purdue, and "Keep threads to this job" is on in its Project settings: only its own threads and those of the repos linked to it read it. He turns it off there`)
     expect(await words('plain-other', 'cosmic-mail')).toBe('is a mail chat in cosmic; a mail chat is read only inside its job')
     expect(await words('cosmic-mail', 'plain')).toBe('is not for a mail chat to read: it reads no other thread')
+    expect(await words('purdue-work', 'cosmic-work')).toBe(`is outside what this thread may read (it is in cosmic): this thread's own job keeps its own rules (or this computer can no longer tell which job it is), so its threads read that job's threads (and, from the job's own folder, the plain ones of a repo linked to it here). He opens it with "Keep threads to this job" in the Project settings of this thread's job`)
+    expect(await words('purdue-work', 'plain')).toMatch(/^is outside what this thread may read: /)
     expect(await words('routine-plain', 'life-work')).toBe('is outside what a thread under a routine reads (it is in life): its own job, and what he linked to it')
   })
 

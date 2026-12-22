@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import type { OwnServer, ToolProposal, WorkspaceServer } from "@shared/contract-work-outbox";
 import type { ToolRule } from "@shared/addons";
 import { addonTitle } from "@shared/addonNames";
+import { ONE_KIND_WITHHELD } from "@shared/work/oneKind";
 import { ConfirmDialog, DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { useSaved } from "../../../surfaces/settings/parts/useSaved";
 import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
@@ -15,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { registry } from "../../../lib/connection";
 import { useLinkMay } from "../../../lib/linkMayCore";
 import { PROJECT_FENCE_SERVERS, PROJECT_HOLD_SENDS, PROJECT_SERVERS } from "../../../lib/settings/map";
-import { Row as JobSwitch } from "./JobSwitches";
+import { Row as JobSwitch, useTurnOff } from "./JobSwitches";
 
 type Home = { environmentId: string; workspaceId: string };
 /** One list: an add-on with its tools' rules, or one of his own servers, which has none here. */
@@ -35,9 +36,10 @@ function homeLink(env: string) {
   return link;
 }
 
-export function WorkspaceServers(home: Home) {
-  const may = useLinkMay(home.environmentId, "work.addons.list");
-  return may ? <ServerList {...home} /> : null;
+/** `name` as he knows the job, `sector` for the rules it keeps. */
+export function WorkspaceServers(job: Home & { sector: string; name: string }) {
+  const may = useLinkMay(job.environmentId, "work.addons.list");
+  return may ? <ServerList {...job} /> : null;
 }
 
 async function requestAccess(environmentId: string, workspaceId: string, addonId: string, granted: boolean) {
@@ -49,8 +51,9 @@ async function requestAccess(environmentId: string, workspaceId: string, addonId
   return result.granted === granted;
 }
 
-function ServerList({ environmentId, workspaceId }: Home) {
+function ServerList({ environmentId, workspaceId, sector, name }: Home & { sector: string; name: string }) {
   const [listed, set] = useState<Listed>();
+  const turnOff = useTurnOff(PROJECT_FENCE_SERVERS, ONE_KIND_WITHHELD.includes(sector), `Your MCP servers, add-ons and agent settings then load in ${name}’s threads.${listed?.hold ? "" : " Sends from your servers go out without a press."}`);
   const [error, fail] = useState(false);
   const [revision, reload] = useState(0);
   const filter = useListFilter(listed?.rows ?? [], (row) => row.title + " " + (row.addon ? row.addon.name : row.own.name));
@@ -159,6 +162,7 @@ function ServerList({ environmentId, workspaceId }: Home) {
               setting={PROJECT_FENCE_SERVERS}
               on={listed.fenced}
               line={(on) => (on ? "Only add-ons switched on here load" : "Servers load unless switched off")}
+              before={turnOff.before}
               set={async (next) => {
                 const answer = await setServers(environmentId, workspaceId, { fence: next });
                 if (!Array.isArray(answer?.own) || answer.fenced !== next) throw new Error(NOT_SET);
@@ -168,6 +172,7 @@ function ServerList({ environmentId, workspaceId }: Home) {
               }}
             />
           </div>
+          {turnOff.dialog}
         </>
       )}
       {editing && (
@@ -201,8 +206,8 @@ function details(row: WorkspaceServer, fenced: boolean) {
               : row.tools.length === 0
                 ? "No tools listed"
                 : row.tools.length + (row.tools.length === 1 ? " tool" : " tools");
-  // "All jobs" is said only where it decides: in a fenced workspace. Elsewhere the row's own switch does.
-  const scope = row.forWork && fenced ? "All jobs" : row.workspaceId ? "This workspace only" : null;
+  // "All jobs" is said only where it decides: in a fenced workspace, on a row he left on there. Elsewhere the row's own switch does.
+  const scope = row.forWork && fenced && row.granted ? "All jobs" : row.workspaceId ? "This workspace only" : null;
   const changed = row.tools.some((t) => t.changed) ? "Changed" : null;
   const waiting = row.waiting ? row.waiting + (row.waiting === 1 ? " call waiting" : " calls waiting") : null;
   return [status, scope, changed, waiting].filter(Boolean).join(" · ");
@@ -224,8 +229,8 @@ function ServerRow({
   const feedback = useSaved();
   const saving = feedback.state === "saving" || feedback.state === "slow";
   const [pending, setPending] = useState<boolean>();
-  // The workspace's own server is always its own. One marked for every job has a switch here too, but in a fenced workspace, where the mark alone decides.
-  const fixed = !!row.workspaceId || (row.forWork && fenced);
+  // The workspace's own server is always its own.
+  const fixed = !!row.workspaceId;
   const name = addonTitle(row.name);
   const detail = details(row, fenced);
   const detailId = useId();
@@ -286,7 +291,12 @@ function OwnServerRow({
   const detailId = useId();
   // A line only for what stands in its way: how his own servers run is said once, at the switch that changes it.
   const state = row.held
-    ? "Doesn’t start where this workspace lives"
+    ? row.held === "missing"
+      ? "Not installed where this workspace lives"
+      : row.held === "settings"
+        ? "Off in Settings where this workspace lives"
+        : // An older home does not say which of the two it is.
+          "Doesn’t start where this workspace lives"
     : row.signIn === "all"
       ? "Needs sign-in"
       : row.signIn === "codex-here"
@@ -323,8 +333,9 @@ function OwnServerRow({
         <Switch
           aria-label={"Allow " + title}
           aria-describedby={detail ? detailId : undefined}
-          checked={!fenced && (pending ?? row.on)}
-          disabled={fenced}
+          // One no thread starts reads off, as an add-on turned off in Settings does, and waits for what stands in its way.
+          checked={!fenced && !row.held && (pending ?? row.on)}
+          disabled={fenced || !!row.held}
           aria-busy={saving}
           onCheckedChange={(next) => void change(next)}
         />

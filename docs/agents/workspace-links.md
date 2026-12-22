@@ -645,6 +645,7 @@ the thread; the table of every reader against every thread, before and after, is
 | --- | --- | --- | --- |
 | a thread he started, in a repo or in a job, and what is under it | its words | its words | its words, under the line naming the job |
 | the same, and the job keeps its threads | its words | its words | nothing; a repo he linked to the job reads it under the line |
+| a thread of Purdue's, while Purdue keeps its threads | from Purdue's folder, the ones its linked repos hold here; from a repo, nothing | its words | nothing |
 | a thread a routine may sit above | its words; from inside the fence, only its linked repos' here | its words | only across a link, and never Purdue's |
 | a mail chat | nothing | nothing | nothing |
 
@@ -655,7 +656,9 @@ the thread; the table of every reader against every thread, before and after, is
   `job.keepThreads`). Off until he turns it on; Purdue starts with it on (`keepsThreads`, `ONE_KIND_WITHHELD`) and he
   may turn it off (asked once, there alone). On, the job's threads are read only by its own and by those of the repos he linked to it. It lives
   on the job's home and is his press alone, as `oneKind` is (`mustPressOneKind`; `setWorkspace` drops it from any
-  module). It limits who reads the job's threads, never what they read.
+  module). It limits who reads the job's threads, never what they read; but Purdue has its own rules, and there the
+  wall stands both ways while the switch is on: its threads read their own job's, and those in Purdue's folder also the
+  plain ones of a repo he linked to it on this computer. Its own switch opens both. A list and a search in such a thread end with one line that says so.
 - **Asked of the home** (fleet/keptJobs.ts `KeptJobs`). A computer that holds a thread of a job whose home is
   elsewhere asks that home through the box (`thread.fleet` op `keptJob`), waits `KEPT_ASK_MS` (4 s) and shares one
   answer for 2 s. The box answers his own computers alone, and a computer its own box alone. While the home cannot be asked its last
@@ -981,6 +984,16 @@ There only his own press makes a project thread (the `fromJob` start), and the k
 default stops at Purdue: its threads take no stamp at birth, by the backfill or on arrival, the home refuses the kind
 on for it, the sheet does not offer the switch, the window never reads it on (`readOneKind`), and a value stored there
 is never read (`oneKindAt`, `oneKindNow`, `kindJobOf`).
+
+What every other job has with no press, Purdue has by his setting on it alone:
+
+| What | Purdue, nothing set | What opens it |
+| --- | --- | --- |
+| One kind of thread, a job's tools in a plain thread of its repo, a move by a master, an adoption from another computer | no | nothing |
+| His own servers, every global add-on he did not mark for every job, the settings folder (add-ons.md, work-scope.md) | no | "Fence this workspace’s threads" off, there |
+| Its threads read by others, and others read by its threads ([Who reads what](#who-reads-what)) | no | "Keep threads to this job" off, there |
+| A master's run plan begins by itself (run-plan.md) | no | "Starts by itself" on that master |
+| A start inside the job, in its folder or a repo he linked, here or on another of his computers | yes | his links and "Computer use on" say where |
 
 ### The stamp says which job a thread carries
 

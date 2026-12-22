@@ -38,7 +38,7 @@ export interface AddonWorkScope {
   /** Whether a global row is marked for Work. */
   forWork(addonId: string): boolean
   granted?(workspaceId: string, row: AddonRow): boolean
-  /** Whether he switched a row off for this workspace's threads, which stands over `forWork` while the workspace is not fenced. */
+  /** Whether he switched a row off for this workspace's threads, which stands over `forWork`, fenced or not. */
   off?(workspaceId: string, row: AddonRow): boolean
   safe?(row: AddonRow): boolean
   /** Whether a row is a workspace's managed LifeOS row (its role mark): what a marked code thread sees of its workspace. */

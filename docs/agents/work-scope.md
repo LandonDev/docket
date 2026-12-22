@@ -421,7 +421,10 @@ the thread mounts is in the options:
 - The same built-ins in `disallowedTools`.
 - `WORK_STANDING_RULE` appended to the system prompt.
 
-**The settings folder** (2026-12-22). A thread inside the fence that no
+**The settings folder** (2026-12-22). None of this section holds in Purdue
+until he turns "Fence this workspace’s threads" off there: its threads keep
+the bare root, every denied tool and no repo tier, and its Codex threads get
+no AGENTS.md text (openServers.ts `ownRulesAtStart`). A thread inside the fence that no
 pillar narrowed, and that is no reviewer, review seat, model-test attempt
 or sister, is a job's thread to the driver (`jobThread` in
 drivers/claude.ts), and has more of his setup than the bare fence gives:

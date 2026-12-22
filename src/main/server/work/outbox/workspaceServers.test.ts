@@ -56,6 +56,26 @@ it('runs reads, holds writes for one press even under Away and refuses Off on bo
   expect(rig.downstream.map((d) => d.tool)).toEqual(['read', 'echo'])
 })
 
+it('keeps Purdue fenced with nothing stored, and opens it by his press on that job alone; every other job stands open', async () => {
+  const { id } = await rig.addon('tracker', null)
+  const store = rig.deps.store
+  store.setWorkspaceWorkSettings(workspaceId, JSON.stringify({ voice: true }))
+  rig.workspace('other', { kind: 'work', sector: 'cosmic' })
+  rig.addons.scopeChanged()
+  const page = (ws: string) => rig.rpc<{ servers: WorkspaceServer[]; fenced: boolean }>('work.addons.list', { workspaceId: ws })
+  expect(await page(workspaceId)).toMatchObject({ fenced: true, servers: [{ granted: false }] })
+  expect(await page('other')).toMatchObject({ fenced: false, servers: [{ granted: true }] })
+  expect(visibleAddons(rig.addons, workspaceId)).toEqual([])
+  expect(await call(id)).toMatchObject({ isError: true })
+  expect(rig.downstream).toEqual([])
+  // another setting written there stores no fence of its own: the rule stands behind it
+  await rig.rpc('work.addons.set', { ...job, hold: true })
+  expect(parseWorkspaceWorkSettings(store.getWorkspaceWorkSettings(workspaceId)).fenceServers).toBeUndefined()
+  expect(await fence(workspaceId, false)).toMatchObject({ fenced: false })
+  expect(await page(workspaceId)).toMatchObject({ fenced: false, servers: [{ granted: true }] })
+  expect(visibleAddons(rig.addons, workspaceId).map((row) => row.id)).toEqual([id])
+})
+
 it('does not offer another sector a server or honor a stale binding or pending card after revoke', async () => {
   const { id } = await rig.addon('slack', null)
   await grant(id)
@@ -387,7 +407,7 @@ it('hands a workspace’s thread his own servers by name, under his two switches
   }
 })
 
-it('lets his switch for one workspace stand over the mark for every job, but in a fenced workspace', async () => {
+it('lets his switch for one workspace stand over the mark for every job, in a fenced workspace too', async () => {
   await fence(workspaceId, false)
   const { id } = await rig.addon('tracker', null, { forWork: true })
   rig.workspace('other', { kind: 'work', sector: 'cosmic' })
@@ -405,12 +425,18 @@ it('lets his switch for one workspace stand over the mark for every job, but in 
   expect(visibleAddons(rig.addons, 'other').map((r) => r.id)).toEqual([id])
   await grant(id)
   expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
-  // fenced: the mark alone decides, as before, and the row has no switch
+  // fenced, by his switch or from the start (Purdue): what he switched off stays off, and the same switch turns it back on
   await revoke(id)
-  await fence(workspaceId)
-  expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
-  expect(toldOff()).toEqual([])
-  await expect(revoke(id)).rejects.toThrow('cannot be granted')
+  for (const close of [() => fence(workspaceId), async () => void rig.deps.store.setWorkspaceWorkSettings(workspaceId, JSON.stringify({ voice: false, serversOff: [id] }))]) {
+    await close()
+    expect((await list()).servers[0]).toMatchObject({ forWork: true, granted: false })
+    expect(visibleAddons(rig.addons, workspaceId)).toEqual([])
+    expect(toldOff()).toEqual([id])
+    await grant(id)
+    expect((await list()).servers[0]).toMatchObject({ granted: true })
+    expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
+    await revoke(id)
+  }
 })
 
 it('gives a job’s own add-on to its project threads and the code threads it started, under the job’s rules, and to no other job’s thread', async () => {

@@ -313,8 +313,11 @@ press in a Claude thread, Away denies it, and a Codex thread is handed
 none of his servers while it is on. The hook asks the job at each call,
 its home from a stand-in, so the switch takes hold with no restart; a home
 that does not answer holds); and **Fence this workspace’s
-threads** (`fenceServers`, off by default: its threads load only the
-add-ons he granted it, as every workspace did before). A change restarts
+threads** (`fenceServers`, off by default and on from the start in Purdue,
+`fencesServers`: its threads load only the add-ons he granted it, as every
+workspace did before; in Purdue his press here alone, asked once and there alone, opens his
+servers, the global add-ons and the settings folder,
+[work-scope.md](work-scope.md)). A change restarts
 the home's live threads of the workspace at their next turn. On every
 computer the fence's hook also asks the job at each call of one of his
 servers (`ownServerGone`, the home's answer kept 15 s), so a server he
@@ -346,8 +349,7 @@ would be skipped. With one kind of thread on, a thread started in a linked
 repo carries its job.
 
 A global add-on he marked for every job (`addons.for_work`) has the same
-switch: off for one workspace stands over the mark while that workspace is
-not fenced. Fenced, the mark alone decides and the row has no switch. The
+switch: off for one workspace stands over the mark, fenced or not. The
 mark does not sync, so the home tells a stand-in, beside its list, which
 add-ons he switched off for the workspace (`offFor`); one named there is
 off on the stand-in whatever its own mark says. The stand-in asks again
@@ -361,17 +363,19 @@ Codex threads with the thread's access, or in Claude Code threads alone
 while his hold is on. The workspace's two switches are the sheet's own
 switch row (JobSwitches.tsx `Row`, settings map `job.holdOwnSends` and
 `job.fenceServers`), each with a line for what holds now. A stdio server
-his per-computer rule keeps from the workspace reads "Doesn't start where
-this workspace lives": the list is the job's home's, whichever computer he
-looks from. A server only one app's config
+his per-computer rule keeps from the workspace reads "Off in Settings where
+this workspace lives", and one whose program that computer lacks "Not
+installed where this workspace lives"; its switch reads off and waits. The
+list is the job's home's, whichever computer he looks from. A server only one app's config
 names loads in that app's threads alone, and its row says so ("Codex
 threads only").
 
 The Outbox handles `work.addons.list`, `work.addons.grant`,
 `work.addons.revoke`, `work.addons.set` and `work.addons.propose` on the
 job’s home. All five require admin and `mustBePerson`. An add-on's switch
-writes two records: the off mark that stands while the workspace is not
-fenced, and the grant that stands while it is. For a grant the host checks
+writes two records: the off mark, which decides while the workspace is not
+fenced (and always, for one he marked for every job), and the grant, which
+decides while it is. For a grant the host checks
 the sector, workspace ID, server spec and credential binding. Changing a
 saved key or rotating an OAuth token voids the grant. The host rejects a
 LifeOS token even through a named proxy when it recognizes the token

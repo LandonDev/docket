@@ -37,6 +37,7 @@ afterAll(() => setReadGate(null))
 
 const codeReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'code', fenced: false, routine: false }
 const purdueReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'work', fenced: true, sector: 'purdue', routine: false }
+const hypixelReader: FleetReader = { ...purdueReader, sector: 'hypixel' }
 const caller = (fenced = false): CrossHostCaller => ({ environmentId: 'env_mac', sessionId: 'asker', title: 'asker', permission: 'auto', fenced, routine: false })
 
 function fleet(over: Partial<FleetDeps> = {}): { fleet: FleetThreads; calls: [string, FleetReadArgs][]; searched: string[][] } {
@@ -85,9 +86,20 @@ describe('fleetSees', () => {
   })
 
   it("gives a Work reader its own job's threads as they are, his code threads, and other jobs' under their line", async () => {
+    expect(await sees(hypixelReader, HYPIXEL)).toBe('words')
+    expect(await sees(hypixelReader, CODE)).toBe('words')
+    expect(await sees(hypixelReader, PURDUE)).toBe('state')
+    // Purdue keeps its own rules both ways: its threads read their own job's alone, until he opens it.
     expect(await sees(purdueReader, PURDUE)).toBe('words')
-    expect(await sees(purdueReader, HYPIXEL)).toEqual({ job: 'hypixel' })
-    expect(await sees(purdueReader, CODE)).toBe('words')
+    expect(await fleetSees(facts, purdueReader, HYPIXEL, null)).toEqual({ reach: 'state', why: 'own-rules', job: 'hypixel' })
+    expect(await fleetSees(facts, purdueReader, CODE, null)).toEqual({ reach: 'state', why: 'own-rules' })
+    setReadGate({ ...gate, keeps: async () => false })
+    try {
+      expect(await sees(purdueReader, HYPIXEL)).toEqual({ job: 'hypixel' })
+      expect(await sees(purdueReader, CODE)).toBe('words')
+    } finally {
+      setReadGate(gate)
+    }
     expect(await sees({ ...purdueReader, sector: null }, PURDUE)).toBe('state')
   })
 
@@ -99,9 +111,10 @@ describe('fleetSees', () => {
 
   it("gives a thread a job started the same as a Work one, its job named by its own computer", async () => {
     const marked: FleetReader = { ...codeReader, fenced: true, job: { host: 'env_mac', workspaceId: 'p', sector: 'purdue' } }
-    expect(await sees(marked, CODE)).toBe('words')
+    expect(await sees(marked, CODE)).toBe('state')
     expect(await sees(marked, PURDUE)).toBe('words')
     expect(await sees({ ...marked, job: undefined }, PURDUE)).toBe('state')
+    expect(await sees({ ...marked, job: { host: 'env_mac', workspaceId: 'h', sector: 'hypixel' } }, CODE)).toBe('words')
   })
 
   it('gives a reader a routine may sit above, or whose computer does not say, plain code threads alone', async () => {
@@ -204,9 +217,13 @@ describe('the box serving thread.fleet', () => {
 
   it("takes a Work reader's job from its word, and gives it that job's threads with the rest", async () => {
     const { fleet: f } = fleet({ peers: () => [PEERS[0]] })
-    const a = (await f.serve(caller(false), { op: 'list', linkId: null, reader: { scope: 'work', sector: 'purdue' } }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
-    expect(a.rows.map((r) => r.threadId).sort()).toEqual(['env_box:code1', 'env_box:code2', 'env_box:work-hypixel', 'env_box:work-purdue'])
-    expect(a.rows.find((r) => r.threadId === 'env_box:work-purdue')).not.toHaveProperty('job')
+    const a = (await f.serve(caller(false), { op: 'list', linkId: null, reader: { scope: 'work', sector: 'hypixel' } }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(a.rows.map((r) => r.threadId).sort()).toEqual(['env_box:code1', 'env_box:code2', 'env_box:work-hypixel'])
+    expect(a.rows.find((r) => r.threadId === 'env_box:work-hypixel')).not.toHaveProperty('job')
+    // A Purdue thread is given its own job's, and one line that says why there is no more.
+    const p = (await f.serve(caller(false), { op: 'list', linkId: null, reader: { scope: 'work', sector: 'purdue' } }, 'env_mac')) as Extract<FleetAnswer, { op: 'list' }>
+    expect(p.rows.map((r) => r.threadId)).toEqual(['env_box:work-purdue'])
+    expect(p.kept).toEqual([expect.stringMatching(/^3 threads left out: each is outside what this thread may read: this thread's own job keeps its own rules/)])
   })
 
   it('searches only the threads the reader sees', async () => {

@@ -21,7 +21,7 @@ export const UserServerSchema = z.object({
   name: z.string(),
   /** The agent apps whose config names it. Its command line never crosses: an argument can hold a key. */
   apps: z.array(z.enum(USER_SERVER_APPS)),
-  /** Its command names a file this computer does not have: no thread here starts it, whatever the rule. */
+  /** Its command names a program this computer does not have: no thread here starts it, whatever the rule. */
   missing: z.boolean(),
   rule: UserServerRuleSchema
 })
@@ -178,7 +178,7 @@ export function codexUserServers(toml: string): UserServerEntry[] {
 
 /**
  * The servers a thread's app is not to start: of the stdio servers its config
- * names, each whose command file this computer lacks, and each whose rule
+ * names, each whose program this computer lacks, and each whose rule
  * leaves this thread's workspace out. `declared` are the servers the thread's
  * own folder names (.mcp.json): the project asked for those and its entry is
  * the one the app runs, so neither the rule nor his own entry's missing file
@@ -190,14 +190,14 @@ export function heldBack(
     rules: ReadonlyMap<string, UserServerRule>
     headless: boolean
     workspaceId: string | null
-    missing: (command: string) => boolean
+    missing: (entry: UserServerEntry) => boolean
     declared?: readonly string[]
   }
 ): string[] {
   const out = new Set<string>()
   for (const entry of entries) {
     if (facts.declared?.includes(entry.name)) continue
-    if (facts.missing(entry.command) || !startsIn(facts.rules.get(entry.name) ?? defaultUserServerRule(facts.headless), facts.workspaceId)) out.add(entry.name)
+    if (facts.missing(entry) || !startsIn(facts.rules.get(entry.name) ?? defaultUserServerRule(facts.headless), facts.workspaceId)) out.add(entry.name)
   }
   return [...out].sort()
 }

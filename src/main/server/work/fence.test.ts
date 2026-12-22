@@ -449,7 +449,9 @@ describe('Claude: the driver\'s spawn', () => {
       const options = await spawnOptions(over)
       if (over.linkFrom) expect(options.allowedTools).toContain('mcp__work__mail_offer')
       // a job's thread keeps Claude's own timers (a wake-up acts as the thread itself): the rest of the list stays denied
-      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: WORK_DENIED_TOOLS.filter((t) => !CLAUDE_TIMER_TOOLS.includes(t)), hooks: 5, standing: true })
+      // Purdue keeps the whole list: its own rules stand until he opens its fence (openServers.ts `ownRulesAtStart`).
+      const denied = over.linkFrom ? [...WORK_DENIED_TOOLS] : WORK_DENIED_TOOLS.filter((t) => !CLAUDE_TIMER_TOOLS.includes(t))
+      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied, hooks: 5, standing: true })
       // every server it mounts is one this app serves in process
       for (const [name, server] of Object.entries(options.mcpServers ?? {})) expect((server as { type?: string }).type, name).toBe('sdk')
       const fence = options.hooks!.PreToolUse![0].hooks[0]
@@ -523,6 +525,11 @@ describe('Claude: the driver\'s spawn', () => {
     try {
       const root = join(tmp, 'harness')
       configureClaudeSkillRoots({ scopeOf: () => null, pointers: { path: () => join(root, 'claude', 'scope', 'global'), current: () => ({ generation: 'g1' }) as never, onMoved: () => () => {} }, root, log: () => {} })
+      const { configureOpenServers } = await import('../openServers')
+      // Work's mount not up: nobody can say whose thread it is, so it keeps the bare root
+      configureOpenServers(null)
+      expect((await spawnOptions({ id: 'wf-7z', scope: 'work' })).env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_WORK_ROOTS, 'global'))
+      configureOpenServers({ jobOf: () => null, ownRules: () => false, settings: () => ({}), settingsNow: async () => ({}), workspacesOf: () => [], lifeosAddress: () => '', lifeosKeys: () => [] })
       // a job's thread runs under the job root (his listed settings), with Claude's own timers
       const work = await spawnOptions({ id: 'wf-7', scope: 'work' })
       expect(work.env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_JOB_ROOTS, 'global'))
@@ -542,10 +549,9 @@ describe('Claude: the driver\'s spawn', () => {
       mkdirSync(join(tmp, '.claude'), { recursive: true })
       writeFileSync(join(tmp, '.claude', 'settings.json'), JSON.stringify({ includeCoAuthoredBy: false, hooks: { Stop: [] }, env: { X: '1' } }))
       const { setOneKindSource } = await import('./oneKind')
-      const { configureOpenServers } = await import('../openServers')
       setOneKindSource({ kind: () => true, instructions: () => 'REPO COPY' })
       try {
-        const project = { linkFrom: { host: 'h', workspaceId: 'w', by: 'thread', projectSector: 'purdue' } }
+        const project = { linkFrom: { host: 'h', workspaceId: 'w', by: 'thread', projectSector: 'cosmic' } }
         const flags = (options: Options): Record<string, unknown> => JSON.parse(options.extraArgs!.settings as string)
         const copy = (options: Options): boolean => JSON.stringify(options.systemPrompt ?? '').includes('REPO COPY')
         const atFull = await spawnOptions({ id: 'wf-7d', ...project, permission: 'auto' } as never)
@@ -557,10 +563,19 @@ describe('Claude: the driver\'s spawn', () => {
         expect(flags(below).disableAllHooks).toBe(false)
         // His hold on sends through his own servers, on for the job: no repo hook shares a CLI with a held send, so the
         // tier is not read at any access, and the thread has the copy and the trailer key instead.
-        const job = { id: 'ws-job', name: 'Job', sector: 'purdue' }
+        const job = { id: 'ws-job', name: 'Job', sector: 'cosmic' }
         configureOpenServers({ jobOf: () => job as never, settings: () => ({ holdOwnSends: true }), settingsNow: async () => ({ holdOwnSends: true }), workspacesOf: () => [], lifeosAddress: () => '', lifeosKeys: () => [] })
         const held = await spawnOptions({ id: 'wf-7f', ...project, permission: 'auto' } as never)
         expect([held.settingSources, flags(held).includeCoAuthoredBy, copy(held)]).toEqual([['user'], false, true])
+        // Purdue has its own rules: the bare root, every timer denied and no repo tier, at any access, until he opens its fence.
+        let purdue: { fenceServers?: boolean } = {}
+        configureOpenServers({ jobOf: () => ({ ...job, sector: 'purdue' }) as never, settings: () => purdue, settingsNow: async () => purdue, workspacesOf: () => [], lifeosAddress: () => '', lifeosKeys: () => [] })
+        const kept = await spawnOptions({ id: 'wf-7h', ...project, permission: 'auto' } as never)
+        expect([kept.env?.CLAUDE_CONFIG_DIR, kept.settingSources]).toEqual([join(root, CLAUDE_WORK_ROOTS, 'global'), ['user']])
+        expect(kept.disallowedTools).toEqual(expect.arrayContaining([...WORK_DENIED_TOOLS]))
+        purdue = { fenceServers: false }
+        const opened = await spawnOptions({ id: 'wf-7i', ...project, permission: 'auto' } as never)
+        expect([opened.env?.CLAUDE_CONFIG_DIR, opened.settingSources]).toEqual([join(root, CLAUDE_JOB_ROOTS, 'global'), ['user', 'project']])
         configureOpenServers(null)
         // A host with no skills root reads no tier at all: the copy and the trailer key still reach the thread.
         configureClaudeSkillRoots(null)

@@ -1470,11 +1470,14 @@ it('a code thread a job on another computer started here reads that job\'s home 
     const { workspaceIdOf } = await import('../../addons/scope')
     expect(workspaceIdOf(peer.registry, marked)).toBe(`~linked:repo|far:box:${owner.id}`)
     const start = () => peer.registry.withMarkedJob!(marked, peer.registry.markedJob!(marked)!, () => openServersFor('claude', marked, []))
-    // the home's settings, read at the start: every server of his, less the one he switched off there
+    const set = (patch: object) => box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true, fenceServers: false, ...patch }))
+    // this job is Purdue: nothing stored at its home, its threads on this computer are handed none
+    expect(await start()).toBeNull()
+    set({})
+    // he opened it there; the home's settings, read at the start: every server of his, less the one he switched off there
     expect(Object.keys((await start()) ?? {}).sort()).toEqual(['docs', 'tracker'])
     // outside a start the job reads as unanswered: nothing is handed on a guess
     expect(openServersFor('claude', marked, [])).toBeNull()
-    const set = (patch: object) => box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true, ...patch }))
     set({ serversOff: ['own:tracker'], holdOwnSends: true })
     expect(Object.keys((await start()) ?? {})).toEqual(['docs'])
     // his hold, asked of the home at the call
@@ -1519,7 +1522,7 @@ it('a stand-in follows what he switched off at the home for an add-on marked for
   await servers.refresh(row)
   expect(listed()).toEqual([here.id])
   // off for this workspace, at its home: the stand-in hides it from the next read on
-  box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true, serversOff: [here.id] }))
+  box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true, fenceServers: false, serversOff: [here.id] }))
   await servers.refresh(row)
   expect(listed()).toEqual([])
   // kept in this computer's settings, ids alone, so a restart while the home is silent turns nothing back on
@@ -1534,7 +1537,7 @@ it('a stand-in follows what he switched off at the home for an add-on marked for
   expect(restarted.off(peer.registry.listWorkspaces().find((w) => w.id === row.id)!, here)).toBe(true)
   // it answers again, and he switched it back on
   box.work.settings.set({ enabled: true })
-  box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true }))
+  box.store.setWorkspaceWorkSettings(owner.id, JSON.stringify({ mayUseDesktop: [], voice: false, windowsVm: true, fenceServers: false }))
   await servers.refresh(row)
   expect(listed()).toEqual([here.id])
   expect(peer.store.getSetting(TOLD_OFF_SETTING)).toBeNull()

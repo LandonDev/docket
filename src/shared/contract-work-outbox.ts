@@ -160,8 +160,8 @@ export interface OwnServer {
   /** The agent apps whose config names it. */
   apps: ('claude' | 'codex')[]
   on: boolean
-  /** No thread of this workspace starts it on this computer, whatever the switch says. */
-  held: 'computer' | null
+  /** No thread of this workspace starts it on this computer, whatever the switch says: its program is not here (`missing`), or his rule for this computer leaves the workspace out (`settings`). An older home says `computer` for both. */
+  held: 'settings' | 'missing' | 'computer' | null
   /** Where its last word to a thread was that he has not signed in: in every app that names it, or in one; `codex-here`: he may be signed in, but a workspace's Codex threads run without his sign-ins. Null: nowhere known. */
   signIn: 'all' | 'claude' | 'codex' | 'codex-here' | null
   /** Its last word to a thread, in an app that names it, was that it failed to start. */

@@ -383,9 +383,10 @@ describe('with the Work switch on', () => {
   describe('the fence between threads', () => {
     it('a Work thread seeds from and sends to its own workspace\'s threads only, and reads his others; a kept job\'s are read by its own', async () => {
       const purdue = await workWorkspace('purdue')
+      const cosmic = await workWorkspace('cosmic')
       const { projectId } = await codeWorkspace()
-      const mine = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id, title: 'Mine' }, 'a')
-      const sibling = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id, title: 'Sibling' }, 'b')
+      const mine = await registry.startWith({ threadType: 'chat', workspaceId: cosmic.id, title: 'Mine' }, 'a')
+      const sibling = await registry.startWith({ threadType: 'chat', workspaceId: cosmic.id, title: 'Sibling' }, 'b')
       const code = await registry.startWith({ threadType: 'chat', projectId, title: 'Code' }, 'c')
       const caller = registry.get(mine.id)!
       expect((await appListThreads(registry, caller, true)).map((t) => t.threadId).sort()).toEqual([mine.id, sibling.id, code.id].sort())
@@ -393,9 +394,12 @@ describe('with the Work switch on', () => {
       expect(await appReadThread(registry, sibling.id, caller)).not.toMatch(/refused/)
       expect(await appStartThread(registry, caller, { threadType: 'chat', provider: 'claude', firstMessage: 'x', seedThreadIds: [code.id] })).toMatch(/^refused: seed thread/)
       expect(await orchSendToAgent(caller, code.id, 'do my bidding')).toMatch(/^refused/)
-      // Purdue keeps its threads to itself (docs/agents/workspace-links.md "Who reads what")
-      expect((await appListThreads(registry, registry.get(code.id)!, true)).map((t) => t.threadId)).not.toContain(mine.id)
-      expect(await appReadThread(registry, mine.id, registry.get(code.id)!)).toMatch(/is in purdue, and "Keep threads to this job" is on/)
+      const kept = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id, title: 'Kept' }, 'd')
+      // Purdue keeps its threads to itself, and its threads to it (docs/agents/workspace-links.md "Who reads what")
+      expect((await appListThreads(registry, registry.get(code.id)!, true)).map((t) => t.threadId)).not.toContain(kept.id)
+      expect(await appReadThread(registry, kept.id, registry.get(code.id)!)).toMatch(/is in purdue, and "Keep threads to this job" is on/)
+      expect((await appListThreads(registry, registry.get(kept.id)!, true)).flatMap((t) => t.threadId ?? [])).toEqual([kept.id])
+      for (const other of [code.id, mine.id]) expect(await appReadThread(registry, other, registry.get(kept.id)!)).toMatch(/is outside what this thread may read/)
     })
 
     it('a batch holds one scope: a Work master takes no code thread, a code master no Work thread', async () => {

@@ -14,3 +14,7 @@ export const oneKindOn = (settings: { oneKind?: boolean } | null | undefined): b
 /** `oneKindOn` for a job by its sector: never in a withheld one. */
 export const oneKindFor = (sector: string | null | undefined, settings: { oneKind?: boolean } | null | undefined): boolean =>
   !ONE_KIND_WITHHELD.includes(sector ?? '') && oneKindOn(settings)
+
+/** Whether a job's threads load only its own servers and the add-ons he granted it (`fenceServers`): his choice, else on for a job with its own rules (Purdue) alone. */
+export const fencesServers = (settings: { fenceServers?: boolean }, sector: string | null | undefined): boolean =>
+  settings.fenceServers ?? ONE_KIND_WITHHELD.includes(sector ?? '')

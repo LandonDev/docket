@@ -12,6 +12,7 @@ import {
   sameJob,
   startedByHim,
   wholeMaster,
+  underOwnRules,
   mentionReachOf,
   sameScope,
   stampScope,
@@ -269,6 +270,18 @@ describe('whose press a master goes back to', () => {
     const line = rows({ id: 'top', isMaster: true }, { id: 'mid', isMaster: true, startedBy: 'top' }, { id: 'low', isMaster: true, startedBy: 'mid' })
     expect(planBegins(line, (id) => id !== 'top', 'low')).toBe('starter')
     expect(planBegins(line, () => true, 'low')).toBe('now')
+    // In a job with its own rules (Purdue) a master he started waits for his Start too, until he sets that master to start by itself.
+    expect(planBegins(get, () => true, 'his', true)).toBe('ask')
+    expect(planBegins(rows({ id: 'his', isMaster: true, threadRules: { standing: { askPlan: false } } }), () => true, 'his', true)).toBe('now')
+    const jobs = { ...facts, workspaces: () => [{ id: 'p', name: 'P', kind: 'work', sector: 'purdue' }, { id: 'c', name: 'C', kind: 'work', sector: 'cosmic' }] } as unknown as ScopeFacts
+    const of = (over: Partial<SessionMeta>) => underOwnRules(jobs, { id: 'm', workspaceId: null, projectId: null, ...over } as SessionMeta)
+    expect([of({ scope: 'work', workspaceId: 'p' }), of({ scope: 'work', workspaceId: 'c' }), of({ workspaceId: 'c' }), of({ linkFrom: { host: 'env_x', workspaceId: 'q', by: 'thread', projectSector: 'purdue' } })]).toEqual([true, false, false, true])
+    // A mark with no sector: its row here names it, linked or not; a job of another computer that no link copy names counts as one, until its home says.
+    const mark = (host: string, workspaceId: string) => of({ linkFrom: { host, workspaceId, by: 'thread' } })
+    const here = hostOf(jobs)
+    expect([mark(here, 'p'), mark(here, 'c'), mark('env_x', 'q')]).toEqual([true, false, true])
+    // A Work Chat has no job; a Work thread whose workspace is gone here had one nobody can name.
+    expect([of({ scope: 'work' }), of({ scope: 'work', workspaceId: 'gone' })]).toEqual([false, true])
   })
 
   it('his limit on the run plan follows the line of starters, and his nearest word stands', () => {
@@ -329,7 +342,7 @@ describe('the rule is the host\'s own, not a pillar', () => {
     expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../fleet/keptJobs', '../openServers', '../workRoot', './links/rows', './links/rule', './sessionRow', '@shared/antigravity', '@shared/catalog', '@shared/work', '@shared/work/msforms', '@shared/work/providers', 'node:fs', 'node:path'])
     expect(eager('sessionRow.ts')).toEqual([])
     // His own servers in a job's threads: the host's file, which the drivers load too. It reads his config when asked and loads nothing of Work.
-    expect(eager('../openServers.ts').sort()).toEqual(['./userServers', '@shared/userServers', '@shared/work/ids'])
+    expect(eager('../openServers.ts').sort()).toEqual(['./userServers', '@shared/userServers', '@shared/work/ids', '@shared/work/oneKind'])
     expect(eager('../userServers.ts').sort()).toEqual(['node:fs', 'node:os', 'node:path'])
     expect(eager('links/rule.ts')).toEqual([])
     expect(eager('links/rows.ts')).toEqual([])

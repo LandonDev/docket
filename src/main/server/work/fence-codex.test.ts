@@ -272,7 +272,8 @@ it("hands a job's thread his own config.toml servers in its thread config, from 
   ].join('\n'))
   let settings: { fenceServers?: boolean; serversOff?: string[] } = {}
   configureUserServers(new UserServerRules({ claudeJson: () => join(tmp, 'none.json'), codexToml: () => join(tmp, 'person', 'config.toml'), getSetting: () => JSON.stringify({ local: 'all' }), setSetting: () => {}, headless: true, workspaces: () => [], workspaceOf: () => null }))
-  configureOpenServers({ jobOf: () => ({ id: 'ws-job' }) as never, settings: () => settings, settingsNow: async () => settings, workspacesOf: () => ['ws-job'], lifeosAddress: () => 'https://life.example/mcp', lifeosKeys: () => [] })
+  let sector = 'cosmic'
+  configureOpenServers({ jobOf: () => ({ id: 'ws-job', sector }) as never, settings: () => settings, settingsNow: async () => settings, workspacesOf: () => ['ws-job'], lifeosAddress: () => 'https://life.example/mcp', lifeosKeys: () => [] })
   try {
     const errors: string[] = []
     const run = async (id: string): Promise<FakeProc> => {
@@ -312,6 +313,16 @@ it("hands a job's thread his own config.toml servers in its thread config, from 
     await new Promise((r) => setTimeout(r, 10))
     expect(fenced.killed).toBe(true)
     expect(errors.join(' ')).not.toMatch(/docs-key/)
+    // a job with its own rules (Purdue), nothing set: none of his servers and none of his AGENTS.md text, until he opens its fence
+    writeFileSync(join(tmp, 'person', 'AGENTS.md'), 'HIS STANDING WORDS')
+    sector = 'purdue'
+    settings = {}
+    const servedAndSaid = (proc: FakeProc) => [Object.keys((proc.starts[0].params.config as { mcp_servers: object }).mcp_servers).sort(), String(proc.starts[0].params.developerInstructions).includes('HIS STANDING WORDS')]
+    expect(servedAndSaid(await run('cx-purdue'))).toEqual([['app'], false])
+    settings = { fenceServers: false }
+    expect(servedAndSaid(await run('cx-purdue-open'))).toEqual([['app', 'docs', 'local'], true])
+    sector = 'cosmic'
+    rmSync(join(tmp, 'person', 'AGENTS.md'))
     // codex refuses one of his servers as handed: the thread starts without it, and from then on that name is a stranger's
     settings = {}
     refuseServer = 'docs'
@@ -332,6 +343,8 @@ it("hands a job's thread his own config.toml servers in its thread config, from 
 })
 
 it("hands a job's thread his own AGENTS.md text after the standing rule, from a home that still holds no such file, and a narrowed thread the rule alone", async () => {
+  const { configureOpenServers } = await import('../openServers')
+  configureOpenServers({ jobOf: () => null, ownRules: () => false, settings: () => ({}), settingsNow: async () => ({}), workspacesOf: () => [], lifeosAddress: () => '', lifeosKeys: () => [] })
   // he has none: the rule alone, as before
   expect(personCodexAgents(join(tmp, 'person'))).toBeNull()
   expect((await start({ id: 'cx-a0', scope: 'work' })).starts[0].params.developerInstructions).toBe(WORK_STANDING_RULE)
@@ -350,6 +363,9 @@ it("hands a job's thread his own AGENTS.md text after the standing rule, from a 
   // a reviewer inside the fence, and a code thread, are not handed it this way
   expect((await start({ id: 'cx-a2', scope: 'work', agentType: 'reviewer' } as never)).starts[0].params.developerInstructions).toBe(WORK_STANDING_RULE)
   expect((await start({ id: 'cx-a3' })).starts[0].params).not.toHaveProperty('developerInstructions')
+  // Work's mount not up: nobody can say whose thread it is, so it has the rule alone
+  configureOpenServers(null)
+  expect((await start({ id: 'cx-a4', scope: 'work' })).starts[0].params.developerInstructions).toBe(WORK_STANDING_RULE)
 })
 
 it('a Work thread is not started where its home cannot be kept', async () => {

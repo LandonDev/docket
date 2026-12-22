@@ -16,7 +16,7 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
-import { jobOfThread, oncePass, pullOnce, readAnswer, readRefusal, routineMayRun, workHomeOfSession, type ReadAnswer, type Reach, type ScopeFacts } from '../work/scope'
+import { oncePass, pullOnce, readAnswer, readerJob, readRefusal, routineMayRun, workHomeOfSession, type ReadAnswer, type Reach, type ScopeFacts } from '../work/scope'
 import { canPropose, linkRows, refusesProposal } from '../linkProposal'
 import { cappedHits, hitsOf, liveFirst } from './find'
 import { readGate, type KeptJob } from './keptJobs'
@@ -53,9 +53,11 @@ export async function fleetSees(
   return readAnswer(facts, { host: reader.host, fenced: reader.fenced, job, ...(reader.workspace ? { workspace: reader.workspace } : {}), ...(reader.routine !== undefined ? { routine: reader.routine } : {}) }, thread, pull)
 }
 
-/** What a list or a search leaves out, a line a job and never a thread: the job and why its threads are not there (work/scope.ts `readRefusal`). */
+/** What a list or a search leaves out, a line a job and never a thread: the job and why its threads are not there (work/scope.ts `readRefusal`). A reader whose own job has its own rules (Purdue) is left most of the list: one line says so, and names no job. */
 export function keptLines(answers: readonly ReadAnswer[]): string[] {
   const jobs = new Map<string, { n: number; line: string }>()
+  const own = answers.filter((a) => a.reach === 'state' && a.why === 'own-rules').length
+  if (own) jobs.set('', { n: own, line: readRefusal({ why: 'own-rules' }) })
   for (const a of answers) {
     if (a.reach !== 'state' || (a.why !== 'kept' && a.why !== 'unasked')) continue
     const had = jobs.get(a.job)
@@ -139,7 +141,7 @@ export class FleetThreads {
       scope: sessionScopeOf(session),
       fenced: fencedSession(session),
       sector: this.deps.sectorOf?.(session) ?? null,
-      ...(fencedSession(session) ? { job: jobOfThread(this.deps.facts(), session).job } : {}),
+      ...(fencedSession(session) ? { job: readerJob(this.deps.facts(), session) } : {}),
       ...(workspace ? { workspace } : {}),
       routine: routineMayRun({ session: (id) => this.deps.session(id) }, session.id)
     }

@@ -40,7 +40,8 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
   const [settings, confirm] = useState<Settings>();
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
-  const [opening, ask] = useState<(yes: boolean) => void>();
+  const ownRules = ONE_KIND_WITHHELD.includes(sector);
+  const turnOff = useTurnOff(PROJECT_KEEP_THREADS, ownRules, `${name}’s threads and your others can then read each other, quoted mail included.`);
   const transport = useEnvironmentStatuses().get(environmentId)?.transport;
   const read = settings !== undefined;
   useEffect(() => {
@@ -65,7 +66,6 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
     if (jobKey) putOneKind(jobKey, oneKindOn(answer));
   }
 
-  const ownRules = ONE_KIND_WITHHELD.includes(sector);
   if (failed) return (
     <div className="flex min-h-9 items-center justify-between gap-2">
       <span role="alert">Couldn’t read these switches.</span>
@@ -81,18 +81,27 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
           set={apart => set({ oneKind: !apart })} />
       )}
       <Row setting={PROJECT_KEEP_THREADS} on={settings && keepsThreads(settings, sector)}
-        line={on => on ? "Only this job and its linked repos read them" : "Every thread can read them"}
-        // Turned off for a job with its own rules, it opens what those rules kept: asked once.
-        before={on => on || !ownRules ? true : new Promise<boolean>(answer => ask(() => answer))}
+        // A job with its own rules has the wall both ways, so its line speaks of both.
+        line={on => ownRules ? on ? "Its threads and others don’t read each other" : "Its threads and others read each other"
+          : on ? "Only this job and its linked repos read them" : "Every thread can read them"}
+        before={turnOff.before}
         set={keepThreads => set({ keepThreads })} />
-      {opening && (
-        <ConfirmDialog title={`Turn off ${PROJECT_KEEP_THREADS.title}?`}
-          body={`Every thread can then read ${name}’s threads, quoted mail included.`}
-          confirmLabel="Turn off" onCancel={() => { opening(false); ask(undefined); }}
-          onConfirm={() => {}} onDone={() => { opening(true); ask(undefined); }} />
-      )}
+      {turnOff.dialog}
     </div>
   );
+}
+
+/** Turned off for a job with its own rules (Purdue), a switch opens what those rules kept: asked once, and in no other job. Shared with the Servers list's fence. */
+export function useTurnOff(setting: SettingEntry, ownRules: boolean, body: string) {
+  const [opening, ask] = useState<(yes: boolean) => void>();
+  return {
+    before: (on: boolean) => on || !ownRules ? true : new Promise<boolean>(answer => ask(() => answer)),
+    dialog: opening && (
+      <ConfirmDialog title={`Turn off ${setting.title}?`} body={body} confirmLabel="Turn off"
+        onCancel={() => { opening(false); ask(undefined); }}
+        onConfirm={() => {}} onDone={() => { opening(true); ask(undefined); }} />
+    ),
+  };
 }
 
 /** One switch of a job on this sheet: its name, the line that says what holds now, and the home's answer. Shared with the Servers list's own switches (WorkspaceServers.tsx). */

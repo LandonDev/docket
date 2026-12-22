@@ -11,7 +11,7 @@ const addon = (addonId: string, name: string, granted: boolean, tools: ReturnTyp
   addonId, name, workspaceId: null, forWork: false, lifeos: false, unreviewed: tools.length, enabled: true, granted, state: "ready", waiting: 0, sharedWith: [], tools, ...more,
 });
 
-/** The home's answer, in this preview alone: two add-ons and four of his own servers. */
+/** The home's answer, in this preview alone: two add-ons and his own servers. */
 function answer(scene: Scene) {
   const fenced = scene === "fenced";
   const none = scene === "none";
@@ -27,7 +27,8 @@ function answer(scene: Scene) {
       { name: "plant-photos", apps: ["claude", "codex"], on: true, held: null, signIn: "all" },
       { name: "rain-gauge", apps: ["claude", "codex"], on: true, held: null, signIn: null, failed: true },
       { name: "seed-swap", apps: ["claude", "codex"], on: true, held: null, signIn: "codex-here" },
-      { name: "soil-lab", apps: ["codex"], on: true, held: "computer", signIn: null },
+      { name: "soil-lab", apps: ["codex"], on: true, held: "settings", signIn: null },
+      { name: "tide-table", apps: ["claude", "codex"], on: true, held: "missing", signIn: null },
     ],
     fenced,
     hold: scene === "hold",
@@ -40,7 +41,7 @@ export function WorkspaceServersPreview({ scene = "open" }: { scene?: Scene }) {
   // The settings sheet's column: 448px less its 20px sides.
   return (
     <div className="w-[25.5rem] text-sm">
-      <WorkspaceServers environmentId="preview-box" workspaceId="garden" />
+      <WorkspaceServers environmentId="preview-box" workspaceId="garden" sector="garden" name="Garden" />
     </div>
   );
 }

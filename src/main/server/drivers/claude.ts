@@ -68,7 +68,7 @@ import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
 import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../skills/claudeRoots'
 import { userServersHeldBack } from '../userServers'
-import { noteOwnServers, openServersFor, ownHoldAtStart, ownSendHeld, ownServerGone, ownServerRefusal, startedWithRepoHooks } from '../openServers'
+import { noteOwnServers, openServersFor, ownHoldAtStart, ownRulesAtStart, ownSendHeld, ownServerGone, ownServerRefusal, startedWithRepoHooks } from '../openServers'
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
@@ -2346,8 +2346,8 @@ export const claudeDriver: HarnessDriver = {
     const narrowed = session.scope === 'work' ? harnessDeniedOf(session.id) : []
     // A job's thread: inside the fence and not narrowed, a reviewer, a review seat, a model-test attempt or the sister.
     // It has his listed settings (skills/claudeRoots.ts, the job root), Claude's own timers and, in a repo at full
-    // access, the repo's own tier (`jobThreadTier`).
-    const jobThread = fencedSession(session) && !narrowed.length && session.agentType !== 'reviewer' && !isFenced(session.id) && !isReviewSeat(session.id) && !sisterHooks.current?.masterOf(session.id)
+    // access, the repo's own tier (`jobThreadTier`). Not in a job with its own rules (Purdue) until he opens its fence.
+    const jobThread = fencedSession(session) && !ownRulesAtStart(session) && !narrowed.length && session.agentType !== 'reviewer' && !isFenced(session.id) && !isReviewSeat(session.id) && !sisterHooks.current?.masterOf(session.id)
     const skillRoot = claudeSkillRootFor(session, jobThread ? 'job' : 'work')
     // The generation the CLI last loaded: its spawn's (a warm process's spawn when adopted), then each reload's.
     let skillsGeneration: string | null = null

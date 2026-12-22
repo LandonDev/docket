@@ -48,6 +48,21 @@ afterEach(() => {
 })
 
 describe('his own MCP servers on a computer', () => {
+  it('looks a bare command up on the PATH the agent apps get: one found nowhere is not started and is said to be missing, one with a PATH of its own is tried', () => {
+    writeFileSync(join(dir, '.claude.json'), JSON.stringify({ mcpServers: { here: { command: 'npx' }, gone: { command: 'uvx' }, own: { command: 'uvx', env: { Path: '/opt/tools' } } } }))
+    writeFileSync(join(dir, 'config.toml'), '[mcp_servers.gone]\ncommand = "uvx"\n\n[mcp_servers.own]\ncommand = "uvx"\n\n[mcp_servers.own.env]\nPATH = "/opt/tools"\n')
+    const of = (onPath?: (command: string) => boolean) => new UserServerRules({ claudeJson: () => join(dir, '.claude.json'), codexToml: () => join(dir, 'config.toml'), getSetting: () => null, setSetting: () => {}, headless: false, workspaces: () => [], workspaceOf: () => null, ...(onPath ? { onPath } : {}) })
+    const rules = of((command) => command === 'npx')
+    expect(rules.list().servers.map((s) => [s.name, s.missing])).toEqual([['gone', true], ['here', false], ['own', false]])
+    for (const app of ['claude', 'codex'] as const) {
+      expect(rules.heldBack(app, thread('w1'))).toEqual(['gone'])
+      expect(rules.heldBackIn(app, dir, ['w1'])).toEqual(['gone'])
+      expect(rules.absentHere(app, dir)).toEqual(['gone'])
+    }
+    // the PATH not known: every one is tried, as before
+    expect(of().heldBack('claude', thread('w1'))).toEqual([])
+  })
+
   it('lists each stdio server once, with the apps that name it, the rule in force and whether its file is here, and never its command line', () => {
     expect(make().list()).toEqual({
       servers: [

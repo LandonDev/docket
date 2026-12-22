@@ -137,7 +137,7 @@ describe('his own MCP servers', () => {
   })
 
   const entries = claudeUserServers(CLAUDE)
-  const missing = (command: string): boolean => command.startsWith('/Applications/')
+  const missing = ({ command }: { command: string }): boolean => command.startsWith('/Applications/')
   const rules = (given: Record<string, UserServerRule> = {}): Map<string, UserServerRule> => new Map(Object.entries(given))
 
   it('holds back on a headless host every server he has not turned on for the workspace, and one whose file is missing', () => {
