@@ -98,7 +98,7 @@ it("a read that failed asks again by itself as the home comes back", async () =>
 });
 
 it("a read that fails is one line with one Retry, and a retry reads again", async () => {
-  const request = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(settings({ oneKind: true }));
+  const request = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(settings({ oneKind: false }));
   mount(request);
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   expect(isOn(await toggle(KIND))).toBe(true);
