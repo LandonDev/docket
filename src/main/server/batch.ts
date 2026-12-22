@@ -2087,7 +2087,7 @@ export class Batches {
   /** The list a job's master with no repo held before the ship steps it holds now, once those are no longer its own. */
   private shipLeft(row: StoredBatch, ship: ProjectShip | null): BatchStepSpec[] | null {
     if (!row.shipOf || row.shipOf === ship?.id || !row.priorSteps) return null
-    return sessionScopeOf(this.deps.registry.get(row.masterId) ?? {}) === 'work' ? row.priorSteps : null
+    return sessionScopeOf(this.stored(row.masterId) ?? {}) === 'work' ? row.priorSteps : null
   }
 
   /** A step of the end's running now; the land step runs from the first landing until the end closes it, and is none. */
