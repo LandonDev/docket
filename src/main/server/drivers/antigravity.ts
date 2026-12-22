@@ -14,6 +14,7 @@ import { guardInstanceEnv, THREAD_MARK } from '../processGuard'
 import { expandSlashRefs } from '../slash'
 import { systemPromptMechanics } from '../threads'
 import { harnessDeniedOf } from '../work/narrowing'
+import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessEnv, resolveAgyBinary, threadCaps } from './binaries'
 import { AgySessionLost, startAgyEngine, type AgyEngine, type AgyTurnEnd } from './harness/antigravityEngine'
 import { sessionLogPath } from './harness/antigravityOutcome'
@@ -82,7 +83,10 @@ export const antigravityDriver: HarnessDriver = { id: 'antigravity', start }
  * words ahead of its first prompt after each start.
  */
 export function antigravitySystemPrompt(session: SessionMeta): string | null {
-  return systemPromptMechanics(session)
+  // A thread inside the fence holds its standing rule here too, where a compaction does not reach (work/preamble.ts),
+  // as Claude's system prompt and Codex's developer instructions do.
+  const words = [systemPromptMechanics(session), fencedSession(session) ? WORK_STANDING_RULE : null].filter((part): part is string => !!part)
+  return words.length ? words.join('\n\n') : null
 }
 
 /**

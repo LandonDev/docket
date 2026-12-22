@@ -195,6 +195,29 @@ export function reviewSeatCodexHome(seatId: string, root: string | null = harnes
 /** The person's own Codex home, whose sign-in a Work home links. */
 const personCodexHome = (): string => process.env.CODEX_HOME || join(homedir(), '.codex')
 
+/** The most of his AGENTS.md a job's thread is handed: Codex's own cap on a project's instruction files (`project_doc_max_bytes`). */
+export const CODEX_AGENTS_MAX = 32 * 1024
+/**
+ * His own standing words for Codex (`AGENTS.override.md`, else `AGENTS.md`, of his Codex home), for a job's thread:
+ * its Work home holds neither file (an agent's shell could write one there), so Docket reads his and hands the text
+ * over in the thread's developer instructions. Null when he has none, it is empty or it does not read; cut at
+ * `CODEX_AGENTS_MAX`.
+ */
+export function personCodexAgents(personHome: string = personCodexHome()): string | null {
+  for (const name of ['AGENTS.override.md', 'AGENTS.md']) {
+    try {
+      const text = readFileSync(join(personHome, name), 'utf8').trim()
+      if (text) return text.length > CODEX_AGENTS_MAX ? text.slice(0, CODEX_AGENTS_MAX) : text
+    } catch {
+      // not there
+    }
+  }
+  return null
+}
+
+/** A thread's developer instructions inside the fence: the standing rule first, then his own standing words where the thread is a job's (not narrowed, no seat). */
+export const codexWorkInstructions = (agents: string | null): string => (agents ? `${WORK_STANDING_RULE}\n\nThe owner's own standing instructions for Codex (his AGENTS.md):\n\n${agents}` : WORK_STANDING_RULE)
+
 /**
  * The Work home, made or put back as the app keeps it: its config.toml
  * rewritten whole, every tool source an agent may have written removed, and
@@ -1728,7 +1751,8 @@ export const codexDriver: HarnessDriver = {
           approvalPolicy: trial ? 'never' : (narrow?.approvalPolicy ?? APPROVAL_POLICY[session.permission]),
           sandbox: trial ? 'workspace-write' : (narrow?.sandbox ?? SANDBOX[session.permission]),
           // A Work thread's standing rule, where a compaction does not reach (work/preamble.ts).
-          ...(work ? { developerInstructions: WORK_STANDING_RULE } : {}),
+          // A job's thread has his own AGENTS.md text with it (`personCodexAgents`); a narrowed thread the rule alone.
+          ...(work ? { developerInstructions: codexWorkInstructions(narrow || session.agentType === 'reviewer' ? null : personCodexAgents()) } : {}),
           config: {
             // The structured-question tool (request_user_input) is
             // feature-gated off by default — without it the model dumps

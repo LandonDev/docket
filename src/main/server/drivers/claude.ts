@@ -678,6 +678,50 @@ export function claudeExtraArgs(
 
 /** Built-in tools a Work thread never gets: Claude's own schedules (routines replace them, and a cloud routine runs with the account's connectors), and its channels to sessions outside this thread's fence. */
 export const WORK_DENIED_TOOLS: readonly string[] = ['CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'ScheduleWakeup', 'SendMessage', 'ListAgents']
+/** Claude's own timers: a wake-up and a schedule that fire inside the thread's own CLI and reach nothing outside it. A job's thread that is not narrowed has them (`/loop`, a master that checks back by itself). */
+export const CLAUDE_TIMER_TOOLS: readonly string[] = ['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup']
+/** What a job's thread is denied: a cloud routine (it runs with the account's connectors) and the channels to sessions outside its fence. */
+export const JOB_DENIED_TOOLS: readonly string[] = WORK_DENIED_TOOLS.filter((tool) => !CLAUDE_TIMER_TOOLS.includes(tool))
+
+/**
+ * What a job's thread has beyond the bare fence (docs/agents/work-scope.md "The fence"), said by the driver for a
+ * thread inside the fence that no pillar narrowed and that is no reviewer, seat, attempt or sister:
+ *  - Claude's own timers (`CLAUDE_TIMER_TOOLS`);
+ *  - `repoTier`: the settings tier of its folder too (the repo's CLAUDE.md with its nested files, its `.claude`
+ *    skills, commands, agents and settings). That tier holds the repo's hooks, which run a command with no ask, and
+ *    an agent can write one: so only for a thread in a repo's checkout at full access, where its own shell already
+ *    runs any command unasked. Below full access the tier is not read and no hook of the repo runs. The folder's
+ *    `.mcp.json`, a plugin's server and a connector stay cut as before (`strictMcpConfig`, the hook).
+ */
+export interface JobThread {
+  repoTier: boolean
+}
+/**
+ * A repo's word on commit trailers, for a job's thread in its checkout that does not read the repo's tier (below full
+ * access): `includeCoAuthoredBy` and the two lines of `attribution` from the folder's `.claude/settings.json`, and no
+ * other key of it. So a repo that forbids AI trailers is heard at every access. Empty when the file has neither.
+ */
+export function repoTrailerSettings(cwd: string, read: (path: string) => string = (path) => readFileSync(path, 'utf8')): Record<string, unknown> {
+  let file: unknown
+  try {
+    file = JSON.parse(read(join(cwd, '.claude', 'settings.json')))
+  } catch {
+    return {}
+  }
+  if (!file || typeof file !== 'object' || Array.isArray(file)) return {}
+  const settings = file as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  if (Object.hasOwn(settings, 'includeCoAuthoredBy') && typeof settings.includeCoAuthoredBy === 'boolean') out.includeCoAuthoredBy = settings.includeCoAuthoredBy
+  const attribution = Object.hasOwn(settings, 'attribution') ? settings.attribution : null
+  if (attribution && typeof attribution === 'object' && !Array.isArray(attribution)) {
+    const lines = Object.fromEntries(Object.entries(attribution as Record<string, unknown>).filter(([name, line]) => (name === 'commit' || name === 'pr') && typeof line === 'string'))
+    if (Object.keys(lines).length) out.attribution = lines
+  }
+  return out
+}
+
+/** Whether a job's thread reads its folder's own tier: a code thread (a project thread, one a job's thread started) at full access. Never a thread in a job's own folder. */
+export const jobThreadTier = (session: { scope?: 'code' | 'work' | null; permission?: string | null }): boolean => session.scope !== 'work' && session.permission === 'auto'
 
 /** `mcp__<server>__<tool>`: the server's name, or null for a tool that is not an MCP server's. */
 export function mcpServerOfTool(toolName: string): string | null {
@@ -704,8 +748,8 @@ function registeredTools(server: unknown): Set<string> | null {
  * name beginning like ours (`app__x`) gains nothing by it. A denied built-in
  * never passes.
  */
-export function workToolRefusal(toolName: string, servers: Readonly<Record<string, unknown>>): string | null {
-  if (WORK_DENIED_TOOLS.includes(toolName)) return `${toolName} is not available in this thread.`
+export function workToolRefusal(toolName: string, servers: Readonly<Record<string, unknown>>, deniedTools: readonly string[] = WORK_DENIED_TOOLS): string | null {
+  if (deniedTools.includes(toolName)) return `${toolName} is not available in this thread.`
   if (!toolName.startsWith('mcp__')) return null
   for (const [name, server] of Object.entries(servers)) {
     const prefix = `mcp__${name}__`
@@ -753,16 +797,20 @@ export function fenceWorkOptions(
   /** Built-ins a pillar denies this thread alone, read at the spawn (narrowing.ts `harnessDeniedOf`). */
   denied: readonly string[] = [],
   /** Why one of his own servers is not among this thread's, by its name, in his terms (a switch of his, never a grant to ask for); null for a name that is not his (openServers.ts `ownServerRefusal`). The refusal stands either way: these are its words. */
-  absent: (server: string) => string | null | Promise<string | null> = () => null
+  absent: (server: string) => string | null | Promise<string | null> = () => null,
+  /** What a job's thread has beyond the bare fence (`JobThread`); null for a narrowed thread, a reviewer and every other bare one. Never with `denied`. */
+  job: JobThread | null = null
 ): Options {
   // A marked code thread is fenced as a Work thread is (fencedSession, docs/agents/workspace-links.md).
   if (!fencedSession(session)) return options
+  if (denied.length) job = null
+  const deniedTools = job ? JOB_DENIED_TOOLS : WORK_DENIED_TOOLS
   const servers = { ...(options.mcpServers ?? {}) }
   // A narrowed thread (some pillar denies it anything) also keeps only the app tools narrowing.ts lists.
   const deniedHere = (toolName: string): string | null => (denied.includes(toolName) ? `${toolName} is not available in this thread.` : denied.length ? narrowedToolRefusal(toolName) : null)
   const fence = async (hookInput: unknown): Promise<HookJSONOutput> => {
     const toolName = (hookInput as { tool_name?: unknown }).tool_name
-    let why = typeof toolName === 'string' ? (deniedHere(toolName) ?? workToolRefusal(toolName, servers)) : null
+    let why = typeof toolName === 'string' ? (deniedHere(toolName) ?? workToolRefusal(toolName, servers, deniedTools)) : null
     if (typeof toolName === 'string' && why && !deniedHere(toolName)) {
       // A tool of a server this thread does not have: if the server is one of his, the words say which switch of his keeps it out.
       const server = mcpServerOfTool(toolName)
@@ -773,10 +821,11 @@ export function fenceWorkOptions(
     return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
   }
   options.strictMcpConfig = true
-  options.settingSources = root?.work ? ['user'] : []
+  // The user tier is the thread's own root. A job's thread in a repo at full access reads the repo's tier too (`JobThread`).
+  options.settingSources = root?.work ? (job?.repoTier ? ['user', 'project'] : ['user']) : []
   options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
   options.hooks = { ...(options.hooks ?? {}), PreToolUse: [{ hooks: [fence] }, ...(options.hooks?.PreToolUse ?? [])] }
-  options.disallowedTools = [...new Set([...(options.disallowedTools ?? []), ...WORK_DENIED_TOOLS, ...denied])]
+  options.disallowedTools = [...new Set([...(options.disallowedTools ?? []), ...deniedTools, ...denied])]
   // The rule a compaction must not take: whose word counts, and that nothing leaves by shell (work/preamble.ts).
   const prompt = options.systemPrompt
   if (prompt && typeof prompt === 'object' && !Array.isArray(prompt) && 'preset' in prompt) options.systemPrompt = { ...prompt, append: prompt.append ? `${prompt.append}\n\n${WORK_STANDING_RULE}` : WORK_STANDING_RULE }
@@ -2263,7 +2312,13 @@ export const claudeDriver: HarnessDriver = {
     // swap in this thread's account's token and read the limit headers.
     const { url: endpoint } = await routedEndpointFor('claude', { thread: session.id, route: ctx.route ?? null, model: session.model })
     // The skills store's owned config dir for this thread's scope: the CLI reads the store, and only the store.
-    const skillRoot = claudeSkillRootFor(session)
+    // What a pillar denies this thread (narrowing.ts): any at all and it is a narrowed thread, which keeps the bare fence.
+    const narrowed = session.scope === 'work' ? harnessDeniedOf(session.id) : []
+    // A job's thread: inside the fence and not narrowed, a reviewer, a review seat, a model-test attempt or the sister.
+    // It has his listed settings (skills/claudeRoots.ts, the job root), Claude's own timers and, in a repo at full
+    // access, the repo's own tier (`jobThreadTier`).
+    const jobThread = fencedSession(session) && !narrowed.length && session.agentType !== 'reviewer' && !isFenced(session.id) && !isReviewSeat(session.id) && !sisterHooks.current?.masterOf(session.id)
+    const skillRoot = claudeSkillRootFor(session, jobThread ? 'job' : 'work')
     // The generation the CLI last loaded: its spawn's (a warm process's spawn when adopted), then each reload's.
     let skillsGeneration: string | null = null
 
@@ -2430,11 +2485,23 @@ export const claudeDriver: HarnessDriver = {
       if (held.length) options.extraArgs = claudeExtraArgs(session, held)
     }
     // A project thread born the one kind reads its repo's CLAUDE.md, which the fence's user-only tier never loads
-    // (work/oneKind.ts). Before the fence, so the standing rule stays last.
-    withRepoInstructions(options, session)
+    // (work/oneKind.ts). Before the fence, so the standing rule stays last. A job's thread that reads the repo's own
+    // tier (`jobThreadTier`) has the file itself, with its nested files: no copy beside it.
+    const repoTier = jobThread && jobThreadTier(session)
+    if (!repoTier) withRepoInstructions(options, session)
+    // Below full access the repo's tier is not read: its word on commit trailers is carried alone (`repoTrailerSettings`).
+    if (jobThread && !repoTier && session.scope !== 'work' && options.extraArgs?.settings) {
+      const trailers = repoTrailerSettings(session.cwd)
+      if (Object.keys(trailers).length) {
+        try {
+          options.extraArgs = { ...options.extraArgs, settings: JSON.stringify({ ...(JSON.parse(options.extraArgs.settings) as Record<string, unknown>), ...trailers }) }
+        } catch {
+          // flag settings that do not read are left as built
+        }
+      }
+    }
     // His own servers a job's thread is handed (openServers.ts), under his switches for the job: none for a
     // narrowed thread, a model-test attempt, a reviewer or the sister, and never under a name one of the app's own bears.
-    const narrowed = session.scope === 'work' ? harnessDeniedOf(session.id) : []
     const mayOpen = fencedSession(session) && !isFenced(session.id) && !isReviewSeat(session.id) && !sisterHooks.current?.masterOf(session.id)
     const handed = mayOpen ? openServersFor('claude', session, narrowed) : null
     for (const [name, config] of Object.entries(handed ?? {})) {
@@ -2457,7 +2524,7 @@ export const claudeDriver: HarnessDriver = {
         const allowed = mac ? await confirmFarDesktop(session, mac) : mayUseFarDesktop(session, null)
         return allowed ? null : `${toolName} is not available: this workspace may not use that Mac (its Work settings).`
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
-    }, narrowed, (server) => (mayOpen ? ownServerRefusal('claude', session, server, narrowed) : null))
+    }, narrowed, (server) => (mayOpen ? ownServerRefusal('claude', session, server, narrowed) : null), jobThread ? { repoTier } : null)
     // His hold on sends through his own servers, after the fence: such a call waits for his press (openServers.ts).
     if (mine.length) options.hooks = { ...(options.hooks ?? {}), PreToolUse: [...(options.hooks?.PreToolUse ?? []), { hooks: [holdOwnSends(mine, (tool) => ownSendHeld(session, tool), (req) => ctx.requestApproval(req))] }] }
     // A master's sister (docs/agents/sister.md): her options replace all of the above, last, so nothing added survives.

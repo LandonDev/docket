@@ -22,6 +22,7 @@ import { fencedSession } from '@shared/work/ids'
 import { bridgeMcpConfig } from '../apptools'
 import { httpAppTools } from './harness/httpAppTools'
 import { harnessDeniedOf } from '../work/narrowing'
+import { WORK_STANDING_RULE } from '../work/preamble'
 import { expandSlashRefs } from '../slash'
 import { museConfigDirFor, museDirKind, museSkillsFor, museWorkDirs, museWorkRefusal, recaptureMuseDir, type MuseWorkDirs } from '../museConfigDirs'
 import { exitWords, spawnMuseHost, type MuseHost } from './harness/museHost'
@@ -102,6 +103,9 @@ const movable = (item: Item): boolean => item.kind === 'subagent' || item.kind =
 /** TEMP_CODE_MUSE_TRACE=1 logs one line per frame each way. */
 const TRACE = process.env.TEMP_CODE_MUSE_TRACE === '1'
 
+/** A message with the fence's standing rule ahead of it: what a Muse thread inside the fence reads after a compaction. */
+export const museWithStandingRule = (text: string): string => `${WORK_STANDING_RULE}\n\n${text}`
+
 async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const { session, emit } = ctx
   const translator = createTranslator(ctx)
@@ -111,6 +115,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   // git repo as the primary root and cwd, its folder an extra root. The dirs are put back before every `muse serve`.
   // A marked code thread runs inside the same fence (fencedSession, docs/agents/workspace-links.md).
   const work = fencedSession(session)
+  /** A compaction ended since the rule was last said: the next message carries it (see `onItem`). */
+  let ruleOwed = false
   const workRefusal = work ? museWorkRefusal() : null
   if (workRefusal) throw new Error(workRefusal)
   const narrowRefusal = work ? museNarrowRefusal(harnessDeniedOf(session.id)) : null
@@ -293,6 +299,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     if (item.kind === 'compaction') {
       if (phase === 'started') emit({ type: 'compaction', phase: 'start', trigger: item.trigger === 'manual' ? 'manual' : 'auto' })
       else if (phase === 'completed') {
+        // Muse has no standing place for a thread's own words: a thread inside the fence is told its rule again with
+        // the first message after each compaction, which may have taken the first message's (work/preamble.ts).
+        if (work) ruleOwed = true
         emit({
           type: 'compaction',
           phase: item.outcome === 'failed' ? 'failed' : 'done',
@@ -549,7 +558,11 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     async send(text: string, attachments: Attachment[] = [], opts: SendOpts = {}): Promise<void> {
       if (disposed || !host?.alive()) throw new Error('muse serve is gone')
       // A /skill in the message is a pointer to the skill Muse lists itself (slash.ts).
-      const input = await turnInput(opts.literal ? text : await expandSlashRefs('muse', session.cwd, text), attachments)
+      // The standing rule, owed since a compaction (`ruleOwed`): ahead of this message, once.
+      const owed = ruleOwed
+      ruleOwed = false
+      const said = opts.literal ? text : await expandSlashRefs('muse', session.cwd, text)
+      const input = await turnInput(owed ? museWithStandingRule(said) : said, attachments)
       // A host send asks once more at the point of handing off: his Stop during the skill lookup wins, and nothing is opened.
       if (opts.still && !opts.still()) throw new SendStoodDown()
       const effort = reasoningEffortOf(session.reasoning)

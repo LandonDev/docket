@@ -67,6 +67,61 @@ export const CLAUDE_WORK_DROP: readonly string[] = ['agents', 'commands', 'rules
 export const CLAUDE_COPIED_FILES: readonly string[] = ['.claude.json', 'settings.json', '.credentials.json', 'CLAUDE.md']
 /** A Work root's own settings.json: the CLI reads it as the user's, and it turns the account's connectors off. */
 export const CLAUDE_WORK_SETTINGS = { disableClaudeAiConnectors: true } as const
+
+// ── a job's root: his settings, by a list ─────────────────────────────────
+// A job's thread that no pillar narrowed (docs/agents/work-scope.md "The
+// fence") runs under a root of its own kind: the Work root's links, and with
+// them his commands, agents, rules files, output styles and plans, and a
+// settings.json that carries the keys of his own named below. So `/name`
+// works there, a rule he allowed or denied holds, and his word on commit
+// trailers is read. What a tool or an instruction could ride in on stays out
+// as before: his hooks, his plugins (and their servers), his env and every
+// MCP key. A narrowed thread (a mail chat), a reviewer and a thread whose job
+// cannot be named keep the bare Work root.
+
+/** Where the job roots live, one per skills scope. */
+export const CLAUDE_JOB_ROOTS = 'claude-config-job'
+/** Every entry of the person's dir a job root links: the Work root's, and the folders the CLI reads his commands, agents, rules, output styles and plans from. */
+export const CLAUDE_JOB_LINKS: readonly string[] = [...CLAUDE_WORK_LINKS, 'commands', 'agents', 'rules', 'output-styles', 'plans']
+/** Entries a job root never keeps, link or not: where a hook, a plugin or a managed setting would be read from. */
+export const CLAUDE_JOB_DROP: readonly string[] = ['plugins', 'workflows', 'hooks', 'settings.local.json', 'managed-settings.json']
+/** The keys of his own settings.json a job root's carries: none can start a program, load a plugin or name a server. */
+export const CLAUDE_JOB_SETTING_KEYS: readonly string[] = ['includeCoAuthoredBy', 'attribution', 'outputStyle', 'language']
+/** The lists of his `permissions` a job root's carries: his rules for what is allowed, denied and asked. Not `defaultMode` or `additionalDirectories`: the thread's access and folders are Docket's to set. */
+export const CLAUDE_JOB_PERMISSION_KEYS: readonly string[] = ['allow', 'deny', 'ask']
+
+/** A job root's settings.json from his own, read as text: the Work root's, and of his keys the listed ones alone. A file that does not read gives the Work root's. */
+export function claudeJobSettings(personSettings: string | null): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...CLAUDE_WORK_SETTINGS }
+  let his: unknown
+  try {
+    his = personSettings === null ? null : JSON.parse(personSettings)
+  } catch {
+    return out
+  }
+  if (!his || typeof his !== 'object' || Array.isArray(his)) return out
+  const settings = his as Record<string, unknown>
+  for (const key of CLAUDE_JOB_SETTING_KEYS) {
+    const value = settings[key]
+    if (!Object.hasOwn(settings, key)) continue
+    // A flag, a name, or the two lines of `attribution`: nothing nested deeper is carried.
+    if (typeof value === 'boolean' || typeof value === 'string') out[key] = value
+    else if (key === 'attribution' && value && typeof value === 'object' && !Array.isArray(value)) {
+      const lines = Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([name, line]) => (name === 'commit' || name === 'pr') && typeof line === 'string'))
+      if (Object.keys(lines).length) out[key] = lines
+    }
+  }
+  const permissions = Object.hasOwn(settings, 'permissions') ? settings.permissions : null
+  if (permissions && typeof permissions === 'object' && !Array.isArray(permissions)) {
+    const kept: Record<string, string[]> = {}
+    for (const key of CLAUDE_JOB_PERMISSION_KEYS) {
+      const rules = (permissions as Record<string, unknown>)[key]
+      if (Object.hasOwn(permissions, key) && Array.isArray(rules)) kept[key] = rules.filter((rule): rule is string => typeof rule === 'string')
+    }
+    if (Object.keys(kept).length) out.permissions = kept
+  }
+  return out
+}
 /** The placeholder the gateway replaces with the thread's account. */
 export const ROUTED_OAUTH = 'routed'
 /** The name Claude Code keeps under skills/ for its account-synced skills (skillProblem refuses it for a new skill). */
@@ -198,14 +253,18 @@ export function ensureClaudeRoot(deps: ClaudeRootDeps): string {
  * else of the person's (a root an older rule made) goes; what the CLI wrote
  * here for itself stays.
  */
-export function ensureClaudeWorkRoot(deps: ClaudeRootDeps): string {
+export function ensureClaudeWorkRoot(deps: ClaudeRootDeps, kind: 'work' | 'job' = 'work'): string {
   const personDir = deps.personDir ?? personClaudeDir()
   const log = deps.log ?? defaultLog
   const copies = deps.copies ?? JUNCTIONS
-  const dir = join(deps.root, CLAUDE_WORK_ROOTS, deps.scope)
+  // A job root (see `CLAUDE_JOB_ROOTS`) is the same root with a longer list of links and his listed settings.
+  const job = kind === 'job'
+  const links = job ? CLAUDE_JOB_LINKS : CLAUDE_WORK_LINKS
+  const drop = job ? CLAUDE_JOB_DROP : CLAUDE_WORK_DROP
+  const dir = join(deps.root, job ? CLAUDE_JOB_ROOTS : CLAUDE_WORK_ROOTS, deps.scope)
   mkdirSync(dir, { recursive: true })
   mkdirSync(join(personDir, 'projects'), { recursive: true })
-  for (const name of CLAUDE_WORK_LINKS) {
+  for (const name of links) {
     const path = join(dir, name)
     // The person's standing instructions are the person's file, never one written in its place here (a copy in step is theirs).
     if (name === 'CLAUDE.md' && lstatOrNull(path) && !lstatOrNull(path)!.isSymbolicLink() && !(copies && copiedNames(dir).includes(name))) {
@@ -218,9 +277,9 @@ export function ensureClaudeWorkRoot(deps: ClaudeRootDeps): string {
     else if (copies && copiedNames(dir).includes(name)) syncCopy(path, join(personDir, name), log)
   }
   for (const name of readdirSync(dir)) {
-    if (name === 'skills' || name === COPY_STAMPS || CLAUDE_WORK_LINKS.includes(name)) continue
+    if (name === 'skills' || name === COPY_STAMPS || links.includes(name)) continue
     const path = join(dir, name)
-    if (CLAUDE_WORK_DROP.includes(name)) {
+    if (drop.includes(name)) {
       rmSync(path, { recursive: true, force: true })
       log(`${path} removed: a Work root holds no ${name}`)
       continue
@@ -228,11 +287,19 @@ export function ensureClaudeWorkRoot(deps: ClaudeRootDeps): string {
     // Nothing else here may point out of the root: a link is the person's entry under another name.
     if (lstatOrNull(path)?.isSymbolicLink()) {
       rmSync(path, { force: true })
-      log(`${path} was a link; a Work root links only ${CLAUDE_WORK_LINKS.join(', ')}`)
+      log(`${path} was a link; this root links only ${links.join(', ')}`)
     }
   }
   const settings = join(dir, 'settings.json')
-  const want = `${JSON.stringify(CLAUDE_WORK_SETTINGS, null, 2)}\n`
+  let his: string | null = null
+  if (job) {
+    try {
+      his = readFileSync(join(personDir, 'settings.json'), 'utf8')
+    } catch {
+      // he has none
+    }
+  }
+  const want = `${JSON.stringify(job ? claudeJobSettings(his) : CLAUDE_WORK_SETTINGS, null, 2)}\n`
   let have: string | null = null
   try {
     have = readFileSync(settings, 'utf8')
@@ -345,13 +412,17 @@ export interface ClaudeSkillRoot {
 }
 
 /** The owned root a thread's CLI runs under, made or refreshed now; null when unconfigured. A Work thread gets its scope's Work root. */
-export function claudeSkillRootFor(session: { workspaceId: string | null; projectId: string | null; cwd: string; scope?: 'code' | 'work'; linkFrom?: { by: string } }): ClaudeSkillRoot | null {
+export function claudeSkillRootFor(
+  session: { workspaceId: string | null; projectId: string | null; cwd: string; scope?: 'code' | 'work'; linkFrom?: { by: string } },
+  /** For a thread inside the fence: `job` gives it the job root (his listed settings); absent, the bare Work root. The driver says which (drivers/claude.ts): never `job` for a narrowed thread or a reviewer. */
+  kind: 'work' | 'job' = 'work'
+): ClaudeSkillRoot | null {
   if (!configured) return null
   const workspaceId = configured.scopeOf(session)
   const pointer = configured.pointers.path('claude', workspaceId)
   const deps = { root: configured.root, scope: scopeKeyOf(workspaceId), pointer, log: configured.log }
   // A marked code thread too (fencedSession): it runs inside Work's fence.
-  if (fencedSession(session)) return { dir: ensureClaudeWorkRoot(deps), workspaceId, work: true }
+  if (fencedSession(session)) return { dir: ensureClaudeWorkRoot(deps, kind), workspaceId, work: true }
   return { dir: ensureClaudeRoot(deps), workspaceId }
 }
 
@@ -364,6 +435,6 @@ export function claudeSkillsGeneration(workspaceId: string | null): string | nul
 export function claudeGenerationOfRoot(configDir: string | undefined): string | null {
   if (!configured || !configDir) return null
   const scope = basename(configDir)
-  if (join(configured.root, CLAUDE_ROOTS, scope) !== configDir && join(configured.root, CLAUDE_WORK_ROOTS, scope) !== configDir) return null
+  if (![CLAUDE_ROOTS, CLAUDE_WORK_ROOTS, CLAUDE_JOB_ROOTS].some((roots) => join(configured!.root, roots, scope) === configDir)) return null
   return claudeSkillsGeneration(scope === 'global' ? null : scope.startsWith('ws-') ? scope.slice(3) : null)
 }

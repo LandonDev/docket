@@ -60,7 +60,7 @@ const isKeyName = (name: string): boolean => isSecretPath(name) || KEY_NAMES.has
  * and the uploads of a thread with no folder. The rest of it is the app's own: the database, `environment.json`,
  * TLS keys, the vault, the browser profiles, cookies.
  */
-const DATA_READABLE = ['harness/claude-config', 'harness/claude-config-work', 'harness/codex', 'harness/codex-work-home', 'attachments']
+const DATA_READABLE = ['harness/claude-config', 'harness/claude-config-work', 'harness/claude-config-job', 'harness/codex', 'harness/codex-work-home', 'attachments']
 
 export interface OwnerReadRules {
   home: string
