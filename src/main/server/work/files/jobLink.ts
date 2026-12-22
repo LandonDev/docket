@@ -11,7 +11,7 @@ import { accountTag } from '../lifeos/ctx'
 import { sameJob } from '../home/rule'
 import { standIns } from '../home/standIn'
 import type { WorkCtx } from '../modules'
-import { plainJobNow, scopeFactsOf, workspaceOfSession } from '../scope'
+import { plainJobNow, scopeFactsOf, WORK_OFF, workspaceOfSession } from '../scope'
 
 export const JOB_FILES = 'jobFolder'
 export const TAKE_JOB_FILES = 'takeJobFolder'
@@ -27,6 +27,11 @@ export class DocsAway extends Error {
 }
 const denied = 'Only a running thread of this job on one of your own computers can use its folder.'
 const check = (ok: unknown): void => { if (!ok) throw new Error(denied) }
+const offline = 'That computer is not connected.'
+const linked = (ok: unknown): void => { if (!ok) throw new Error(offline) }
+
+/** The job's folder refused this thread: asking again changes nothing. Any other fault is a home that did not answer. */
+export class FolderRefused extends Error {}
 const id = z.string().min(1).max(200)
 const envelope = z.object({
   source: id, session: id, workspace: id, home: id, job: StandInRequest.shape.job, request: z.unknown()
@@ -65,15 +70,15 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
     const row = ctx.db.prepare('SELECT home, sector_owner FROM work_job_homes WHERE sector=?').get(e.job.sector)
     check(row && row.home === e.home && (row.sector_owner ?? undefined) === e.job.sectorOwner)
     check(e.source === ctx.host || peer(e.source))
-    check(docs || e.home === ctx.host || peer(e.home))
+    linked(docs || e.home === ctx.host || peer(e.home))
   }
   async function offer(host: string, take: () => Envelope | Promise<Envelope>, verb = JOB_FILES) {
-    check(peer(host))
+    linked(peer(host))
     const ticket = randomUUID()
     pending.set(ticket, { host, take })
     try {
       const answer = await send(host, verb, ticket)
-      check(peer(host))
+      linked(peer(host))
       return answer
     } finally { pending.delete(ticket) }
   }
@@ -113,15 +118,17 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
       } catch (err) {
         // The folder's own refusal says nothing of a document; what is told is that the box did not answer.
         const why = err instanceof Error ? err.message : String(err)
-        throw new DocsAway(why === denied ? '' : why, sent)
+        throw new DocsAway(why === denied || why === offline ? '' : why, sent)
       }
     },
     async start(scope: WorkScope, home: string, request: unknown, signal?: AbortSignal) {
       const current = () => callOf(scope, home, request, signal)
+      let asked = false
       try {
         const before = await current()
+        asked = true
         const next = route?.box ? home : route?.link?.()?.id
-        if (!next) throw new Error(denied)
+        if (!next) throw new Error(offline)
         const result = await offer(next, async () => {
           const now = await current()
           check(sameJob(before.job, now.job))
@@ -131,12 +138,16 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         return result
       } catch (err) {
         if (signal?.aborted) throw new Error('Cancelled.')
-        dropJobCopies(ctx, home)
-        throw new Error(`The job folder on ${jobName(ctx.db, home)} is out of reach. Retry when Work is available there. ${err instanceof Error ? err.message : ''}`)
+        const why = err instanceof Error ? err.message : ''
+        // A thread refused before the home was asked says nothing of the home: no other thread's copy closes for it.
+        dropJobCopies(ctx, home, asked ? undefined : scope.sessionId)
+        const words = `The job folder on ${jobName(ctx.db, home)} is out of reach. Retry when Work is available there. ${why}`
+        throw why === denied ? new FolderRefused(words) : new Error(words)
       }
     },
     async receive(from: string, verb: string, raw: unknown) {
-      if (!ctx.enabled() || !peer(from) || typeof raw !== 'string') throw new Error(denied)
+      if (!ctx.enabled()) throw new Error(WORK_OFF)
+      if (!peer(from) || typeof raw !== 'string') throw new Error(denied)
       if (verb === TAKE_JOB_FILES) {
         const entry = pending.get(raw)
         if (!entry || entry.host !== from) throw new Error(denied)

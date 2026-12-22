@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,7 +42,7 @@ let convex: FakeConvex
 let services: RunningService[]
 let kind: string
 /** What the link does to a document's call: carries it, drops it before it is taken, or loses the answer. */
-let link: 'up' | 'down' | 'lost'
+let link: 'up' | 'down' | 'lost' | 'lost save'
 
 function post(socketPath: string, path: string, body: unknown): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -94,7 +94,7 @@ async function makeHost(id: string, route: HomeRoute, lifeos: LifeosServer) {
   const folders = jobFileLink(ctx, deps, async (host, verb, ticket) => {
     if (link === 'down' && verb !== TAKE_JOB_FILES) throw new Error('the link is down')
     const answer = await peers.get(host)!.receive(id, verb, ticket)
-    if (link === 'lost' && verb === JOB_DOCS) throw new Error('no answer in time')
+    if ((link === 'lost' && verb === JOB_DOCS) || (link === 'lost save' && verb === JOB_FILES)) throw new Error('no answer in time')
     return answer
   })
   peers.set(id, folders)
@@ -202,6 +202,33 @@ describe("a job's document opened on another computer", () => {
     expect(atHome('Plan.tcdoc')).toContain('And on.')
   })
 
+  it('takes a save whose answer was lost for its own, though the service wrote the file again since', async () => {
+    const item = await open('Plan.tcdoc')
+    const rev = await revision({ item })
+    link = 'lost save'
+    expect((await call('doc_write', { item, markdown: 'Landed, unheard.', because: 'own', revision: rev })).text).toContain('Copy box did not answer.')
+    expect(atHome('Plan.tcdoc')).toContain('Landed, unheard.')
+    // The same words under new zip times, then more words: neither is a file someone else changed.
+    const { path } = desk.ctx.canvas.get(item)!.source as { path: string }
+    const { unzipSync, zipSync } = await import('fflate')
+    writeFileSync(path, zipSync(unzipSync(new Uint8Array(readFileSync(path))), { mtime: '2030-01-01' }))
+    link = 'up'
+    sendWaitingCopies(desk.ctx)
+    await vi.waitFor(async () => expect((await call('files_places', {})).text).not.toContain('Save again'))
+    link = 'lost save'
+    await call('doc_write', { item, markdown: 'Unheard again.', because: 'own', revision: await revision({ item }) })
+    link = 'up'
+    expect((await write({ item }, 'And more.')).text).toContain('Copy box has it.')
+    expect(atHome('Plan.tcdoc')).toContain('And more.')
+  })
+
+  it('closes no other thread’s copy when one thread is refused', async () => {
+    const item = await open('Plan.tcdoc')
+    const { path } = desk.ctx.canvas.get(item)!.source as { path: string }
+    await expect(desk.folders.start({ ...desk.ctx.scopeOf(thread.id)!, sessionId: 'gone' }, 'box', {})).rejects.toThrow('out of reach')
+    expect(existsSync(path)).toBe(true)
+  })
+
   it('says plainly that a file changed at home was not written, and does not try again by itself', async () => {
     const item = await open('Plan.tcdoc')
     const rev = await revision({ item })
@@ -222,10 +249,20 @@ describe("a job's document opened on another computer", () => {
     const item = await open('OneDrive/Team.tcdoc')
     expect((await write({ item }, 'First.')).text).toContain('does not have it yet: the change waits for the owner’s press.')
     expect((await write({ item }, 'Second.')).text).toContain('waits for the owner’s press.')
+    // The link lost in between ends what follows the copy: the older card is known all the same.
+    const rev = await revision({ item })
+    link = 'down'
+    await call('doc_write', { item, markdown: 'Third.', because: 'own', revision: rev })
+    link = 'up'
+    const { path } = desk.ctx.canvas.get(item)!.source as { path: string }
+    // His window's save line does not say saved for what waits for his press.
+    await expect(jobDocStored(desk.ctx, fileDocName(path))).rejects.toThrow('waits for your press')
     expect(held()).toHaveLength(1)
     expect(atHome('OneDrive/Team.tcdoc')).not.toContain('First.')
     expect((await outboxHostOf(desk.ctx)!.outbox.send(held()[0]!.ref)).state).toBe('sent')
-    expect(atHome('OneDrive/Team.tcdoc')).toContain('Second.')
+    expect(atHome('OneDrive/Team.tcdoc')).toContain('Third.')
+    // Pressed, the file holds this copy's own words: the next edit is no conflict.
+    expect((await write({ item }, 'Fourth.')).text).toContain('waits for the owner’s press.')
   })
 
   it('waits for his press on a document he set to take suggestions', async () => {
@@ -234,6 +271,10 @@ describe("a job's document opened on another computer", () => {
     expect((await write({ item }, 'My idea.')).text).toContain('waits for the owner’s press.')
     expect(held()[0]!.payload).toMatchObject({ audience: expect.stringContaining('suggestions') })
     expect(atHome('Plan.tcdoc')).not.toContain('My idea.')
+    // Switched back since: his press still stands.
+    setMode(box.ctx, fileDocName(join(folder, 'Plan.tcdoc')), 'writes')
+    expect((await outboxHostOf(desk.ctx)!.outbox.send(held()[0]!.ref)).state).toBe('sent')
+    expect(atHome('Plan.tcdoc')).toContain('My idea.')
   })
 
   it('sends nothing for a suggestion, and refuses a comment that would stay here', async () => {

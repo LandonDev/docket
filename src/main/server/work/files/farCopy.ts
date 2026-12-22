@@ -233,10 +233,10 @@ export function jobCopySaved(ctx: WorkCtx, path: string): boolean {
   return true
 }
 
-/** The copies whose home did not answer are sent once it does: asked when a link comes up, and now and then (index.ts). */
-export function sendWaitingCopies(ctx: WorkCtx): void {
+/** The copies whose home did not answer are sent once it does: asked now and then, and when a link comes up, which also asks once more for one the home refused (index.ts). */
+export function sendWaitingCopies(ctx: WorkCtx, linkUp = false): void {
   for (const row of waitingDrafts(ctx)) {
-    if (refusedOf(ctx).has(row.id) || saving(ctx, row.id)) continue
+    if ((!linkUp && refusedOf(ctx).has(row.id)) || saving(ctx, row.id)) continue
     const copy = copyAt(ctx, row.disk)
     // Its first failure was written down when it was made.
     if (copy) void saveCopyNow(ctx, copy).catch(() => {})
@@ -287,7 +287,7 @@ export async function homeToo(ctx: WorkCtx, result: WorkToolResult, wrote: Reado
 export async function jobDocStored(ctx: WorkCtx, name: string): Promise<void> {
   const path = trackedDisks(ctx).find((disk) => /\.tcdoc$/i.test(disk) && docNameOf(disk) === name)
   const copy = path && copyAt(ctx, path)
-  if (copy) await saveCopyNow(ctx, copy)
+  if (copy && (await saveCopyNow(ctx, copy)) === 'held') throw new Error("It waits for your press in the Outbox before the job's file changes.")
 }
 
 /** A window can edit an open item locally. This never grants a peer or a

@@ -154,7 +154,7 @@ export const files: WorkModule = {
     const offReach = hostReadOf(ctx)?.onReach?.((host) => {
       try {
         retryWaiting(ctx)
-        if (hostReadOf(ctx)?.hosts().length) sendWaitingCopies(ctx)
+        if (hostReadOf(ctx)?.hosts().length) sendWaitingCopies(ctx, true)
         reachChanged(ctx, host)
       } catch (err) {
         ctx.log(`files: a desktop's link changed and was not told: ${err instanceof Error ? err.message : String(err)}`)

@@ -101,9 +101,12 @@ farCopy.ts, from `tools.call`), whatever the kind: the job's file has it; it
 waits for the owner's press; the home did not answer and the change is sent
 when it does; or the home said no, and why. An unanswered change is tried
 again when a link comes up and every 30 seconds (`sendWaitingCopies`). One the
-home refused waits for a new edit or Save again. His window's save line waits
-for the home too (`jobDocStored`). A newer proposal takes the older card's
-place. A comment on a copied document is refused, since comments stay on the
+home refused waits for a new edit, Save again or the next link. A save whose
+answer was lost may have landed: the next one names what it held (`tried`,
+kept in `work_job_sent` with the card's id), and the home takes a file that
+holds one of those for this copy's own. His window's save line waits for the
+home too, and says when the change waits for his press (`jobDocStored`). A
+newer proposal takes the older card's place. A comment on a copied document is refused, since comments stay on the
 computer they are made on.
 
 The home also holds a save for the owner's press when a guest link shows the

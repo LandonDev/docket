@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { COPY_ACROSS_MAX } from '@shared/work/files'
 import { jobName } from '../../jobAuthority'
 import type { ToolCtx, WorkCtx } from '../modules'
-import { JOB_FILES } from './jobLink'
+import { FolderRefused, JOB_FILES } from './jobLink'
 import { jobResult } from './jobTools'
 import type { JobReply } from './jobFolder'
 import { readWhole } from './save'
@@ -22,12 +22,17 @@ export interface Draft {
   version: string
   confirmed: string
   dirty: number
-  /** The held item a proposal of this copy waits as, while this host runs. */
-  held?: string
+  /** The held item a proposal of this copy waits as. */
+  held?: string | null
+  /** What the sends whose answer never came held (`digestOf`): the home may have one of them. */
+  tried?: string[]
 }
 
 /** What a send came to: the job's own file holds the copy, or a shared file's change waits for his press. */
 export type Sent = 'home' | 'held'
+
+/** The home did not answer a send. */
+class Away extends Error {}
 
 /** A send that did not land. `away`: the home did not answer, so it is sent again once it does; else the home said no. */
 export class NotSent extends Error {
@@ -64,18 +69,32 @@ function drafts(ctx: WorkCtx) {
     id TEXT PRIMARY KEY, workspace TEXT NOT NULL, thread TEXT NOT NULL, home TEXT NOT NULL,
     path TEXT NOT NULL, disk TEXT UNIQUE NOT NULL, version TEXT NOT NULL, confirmed TEXT NOT NULL, dirty INTEGER NOT NULL
   )`)
+  // Beside the row and not in it: a build from before writes the row by its nine columns.
+  db.exec('CREATE TABLE IF NOT EXISTS work_job_sent (id TEXT PRIMARY KEY, held TEXT, tried TEXT NOT NULL)')
   return db
+}
+const DRAFT = "SELECT d.*, s.held AS held, coalesce(s.tried, '[]') AS triedJson FROM work_job_open d LEFT JOIN work_job_sent s ON s.id=d.id"
+function draftOf(raw: unknown): Draft | undefined {
+  if (!raw) return
+  const { triedJson, ...row } = raw as Draft & { triedJson: string }
+  return { ...row, tried: JSON.parse(triedJson) as string[] }
+}
+/** How many unanswered sends a copy names: the home holds one of the last. */
+const TRIED_MAX = 8
+function keepSent(ctx: WorkCtx, row: Draft) {
+  if (row.held || row.tried?.length) ctx.db.prepare('INSERT OR REPLACE INTO work_job_sent VALUES (?,?,?)').run(row.id, row.held ?? null, JSON.stringify(row.tried ?? []))
+  else ctx.db.prepare('DELETE FROM work_job_sent WHERE id=?').run(row.id)
 }
 export function trackCopy(ctx: WorkCtx, row: Draft) {
   drafts(ctx).prepare('INSERT INTO work_job_open VALUES (?,?,?,?,?,?,?,?,?)')
     .run(row.id, row.workspace, row.thread, row.home, row.path, row.disk, row.version, row.confirmed, row.dirty)
 }
 export function tracked(ctx: WorkCtx, disk: string) {
-  return drafts(ctx).prepare('SELECT * FROM work_job_open WHERE disk=?').get(disk) as Draft | undefined
+  return draftOf(drafts(ctx).prepare(`${DRAFT} WHERE d.disk=?`).get(disk))
 }
 export const trackedDisks = (ctx: WorkCtx) => drafts(ctx).prepare('SELECT disk FROM work_job_open').all().map(row => String(row.disk))
 export function draftById(ctx: WorkCtx, workspace: string, id: string) {
-  const row = drafts(ctx).prepare('SELECT * FROM work_job_open WHERE id=? AND workspace=?').get(id, workspace) as Draft | undefined
+  const row = draftOf(drafts(ctx).prepare(`${DRAFT} WHERE d.id=? AND d.workspace=?`).get(id, workspace))
   if (!row) throw new Error(missing)
   return row
 }
@@ -112,7 +131,8 @@ export function releaseCopy(ctx: WorkCtx, row: Draft, discard = false) {
       return markDirty(ctx, row)
     }
   }
-  ctx.db.prepare('DELETE FROM work_job_open WHERE id=?').run(row.id)
+  drafts(ctx).prepare('DELETE FROM work_job_open WHERE id=?').run(row.id)
+  ctx.db.prepare('DELETE FROM work_job_sent WHERE id=?').run(row.id)
 }
 
 export function unsent(ctx: ToolCtx, home: string) {
@@ -126,7 +146,7 @@ export function unsent(ctx: ToolCtx, home: string) {
 
 /** Every copy that holds an edit its home does not, whichever thread's that still runs: no other may send it. */
 export const waitingDrafts = (ctx: WorkCtx) =>
-  drafts(ctx).prepare('SELECT d.* FROM work_job_open d JOIN sessions s ON s.id=d.thread WHERE d.dirty=1 AND s.archived=0').all() as unknown as Draft[]
+  drafts(ctx).prepare(`${DRAFT} JOIN sessions t ON t.id=d.thread WHERE d.dirty=1 AND t.archived=0`).all().map(row => draftOf(row)!)
 
 export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Promise<Sent> {
   const active = flights.get(ctx.db) ?? new Map<string, Promise<Sent>>()
@@ -144,20 +164,32 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
       return row.held ? 'held' : 'home'
     }
     const live: ToolCtx = { ...ctx, scope, sessionId: row.thread, signal: AbortSignal.timeout(30_000) }
+    const tried = row.tried ?? []
+    // His press on a waiting proposal put these words in the job's file: the next edit goes over them too.
+    const known = row.held ? [...tried, row.confirmed] : tried
+    // Named before it goes: a host that stops in the middle does not know either whether the home took it.
+    row.tried = [...tried.filter(t => t !== holds), holds].slice(-TRIED_MAX)
+    keepSent(ctx, row)
     const reply = await live.peer(row.home).call('files', JOB_FILES, {
-      tool: 'save', path: row.path, version: row.version, data: data.toString('base64')
-    }).catch(err => { throw Object.assign(err instanceof Error ? err : new Error(String(err)), { away: true }) }) as JobReply
+      tool: 'save', path: row.path, version: row.version, data: data.toString('base64'), ...(known.length ? { tried: known } : {})
+    }).catch(err => { throw err instanceof FolderRefused ? err : new Away(err instanceof Error ? err.message : String(err)) }) as JobReply
+    // An answer, whatever it says: only one of the sends before it can still be what the home holds.
+    row.tried = tried
     const result = jobResult(live, row.home, reply)
     const next = result.structuredContent?.version
     // A shared proposal counts as delivered once the home holds its bytes
     // and the stand-in recorded its press-only item.
-    if (result.isError || (!reply.held && typeof next !== 'string'))
+    if (result.isError || (!reply.held && typeof next !== 'string')) {
+      keepSent(ctx, row)
       throw new Error(result.content.find(c => c.type === 'text')?.text ?? missing)
+    }
     if (typeof next === 'string') row.version = next
     row.confirmed = holds
     settle()
     const older = row.held
-    row.held = reply.held ? String(result.structuredContent?.held) : undefined
+    row.held = reply.held ? String(result.structuredContent?.held) : null
+    row.tried = []
+    keepSent(ctx, row)
     // The newer proposal holds all the older one did: two cards would be one change asked twice.
     if (older) await ctx.held.withdraw?.(older, 'A newer save of this file takes its place.')
       .catch(err => ctx.log(`Job file: an older proposal stayed. ${err instanceof Error ? err.message : err}`))
@@ -171,7 +203,7 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
   const previous = active.get(row.id)
   const sent: Promise<Sent> = Promise.resolve(previous).catch(() => {}).then(run).catch(err => {
     const why = err instanceof Error ? err.message : ''
-    throw new NotSent(`Not saved to ${jobName(ctx.db, row.home)}. Save again. ${why}`, why, !!(err as { away?: boolean })?.away)
+    throw new NotSent(`Not saved to ${jobName(ctx.db, row.home)}. Save again. ${why}`, why, err instanceof Away)
   }).finally(() => {
     if (active.get(row.id) !== sent) return
     active.delete(row.id)
