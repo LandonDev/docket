@@ -1245,7 +1245,7 @@ carries a job is no different). The item leaves this window at the press,
 from every row, count and the master’s board (`features/raised.ts`,
 `ClearedOfMaster.item`; the board’s Dismiss goes the same way through
 `needLinePort.adds.raised`), and comes back with the host’s words if it is
-refused. A row names the item beside the master’s own question, and the
+refused. Overview and the side column name the item, and the
 tip, the menu’s row and the control’s name count what a press takes, since
 an item does not come back. The same thing raised again shows. The host keeps no copy to
 bring back: a press of items alone has no Undo, and beside a thread’s own

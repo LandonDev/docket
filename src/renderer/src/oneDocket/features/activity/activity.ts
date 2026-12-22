@@ -126,6 +126,8 @@ export type ActivityRow = Pick<
   clearedOfMaster?: { ask: boolean; threads: readonly string[]; failure: boolean; items?: readonly string[] }
   /** What the agents under it wait on him for ("An agent has a question"), unless the thread itself waits. */
   askNeed?: string
+  /** The first open item a master raised, in its own words: a press of Clear drops it for good, so the row names it. */
+  raisedNeed?: string
   /** Its waiting Outbox sends, its agents' too, as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
   heldNeed?: string
   stalled: boolean
@@ -428,7 +430,8 @@ export function projectActivity(
     const raised = brief ? openNeeds(brief.needs, now) : []
     const isGone = (n: RaisedItem): boolean => !!input.gone?.has(raisedKey(m.id, n))
     const goneItems = raised.filter(isGone).map((n) => n.id)
-    const items = raised.filter((n) => !isGone(n)).map(({ id, at }) => ({ id, at }))
+    const open = raised.filter((n) => !isGone(n))
+    const items = open.map(({ id, at }) => ({ id, at }))
     const clearedOfMaster = brief && {
       ask:
         !needEnds.question(brief.status, brief.asks) &&
@@ -542,6 +545,7 @@ export function projectActivity(
         ...(m.clearedNeed?.sends?.length ? { clearedSends: m.clearedNeed.sends } : {}),
         ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length || clearedOfMaster.failure || goneItems.length) ? { clearedOfMaster } : {}),
         askNeed: signIn ? SIGN_IN_WAITS : (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
+        ...(open.length ? { raisedNeed: open[0]!.title } : {}),
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,
         stalled: false,
