@@ -127,6 +127,10 @@ it('a name another tool is given is not the scratch file while the home has one 
   const mine = join(local, '..', 'Mine.txt')
   writeFileSync(mine, 'scratch')
   expect(await pathNamed(scope, 'Mine.txt')).toBe(mine)
+  // An accent spelled the other way on the home's disk is the same name.
+  writeFileSync(join(folder, 'Cafe\u0301.txt'), 'home')
+  writeFileSync(join(local, '..', 'Caf\u00e9.txt'), 'scratch')
+  await expect(pathNamed(scope, 'Caf\u00e9.txt')).rejects.toThrow(/"place":"job"/)
   peers.delete('box')
   await expect(pathNamed(scope, 'Mine.txt')).rejects.toThrow('is out of reach')
   expect(await pathNamed(scope, mine)).toBe(mine)

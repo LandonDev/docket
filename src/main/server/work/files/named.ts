@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs'
-import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { filesPaneOf, type CanvasKind } from '@shared/work'
 import { jobName } from '../../jobAuthority'
 import { appRoot } from '../../appRoot'
@@ -36,6 +36,9 @@ const isFile = (path: string): boolean => {
 }
 const same = (a: string, b: string): boolean => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase()
 
+/** A name's plain letters, for a search to narrow by: an accent is spelled two ways on a disk, and `same` settles it. */
+const plainPieces = (name: string): string[] => name.normalize('NFC').toLowerCase().split(/[^!-~]+/).filter(Boolean)
+
 /** A file of the name, as `files_open` takes it; `path` when it lies on this computer. `name`: its place, in words. */
 interface Match {
   place: string
@@ -67,7 +70,8 @@ export async function namedFile(ctx: ToolCtx, words: string): Promise<{ path: st
   const home = await matchesHome(ctx, workspaceId, file)
   const all = [...here.found, ...home.found]
   // Two spellings that differ in case alone: the one written as asked is meant.
-  const exact = all.filter((m) => m.file === file || (parts.length === 1 && basename(m.file) === file))
+  const asked = file.normalize('NFC')
+  const exact = all.filter((m) => [m.file, ...(parts.length === 1 ? [basename(m.file)] : [])].some((n) => n.normalize('NFC') === asked))
   const found = exact.length ? exact : all
   const only = found.length === 1 ? found[0]! : null
   const unseen = [here.stopped ? 'the search stopped before it had seen every folder' : '', home.unseen].filter(Boolean).join(', and ')
@@ -92,7 +96,10 @@ async function matchesHere(ctx: ToolCtx, workspaceId: string, parts: readonly st
     try {
       const at = locate(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, workspaceId, { at: 'file', host: ctx.host, path }, 'work.files.list')
       if ((at.in !== 'folder' && at.in !== 'library') || found.has(at.path) || !isFile(at.path)) return
-      found.set(at.path, { place: place.place.id, name: place.place.name, file: wordsIn(place.place, path), path: at.path })
+      const file = wordsIn(place.place, path)
+      // The name as the disk spells it: a disk blind to case finds "Plan" for "plan", and that is not the name as asked.
+      const real = basename(at.path)
+      found.set(at.path, { place: place.place.id, name: place.place.name, file: same(real, basename(file)) ? join(dirname(file), real).replaceAll('\\', '/') : file, path: at.path })
     } catch (err) {
       // A drive that is away may hold one; anything else is not there, or not this thread's.
       if (isNotReachable(err)) stopped = true
@@ -102,8 +109,7 @@ async function matchesHere(ctx: ToolCtx, workspaceId: string, parts: readonly st
   // With a folder in it, the words are the path files_list answered: one look in each place.
   if (parts.length > 1 || !places.length) return { found: [...found.values()], stopped }
   // The disk as it is now, not a kept search: a second file of the name made a moment ago is seen.
-  // Its plain letters alone narrow the walk: an accent is spelled two ways on a disk (`same` settles it).
-  const words = parts[0]!.normalize('NFC').toLowerCase().split(/[^!-~]+/).filter(Boolean)
+  const words = plainPieces(parts[0]!)
   await Promise.all(
     places.map(async (place) => {
       // A place out of reach may hold one; its folder is not looked at.
@@ -125,7 +131,7 @@ async function matchesHome(ctx: ToolCtx, workspaceId: string, file: string): Pro
   if (!home) return { found: [] }
   const whole = file.includes('/')
   try {
-    const { result } = (await ctx.peer(home).call('files', JOB_FILES, { tool: 'files_search', args: { query: basename(file) } })) as JobReply
+    const { result } = (await ctx.peer(home).call('files', JOB_FILES, { tool: 'files_search', args: { query: plainPieces(basename(file)).join(' ') || basename(file) } })) as JobReply
     const got = result.structuredContent as { found?: { file?: unknown; kind?: unknown }[]; stopped?: unknown } | undefined
     if (result.isError || got?.stopped || (got?.found?.length ?? 0) >= SEARCH_HITS) return { found: [], unseen: `the search on ${jobName(ctx.db, home)} stopped early` }
     const rows = (got?.found ?? []).filter((h): h is { file: string; kind: string } => typeof h.file === 'string' && h.kind !== 'folder')
@@ -175,7 +181,7 @@ export function refuseOutside(ctx: ToolCtx, path: string, named: boolean): void 
   }
   const kept = !theirs && inside(ctx.dataDir) && !ofThisJob('attachments') && !ofThisJob('canvas')
   if (!theirs && !kept) return
-  const open = [...ctx.canvas.forSession(pane), ...ctx.canvas.forSession(filesPane), ...ctx.canvas.forWorkspace(workspaceId, { panes: true })]
+  const open = [...ctx.canvas.forSession(pane), ...ctx.canvas.forSession(filesPane), ...ctx.canvas.forWorkspace(workspaceId, { open: true, panes: true })]
   if (open.some((i) => WRITTEN_KINDS.has(i.kind) && i.source.at === 'file' && canonicalPath(i.source.path) === at)) return
   throw new Error(theirs ? ANOTHER_JOBS : KEPT_BY_DOCKET)
 }

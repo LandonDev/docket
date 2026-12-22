@@ -166,11 +166,14 @@ describe('where a thread may write by path', () => {
     for (const id of ['t2', 'chat', 'gone']) expect(said(put(rig.dataDir, 'attachments', id, 'Plan.tcdoc'))).toBe(KEPT_BY_DOCKET)
     // He opened one beside the thread, and one in the job's Files.
     const source = (path: string) => ({ at: 'file' as const, host: rig.ctx.host, path })
-    rig.canvas.open('t1', { kind: 'document', source: source(theirs), title: 'Plan' })
+    const his = rig.canvas.open('t1', { kind: 'document', source: source(theirs), title: 'Plan' })
     rig.canvas.open(filesPaneOf(WS), { kind: 'document', source: source(kept), title: 'Plan' })
     expect(said(theirs)).toBeNull()
     expect(said(kept)).toBeNull()
     expect(said(another)).toBe(KEPT_BY_DOCKET)
+    // Its tab closed, the rule stands again.
+    rig.canvas.close(his.id)
+    expect(said(theirs)).toBe(ANOTHER_JOBS)
   })
 })
 
