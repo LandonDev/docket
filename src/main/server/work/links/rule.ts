@@ -65,6 +65,11 @@ export const SECTOR_FROM_LINKS = 'refused: its job comes from its links'
 /** The other host keeps the link and could not be asked: say so, never that he must link them. */
 export const unaskedWords = (code: string, job: string, host: string): string =>
   `refused: ${host} keeps the links of ${job} and could not be asked whether ${code} is linked to it; nothing was started. Retry in a moment.`
+/** A start whose thread has its repo's tools and not its job's, for good: `who` could not answer for the job, and why. */
+export const noJobWords = (who: string, why: string): string =>
+  `this thread has the repo's tools but not the job's: ${who} could not answer for the job just now (${why}). A thread started once that is put right has both.`
+/** A fault as those words carry it: one short line. */
+export const whyOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 160) || 'no answer'
 /** A start named a project the code workspace does not hold on the host it runs on: the refusal names the ones it does, so the next call is right. */
 export const notItsProjectWords = (projectId: string, code: string, projects: readonly { id: string; name: string }[]): string =>
   `refused: project "${projectId}" is not a project of ${code} on this host. ${projects.length ? `Its projects here: ${projects.map((p) => `${p.name} (${p.id})`).join(', ')}` : 'It has no project here; leave projectId out'}.`

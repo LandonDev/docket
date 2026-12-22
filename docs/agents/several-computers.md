@@ -904,12 +904,16 @@ skills within 90 s.
 Lane N2 of plan two (src/main/server/fleet/). A thread reads his other computers' threads through the box, inside its
 fence:
 
-- `app_list_threads {hosts: 'all'}` lists this computer's threads as before, then every other computer's: each row
-  with its `<host>:<id>` id and its `computer`, no transcript path. One linked project (its `linkId`), or every project
+- `app_list_threads` gives 100 rows at most (`FLEET_LIST_MAX`), live threads first and then the newest, with or without
+  `allProjects`: all of his threads were too long for Claude to take. A note says how many are left out and to search.
+- `app_list_threads {hosts: 'all'}` lists this computer's threads and every other computer's in one such list: a far row
+  has its `<host>:<id>` id and its `computer`, no transcript path. One linked project (its `linkId`), or every project
   with `allProjects`; a project kept on no other computer lists none there; a thread with no project lists every project there. A computer the box could not ask is named
   under `notReached`.
-- `app_list_threads {query}` searches: this computer's threads the caller may read through its own index, and the
-  others' through the box, one hit a thread with a snippet.
+- `app_list_threads {query}` searches the threads the caller may read, here and through the box on the others, one hit a
+  thread. Those whose title answers come first, from every computer: the title itself, then its start, then every
+  word asked in any order (`titleRanker`, fleet/find.ts); then those whose words do, by each computer's index, with a
+  snippet. Titles and words have 20 places each a computer, so a common word in titles hides nothing that was said.
 - `app_read_thread` takes a `<host>:<id>` of any of his computers, not only one the thread started.
 
 The ask is `thread.fleet` (`op` list, search or read; src/shared/contract-crosshost.ts). A computer sends it up its link

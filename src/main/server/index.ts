@@ -2171,6 +2171,7 @@ export async function startServer(
     startFromWip: (wip, repo) => startFromWip(wipFromDeps(), wip, repo),
     seedNotes: (id, text) => void registry.notes.write(id, text, Date.now(), 'file'),
     environments: knownHosts,
+    selfName: () => hostLabel(),
     link: peerRequest,
     links: hostLinks,
     trustWorkStarter: trustedPeer,

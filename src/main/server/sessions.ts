@@ -267,7 +267,7 @@ import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
-import { LOST_JOB, notLinkedWords, unaskedWords } from './work/links/rule'
+import { LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
 import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobNow, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
@@ -5681,7 +5681,7 @@ export class SessionRegistry {
       await this.projectSites.confirm(born)
       return null
     } catch (err) {
-      return (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 160) || 'no answer'
+      return whyOf(err)
     }
   }
 
@@ -6333,7 +6333,7 @@ export class SessionRegistry {
     // answer carries one line (`kindNoteOf`), since the thread it made lacks the job's tools for good.
     if (kindBlock !== null && marked(meta) && !projectThread(meta)) {
       console.log(`[sessions] ${id}: started with the repo's tools alone, not its job's (${kindBlock})`)
-      this.kindNotes.set(id, `this thread has the repo's tools but not the job's: this computer could not answer for the job just now (${kindBlock}). A thread started once that is put right has both.`)
+      this.kindNotes.set(id, noJobWords('this computer', kindBlock))
     }
     // Asked at birth and the remote gave no answer: its first spawn does not ask a second time at once.
     if (kindJob?.on && kindText === null && !meta.parentId && projectThread(meta) && meta.provider === 'claude') this.kindTextTried.set(id, Date.now())

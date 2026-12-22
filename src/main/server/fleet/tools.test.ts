@@ -161,6 +161,29 @@ describe("a code thread on one computer and the box's threads", () => {
   })
 })
 
+describe('a title on another computer', () => {
+  it('is found before what is said here, and a kept one is not found', async () => {
+    const here = await mac.reg.startWith({ threadType: 'chat', workspaceId: null, title: 'Notes' }, 'where is the box build now')
+    mac.store.flushEvents()
+    const found = await appSearchThreads(mac.reg, macThreads.code, 'box build')
+    expect((found.hits as { threadId: string }[]).map((h) => h.threadId)).toEqual([on(boxThreads.code), here.id])
+    expect((found.hits as object[])[0]).toMatchObject({ computer: 'The box', title: 'Box build' })
+    expect(ids((await appSearchThreads(mac.reg, macThreads.code, 'Purdue budget')).hits)).not.toContain(on(boxThreads.purdue))
+    // his own job's thread finds it
+    expect(ids((await appSearchThreads(mac.reg, macThreads.purdue, 'Purdue budget')).hits)[0]).toBe(on(boxThreads.purdue))
+  })
+
+  it('a list of every computer is one list of a hundred, live first, and says there may be more', async () => {
+    const row = box.store.getSession(boxThreads.code.id)!
+    for (let i = 0; i < 130; i++) box.store.insertSession({ ...row, id: `old${i}`, status: i ? 'idle' : 'queued', updatedAt: i } as never)
+    const rows = (await appListFleetThreads(mac.reg, macThreads.code, true)).threads as { threadId?: string; note?: string }[]
+    expect(ids(rows)).toHaveLength(100)
+    expect(ids(rows)).toContain(`${BOX}:old0`)
+    expect(ids(rows)).toContain(macThreads.code.id)
+    expect(rows.find((r) => r.note?.includes('older thread'))?.note).toMatch(/^At least \d+ older threads? not listed: search with query/)
+  })
+})
+
 describe("a Work thread and the box's threads", () => {
   it("reads its own job's as they are, his code threads, and another job's under its line", async () => {
     const a = await appListFleetThreads(mac.reg, macThreads.purdue, true)

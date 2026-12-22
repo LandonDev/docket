@@ -792,6 +792,8 @@ export interface CrossHostThreadState {
   /** With `placing`: what placement is doing that takes a while, in words ("cloning owner/name into <folder>", D3).
    *  Absent when there is nothing to say, and from an older host. */
   placingNote?: string
+  /** The job did not come with it (`ThreadStartResult.job`): its owner tells its starter once. Absent from an older host. */
+  job?: string
   /** A batch start this host answered `starting` and then refused in placement: the reason, listed once. Its owner
    *  drops the child and tells its starter why. Absent from an older host, which never answers `starting`. */
   refused?: string
@@ -854,6 +856,9 @@ export interface ThreadStartResult {
   /** A batch's start the host took and is still placing (crossHostThreads.ts `underChildId`): kept there under its id,
    *  listed as `starting` until made. Absent from an older host, which answers once it has made the thread. */
   starting?: true
+  /** The job did not come with the thread: it has its repo's tools and not the job's, and why. Also on its state
+   *  (`CrossHostThreadState.job`), for a start answered `starting`. Absent from an older host. */
+  job?: string
 }
 export type ThreadSpawnResult = ThreadStartResult
 

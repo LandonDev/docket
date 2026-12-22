@@ -683,7 +683,7 @@ the thread; the table of every reader against every thread, before and after, is
   check, wait and a file that rides a forward keep `withinFence` and `reachConfirmed`. A read is a digest: a row opened
   by this rule carries no transcript or plan path.
 - **Lists.** `app_list_threads` lists the thread's own project; from a thread with no project, its workspace, a job and
-  its repos together; with `allProjects`, everything. A thread outside every workspace lists the newest 100 and says how many more there are.
+  its repos together; with `allProjects`, everything. Every list holds 100 at most, live threads first and then the newest, and says how many more there are.
 - **A thread whose job is gone** (its workspace deleted, or no Work workspace now) has no switch left and is open. A
   marked thread of a deleted job keeps its sector's default.
 - **The older switch.** Read every Work thread (2026-12-17, a list of code workspaces on the box) is gone: what it gave
@@ -1059,7 +1059,10 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
    (what a project thread's birth asks, `projectSites.confirm`: LifeOS signed out here, the job's home out of reach),
    the start is the older marked thread (sessions.ts `kindStartBlock`), and the starter stays the kind. The fall is
    said, never silent: the host logs it with the reason, and the starter's answer carries a `job` line saying the new
-   thread has the repo's tools but not the job's, and why (`kindNoteOf`, read by `appStartThread`). The marked thread
+   thread has the repo's tools but not the job's, and why (`kindNoteOf`, read by `appStartThread`). A start or a helper
+   on another computer that cannot run the job says the same, naming that computer (crossHostThreads.ts `jobBlock`,
+   `ThreadStartResult.job`); a batch's start is answered before it is placed, so its starter is told by the next read of
+   that thread (`CrossHostThreadState.job`, once). The marked thread
    stays marked; a thread started once the cause is put right has both. Its first message opens by saying a thread started it and that its task is material, not his words
    (work/preamble.ts `linkPreambleHead`, `fromThread`); a project thread his own press makes does not.
 2. **A master holds any mix of its own job.** `batchMayHold` (scope.ts): a master of the kind holds every fenced

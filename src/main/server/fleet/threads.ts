@@ -1,7 +1,6 @@
 import { actingKind, mayAct, type Caller, type HostKind, type Target } from '@shared/computerKind'
 import {
   CROSS_HOST_OWNER_PROTOCOL,
-  FLEET_HITS_MAX,
   FLEET_LIST_MAX,
   FleetReaderSchema,
   type CrossHostCaller,
@@ -19,6 +18,7 @@ import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { jobOfThread, oncePass, pullOnce, readAnswer, readRefusal, routineMayRun, workHomeOfSession, type ReadAnswer, type Reach, type ScopeFacts } from '../work/scope'
 import { canPropose, linkRows, refusesProposal } from '../linkProposal'
+import { cappedHits, hitsOf, liveFirst } from './find'
 import { readGate, type KeptJob } from './keptJobs'
 
 /**
@@ -267,19 +267,17 @@ export class FleetThreads {
       return { op: 'list', rows: seen.map(([s, r]) => this.row(s, r)), missed: [], ...(kept.length ? { kept } : {}) }
     }
     const { seen, kept } = await this.seen(reader, null)
-    const byId = new Map(seen.map(([s, r]) => [s.id, [s, r] as const]))
-    const found = byId.size ? await this.deps.search(args.query, [...byId.keys()]) : []
-    const hits = found.slice(0, FLEET_HITS_MAX).flatMap((h): FleetHit[] => {
-      const got = byId.get(h.sessionId)
-      if (!got) return []
-      const [s, r] = got
-      return [{ threadId: this.id(s), host: this.deps.environmentId, hostName: this.deps.hostName(this.deps.environmentId), title: s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof r === 'object' ? { job: materialLineOf(r.job) } : {}) }]
+    const reach = new Map(seen.map(([s, r]) => [s.id, r]))
+    const found = reach.size ? await this.deps.search(args.query, [...reach.keys()]) : []
+    const hits = hitsOf(args.query, seen.map(([s]) => s), found).map(({ thread: s, snippet, ts }): FleetHit => {
+      const r = reach.get(s.id)
+      return { threadId: this.id(s), host: this.deps.environmentId, hostName: this.deps.hostName(this.deps.environmentId), title: s.title, snippet, at: new Date(ts).toISOString(), ...(typeof r === 'object' ? { job: materialLineOf(r.job) } : {}) }
     })
     return { op: 'search', hits, missed: [], ...(kept.length ? { kept } : {}) }
   }
 
   /**
-   * The threads `reader` sees here, newest first: top-level and not archived, of one linked project or every one, the
+   * The threads `reader` sees here, live ones and then the newest first: top-level and not archived, of one linked project or every one, the
    * first `limit` alone, and a line for each job whose limit left some out. A job's host is asked once whether its links
    * stand, however many of its threads are judged.
    */
@@ -291,7 +289,7 @@ export class FleetThreads {
     const candidates = this.deps
       .sessions()
       .filter((s) => !s.parentId && !s.archived && (linkId === null || this.deps.projectLinkId(s.projectId) === linkId))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .sort(liveFirst)
     // A page at a time, judged together: a home that does not answer holds a page once, not each of its threads.
     const page = Math.min(limit, candidates.length)
     for (let at = 0; at < candidates.length && seen.length < limit; at += page) {
@@ -356,6 +354,6 @@ export class FleetThreads {
       return { op: 'list', rows: rows.sort((a, b) => b.updated.localeCompare(a.updated)), missed, ...(kept.length ? { kept } : {}) }
     }
     const hits = answers.flatMap((a) => (a?.op === 'search' ? a.hits : []))
-    return { op: 'search', hits: hits.sort((a, b) => b.at.localeCompare(a.at)).slice(0, FLEET_HITS_MAX * 2), missed, ...(kept.length ? { kept } : {}) }
+    return { op: 'search', hits: cappedHits(args.query, hits.sort((a, b) => b.at.localeCompare(a.at))), missed, ...(kept.length ? { kept } : {}) }
   }
 }

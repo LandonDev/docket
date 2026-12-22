@@ -167,6 +167,7 @@ function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old
       store: over,
       registry,
       environments: () => [...hosts.keys()].filter((e) => e !== id).map((e) => ({ id: e, name: e === BOX ? 'The box' : 'The Mac' })),
+      selfName: () => (id === BOX ? 'The box' : 'The Mac'),
       link: () => opts.report ?? null,
       ...(opts.trusted ? { trustWorkStarter: (from: string) => from === BOX } : {}),
       // Exercise the current host's offers even when a test drops a report reply.
@@ -623,7 +624,7 @@ describe('threads across a workspace link, on two hosts', () => {
       const stray = { host: BOX, workspaceId: 'stray', linkId: 'wl_stray' }
       await expect(ask({ caller: { workspace: { id: 'stray', linkId: 'wl_stray' } }, link: { starter: stray } }, method)).rejects.toThrow(LOST_JOB)
       // a repo no copy of which is here
-      await expect(ask({ link: { workspaceId: 'nope', codeLinkId: 'wl_nope' } }, method)).rejects.toThrow(/has no copy of that repo/)
+      await expect(ask({ link: { workspaceId: 'nope', codeLinkId: 'wl_nope' } }, method)).rejects.toThrow(/^The Mac has no copy of that repo/)
     }
     await expect(ask({ link: { starter: undefined } }, 'thread.spawn')).rejects.toThrow(/names no repo/)
     // a link id named beside a repo that is not linked is not that repo's: the caller's own stamp decides
@@ -665,6 +666,49 @@ describe('threads across a workspace link, on two hosts', () => {
     mac.threads.resumeStarts()
     await vi.waitFor(() => expect(asked).toHaveBeenCalledWith({ sector: 'purdue' }, 'env_carrier', expect.objectContaining({ workspaceId: code.id }), undefined))
   })
+
+  it('a far start whose job did not come says so to its starter: in the answer, and once more to nobody', async () => {
+    const { box, mac, code, thread, start } = await repoPair()
+    const told = vi.fn()
+    ;(agentsOf(box) as unknown as { deps: { sessions: { whisper: unknown } } }).deps.sessions.whisper = told
+    mac.registry.projectSites = { birth: async () => { throw new Error('LifeOS is not connected\n on this computer yet.') }, confirm: async () => undefined } as never
+    const words = "this thread has the repo's tools but not the job's: The Mac could not answer for the job just now (LifeOS is not connected on this computer yet.). A thread started once that is put right has both."
+    expect(await start()).toMatchObject({ host: MAC, job: words })
+    expect((await madeOn(mac, thread.id)).linkFrom).not.toHaveProperty('projectSector')
+    const [helper] = await agentsOf(box).spawn(box.registry.get(thread.id)!, MAC, [
+      { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, agentType: 'implementer', task: 'look', title: 'Look', useWorktree: true, preamble: true } as never
+    ])
+    expect(helper).toMatchObject({ job: words })
+    // a computer that can run the job says nothing
+    const standIn = await workWorkspace(mac, 'purdue')
+    mac.registry.projectSites = { birth: async () => ({ code, from: { host: MAC, workspaceId: standIn }, links: [{ ...allLinks(box.db)[0]!, workHost: MAC, workWorkspaceId: standIn }] }), confirm: async () => undefined } as never
+    mac.registry.checkStandIn = async () => {}
+    expect(await start()).not.toHaveProperty('job')
+    expect(told).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it("a master's far start is answered before it is placed, so that its job did not come is told once it is", async () => {
+    const { box, mac, hereProject, linkFrom } = await repoPair()
+    const master = await box.registry.startWith({ threadType: 'chat', projectId: hereProject.id, master: true }, 'run the batch', { linkFrom })
+    const told = vi.fn()
+    ;(agentsOf(box) as unknown as { deps: { sessions: { whisper: unknown } } }).deps.sessions.whisper = told
+    let answer!: () => void
+    mac.registry.projectSites = { birth: () => new Promise((_, no) => { answer = () => no(new Error('Cannot reach this job')) }), confirm: async () => undefined } as never
+    const got = await appStartThread(box.registry, box.registry.get(master.id)!, { threadType: 'implementation', provider: 'claude', title: 'Fix the form', firstMessage: 'fix it', environmentId: MAC })
+    if (typeof got === 'string') throw new Error(got)
+    expect(got.starting).toBeTruthy()
+    expect(got).not.toHaveProperty('job')
+    const read = () => agentsOf(box).refreshBatch(master.id)
+    await read()
+    expect(told).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(answer).toBeTruthy())
+    answer()
+    await madeOn(mac, master.id)
+    await vi.waitFor(async () => { await read(); expect(told).toHaveBeenCalledTimes(1) })
+    expect(told).toHaveBeenCalledWith(master.id, expect.stringMatching(/^"Fix the form" \(.+\): this thread has the repo's tools but not the job's: The Mac could not answer for the job just now \(Cannot reach this job\)/))
+    await read()
+    expect(told).toHaveBeenCalledTimes(1)
+  }, 30_000)
 
   it("a far start carries its job to a Mac that can run it, which holds a stand-in of it; and starts a thread in the job there", async () => {
     const { box, mac, job, code, here, thread, start } = await repoPair()

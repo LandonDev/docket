@@ -275,7 +275,7 @@ export const TOOLS = [
       properties: {
         allProjects: { type: 'boolean', description: 'true: all projects' },
         hosts: { type: 'string', enum: ['all'], description: "'all': his other computers' too" },
-        query: { type: 'string', description: 'Words to find on his computers' }
+        query: { type: 'string', description: 'A title or words to find on his computers' }
       }
     }
   },

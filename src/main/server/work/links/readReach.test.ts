@@ -149,15 +149,41 @@ describe('every thread of his reads the others', () => {
     expect(await ids(acmeThread.id, true)).not.toContain(purdueThread.id)
   })
 
-  it('a chat outside every workspace lists the newest hundred and says how to find the rest', async () => {
-    const { reader } = await setup()
+  it('every list holds a hundred, live threads first and then the newest, and says how to find the rest', async () => {
+    const { reader, docket } = await setup()
     const chat = await registry.startWith({ threadType: 'chat', workspaceId: null }, 'outside')
     const row = store.getSession(reader.id)!
-    for (let i = 0; i < 120; i++) store.insertSession({ ...row, id: `old${i}`, updatedAt: i } as never)
-    const rows = await list(chat.id, false)
-    expect(rows.filter((r) => r.threadId)).toHaveLength(100)
-    expect(rows.find((r) => String(r.note).includes('older threads'))?.note).toMatch(/^\d+ older threads not listed: search with query, or pass allProjects\.$/)
-    expect((await list(chat.id)).filter((r) => r.threadId).length).toBeGreaterThan(120)
+    for (let i = 0; i < 120; i++) store.insertSession({ ...row, id: `old${i}`, status: i ? 'idle' : 'queued', updatedAt: i } as never)
+    for (const [from, all] of [[chat.id, false], [chat.id, true], [reader.id, true], [reader.id, false]] as const) {
+      const rows = await list(from, all)
+      const ids = rows.flatMap((r) => (r.threadId ? [r.threadId] : []))
+      expect(ids).toHaveLength(100)
+      // the oldest of them all, but its turn is still to come
+      expect(ids).toContain('old0')
+      expect(ids.indexOf('old0')).toBeLessThan(ids.indexOf('old119'))
+      expect(ids).not.toContain('old1')
+      expect(rows.find((r) => String(r.note).includes('older threads'))?.note).toMatch(/^\d+ older threads not listed: search with query, by title or words\.$/)
+    }
+    expect(docket.id).toBeTruthy()
+  })
+
+  it('search finds a thread by its title first, old or never said, and a kept one by neither', async () => {
+    const { reader, acmeThread, purdueThread, siteThread, master } = await setup()
+    store.updateSession(acmeThread.id, { title: 'Update 42 Master', updatedAt: 1 })
+    store.updateSession(siteThread.id, { title: 'Update 42 Master, the first try' })
+    store.updateSession(master.id, { title: 'Master of update 42' })
+    store.updateSession(purdueThread.id, { title: 'Update 42 Master' })
+    // the index answers with the reader's own talk of it, and nothing of the thread itself
+    setAppFleet({ ask: async () => ({ op: 'search', hits: [], missed: [] }), searchHere: async () => [{ sessionId: reader.id, snippet: 'ask Update 42 Master', ts: 5 }] } as never)
+    try {
+      const { hits } = (await appSearchThreads(registry, at(reader.id), 'update 42 master')) as { hits: Record<string, unknown>[] }
+      expect(hits.map((h) => h.threadId)).toEqual([acmeThread.id, siteThread.id, master.id, reader.id])
+      expect(hits[0]).toMatchObject({ title: 'Update 42 Master', material: materialLineOf('Acme') })
+      expect(hits[0]).not.toHaveProperty('snippet')
+      expect(hits[3]).toMatchObject({ snippet: 'ask Update 42 Master' })
+    } finally {
+      setAppFleet(null)
+    }
   })
 
   it('a child of a job whose home is another computer has its title the first time it is listed or checked', async () => {

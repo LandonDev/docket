@@ -116,7 +116,7 @@ import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
 import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
 import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
-import { briefAllowed, LOST_JOB, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, type LinkSide } from '../work/links/rule'
+import { briefAllowed, LOST_JOB, noJobWords, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, whyOf, type LinkSide } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
 /**
@@ -245,6 +245,8 @@ export interface CrossHostThreadsDeps {
     Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
+  /** This computer's own name, for words read on another one. */
+  selfName?: () => string
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
   link: (envId: string) => LinkRequest | null
   /** How a report reaches the owner of a thread here, whichever way its socket runs (remote/hostLinks.ts); absent: the link alone. */
@@ -300,6 +302,8 @@ export interface CrossHostThreadsDeps {
 
 /** The last landing of a thread here that another host's batch counts (`keepLanded`), per thread. */
 const LANDED_PREFIX = 'crossHost.landed.'
+/** What a thread started here without its job says of it (`noJobWords`), for its owner's reads. */
+const NO_JOB_PREFIX = 'crossHost.noJob.'
 /** A report the owner can never take: a build without the method, or a host this one is no longer linked to. */
 const NEVER_TAKEN = /unknown method|method not found|invalid discriminator|no such method|is not linked|unknown host|not paired/i
 /** A give-up this host owes another host's thread (its settle, held while it was resumed here), by session: the owner. */
@@ -1704,7 +1708,7 @@ export class CrossHostThreads {
       throw new Error('refused: the start names another repo as its own')
     // By the link id its host stamped the caller with, never one the start names beside it.
     const starter = said ? { host: caller.environmentId, workspaceId: caller.workspace!.id, linkId: caller.workspace!.linkId ?? null } : undefined
-    if (!code) throw new Error(`this computer has no copy of that repo (${link.workspaceId}); start the thread on one that has it, or ask him to open the repo there first`)
+    if (!code) throw new Error(`${this.hereName()} has no copy of that repo (${link.workspaceId}); start the thread on one that has it, or ask him to open the repo there first`)
     if (!starter && link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
     const target = sideOf(facts, code)
     // This host's rows are a copy of the job host's, which can lag his unlink while this start was on its way: the job
@@ -1738,7 +1742,7 @@ export class CrossHostThreads {
     const wantedId = link.projectId ?? known?.id ?? placed?.projectId
     const project = wantedId ? this.deps.registry.listProjects().find((p) => p.id === wantedId) : null
     if (named && !link.projectId && project?.workspaceId !== code.id)
-      throw new Error(`this computer has no copy of the project ${named.name}${placed?.cwdNote ? ` (${placed.cwdNote})` : ''}; nothing was started`)
+      throw new Error(`${this.hereName()} has no copy of the project ${named.name}${placed?.cwdNote ? ` (${placed.cwdNote})` : ''}; nothing was started`)
     // A project id of another host's copy (app_linked_workspaces lists each host's own): the answer names this host's, so one more call is right.
     if (task && link.projectId != null && (!project || project.workspaceId !== code.id)) throw new Error('refused: the selected project is unavailable')
     if (link.projectId && (!project || project.workspaceId !== code.id))
@@ -1750,14 +1754,31 @@ export class CrossHostThreads {
     // The thread carries its job here as it does at home when this host can run the job: the job's row or its stand-in,
     // confirmed by its home. A withheld job's only from a thread his own press put there.
     const { sector } = link
-    const carries = !task && sector && workEnabled(this.deps.store) && (!ONE_KIND_WITHHELD.includes(sector) || (starter && caller.projectPress)) &&
-      (await this.deps.registry.projectSites?.birth(source, code.id).then((site) => (this.deps.registry.listWorkspaces?.() ?? []).some((w) => w.id === site.from.workspaceId && w.sector === sector), () => false))
-    const mark = { host: source.host, workspaceId: source.workspaceId, by: 'thread' as const, ...(carries ? { projectSector: sector } : {}) }
-    return { code, project, mark }
+    const wanted = !task && sector && (!ONE_KIND_WITHHELD.includes(sector) || (starter && caller.projectPress))
+    const block = wanted ? await this.jobBlock(source, code.id, sector) : null
+    const mark = { host: source.host, workspaceId: source.workspaceId, by: 'thread' as const, ...(wanted && block === null ? { projectSector: sector } : {}) }
+    return { code, project, mark, ...(block === null ? {} : { job: noJobWords(this.hereName(), block) }) }
+  }
+
+  /** Why this computer cannot run a thread of the job in that repo now, or null: its starter is told (`noJobWords`). */
+  private async jobBlock(source: { host: string; workspaceId: string }, repo: string, sector: string): Promise<string | null> {
+    if (!workEnabled(this.deps.store)) return WORK_OFF
+    const sites = this.deps.registry.projectSites
+    if (!sites) return 'its job tools are not ready'
+    try {
+      const site = await sites.birth(source, repo)
+      return (this.deps.registry.listWorkspaces?.() ?? []).some((w) => w.id === site.from.workspaceId && w.sector === sector) ? null : 'it has no workspace for the job'
+    } catch (err) {
+      return whyOf(err)
+    }
+  }
+
+  private hereName(): string {
+    return this.deps.selfName?.() ?? 'that computer'
   }
 
   private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Exclude<ThreadLink, { kind: 'work' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
-    const { code, project, mark } = await this.linkedDestination(caller, link, from, { ...args, id })
+    const { code, project, mark, job } = await this.linkedDestination(caller, link, from, { ...args, id })
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1779,12 +1800,14 @@ export class CrossHostThreads {
       link.message,
       { by: farBy(caller), projectPress: caller.projectPress, linkFrom: mark,
         ...(caller.carried ? { ceiling: caller.permission } : {}),
+        // Kept before its brief is stored, which ends the placement its owner reads: a start answered `starting` says it by its state.
+        ...(job ? { before: async (created: SessionMeta) => this.deps.store.setSetting(`${NO_JOB_PREFIX}${created.id}`, job) } : {}),
         ...this.keptBy(id) }
     ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
     const created = this.deps.registry.get(thread.id) ?? thread
-    return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null }
+    return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null, ...(job ? { job } : {}) }
   }
 
   /**
@@ -1796,7 +1819,7 @@ export class CrossHostThreads {
     if (!link.starter) throw new Error('refused: the subagent names no repo as its parent’s')
     const refused = this.admitThread(caller.environmentId)
     if (!refused.ok) throw new Error(refused.reason)
-    const { code, project, mark } = await this.linkedDestination(caller, link, from, args)
+    const { code, project, mark, job } = await this.linkedDestination(caller, link, from, args)
     const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1828,7 +1851,7 @@ export class CrossHostThreads {
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, link.message)
     this.remember(caller, child.id)
     this.lastStatus.set(child.id, child.status)
-    return { sessionId: child.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null }
+    return { sessionId: child.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null, ...(job ? { job } : {}) }
   }
 
   /** One pull of a job host's link rows, through Work's links ask (`changed`); null while Work has not registered it. */
@@ -1967,6 +1990,7 @@ export class CrossHostThreads {
 
   private stateOf(m: SessionMeta): CrossHostThreadState {
     const landed = this.landedOf(m.id)
+    const noJob = this.deps.store.getSetting(`${NO_JOB_PREFIX}${m.id}`)
     const prototype = m.threadType === 'prototype' && !m.parentId ? this.prototypeOf(m) : null
     return {
       ...(prototype ? { prototype } : {}),
@@ -2009,6 +2033,7 @@ export class CrossHostThreads {
       // The stop it is on now: a give-up about another stop is over by the time its owner reads this.
       ...(this.deps.registry.limitStopId ? { stop: this.deps.registry.limitStopId(m.id) } : {}),
       ...(landed ? { landed } : {}),
+      ...(noJob ? { job: noJob } : {}),
       protocol: CROSS_HOST_READS_PROTOCOL
     }
   }

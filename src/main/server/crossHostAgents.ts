@@ -65,7 +65,7 @@ import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
-import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, placeable, PLATFORM_NEEDS, type ListedHost } from './placement'
+import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, placeable, plainWords, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
 import { numbersOf, pressureWords } from '@shared/hostPressure'
 import { projectPressUp, repoTextUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
@@ -158,6 +158,8 @@ export interface RemoteChildRecord {
   work?: boolean
   /** A job's thread that opened a repo to change (shared/openedRepos.ts): it lands a branch after all. Set and cleared by every full read. */
   opensRepo?: boolean
+  /** Its job did not come with it (`ThreadStartResult.job`), and its starter has been told. */
+  noJob?: true
   /** Whether it runs inside the Work fence (Work scope, or marked): its words reach a master outside the fence as its
    *  state alone (`wordsReach`). Known from the start, the spawn, its registration or a full read (`fenced`); absent
    *  not known, and then state alone too. A record that knows only its scope does not know its fence. */
@@ -314,6 +316,7 @@ export interface CrossHostAgentsDeps {
     get(id: string): SessionMeta | null | undefined
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
     admitThreadWrite?(target: string, writer: true): void
+    whisper?(id: string, text: string): void
     deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; settleSeq?: number; gaveUp?: boolean; fenced?: boolean }): void
   }
   /** How the other hosts are reached (remote/hostLinks.ts). */
@@ -825,7 +828,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'opensRepo' | 'fenced' | 'open' | 'projectPress'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'opensRepo' | 'fenced' | 'open' | 'projectPress' | 'job'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -865,6 +868,7 @@ export class CrossHostAgents {
     list[i] = {
       ...kept,
       ...(placing ? { placing: true as const } : {}),
+      ...(state.job ? { noJob: true as const } : {}),
       ...(byHand ? { byHand: true as const } : {}),
       status: state.status,
       title: state.title,
@@ -890,6 +894,8 @@ export class CrossHostAgents {
       ...(counted ?? {})
     }
     this.saveChildren(parentId, list)
+    // A start answered `starting` was placed after its answer left: that its job did not come is said here, once.
+    if (state.job && !before.noJob) this.deps.sessions.whisper?.(parentId, `"${plainWords(before.title || state.title)}" (${encodeAgentId(envId, state.sessionId)}): ${state.job.replace(/[<>]/g, '').replace(/\s+/g, ' ').slice(0, 500)}`)
     // A settle for a thread its last read said failed (or stopped) is a turn that ended there, maybe a clean retry: the
     // batch looks again, and its review reads the host, which alone says whether the flag stands (a settle carries none).
     // A build his pick started on its host joins the batch here, as a thread a far start made does.
@@ -1691,7 +1697,7 @@ export class CrossHostAgents {
     caller: SessionMeta,
     environmentId: string | null | undefined,
     args: StartOnHostArgs
-  ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string; pending?: string }> {
+  ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string; pending?: string; job?: string }> {
     // A model-test attempt starts no thread on another computer (modelTests/fence.ts): its mark lives on this host.
     if (isTrial(caller.id)) throw new Error(TRIAL_STAYS_HERE)
     if (this.held(caller.id) >= CROSS_HOST_MAX_PER_THREAD) await this.needRoom(caller, 1)
@@ -1748,7 +1754,7 @@ export class CrossHostAgents {
     const wire: ThreadStartArgs = { ...rest, ...(binding ? {} : { workRoot: this.deps.workRoot() }), ...membership, ...(childId ? { childId } : {}), ...(rules ? { rules, rulesAt: this.rulesStamp() } : {}), ...(project ? { project } : {}) }
     // What the host that takes this send says it does, read as it goes; none while it is out of reach (nothing goes).
     const startOnce = childId && this.deps.links.via(host) ? this.deps.links.offers(host, START_ONCE) : undefined
-    const started = (result: { sessionId: string; title: string; cwd: string; starting?: true }, pending?: true): void =>
+    const started = (result: { sessionId: string; title: string; cwd: string; starting?: true; job?: string }, pending?: true): void =>
       this.record(session.id, {
         environmentId: host,
         sessionId: result.sessionId,
@@ -1756,6 +1762,7 @@ export class CrossHostAgents {
         kind: 'started',
         status: result.starting ? 'starting' : 'running',
         ...(result.starting ? { placing: true as const } : {}),
+        ...(result.job ? { noJob: true as const } : {}),
         cwd: result.cwd,
         provider: args.provider,
         model: args.model ?? '',
@@ -1821,6 +1828,7 @@ export class CrossHostAgents {
       cwd: result.cwd,
       projectId: result.projectId,
       ...(result.cwdNote ? { cwdNote: result.cwdNote } : {}),
+      ...(result.job ? { job: result.job } : {}),
       ...(result.starting ? { starting: this.keptWords(host) } : {})
     }
   }
@@ -1836,7 +1844,7 @@ export class CrossHostAgents {
     caller: SessionMeta,
     environmentId: string | null | undefined,
     specs: ResolvedSpawn[]
-  ): Promise<{ agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[]> {
+  ): Promise<{ agentId: string; title: string; cwd: string; host: string; cwdNote?: string; job?: string }[]> {
     // Nor does a model-test attempt's helper run there (orchestration.ts sends none; this is the door itself).
     if (isTrial(caller.id)) throw new Error(TRIAL_STAYS_HERE)
     if (this.held(caller.id) + specs.length > CROSS_HOST_MAX_PER_THREAD) await this.needRoom(caller, specs.length)
@@ -1852,7 +1860,7 @@ export class CrossHostAgents {
     if (home === undefined) throw new WorkRefused('this computer cannot name this thread\'s job to another computer, so its subagents run here')
     if (home === 'orphan') throw new WorkRefused('this thread has no workspace for its job on this computer, so it spawns nothing on another one')
     const host = this.resolveHost(session.id, environmentId)
-    const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[] = []
+    const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string; job?: string }[] = []
     // A Work child lands in that host's workspace for the job, never in a code project.
     const project = home ? null : this.projectFacts(session.projectId)
     // The standing rules its subagents obey go with each: the far host holds no row for this parent to find them by.
@@ -1913,7 +1921,7 @@ export class CrossHostAgents {
       // resolves the plain id to the session it holds).
       this.deps.sessions.append(session.id, { type: 'agent-spawned', childSessionId: result.sessionId, environmentId: host })
       this.log(`thread=${session.id} spawned ${result.sessionId} on ${host} in ${result.cwd}`)
-      started.push({ agentId: encodeAgentId(host, result.sessionId), title: result.title, cwd: result.cwd, host, ...(result.cwdNote ? { cwdNote: result.cwdNote } : {}) })
+      started.push({ agentId: encodeAgentId(host, result.sessionId), title: result.title, cwd: result.cwd, host, ...(result.cwdNote ? { cwdNote: result.cwdNote } : {}), ...(result.job ? { job: result.job } : {}) })
     }
     return started
   }

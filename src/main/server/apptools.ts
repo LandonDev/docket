@@ -240,7 +240,8 @@ import {
   narrowedMethodRefusal,
   type Reach
 } from './orchestration'
-import { ANY_HOST_ALIAS, MAC_HOST_ALIAS, CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_HITS_MAX, FLEET_LIST_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
+import { ANY_HOST_ALIAS, MAC_HOST_ALIAS, CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_LIST_MAX, type FleetAnswer, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
+import { hitsOf, liveFirst, olderNote, titlesFirst } from './fleet/find'
 import { keptLines, type FleetThreads } from './fleet/threads'
 
 /**
@@ -684,7 +685,7 @@ export function appAskCancel(caller: SessionMeta, args: { call: string | number 
 /** The thread tools' words, as a model reads them (scripts/app-mcp-bridge.mjs says the same; lane N2 added hosts and query). */
 export const LIST_THREADS_DESCRIPTION = "This project's threads: id, title, type, status, model, plan, transcript, last activity."
 export const FLEET_HOSTS_PARAM = "'all': his other computers' too"
-export const FLEET_QUERY_PARAM = 'Words to find on his computers'
+export const FLEET_QUERY_PARAM = 'A title or words to find on his computers'
 export const READ_THREAD_DESCRIPTION = "A thread's digest, dialogue and tool actions; `<host>:<id>` for one on his other computers."
 
 /** One thread as app_list_threads lists it, with what the read rule gives of it (work/scope.ts `readAnswer`). Its paths
@@ -719,24 +720,24 @@ function besideIt(facts: ReturnType<typeof scopeFactsOf>, caller: SessionMeta): 
   }
 }
 
-/**
- * app_list_threads on this host: every thread of the caller's project that the read rule lets it read, newest first
- * (every project's with `allProjects`; its workspace's for a thread with no project), each with its own title, and a
- * line for each job that keeps its threads to itself.
- */
-export async function appListThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>[]> {
+/** This host's threads for a list: those of the caller's project that the read rule lets it read (every project's with
+ *  `allProjects`; its workspace's for a thread with no project), and a line for each job that keeps its own. */
+async function listedHere(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean) {
   const facts = scopeFactsOf(reg)
   const reader = reg.get(caller.id) ?? caller
   const near = reader.projectId ? (s: SessionMeta) => s.projectId === reader.projectId : besideIt(facts, reader)
-  const candidates = reg
-    .list()
-    .filter((s) => !s.parentId && !s.archived && (allProjects || near(s)))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-  const { seen, kept } = await judged(reg, reader, candidates)
-  // A thread outside every workspace is near nothing: the newest, and how to find the rest. `allProjects` asks for all.
-  const max = allProjects || workspaceOfSession(facts, reader) ? Infinity : FLEET_LIST_MAX
-  const more = seen.length > max ? [`${seen.length - max} older threads not listed: search with query, or pass allProjects.`] : []
-  return [...seen.slice(0, max).map(([s, r]) => threadRow(s, reader, facts, r)), ...[...more, ...kept].map((note) => ({ note }))]
+  const { seen, kept } = await judged(reg, reader, reg.list().filter((s) => !s.parentId && !s.archived && (allProjects || near(s))))
+  return { rows: seen.map(([s, r]) => ({ status: s.status, updatedAt: s.updatedAt, row: () => threadRow(s, reader, facts, r) })), kept }
+}
+
+/**
+ * app_list_threads on this host (`listedHere`), each with its own title: live threads first, then the newest,
+ * FLEET_LIST_MAX at most, which every harness takes whole (all of his were too long for Claude to read). A note says how
+ * many are left out and how to find them.
+ */
+export async function appListThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>[]> {
+  const { rows, kept } = await listedHere(reg, caller, allProjects)
+  return [...rows.sort(liveFirst).slice(0, FLEET_LIST_MAX).map((r) => r.row()), ...[...olderNote(Math.max(0, rows.length - FLEET_LIST_MAX)), ...kept].map((note) => ({ note }))]
 }
 
 /** The threads of `candidates` the reader may read, with what it reads of each, and a line a job for the ones kept from it. */
@@ -764,49 +765,57 @@ const fleetRow = (r: FleetThreadRow): Record<string, unknown> => ({
 const missedRows = (missed: readonly FleetMissed[]): string[] => missed.map((m) => `${m.hostName}: ${m.why}`)
 
 /**
- * app_list_threads with `hosts: 'all'` (lane N2): this host's threads as before, then every other computer's of
- * his that this thread may read, each judged on its own host by the reader's fence. One linked project, or every
- * project with `allProjects`; a project with no copy on another computer has no far rows.
+ * app_list_threads with `hosts: 'all'` (lane N2): this host's threads and every other computer's of his that this
+ * thread may read, each judged on its own host by the reader's fence, in one list held to the same length. One linked
+ * project, or every project with `allProjects`; a project with no copy on another computer has no far rows.
  */
 export async function appListFleetThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>> {
-  const here = await appListThreads(reg, caller, allProjects)
   const linkId = caller.projectId ? (reg.getProject(caller.projectId)?.linkId ?? null) : null
   // A thread with no project has none to match on another computer: it lists every project there.
   const all = allProjects || !caller.projectId
-  if (!fleet || (!all && !linkId)) return { threads: here }
+  if (!fleet || (!all && !linkId)) return { threads: await appListThreads(reg, caller, allProjects) }
+  let a: FleetAnswer
   try {
-    const a = await fleet.ask(reg.get(caller.id) ?? caller, { op: 'list', linkId: all ? null : linkId })
-    if (a.op !== 'list') return { threads: here }
-    return { threads: [...here, ...a.rows.map(fleetRow), ...(a.kept ?? []).map((note) => ({ note }))], ...(a.missed.length ? { notReached: missedRows(a.missed) } : {}) }
+    a = await fleet.ask(reg.get(caller.id) ?? caller, { op: 'list', linkId: all ? null : linkId })
   } catch (err) {
-    return { threads: here, notReached: [err instanceof Error ? err.message : String(err)] }
+    return { threads: await appListThreads(reg, caller, allProjects), notReached: [err instanceof Error ? err.message : String(err)] }
   }
+  if (a.op !== 'list') return { threads: await appListThreads(reg, caller, allProjects) }
+  const here = await listedHere(reg, caller, allProjects)
+  const rows = [...here.rows, ...a.rows.map((r) => ({ status: r.status, updatedAt: Date.parse(r.updated), row: () => fleetRow(r) }))].sort(liveFirst)
+  // A computer that gave as many as it gives may hold more than it said.
+  const from = new Map<string, number>()
+  for (const r of a.rows) from.set(r.host, (from.get(r.host) ?? 0) + 1)
+  const older = olderNote(Math.max(0, rows.length - FLEET_LIST_MAX), [...from.values()].some((n) => n >= FLEET_LIST_MAX))
+  const notes = [...older, ...here.kept, ...(a.kept ?? [])]
+  return { threads: [...rows.slice(0, FLEET_LIST_MAX).map((r) => r.row()), ...notes.map((note) => ({ note }))], ...(a.missed.length ? { notReached: missedRows(a.missed) } : {}) }
 }
 
 /**
- * app_list_threads with `query` (lane N2): the words of threads on this host and on his other computers, one hit a thread, its
- * best row. A thread the caller may not read is never searched, and each job that kept its threads out is named.
+ * app_list_threads with `query` (lane N2): threads on this host and on his other computers, one hit a thread. The ones
+ * whose title answers come first, from every computer (fleet/find.ts), then the ones whose words do, each with its best
+ * row. A thread the caller may not read is never searched, and each job that kept its threads out is named.
  */
 export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta, query: string): Promise<Record<string, unknown>> {
   const q = query.trim()
   if (!q) return { hits: [] }
   if (!fleet) return { hits: [], notReached: ['search is not ready on this host'] }
   const reader = reg.get(caller.id) ?? caller
-  const { seen, kept } = await judged(reg, reader, reg.list().filter((s) => !s.parentId && !s.archived))
-  const byId = new Map(seen.map(([s, r]) => [s.id, { s, r }]))
+  const { seen, kept } = await judged(reg, reader, reg.list().filter((s) => !s.parentId && !s.archived).sort((a, b) => b.updatedAt - a.updatedAt))
+  const reach = new Map(seen.map(([s, r]) => [s.id, r]))
   const [found, far] = await Promise.all([
-    fleet.searchHere(q, [...byId.keys()]),
+    fleet.searchHere(q, [...reach.keys()]),
     fleet.ask(reader, { op: 'search', query: q }).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
   ])
-  const here = found.slice(0, FLEET_HITS_MAX).flatMap((h) => {
-    const at = byId.get(h.sessionId)
-    return at ? [{ threadId: at.s.id, title: at.s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof at.r === 'object' ? { material: materialLineOf(at.r.job) } : {}) }] : []
+  const here = hitsOf(q, seen.map(([s]) => s), found).map(({ thread: s, snippet, ts }) => {
+    const r = reach.get(s.id)
+    return { threadId: s.id, title: s.title, ...(snippet ? { snippet } : {}), at: new Date(ts).toISOString(), ...(typeof r === 'object' ? { material: materialLineOf(r.job) } : {}) }
   })
   if (typeof far === 'string') return { hits: here, notReached: [far], ...(kept.length ? { notSearched: kept } : {}) }
-  const hits = far.op === 'search' ? far.hits.map((h) => ({ threadId: h.threadId, computer: h.hostName, title: h.title, snippet: h.snippet, at: h.at, ...(h.job ? { material: h.job } : {}) })) : []
+  const hits = far.op === 'search' ? far.hits.map((h) => ({ threadId: h.threadId, computer: h.hostName, title: h.title, ...(h.snippet ? { snippet: h.snippet } : {}), at: h.at, ...(h.job ? { material: h.job } : {}) })) : []
   const missed = far.op === 'search' ? far.missed : []
   const notSearched = [...new Set([...kept, ...(far.op === 'search' ? (far.kept ?? []) : [])])]
-  return { hits: [...here, ...hits], ...(missed.length ? { notReached: missedRows(missed) } : {}), ...(notSearched.length ? { notSearched } : {}) }
+  return { hits: titlesFirst<{ title: string }>(q, [...here, ...hits]), ...(missed.length ? { notReached: missedRows(missed) } : {}), ...(notSearched.length ? { notSearched } : {}) }
 }
 
 /** A thread's digest as a thread reads it: a guest link's address in it (one he pasted) reads as its chip. */
@@ -1069,6 +1078,8 @@ export interface StartedThread extends Partial<LinkedTaskReceipt> {
   starting?: string
   /** Where placement put it and why (placement.ts), for a start with `mac` or `needs`. */
   placed?: string
+  /** A thread that has its repo's tools and not its job's: why (work/links/rule.ts `noJobWords`). */
+  job?: string
 }
 
 async function linkedTaskTool(reg: SessionRegistry, caller: SessionMeta, args: StartThreadArgs): Promise<StartedThread | string> {
