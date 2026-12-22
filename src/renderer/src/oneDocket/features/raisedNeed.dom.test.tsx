@@ -181,6 +181,24 @@ it("the side column's X on a master is the master's item, whatever its batch's t
   expect(screen.getByRole("button", { name: "Clear Needs you for Halted" }).getAttribute("aria-disabled")).toBe("true");
 });
 
+it("a master's X takes the question its batch waits on with its item, and a folded one in Chats all that it hides", async () => {
+  metas = [LEAD, meta("asks", { title: "Asks", masterId: "lead", status: "waiting" }), meta("halted", { title: "Halted", masterId: "lead", status: "stopped" })];
+  PLACES[0]![1]();
+  const thread = (sessionId: string, own: string) => ({ sessionId, own });
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 2 needs for Lead" }));
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  expect(sent().map(([, method, params]) => [method, params.items ?? params.id])).toEqual([["session.clearNeed", [thread("asks", "waiting")]], ["batch.clearNeed", item.id]]);
+  cleanup();
+  request.mockClear();
+  item = { ...item, id: item.id + "x" };
+  brief = { ...brief, needs: [item] };
+  metas = metas.map((m) => ({ ...m, workspaceId: undefined, linkFrom: undefined }) as unknown as SessionMeta);
+  render(<Live draw={() => <Sidebar ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />} />);
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 3 needs for Lead" }));
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent().map(([, method, params]) => [method, params.items ?? params.id])).toEqual([["session.clearNeed", [thread("asks", "waiting"), thread("halted", "stopped")]], ["batch.clearNeed", item.id]]);
+});
+
 it("shows an item raised again, and never the one he cleared, whatever the host's word lags", async () => {
   render(<Live draw={() => <Tile item={root()} {...still} />} />);
   fireEvent.click(clear()!);

@@ -1243,8 +1243,10 @@ from every row, count and the master’s board (`features/raised.ts`,
 `needLinePort.adds.raised`), and comes back with the host’s words if it is
 refused. The same thing raised again shows. The host keeps no copy to
 bring back, so the toast of a press that cleared an item has no Undo. A
-master’s X in the side column stands for the master’s own needs and never
-for what another thread of its batch needs: that thread’s row has its own.
+master’s X in a tab’s side column stands for its own needs, the items it
+raised and the questions its batch waits on, and never for a batch thread
+that failed or stopped: that thread’s row has its own. In Chats, where no
+row is lifted out, a folded master’s X stands for all that it hides.
 
 One limit. The phone and Classic receive the record and do not read it
 yet.
