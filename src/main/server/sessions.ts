@@ -50,7 +50,7 @@ import { COMPACTING_WORDS, providerWaitWords, retryWords, thenYourMessage } from
 import { computerActivity } from '@shared/computer/words'
 import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, QUEUE_LEFT_BEHIND, runSessionBatch, type SessionBatchAction } from './sessionBatch'
-import { SLOT_WAIT_WORDS, ThreadScheduler, type CallerCap, type QueuedLine } from './scheduler'
+import { JOB_LOOK_MS, SLOT_WAIT_WORDS, ThreadScheduler, type CallerCap, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import { OpenCalls, type DrainThread } from './updateDrain'
 import { DRAIN_PARKED_SETTING, DRAIN_QUEUED_DETAIL, parkedNudge, readParked } from '@shared/updateDrain'
@@ -2879,13 +2879,15 @@ export class SessionRegistry {
     const parked = this.takeParked(sessionId, opts.restartedAt !== undefined || opts.calledOff === true)
     // A cut turn goes on as the turn it was; a watching thread's nudge is the app's.
     this.nextTurnBy.set(sessionId, meta.status === 'watching' || lost ? 'app' : this.turnStartedBy(sessionId))
+    // A harness with no session of its own to resume reads the thread first, as on a Continue.
+    const handoff = this.lostNativeHandoff(meta)
     this.append(sessionId, { type: 'status', status: 'starting' })
     const anchored = this.store.updateSession(sessionId, { busySince: anchor, pausedAt: null, frozenActiveElapsed: null })
     if (anchored) this.notifyMeta(anchored)
     try {
       void this.armBaseline(sessionId)
-      this.resuming.add(sessionId)
-      const handle = await this.handleFor(sessionId).finally(() => this.resuming.delete(sessionId))
+      this.quietBoots.add(sessionId)
+      const handle = await this.handleFor(sessionId).finally(() => this.quietBoots.delete(sessionId))
       // His Pause while it booted: the row is paused with its record, and nothing goes.
       if (!still()) return false
       this.lastActivity.set(sessionId, Date.now())
@@ -2895,11 +2897,11 @@ export class SessionRegistry {
       await this.sendCarryingRules(
         handle,
         sessionId,
-        parked && !lost
+        (handoff ? `${handoff}\n\n` : '') + (parked && !lost
           ? parkedNudge(parked, when, opts.calledOff === true)
           : lost
           ? lostWatchNudge(lost, when)
-          : `<host-restarted>\n${cause} Check your task list and your last few actions, finish anything half-done, and keep going. A command that was running, in the foreground or the background, died with the harness: start it again if it is still needed. Do not restart completed work. If the work was already complete, say so in one short line.\n</host-restarted>`,
+          : `<host-restarted>\n${cause} Check your task list and your last few actions, finish anything half-done, and keep going. A command that was running, in the foreground or the background, died with the harness: start it again if it is still needed. Do not restart completed work. If the work was already complete, say so in one short line.\n</host-restarted>`),
         { still: opts.still ? () => still() && opts.still!() : still }
       )
       // His Pause came while the harness's answer was still to come (Codex's turn/start): the turn it opened is
@@ -2943,8 +2945,27 @@ export class SessionRegistry {
   jobWaits?: () => JobNotReady | null
   /** Threads whose job's home did not answer their last resume, until they are tried again. */
   private readonly jobHolds = new Map<string, { until: number; wait: JobNotReady; misses: number }>()
-  /** Boots of `resumeStopped`: one its job's home cannot answer goes back in line, with no error row. */
-  private readonly resuming = new Set<string>()
+  /** Boots of `resumeStopped` and `focusBoot`: one its job's home cannot answer writes no error row (the resume goes
+   *  back in line, the look leaves the thread as it was). */
+  private readonly quietBoots = new Set<string>()
+  /** Threads with reports parked for a wake while their job's home cannot be asked, and the look that lets them go. */
+  private readonly jobReports = new Set<string>()
+  private jobReportsTimer: ReturnType<typeof setTimeout> | null = null
+  private wakeAfterJob(sessionId: string): void {
+    this.jobReports.add(sessionId)
+    this.jobReportsTimer ??= setTimeout(() => {
+      this.jobReportsTimer = null
+      const waiting = [...this.jobReports]
+      this.jobReports.clear()
+      if (this.closed) return
+      for (const id of waiting) {
+        const status = this.row(id)?.status
+        // At work, queued or paused: its own settle or start takes them. At rest: now, or it waits again (`drainReports`).
+        if (status === 'idle' || status === 'watching' || status === 'error' || status === 'stopped' || status === 'done') this.drainSettled(id)
+      }
+    }, JOB_LOOK_MS)
+    this.jobReportsTimer.unref?.()
+  }
 
   /**
    * What a thread that carries a job waits for before it can start (work/home/jobWait.ts), null for nothing and for any
@@ -3565,7 +3586,10 @@ export class SessionRegistry {
     if (!this.scheduler.hasRoom({ ignoreCap: isSister })) return false
     this.focusBoots.set(id, now)
     this.focusBooted.add(id)
-    void this.handleFor(id).catch(() => this.focusBooted.delete(id))
+    this.quietBoots.add(id)
+    void this.handleFor(id)
+      .catch(() => this.focusBooted.delete(id))
+      .finally(() => this.quietBoots.delete(id))
     return true
   }
 
@@ -6705,6 +6729,11 @@ export class SessionRegistry {
       // A release whose halt check has failed (his Pause or Stop since it took the item) leaves through the stand-down
       // before any put-back: an order ends on its own receipt, a plain message goes back once, an Archive holds it.
       if (retryStill && !retryStill()) return stoodDown()
+      // It joined a boot that writes nothing of its own (`quietBoots`): the reason is this message's to say.
+      if (err instanceof JobNotReady && isWorking(this.row(sessionId)?.status)) {
+        this.append(sessionId, { type: 'error', message: err.message })
+        this.append(sessionId, { type: 'status', status: 'error' })
+      }
       // The harness never started — a missing binary, a logged-out CLI.
       // handleFor has already put the reason on the transcript; hold the
       // message at the front of the queue instead of dropping it, so once
@@ -10279,8 +10308,8 @@ export class SessionRegistry {
         }
         // A failed boot for a nudge alone leaves the row as it was; one his word waits on (`lent`, the row starting for
         // it) says why, as any boot does.
-        // So does a resume its job's home cannot answer yet: it goes back in line (`resumeStopped`).
-        if (this.closed || err instanceof BootStopped || (err instanceof JobNotReady && this.resuming.has(sessionId)) || (override && this.row(sessionId)?.model !== override.model)) throw err
+        // So does a resume or a look its job's home cannot answer yet (`quietBoots`).
+        if (this.closed || err instanceof BootStopped || (err instanceof JobNotReady && this.quietBoots.has(sessionId)) || (override && this.row(sessionId)?.model !== override.model)) throw err
         this.append(sessionId, {
           type: 'error',
           message: err instanceof Error ? err.message : String(err)
@@ -13481,6 +13510,11 @@ export class SessionRegistry {
     if (!this.reportsDue(sessionId) && !opts.wake && !opts.line) return false
     // A thread the host is about to resume takes them in that one send; one whose night is spent, in the person's own message.
     if (this.resumer.holds(sessionId)) return false
+    // No harness up, and its job's home cannot be asked: they stay parked and wake it once it can.
+    if (!this.handles.has(sessionId) && !this.starting.has(sessionId) && this.jobWait(sessionId)) {
+      if (this.reportsDue(sessionId)) this.wakeAfterJob(sessionId)
+      return false
+    }
     this.draining.add(sessionId)
     this.stopWatching.delete(sessionId)
     let taken: AgentReport[] = []
@@ -13902,6 +13936,7 @@ export class SessionRegistry {
     this.farRetries.clear()
     this.resumer.close()
     if (this.limitStamps) clearInterval(this.limitStamps)
+    if (this.jobReportsTimer) clearTimeout(this.jobReportsTimer)
     this.limitStamps = null
     this.limited.clear()
     if (this.providerTicker) clearInterval(this.providerTicker)

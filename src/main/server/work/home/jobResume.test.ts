@@ -15,7 +15,7 @@ import { startWork, type WorkDeps } from '../ctx'
 import { links } from '../links'
 import { addLink, dropLink } from '../links/store'
 import { mountStandInCalls } from './calls'
-import { JOB_SIGN_IN, lifeosWait } from './jobWait'
+import { JOB_SIGN_IN, JobNotReady, lifeosWait } from './jobWait'
 import { JOB_WAIT_MS, standIns } from './standIn'
 
 /**
@@ -189,6 +189,32 @@ it('a look at an idle thread writes nothing on it, and his Continue waits in lin
   lifeos = 'connected'
   await vi.waitFor(() => expect(status(t.id)).toBe('running'), 6_000)
   expect(errors(t.id)).toHaveLength(1)
+}, 15_000)
+
+it('a look at an idle thread whose home is asleep leaves it as it was', async () => {
+  const t = await thread()
+  const before = events(t.id).length
+  const ask = vi.spyOn(standIns(host.work.ctx), 'repoLinks').mockImplementation(async () => {
+    throw new JobNotReady('Cannot reach this job on Mini. Check that Work is on there and try again.', 'Waiting for Mini')
+  })
+  expect(host.registry.focusBoot(store.getSession(t.id)!)).toBe(true)
+  await vi.waitFor(() => expect(ask).toHaveBeenCalled())
+  await new Promise((r) => setTimeout(r, 50))
+  expect(events(t.id)).toHaveLength(before)
+  expect(status(t.id)).toBe('idle')
+})
+
+it('a report for an idle thread waits out a sign-out and wakes it at the sign-in', async () => {
+  const id = await working()
+  host.registry.append(id, { type: 'status', status: 'idle' })
+  await restart()
+  lifeos = 'signed-out'
+  host.registry.deliverAgentReport(id, { text: 'Its report.', agentId: 'far', title: 'Far', status: 'idle' })
+  await new Promise((r) => setTimeout(r, 2_300))
+  expect(status(id)).toBe('idle')
+  expect(errors(id)).toEqual([])
+  lifeos = 'connected'
+  await vi.waitFor(() => expect(sends.get(id)?.join()).toContain('Its report.'), 6_000)
 }, 15_000)
 
 it('an outage is waited out once, never by every ask', async () => {
