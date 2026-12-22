@@ -13,12 +13,13 @@ import { workRoot } from '../workRoot'
 import type { SectorAuthorization } from './modules'
 import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
-import { codeSideIs, keySectorsOf, linked, linksOfCode, notLinkedWords, type LinkSide } from './links/rule'
+import { codeSideIs, keySectorsOf, linked, linksOfCode, LOST_JOB, notLinkedWords, otherJobWords, type LinkSide } from './links/rule'
 import { scopeLinks } from './links/rows'
 import { MSFORM_UNATTENDED_WITHHELD } from '@shared/work/msforms'
 import { readGate, type KeptJob } from '../fleet/keptJobs'
 
-export { notItsProjectWords, notLinkedWords } from './links/rule'
+export { ONE_KIND_WITHHELD } from '@shared/work'
+export { codeSideIs, LOST_JOB, notItsProjectWords, notLinkedWords, otherJobWords } from './links/rule'
 
 /**
  * What a Work thread is (docs/agents/work.md "Scope"). Three things decide
@@ -487,6 +488,12 @@ function readerOf(facts: ScopeFacts, reader: Reader): { at: SessionMeta | null; 
 const sameKeptJob = (a: KeptJob, b: KeptJob): boolean =>
   (!!a.sector && a.sector === b.sector) || (!!a.workspaceId && a.host === b.host && a.workspaceId === b.workspaceId)
 
+/** Whether two threads of a job work for the same one, however each side names it (a mark by the job's home, a row by its stand-in here). */
+export function sameJobThreads(facts: ScopeFacts, a: SessionMeta, b: SessionMeta): boolean {
+  const [x, y] = [a, b].map((t) => (fencedSession(t) ? jobOfThread(facts, t).job : null))
+  return !!x && !!y && sameKeptJob(x, y)
+}
+
 /** The job a thread inside the fence carries, by its home, and its name; null for a Work Chat or a Work thread whose workspace is gone. */
 export function jobOfThread(facts: ScopeFacts, thread: SessionMeta): { job: KeptJob | null; name: string } {
   if (sessionScopeOf(thread) === 'work') {
@@ -742,6 +749,8 @@ export interface StampInput {
   workspace: WorkspaceMeta | null
   /** The Work switch. */
   enabled: boolean
+  /** The starter's job as its own home just confirmed it, by this host's row id (sessions.ts create): a mark that names a job of another host has no row here to compare. */
+  starterJob?: string | null
 }
 
 export interface Stamp {
@@ -932,6 +941,26 @@ export function projectJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMe
   return job && job.sector === from.projectSector ? job : null
 }
 
+/**
+ * The row on this host of the job a fenced thread works for: its own workspace, or the one its mark names while the
+ * thread's repo is still linked to it. Null for a thread with no job, a mark of another host's job, and a lost link.
+ */
+export function jobHereOf(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
+  if (projectThread(session)) return projectJob(facts, session)
+  const job = fencedJobOf(facts, session)
+  const row = job?.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === job.id && workspaceKindOf(w) === 'work') : undefined
+  if (!row || sessionScopeOf(session) === 'work') return row ?? null
+  const code = workspaceOfSession(facts, session)
+  // A stand-in keeps no links: its home answers at each start and call.
+  return code && (row.home || workspacesLinked(facts, sideOf(facts, row), sideOf(facts, code))) ? row : null
+}
+
+/** Whether two code workspaces are linked to one job: a thread outside the fence starts from one into the other. */
+export function shareJob(facts: ScopeFacts, a: WorkspaceMeta, b: WorkspaceMeta): boolean {
+  const theirs = linksOfCode(linksOf(facts), sideOf(facts, b))
+  return linksOfCode(linksOf(facts), sideOf(facts, a)).some((x) => theirs.some((y) => x.workHost === y.workHost && x.workWorkspaceId === y.workWorkspaceId))
+}
+
 /** A code thread that came across a link: marked (`by: 'thread'`) or his own from the job (`by: 'owner'`). */
 export interface CodeStamp {
   scope: 'code'
@@ -988,9 +1017,11 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
   }
   if (markedUp && projectThread(markedUp)) {
     const job = projectJob(facts, markedUp)
-    if (!job || !input.enabled) throw new WorkRefused('The project thread no longer has access to this job.')
+    if (!input.enabled) throw new WorkRefused(WORK_OFF)
+    if (!job) throw new WorkRefused(LOST_JOB)
     if (asked.scope === 'work' || (named && !namedIsCode)) {
-      if (named?.id !== job.id || asked.parentId) throw new WorkRefused('A project thread can start Work only in its own job.')
+      if (asked.parentId) throw new WorkRefused(`refused: a subagent works in its parent's repo. Start a thread in ${job.name} instead.`)
+      if (named?.id !== job.id) throw new WorkRefused(named && !namedIsCode ? otherJobWords(named.name, job.name) : `refused: name ${job.name} (workspaceId "${job.id}") to start a thread in it.`)
     } else {
       if (named && linkedJob(facts, markedUp.linkFrom!, named)?.id !== job.id) throw new WorkRefused(notLinkedWords(named.name, job.name))
       return { scope: 'code', linkFrom: markedUp.linkFrom! }
@@ -1032,6 +1063,10 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     if (codeStarter && !asked.parentId) {
       const its = workspaceOfSession(facts, codeStarter)
       if (!its || !workspacesLinked(facts, sideOf(facts, its), sideOf(facts, named))) throw new WorkRefused(notLinkedWords(its?.name ?? 'a thread outside every workspace', named.name))
+      // A thread of one job starts nothing in another job linked to the same repo.
+      const mark = marked(codeStarter) ? codeStarter.linkFrom! : null
+      const own = mark && (input.starterJob ?? (mark.host === hostOf(facts) ? mark.workspaceId : null))
+      if (mark && own !== named.id) throw new WorkRefused(otherJobWords(named.name, linkedWorkspaceName(facts, mark, 'work')))
       linkFrom = { host: hostOf(facts), workspaceId: its.id, by: 'thread' }
     }
     workspace = named
@@ -1101,23 +1136,26 @@ export const workFoldersRoot = (store: { getSetting(key: string): string | null 
 export const WORK_CHATS_FOLDER = 'Chats'
 
 let checkDesktop: ((session: SessionMeta, host: string) => Promise<boolean>) | undefined
+/** `mayUseFarDesktop` as a call asks it: the job's home answers for a job of another host, and one that cannot is no yes. */
 export async function confirmFarDesktop(session: SessionMeta, host: string): Promise<boolean> {
-  return checkDesktop && sessionScopeOf(session) === 'work' ? checkDesktop(session, host) : mayUseFarDesktop(session, host)
+  return checkDesktop && fencedSession(session) ? checkDesktop(session, host) : mayUseFarDesktop(session, host)
 }
 
-let desktops: ((session: SessionMeta) => readonly string[]) | null = null
+let desktops: ((session: SessionMeta) => readonly string[] | 'elsewhere') | null = null
 /**
  * Whether a thread may use another host's desktop: the Mac bridge's tools,
- * and computer use carried to a Mac. A code thread always may (its bridge
- * setting decides, as before). A Work thread may only when its workspace's
- * Work settings name that host ("May use this Mac"); a Work Chat, which has
- * no workspace to be given one, never.
+ * and computer use carried to a Mac. A thread outside the fence always may (its
+ * bridge setting decides). A thread of a job may unless he turned that computer
+ * off in the job's settings ("Computer use on <host>"), whichever of the job's
+ * workspaces it runs in. With no host named: whether its tools are offered at
+ * all; the computer a call names is judged at the call. A Work
+ * Chat, which has no job to be given one, never.
  */
 export function mayUseFarDesktop(session: SessionMeta, host: string | null): boolean {
   if (!fencedSession(session)) return true
-  // A marked code thread has no job of its own to be given a desktop: never.
-  if (sessionScopeOf(session) !== 'work') return false
-  return !!host && !!desktops?.(session).includes(host)
+  const may = desktops?.(session) ?? []
+  // The switches of a job another computer keeps are read there at each call (`confirmFarDesktop`), never known here.
+  return host ? may !== 'elsewhere' && may.includes(host) : may === 'elsewhere' || may.length > 0
 }
 
 const isDesktop = (platform: string | null | undefined): boolean => platform === 'darwin' || platform === 'win32'
@@ -1174,6 +1212,31 @@ export function ownerDesktops(
 /** The desktops this host has offered to its Work workspaces: a setting, so a desktop is joined to them once. */
 export const DESKTOPS_SEEN_KEY = 'work.desktops.seen'
 
+/** Computers a job with no limit was given by name before this host knew them (settings.ts `named`). */
+export const DESKTOPS_NAMED_KEY = 'work.desktops.named'
+
+function desktopsSeen(store: Pick<WorkDeps['store'], 'getSetting'>, key = DESKTOPS_SEEN_KEY): string[] | null {
+  try {
+    const parsed = JSON.parse(String(store.getSetting(key))) as unknown
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : null
+  } catch {
+    return null
+  }
+}
+
+/** What a job with no list of its own may use: every desktop known now, one seen before that sleeps, and
+ *  each of his computers reached through the box (a job kept on a Mac links to the box alone). */
+export const unlimitedDesktops = (deps: Parameters<typeof knownDesktops>[0] & Pick<WorkDeps, 'store'> & Partial<Pick<WorkDeps, 'carriedHosts'>>): string[] => [
+  ...new Set([...knownDesktops(deps).map((d) => d.id), ...(desktopsSeen(deps.store) ?? []), ...(desktopsSeen(deps.store, DESKTOPS_NAMED_KEY) ?? []), ...(deps.carriedHosts?.() ?? []).map((h) => h.id)])
+]
+
+/** Keeps the computers named for a job with no limit that `unlimitedDesktops` does not hold yet. */
+export function nameDesktops(deps: Parameters<typeof unlimitedDesktops>[0], ids: readonly string[]): void {
+  const have = unlimitedDesktops(deps)
+  const fresh = ids.filter((id) => !have.includes(id))
+  if (fresh.length) deps.store.setSetting(DESKTOPS_NAMED_KEY, JSON.stringify([...(desktopsSeen(deps.store, DESKTOPS_NAMED_KEY) ?? []), ...fresh]))
+}
+
 /**
  * A desktop that pairs after a Work workspace was made joins that workspace's "Computer use on <computer>", in every
  * Work workspace here, once (F-default-allow.md row 3). The first run only notes the desktops known then, so a
@@ -1184,14 +1247,7 @@ export function joinNewDesktops(
   settings: { workspace(id: string): { mayUseDesktop: string[] }; set(id: string, patch: { mayUseDesktop: string[] }): void }
 ): string[] {
   const known = knownDesktops(deps).map((desktop) => desktop.id)
-  const raw = deps.store.getSetting(DESKTOPS_SEEN_KEY)
-  let seen: string[] | null = null
-  try {
-    const parsed = raw == null ? null : (JSON.parse(String(raw)) as unknown)
-    seen = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : null
-  } catch {
-    seen = null
-  }
+  const seen = desktopsSeen(deps.store)
   if (seen === null) {
     deps.store.setSetting(DESKTOPS_SEEN_KEY, JSON.stringify(known))
     return []
@@ -1271,14 +1327,39 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
   // A code thread a job's thread started, whose job this computer holds a stand-in of: its start reads the home's settings too (sessions.ts `handleFor`).
   deps.registry.markedJob = (session) => (ctx.enabled() ? markedJob(facts, session) : null)
   checkDesktop = async (session, host) => {
-    const row = workHomeOfSession(facts, session)
-    if (typeof row === 'string') return false
-    if (row.home) return homes.mayUseDesktop(ctx, row, host)
-    return mayUseFarDesktop(session, host)
+    let row = jobHereOf(facts, session)
+    // A thread whose job lives on another host: that home confirms the link, and its settings answer.
+    if (!row && marked(session) && session.linkFrom!.host !== deps.environmentId) {
+      const code = workspaceOfSession(facts, session)
+      const site = code && (await deps.registry.projectSites?.birth(session.linkFrom!, code.id))
+      row = (site && facts.workspaces().find((w) => w.id === site.from.workspaceId)) || null
+    }
+    if (!row) return false
+    if (row.home) {
+      const [job, code] = [row, marked(session) ? workspaceOfSession(facts, session) : null]
+      const live = !code || (await deps.registry.withJobLinks?.(job, () => workspacesLinked(facts, sideOf(facts, job), sideOf(facts, code)))) === true
+      return live && homes.mayUseDesktop(ctx, job, host)
+    }
+    return ctx.settings.workspace(row.id).mayUseDesktop.includes(host)
+  }
+  // A thread of a job on this computer's own screen, in its folder or a repo, whoever started it. A thread with no job
+  // has no switch, and a box thread's call is judged by its own box.
+  deps.registry.mayUseScreen = async (id) => {
+    const session = rowOf(deps.registry, id)
+    if (!session || !isDesktop(process.platform) || !(marked(session) || (sessionScopeOf(session) === 'work' && typeof workHomeOfSession(facts, session) !== 'string'))) return null
+    try {
+      if (await confirmFarDesktop(session, deps.environmentId)) return null
+      return 'This job’s settings do not allow this computer’s screen. He can turn it on there: Computer use on, in Project settings.'
+    } catch (err) {
+      return `This job’s settings could not be asked, so its threads cannot use this computer’s screen now: ${err instanceof Error ? err.message : String(err)}`
+    }
   }
   desktops = (session) => {
-    const home = workHomeOfSession(facts, session)
-    return typeof home === 'string' ? [] : ctx.settings.workspace(home.id).mayUseDesktop
+    const job = jobHereOf(facts, session)
+    if (!job) return marked(session) && session.linkFrom!.host !== deps.environmentId ? 'elsewhere' : []
+    // Inside an answer of the job's home (home/calls.ts `withJobSettings`) its list is known; else it is asked at the call.
+    if (job.home && !ctx.settings.answered?.(job.id)) return 'elsewhere'
+    return ctx.settings.workspace(job.id).mayUseDesktop
   }
   // A desktop he pairs later joins every Work workspace here (F-default-allow.md row 3), each a stored choice he can turn off.
   const joinDesktops = (): void => void joinNewDesktops(deps, ctx.settings)
@@ -1342,8 +1423,8 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
         mkdirSync(path, { recursive: true })
         const made = await deps.registry.createWorkspace(path, name, { kind: 'work', sector })
         if (authorization && operation) authorization.save(made.id, operation)
-        // A stored choice, not a default read later: once he turns one off, it stays off.
-        ctx.settings.set(made.id, { mayUseDesktop: knownDesktops(deps).map((desktop) => desktop.id), windowsVm: true })
+        // No list of computers: a limit is his to set, and one asleep now is not turned off. The Windows VM is a stored choice.
+        ctx.settings.set(made.id, { windowsVm: true })
         return made
       }
       if (!sector) return make()

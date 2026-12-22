@@ -53,7 +53,12 @@ export const samePair = (a: WorkspaceLink, b: WorkspaceLink): boolean =>
 // ── the words a model or a screen reads ──
 
 export const ONLY_HE_LINKS = 'refused: only he links workspaces.'
-export const notLinkedWords = (code: string, job: string): string => `refused: ${code} is not linked to ${job}; he links them in the job's settings.`
+export const notLinkedWords = (code: string, job: string): string => `refused: ${code} is not linked to ${job}. Only he links them: ask him to link ${code} to ${job} in Project settings.`
+/** A start of a thread of one job that names another job: a repo two jobs share joins neither to the other. */
+export const otherJobWords = (named: string, job: string): string =>
+  `refused: ${named} is another job. A thread of ${job} starts threads in ${job} and in the repos linked to it.`
+/** A thread whose repo he unlinked from its job, or whose job is gone from this computer. */
+export const LOST_JOB = 'refused: this thread’s repo is no longer linked to its job, so it starts nothing. Only he links them, in Project settings.'
 export const linksLiveElsewhere = (job: string, host: string, offline: boolean): string =>
   offline ? `refused: links of ${job} live on ${host}; it is offline` : `refused: links of ${job} live on ${host}; link them there`
 export const SECTOR_FROM_LINKS = 'refused: its job comes from its links'

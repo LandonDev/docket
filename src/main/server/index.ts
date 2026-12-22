@@ -402,7 +402,6 @@ import {
   orchListLimits,
   orchSendToAgent,
   orchSpawnAgent,
-  needsJobPlacement,
   orchWaitForAgent,
   recipePickProblem,
   setCrossHostAgents,
@@ -430,7 +429,7 @@ import {
   appHtmlPreview,
   appHtmlRender,
   appLinksPropose,
-  appLinkedWorkspaces,
+  linkedWorkspacesNow,
   appListThreads,
   appReadThread,
   appNoteDecision,
@@ -2643,7 +2642,7 @@ export async function startServer(
     const computerAwayFor = (id: string): boolean => (parseMacComputerKey(id) ? macBridge.computer.awayFor(id) : registry.awayFor(id))
     const sessions = new ComputerSessions({
       service,
-      registry: { get: (id) => registry.get(id), requestApproval: (id, req) => registry.requestApproval(id, req), requestCode: (id, req) => registry.requestCode(id, req), awayFor: computerAwayFor },
+      registry: { get: (id) => registry.get(id), requestApproval: (id, req) => registry.requestApproval(id, req), requestCode: (id, req) => registry.requestCode(id, req), awayFor: computerAwayFor, mayUseScreen: async (id) => (parseMacComputerKey(id) ? null : ((await registry.mayUseScreen?.(id)) ?? null)) },
       store,
       dataDir: computerData,
       // A box thread's pictures (its session keyed by box and thread) land apart, only to be read back to the box.
@@ -3613,7 +3612,10 @@ export async function startServer(
       chooseMac: chooseMac({
         place: (id) => crossHostAgents.place(id, MAC_HOST_ALIAS, ['screen']),
         name: (id) => hostNameOf(id) ?? id,
-        work: (id) => registry.get(id)?.scope === 'work',
+        may: async (id, mac) => {
+          const session = registry.get(id)
+          return !!session && confirmFarDesktop(session, mac)
+        },
         approve: (id, req) => registry.requestApproval(id, req),
         keep: (id, mac) => void macTools.setThread(id, mac)
       }),
@@ -5361,6 +5363,7 @@ export async function startServer(
       // The listener's own fence, so a module that reaches a file through an id judges a remote key as the listener would.
       remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot], secret: isOwnerSecret },
       hostLive: (envId) => deviceBindings.mayRoute(envId),
+      carriedHosts: () => bridgeReach.askers(),
       fetchJobRepo: async (host, linkId, projectLink) => {
         // Fetch only the linked workspace from the computer named by the job.
         const candidates = (await projectLinker.uncopied(host))?.projects.filter(p => p.workspaceLinkId === linkId && (!projectLink || projectLink === p.projectLinkId))
@@ -8484,10 +8487,7 @@ export async function startServer(
           case 'app.linkedWorkspaces': {
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
-            const job = caller.scope === 'work' && workHomeOfSession(scopeFactsOf(registry), caller)
-            const list = () => appLinkedWorkspaces(registry, caller)
-            const result = job && typeof job !== 'string' && job.home && registry.withJobLinks
-              ? await registry.withJobLinks(job, list) : list()
+            const result = await linkedWorkspacesNow(registry, caller)
             sendFrame({ id: req.id, ok: true, result })
             break
           }
@@ -8517,14 +8517,7 @@ export async function startServer(
           case 'app.startThread': {
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
-            const job = caller.scope === 'work' && workHomeOfSession(scopeFactsOf(registry), caller)
-            const args = req.params
-            const place = job && typeof job !== 'string' && job.sector && !args.workspaceId && !args.projectId &&
-              !args.master && !args.after && !args.planPath && !args.seedThreadIds?.length && needsJobPlacement(job.home, args)
-            const start = async () => appStartThread(registry, caller, place
-              ? { ...args, environmentId: await crossHostAgents.placeJob(job.home, args.needs), needs: undefined } : args)
-            const result = job && typeof job !== 'string' && job.home && req.params.workspaceId && registry.withJobLinks
-              ? await registry.withJobLinks(job, start) : await start()
+            const result = await appStartThread(registry, caller, req.params)
             sendFrame({ id: req.id, ok: true, result })
             break
           }

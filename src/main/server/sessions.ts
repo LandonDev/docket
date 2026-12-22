@@ -266,10 +266,10 @@ import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
-import { notLinkedWords, unaskedWords } from './work/links/rule'
+import { LOST_JOB, notLinkedWords, unaskedWords } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -5119,12 +5119,18 @@ export class SessionRegistry {
    * host's) takes no Work thread, and of marked code threads only one that
    * came across a link from another host: its starter's host, which holds
    * the master, put it in that batch by its own rule (`batchMembershipOf`).
+   * And what a thread of that batch starts here joins it with its starter: a thread of the same job, in the job or in
+   * one of its repos. The master's host let the starter in, and is told of this one (crossHost.child).
    */
   private assertBatchScope(thread: SessionMeta, masterId: string, cameAcross = false): void {
     const master = this.store.getSession(masterId)
     const facts = this.scopeFacts()
     // `cameAcross`: the create was another host's start across a link (crossHostThreads.ts startLinkedCode), which stamped the mark itself.
     const farMarked = marked(thread) && (cameAcross || thread.linkFrom!.host !== hostOf(facts))
+    const starter = !master && thread.startedBy ? this.store.getSession(thread.startedBy) : null
+    // The starter's batch as a start reads it: a subagent's is its root's (orchestration.ts `batchMembershipFrom`).
+    const joins = starter && batchMembershipOf(starter)
+    if (joins && 'masterId' in joins && joins.masterId === masterId && sameJobThreads(facts, starter, thread)) return
     if (!master ? sessionScopeOf(thread) !== 'work' && (!marked(thread) || farMarked) : batchMayHold(facts, master, thread)) return
     throw new WorkRefused("refused: a job's master holds the threads of its own job, in the job and in the repos linked to it, and a job's thread joins no batch but its own job's or a linked repo's.")
   }
@@ -6020,12 +6026,23 @@ export class SessionRegistry {
     const requestedJob = params.scope === 'work' && params.fromJob && !params.parentId && !params.startedBy ? params.fromJob : null
     const source = requestedJob ?? (internal.linkFrom?.projectSector ? internal.linkFrom : parent?.linkFrom)
     const named = project?.workspaceId ?? params.workspaceId
-    const intoJob = parent && this.store.listWorkspaces().some(w => w.id === named && w.kind === 'work')
+    const intoWork = this.store.listWorkspaces().some(w => w.id === named && w.kind === 'work')
+    const intoJob = parent && intoWork
     const repoId = intoJob || (params.parentId && !named)
       ? (parent?.projectId ? this.store.getProject(parent.projectId)?.workspaceId : parent?.workspaceId)
       : named
+    // The same confirmation for a thread whose mark names a job of another host: this host holds no row of that job to
+    // compare until its home answers.
+    const starter = !parent && intoWork && !params.parentId && params.startedBy ? this.store.getSession(params.startedBy) : null
+    const strayMark = starter && marked(starter) && starter.linkFrom!.host !== hostOf(this.scopeFacts()) ? starter : null
+    const strayRepo = strayMark && workspaceOfSession(this.scopeFacts(), strayMark)?.id
     const site = this.projectSites && source && repoId && (!params.projectId || project)
-      ? await this.projectSites.birth(source, repoId) : null
+      ? await this.projectSites.birth(source, repoId)
+      : this.projectSites && strayMark && strayRepo ? await this.projectSites.birth(strayMark.linkFrom!, strayRepo) : null
+    // A start from one repo of the job into another stands on both links: the starter's, confirmed the same way, too.
+    const parentRepo = parent && workspaceOfSession(this.scopeFacts(), parent)?.id
+    const parentSite = site && parentRepo && parentRepo !== repoId && source === parent?.linkFrom
+      ? await this.projectSites!.birth(source!, parentRepo).catch((err: unknown) => { throw err instanceof JobNotReady ? err : new WorkRefused(LOST_JOB) }) : null
     if (site && requestedJob) {
       params.fromJob = site.from
       if (!project) params.workspaceId = site.code.id
@@ -6051,20 +6068,31 @@ export class SessionRegistry {
     const facts = this.scopeFacts()
     if (site) {
       facts.host = site.from.host
-      facts.links = () => site.links
+      const confirmed = [...site.links, ...(parentSite?.links ?? [])]
+      facts.links = () => confirmed
     }
     // A start from a thread of the kind reads his switch afresh first: turned off, the start is the older marked thread.
     // So is one whose job this computer cannot answer for now (`kindStartBlock`): the kind refuses no start the older
     // kind made. Only this create reads the kind as off; the starter stays what it is.
     const kindBlock = params.startedBy && !params.parentId && (await this.kindLiveNow(params.startedBy)) ? await this.kindStartBlock(params.startedBy, project ?? null, workspace ?? null) : null
     if (kindBlock !== null) facts.oneKind = () => false
-    const stamped = stampScope(facts, {
-      inherited: internal.linkFrom,
+    // An older marked thread whose mark names this computer's stand-in of a job: a stand-in keeps no links, so what it
+    // starts, spawns or builds here is stamped inside its home's own answer (work/home/calls.ts `withJobLinks`), unless
+    // the caller already holds one. A home that cannot answer says so; it never reads as an unlinked repo.
+    const older = site ? null : [params.parentId, params.startedBy].map((key) => (key ? this.store.getSession(key) : null)).find((s) => marked(s) && !projectThread(s!)) ?? null
+    const olderJob = older?.linkFrom!.host === hostOf(facts) ? this.store.listWorkspaces().find((w) => w.id === older!.linkFrom!.workspaceId && !!w.home) : undefined
+    const olderRepo = older && workspaceOfSession(facts, older)
+    const askHome = olderJob && olderRepo && !workspacesLinked(facts, sideOf(facts, olderJob), sideOf(facts, olderRepo)) ? olderJob : null
+    const stampNow = (): ReturnType<typeof stampScope> => stampScope(facts, {
+      // A mark another host sends names the job by its home; confirmed (`site`), it is this host's own row of the job.
+      inherited: site && internal.linkFrom?.projectSector ? { ...internal.linkFrom, ...site.from } : internal.linkFrom,
       asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },
       project: project ?? null,
       workspace: workspace ?? null,
-      enabled: workEnabled(this.store)
+      enabled: workEnabled(this.store),
+      ...(strayMark && site ? { starterJob: site.from.workspaceId } : {})
     })
+    const stamped = askHome && this.withJobLinks ? await this.withJobLinks(askHome, stampNow) : stampNow()
     const stamp = stamped?.scope === 'work' ? stamped : null
     // A marked thread's own start in a code workspace, for a job of another host: this host's rows are a copy that can
     // lag his unlink, so the link is confirmed with the job's host first, and refused when it cannot be (Sol R3-S2).
@@ -6077,6 +6105,10 @@ export class SessionRegistry {
         const found = await checkLinked(facts, { host: from.host, workspaceId: from.workspaceId }, sideOf(facts, named), from.host, this.linkPull, {}, { confirm: true })
         if (found === 'unasked') throw new WorkRefused(unaskedWords(named.name, job, this.linkHostName(from.host)))
         if (found === 'not-linked') throw new WorkRefused(notLinkedWords(named.name, job))
+        // The starter's own repo, by the rows the job's host just sent (links/index.ts `copiesFor` keeps the whole job).
+        const starter = params.startedBy ? this.store.getSession(params.startedBy) : null
+        const own = starter && marked(starter) ? workspaceOfSession(facts, starter) : null
+        if (own && !workspacesLinked(facts, { host: from.host, workspaceId: from.workspaceId }, sideOf(facts, own))) throw new WorkRefused(LOST_JOB)
       }
     }
     // A Work build's plan is one its own Work home wrote, or it has none (work/scope.ts `workPlanRefusal`).
@@ -6096,7 +6128,8 @@ export class SessionRegistry {
     // .claude/settings it writes reaches no thread of his: its own merge_branch lands none of them (links/rule.ts
     // harnessConfigFiles), so those wait for him (docs/agents/workspace-links.md). With no project it is cut from the
     // workspace checkout's default branch, so its reports and plan stay out of his shared folder too.
-    if (!stamp && linkFrom?.by === 'thread' && !params.parentId) {
+    // So does a subagent whose parent runs on another computer: it has no parent's checkout here to share.
+    if (!stamp && linkFrom?.by === 'thread' && (!params.parentId || !this.store.getSession(params.parentId))) {
       // The branch it lands is this one alone (work/links/rule.ts `linkBranch`: `tc/link-<id>`).
       const base = project?.cwd ?? workspace?.path
       const own = base ? await linkWorktreeFor(base, project?.branch ?? null, `link-${id}`) : null
@@ -6105,9 +6138,10 @@ export class SessionRegistry {
       cwd = own
     }
     // The project row names the shared checkout. A child stays in its parent's private tree.
-    if (params.parentId && projectThread({ linkFrom })) {
-      const parent = this.store.getSession(params.parentId)
-      if (!parent || (parent.projectId ?? null) !== (params.projectId ?? null)) throw new WorkRefused('A project child stays in its parent’s repo.')
+    const parentHere = params.parentId ? this.store.getSession(params.parentId) : null
+    if (parentHere && projectThread({ linkFrom })) {
+      const parent = parentHere
+      if ((parent.projectId ?? null) !== (params.projectId ?? null)) throw new WorkRefused('A project child stays in its parent’s repo.')
       cwd = parent.cwd
       if (!project) workspace = this.store.listWorkspaces().find(w => w.id === parent.workspaceId)
     }
@@ -6217,7 +6251,7 @@ export class SessionRegistry {
     }
     // A far Work start is its host's to place in a batch, unless the master is here: then this host's rule decides,
     // before the first send (a Work thread joins only its own job's batch, work/scope.ts batchMayHold).
-    if (meta.masterId && !meta.parentId && !(internal.farWork && stamp && !this.store.getSession(meta.masterId))) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
+    if (meta.masterId && !meta.parentId && !(internal.farWork && stamp && !this.store.getSession(meta.masterId))) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
     // Check again after the async parts of create, immediately before insert.
     // A writer may have opened a repo or received a protected message meanwhile.
@@ -9201,6 +9235,12 @@ export class SessionRegistry {
    *  switch, whatever the answer was asked for. */
   oneKindHeard?: (jobId: string, on: boolean) => void
   projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean }
+  /** Whether a start by this thread into a repo of its job carries the job there (`kindLive`), as a start on another computer asks. */
+  kindLiveOf(sessionId: string): Promise<boolean> {
+    return this.kindLiveNow(sessionId)
+  }
+  /** Why a thread of a job may not use this computer's screen, or null (work/scope.ts); absent while Work is not mounted. */
+  mayUseScreen?: (sessionId: string) => Promise<string | null>
   projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'departure' | 'arrival'>
   prepareRepoTools?: (sessionId: string) => Promise<void>
   checkOpenedRepo?: (session: SessionMeta) => Promise<void>

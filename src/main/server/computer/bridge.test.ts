@@ -200,8 +200,27 @@ describe('ComputerBridge: one call', () => {
     b.sessions.set('t1', meta('t1', { scope: 'work', permission: 'auto' } as Partial<SessionMeta>))
     expect((await b.run('computer_observe', observe)).body).toContain('Home')
     online = true
-    expect((await b.run('computer_observe', observe)).body).toContain('may not use')
+    expect((await b.run('computer_observe', observe)).body).toContain('do not allow that Mac')
     expect(b.ofMethod('mac.computer')).toEqual([])
+  })
+
+  it('a thread of a job in one of its repos is held the same way: the job says which Mac, and every act goes marked to be judged there', async () => {
+    const asked: string[] = []
+    let may = false
+    const b = box({ mayUseDesktop: async (session, mac) => (asked.push(`${session.id} ${mac}`), may) })
+    b.sessions.set('t1', meta('t1', { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' }, permission: 'auto' } as Partial<SessionMeta>))
+    expect((await b.run('computer_observe', observe)).body).toContain('do not allow that Mac')
+    expect(b.ofMethod('mac.computer')).toEqual([])
+    may = true
+    // a Mac from before the hold is sent no act of it
+    expect((await b.run('computer_act', click)).isError).toBe(true)
+    b.register(['mac-bridge', 'computer', 'computer-hold'])
+    const act = b.run('computer_act', click)
+    await b.until(() => b.ofMethod('mac.computer').length === 1, 'the act')
+    expect((b.ofMethod('mac.computer')[0]!.params.args as { hold?: unknown }).hold).toEqual({ work: true })
+    b.reply(b.ofMethod('mac.computer')[0]!.callId, answer())
+    await act
+    expect(asked).toHaveLength(3)
   })
 
   it("a Work thread's act goes only to a Mac that judges it: one that does not offer the hold gets its reads and nothing else", async () => {

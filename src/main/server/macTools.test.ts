@@ -177,6 +177,21 @@ describe('MacTools gate', () => {
     )
   })
 
+  it("a thread a thread starts takes its starter's Mac, until he turns it off there", () => {
+    const { tools, sessions } = setup(async () => ({}))
+    sessions.set('started', { ...sessions.get('root')!, id: 'started', parentId: null, startedBy: 'child' })
+    expect(tools.macPeerOf('started').macPeer).toBeNull()
+    tools.setThread('root', 'env_mac')
+    expect(tools.macPeerOf('started')).toEqual({ macPeer: 'env_mac', inherited: true })
+    tools.setThread('started', null)
+    expect(tools.macPeerOf('started')).toEqual({ macPeer: null, inherited: false })
+    sessions.set('next', { ...sessions.get('root')!, id: 'next', parentId: 'started' })
+    expect(tools.macPeerOf('next')).toEqual({ macPeer: null, inherited: false })
+    expect(tools.macPeerOf('child').macPeer).toBe('env_mac')
+    tools.setThread('started', 'env_mac')
+    expect(tools.macPeerOf('started').macPeer).toBe('env_mac')
+  })
+
   it('off unless the thread or an ancestor names a Mac', async () => {
     const { tools, tokens } = setup()
     await expect(
@@ -666,12 +681,11 @@ describe('MacTools: his other computers through the box (lane N3)', () => {
     return { tools, settings, sent, call, job: job$ }
   }
 
-  it('a Code thread gets the tools while the box lists one of his computers; a Work thread does not', () => {
+  it('every thread gets the tools while the box lists one of his computers, a thread of a job too', () => {
     const t = carriedSetup()
     expect(t.tools.enabled('code')).toBe(true)
-    expect(t.tools.enabled('work')).toBe(false)
-    // A code thread a job started is fenced as a Work thread is.
-    expect(t.tools.enabled('linked')).toBe(false)
+    expect(t.tools.enabled('work')).toBe(true)
+    expect(t.tools.enabled('linked')).toBe(true)
     expect(carriedSetup([]).tools.enabled('code')).toBe(false)
   })
 
@@ -692,11 +706,13 @@ describe('MacTools: his other computers through the box (lane N3)', () => {
     t.settings.set('macBridge.thread.code', 'env_mac')
     await t.call('code', 'mac.listDir', { path: '/' })
     expect(t.sent.at(-1)?.host).toBe('env_mac')
-    // A Work thread reaches only its own Mac.
+    // A thread of a job reaches the one it names too, by its job's settings for that computer.
     t.settings.set('macBridge.thread.work', 'env_mac')
+    await expect(t.call('work', 'mac.listDir', { path: '/', host: 'env_mini' })).rejects.toThrow(MAC_NOT_FOR_WORKSPACE)
     farDesktop.allow = true
     try {
-      await expect(t.call('work', 'mac.listDir', { path: '/', host: 'env_mini' })).rejects.toThrow(/not a computer this thread reaches/)
+      await t.call('work', 'mac.listDir', { path: '/', host: 'env_mini' })
+      expect(t.sent.at(-1)?.host).toBe('env_mini')
     } finally {
       farDesktop.allow = false
     }

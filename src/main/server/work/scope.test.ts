@@ -165,7 +165,7 @@ describe('scope follows the parent', () => {
 
   it('it is refused a code project, a code workspace, another job, and the word "code"', () => {
     // a start into a code workspace its job is not linked to names the missing link (docs/agents/workspace-links.md)
-    expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-repo' })).toThrow(/^refused: .* is not linked to purdue; he links them in the job's settings\.$/)
+    expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-repo' })).toThrow(/^refused: .* is not linked to purdue\. Only he links them: ask him to link .* to purdue in Project settings\.$/)
     expect(() => stamp({ parentId: 'work-purdue', threadType: null }, { project: 'p-repo' })).toThrow(WorkRefused)
     expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-cosmic' })).toThrow(/its own workspace \(purdue\)/)
     expect(() => stamp({ startedBy: 'work-purdue', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(WorkRefused)

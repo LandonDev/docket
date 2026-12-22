@@ -133,6 +133,9 @@ export const isRemoteAgentId = (agentId: string): boolean => {
 /** The box thread behind a call: shown on the Mac's thread as its origin, and the owner every later call must match. */
 export const CrossHostCallerSchema = z.object({
   projectPress: z.literal(true).optional(),
+  /** The box carried this call, and `permission` is this host's terms for the asker: no thread of it starts above that
+   *  (crossHostThreads.ts `forwardedCaller` sets it; one a host sends itself only lowers its own start). */
+  carried: z.literal(true).optional(),
   /** The box's environment id. */
   environmentId: z.string().min(1).max(200),
   sessionId: z.string().min(1).max(200),
@@ -235,12 +238,21 @@ export const LinkSideSchema = z.object({ host: z.string().min(1).max(200), works
  * A start across a workspace link. `code`: a thread of a job (`from`) starts a code thread in a linked code workspace
  * here; its message rides here with `firstMessage` empty, so a host from before links refuses it as malformed rather
  * than start an unmarked thread. `work`: a code thread (`from`) starts a Work thread in a linked job here, `jobId`,
- * beside `work: {kind: 'start'}`, which carries the message.
+ * beside `work: {kind: 'start'}`, which carries the message and the job's sector, by which a host that does not hold
+ * the job finds or makes its stand-in.
  */
 const CodeLinkSchema = z.object({
   standIn: StandInRequest.shape.job.optional(),
   kind: z.literal('code'), message: z.string().min(1).max(200_000), from: LinkSideSchema,
-  workspaceId: z.string().min(1).max(200), projectId: z.string().max(200).nullable().optional()
+  workspaceId: z.string().min(1).max(200), projectId: z.string().max(200).nullable().optional(),
+  /** The code workspace's cross-host link id: a computer that holds its own copy of the repo finds it by this. */
+  codeLinkId: z.string().min(1).max(200).nullable().optional(),
+  /** The starter's own repo, when the starter is a thread the job started in one (`from` is then the job its mark
+   *  names, on whichever host that lives): the job's home must confirm its link too, as well as the target's. */
+  starter: LinkSideSchema.optional(),
+  /** The job's sector, when the thread is to carry its job there (its tools as well as its fence): the far host checks
+   *  it against the link its home confirms. Absent, or on a host that cannot run the job, the older marked thread. */
+  sector: z.string().min(1).max(64).optional()
 })
 export const ThreadLinkSchema = z.discriminatedUnion('kind', [
   CodeLinkSchema,
@@ -289,6 +301,9 @@ export const ThreadStartArgsSchema = z
   work: ThreadWorkSchema.optional(),
   /** A start across a workspace link (above); absent otherwise. */
   link: ThreadLinkSchema.optional(),
+  /** A plain start into another repo of the starter's job: the thread takes that computer's New threads access for the
+   *  repo, as the same start does at home, not the starter's. A host from before it gives the starter's. */
+  placeAccess: z.literal(true).optional(),
   /** Start again (startAgain.ts): the thread starts in a worktree of the work the box keeps for `thread`
    *  (`refs/docket/wip/<thread>` in the mirror of `project`), with that thread's notes. */
   wip: z.object({ project: z.string().min(1).max(200), thread: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).optional()
@@ -336,6 +351,8 @@ export interface WorkCallResult {
 export const ThreadSpawnWorkSchema = WorkHomeSchema.extend({ task: z.string().min(1).max(200_000) })
 export type ThreadSpawnWork = z.infer<typeof ThreadSpawnWorkSchema>
 
+/** thread.spawn's `link`: a start's `code` link, which carries the task as its message. */
+export const ThreadSpawnLinkSchema = CodeLinkSchema
 /** thread.spawn: one subagent, already resolved against the box thread's rules. */
 export const ThreadSpawnArgsSchema = z
   .object({
@@ -344,7 +361,7 @@ export const ThreadSpawnArgsSchema = z
   reasoning: reasoningArg,
   context1m: z.boolean(),
   agentType: z.enum(AGENT_TYPES),
-  /** The child's task. Empty exactly when `work` is set: that is what makes a host from before Work refuse a Work spawn. */
+  /** The child's task. Empty exactly when `work` or `link` is set: that is what makes a host that knows neither refuse the spawn. */
   task: z.string().max(200_000),
   title: z.string().max(300),
   /** The spawner gave no title: `title` is the task's first line, and this host writes one from the task (SessionRegistry.titleFromTask). */
@@ -358,14 +375,17 @@ export const ThreadSpawnArgsSchema = z
   project: ProjectLinkFactsSchema.optional(),
   /** A Work thread's subagent (above); absent for a code thread's. */
   work: ThreadSpawnWorkSchema.optional(),
+  /** A subagent of a thread a job started in a repo: it runs in this host's copy of that repo, marked as its parent is. */
+  link: ThreadSpawnLinkSchema.optional(),
   /** The standing rules the child obeys, as its parent's host resolved them (standingRules.ts): its first message carries them, since this host holds no row for its parent. */
   rules: EffectiveRulesSchema.optional(),
   /** The spawner is a prototype thread or sits under one: the child lands nothing, and this host, which holds no row for its parent, keeps that by the child's id (landsNothing.ts). */
   noMerge: z.boolean().optional()
   })
   .superRefine((args, ctx) => {
-    if (args.work && args.task !== '') ctx.addIssue({ code: 'custom', path: ['task'], message: 'a Work spawn leaves task empty' })
-    if (!args.work && args.task.length < 1) ctx.addIssue({ code: 'custom', path: ['task'], message: 'a subagent starts with a task' })
+    if (args.work && args.link) ctx.addIssue({ code: 'custom', path: ['link'], message: 'a spawn is one of work and link' })
+    if ((args.work || args.link) && args.task !== '') ctx.addIssue({ code: 'custom', path: ['task'], message: 'a Work or linked spawn leaves task empty' })
+    if (!args.work && !args.link && args.task.length < 1) ctx.addIssue({ code: 'custom', path: ['task'], message: 'a subagent starts with a task' })
   })
 export type ThreadSpawnArgs = z.infer<typeof ThreadSpawnArgsSchema>
 

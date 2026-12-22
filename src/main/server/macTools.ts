@@ -43,7 +43,7 @@ import { MacPause, isMacRead } from './macPause'
 import type { MacRunLive } from './macRunLive'
 import { callMacWrite, macWriteStages, type MacWriteStages } from './macWriteStage'
 import type { BridgeHost, MacCalls } from './remote/bridgeForward'
-import { confirmFarDesktop, mayUseFarDesktop } from './work/scope'
+import { confirmFarDesktop } from './work/scope'
 import { fencedSession } from '@shared/work/ids'
 
 /**
@@ -61,13 +61,15 @@ import { fencedSession } from '@shared/work/ids'
  */
 
 export const MAC_THREAD_PREFIX = 'macBridge.thread.'
+/** A thread's own switch, off, where a parent or a starter has it on. */
+export const BRIDGE_OFF = 'off'
 /** The home each Mac last named in peer.register, kept so a thread started while it is offline still knows it. */
 export const MAC_HOME_PREFIX = 'macBridge.home.'
 /** The reply's travel time on top of what the Mac may spend. */
 const DEADLINE_SLACK_MS = 30_000
 
-/** A Work thread's Mac call while its workspace's Work settings do not name that Mac (work/scope.ts mayUseFarDesktop). */
-export const MAC_NOT_FOR_WORKSPACE = 'refused: this workspace may not use that Mac (its Work settings)'
+/** A Mac call of a thread of a job whose settings turn that Mac off (work/scope.ts mayUseFarDesktop). */
+export const MAC_NOT_FOR_WORKSPACE = "refused: this job's settings do not allow that computer. He can turn it on there: Computer use on, in Project settings."
 
 /**
  * Per-thread tokens. TEMP_CODE_MAC_TOKEN_SEED (hex) fixes the key for an
@@ -174,22 +176,23 @@ export class MacTools {
     })
   }
 
-  /** The Mac a thread may reach: its own setting, else the nearest ancestor's. */
+  /** The Mac a thread may reach: its own setting, else its parent's or its starter's, up the line. A switch turned off
+   *  on a thread that would inherit one is kept as `BRIDGE_OFF`, which ends the walk. */
   macPeerOf(sessionId: string): { macPeer: string | null; inherited: boolean } {
     let id: string | null = sessionId
     for (let depth = 0; id && depth < 32; depth++) {
       const own = this.deps.store.getSetting(`${MAC_THREAD_PREFIX}${id}`)
-      if (own) return { macPeer: own, inherited: id !== sessionId }
-      id = this.deps.sessions.get(id)?.parentId ?? null
+      if (own) return { macPeer: own === BRIDGE_OFF ? null : own, inherited: own !== BRIDGE_OFF && id !== sessionId }
+      const row = this.deps.sessions.get(id)
+      id = row?.parentId ?? row?.startedBy ?? null
     }
     return { macPeer: null, inherited: false }
   }
 
-  /** Whether a thread gets the tools: its own Mac, or (not a fenced thread) a computer it reaches through the box. */
+  /** Whether a thread gets the tools: its own Mac, or a computer it reaches through the box. */
   enabled(sessionId: string): boolean {
     if (this.macPeerOf(sessionId).macPeer !== null) return true
-    const session = this.deps.sessions.get(sessionId)
-    return !!session && !fencedSession(session) && this.carried().length > 0
+    return !!this.deps.sessions.get(sessionId) && this.carried().length > 0
   }
 
   private carried(): BridgeHost[] {
@@ -198,13 +201,12 @@ export class MacTools {
 
   /**
    * The host a call goes to: the one it names (`host`, an environment id or a name the box lists), else the thread's
-   * own Mac. A computer reached through the box judges the call by its own policy for this one (lane N3); a Work
-   * thread reaches only its own Mac.
+   * own Mac. A computer reached through the box judges the call by its own policy for this one (lane N3). A
+   * thread of a job is held to its job's settings after this, by the computer it named.
    */
   targetOf(session: SessionMeta, host: unknown): string {
     const { macPeer } = this.macPeerOf(session.id)
-    // A Work thread, and a code thread a job started (fenced), reach only their own Mac.
-    const carried = fencedSession(session) ? [] : this.carried()
+    const carried = this.carried()
     const choices = carried.map((h) => `${h.name} (${h.id})`).join(', ')
     if (host === undefined || host === null || host === '') {
       if (macPeer) return macPeer
@@ -234,7 +236,9 @@ export class MacTools {
   setThread(sessionId: string, macPeer: string | null): MacBridgeThreadState {
     if (!this.deps.sessions.get(sessionId)) throw new Error(`unknown session: ${sessionId}`)
     const before = this.macPeerOf(sessionId).macPeer
-    this.deps.store.setSetting(`${MAC_THREAD_PREFIX}${sessionId}`, macPeer)
+    const key = `${MAC_THREAD_PREFIX}${sessionId}`
+    this.deps.store.setSetting(key, macPeer)
+    if (!macPeer && this.macPeerOf(sessionId).macPeer) this.deps.store.setSetting(key, BRIDGE_OFF)
     const after = this.macPeerOf(sessionId).macPeer
     if (before !== after) {
       this.log(`thread=${sessionId}: ${after ? `Mac bridge on (${after})` : 'Mac bridge off'}`)
@@ -327,8 +331,8 @@ export class MacTools {
     const { host, ...rest } = args
     args = rest
     const macPeer = this.targetOf(session, host)
-    // A Work thread reaches a Mac only while its workspace may use it: asked at every call, whichever harness makes it.
-    if (!(session.scope === 'work' ? await confirmFarDesktop(session, macPeer) : mayUseFarDesktop(session, macPeer))) throw new Error(MAC_NOT_FOR_WORKSPACE)
+    // A thread of a job reaches a computer unless he turned it off in the job's settings: asked at every call, whichever harness makes it.
+    if (fencedSession(session) && !(await confirmFarDesktop(session, macPeer))) throw new Error(MAC_NOT_FOR_WORKSPACE)
     if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER))
       throw new Error(`Mac offline: ${macPeer} has no live link to this host`)
     if (method === 'mac.run' && !args.argv === !args.command)
@@ -487,8 +491,8 @@ export class MacTools {
     if (jobId && started?.sessionId !== sessionId && !this.macPeerOf(sessionId).macPeer && this.carried().length)
       throw new Error(`unknown job ${jobId}: which computer it runs on is not known here (perhaps a restart since it started)`)
     const macPeer = started?.sessionId === sessionId ? started.host : this.targetOf(session, host)
-    // A Work thread reaches a Mac only while its workspace may use it: asked at every call, whichever harness makes it.
-    if (!(session.scope === 'work' ? await confirmFarDesktop(session, macPeer) : mayUseFarDesktop(session, macPeer))) throw new Error(MAC_NOT_FOR_WORKSPACE)
+    // A thread of a job reaches a computer unless he turned it off in the job's settings: asked at every call, whichever harness makes it.
+    if (fencedSession(session) && !(await confirmFarDesktop(session, macPeer))) throw new Error(MAC_NOT_FOR_WORKSPACE)
     if (!this.deps.calls.online(macPeer, MAC_BRIDGE_OFFER))
       throw new Error(`Mac offline: ${macPeer} has no live link to this host`)
     if (method === 'mac.jobStart' && !args.argv === !args.command)

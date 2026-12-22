@@ -20,7 +20,7 @@ import { bindingMatches, ownerTag, saveBinding } from '../lifeos/bindings'
 import { lifeosHostOf } from '../lifeos/ctx'
 import { allLinks } from '../links/rows'
 import type { WorkCtx } from '../modules'
-import { WORK_OFF, workFoldersRoot } from '../scope'
+import { jobHereOf, scopeFactsOf, WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
 import { JobNotReady, lifeosWait } from './jobWait'
@@ -49,8 +49,8 @@ export function mountStandIns(ctx: WorkCtx, deps: WorkDeps, homes: WorkHomes): v
   deps.crossHostThreads?.serveStandIns((job, from) => service.ensure(job, from),
     (job, from, code, grant) => service.linkedJob(job, from, code, grant))
   deps.crossHostAgents?.setStandInJob(session => {
-    const id = ctx.scopeOf(session.id)?.workspaceId
-    const row = id && deps.registry.listWorkspaces().find(w => w.id === id)
+    // An older thread of the job in a repo has no Work scope, and works for the same stand-in.
+    const row = jobHereOf(scopeFactsOf(deps.registry), session)
     return row && row.home ? service.checkLocal(row) : undefined
   }, () => deps.homeRoute?.link?.()?.id)
 }

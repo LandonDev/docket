@@ -320,7 +320,7 @@ export class ComputerBridge {
     // A queued call may outlive the job's permission to use this Mac.
     if (work && this.deps.mayUseDesktop) {
       try {
-        if (!await this.deps.mayUseDesktop(meta, mac)) return refusal('This job may not use that Mac. Check its Work settings.')
+        if (!await this.deps.mayUseDesktop(meta, mac)) return refusal('This job’s settings do not allow that Mac. He can turn it on there: Computer use on, in Project settings.')
       } catch (err) { return refusal(err instanceof Error ? err.message : 'Could not check this job’s Work settings.') }
       const stopped = this.refusalFor(id, ctx.signal)
       if (stopped || this.deps.macPeerOf(id) !== mac) return refusal(stopped ?? 'The Mac changed. Try again.')

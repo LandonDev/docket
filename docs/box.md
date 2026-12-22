@@ -3200,7 +3200,7 @@ for a Work thread (docs/agents/work-scope.md "Across hosts").
 
 The app tools. `app_start_thread` and `spawn_agent` take `environmentId`:
 `mac` for the thread's own Mac (its Mac bridge peer, `macBridge.thread.
-<id>`, an ancestor's counts) when that peer is a Mac, else the Mac placement
+<id>`; a parent's or a starter's counts) when that peer is a Mac, else the Mac placement
 picks among the hosts registered here with the `threads` offer, never a PC
 (placement.ts `pickHost`: his own Macs by need, his order and a free slot;
 docs/agents/several-computers.md "Placement"). Without facts it is the

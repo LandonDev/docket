@@ -269,6 +269,8 @@ export interface ComputerRegistry {
   requestCode?(sessionId: string, req: { input: CodeCardInput; callId?: string; signal?: AbortSignal }): Promise<string | null>
   /** Is the person away for this thread's kind (sessions.ts awayFor; a box thread's key on the Mac: MacComputer.awayFor). */
   awayFor(threadId: string): boolean
+  /** Why the thread's job may not use this computer's screen, or null (sessions.ts `mayUseScreen`); absent, no job limits it. */
+  mayUseScreen?(threadId: string): Promise<string | null>
 }
 
 export interface AppState {
@@ -635,6 +637,9 @@ async function runChecked(
   note: CallNote
 ): Promise<ComputerToolOutcome> {
   const threadId = ctx.threadId
+  // This computer turned off in the settings of the job the thread works for (work/scope.ts `mayUseScreen`).
+  const off = host.vm ? null : await host.registry.mayUseScreen?.(threadId)
+  if (off) return refusal(off)
   const app = (): AppState | undefined => (args.app ? lookupApp(t, args.app) : undefined)
   const steps = actionsOf(tool, args)
   const readFocus = app()?.book.focused ?? null

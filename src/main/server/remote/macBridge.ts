@@ -751,7 +751,8 @@ export class MacBridge {
 
   /**
    * A bridge call the box carried from another of his computers (lane N3): only from the box this Mac links to, only
-   * on this computer's terms for the asker, never for computer use or a Work thread. It is then judged exactly as a
+   * on this computer's terms for the asker, never for computer use. A thread of a job is carried as any other: its job's
+   * switch for this computer was asked by the computer it runs on, and its floor still asks here. It is judged exactly as a
    * call from a host this Mac links to, with the asker in the host's place: its policy (off until he sets it here),
    * shared folders, caps and remembered answers. The thread's permission is cut to what that policy allows
    * (`forwardTerms`), so only `full` lets a full-access thread there go without asking.
@@ -773,7 +774,6 @@ export class MacBridge {
     if (!BRIDGE_FORWARDED_METHODS.has(method)) throw new Error(`forbidden: ${method} is not carried through the box`)
     if (method === 'mac.writeFile' && (params.args as { staged?: unknown })?.staged !== undefined)
       throw new Error('a write through the box goes in one piece: this one is too large')
-    if (thread.scope === 'work') throw new Error('forbidden: a Work thread reaches no other computer through the box')
     const name = this.nameOf(asker.environmentId)
     // A cancel ends what the asker already has here, whatever the policy says now; the kinds and his switch still rule.
     const ends = method === 'mac.cancel' || (method === 'mac.held' && !(params.args as MacHeldArgs)?.held?.length)

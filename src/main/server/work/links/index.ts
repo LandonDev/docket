@@ -34,12 +34,15 @@ export function mustBeHim(by: Caller): void {
   }
 }
 
-/** The rows a Work host answered that name a workspace of this host, as this host keeps them. */
+/** The rows a Work host answered of each job that names a workspace of this host: the job's other repos with it, since
+ *  a thread there starts into them and a start from one of them is checked here (crossHostThreads.ts `linkedDestination`). */
 export function copiesFor(ctx: Pick<WorkCtx, 'host'>, host: Pick<LinksHost, 'workspaces'>, from: string, rows: readonly WorkspaceLink[]): WorkspaceLink[] {
   const here = host.workspaces()
   const ids = new Set(here.map((w) => w.id))
   const linkIds = new Set(here.flatMap((w) => (w.linkId ? [w.linkId] : [])))
-  return rows.filter((l) => l.workHost === from && ((l.codeHost === ctx.host && ids.has(l.codeWorkspaceId)) || (!!l.codeLinkId && linkIds.has(l.codeLinkId))))
+  const named = rows.filter((l) => l.workHost === from && ((l.codeHost === ctx.host && ids.has(l.codeWorkspaceId)) || (!!l.codeLinkId && linkIds.has(l.codeLinkId))))
+  const jobs = new Set(named.map((l) => l.workWorkspaceId))
+  return rows.filter((l) => l.workHost === from && jobs.has(l.workWorkspaceId))
 }
 
 /** A host the pull could not reach, as his page says it: its name and why. */
@@ -78,12 +81,18 @@ export async function pullLinks(ctx: WorkCtx, only?: string): Promise<Unreached[
 
 /**
  * Another host's links ask, answered by the link and never by the bridge policy (docs/agents/workspace-links.md):
- * `rows`, this host's own rows that may name that host's workspaces (its pull keeps those that do); `changed`, a job
+ * `rows`, this host's own rows that may name that host's workspaces (its pull keeps the jobs that do); `changed`, a job
  * host telling this one to pull it now; `call`, a linked code thread's read, checked against this host's own rows.
  */
 export async function serveLinkAsk(ctx: WorkCtx, from: string, ask: { op: 'rows' | 'changed' | 'call'; call?: LinkCall }, signal: AbortSignal): Promise<unknown> {
   if (!ctx.enabled()) throw new Error('Work is off on this host')
-  if (ask.op === 'rows') return allLinks(ctx.db).filter((l) => l.workHost === ctx.host && (l.codeHost === from || !!l.codeLinkId))
+  if (ask.op === 'rows') {
+    // Every row of a job that may name a repo of the asker's: its other repos too, one with no link id among them, or a
+    // start from that repo would read there as unlinked. The asker keeps the jobs that name its own (`copiesFor`).
+    const own = allLinks(ctx.db).filter((l) => l.workHost === ctx.host)
+    const jobs = new Set(own.filter((l) => l.codeHost === from || !!l.codeLinkId).map((l) => l.workWorkspaceId))
+    return own.filter((l) => jobs.has(l.workWorkspaceId))
+  }
   // A job host's word of a change, or this host's own check before a refusal: pull that host now; what could not be reached is the answer.
   if (ask.op === 'changed') return pullLinks(ctx, from)
   if (!ask.call) throw new Error('refused: a link call names its tool')

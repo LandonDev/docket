@@ -117,6 +117,16 @@ describe('a new Work workspace', () => {
     const settings = work.settings.workspace(made.id)
     expect(settings.mayUseDesktop).toEqual(process.platform === 'darwin' || process.platform === 'win32' ? ['env_box', 'env_mac', 'env_pc'] : ['env_mac', 'env_pc'])
     expect(settings.windowsVm).toBe(true)
+    // no list is stored: one that was asleep, one met later and one a window names first are his too, until he turns one off
+    const stored = () => JSON.parse(store.getWorkspaceWorkSettings(made.id)!) as { mayUseDesktop?: string[] }
+    expect(stored()).toEqual({ voice: false, windowsVm: true })
+    await call('work.workspace.set', { workspaceId: made.id, patch: { mayUseDesktop: [...settings.mayUseDesktop, 'env_named'] } })
+    expect(stored().mayUseDesktop).toBeUndefined()
+    lenders = [...lenders, 'env_late']
+    expect(work.settings.workspace(made.id).mayUseDesktop).toEqual(expect.arrayContaining(['env_mac', 'env_pc', 'env_named', 'env_late']))
+    await call('work.workspace.set', { workspaceId: made.id, patch: { mayUseDesktop: ['env_mac', 'env_named'] } })
+    expect(stored().mayUseDesktop).toEqual(['env_mac', 'env_named'])
+    expect(work.settings.workspace(made.id).mayUseDesktop).toEqual(['env_mac', 'env_named'])
   })
   it('copies Teams files from his desktops from the start', async () => {
     const made = await work.createWorkspace({ name: 'Purdue', sector: 'purdue' }, by)
@@ -133,7 +143,9 @@ describe('a new Work workspace', () => {
     const path = join(root, 'Old')
     mkdirSync(path)
     const old = await registry.createWorkspace(path, 'Old', { kind: 'work', sector: 'life' })
-    expect(work.settings.workspace(old.id)).toMatchObject({ mayUseDesktop: [], windowsVm: true })
+    // No list of computers stored: no limit, so every desktop known here (his to turn off).
+    const known = (await call<{ id: string }[]>('work.desktops')).map((d) => d.id)
+    expect(work.settings.workspace(old.id)).toMatchObject({ mayUseDesktop: known, windowsVm: true })
     expect(await call('work.office.filesCopyGet', { workspaceId: old.id })).toEqual({ on: true })
     // and off stays off once he turns it off
     await call('work.workspace.set', { workspaceId: old.id, patch: { windowsVm: false } })

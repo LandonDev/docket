@@ -1760,14 +1760,14 @@ describe('MacBridge: a call the box carried from another of his computers (lane 
     b.mb.close()
   })
 
-  it('takes one only from the box it links to, never for computer use or a Work thread', async () => {
+  it('takes one only from the box it links to, never for computer use; a thread of a job as any other, its commands asked of him', async () => {
     const off = carried({ carrier: false })
     off.mb.setPolicy(MINI, 'full')
     await expect(off.send('mac.listDir', { path: shared })).rejects.toThrow(/only from the box it links to/)
     off.mb.close()
     const b = carried()
     b.mb.setPolicy(MINI, 'full')
-    await expect(b.send('mac.listDir', { path: shared }, { scope: 'work' })).rejects.toThrow(/Work thread reaches no other computer/)
+    await expect(b.send('mac.listDir', { path: shared }, { scope: 'work' })).resolves.toMatchObject({ entries: expect.anything() })
     await expect(b.send('mac.computer', {} as MacCallParams['args'])).rejects.toThrow(/apps only go to a computer linked here/)
     b.mb.close()
   })

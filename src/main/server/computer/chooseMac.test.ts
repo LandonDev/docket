@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ApprovalRequest } from '../drivers/types'
 import { chooseMac, CHOOSE_MAC_TOOL } from './chooseMac'
 
-function made(o: { allow?: boolean; work?: boolean; none?: string } = {}) {
+function made(o: { allow?: boolean; may?: boolean; none?: string } = {}) {
   const asked: ApprovalRequest[] = []
   const kept: [string, string][] = []
   const choose = chooseMac({
@@ -11,7 +11,7 @@ function made(o: { allow?: boolean; work?: boolean; none?: string } = {}) {
       return { host: 'env_mini', why: 'Mac mini: first in his order of Macs; it has screen; he is not at it' }
     },
     name: (id) => (id === 'env_mini' ? 'Mac mini' : id),
-    work: () => o.work ?? false,
+    may: async () => o.may ?? true,
     approve: async (_id, req) => {
       asked.push(req)
       return o.allow ?? true
@@ -43,9 +43,9 @@ describe('chooseMac', () => {
     expect(m.asked).toEqual([])
   })
 
-  it('a Work thread is never given a Mac this way', async () => {
-    const m = made({ work: true })
-    expect(await m.choose('t1', {})).toBeNull()
+  it('a Mac he turned off for the job of a thread is never chosen for it, and no card asks', async () => {
+    const m = made({ may: false })
+    expect(await m.choose('t1', {})).toMatch(/this job may not use Mac mini/)
     expect(m.asked).toEqual([])
     expect(m.kept).toEqual([])
   })

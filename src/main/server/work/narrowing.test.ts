@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DENIED_UNCHECKED, harnessDeniedOf, narrowedMethodRefusal, narrowedToolRefusal } from './narrowing'
+import { DENIED_UNCHECKED, harnessDeniedOf, NARROWED_STARTS, narrowedMethodRefusal, narrowedToolRefusal } from './narrowing'
 
 /**
  * A narrowed thread (a mail chat) on Claude Code's fence: the Work tools, LifeOS and a few app tools, nothing else of
@@ -12,7 +12,7 @@ describe('a narrowed thread', () => {
   })
 
   it('reaches no other thread, page tool, agent, add-on change, desktop or Mac', () => {
-    for (const tool of ['mcp__app__someaddon__do', 'Monitor', 'PowerShell', 'Read', 'EnterWorktree', 'mcp__app__app_list_threads', 'mcp__app__app_read_thread', 'mcp__app__html_preview', 'mcp__app__html_render', 'mcp__app__app_start_thread', 'mcp__app__addon_remove', 'mcp__app__skill_write', 'mcp__app__computer_click', 'mcp__orchestrator__spawn_agent', 'mcp__mac__mac_shell', 'mcp__someaddon__do'])
+    for (const tool of ['mcp__app__someaddon__do', 'Monitor', 'PowerShell', 'Read', 'EnterWorktree', 'mcp__app__app_list_threads', 'mcp__app__app_read_thread', 'mcp__app__html_preview', 'mcp__app__html_render', 'mcp__app__addon_remove', 'mcp__app__skill_write', 'mcp__app__computer_click', 'mcp__mac__mac_shell', 'mcp__someaddon__do'])
       expect(narrowedToolRefusal(tool), tool).toBe(`${tool} is not available in this thread.`)
   })
 
@@ -22,8 +22,13 @@ describe('a narrowed thread', () => {
   it('keeps to its allow-list whatever its type: no plan tool, no look tool', () => {
     for (const tool of ['mcp__app__plan_complete', 'mcp__app__pin_look', 'mcp__app__build_look', 'mcp__app__batch_rules'])
       expect(narrowedToolRefusal(tool), tool).toBe(`${tool} is not available in this thread.`)
-    for (const method of ['app.planComplete', 'app.pinLook', 'app.buildLook', 'app.batchRules', 'app.startThread'])
+    for (const method of ['app.planComplete', 'app.pinLook', 'app.buildLook', 'app.batchRules'])
       expect(narrowedMethodRefusal(method), method).toBe(`forbidden: ${method} is not available to this thread`)
+  })
+
+  it('starts no other thread, and says who can', () => {
+    for (const tool of ['mcp__app__app_start_thread', 'mcp__orchestrator__spawn_agent', 'Task']) expect(narrowedToolRefusal(tool), tool).toBe(NARROWED_STARTS)
+    for (const method of ['app.startThread', 'app.spawnAgent']) expect(narrowedMethodRefusal(method), method).toBe(NARROWED_STARTS)
   })
 
   it('starts narrowed when a module cannot say', () => {

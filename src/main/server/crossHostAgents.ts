@@ -1692,8 +1692,9 @@ export class CrossHostAgents {
     const linkCode = args.link?.kind === 'code' || args.link?.kind === 'task'
     if (args.link?.kind === 'task' && !args.binding) throw new WorkRefused('refused: missing linked task binding')
     if (isWork(session) && !args.work && !linkCode) throw new WorkRefused('a Work thread starts a thread on another host only as a Work thread')
-    // A marked code thread starts nothing on another host but a Work thread of a linked job (docs/agents/workspace-links.md).
-    if (isMarked(session) && args.link?.kind !== 'work') throw new WorkRefused("a thread a job's thread started starts threads on another host only in a linked job")
+    // A thread a job started in a repo starts another there only as one of that job: across a link, whose home the far
+    // host asks about both repos (docs/agents/workspace-links.md). A bare code start would land outside the fence.
+    if (isMarked(session) && args.link?.kind !== 'work' && !(args.link?.kind === 'code' && args.link.starter)) throw new WorkRefused('a thread of a job starts a thread on another computer only inside its job')
     const host = this.resolveHost(session.id, environmentId)
     // The batch follows the starter here as on this host (orchestration.ts batchMembershipFrom), read from this host's rows.
     const from = batchMembershipFrom(session, (id) => this.deps.sessions.get(id) ?? null)
@@ -1707,6 +1708,8 @@ export class CrossHostAgents {
         binding.target.host !== host || binding.childId !== args.childId || args.link?.kind !== 'task'))
       throw new WorkRefused('refused: the linked task target is unavailable')
     const project = this.projectFacts(projectId)
+    // The repo's link id is minted with the project's on its first start elsewhere.
+    if (project && rest.link?.kind === 'code' && !rest.link.codeLinkId) rest.link = { ...rest.link, codeLinkId: project.workspaceLinkId }
     const rules = 'masterId' in membership ? this.deps.rulesOf?.(membership.masterId) : undefined
     // A batch's start names its thread's id, and is the batch's before it is sent: an answer that never comes leaves a
     // thread the batch can find. Every start is a new id: none is reused by matching its words.
@@ -1727,7 +1730,7 @@ export class CrossHostAgents {
         }
       }
     }
-    if ((rest.link?.kind === 'code' || rest.link?.kind === 'task') && isWork(session)) {
+    if ((rest.link?.kind === 'code' || rest.link?.kind === 'task') && (isWork(session) || isMarked(session))) {
       const job = this.standInJob?.(session)
       if (job) rest.link = { ...rest.link, standIn: job }
     }
@@ -1827,8 +1830,12 @@ export class CrossHostAgents {
     if (isTrial(caller.id)) throw new Error(TRIAL_STAYS_HERE)
     if (this.held(caller.id) + specs.length > CROSS_HOST_MAX_PER_THREAD) await this.needRoom(caller, specs.length)
     const session = this.fresh(caller)
-    // A marked code thread's subagents run on this host, inside its fence (docs/agents/workspace-links.md).
-    if (isMarked(session)) throw new WorkRefused("a thread a job's thread started runs its subagents on this host")
+    // A subagent of a thread a job started in a repo runs in that computer's copy of the repo, one of the same job
+    // (docs/agents/workspace-links.md): its parent's own repo, never another named here.
+    const mark = isMarked(session) ? session.linkFrom! : null
+    const repo = mark ? this.deps.workspaceOf?.(session) : null
+    if (mark && !repo) throw new WorkRefused('this thread has no repo of its job on this computer, so its subagents run here')
+    const standIn = mark ? this.standInJob?.(session) : undefined
     // A Work thread's subagent there is a Work thread of that host's own workspace for the job, or the call is refused there.
     const home = isWork(session) ? this.deps.workHomeOf?.(session) : null
     if (home === undefined) throw new WorkRefused('this host cannot name a Work thread\'s workspace to another host, so its subagents run here')
@@ -1847,11 +1854,24 @@ export class CrossHostAgents {
         reasoning: r.reasoning,
         context1m: r.context1m,
         agentType: r.agentType,
-        // A Work spawn's task rides inside `work`, so a host from before Work refuses it (contract-crosshost.ts).
-        ...(home ? { task: '', work: { ...home, task: r.task } } : { task: r.task }),
+        // A Work spawn's task rides inside `work`, and a job's repo thread's inside `link`, so a host that knows
+        // neither refuses it (contract-crosshost.ts).
+        ...(home
+          ? { task: '', work: { ...home, task: r.task } }
+          : mark && repo
+            ? {
+                task: '',
+                link: {
+                  kind: 'code' as const, message: r.task, from: { host: mark.host, workspaceId: mark.workspaceId },
+                  workspaceId: repo.id, codeLinkId: repo.linkId ?? project?.workspaceLinkId ?? null, starter: { host: this.deps.environmentId, workspaceId: repo.id, linkId: repo.linkId },
+                  ...(mark.projectSector ? { sector: mark.projectSector } : {}),
+                  ...(standIn ? { standIn } : {})
+                }
+              }
+            : { task: r.task }),
         title: r.title ?? taskTitle(r),
         ...(r.title ? {} : { autoTitle: true }),
-        useWorktree: home ? false : r.useWorktree,
+        useWorktree: home || mark ? false : r.useWorktree,
         cwd: session.cwd,
         workRoot: this.deps.workRoot(),
         ...(r.preamble ? {} : { preamble: false }),
@@ -1874,7 +1894,7 @@ export class CrossHostAgents {
         agentType: r.agentType,
         // A Work thread's subagent there is a Work thread of that host's workspace for the job; any other is code.
         work: !!home,
-        fenced: !!home,
+        fenced: !!home || !!mark,
         seenAt: this.now()
       })
       // The parent's own log says it spawned, with the host, so its fleet

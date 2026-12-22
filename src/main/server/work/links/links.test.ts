@@ -5,7 +5,7 @@ import type { WorkspaceMeta } from '@shared/domain'
 import type { Caller, WorkCtx } from '../modules'
 import { setHostRead } from '../peer'
 import { setLinksHost } from './host'
-import { copiesFor, setLink } from './index'
+import { copiesFor, serveLinkAsk, setLink } from './index'
 import { keySectorsOf, linked, linksLiveElsewhere, ONLY_HE_LINKS } from './rule'
 import { addLink, allLinks, ensureLinksRows, replaceCopies } from './store'
 
@@ -83,12 +83,24 @@ describe('workspace links: the row and the rule', () => {
     await expect(setLink(ctx, params, him)).rejects.toThrow(linksLiveElsewhere('Purdue', 'The box', false))
   })
 
-  it('the code host keeps a copy of the rows that name its workspaces, replaced at each pull', () => {
+  it("a job's home answers every repo of a job that may name the asker's, one with no link id too, and no other job's", async () => {
+    const { ctx, db } = mount()
+    const link = (job: string, codeHost: string, repo: string, codeLinkId: string | null) =>
+      addLink(db, { workHost: 'box', workWorkspaceId: job, workName: job, workSector: null, codeHost, codeWorkspaceId: repo, codeLinkId, codeName: repo })
+    link('job', 'mac', 'mac-code', 'L1')
+    link('job', 'pc', 'pc-code', null)
+    link('job2', 'pc', 'other', null)
+    const rows = (await serveLinkAsk(Object.assign(ctx, { enabled: () => true }), 'mac', { op: 'rows' }, new AbortController().signal)) as { codeWorkspaceId: string }[]
+    expect(rows.map((r) => r.codeWorkspaceId).sort()).toEqual(['mac-code', 'pc-code'])
+  })
+
+  it('the code host keeps a copy of the rows of each job that names its workspaces, replaced at each pull', () => {
     const { ctx, db } = mount('mac', [ws('mac-code', { name: 'Site', linkId: 'L1' })])
     const host = { workspaces: () => [ws('mac-code', { linkId: 'L1' })] }
-    const answered = [row(), row({ id: 'r2', codeWorkspaceId: 'x', codeLinkId: 'L9' }), row({ id: 'r3', workHost: 'pc' })]
+    const answered = [row(), row({ id: 'r2', codeWorkspaceId: 'x', codeLinkId: 'L9' }), row({ id: 'r3', workHost: 'pc' }), row({ id: 'r4', workWorkspaceId: 'job2', codeWorkspaceId: 'x', codeLinkId: 'L9' })]
+    // the job's other repo comes along; a job that names nothing here does not
     const copies = copiesFor(ctx, host, 'box', answered)
-    expect(copies.map((r) => r.id)).toEqual(['r1'])
+    expect(copies.map((r) => r.id)).toEqual(['r1', 'r2'])
     expect(replaceCopies(db, 'mac', 'box', copies)).toBe(true)
     expect(replaceCopies(db, 'mac', 'box', copies)).toBe(false)
     expect(replaceCopies(db, 'mac', 'box', [])).toBe(true)

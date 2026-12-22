@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { BoardEditInput, ResourceCall, ResourceInput } from '@shared/contract-resources-made'
-import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shared/contract-work-links'
+import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt, type WorkspaceLink } from '@shared/contract-work-links'
 import { sisterMethodRefusal } from '@shared/sister'
 import { raiseStart } from '@shared/playbook/floor'
 import type { TaskBinding } from './work/links/task'
@@ -35,12 +37,12 @@ import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type Ro
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
 import { ProposalArgs } from '@shared/linkProposal'
 import { canPropose, proposalWords, refusesProposal, resolveProposal } from './linkProposal'
-import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { codeToolsHidden, FENCED_TITLE, fencedSession, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { balanceOn } from '@shared/hostOrder'
 import { isTrial } from './modelTests/fence'
 import { plainWords } from './placement'
 import { TAKEN_OUT_WORDS } from './crossHostAgents'
-import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
+import { ThreadTypeSchema, type ProjectMeta, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
 import {
@@ -202,23 +204,32 @@ import {
   playbookFor,
   toolLine,
   // Work's scope rule (work/scope.ts), by way of orchestration.ts: this file loads nothing under work/ but the loader and the input helper (work/load.test.ts).
+  codeSideIs,
+  jobHereOf,
+  linkedWorkspaceName,
+  LOST_JOB,
   mayUseFarDesktop,
   notItsProjectWords,
   notLinkedWords,
   notWorkTypeWords,
+  ONE_KIND_WITHHELD,
+  otherJobWords,
   OUTSIDE_FENCE,
   readRefusal,
   readsNow,
+  type ScopeFacts,
+  shareJob,
   hostOf,
   linksOf,
   marked,
-  projectJob,
+  needsJobPlacement,
   providerIds,
   scopeFactsOf,
   sideOf,
   withinFence,
   WORK_THREAD_TYPES,
   workHomeOf,
+  workPlanRefusal,
   workHomeOfSession,
   workspaceOfSession,
   workspacesLinked,
@@ -426,14 +437,12 @@ export function bridgeCallRefusal(method: string, params: unknown, info: AppBrid
   return denied(sessionId).length ? narrowedMethodRefusal(method) : null
 }
 
-/** A marked code thread, by its row (work/scope.ts `marked`). */
-const markedId = (sessionId: string): boolean => marked(registry?.get(sessionId))
-
-/** A Work thread reaches a Mac's desktop (the bridge's tools, bridged computer use) only when its workspace may use that Mac; any other thread as its bridge says. */
+/** A thread of a job reaches a computer's desktop (the bridge's tools, bridged computer use) unless he turned that computer off in the job's settings; any other thread as its bridge says. */
 function farDesktopOk(sessionId: string): boolean {
   const session = registry?.get(sessionId)
   if (!session || !fencedSession(session)) return true
-  return mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(sessionId).macPeer ?? null)
+  // Offered while any computer may be used; the one a call goes to is judged at the call (macTools.ts, computer/bridge.ts).
+  return mayUseFarDesktop(session, null)
 }
 
 /**
@@ -447,9 +456,7 @@ export function offersComputerTools(
   host: ComputerHost | null = computerHooks.current,
   bridged: (session: { id?: string }) => boolean = (s) => !!s.id && !!computerBridgeHooks.current?.offered(s.id) && farDesktopOk(s.id)
 ): boolean {
-  // Never a marked code thread's (docs/agents/workspace-links.md): it is not given his desktop.
-  if (session.id && markedId(session.id)) return false
-  // Nor a fenced model-test attempt's: it drives no computer (modelTests/fence.ts).
+  // Never a fenced model-test attempt's: it drives no computer (modelTests/fence.ts).
   if (session.id && isFenced(session.id)) return false
   if (!host?.available() && !bridged(session)) return false
   return reachesAppTools(session.provider)
@@ -521,9 +528,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
   const browserEnv = !box?.offered(sessionId) ? {}
     : !box.viaWork(sessionId) ? { TEMP_CODE_BROWSER_TOKEN: box.tokenFor(sessionId) }
     : row?.agentType === 'reviewer' ? { TEMP_CODE_BROWSER_REVIEW: '1' } : {}
-  // A marked code thread is given no desktop, here or on a Mac (docs/agents/workspace-links.md).
   const trial = isFenced(sessionId)
-  const computer = markedId(sessionId) || trial
+  const computer = trial
     ? null
     : computerHooks.current?.available()
     ? computerHooks.current
@@ -952,7 +958,7 @@ export interface StartThreadArgs {
   needs?: string[]
   /** From a master: a sibling batch thread this one waits for (carried; the scheduler acts on it). */
   after?: string
-  /** A workspace across a link: a linked code workspace from a Work thread, a linked job from a code thread (docs/agents/workspace-links.md). */
+  /** Another workspace of the job: the job itself or a repo linked to it (docs/agents/workspace-links.md). */
   workspaceId?: string
   /** Born pinned as a master, as `session.create {master: true}` makes one (docs/agents/master-threads.md). */
   master?: boolean
@@ -976,8 +982,39 @@ export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that s
 /** app_start_thread's `from`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
 export const FROM_PARAM_DESCRIPTION = "With master: the master this one follows, taking its rules, steps, notes and next folder."
 
-/** Why a Work build from a plan starts on the plan's host: its plan file is in this host's Work folder. */
-export const WORK_PLAN_STAYS = "refused: the plan file is on this host, and a Work build on another host cannot read it; start the build here (leave environmentId out). Nothing was started."
+/** The most of a plan a start to another computer carries: past it, the build starts where the file is. */
+export const PLAN_SENT_MAX = 150_000
+
+/**
+ * The plan a start on another computer builds from, as text, since that computer has no copy of the file: the one it
+ * names, or the starter's own when it is a planner starting a build. Null with none; a refusal in words when the path
+ * is no plan this thread may hand on. Only a planning thread's own file goes, one this thread reaches: into a job or
+ * Work Chats, a plan of that place alone, as a build here is held to (`workPlanRefusal`).
+ */
+function planSent(reg: SessionRegistry, caller: SessionMeta, args: StartThreadArgs, into: { job: WorkspaceMeta | null | 'elsewhere' } | 'repo'): { path: string; text: string } | string | null {
+  // A planner's own plan goes unnamed where a start here would take it: in its own place, never across into a job.
+  const own = args.threadType === 'implementation' && caller.threadType === 'planning' && (into === 'repo' || sessionScopeOf(caller) === 'work')
+  const path = args.planPath ?? (own ? caller.planPath : null)
+  if (!path) return null
+  if (into !== 'repo' && into.job === 'elsewhere') return `refused: ${path} cannot be checked as a plan of that job from this computer. Leave planPath out, or start the build where the job lives.`
+  const facts = scopeFactsOf(reg)
+  const planners = reg.list().filter((s) => (s.threadType === 'planning' || s.threadType === 'project-plan') && s.planPath === path && (s.id === caller.id || withinFence(facts, caller, s)) &&
+    // a job's plan never goes to a thread outside its fence
+    (fencedSession(caller) || into !== 'repo' || !fencedSession(s)))
+  const ours = into !== 'repo' ? workPlanRefusal(facts, planners, into.job as WorkspaceMeta | null, path) : planners.length ? null : `refused: ${path} is not a plan a planning thread this thread reaches wrote. Leave planPath out, or name one.`
+  if (ours) return ours
+  try {
+    const text = readFileSync(path, 'utf8')
+    if (text.length > PLAN_SENT_MAX || withPlan(args.firstMessage, { path, text }).length > PLAN_SENT_MAX + 40_000) return `refused: the plan is ${text.length} characters, too long to send to another computer; start the build on this computer (environmentId: "here"). Nothing was started.`
+    return { path, text }
+  } catch {
+    return `refused: the plan ${path} could not be read. Nothing was started.`
+  }
+}
+
+/** A first message with its plan under it, for a computer that has no copy of the file. */
+const withPlan = (message: string, plan: { path: string; text: string } | null): string =>
+  plan ? `${message}\n\nThe plan to build, whole, from ${basename(plan.path)} on the computer that started this thread:\n\n${plan.text}` : message
 
 /** Why `after` keeps a start on this host: thread.start carries no `after`, so the far thread would start at once. */
 export const AFTER_HERE_ONLY = 'refused: after cannot ride to another host, and the thread would start there at once; start it on this host, or start it there once that thread is done. Nothing was started.'
@@ -1078,6 +1115,13 @@ export function planFirstRefusal(caller: Pick<SessionMeta, 'id' | 'isMaster'>, p
   return plans.store.get(caller.id)?.threads.length ? PLAN_FIRST_REFUSAL : null
 }
 
+/** The job a thread of its folder stands in; null for any other thread. */
+function jobPlaced(reg: SessionRegistry, caller: SessionMeta): WorkspaceMeta | null {
+  if (sessionScopeOf(caller) !== 'work') return null
+  const home = workHomeOfSession(scopeFactsOf(reg), caller)
+  return typeof home === 'string' ? null : home
+}
+
 export async function appStartThread(
   reg: SessionRegistry,
   caller: SessionMeta,
@@ -1098,6 +1142,18 @@ export async function appStartThread(
     asked = { ...rest, here: true }
   }
   if (asked.linkedTask !== undefined) return linkedTaskTool(reg, caller, asked)
+  // A plain start of a job's own thread is placed by the job (its home, or the computer its needs name), whichever harness asks.
+  // A thread of a batch whose master runs on another computer starts here: it starts on no other (`OWN_HOST_ONLY`).
+  const owned = !asked.needs?.length && !!batchMembershipFrom(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)?.owner
+  const home = owned || opts.fromPlan || asked.here || asked.workspaceId || asked.projectId || asked.master || asked.after || asked.planPath || asked.seedThreadIds?.length
+    ? null : jobPlaced(reg, reg.get(caller.id) ?? caller)
+  if (home?.sector && crossHost?.placeJob && needsJobPlacement(home.home, asked)) {
+    try {
+      asked = { ...asked, environmentId: await crossHost.placeJob(home.home, asked.needs), needs: undefined }
+    } catch (err) {
+      return `refused: ${err instanceof Error ? err.message : String(err)}`
+    }
+  }
   // Orchestration threads are retired: a brief or batch file that still names the type gets an implementation thread, and the result says so.
   if (asked.threadType !== 'orchestration') return startThreadAs(reg, caller, asked)
   const started = await startThreadAs(reg, caller, { ...asked, threadType: 'implementation' })
@@ -1442,7 +1498,13 @@ async function startThread(
     if (sessionScopeOf(reg.get(caller.id) ?? caller) !== sessionScopeOf(from!)) return `refused: "${from!.title}" is ${sessionScopeOf(from!) === 'work' ? "a job's master" : "a repo's master"} and this thread is not; start its successor from its own side.`
   }
   // Across a workspace link (docs/agents/workspace-links.md): a Work thread into a linked code workspace, a code thread into a linked job.
-  if (args.workspaceId) return startAcrossLink(reg, caller, args, { provider, model, reasoning }, binding)
+  // Its own job named by the id its home gives it, on a computer that keeps a stand-in: the stand-in is that job here.
+  if (args.workspaceId) args = { ...args, workspaceId: standInFor(reg, reg.get(caller.id) ?? caller, args.workspaceId) ?? args.workspaceId }
+  // A start that stays in this thread's own workspace goes on below, named or not.
+  const across = binding ? args.workspaceId! : startsAcross(reg, caller, args)
+  if (across && args.from) return 'refused: a successor starts where the master it follows ran; leave projectId out.'
+  if (across) return startAcrossLink(reg, caller, { ...args, workspaceId: across }, { provider, model, reasoning }, binding)
+  if (args.workspaceId) args = { ...args, workspaceId: undefined }
   // Scope follows the starter (work/scope.ts): what a Work thread starts is a
   // Work thread of its own workspace, here or on another host, or nothing.
   // SessionRegistry.create holds the rule; these are its refusals in words.
@@ -1468,8 +1530,9 @@ async function startThread(
     if (!crossHost) return 'refused: threads on other hosts are not available here'
     if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
     if (args.after) return AFTER_HERE_ONLY
-    // A Work plan is a file of this host's Work folder, which no other host reads: the build would start with no plan, and say nothing of it.
-    if (work && args.threadType === 'implementation' && (args.planPath || (caller.threadType === 'planning' && caller.planPath))) return WORK_PLAN_STAYS
+    // A job's plan is a file of this host's folder for it, which no other host reads: its text goes with the start.
+    const plan = work ? planSent(reg, reg.get(caller.id) ?? caller, args, { job: home }) : null
+    if (typeof plan === 'string') return plan
     // A chat that starts a thread is a master from that start (sessions.ts selfPin), told once the far host took it.
     const pin = reg.selfPin(caller.id)
     const callerNow = reg.get(caller.id) ?? caller
@@ -1492,7 +1555,7 @@ async function startThread(
         // `firstMessage` left empty: a host from before Work refuses that as malformed, so no build
         // that would take the thread as a code thread ever starts it (contract-crosshost.ts).
         ...(work
-          ? { firstMessage: '', projectId: null, work: { kind: 'start' as const, message: args.firstMessage, ...workHomeOf(home) } }
+          ? { firstMessage: '', projectId: null, work: { kind: 'start' as const, message: withPlan(args.firstMessage, plan), ...workHomeOf(home) } }
           : { firstMessage: args.firstMessage, projectId: sent?.id ?? null })
       })
       pin?.started()
@@ -1500,6 +1563,8 @@ async function startThread(
     } catch (err) {
       pin?.refused()
       const why = err instanceof Error ? err.message : String(err)
+      // Refused before it was sent (a batch's own rule): its words are the whole answer.
+      if (why.endsWith('Nothing was started.')) return `refused: ${why.replace(/^refused: /, '')}`
       return work ? `refused: that host did not take the thread as a thread of this job (${why.replace(/\s+/g, ' ').trim().slice(0, 200)}). It runs a build from before Work, has Work off, or has no workspace for this job; nothing was started.` : `refused: ${why}`
     }
   }
@@ -1592,53 +1657,155 @@ async function startThread(
   return { threadId: thread.id, title: created.title, ...(queued ? { status: queued } : {}) }
 }
 
+/** A workspace a start names, as this host knows it: its row here (its own id, or this host's copy of a linked repo),
+ *  the link row that names it, and whether it is a job. */
+function namedWorkspace(reg: SessionRegistry, facts: ScopeFacts, id: string): { row: WorkspaceMeta | null; link: WorkspaceLink | null; work: boolean | null; name: string } {
+  const all = reg.listWorkspaces()
+  const link = linksOf(facts).find((r) => r.workWorkspaceId === id || r.codeWorkspaceId === id) ?? null
+  const asJob = link?.workWorkspaceId === id
+  const row = all.find((w) => w.id === id) ?? (link && !asJob && link.codeLinkId ? all.find((w) => w.linkId === link.codeLinkId && workspaceKindOf(w) !== 'work') : undefined) ?? null
+  return { row, link, work: row ? workspaceKindOf(row) === 'work' : link ? asJob : null, name: row?.name ?? (asJob ? link?.workName : link?.codeName) ?? id }
+}
+
 /**
- * `app_start_thread {workspaceId}`: a start across a workspace link (docs/agents/workspace-links.md). A Work thread
- * starts a code thread of any type in a linked code workspace, marked, at his New threads access for it; a code
- * thread starts a Work thread (of WORK_THREAD_TYPES) in a linked job. SessionRegistry.create holds the rule here
- * (work/scope.ts `stampScope`), the far host's own check holds it there; these are the words.
+ * The workspace a start leaves its own for, or null for one that stays (docs/agents/workspace-links.md): the
+ * `workspaceId` it names, or the workspace of a project it names in a repo of its job. A thread a job started in a
+ * repo also crosses to another computer's copy of its own repo this way, so that host asks the job's home.
  */
-async function startAcrossLink(
+function startsAcross(reg: SessionRegistry, caller: SessionMeta, args: StartThreadArgs): string | null {
+  const now = reg.get(caller.id) ?? caller
+  const facts = scopeFactsOf(reg)
+  const own = workspaceOfSession(facts, now)?.id ?? null
+  const project = args.projectId && fencedSession(now) ? reg.getProject(args.projectId) : null
+  const named = args.workspaceId ?? (project && project.workspaceId !== own ? project.workspaceId : null)
+  const stays = !named || named === own || namedWorkspace(reg, facts, named).row?.id === own
+  if (!stays) return named
+  return marked(now) && args.environmentId?.trim() ? own : null
+}
+
+/** This computer's stand-in of the caller's own job, when `id` is that job's id at its home (a brief written there names
+ *  it so); null for any other id. By the home and the sector the stand-in was made for, read from this host's link rows. */
+function standInFor(reg: SessionRegistry, caller: SessionMeta, id: string): string | null {
+  const facts = scopeFactsOf(reg)
+  const job = fencedSession(caller) ? jobHereOf(facts, caller) : null
+  if (!job?.home || !job.sector || id === job.id) return null
+  return linksOf(facts).some((r) => r.workWorkspaceId === id && r.workHost === job.home && r.workSector === job.sector) ? job.id : null
+}
+
+/** The project a thread works in there, or the one at the repo's own folder: it stands for the repo on another computer,
+ *  which finds or makes its copy by it, and the repo's link id is minted with its own (projectLinks.ts). */
+const rootProject = (reg: SessionRegistry, repo: WorkspaceMeta, caller: SessionMeta): ProjectMeta | null => {
+  const here = reg.listProjects().filter((p) => p.workspaceId === repo.id && !p.archived)
+  return here.find((p) => p.id === caller.projectId) ?? here.find((p) => p.cwd === repo.path) ?? null
+}
+
+/** Runs `run` with the links of a job another computer keeps, read from it now (work/home/calls.ts `withJobLinks`). */
+export function withLinksOf<T>(reg: SessionRegistry, caller: SessionMeta, run: () => T | Promise<T>): Promise<T> {
+  const now = reg.get(caller.id) ?? caller
+  const job = fencedSession(now) ? jobHereOf(scopeFactsOf(reg), now) : null
+  return Promise.resolve(job?.home && reg.withJobLinks ? reg.withJobLinks(job, run) : run())
+}
+
+/** A repo of the job this computer has no copy of, named by a thread that works for no job: it holds nothing to name the repo by there. */
+const onlyElsewhere = (repo: string): string => `refused: this computer has no copy of ${repo}. Start the thread from the job, or ask him to open ${repo} on this computer first.`
+
+async function startAcrossLink(...given: Parameters<typeof startAcrossNow>): Promise<StartedThread | string> {
+  try {
+    return await withLinksOf(given[0], given[1], () => startAcrossNow(...given))
+  } catch (err) {
+    // The job's home could not be asked: nothing was started, and its words say why.
+    if (!jobHereOf(scopeFactsOf(given[0]), given[0].get(given[1].id) ?? given[1])?.home) throw err
+    return `refused: ${err instanceof Error ? err.message : String(err)}`
+  }
+}
+
+/**
+ * `app_start_thread {workspaceId}`: a start into another workspace of the job (docs/agents/workspace-links.md). Inside
+ * one workspace a thread is a thread: any thread of a job, in its folder or in a repo linked to it, starts a thread of
+ * any type in the job or in any of those repos, here or on any computer that has it, at his New threads access for
+ * the place. SessionRegistry.create holds the rule here (work/scope.ts `stampScope`), the far host's own check holds
+ * it there, asking the job's home; these are the words.
+ */
+async function startAcrossNow(
   reg: SessionRegistry,
   caller: SessionMeta,
   args: StartThreadArgs,
   run: { provider: ProviderId; model: string; reasoning: SessionMeta['reasoning'] },
   binding?: TaskBinding
-): Promise<{ threadId: string; title: string; host?: string; cwd?: string; status?: string } | string> {
+): Promise<StartedThread | string> {
   const callerNow = reg.get(caller.id) ?? caller
   const facts = scopeFactsOf(reg)
-  if (projectThread(callerNow) && (args.environmentId?.trim() || projectJob(facts, callerNow)?.id !== args.workspaceId))
-    return 'refused: a project thread can start Work only in its own job.'
   const fromWork = sessionScopeOf(callerNow) === 'work'
+  const mark = marked(callerNow) ? callerNow.linkFrom! : null
   const home = fromWork ? workHomeOfSession(facts, callerNow) : null
-  if (fromWork && typeof home === 'string') return 'refused: this Work thread has no job to link from, so it starts no threads across a link.'
+  if (fromWork && typeof home === 'string') return 'refused: this thread has no job, so there are no linked repos to start a thread in.'
   const own = fromWork ? (home as WorkspaceMeta) : workspaceOfSession(facts, callerNow)
   if (!own) return 'refused: this thread is outside every workspace, so it has no links.'
-  const from = { host: facts.host ?? '', workspaceId: own.id, linkId: own.linkId ?? null }
-  if (!fromWork && !WORK_THREAD_TYPES.includes(args.threadType)) return notWorkTypeWords(`"${args.threadType}"`)
+  const ownSide = sideOf(facts, own)
+  /** the job this thread works for, as a link names it; null for a thread outside the fence */
+  const job = fromWork ? ownSide : mark ? { host: mark.host, workspaceId: mark.workspaceId } : null
+  const jobRow = job ? jobHereOf(facts, callerNow) : null
+  const jobName = fromWork ? own.name : mark ? linkedWorkspaceName(facts, mark, 'work') : ''
+  if (mark && !jobRow && mark.host === hostOf(facts)) return LOST_JOB
+  const named = namedWorkspace(reg, facts, args.workspaceId!)
+  // Its own job, by its id at home, by this host's row, or by the stand-in this host keeps of a job that lives elsewhere.
+  const jobSector = job && linksOf(facts).find((r) => r.workHost === job.host && r.workWorkspaceId === job.workspaceId)?.workSector
+  const isOwnJob = !!job && (args.workspaceId === job.workspaceId || (!!named.row && (named.row.id === jobRow?.id || (named.row.home === job.host && !!jobSector && named.row.sector === jobSector))))
   const far = args.environmentId?.trim()
+  // A name this host does not know is a repo to a thread of a job and a job to any other: the far host answers for it.
+  const toWork = isOwnJob || (named.work ?? !job)
+  if (job && toWork && !isOwnJob) return otherJobWords(named.name, jobName)
+  if (toWork && !WORK_THREAD_TYPES.includes(args.threadType)) return notWorkTypeWords(`"${args.threadType}"`)
+  if (!toWork && named.row && job && !workspacesLinked(facts, job, sideOf(facts, named.row))) return notLinkedWords(named.row.name, jobName)
+  if (!toWork && named.row && !job && !shareJob(facts, own, named.row)) {
+    const first = linksOf(facts).find((r) => workspacesLinked(facts, { host: r.workHost, workspaceId: r.workWorkspaceId }, ownSide))
+    return first ? notLinkedWords(named.row.name, first.workName) : `refused: ${own.name} and ${named.row.name} share no job. Only he links them: ask him to link both to one job in Project settings.`
+  }
   if (far) {
     if (!crossHost) return 'refused: threads on other hosts are not available here'
     if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
     if (args.after) return AFTER_HERE_ONLY
-    // A plan file is this host's; a linked start on another host cannot carry it, and the build would run with no plan (Sol R9-S4).
-    if (args.planPath) return 'refused: the plan file is on this host, and a thread started across a link on another host cannot read it; start it here (leave environmentId out), or without planPath. Nothing was started.'
-    const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), firstMessage: '', projectId: null, cwd: binding ? '/' : callerNow.cwd }
+    // A plan file is this host's: its text goes with the start.
+    const plan = planSent(reg, callerNow, args, toWork ? { job: named.row ?? 'elsewhere' } : 'repo')
+    if (typeof plan === 'string') return plan
+    const firstMessage = withPlan(args.firstMessage, plan)
+    /** the job travels with a thread that carries one, and with a start that would carry it here (work/scope.ts `scopeAtBirth`) */
+    const sector = mark ? mark.projectSector : (await reg.kindLiveOf?.(callerNow.id)) && !ONE_KIND_WITHHELD.includes(own.sector ?? '') ? (own.sector ?? undefined) : undefined
+    const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), ...(args.plannedId ? { childId: args.plannedId } : {}), firstMessage: '', projectId: null as string | null, cwd: binding ? '/' : callerNow.cwd }
     try {
-      return await crossHost.startThread(
-        callerNow,
-        far,
-        fromWork
-          ? {
-              ...common,
-              ...(binding ? { childId: binding.childId, binding } : {}),
-              link: {
-                message: args.firstMessage, from, workspaceId: args.workspaceId!, projectId: args.projectId ?? null,
-                ...(binding ? { kind: 'task' as const, task: { ...binding.task, grant: binding.grant, host: binding.target.host } } : { kind: 'code' as const })
-              }
+      let started: StartedThread
+      if (toWork) {
+        // The job's sector rides along: a computer that does not hold the job finds or makes its stand-in by it, and
+        // asks the job's home about this repo before anything starts.
+        const jobFacts = named.row ? workHomeOf(named.row) : { sector: named.link?.workSector ?? null, ...(named.link?.sectorOwner ? { sectorOwner: named.link.sectorOwner } : {}) }
+        started = await crossHost.startThread(callerNow, far, {
+          ...common,
+          work: { kind: 'start', message: firstMessage, sector: jobFacts.sector, ...(jobFacts.sectorOwner ? { sectorOwner: jobFacts.sectorOwner } : {}), workspaceLinkId: null, workspaceName: null },
+          link: { kind: 'work', from: ownSide, jobId: args.workspaceId! }
+        })
+      } else {
+        const project = args.projectId ? reg.getProject(args.projectId) : null
+        if (project && named.row && project.workspaceId !== named.row.id) return notItsProjectWords(project.id, named.row.name, reg.listProjects().filter((p) => p.workspaceId === named.row!.id))
+        // The project at the repo's own folder stands for the repo, so a computer can find or make its copy.
+        const root = project ?? (named.row ? rootProject(reg, named.row, callerNow) : null)
+        const cwd = root?.cwd ?? named.row?.path ?? common.cwd
+        if (!job) {
+          if (!named.row) return named.link ? onlyElsewhere(named.name) : `refused: unknown workspaceId "${args.workspaceId}". app_linked_workspaces names the workspaces linked to this one.`
+          started = await crossHost.startThread(callerNow, far, { ...common, firstMessage, placeAccess: true, projectId: root?.id ?? null, cwd })
+        } else
+          started = await crossHost.startThread(callerNow, far, {
+            ...common,
+            ...(binding ? { childId: binding.childId, binding } : root ? { projectId: root.id, cwd } : {}),
+            link: {
+              message: firstMessage, from: { ...job, ...(fromWork ? { linkId: ownSide.linkId ?? null } : {}) }, workspaceId: args.workspaceId!,
+              // An id this host does not hold is the far host's own.
+              projectId: binding || !project ? (args.projectId ?? null) : null,
+              ...(binding ? {} : { codeLinkId: named.row?.linkId ?? named.link?.codeLinkId ?? null, ...(mark ? { starter: { ...ownSide, linkId: ownSide.linkId ?? reg.projectLinkFacts?.(rootProject(reg, own, callerNow)?.id ?? '')?.workspaceLinkId ?? null } } : {}), ...(sector ? { sector } : {}) }),
+              ...(binding ? { kind: 'task' as const, task: { ...binding.task, grant: binding.grant, host: binding.target.host } } : { kind: 'code' as const })
             }
-          : { ...common, work: { kind: 'start', message: args.firstMessage, sector: null, workspaceLinkId: null, workspaceName: null }, link: { kind: 'work', from, jobId: args.workspaceId! } }
-      )
+          })
+      }
+      return started
     } catch (err) {
       const said = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim()
       // The far host's own refusal comes whole (a wrong project is answered with its projects' names and ids); only a fault is read for the link being down.
@@ -1647,12 +1814,24 @@ async function startAcrossLink(
       return /offline|out of reach|not connected|no host is linked/i.test(why) ? `refused: ${far} is offline; nothing was started. Retry when it is back.` : `refused: ${why}`
     }
   }
-  const target = reg.listWorkspaces().find((w) => w.id === args.workspaceId)
-  if (!target) return `refused: unknown workspaceId "${args.workspaceId}". app_linked_workspaces names the workspaces linked to this one.`
-  const toWork = workspaceKindOf(target) === 'work'
-  if (fromWork === toWork) return `refused: ${target.name} is ${toWork ? 'a job' : 'a code workspace'}, as this thread's own is; workspaceId names a workspace across a link.`
-  // The link first: a workspace that is not linked (or no longer) names none of its projects to the caller.
-  if (!workspacesLinked(facts, from, sideOf(facts, target))) return fromWork ? notLinkedWords(target.name, own.name) : notLinkedWords(own.name, target.name)
+  let target = named.row
+  // The job of a thread another computer started: its home confirms the link, and this host keeps a stand-in of it.
+  if (!target && isOwnJob && mark && reg.projectSites) {
+    try {
+      const site = await reg.projectSites.birth(mark, own.id)
+      target = reg.listWorkspaces().find((w) => w.id === site.from.workspaceId) ?? null
+    } catch (err) {
+      return `refused: ${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+  if (!target) {
+    const lives = named.link ? (toWork ? named.link.workHost : named.link.codeHost) : null
+    if (lives && !toWork && !job) return onlyElsewhere(named.name)
+    return lives
+      ? `refused: ${named.name} is not on this computer; pass environmentId "${lives}" to start the thread where it is.`
+      : `refused: unknown workspaceId "${args.workspaceId}". app_linked_workspaces names the workspaces linked to this one.`
+  }
+  if (toWork && !job && !workspacesLinked(facts, ownSide, sideOf(facts, target))) return notLinkedWords(own.name, target.name)
   const project = args.projectId ? reg.getProject(args.projectId) : null
   if (args.projectId && (!project || project.workspaceId !== target.id)) return notItsProjectWords(args.projectId, target.name, reg.listProjects().filter((p) => p.workspaceId === target.id))
   const seeds = (args.seedThreadIds ?? []).map((id) => reg.get(id))
@@ -1669,7 +1848,7 @@ async function startAcrossLink(
   try {
     thread = await reg.startWith(
       {
-        ...(binding ? { id: binding.childId, about: taskChip(binding.task.taskId) } : {}),
+        ...(binding ? { id: binding.childId, about: taskChip(binding.task.taskId) } : args.plannedId ? { id: args.plannedId } : {}),
         provider: run.provider,
         model: run.model,
         reasoning: run.reasoning,
@@ -1712,6 +1891,9 @@ function linkSideOfThread(reg: SessionRegistry, caller: SessionMeta): { side: { 
 
 /** Whether a thread's workspace has a link: app_linked_workspaces is listed only then. */
 export function hasLinks(reg: SessionRegistry, caller: SessionMeta): boolean {
+  // A repo thread of a job this computer keeps a stand-in of: a stand-in holds no links, so the list is asked of the
+  // job's home at the call (`linkedWorkspacesNow`), and the tool is offered for it.
+  if (marked(caller) && caller.agentType !== 'reviewer' && jobHereOf(scopeFactsOf(reg), caller)?.home) return true
   return appLinkedWorkspaces(reg, caller).length > 0
 }
 
@@ -1722,37 +1904,48 @@ export function hasLinks(reg: SessionRegistry, caller: SessionMeta): boolean {
  */
 export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): Record<string, unknown>[] {
   if (caller.agentType === 'reviewer' && caller.scope === 'work') return []
-  const own = linkSideOfThread(reg, caller)
-  if (!own) return []
   const facts = scopeFactsOf(reg)
   const rows = linksOf(facts)
-  const job = projectThread(caller) ? projectJob(facts, caller) : null
-  if (projectThread(caller) && !job) return []
+  const own = linkSideOfThread(reg, caller)
+  if (!own) return []
   const here = own.side.host
-  if (own.work)
-    return rows
-      .filter((r) => r.workHost === own.side.host && r.workWorkspaceId === own.side.workspaceId)
-      .flatMap((r) => {
-        // Every copy of the code workspace this host knows: its own (one linkId on several hosts is one workspace) first,
-        // then the copy the link names on another host. A copy here starts with no other host involved.
-        const here = reg.listWorkspaces().filter((w) => (r.codeHost === own.side.host && w.id === r.codeWorkspaceId) || (!!r.codeLinkId && w.linkId === r.codeLinkId))
-        const copies = here.map((w) => ({
-          kind: 'code',
-          name: w.name,
-          host: own.side.host,
-          workspaceId: w.id,
-          folder: w.path,
-          projects: reg.listProjects().filter((p) => p.workspaceId === w.id).map((p) => ({ projectId: p.id, name: p.name })),
-          start: 'app_start_thread with workspaceId (this host: preferred, its folder is local)'
-        }))
-        const far = r.codeHost !== own.side.host ? [{ kind: 'code', name: r.codeName, host: r.codeHost, workspaceId: r.codeWorkspaceId, start: `app_start_thread with workspaceId and environmentId "${r.codeHost}"` }] : []
-        return [...copies, ...far]
-      })
-  return rows
-    .filter(r => !job || (r.workHost === here && r.workWorkspaceId === job.id))
-    .filter((r) => (r.codeHost === own.side.host && r.codeWorkspaceId === own.side.workspaceId) || (!!r.codeLinkId && r.codeLinkId === own.side.linkId))
-    .map((r) => ({ kind: 'job', name: r.workName, host: r.workHost, workspaceId: r.workWorkspaceId, start: r.workHost === here ? 'app_start_thread with workspaceId (chat, research, planning or implementation)' : `app_start_thread with workspaceId and environmentId "${r.workHost}" (chat, research, planning or implementation)` }))
+  const mark = marked(caller) ? caller.linkFrom! : null
+  const jobRow = mark ? jobHereOf(facts, caller) : null
+  if (mark && !jobRow && mark.host === here) return []
+  const isJob = (r: WorkspaceLink, host: string, id: string): boolean => r.workHost === host && r.workWorkspaceId === id
+  /** the rows of the jobs this thread may start in: its own alone for a thread of a job, else each its repo is linked to */
+  const mine = rows.filter((r) => codeSideIs(r, own.side) && (!mark || isJob(r, mark.host, mark.workspaceId)))
+  const jobs = own.work ? [] : [...new Map(mine.map((r) => [`${r.workHost} ${r.workWorkspaceId}`, r])).values()]
+  const shelf = rows.filter((r) => (own.work ? isJob(r, here, own.side.workspaceId) : jobs.some((j) => isJob(r, j.workHost, j.workWorkspaceId)) && !codeSideIs(r, own.side)))
+  const seen = new Set<string>()
+  const repos = shelf
+    .flatMap((r) => {
+      // Every copy of the code workspace this host knows: its own (one linkId on several hosts is one workspace) first,
+      // then the copy the link names on another host. A copy here starts with no other host involved.
+      const copies = reg.listWorkspaces().filter((w) => workspaceKindOf(w) !== 'work' && codeSideIs(r, sideOf(facts, w))).map((w) => ({
+        kind: 'code',
+        name: w.name,
+        host: here,
+        workspaceId: w.id,
+        folder: w.path,
+        projects: reg.listProjects().filter((p) => p.workspaceId === w.id).map((p) => ({ projectId: p.id, name: p.name })),
+        start: `app_start_thread with workspaceId (this host: preferred, its folder is local${w.linkId ? '; environmentId too for its copy on another computer' : ''})`
+      }))
+      // A thread outside the fence crosses by its own copy's path (`startAcrossNow`), so a repo only elsewhere is not offered it.
+      const far = r.codeHost !== here && (own.work || mark) ? [{ kind: 'code', name: r.codeName, host: r.codeHost, workspaceId: r.codeWorkspaceId, start: `app_start_thread with workspaceId and environmentId "${r.codeHost}"` }] : []
+      return [...copies, ...far]
+    })
+    .filter((e) => !seen.has(`${e.host} ${e.workspaceId}`) && !!seen.add(`${e.host} ${e.workspaceId}`))
+  const types = '(chat, research, planning or implementation)'
+  return [
+    ...jobs.map((r) => ({ kind: 'job', name: r.workName, host: r.workHost, workspaceId: r.workWorkspaceId, start: r.workHost === here ? `app_start_thread with workspaceId ${types}` : `app_start_thread with workspaceId and environmentId "${r.workHost}" ${types}` })),
+    ...repos
+  ]
 }
+
+/** `app_linked_workspaces` as a thread asks it: a job kept on another computer is read there now. */
+export const linkedWorkspacesNow = (reg: SessionRegistry, caller: SessionMeta): Promise<Record<string, unknown>[]> =>
+  withLinksOf(reg, caller, () => appLinkedWorkspaces(reg, caller))
 
 /** Where a Work thread's words come from, by name: its job, or "Work" for one with no job. */
 export function materialOrigin(reg: SessionRegistry, workThread: SessionMeta): string {
@@ -2332,7 +2525,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       ...(registry && hasLinks(registry, session)
         ? [
             rareTool(tool(LINKED_WORKSPACES_TOOL_NAME, LINKED_WORKSPACES_DESCRIPTION, {}, async () =>
-              text(registry ? JSON.stringify(appLinkedWorkspaces(registry, registry.get(session.id) ?? session)) : 'app registry not ready')
+              text(registry ? JSON.stringify(await linkedWorkspacesNow(registry, registry.get(session.id) ?? session)) : 'app registry not ready')
             ))
           ]
         : []),
@@ -2395,7 +2588,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           workspaceId: z
             .string()
             .optional()
-            .describe('Across a link from Work to code or back. See app_linked_workspaces.'),
+            .describe('Another workspace of this job: the job or a repo linked to it. See app_linked_workspaces.'),
           planPath: z
             .string()
             .optional()
@@ -2620,7 +2813,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       pageTool(tool(PAGE_GUIDE_TOOL_NAME, PAGE_GUIDE_TOOL_DESCRIPTION, PAGE_GUIDE_SHAPE, async (args) => text(pageGuide(args)))),
       // Computer use on a Mac thread: deferred behind tool search, or loaded for a thread that is going to use it (computer/mcp.ts).
       // Carried to a Mac from here, a Work thread gets it only when its workspace may use that Mac.
-      ...(!markedId(session.id) && (computerHooks.current?.available() || farDesktopOk(session.id)) ? computerTools(session) : []),
+      ...(computerHooks.current?.available() || farDesktopOk(session.id) ? computerTools(session) : []),
       // The in-app browser on a computer with Docket's window: every thread, deferred behind tool search until it is used (browser/tools.ts).
       ...browserTools(session, (id) => registry?.get(id)),
       // The add-on registry's management tools: deferred, found by tool search like the add-on tools themselves.

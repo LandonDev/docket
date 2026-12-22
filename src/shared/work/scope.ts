@@ -41,7 +41,7 @@ export interface WorkDesktop {
 
 /** A workspace's own Work settings: JSON in `workspaces.work_settings`. */
 export interface WorkspaceWorkSettings {
-  /** "Computer use on <host>": his Macs and Windows hosts; a new Work workspace starts with every one its host and window know (work/scope.ts `ownerDesktops`), and `work.desktops` lists what may be switched on */
+  /** "Computer use on <host>": his Macs and Windows hosts; a job that stores no list may use every one (server work/settings.ts), and `work.desktops` lists what may be switched on */
   mayUseDesktop: HostId[]
   model?: string
   reasoning?: string

@@ -251,6 +251,9 @@ job, sector and live grant. The stored code thread carries `linkFrom`
 with `by: 'thread'` and `projectSector`. Each Work call checks that job
 again. Removing the grant cuts access. The thread keeps its birth fence.
 
+A thread there starts others in the job and in any repo linked to it,
+here or on another computer, and reaches his computers by the job’s own
+switches. It starts nothing in another job.
 The thread gets that job’s Work tools and the private checkout. It keeps
 the Work provider fence, and loads the workspace's servers: his add-ons
 and his own servers, each on unless he switched it off there

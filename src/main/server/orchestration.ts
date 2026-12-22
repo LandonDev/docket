@@ -78,7 +78,8 @@ import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRe
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
-export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, readRefusal, readsNow, jobOfThread, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused, type Reach } from './work/scope'
+export type { ScopeFacts } from './work/scope'
+export { acrossLink, codeSideIs, confirmFarDesktop, jobHereOf, linkedWorkspaceName, LOST_JOB, ONE_KIND_WITHHELD, otherJobWords, shareJob, workPlanRefusal, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, readRefusal, readsNow, jobOfThread, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused, type Reach } from './work/scope'
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).

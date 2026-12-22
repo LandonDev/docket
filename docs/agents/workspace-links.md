@@ -15,7 +15,8 @@ removes a link. No start, message, wait or job tool reaches a workspace that is 
 - `work.links.list` (read) and `work.links.set` (admin) are the `links` pillar's (pillar 66,
   src/shared/contract-work-links.ts). `mustBeHim` refuses a thread, a peer host, an MCP key and a read key: "refused:
   only he links workspaces." No `app.*` method or tool makes, widens or removes a link.
-- A code workspace's host pulls its copy from each job host at start, every five minutes, when that host comes back,
+- A copy holds every row of a job that names a workspace here (`copiesFor`), its other repos with it. A code
+  workspace's host pulls its copy from each job host at start, every five minutes, when that host comes back,
   and on `work.links.list {refresh: true}` (the code workspace's page asks it, and `setWorkspaceLink` asks it after
   each press). A press on the job's host also tells the code host at once (`changed`), so the copy follows within a
   second. All of it rides the links ask, `thread.start`'s `work: {kind: 'link', op}` (contract-crosshost.ts,
@@ -39,7 +40,7 @@ removes a link. No start, message, wait or job tool reaches a workspace that is 
   (`checkLinked` with `confirm`), so his unlink the copy missed, or a start already on its way when he unlinked,
   starts nothing; a job host that cannot be asked refuses the start (`unaskedWords`).
 - `linked()` in `rule.ts` is the one check every rule below asks; the refusal names the missing link: "refused:
-  Site is not linked to Purdue; he links them in the job's settings."
+  Site is not linked to Purdue. Only he links them: ask him to link Site to Purdue in Project settings."
 - A linked code workspace's LifeOS key holds every linked job's sector and none of its own (`keySectorsOf`, read by
   the key pass in lifeos/ctx.ts); `work.lifeos.link` is refused on it while it has a link. Its `@` reach is the same
   sectors.
@@ -225,8 +226,8 @@ The row keeps code scope and `by: 'thread'` with the job’s `projectSector`.
 Code children inherit it and use the parent’s private checkout. A build
 from a plan must still match the planner’s job, sector and live link at birth.
 Older marks without a pinned sector stay on their original host.
-The move protocol checks both ends for `threads.projectMove`. A separate start in Work
-can name only this job. The host checks the link and sector again for each
+The move protocol checks both ends for `threads.projectMove`. The thread starts others in this job, in its own repo and in
+any other repo of the job, here or on another computer ([starts](#starts-across-the-link)), never in another job. The host checks the link and sector again for each
 Work call. Turning Work off, unlinking or changing sector removes access.
 The fence stays. Linking a repo never changes a thread already in it.
 
@@ -269,16 +270,27 @@ mandatory review and timeout.
 
 ## Starts across the link
 
-`app_start_thread {workspaceId}` (apptools.ts `startAcrossLink`): a Work thread starts a code thread of any type in
-a linked code workspace, a code thread a Work thread (chat, research, plan or build) in a linked job. The new thread runs at his
+Inside one workspace a thread is a thread: any thread of a job, in its folder or in a repo linked to it, starts a
+thread of any type in the job or in any of those repos, with or without `environmentId` (his words, 2026-12-21: "There
+needs to be access everywhere for everything properly"). `app_start_thread` takes the place by `workspaceId`, or by
+the `projectId` of a repo of the job (apptools.ts `startsAcross`, `startAcrossNow`); its own workspace named, or none, is a
+start at home. A thread outside the fence starts into a job its repo is linked to and into a repo that shares a job
+with its own (`shareJob`). `spawn_agent` stays in its parent's place, here or in another computer's copy of it. What
+still refuses names the way through, in `links/rule.ts`: a repo not linked to the job ("Only he links them: ask him to
+link Other to Purdue in Project settings."), another job, though the two share a repo (`otherJobWords`; a thread works
+for the one job its mark names), and a repo he unlinked (`LOST_JOB`). A narrowed thread and a sister start nothing.
+Two limits stand: a batch thread that runs on another computer than its master starts threads on its own computer only,
+in the job and in its repos there, and they join its batch (`assertBatchScope`; elsewhere is `OWN_HOST_ONLY`, for its
+master to start), and a thread outside the fence starts into a repo only where its own
+computer has a copy.
+The new thread runs at his
 New threads access for its workspace, never the caller's grant. A master's `after` holds here as on any start of
 its batch: the sibling it names must be a thread of that batch on this host, and the start queues behind it. No
 start to another host carries `after` (`thread.start` has no field for it), so one that names it is refused
 (`AFTER_HERE_ONLY`) rather than started at once. An explicit `planPath` rides into the local linked start and the
 target's own check holds it (a Work build's plan is its own Work home's planner's, sessions.ts `workPlanRefusal`);
-a far linked start cannot carry the file, so one that names a plan is refused in plain words rather than started
-with no plan (Sol R9-S4). `spawn_agent` is unchanged: a Work thread's child is a
-Work thread. With `master: true` the new thread is a master: a marked code master, whose batch holds only marked
+a start on another computer carries the plan's text in its first message (`planSent`, at most `PLAN_SENT_MAX`): only a
+planner's own file, one the starter reaches, and into a job only that job's. With `master: true` the new thread is a master: a marked code master, whose batch holds only marked
 threads, or a Work master (master-threads.md). `app_linked_workspaces` names the linked workspaces and the ids to pass, every copy of a code workspace kept on
 several hosts with its host, this host's own first (preferred: its folder is local, and a start there involves no
 other host); it is listed only to a thread
@@ -290,7 +302,19 @@ names none.
 Across hosts: a Work→code start rides `thread.start`'s `link: {kind: 'code', message}` with `firstMessage` empty, so a
 host from before links refuses it as a start with no message (contract-crosshost.ts `ThreadLinkSchema`). A
 code→Work start rides `work: {kind: 'start'}` beside `link: {kind: 'work', jobId}`. The far host checks the link in
-its own rows (crossHostThreads.ts `startLinkedCode`, `startWork`). A host that is away: "refused: <host> is offline;
+its own rows (crossHostThreads.ts `startLinkedCode`, `startWork`).
+A computer finds its own copy of the repo by `codeLinkId`, the id every copy shares, and of the project by its link
+facts, made there if it is missing; a computer with no copy of the repo is refused in words. A computer that does not hold the job finds or makes its stand-in by the sector on
+`work`, and still asks the job's home about the calling repo first. On such a computer the job's id at home names the stand-in
+(`standInFor`), and a repo thread is offered `app_linked_workspaces`, which asks the home as it is called. A start by a thread in a repo names that repo as
+`starter`: the far host refuses a caller that is not a fenced thread of it, and asks the job's home about both repos,
+so neither the near side's word nor an old copy starts anything. `sector` on the link asks that the thread carry its
+job there (its tools as well as its fence): the far host does so once the job's home confirms it (`projectSites.birth`),
+else it lands marked, as an older build lands it. `thread.spawn` takes the same `link` for a helper, its task inside it
+and `task` empty, so an older host refuses it. A start there takes that
+computer's New threads access for the place, never the starter's (`placeAccess` for a plain one), and one the box carried
+never more than that computer's terms (`carried`). The helper runs in a worktree of its own there, marked, at the place's New
+threads access or its parent's, the lower. A host that is away: "refused: <host> is offline;
 nothing was started. Retry when it is back."
 
 ### One Docket task handoffs
@@ -346,7 +370,10 @@ thread inside the fence asks it:
   standing rule where compaction does not reach), held to those four harnesses at create, model change and boot;
 - add-ons: the managed `lifeos` row of its repo (its job for a project thread) and the global rows its job has: every one
   but those he switched off there, or only the granted ones when the job is fenced (`LINKED_SCOPE`, addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;
-- no Mac bridge tools and no computer use, here or carried to a Mac;
+- his computers as any thread reaches them (the `mac_*` tools, computer use, a helper there), by the job's own switches,
+  "Computer use on <computer>": a limit of his, off until he sets it, asked at each call, on the computer's own
+  screen too ([work-scope.md](work-scope.md) "What a Work thread
+  reaches"). Its acts on a screen are held as a Work thread's are (`fencedSession` in computer/run.ts and bridge.ts);
 - Away takes it by its workspace: it follows the switch of the job its repo is linked to (the one it started from
   while that link stands, else the repo's oldest link's), for questions and approvals, as his own threads in that repo
   do (`registry.awayKey`, server/workspaceKeys.ts; before Away had a switch for each workspace it followed Code's).
@@ -362,8 +389,7 @@ thread inside the fence asks it:
   His own send or steer is refused in the words "This thread ran in a folder code threads share. Start a new one from
   the job."; a host-made try (a boot resume, a report drain, a limit's resume) writes that line on the thread, once,
   where he reads it (`LEGACY_SHARED_MARKED`, sessions.ts `handleFor` and `send`; R2-S4, R3-O2, R4-S6);
-- it starts only a Work thread of a linked job on another host and spawns no subagent there.
-  A move needs a pinned project sector and both computers’ support.
+- a move needs a pinned project sector and both computers’ support.
   Only the person can move a protected thread from a window. A batch master cannot move one, even after adopting it.
   The source checks every frozen row, including threads that took the press rule from a message.
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`

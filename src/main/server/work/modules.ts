@@ -266,6 +266,8 @@ export interface WorkCtx {
   settings: {
     workspace(id: string): WorkspaceWorkSettings
     set(id: string, patch: Partial<WorkspaceWorkSettings>): void
+    /** Whether the home of a job kept on another computer has answered for it in this operation (home/settings.ts). */
+    answered?(id: string): boolean
   }
   /** milestone 7 */
   lifeos: {

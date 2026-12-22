@@ -7,7 +7,7 @@ import { ThreadStartArgsSchema } from '@shared/contract-crosshost'
 import type { AgentEvent } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { FENCED_TITLE } from '@shared/work/ids'
-import { appListThreads, appStartThread, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
+import { appLinkedWorkspaces, appListThreads, appStartThread, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { cancelMirrors } from '../../mirror'
@@ -16,7 +16,8 @@ import { LEGACY_SHARED_MARKED, SessionRegistry } from '../../sessions'
 import { setReadGate } from '../../fleet/keptJobs'
 import { gateFor } from '../../fleet/readGate.fixture'
 import { fenced, marked, setLinkSource } from '../scope'
-import { notLinkedWords } from './rule'
+import { JobRepos } from '../repoOpen'
+import { LOST_JOB, notLinkedWords } from './rule'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
 
 /**
@@ -113,6 +114,150 @@ async function setup(linkedToo = true) {
 const start = (callerId: string, over: Record<string, unknown>) =>
   appStartThread(registry, registry.get(callerId)!, { threadType: 'chat', provider: 'claude', firstMessage: 'over to you', ...over } as never)
 
+/** What each start to another computer sent, with no such computer behind it. */
+function farStarts() {
+  type Sent = { link?: { kind: string; message?: string; from: unknown; workspaceId?: string; jobId?: string; codeLinkId?: string | null; starter?: unknown; sector?: string }; work?: { message: string; sector: string | null }; firstMessage: string; projectId?: string | null }
+  const sent: Sent[] = []
+  setAppCrossHost({ startThread: async (_caller: unknown, _host: string, args: Sent) => (sent.push(args), { threadId: 'far-1', title: 'far', host: 'env_far' }), resolveHost: (_id: string, env: string) => env } as never)
+  return sent
+}
+
+describe('inside one workspace a thread is a thread', () => {
+  /** One job with two repos, a third repo and another job that shares the first repo; a thread of each kind in it. */
+  async function shelf() {
+    const base = await setup()
+    const { job, code, project, workThread } = base
+    const web = await registry.createWorkspace(checkout('web'), 'Web')
+    const webProject = await registry.createProject(web.id, 'main', 'local')
+    const second = await registry.createWorkspace(folder('Work/cosmic'), 'Cosmic', { kind: 'work', sector: 'cosmic' })
+    const link = (to: { id: string; name: string }, sector: string, repo: { id: string; name: string }) =>
+      addLink(db, { workHost: HERE, workWorkspaceId: to.id, workName: to.name, workSector: sector, codeHost: HERE, codeWorkspaceId: repo.id, codeLinkId: null, codeName: repo.name })
+    link(job, 'purdue', web)
+    link(second, 'cosmic', code)
+    // The job's home confirms every start of a thread that carries the job, as the app wires it (work/home/calls.ts).
+    registry.projectSites = new JobRepos(
+      { ctx: { enabled: () => true } } as never,
+      { registry, db, environmentId: HERE, homeRoute: { ownHost: () => true } } as never,
+      {
+        repoLinks: async (w) => allLinks(db).filter((l) => l.workHost === HERE && l.workWorkspaceId === w.id && l.workSector === w.sector),
+        projectJob: async (from) => registry.listWorkspaces().find((w) => w.id === from.workspaceId)!
+      }
+    )
+    const owned = await registry.create({ threadType: 'chat', projectId: project.id, scope: 'work', fromJob: { host: HERE, workspaceId: job.id } })
+    const older = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
+    return { ...base, web, webProject, second, owned, older: registry.get(older.threadId)! }
+  }
+  const id = (got: unknown): string => {
+    if (typeof got === 'string') throw new Error(got)
+    return (got as { threadId: string }).threadId
+  }
+
+  it('here: from the job and from a repo, into the job, its own repo and the second repo, each the right kind and at the access of its place', async () => {
+    const { job, code, web, webProject, workThread, codeThread, owned, older } = await shelf()
+    // the job → a repo, by its project alone
+    expect(registry.get(id(await start(workThread.id, { projectId: webProject.id })))).toMatchObject({ projectId: webProject.id, linkFrom: { workspaceId: job.id, by: 'thread' } })
+    // the job named by its own thread is a start at home
+    expect(registry.get(id(await start(workThread.id, { workspaceId: job.id })))).toMatchObject({ scope: 'work', workspaceId: job.id })
+    for (const caller of [owned, older]) {
+      const back = registry.get(id(await start(caller.id, { workspaceId: job.id, threadType: 'research' })))!
+      expect(back).toMatchObject({ scope: 'work', workspaceId: job.id, startedBy: caller.id, linkFrom: { workspaceId: code.id, by: 'thread' } })
+      const beside = registry.get(id(await start(caller.id, { workspaceId: web.id })))!
+      expect(beside).toMatchObject({ workspaceId: web.id, startedBy: caller.id, linkFrom: caller.linkFrom })
+      expect(beside.cwd).not.toBe(web.path)
+      expect(fenced(beside)).toBe(true)
+      // its own repo, named or not
+      for (const over of [{ workspaceId: code.id }, {}]) expect(registry.get(id(await start(caller.id, over)))).toMatchObject({ linkFrom: caller.linkFrom })
+    }
+    // his own thread in a repo starts one in the job's other repo: his, outside the fence
+    const plain = registry.get(id(await start(codeThread.id, { workspaceId: web.id })))!
+    expect(plain).toMatchObject({ workspaceId: web.id, startedBy: codeThread.id })
+    expect(fenced(plain)).toBe(false)
+  })
+
+  it('a thread that carries the job crosses repos on both links: with its own gone, its host starts nothing, whatever the caller was told', async () => {
+    const { job, code, web, owned } = await shelf()
+    const beside = registry.get(id(await start(owned.id, { workspaceId: web.id })))!
+    expect(beside.linkFrom).toEqual(owned.linkFrom)
+    dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
+    await expect(registry.create({ threadType: 'chat', workspaceId: web.id, startedBy: owned.id })).rejects.toThrow(LOST_JOB)
+    // the thread in the other repo stands on that repo's own link
+    expect(registry.get(id(await start(beside.id, { workspaceId: job.id })))).toMatchObject({ scope: 'work' })
+  })
+
+  it('on another computer: the same starts go across the link, naming the job, the repo by its link and the repo of its starter', async () => {
+    const { job, code, project, web, webProject, workThread, codeThread, owned, older } = await shelf()
+    store.setWorkspaceLink(code.id, 'wl_site')
+    store.setWorkspaceLink(web.id, 'wl_web')
+    const sent = farStarts()
+    const far = { environmentId: 'env_far' }
+    await start(workThread.id, { ...far, workspaceId: web.id })
+    expect(sent.at(-1)).toMatchObject({ firstMessage: '', projectId: webProject.id, link: { kind: 'code', message: 'over to you', from: { host: HERE, workspaceId: job.id }, workspaceId: web.id, codeLinkId: 'wl_web' } })
+    expect(sent.at(-1)?.link?.starter).toBeUndefined()
+    await start(workThread.id, far)
+    expect(sent.at(-1)).toMatchObject({ firstMessage: '', work: { message: 'over to you', sector: 'purdue' } })
+    for (const caller of [owned, older]) {
+      const starter = { host: HERE, workspaceId: code.id, linkId: 'wl_site' }
+      const sector = caller.linkFrom?.projectSector
+      await start(caller.id, far)
+      expect(sent.at(-1)).toMatchObject({ firstMessage: '', projectId: project.id, link: { kind: 'code', from: { host: HERE, workspaceId: job.id }, workspaceId: code.id, codeLinkId: 'wl_site', starter } })
+      expect(sent.at(-1)?.link?.sector).toBe(sector)
+      await start(caller.id, { ...far, workspaceId: web.id })
+      expect(sent.at(-1)).toMatchObject({ link: { kind: 'code', workspaceId: web.id, codeLinkId: 'wl_web', starter } })
+      await start(caller.id, { ...far, workspaceId: job.id })
+      expect(sent.at(-1)).toMatchObject({ firstMessage: '', work: { message: 'over to you', sector: 'purdue' }, link: { kind: 'work', from: starter, jobId: job.id } })
+    }
+    await start(codeThread.id, { ...far, workspaceId: web.id })
+    expect(sent.at(-1)).toMatchObject({ firstMessage: 'over to you', projectId: webProject.id, placeAccess: true })
+    // a repo only another computer holds: one true sentence, with the computer named or not
+    addLink(db, { workHost: HERE, workWorkspaceId: job.id, workName: job.name, workSector: 'purdue', codeHost: 'env_far', codeWorkspaceId: 'far-repo', codeLinkId: 'wl_far', codeName: 'Far' })
+    // a successor follows where its master ran: a repo named by its project is refused as one named by its id
+    expect(await start(workThread.id, { master: true, from: workThread.id, projectId: webProject.id })).toMatch(/^refused: /)
+    for (const over of [{}, far]) expect(await start(codeThread.id, { ...over, workspaceId: 'far-repo' })).toMatch(/^refused: this computer has no copy of Far\. Start the thread from the job/)
+    expect(sent.at(-1)?.link).toBeUndefined()
+    // every one of them is a start the wire takes
+    for (const args of sent) expect(ThreadStartArgsSchema.safeParse({ provider: 'claude', threadType: 'chat', cwd: '/', ...args, projectId: undefined }).success).toBe(true)
+  })
+
+  it('what still refuses says the way through: an unlinked repo, another job of the same repo, a lost link; here and there alike', async () => {
+    const { job, code, other, second, workThread, codeThread, owned, older } = await shelf()
+    const sent = farStarts()
+    const before = registry.list().length
+    const unlinked = 'refused: Other is not linked to Purdue. Only he links them: ask him to link Other to Purdue in Project settings.'
+    const another = 'refused: Cosmic is another job. A thread of Purdue starts threads in Purdue and in the repos linked to it.'
+    for (const over of [{}, { environmentId: 'env_far' }]) {
+      for (const caller of [workThread, owned, older]) {
+        expect(await start(caller.id, { ...over, workspaceId: other.id })).toBe(unlinked)
+        expect(await start(caller.id, { ...over, workspaceId: second.id })).toBe(another)
+      }
+      expect(await start(codeThread.id, { ...over, workspaceId: other.id })).toMatch(/^refused: Other is not linked to \w+\. Only he links them/)
+    }
+    // the registry holds it too, whoever asks
+    for (const caller of [owned, older]) await expect(registry.create({ threadType: 'chat', workspaceId: second.id, startedBy: caller.id })).rejects.toThrow(another)
+    dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
+    for (const caller of [owned, older]) for (const over of [{ workspaceId: job.id }, { environmentId: 'env_far' }]) expect(await start(caller.id, over)).toBe(LOST_JOB)
+    expect(sent).toEqual([])
+    expect(registry.list()).toHaveLength(before)
+    for (const words of [unlinked, another, LOST_JOB]) expect(words).not.toMatch(/work thread|code thread|project thread/i)
+  })
+
+  it('a repo that gets its link id after he linked it is the linked repo on every copy', async () => {
+    const { code } = await setup()
+    expect(allLinks(db)[0]!.codeLinkId).toBeNull()
+    store.setWorkspaceLink(code.id, 'wl_late')
+    expect(allLinks(db)[0]!.codeLinkId).toBe('wl_late')
+    // the pair is still the one he made: he unlinks it as it was linked
+    expect(dropLink(db, { workHost: HERE, workWorkspaceId: allLinks(db)[0]!.workWorkspaceId, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })).toBe(true)
+  })
+
+  it('app_linked_workspaces names the job and its other repos to a thread in a repo, never those of another job', async () => {
+    const { job, web, second, owned, older, codeThread } = await shelf()
+    const named = (caller: { id: string }) => appLinkedWorkspaces(registry, registry.get(caller.id)!).map((r) => r.workspaceId)
+    expect(named(owned)).toEqual([job.id, web.id])
+    expect(named(older)).toEqual([job.id, web.id])
+    expect(named(codeThread).sort()).toEqual([job.id, second.id, web.id].sort())
+  })
+})
+
 describe('Work → code across a link', () => {
   it('a Work thread starts a code thread of any type in a linked code workspace: marked, in that workspace, its first message the Work thread\'s', async () => {
     const { job, code, project, workThread } = await setup()
@@ -132,7 +277,7 @@ describe('Work → code across a link', () => {
     const { other, workThread } = await setup()
     const before = registry.list().length
     expect(await start(workThread.id, { workspaceId: other.id })).toBe(notLinkedWords('Other', 'Purdue'))
-    expect(notLinkedWords('Other', 'Purdue')).toBe("refused: Other is not linked to Purdue; he links them in the job's settings.")
+    expect(notLinkedWords('Other', 'Purdue')).toBe("refused: Other is not linked to Purdue. Only he links them: ask him to link Other to Purdue in Project settings.")
     expect(registry.list()).toHaveLength(before)
   })
 
@@ -240,14 +385,35 @@ describe('a linked build start with a plan (Sol R9-S4)', () => {
     expect(String(got)).toMatch(/plan/)
   })
 
-  it('a far linked start with a path is refused in plain words, and nothing is sent', async () => {
-    const { job, codeThread } = await setup()
-    const sent: unknown[] = []
-    setAppCrossHost({ startThread: async (...args: unknown[]) => (sent.push(args), { threadId: 'far-1', title: 'far', host: 'env_far' }) } as never)
-    const got = await start(codeThread.id, { threadType: 'implementation', workspaceId: job.id, environmentId: 'env_far', planPath: join(root, 'plan.md') })
-    expect(typeof got).toBe('string')
-    expect(String(got)).toContain('refused: the plan file is on this host')
-    expect(sent).toEqual([])
+  it("a far start carries the text of a plan its starter may hand on, and no other file's", async () => {
+    const { job, project, workThread, codeThread } = await setup()
+    const sent = farStarts()
+    const planner = await registry.startWith({ threadType: 'planning', workspaceId: job.id }, 'plan the outreach')
+    mkdirSync(join(planner.planPath!, '..'), { recursive: true })
+    writeFileSync(planner.planPath!, '# Outreach\n\n- [ ] one\n')
+    const far = { threadType: 'implementation', environmentId: 'env_far' }
+    expect(await start(codeThread.id, { ...far, workspaceId: job.id, planPath: planner.planPath })).toMatchObject({ threadId: 'far-1' })
+    expect(sent.at(-1)?.work?.message).toMatch(/^over to you\n\nThe plan to build, whole, from .*\n\n# Outreach/)
+    await start(workThread.id, { ...far, projectId: project.id, planPath: planner.planPath })
+    expect(sent.at(-1)?.link?.message).toContain('# Outreach')
+    // in the job itself, the planner's own build with no path named
+    await start(planner.id, far)
+    expect(sent.at(-1)?.work?.message).toContain('# Outreach')
+    writeFileSync(join(root, 'secret.md'), 'not a plan')
+    const before = sent.length
+    for (const caller of [workThread, codeThread])
+      expect(await start(caller.id, { ...far, workspaceId: job.id, planPath: join(root, 'secret.md') })).toMatch(/^refused: .*plan/)
+    expect(await start(workThread.id, { ...far, projectId: project.id, planPath: join(root, 'secret.md') })).toMatch(/is not a plan/)
+    // a job this computer holds no row of: its plans cannot be told from a repo's, so none goes
+    const codePlan = await registry.startWith({ threadType: 'planning', projectId: project.id }, 'plan the site')
+    mkdirSync(dirname(codePlan.planPath!), { recursive: true })
+    writeFileSync(codePlan.planPath!, '# Site\n')
+    addLink(db, { workHost: 'env_far', workWorkspaceId: 'far-job', workName: 'Unify', workSector: 'unify', codeHost: HERE, codeWorkspaceId: project.workspaceId, codeLinkId: null, codeName: 'Site' })
+    expect(await start(codeThread.id, { ...far, workspaceId: 'far-job', planPath: codePlan.planPath })).toMatch(/cannot be checked as a plan of that job/)
+    // his plain thread's own repo build takes it as before; Work Chats take none of it
+    const chat = await registry.startWith({ threadType: 'chat', scope: 'work', workspaceId: null }, 'a chat')
+    expect(await start(chat.id, { ...far, planPath: codePlan.planPath })).toMatch(/works only from a plan of Work Chats/)
+    expect(sent).toHaveLength(before)
   })
 })
 

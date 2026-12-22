@@ -339,7 +339,7 @@ tools, on a scratch home with the same stand-ins.
 ## Which Mac `mac` names
 
 `mac` means a Mac, never a PC. It is the thread's own Mac when it has one (its
-Mac bridge peer, an ancestor's counts), else the Mac placement picks among the
+Mac bridge peer; its parent's or its starter's counts, up the line, until he turns it off on one), else the Mac placement picks among the
 Macs online ("Placement" below). Where the host keeps no facts (a Mac, or a test
 with none), it is the default Mac: the first of his order that is online, else
 the giver's Mac (the Mac registered under the giver's key, devices/giver.ts),
@@ -598,7 +598,8 @@ code never leaves its computer. The words of each refusal are in `farAnswerRefus
 ## Commands between his own computers
 
 Lane N3. A thread on the giver or one of his own computers reaches another's files and commands with the Mac bridge's
-tools, naming it with `host`, through the box: `bridge.forward` (remote/bridgeForward.ts). The box asks `mayAct`'s
+tools, naming it with `host`, through the box: `bridge.forward` (remote/bridgeForward.ts). A thread of a job
+names only a computer he left on in the job's settings. The box asks `mayAct`'s
 `command` row (`forwardRefusal`), carries one hop to a target that offers `mac-bridge.forward`, and names the asker;
 the target judges it again (`forwardTerms`: its kind, the giver's switch) and then by the Mac bridge policy it gives
 that asker, off until he sets it there, on that computer's "What <computer> may do on this Mac". That one row also
@@ -1097,7 +1098,7 @@ free slot", "Mac mini: tempcode-box is at 97% memory"; `shortWords`). Who calls 
   keeps no facts refuses `any`: name a host.
 - A box thread's computer call with no Mac chosen (computer/chooseMac.ts): placement picks a Mac with `screen`, one
   card asks "Use <Mac> for this thread's computer use?" (full access answers it at once), and the thread keeps it as
-  its Mac bridge. A Work thread is never given one this way. A box thread is offered the computer tools only once a
+  its Mac bridge. A thread of a job is given only a Mac he left on in the job's settings. A box thread is offered the computer tools only once a
   Mac is chosen, so this meets a thread whose bridge was turned off or whose Mac went away; `mac_*` tools arrive at
   its next turn.
 

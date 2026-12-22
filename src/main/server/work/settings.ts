@@ -33,7 +33,11 @@ export class WorkSettingsStore {
    */
   constructor(
     private readonly store: WorkSettingsStoreDeps,
-    private readonly hostLive: (envId: string) => boolean = () => true
+    private readonly hostLive: (envId: string) => boolean = () => true,
+    /** Every desktop this host knows (work/scope.ts `knownDesktops`): what a job he set no computer limit on may use. */
+    private readonly desktops: () => readonly string[] = () => [],
+    /** Adds a computer this host does not know to that set (a window, or a set-up link, names one first). Absent: every list is stored. */
+    private readonly named?: (ids: readonly string[]) => void
   ) {
     // The switch is read on every Work request. It is kept in memory only where the store says when anyone writes
     // it (`onSettingSet`), so turning Work off is seen by the very next call; a store that cannot say is read each time.
@@ -65,12 +69,30 @@ export class WorkSettingsStore {
     return () => this.listeners.delete(fn)
   }
 
-  /** A workspace's Work settings; the defaults for one that stored none. */
+  /** Whether this job stores a list of computers. A stored one stands as it is, an empty one too: an older build wrote
+   *  one beside any other setting, and it cannot be told from his own. A value that does not read is no yes to every computer. */
+  private listed(id: string): boolean {
+    const raw = this.store.getWorkspaceWorkSettings(id)
+    if (!raw) return false
+    try {
+      return Array.isArray((JSON.parse(raw) as { mayUseDesktop?: unknown }).mayUseDesktop)
+    } catch {
+      return true
+    }
+  }
+
+  /** Whether a stand-in's settings are its home's own answer now, not the closed defaults read outside one. */
+  answered(id: string): boolean {
+    return !!settingsFor(id)
+  }
+
+  /** A workspace's Work settings; the defaults for one that stored none. "Computer use on <computer>" is a limit of
+   *  his, off by default: a job with no list of its own may use every desktop known here. */
   workspace(id: string): WorkspaceWorkSettings {
     // A job with no row here (`FAR_JOB`) reads as a stand-in does: the home's answer inside a start, else unanswered.
     const standIn = id.startsWith(FAR_JOB) || this.store.listWorkspaces?.().find(w => w.id === id)?.home
     const settings = standIn ? settingsFor(id) ?? { ...UNANSWERED_WORKSPACE_WORK_SETTINGS, mayUseDesktop: [] }
-      : parseWorkspaceWorkSettings(this.store.getWorkspaceWorkSettings(id))
+      : { ...parseWorkspaceWorkSettings(this.store.getWorkspaceWorkSettings(id)), ...(this.listed(id) ? {} : { mayUseDesktop: [...this.desktops()] }) }
     return settings.mayUseDesktop.every(this.hostLive) ? settings : { ...settings, mayUseDesktop: settings.mayUseDesktop.filter(this.hostLive) }
   }
 
@@ -110,7 +132,13 @@ export class WorkSettingsStore {
   private write(id: string, patch: Partial<WorkspaceWorkSettings>): void {
     const home = this.store.listWorkspaces?.().find(w => w.id === id)?.home
     if (home) throw new Error(`Change this job’s settings on ${jobName(this.store, home)}.`)
-    const next = WorkspaceWorkSettingsSchema.parse({ ...this.workspace(id), ...patch })
-    if (!this.store.setWorkspaceWorkSettings(id, JSON.stringify(next))) throw new Error(`no such workspace: ${id}`)
+    const { mayUseDesktop, ...next } = WorkspaceWorkSettingsSchema.parse({ ...this.workspace(id), ...patch })
+    // "No limit" becomes a list only when he turns a computer off: another setting's write stores none, and neither does
+    // a list with every computer in it (a new computer added at its set-up, a window naming the ones it knows).
+    const listed = this.listed(id)
+    const open = !listed && !!this.named && !!patch.mayUseDesktop && this.workspace(id).mayUseDesktop.every((host) => mayUseDesktop.includes(host))
+    if (open) this.named!(mayUseDesktop)
+    const kept = listed || (patch.mayUseDesktop && !open) ? { mayUseDesktop, ...next } : next
+    if (!this.store.setWorkspaceWorkSettings(id, JSON.stringify(kept))) throw new Error(`no such workspace: ${id}`)
   }
 }

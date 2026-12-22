@@ -258,7 +258,7 @@ describe("the Work master's batch", () => {
     const { job, code, project, master } = await setup()
     dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
     const answer = await appStartThread(registry, registry.get(master.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'x', workspaceId: code.id, projectId: 'a-guess' } as never)
-    expect(answer).toBe('refused: baseheroui is not linked to Unify; he links them in the job\'s settings.')
+    expect(answer).toBe('refused: baseheroui is not linked to Unify. Only he links them: ask him to link baseheroui to Unify in Project settings.')
     expect(String(answer)).not.toContain(project.id)
   })
 

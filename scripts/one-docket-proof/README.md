@@ -330,6 +330,18 @@ jq -e '[.results[] | select(.refused)] | length == 0' "$E/onekind.json"
 jq -e '.results[1].started.row.carriesJob == 0' "$E/onekind.json"
 ```
 
+### Starts inside one job, on the pair
+
+`starts` makes three scratch repos on the copy, links two of them to a job with the owner key and has a scripted
+master of that job start a thread in the first. That thread starts one back in the job, one in the second repo, one
+in the job and one in its own repo on the paired computer, and a helper there. It is refused the unlinked repo, and
+the job once the link is gone. Each case gives the call's answer and the row its host stored, the ids named by what they are.
+
+```bash
+"$P" starts "$NAME" > "$E/starts.json"
+jq '.cases' "$E/starts.json"
+```
+
 ### Stop on the pair
 
 `running` proves his Stop (`running.stop`, docs/agents/what-is-running.md) against real processes that are the

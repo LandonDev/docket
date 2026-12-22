@@ -338,7 +338,7 @@ export const TOOLS = [
         projectId: { type: 'string', description: "Defaults to this thread's project" },
         environmentId: HOST_PARAM,
         needs: NEEDS_PARAM,
-        workspaceId: { type: 'string', description: 'Across a link from Work to code or back. See app_linked_workspaces.' },
+        workspaceId: { type: 'string', description: 'Another workspace of this job: the job or a repo linked to it. See app_linked_workspaces.' },
         planPath: {
           type: 'string',
           description:

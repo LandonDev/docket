@@ -74,10 +74,10 @@ case ${1:-} in
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
   drive) shift; exec node "$bin/drive.mjs" "$@" ;;
-  away|batch|plan|running|onekind) exec node "$bin/drive.mjs" "$@" ;;
+  away|batch|plan|starts|running|onekind) exec node "$bin/drive.mjs" "$@" ;;
   audit|revoke) exec node --disable-warning=ExperimentalWarning "$bin/audit.mjs" "$@" ;;
   line|record) exec node --disable-warning=ExperimentalWarning "$bin/line.mjs" "$@" ;;
   sweep) exec node --disable-warning=ExperimentalWarning "$bin/sweep.mjs" sweep ;;
   shot|eval) exec node "$bin/window.mjs" "$@" ;;
-  *) echo 'proof copy|pair TREE PORT NAME, window TREE [PORT], stop|clean|clean-stale NAME, drive NAME box|far|own SECTOR|- [JSON] [TYPE], away NAME JSON, batch NAME, plan NAME, running NAME, dump [computer=file ...], audit [NAME], line, record [json], sweep, shot PORT, eval PORT JS' >&2; exit 2 ;;
+  *) echo 'proof copy|pair TREE PORT NAME, window TREE [PORT], stop|clean|clean-stale NAME, drive NAME box|far|own SECTOR|- [JSON] [TYPE], away NAME JSON, batch NAME, plan NAME, starts NAME, running NAME, dump [computer=file ...], audit [NAME], line, record [json], sweep, shot PORT, eval PORT JS' >&2; exit 2 ;;
 esac

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -79,7 +79,7 @@ it('stamps a private project tree only by request, and keeps children and later 
     const next = await registry.create({ ...spec, startedBy: thread.id })
     expect(next.linkFrom).toEqual(stored.linkFrom)
     expect(next.cwd).not.toBe(stored.cwd)
-    await expect(registry.create({ threadType: 'chat', scope: 'work', startedBy: thread.id })).rejects.toThrow(/own job/)
+    await expect(registry.create({ threadType: 'chat', scope: 'work', startedBy: thread.id })).rejects.toThrow(/^refused: name Purdue \(workspaceId/)
     await expect(registry.send(thread.id, 'no', { provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/Cursor/i)
     const farSpec = { workspaceId: job.id, threadType: 'chat' as const, startedBy: 'on-another-computer' }
     const far = await registry.create(farSpec, { farWork: true, farStarter: 'clean' })
@@ -130,6 +130,50 @@ it('stamps a private project tree only by request, and keeps children and later 
 })
 
 describe('two jobs share a repo', () => {
+  it("reach his computers by the job's own switches: every known one until he turns it off, none once he unlinks the repo", async () => {
+    const { rig, db, registry, thread } = await linkedRig()
+    try {
+      const { confirmFarDesktop, mayUseFarDesktop } = await import('./scope')
+      const owned = thread('claude')
+      const older = rig.thread('older', { provider: 'claude', workspaceId: 'ws-code', linkFrom: { host: here, workspaceId: 'ws-purdue', by: 'thread' } })
+      const lists: Record<string, string[]> = {}
+      const settings = { set: (id: string, patch: { mayUseDesktop: string[] }) => void (lists[id] = patch.mayUseDesktop) }
+      vi.spyOn(rig.work.ctx.settings, 'workspace').mockImplementation((id) => ({ mayUseDesktop: lists[id] ?? [], voice: false }))
+      settings.set('ws-purdue', { mayUseDesktop: ['env_mac'] })
+      settings.set('other', { mayUseDesktop: ['env_pc'] })
+      for (const t of [owned, older]) {
+        // its own job's list, never the other job's that shares the repo
+        expect([mayUseFarDesktop(t, 'env_mac'), mayUseFarDesktop(t, null), mayUseFarDesktop(t, 'env_pc')]).toEqual([true, true, false])
+        expect([await confirmFarDesktop(t, 'env_mac'), await confirmFarDesktop(t, 'env_pc')]).toEqual([true, false])
+      }
+      // this computer's own screen, by the same switch; a thread of no job has none
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+      Object.defineProperty(process, 'platform', { value: 'darwin' })
+      try {
+        const work = rig.thread('in-job', { provider: 'claude', scope: 'work', workspaceId: 'ws-purdue' })
+        for (const t of [owned, older, work]) expect(await registry.mayUseScreen!(t.id)).toMatch(/settings do not allow this computer’s screen\. He can turn it on there/)
+        settings.set('ws-purdue', { mayUseDesktop: ['env_mac', here] })
+        for (const t of [owned, older, work]) expect(await registry.mayUseScreen!(t.id)).toBeNull()
+        expect(await registry.mayUseScreen!(rig.thread('plain', { provider: 'claude', workspaceId: 'ws-code' }).id)).toBeNull()
+      } finally {
+        Object.defineProperty(process, 'platform', platform)
+      }
+      // the app hands that switch to its computer sessions (index.ts), or no call would ask it
+      expect(readFileSync(join(import.meta.dirname, '../index.ts'), 'utf8')).toMatch(/new ComputerSessions\(\{\s*service,\s*registry: \{[^\n]*mayUseScreen: async \(id\) =>/)
+      // a job another computer keeps: its tools are offered, and its home answers at the call, never by a guess here
+      const elsewhere = rig.thread('elsewhere', { provider: 'claude', workspaceId: 'ws-code', linkFrom: { host: 'env_home', workspaceId: 'job', by: 'thread' } })
+      expect([mayUseFarDesktop(elsewhere, null), mayUseFarDesktop(elsewhere, 'env_mac')]).toEqual([true, false])
+      await expect(confirmFarDesktop(elsewhere, 'env_mac')).rejects.toThrow(/no remote job/)
+      settings.set('ws-purdue', { mayUseDesktop: [] })
+      for (const t of [owned, older]) expect([mayUseFarDesktop(t, null), await confirmFarDesktop(t, 'env_mac')]).toEqual([false, false])
+      settings.set('ws-purdue', { mayUseDesktop: ['env_mac'] })
+      dropLink(db, pair('ws-purdue', 'ws-code'))
+      for (const t of [owned, older]) expect([mayUseFarDesktop(t, 'env_mac'), await confirmFarDesktop(t, 'env_mac')]).toEqual([false, false])
+    } finally {
+      await rig.close()
+    }
+  })
+
   it('requires approval access for a project create, including a named parent or starter', async () => {
     const { rig, thread } = await linkedRig()
     try {

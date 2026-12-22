@@ -43,7 +43,12 @@ export function allLinks(db: DatabaseSync): WorkspaceLink[] {
     // Preserve the old rows for inspection. They grant no access after a fold.
     const filter = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_folded_jobs'").get()
       ? 'WHERE NOT EXISTS (SELECT 1 FROM work_folded_jobs WHERE workspace=work_workspace_id AND computer=work_host)' : ''
-    return (db.prepare(`SELECT * FROM ${LINKS_TABLE} ${filter} ORDER BY made_at, id`).all() as Row[]).map(fromRow)
+    const rows = db.prepare(`SELECT * FROM ${LINKS_TABLE} ${filter} ORDER BY made_at, id`).all() as Row[]
+    // A repo linked before it had a copy on another computer gets its link id later (projectLinks.ts): the row says the
+    // one it has now, so that copy is the linked repo too. A workspace id is this host's own, so no copied row matches.
+    const late = rows.some((r) => !r.code_link_id) && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").get()
+      ? db.prepare('SELECT link_id FROM workspaces WHERE id = ?') : null
+    return rows.map((r) => fromRow(r.code_link_id || !late ? r : { ...r, code_link_id: (late.get(r.code_workspace_id) as { link_id: string | null } | undefined)?.link_id ?? null }))
   } catch {
     return []
   }

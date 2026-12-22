@@ -2420,7 +2420,7 @@ export const claudeDriver: HarnessDriver = {
     // The Mac bridge's tools, when this thread (or its parent) may reach a Mac (macTools.ts).
     // A Work thread gets them only when its workspace may use that Mac (work/scope.ts).
     // A model-test attempt reaches no Mac.
-    if (!isFenced(session.id) && (!fencedSession(session) || mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null))) withMacTools(options, session)
+    if (!isFenced(session.id) && (!fencedSession(session) || mayUseFarDesktop(session, null))) withMacTools(options, session)
     // Work's tools, when the thread's scope has any (apptools.ts): none for a code thread, whose options stay as built.
     withWorkTools(options, session)
     // His own servers this thread is not to start (userServers.ts), never a name one of the app's own servers bears.
@@ -2451,7 +2451,8 @@ export const claudeDriver: HarnessDriver = {
       // allowed only while the workspace may use that Mac, asked now and not only at the spawn.
       const far = toolName.startsWith('mcp__mac__') || (toolName.startsWith('mcp__app__computer') && !computerHooks.current?.available())
       if (!far) return null
-      const mac = macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null
+      // A mac_* call may name another computer: MacTools judges the one it goes to, at every call.
+      const mac = toolName.startsWith('mcp__mac__') ? null : (macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null)
       try {
         const allowed = mac ? await confirmFarDesktop(session, mac) : mayUseFarDesktop(session, null)
         return allowed ? null : `${toolName} is not available: this workspace may not use that Mac (its Work settings).`

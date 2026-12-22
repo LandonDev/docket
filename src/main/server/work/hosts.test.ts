@@ -12,8 +12,9 @@ import { CrossHostSettledSchema, START_ONCE, ThreadSpawnArgsSchema, ThreadStartA
 import type { MacBridgePolicy } from '@shared/contract-macbridge'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { ClientRequestSchema } from '@shared/contract'
+import { DEFAULT_THREAD_DEFAULTS } from '@shared/defaults'
 import { filesPaneOf, handled, mailPaneOf, NOT_HANDLED, WORK_SETTING_KEY, type WorkScope } from '@shared/work'
-import { appStartThread, appToolsMcp, setAppCrossHost, setAppToolsRegistry } from '../apptools'
+import { appLinkedWorkspaces, appStartThread, appToolsMcp, hasLinks, linkedWorkspacesNow, setAppCrossHost, setAppToolsRegistry } from '../apptools'
 import { CrossHostAgents } from '../crossHostAgents'
 import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
@@ -35,7 +36,7 @@ import { WORK_PREAMBLE_HEADING } from './preamble'
 import { checkLinked, LINK_WAIT, reachConfirmed, setLinkSource, WORK_OFF, workspaceOfSession } from './scope'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
 import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
-import { unaskedWords } from './links/rule'
+import { LOST_JOB, unaskedWords } from './links/rule'
 import { OpLost } from './files/write'
 import { loadClaudeSdk } from '../claudeSdk'
 
@@ -557,6 +558,174 @@ describe('threads across a workspace link, on two hosts', () => {
     setLinkSource({ host: '', rows: () => [] })
   })
 
+  /** The box and the Mac each with a copy of the job's repo, one link id; a thread of the job in the box's copy. */
+  async function repoPair(over: { sector?: boolean } = {}) {
+    const { box, mac, job, code, project, row } = await linkedPair()
+    const dir = join(box.dir, 'site')
+    initRepo(dir)
+    const here = await box.registry.createWorkspace(dir, 'Site')
+    const hereProject = await box.registry.createProject(here.id, 'main', 'local')
+    dropLink(box.db, row)
+    for (const [h, w, p] of [[box, here, hereProject], [mac, code, project]] as const) {
+      h.store.setWorkspaceLink(w.id, 'wl_site')
+      h.store.setProjectLink(p.id, 'pl_site')
+    }
+    addLink(box.db, { ...row, codeHost: BOX, codeWorkspaceId: here.id, codeLinkId: 'wl_site' })
+    // the link facts a start sends of its project (index.ts `projectLink`)
+    ;(agentsOf(box) as unknown as { deps: { projectLink: (id: string) => unknown } }).deps.projectLink = () =>
+      ({ linkId: 'pl_site', workspaceLinkId: 'wl_site', name: 'main', branch: null, mode: 'local', workspacePath: dir, cwd: dir })
+    const linkFrom = { host: BOX, workspaceId: job, by: 'thread' as const, ...(over.sector === false ? {} : { projectSector: 'purdue' }) }
+    const thread = await box.registry.startWith({ threadType: 'implementation', projectId: hereProject.id }, 'mind the repo', { linkFrom })
+    const start = (args: Record<string, unknown> = {}) =>
+      appStartThread(box.registry, box.registry.get(thread.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'fetch the pictures', environmentId: MAC, ...args } as never)
+    return { box, mac, job, code, project, here, hereProject, thread, linkFrom, start }
+  }
+
+  it("a thread in a job's repo starts one, and spawns a helper, in the Mac's copy of that repo: marked, in a worktree of its own, whichever kind it is", async () => {
+    for (const sector of [true, false]) {
+      const { box, mac, job, code, project, thread, start } = await repoPair({ sector })
+      const started = (await start()) as { host: string }
+      if (typeof started === 'string') throw new Error(started)
+      expect(started.host).toBe(MAC)
+      const far = await madeOn(mac, thread.id)
+      expect(far).toMatchObject({ projectId: project.id, linkFrom: { host: BOX, workspaceId: job, by: 'thread' } })
+      expect(far.cwd).not.toBe(code.path)
+      await vi.waitFor(() => expect(sent.get(far.id)?.[0]).toContain('fetch the pictures'))
+      const [helper] = await agentsOf(box).spawn(box.registry.get(thread.id)!, MAC, [
+        { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, agentType: 'implementer', task: 'look at the screen', title: 'Look', useWorktree: true, preamble: true } as never
+      ])
+      const child = mac.registry.list().find((s) => s.parentId === thread.id)!
+      expect(helper!.agentId).toBe(encodeAgentId(MAC, child.id))
+      expect(child).toMatchObject({ projectId: project.id, linkFrom: { host: BOX, workspaceId: job, by: 'thread' } })
+      expect(child.cwd).not.toBe(code.path)
+      expect(child.cwd).not.toBe(far.cwd)
+      expect(agentsOf(box).children(thread.id).map((c) => c.fenced)).toEqual([true, true])
+      for (const h of [box, mac]) { h.threads.close(); await h.registry.close(); hosts.delete(h.id); await rm(h.dir, { recursive: true, force: true }) }
+    }
+  }, 60_000)
+
+  it('the far host asks the home of the job about both repos, and takes nobody else as the starter', async () => {
+    const { box, mac, code, here, thread, linkFrom, start } = await repoPair()
+    const count = mac.registry.list().length
+    const caller = { environmentId: BOX, sessionId: thread.id, title: 't', permission: 'auto' as const, fenced: true, workspace: { id: here.id, linkId: 'wl_site' } }
+    const link = { kind: 'code' as const, message: 'go', from: { host: BOX, workspaceId: linkFrom.workspaceId }, workspaceId: code.id, codeLinkId: 'wl_site', starter: { host: BOX, workspaceId: here.id, linkId: 'wl_site' } }
+    const ask = (over: { caller?: object; link?: object } = {}, method: 'thread.start' | 'thread.spawn' = 'thread.start') =>
+      mac.threads.handle(method, {
+        caller: { ...caller, ...over.caller },
+        args: method === 'thread.start'
+          ? { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/', link: { ...link, ...over.link } }
+          : { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: false, agentType: 'explorer', task: '', title: 'x', useWorktree: false, cwd: '/', link: { ...link, ...over.link } }
+      } as never, { from: BOX, deadlineAt: Date.now() + 60_000 })
+    for (const method of ['thread.start', 'thread.spawn'] as const) {
+      await expect(ask({ caller: { fenced: false } }, method)).rejects.toThrow('names another repo as its own')
+      await expect(ask({ caller: { workspace: { id: 'elsewhere' } } }, method)).rejects.toThrow('names another repo as its own')
+      // the starter's repo is not one the job's home links, though the target's is
+      const stray = { host: BOX, workspaceId: 'stray', linkId: 'wl_stray' }
+      await expect(ask({ caller: { workspace: { id: 'stray', linkId: 'wl_stray' } }, link: { starter: stray } }, method)).rejects.toThrow(LOST_JOB)
+      // a repo no copy of which is here
+      await expect(ask({ link: { workspaceId: 'nope', codeLinkId: 'wl_nope' } }, method)).rejects.toThrow(/has no copy of that repo/)
+    }
+    await expect(ask({ link: { starter: undefined } }, 'thread.spawn')).rejects.toThrow(/names no repo/)
+    // a link id named beside a repo that is not linked is not that repo's: the caller's own stamp decides
+    await expect(ask({ caller: { workspace: { id: 'stray', linkId: null } }, link: { starter: { host: BOX, workspaceId: 'stray', linkId: 'wl_site' } } })).rejects.toThrow(/cannot be confirmed here/)
+    // He unlinks at the job's home. This rig reads the Mac's old copy of the link as well, so the first start gets past
+    // the near side and the Mac's own ask of the home refuses it; the next is refused here.
+    for (const l of allLinks(box.db)) dropLink(box.db, l)
+    expect(await start()).toMatch(/is not linked to the calling job/)
+    expect(await start()).toBe(LOST_JOB)
+    await expect(ask()).rejects.toThrow(/is not linked to the calling job/)
+    expect(mac.registry.list()).toHaveLength(count)
+    // a build from before linked spawns reads an empty task and refuses it
+    expect(OldThreadSpawnArgs.safeParse({ provider: 'claude', model: 'm', task: '', cwd: '/', title: 'x', link }).success).toBe(false)
+  })
+
+  it("a plain start into another repo of the job takes the Mac's access for that repo, and one the box carried never more than the Mac's terms", async () => {
+    const { box, mac, code, here } = await repoPair()
+    mac.registry.setThreadDefaults(code.id, { ...DEFAULT_THREAD_DEFAULTS, permission: 'auto' })
+    const ask = (over: object, args: object) => mac.threads.handle('thread.start', {
+      caller: { environmentId: BOX, sessionId: 'plain', title: 't', permission: 'edits', ...over },
+      args: { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: here.path, workRoot: box.dir, ...args }
+    } as never, { from: BOX, deadlineAt: Date.now() + 60_000 }) as Promise<{ sessionId: string }>
+    const access = async (over: object, args: object) => mac.registry.get((await ask(over, args)).sessionId)!.permission
+    expect(await access({}, {})).toBe('edits')
+    expect(await access({}, { placeAccess: true })).toBe('auto')
+    expect(await access({ carried: true }, { placeAccess: true })).toBe('edits')
+  })
+
+  it('a start the box carried and this computer kept over a restart is asked of the home by the link that carried it', async () => {
+    const { mac, code, here, thread } = await repoPair()
+    const asked = vi.fn(async () => null)
+    mac.threads.serveStandIns(vi.fn(), asked)
+    const starter = { host: BOX, workspaceId: here.id, linkId: 'wl_site' }
+    mac.store.setSetting(STARTING_KEY, JSON.stringify({ kept1: {
+      at: Date.now(), from: 'env_carrier',
+      caller: { environmentId: BOX, sessionId: thread.id, title: 't', permission: 'edits', fenced: true, workspace: { id: here.id, linkId: 'wl_site' } },
+      args: { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/', childId: 'kept1', link: { kind: 'code', message: 'go', from: { host: BOX, workspaceId: 'job' }, workspaceId: code.id, codeLinkId: 'wl_site', starter, standIn: { sector: 'purdue' } } }
+    } }))
+    mac.threads.resumeStarts()
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledWith({ sector: 'purdue' }, 'env_carrier', expect.objectContaining({ workspaceId: code.id }), undefined))
+  })
+
+  it("a far start carries its job to a Mac that can run it, which holds a stand-in of it; and starts a thread in the job there", async () => {
+    const { box, mac, job, code, here, thread, start } = await repoPair()
+    const standIn = await workWorkspace(mac, 'purdue')
+    mac.db.prepare('UPDATE workspaces SET home=? WHERE id=?').run(BOX, standIn)
+    const homeRow = allLinks(box.db)[0]!
+    const rows = () => [{ ...homeRow, workHost: MAC, workWorkspaceId: standIn }]
+    const birth = vi.fn(async () => ({ code, from: { host: MAC, workspaceId: standIn }, links: rows() }))
+    mac.registry.projectSites = { birth, confirm: async () => undefined } as never
+    mac.registry.checkStandIn = async () => {}
+    const got = await start()
+    if (typeof got === 'string') throw new Error(got)
+    const far = await madeOn(mac, thread.id)
+    expect(birth).toHaveBeenCalledWith({ host: BOX, workspaceId: job }, code.id)
+    expect(far.linkFrom).toMatchObject({ host: MAC, workspaceId: standIn, by: 'thread', projectSector: 'purdue' })
+    // The job itself on the Mac: no row of the job's id there, so its stand-in by the sector, the repo's link asked first.
+    let live = true
+    let overlay = false
+    mac.registry.withJobLinks = async (_row, run) => { overlay = true; try { return await run() } finally { overlay = false } }
+    setLinkSource({ host: BOX, rows: () => (overlay && live ? rows() : allLinks(box.db)) })
+    const ensure = vi.fn(async () => mac.registry.listWorkspaces().find((w) => w.id === standIn)!)
+    let homeLinks = true
+    mac.threads.serveStandIns(ensure, async () => (homeLinks ? { host: BOX, workspaceId: job } : null))
+    // His access for the job on the Mac is Supervised, the starter's is full: the place decides, as it does at home.
+    box.store.updateSession(thread.id, { permission: 'auto' })
+    mac.registry.setThreadDefaults(standIn, { ...DEFAULT_THREAD_DEFAULTS, permission: 'safe' })
+    const inJob = await start({ workspaceId: job, threadType: 'chat' })
+    if (typeof inJob === 'string') throw new Error(inJob)
+    await vi.waitFor(() => expect(mac.registry.list().some((s) => s.scope === 'work' && s.startedBy === thread.id)).toBe(true))
+    const work = mac.registry.list().find((s) => s.scope === 'work' && s.startedBy === thread.id)!
+    expect(work).toMatchObject({ workspaceId: standIn, permission: 'safe', linkFrom: { host: BOX, workspaceId: here.id, by: 'thread', projectPress: true } })
+    // On the Mac that thread finds its job, though the stand-in keeps no links, and the id its home gives the job is its job.
+    actAs(mac)
+    const copies = allLinks(box.db)
+    setLinkSource({ host: MAC, rows: () => (overlay && live ? [...copies, ...rows()] : copies) })
+    const there = () => mac.registry.get(far.id)!
+    expect(appLinkedWorkspaces(mac.registry, there())).toEqual([])
+    expect(hasLinks(mac.registry, there())).toBe(true)
+    expect((await linkedWorkspacesNow(mac.registry, there())).map((r) => r.workspaceId)).toContain(standIn)
+    for (const named of [standIn, job]) {
+      const back = await appStartThread(mac.registry, there(), { threadType: 'chat', provider: 'claude', firstMessage: 'go on', workspaceId: named })
+      if (typeof back === 'string') throw new Error(back)
+      expect(mac.registry.get(back.threadId)).toMatchObject({ scope: 'work', workspaceId: standIn, startedBy: far.id })
+      // so does a thread in the job itself, where it stays at home
+      const beside = await appStartThread(mac.registry, mac.registry.get(work.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'go on', workspaceId: named })
+      if (typeof beside === 'string') throw new Error(beside)
+      expect(mac.registry.get(beside.threadId)).toMatchObject({ scope: 'work', workspaceId: standIn, startedBy: work.id })
+    }
+    // another job's id is still another job
+    expect(await appStartThread(mac.registry, there(), { threadType: 'chat', provider: 'claude', firstMessage: 'go on', workspaceId: await workWorkspace(mac, 'cosmic') })).toMatch(/^refused: cosmic is another job\./)
+    actAs(box)
+    setLinkSource({ host: BOX, rows: () => (overlay && live ? rows() : allLinks(box.db)) })
+    live = false
+    expect(await start({ workspaceId: job, threadType: 'chat' })).toMatch(/is not linked to purdue/)
+    // the home says so first: no stand-in is made for a repo it does not link
+    homeLinks = false
+    ensure.mockClear()
+    expect(await start({ workspaceId: job, threadType: 'chat' })).toMatch(/is not linked to purdue/)
+    expect(ensure).not.toHaveBeenCalled()
+  }, 60_000)
+
   async function taskPair() {
     const pair = await linkedPair()
     const { box, job, code, project } = pair
@@ -969,7 +1138,7 @@ describe('threads across a workspace link, on two hosts', () => {
     try {
       const before = box.registry.list().length
       const wrong = await appStartThread(mac.registry, mac.registry.get(far.id)!, { threadType: 'research', provider: 'claude', firstMessage: 'check it', environmentId: BOX, workspaceId: other })
-      expect(wrong).toBe('refused: start it on this host, or ask your master to start it there. Nothing was started.')
+      expect(wrong).toBe('refused: cosmic is another job. A thread of purdue starts threads in purdue and in the repos linked to it.')
       const right = await appStartThread(mac.registry, mac.registry.get(far.id)!, { threadType: 'research', provider: 'claude', firstMessage: 'check it', environmentId: BOX, workspaceId: job })
       expect(right).toBe('refused: start it on this host, or ask your master to start it there. Nothing was started.')
       expect(box.registry.list()).toHaveLength(before)
@@ -979,6 +1148,66 @@ describe('threads across a workspace link, on two hosts', () => {
       actAs(box)
     }
   })
+
+  it("a batch thread on another computer than its master starts threads of the job there, in the job and across its repos, and they join its batch; the job's home is not asked to run them", async () => {
+    const { box, mac, job, code, project } = await linkedPair()
+    const standIn = await workWorkspace(mac, 'purdue')
+    mac.db.prepare('UPDATE workspaces SET home=? WHERE id=?').run(BOX, standIn)
+    mac.registry.checkStandIn = async () => {}
+    const master = await box.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'run the batch')
+    mac.threads.serveStandIns(async () => mac.registry.listWorkspaces().find((w) => w.id === standIn)!, async () => null)
+    await appStartThread(box.registry, box.registry.get(master.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'mind the job', environmentId: MAC })
+    const inJob = await madeOn(mac, master.id)
+    expect(inJob).toMatchObject({ scope: 'work', workspaceId: standIn, masterId: master.id })
+    await appStartThread(box.registry, box.registry.get(master.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'fix the form', environmentId: MAC, workspaceId: code.id, projectId: project.id })
+    await vi.waitFor(() => expect(mac.registry.list().some((s) => s.projectId === project.id)).toBe(true))
+    const inRepo = mac.registry.list().find((s) => s.projectId === project.id)!
+    actAs(mac)
+    const link = { ...allLinks(box.db)[0]! }
+    // The Mac keeps no links of its stand-in: they are there only inside the home's answer (work/home/calls.ts).
+    let answering = false
+    let live = true
+    const asked = vi.fn()
+    mac.registry.withJobLinks = async (_row, run) => { asked(); const outer = answering; answering = true; try { return await run() } finally { answering = outer } }
+    setLinkSource({ host: MAC, rows: () => [link, ...(answering && live ? [{ ...link, workHost: MAC, workWorkspaceId: standIn }] : [])] })
+    mac.registry.projectSites = { birth: async () => ({ code, from: { host: MAC, workspaceId: standIn }, links: [{ ...link, workHost: MAC, workWorkspaceId: standIn }] }), confirm: async () => undefined } as never
+    setBatchOwnerLookup((id) => mac.threads.ownerOf(id))
+    // as the app wires it (index.ts): a start here is told to the host that holds its master, and marked as that host's
+    mac.registry.joinFarMaster = (thread, starters) => mac.threads.joinFarMaster(thread, starters)
+    const placed = vi.spyOn(agentsOf(mac), 'placeJob').mockResolvedValue(BOX)
+    try {
+      const start = async (from: SessionMeta, over: object = {}) => {
+        const got = await appStartThread(mac.registry, mac.registry.get(from.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'go on', ...over })
+        if (typeof got === 'string') throw new Error(got)
+        return mac.registry.get(got.threadId)!
+      }
+      expect(await start(inJob)).toMatchObject({ scope: 'work', workspaceId: standIn, masterId: master.id })
+      const older = await start(inJob, { workspaceId: code.id, projectId: project.id })
+      expect(older).toMatchObject({ projectId: project.id, masterId: master.id, linkFrom: { host: MAC, workspaceId: standIn, by: 'thread' } })
+      expect(older.linkFrom?.projectSector).toBeUndefined()
+      // that thread in its own repo, named or not, and its helper: the home is asked, and its yes is enough
+      asked.mockClear()
+      for (const over of [{}, { workspaceId: code.id }]) expect(await start(older, over)).toMatchObject({ masterId: master.id, linkFrom: older.linkFrom })
+      expect(asked).toHaveBeenCalledTimes(2)
+      const spawn = async (from: SessionMeta) => mac.registry.get((JSON.parse(await orchSpawnAgent(mac.registry.get(from.id)!, { task: 'look', provider: 'claude', model: 'claude-opus-5-5', agentType: 'explorer' })) as { agentId: string }).agentId)!
+      expect(await spawn(older)).toMatchObject({ parentId: older.id, linkFrom: older.linkFrom })
+      // a helper starts for its root: what it starts in the job joins the root's batch
+      const helper = await mac.registry.startWith({ parentId: inJob.id, provider: 'claude', title: 'helper' }, 'look')
+      expect(helper).toMatchObject({ scope: 'work', masterId: null })
+      expect(await start(helper)).toMatchObject({ scope: 'work', workspaceId: standIn, masterId: master.id })
+      for (const id of [standIn, job]) expect(await start(inRepo, { workspaceId: id })).toMatchObject({ scope: 'work', workspaceId: standIn, masterId: master.id })
+      expect(placed).not.toHaveBeenCalled()
+      // he unlinks at the home: its answer ends them, in words that name the link
+      live = false
+      await expect(start(older)).rejects.toThrow(/is not linked to purdue\. Only he links them/)
+      expect(await orchSpawnAgent(mac.registry.get(older.id)!, { task: 'look', provider: 'claude', model: 'claude-opus-5-5', agentType: 'explorer' }).catch((e: Error) => e.message)).toMatch(/is not linked to purdue/)
+      // elsewhere it still asks its master, in those words alone
+      expect(await appStartThread(mac.registry, mac.registry.get(inJob.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'go on', environmentId: BOX })).toBe('refused: start it on this host, or ask your master to start it there. Nothing was started.')
+    } finally {
+      setBatchOwnerLookup(null)
+      actAs(box)
+    }
+  }, 30_000)
 
   it("R14-S6: the Claude tool's answer to a batch start whose answer was lost keeps the pending words and claims no thread", async () => {
     const { box, job, code, project } = await linkedPair()
@@ -1728,6 +1957,8 @@ describe('ctx.peer: a Work tool on one host calls the same module on another', (
 
   it('is refused when the workspace\'s mayUseDesktop lacks that host, and nothing reaches it', async () => {
     const { box, thread, workspaceId } = await setUp()
+    // His limit, set to no computer at all: nothing stored is no limit.
+    box.work.ctx.settings.set(workspaceId, { mayUseDesktop: [] })
     await expect(call(box, thread, { range: 'A1' })).rejects.toThrow(/may not use that host's desktop \(its Work settings name no host\)/)
     box.work.ctx.settings.set(workspaceId, { mayUseDesktop: ['env_some_other_host'] })
     await expect(call(box, thread, { range: 'A1' })).rejects.toThrow(/may not use that host's desktop/)
@@ -1789,6 +2020,7 @@ describe('ctx.peer: a Work tool on one host calls the same module on another', (
     const pane = { scope: { sessionId: filesPaneOf(workspaceId), workspaceId } }
     const asPane = (scope: { sessionId: string; workspaceId: string | null }) => box.work.ctx.peer.call({ scope }, MAC).call('office', 'rangeRead', { range: 'A1' })
     // The workspace's own say first, as for a thread.
+    box.work.ctx.settings.set(workspaceId, { mayUseDesktop: [] })
     await expect(asPane(pane.scope)).rejects.toThrow(/may not use that host's desktop/)
     box.work.ctx.settings.set(workspaceId, { mayUseDesktop: [MAC] })
     expect(await asPane(pane.scope)).toMatchObject({ on: MAC })

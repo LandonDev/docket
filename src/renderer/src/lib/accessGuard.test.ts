@@ -104,6 +104,9 @@ describe("the new-thread access guard", () => {
       /^\.\.\.\(by\.kind === 'thread' \? \{ permission: proto\.permission \} : \{\}\)$/, // a prototype's own build_look is an agent's child; his press (Build this) names none
       /^\.\.\.\((opts|input)\.permission \? \{ permission: (opts|input)\.permission \} : \{\}\)$/, // his pick, passed through
       /^\.\.\.\(how === 'auto' \? \{ ceiling: plan\.permission \} : opts\.ceiling \? \{ ceiling: lowerPermission\(opts\.ceiling, plan\.permission\) \} : \{\}\)$/, // a ceiling only lowers
+      /^\.\.\.\((across|args\.placeAccess) \? \{\} : \{ permission: caller\.permission \}\)$/, // the starter's, but across a link none: his access for the place
+      /^\.\.\.\(caller\.carried \? \{ ceiling: caller\.permission \} : \{\}\)$/, // the box carried it: never above this computer's terms
+      /^ceiling: caller\.permission$/, // a helper another computer's thread spawns in a linked repo: its place's access, never above its parent's
     ];
     const hits: string[] = [];
     let seen = 0;

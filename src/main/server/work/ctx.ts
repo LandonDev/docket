@@ -65,7 +65,7 @@ import { resultsPart } from './outbox/results'
 import { peerPart } from './peer'
 import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
-import { jobOf, knownDesktops, scopeFactsOf, scopePart, sharedBySource, workspaceOfSession } from './scope'
+import { jobOf, knownDesktops, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
 import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
 import { allLinks, onLinksChange } from './links/store'
 import { setLinkRunner } from './links/host'
@@ -129,6 +129,8 @@ export interface WorkDeps {
   revealWindow?: RevealWindow
   /** Whether a route may reach a host (devices/binding.ts `mayRoute`): a removed given computer is off every Work route. Absent: every host. */
   hostLive?: (envId: string) => boolean
+  /** His computers this one reaches through the box (remote/bridgeForward.ts), which a job with no computer limit may use too. */
+  carriedHosts?: () => readonly { id: string }[] /* up or not: one that sleeps is his too */
   /** the links to other hosts, and the calls a registered host answers */
   peers?: Peers
   peerCalls?: PeerCalls
@@ -205,7 +207,7 @@ export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, pu
     enabled: () => settings.enabled(),
     log: deps.log ?? ((line: string) => console.log(`[work] ${line}`)),
     push,
-    settings: { workspace: (id: string) => settings.workspace(id), set: (id, patch) => settings.setWorkspace(id, patch) },
+    settings: { workspace: (id: string) => settings.workspace(id), set: (id, patch) => settings.setWorkspace(id, patch), answered: (id) => settings.answered(id) },
     uploads: deps.uploads ?? null
   } as WorkCtx
   /** One part's members. A part that throws while it is made never stops the host: its members answer its fault from then on. */
@@ -325,7 +327,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   NARROWING_BROKEN.clear()
   for (const id of broken.keys()) NARROWING_BROKEN.add(id)
   const sound = modules.filter((m) => !broken.has(m.id))
-  const settings = new WorkSettingsStore(deps.store, deps.hostLive)
+  const settings = new WorkSettingsStore(deps.store, deps.hostLive, () => unlimitedDesktops(deps), (ids) => nameDesktops(deps, ids))
   // One kind of thread for a job (oneKind.ts): on unless he turned it off, never in a withheld job. A home row reads
   // its own settings; a stand-in asks the job's home (home/calls.ts `withJobSettings`) and keeps its last word. A home
   // that is silent, or slower than `ONE_KIND_ASK_MS`, holds no start: it reads as its last word, else as the default, on.

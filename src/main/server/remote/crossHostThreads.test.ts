@@ -1734,9 +1734,9 @@ describe("CrossHostThreads: a marked thread's landing reads its link", () => {
     const site = { id: 'm1', workspaceId: 'w-site', linkFrom: from } as SessionMeta
     expect(await svc.landingLink(site)).toBeNull()
     rows.length = 0
-    expect(await svc.landingLink(site)).toBe("refused: Site is not linked to a job; he links them in the job's settings. Nothing was merged.")
+    expect(await svc.landingLink(site)).toBe("refused: Site is not linked to a job. Only he links them: ask him to link Site to a job in Project settings. Nothing was merged.")
     rows.push(link('w-site'))
-    expect(await svc.landingLink({ ...site, workspaceId: 'w-other' } as SessionMeta)).toMatch(/^refused: Other is not linked to Purdue;.*Nothing was merged\.$/)
+    expect(await svc.landingLink({ ...site, workspaceId: 'w-other' } as SessionMeta)).toMatch(/^refused: Other is not linked to Purdue\..*Nothing was merged\.$/)
     expect(await svc.landingLink({ ...site, workspaceId: 'gone' } as SessionMeta)).toMatch(/^refused: this thread is in no code workspace of this host/)
   })
 

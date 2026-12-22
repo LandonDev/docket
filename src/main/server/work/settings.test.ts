@@ -118,3 +118,26 @@ it('a job with no row on this computer reads as unanswered: fenced, and a send t
   expect(settings.workspace('far:env_home:ws-there')).toMatchObject({ fenceServers: true, holdOwnSends: true, mayUseDesktop: [], windowsVm: false })
   expect(() => settings.setWorkspace('far:env_home:ws-there', { voice: true })).toThrow()
 })
+
+it('no list of computers is no limit; a list he set stands, and another setting never writes one', () => {
+  store.insertWorkspace({ id: 'w9', name: 'Unify', path: '/work/Unify', git: false, createdAt: 1 })
+  const known = ['env_mac']
+  const open = new WorkSettingsStore(store, () => true, () => known)
+  expect(open.workspace('w9').mayUseDesktop).toEqual(['env_mac'])
+  open.setWorkspace('w9', { voice: true })
+  known.push('env_pc')
+  expect(open.workspace('w9')).toMatchObject({ voice: true, mayUseDesktop: ['env_mac', 'env_pc'] })
+  // he turns every one off, by hand: it stays off, a new computer or not
+  open.setWorkspace('w9', { mayUseDesktop: [] })
+  open.setWorkspace('w9', { voice: false })
+  expect(open.workspace('w9').mayUseDesktop).toEqual([])
+  store.setWorkspaceWorkSettings('w9', 'not json')
+  expect(open.workspace('w9').mayUseDesktop).toEqual([])
+})
+
+it("a stand-in's settings are known only inside its home's answer", async () => {
+  const { withSettings } = await import('./home/settings')
+  expect(settings.answered('w1')).toBe(false)
+  await withSettings('w1', { mayUseDesktop: ['env_mac'], voice: false }, () => expect(settings.answered('w1')).toBe(true))
+  expect(settings.answered('w1')).toBe(false)
+})

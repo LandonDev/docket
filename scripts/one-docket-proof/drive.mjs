@@ -8,6 +8,7 @@ import { ownedRun } from './owner.mjs'
 import { client, until } from './pair.mjs'
 import { root, save, read } from './data.mjs'
 import { runPlanProof } from './runplan.mjs'
+import { startsProof } from './starts.mjs'
 
 export function steps(input) {
   if (!Array.isArray(input) || input.length > 20) throw Error('Expected an array of up to 20 steps')
@@ -490,7 +491,7 @@ export async function control(dir, peer) {
       let body = ''
       for await (const block of req) body += block
       const input = JSON.parse(body)
-      const output = input.away ? await away(dir, input.away) : input.onekind === true ? await oneKind(dir, kindThread(input.thread)) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : input.running === true ? await running(dir) : await drive(dir, peer, input)
+      const output = input.away ? await away(dir, input.away) : input.onekind === true ? await oneKind(dir, kindThread(input.thread)) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : input.running === true ? await running(dir) : input.starts === true ? await startsProof(dir, peer, turn, resting) : await drive(dir, peer, input)
       // A refused start is a failure of the one-kind proof (a batch's own cases name the refusals they expect).
       if (output.results.some((r) => r.result?.isError || (input.onekind === true && r.refused)) || (input.running === true && output.ok === false)) res.writeHead(422)
       res.end(JSON.stringify(output) + '\n')
@@ -505,7 +506,8 @@ export async function control(dir, peer) {
 
 if (process.argv[1] === import.meta.filename) {
   const awayRun = process.argv[2] === 'away'
-  const batchRun = process.argv[2] === 'batch' || process.argv[2] === 'plan'
+  const batchRun = ['batch', 'plan', 'starts'].includes(process.argv[2])
+  const startsRun = process.argv[2] === 'starts'
   const planRun = process.argv[2] === 'plan'
   const runningRun = process.argv[2] === 'running'
   const kindRun = process.argv[2] === 'onekind'
@@ -518,7 +520,7 @@ if (process.argv[1] === import.meta.filename) {
     if (res.statusCode !== 200) process.exitCode = 1
   })
   // `away NAME JSON`: the second argument is the steps.
-  // `batch NAME`, `plan NAME` and `running NAME`: no more arguments.
+  // `batch NAME`, `plan NAME`, `starts NAME` and `running NAME`: no more arguments.
   // `onekind NAME [THREAD]`: the second argument is a thread of the copy to report the stamp of.
-  req.end(JSON.stringify(kindRun ? { onekind: true, thread: kindThread(target) } : runningRun ? { running: true } : planRun ? { plan: true } : batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
+  req.end(JSON.stringify(kindRun ? { onekind: true, thread: kindThread(target) } : runningRun ? { running: true } : startsRun ? { starts: true } : planRun ? { plan: true } : batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
 }

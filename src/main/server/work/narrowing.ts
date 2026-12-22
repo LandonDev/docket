@@ -144,11 +144,16 @@ export const NARROWED_BRIDGE_METHODS: readonly string[] = [
  */
 export const NARROWED_BUILTINS: readonly string[] = ['ToolSearch', 'TodoWrite']
 
+/** A narrowed thread's ask for another thread, here or on another computer, in words that name the way through. */
+export const NARROWED_STARTS = 'refused: this thread starts no other thread. Ask him, or a thread of the job, to start it.'
+const STARTS: readonly string[] = ['app.startThread', 'app.spawnAgent', 'mcp__app__app_start_thread', 'mcp__orchestrator__spawn_agent', 'Task', 'Agent']
+
 /**
  * Why a narrowed thread may not call this Claude Code tool, or null. An add-on's tool on the app server
  * (`mcp__app__lifeos__…`) is the add-on gate's to judge call by call (`callRefusal`); LifeOS's alone passes here.
  */
 export function narrowedToolRefusal(toolName: string): string | null {
+  if (STARTS.includes(toolName)) return NARROWED_STARTS
   if (!toolName.startsWith('mcp__')) return NARROWED_BUILTINS.includes(toolName) ? null : `${toolName} is not available in this thread.`
   const [server, ...rest] = toolName.slice('mcp__'.length).split('__')
   const tool = rest.join('__')
@@ -157,4 +162,4 @@ export function narrowedToolRefusal(toolName: string): string | null {
 }
 
 /** Why a narrowed thread may not make this app bridge call, or null. */
-export const narrowedMethodRefusal = (method: string): string | null => (NARROWED_BRIDGE_METHODS.includes(method) ? null : `forbidden: ${method} is not available to this thread`)
+export const narrowedMethodRefusal = (method: string): string | null => (NARROWED_BRIDGE_METHODS.includes(method) ? null : STARTS.includes(method) ? NARROWED_STARTS : `forbidden: ${method} is not available to this thread`)
