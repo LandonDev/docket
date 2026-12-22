@@ -53,6 +53,7 @@ import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
 import { startAgainNow } from './startAgain'
+import { loadMoverNow } from './loadMover'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import type { DrainHold } from '@shared/updateDrain'
 import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
@@ -1785,22 +1786,39 @@ export class Batches {
   async moveTool(master: SessionMeta, args: { threadId: string; to: string }): Promise<string> {
     const refusal = this.refusal(master, MOVE_THREAD_TOOL_NAME)
     if (refusal) return refusal
-    if (isReviewSeat(args.threadId)) return REVIEW_SEAT_REFUSAL
-    if (!this.deps.move) return 'refused: moving threads is not available here'
-    const m = this.members(master.id).find((x) => x.id === args.threadId)
-    if (!m) return `refused: ${args.threadId} (${this.notMember(args.threadId)})`
+    return (await this.moveMember(master, args.threadId, args.to)).words
+  }
+
+  /**
+   * The app's own move of a batch thread at rest, for load (loadMover.ts): the same move `move_thread` makes, with no
+   * tool call behind it. Every check of that move stands (a review seat, a member of this batch, at rest by the
+   * batch's own word, a protected thread never, and both ends' own judgement of the move). `moved`: its id in the
+   * batch where it landed, null when it did not move. Never throws.
+   */
+  async moveForLoad(masterId: string, threadId: string, to: string): Promise<{ moved: string | null; words: string }> {
+    const master = this.deps.registry.get(masterId)
+    if (!master || !master.isMaster || master.parentId || master.archived || this.gone(masterId)) return { moved: null, words: 'refused: its master is gone' }
+    return this.moveMember(master, threadId, to)
+  }
+
+  private async moveMember(master: SessionMeta, threadId: string, to: string): Promise<{ moved: string | null; words: string }> {
+    const refused = (words: string): { moved: null; words: string } => ({ moved: null, words })
+    if (isReviewSeat(threadId)) return refused(REVIEW_SEAT_REFUSAL)
+    if (!this.deps.move) return refused('refused: moving threads is not available here')
+    const m = this.members(master.id).find((x) => x.id === threadId)
+    if (!m) return refused(`refused: ${threadId} (${this.notMember(threadId)})`)
     const here = this.deps.environmentId ?? 'local'
     const from = m.environmentId ?? here
-    if (from === args.to) return `refused: "${m.title}" is already on that computer`
-    if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error') return `refused: "${m.title}" is ${m.status}; a thread moves only at rest`
+    if (from === to) return refused(`refused: "${m.title}" is already on that computer`)
+    if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error') return refused(`refused: "${m.title}" is ${m.status}; a thread moves only at rest`)
     // A far member's host checks the frozen rows. Never trust the batch's cached scope.
     if (m.local && (projectPressRequired(m.local) || m.local.farStarter === 'project' || m.local.linkFrom?.by === 'thread'))
-      return 'refused: only the person can move a protected thread from a window'
+      return refused('refused: only the person can move a protected thread from a window')
     let moved: { sessionId: string; to: string }
     try {
-      moved = await this.deps.move({ sessionId: m.sessionId, from, to: args.to, byTool: true })
+      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: true })
     } catch (err) {
-      return `refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`
+      return refused(`refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`)
     }
     // The batch follows it: its record on the old host goes, and it is adopted where it landed.
     if (m.environmentId) this.deps.remote?.movedAway?.(master.id, m.environmentId, m.sessionId)
@@ -1808,8 +1826,8 @@ export class Batches {
     const adopted = await this.adoptAll(master.id, [at])
     this.schedule(master.id)
     const name = this.deps.remote?.hostName?.(moved.to) ?? moved.to
-    if (adopted.refused.length) return `Moved "${m.title}" to ${name} (${at}), but it did not rejoin your batch there: ${adopted.refused[0].why}. adopt_thread brings it back.`
-    return `Moved "${m.title}" to ${name}; it is ${at} in your batch now.`
+    if (adopted.refused.length) return { moved: null, words: `Moved "${m.title}" to ${name} (${at}), but it did not rejoin your batch there: ${adopted.refused[0].why}. adopt_thread brings it back.` }
+    return { moved: at, words: `Moved "${m.title}" to ${name}; it is ${at} in your batch now.` }
   }
 
   /**
@@ -6156,6 +6174,8 @@ export class Batches {
       void this.deps.remote?.retry?.()
       void this.deps.registry.masterArchive?.retryMembers()
       this.checkStartAgain()
+      // The mover's pass (loadMover.ts): threads at rest on a computer that is still tight go where there is room.
+      void loadMoverNow()?.tick()
     }, everyMs)
     this.stallTimer.unref?.()
   }

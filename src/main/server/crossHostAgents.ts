@@ -277,6 +277,8 @@ const isMarked = (session: SessionMeta): boolean => !isWork(session) && session.
 
 /** How long one answer of the box's `hosts.facts` stands for placement by load: under the quick facts' 15 s read. */
 export const FLEET_ASK_MS = 10_000
+/** The mark of a thread the app may place and so may move for load, by its id in the batch (`<env>:<id>` when far). */
+export const MOVABLE_PREFIX = 'balance.movable.'
 /** How a start's refusal begins when he (or the master) took the thread out while its answer was on the way: the
  *  thread is gone by his word, so nothing starts it again anywhere (apptools.ts, a start the app placed). */
 export const TAKEN_OUT_WORDS = 'it was taken out of the batch before'
@@ -544,6 +546,21 @@ export class CrossHostAgents {
    * desktop's lists only the peers registered to it, so it asks the one box it links to and keeps its own row. One
    * ask stands for `FLEET_ASK_MS`, so a batch that starts ten threads asks a busy box once.
    */
+  /** The fleet as placement by load reads it, for the mover (loadMover.ts). */
+  fleet(): Promise<HostsAnswer | null> {
+    return this.fleetTable()
+  }
+
+  /** The app may place this thread: marked at its start by the rule placement by load reads (apptools.ts
+   *  `balanceEligible`), and again where the mover lands it. The mover moves no thread without the mark. */
+  markMovable(id: string): void {
+    this.deps.store.setSetting(`${MOVABLE_PREFIX}${id}`, '1')
+  }
+
+  movable(id: string): boolean {
+    return this.deps.store.getSetting(`${MOVABLE_PREFIX}${id}`) === '1'
+  }
+
   private async fleetTable(): Promise<HostsAnswer | null> {
     const local = this.deps.hosts?.()
     if (!local) return null

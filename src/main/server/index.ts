@@ -463,7 +463,7 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
-import { carriesJob, fencedSession, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
+import { carriesJob, fencedSession, protectedBatchThread, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
@@ -511,7 +511,7 @@ import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
 import { hostComputers } from './remote/hostComputers'
-import { HOSTS_BALANCE_KEY, HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
+import { balanceOn, HOSTS_BALANCE_KEY, HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
 import { ReleaseAnnouncer } from './releaseAnnounce'
 import { CodeOffers } from './codeOffer'
 import { CodeUpdates } from './codeUpdates'
@@ -589,6 +589,7 @@ import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { HostFactsCollector, pressureSeam } from './hostFacts'
+import { LoadMover, setLoadMover } from './loadMover'
 import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
@@ -4556,6 +4557,38 @@ export async function startServer(
     log: (line) => console.log(`[start-again] ${line}`)
   })
   setStartAgain(startAgain)
+  // The mover (loadMover.ts): a batch thread at rest on a computer that is still tight goes to one with room. It
+  // runs on the batch's own minute watch, and soon after a batch thread comes to rest or this computer's load moves.
+  const loadMover = new LoadMover({
+    environmentId,
+    on: () => balanceOn(registry.getHostSettings()),
+    fleet: () => crossHostAgents.fleet(),
+    reachable: (host) => hostLinks.refusal(host) === null,
+    masters: () => registry.list().filter((s) => s.isMaster && !s.parentId && !s.archived && !fencedSession(s) && !protectedBatchThread(s)),
+    members: (masterId) =>
+      batchRuns.members(masterId).map((m) => ({
+        id: m.id,
+        sessionId: m.sessionId,
+        environmentId: m.environmentId,
+        title: m.title,
+        status: m.status,
+        // Idle is not rest while a helper works under it, its landing runs or is held, or its start is still out.
+        busy: m.local ? (m.local.background?.agents.length ?? 0) > 0 || !!m.local.landing || batchRuns.settledMember(masterId, m.id) : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id)
+      })),
+    projectOf: (master) => (master.projectId ? (registry.getProject(master.projectId)?.linkId ?? null) : null),
+    movable: (id) => crossHostAgents.movable(id),
+    markMovable: (id) => crossHostAgents.markMovable(id),
+    move: (masterId, id, to) => batchRuns.moveForLoad(masterId, id, to),
+    tell: (masterId, line) => registry.whisper(masterId, line),
+    getSetting: (key) => store.getSetting(key),
+    setSetting: (key, value) => store.setSetting(key, value),
+    log: (line) => console.log(`[load-mover] ${line}`)
+  })
+  setLoadMover(loadMover)
+  registry.onMeta((m) => {
+    if (m.masterId && !m.parentId && m.status === 'idle') loadMover.soon()
+  })
+  hostFacts.onChange(() => loadMover.soon())
   // An archived thread's branch claims go (fleet/claims.ts), once.
   const claimsFreed = new Set<string>()
   registry.onMeta((m) => {

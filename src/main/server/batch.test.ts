@@ -9542,6 +9542,33 @@ describe('Batches: move_thread (lane N5)', () => {
     expect(await b.moveTool(master, { threadId: 'a', to: PC })).toBe('refused: "Cart fix" stays where it is (forbidden: a managed computer neither gives nor takes threads)')
     expect(await b.moveTool(w.sessions.get('loose')!, { threadId: 'a', to: PC })).toMatch(/^refused: move_thread is for a master thread/)
   })
+
+  it("the app's own move for load is the same move with the same checks: at rest only, a member only, a live master only", async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', title: 'Cart fix' }), meta('busy', { masterId: 'm', status: 'running', title: 'Busy' }), meta('loose')] })
+    const moves: { sessionId: string; from: string; to: string }[] = []
+    let fail: string | null = null
+    const b = w.make({
+      environmentId: 'env_here',
+      remote: { ...fakeRemote([]), adopt: async (_m, ids) => ({ adopted: [...ids], refused: [] }) },
+      move: async (p) => {
+        moves.push(p)
+        if (fail) throw new Error(fail)
+        return { sessionId: p.sessionId, to: p.to }
+      }
+    })
+    // No tool call stands behind it, and its answer names the thread's new id in the batch.
+    expect(await b.moveForLoad('m', 'a', PC)).toEqual({ moved: `${PC}:a`, words: `Moved "Cart fix" to ${PC}; it is ${PC}:a in your batch now.` })
+    expect(moves).toEqual([{ sessionId: 'a', from: 'env_here', to: PC, byTool: true }])
+    expect(await b.moveForLoad('m', 'busy', PC)).toEqual({ moved: null, words: 'refused: "Busy" is running; a thread moves only at rest' })
+    expect(await b.moveForLoad('m', 'loose', PC)).toEqual({ moved: null, words: 'refused: loose (not in your batch)' })
+    // A thread that is no master, or a master that is gone, moves nothing.
+    expect(await b.moveForLoad('loose', 'a', PC)).toEqual({ moved: null, words: 'refused: its master is gone' })
+    expect(await b.moveForLoad('nobody', 'a', PC)).toEqual({ moved: null, words: 'refused: its master is gone' })
+    // The far computer's own refusal of the move is kept as the answer: nothing moved.
+    fail = 'forbidden: a managed computer neither gives nor takes threads'
+    expect((await b.moveForLoad('m', 'a', PC)).moved).toBeNull()
+    expect(moves).toHaveLength(2)
+  })
 })
 
 describe('Batches: a publish that checks before it says failed', () => {

@@ -334,6 +334,23 @@ describe('app_start_thread, placed by load', () => {
     expect(planStartCheck(master, { ...(thread as object), needs: ['screen'] } as never, null)).toBeNull()
   })
 
+  it('marks a start the app may place as one it may move later, and never a pinned, named or computer-use start', async () => {
+    const marks = async (over: Partial<StartThreadArgs>, pick?: Parameters<typeof world>[0]): Promise<string[]> => {
+      const w = world(pick)
+      const marked: string[] = []
+      Object.assign(w.far, { markMovable: (id: string) => marked.push(id) })
+      await appStartThread(w.reg, master, { ...build, ...over })
+      return marked
+    }
+    // Placed on the mini, or started here because every computer was tight: both may move later.
+    expect(await marks({})).toEqual([`${MINI}:t1`])
+    expect(await marks({}, { pick: { host: SELF, why: 'this computer: no computer of his is open', here: true, stays: true } as never })).toEqual(['here-1'])
+    expect(await marks({}, { pick: null })).toEqual(['here-1'])
+    // Named, pinned, a need, computer use, a plan, or Balance off: where it is, is someone's word. It never moves.
+    for (const over of [{ environmentId: 'here' }, { environmentId: MINI }, { needs: ['screen'] }, { role: 'computer' as never }, { threadType: 'planning' as never }]) expect(await marks(over), JSON.stringify(over)).toEqual([])
+    expect(await marks({}, { settings: { order: [], releaseMac: null, balance: false } })).toEqual([])
+  })
+
   it('with Balance off the same start runs here', async () => {
     const w = world({ settings: { order: [], releaseMac: null, balance: false } })
     const answer = await appStartThread(w.reg, master, build)

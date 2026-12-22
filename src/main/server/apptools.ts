@@ -931,6 +931,8 @@ export interface StartThreadArgs {
   here?: true
   /** Placement by load chose `environmentId` for this start, and why: set by the host on its own second pass, never a tool field. */
   placedBy?: string
+  /** Started here only because no computer took it: the app may still move it for load later. Set by the host. */
+  free?: true
   linkedTask?: LinkedTask
   threadType: ThreadType
   provider: ProviderId
@@ -1208,7 +1210,7 @@ async function startThreadAs(
     }
     const online = crossHost?.hostsOnline?.() ?? []
     const names = refusedBy.map((id) => online.find((h) => h.id === id)?.name ?? id).join(' and ')
-    const here = await startThreadAs(reg, caller, { ...wanted, here: true }, binding)
+    const here = await startThreadAs(reg, caller, { ...wanted, here: true, free: true }, binding)
     return typeof here === 'string' ? here : { ...here, placed: `this computer: ${names} did not take the start` }
   }
   const at = wanted.placedBy
@@ -1217,9 +1219,12 @@ async function startThreadAs(
       ? { environmentId: undefined, placed: balanced.placed }
       : placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
   if (typeof at === 'string') return at
-  const { needs: _needs, environmentId: _env, placedBy: _placedBy, ...rest } = wanted
+  const { needs: _needs, environmentId: _env, placedBy: _placedBy, free: _free, ...rest } = wanted
   const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
+  // A start the app may place may also be moved for load later (loadMover.ts): marked by its id in the batch.
+  const movable = !binding && (!!wanted.free || !!wanted.placedBy || !!balanceEligible(reg, caller, wanted))
   const placed = (started: StartedThread | string): StartedThread | string => {
+    if (typeof started !== 'string' && movable && !started.pending) crossHost?.markMovable?.(started.threadId)
     if (typeof started === 'string' || !at.placed) return started
     // The master hears of a start its batch's thread made that the app placed elsewhere: one line (its own start
     // says the same in its answer).
@@ -1260,13 +1265,11 @@ async function startThreadAs(
  * and a look are files their master reads here). Otherwise the pick: another computer by its id, or this one with
  * nothing to add. The far computer checks the start itself, as it does one sent by name.
  */
-export async function placeBatchStart(
-  reg: SessionRegistry,
-  caller: SessionMeta,
-  wanted: StartThreadArgs,
-  /** Computers that already refused this start: never picked again for it. */
-  except: readonly string[] = []
-): Promise<{ environmentId: string | undefined; placed?: string } | null> {
+/**
+ * Whether a start is one the app may place, and later move, for load: every check of `placeBatchStart` that reads
+ * the start and its starter and no computer. The project's link id when it is, else null.
+ */
+export function balanceEligible(reg: SessionRegistry, caller: SessionMeta, wanted: StartThreadArgs): string | null {
   if (!crossHost?.placeBalanced || wanted.here || wanted.placedBy || wanted.environmentId?.trim() || wanted.needs?.length) return null
   if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
   // Computer use works the screen of the computer its starter is on (a Mac master's computer thread on the box
@@ -1281,7 +1284,19 @@ export async function placeBatchStart(
   // A far master's batch starts threads only on the computer its starter runs on.
   if (!membership || membership.owner) return null
   const project = (wanted.projectId ? reg.getProject(wanted.projectId) : callerNow.projectId ? reg.getProject(callerNow.projectId) : null) ?? null
-  if (!project?.linkId) return null
+  return project?.linkId ?? null
+}
+
+export async function placeBatchStart(
+  reg: SessionRegistry,
+  caller: SessionMeta,
+  wanted: StartThreadArgs,
+  /** Computers that already refused this start: never picked again for it. */
+  except: readonly string[] = []
+): Promise<{ environmentId: string | undefined; placed?: string } | null> {
+  const linkId = balanceEligible(reg, caller, wanted)
+  if (!linkId || !crossHost?.placeBalanced) return null
+  const callerNow = reg.get(caller.id) ?? caller
   // A starter that already holds as many threads on other computers as one thread may: its next start stays here,
   // where no such count applies, and is never refused for a count he did not ask it to run into.
   if ((crossHost.children?.(callerNow.id).length ?? 0) >= CROSS_HOST_MAX_PER_THREAD) return null
@@ -1299,7 +1314,7 @@ export async function placeBatchStart(
     const there = startRefusal(filled, view)
     return typeof there !== 'string' && there.provider === asHere.provider && there.model === asHere.model && there.reasoning === asHere.reasoning && !!filled.context1m === !!filledHere.context1m
   }
-  const picked = await crossHost.placeBalanced({ project: project.linkId, serves: (host) => !except.includes(host) && serves(host) }).catch(() => null)
+  const picked = await crossHost.placeBalanced({ project: linkId, serves: (host) => !except.includes(host) && serves(host) }).catch(() => null)
   if (!picked) return null
   // Every computer that fits is tight or full: it starts here, and the answer says why it was not spread.
   if (picked.here) return picked.stays ? { environmentId: undefined, placed: picked.why } : null
