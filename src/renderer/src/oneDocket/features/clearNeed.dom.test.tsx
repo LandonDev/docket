@@ -17,6 +17,9 @@ import {
   clearBlock,
   clearedWords,
   clearElsewhere,
+  CLEAR_FAILED,
+  CLEAR_NOTHING,
+  CLEAR_SIGN_IN,
   ClearNeed,
   clearRow,
   clearTargets,
@@ -210,7 +213,7 @@ it("a press on an off Clear says why, since the press itself closes the tooltip"
   h.held = "Box is offline.";
   draw(<Row />);
   fireEvent.click(button()!);
-  await waitFor(() => expect(h.toast).toHaveBeenCalledWith("Box is offline.", { id: "clear-need" }));
+  await waitFor(() => expect(h.toast).toHaveBeenCalledWith("Box is offline.", { id: "clear-need-off" }));
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -278,12 +281,34 @@ it("a press sends the needs to their computers and stops at the control, and Und
   expect(h.toast.error).not.toHaveBeenCalled();
 });
 
-it("says it could not clear when a computer refuses, and offers no Undo", async () => {
+it("says the host's words when every computer refuses, and offers no Undo", async () => {
+  request.mockRejectedValue(new Error("the thread is closed"));
+  draw(<Row />);
+  fireEvent.click(button()!);
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Could not clear Needs you", { description: "The thread is closed" }));
+  expect(h.toast).not.toHaveBeenCalled();
+});
+
+it("says what stayed when one computer of two refuses, and Undo brings back only what went", async () => {
   request.mockImplementation((id: string) => (id === "env_mac" ? Promise.reject(new Error("the thread is closed")) : Promise.resolve({})));
   draw(<Row />);
   fireEvent.click(button()!);
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Could not clear Needs you", { id: "clear-need", description: "The thread is closed" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Needs you cleared, but 1 on Mac stays", { description: "The thread is closed", action: expect.anything() }));
   expect(h.toast).not.toHaveBeenCalled();
+  request.mockClear();
+  h.toast.error.mock.calls[0]![1].action.onClick();
+  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(request.mock.calls[0]).toEqual(["env_box", "session.clearNeed", { items: [{ sessionId: "a", own: "waiting", sends: ["mail:1", "mail:3"] }], undo: true }, { retry: false }]);
+});
+
+it("says beside a mark Clear does not put away what does", () => {
+  expect(clearBlock([])).toBe(CLEAR_NOTHING);
+  expect(clearBlock([{ ref: ref("a"), kept: "failed" }])).toBe(CLEAR_FAILED);
+  expect(clearBlock([{ ref: ref("a"), kept: "signIn" }])).toBe(CLEAR_SIGN_IN);
+  expect(clearBlock([{ ref: ref("a"), kept: "far" }])).toBe(CLEAR_NO_REACH);
+  // Beside something it can clear, it clears that.
+  expect(clearBlock([{ ...own, kept: "failed" }])).toBeNull();
+  expect(clearTargets({ row: { clear: [{ ref: ref("a"), kept: "failed" }, own] }, children: [] }, false)).toEqual([{ ...own, kept: "failed" }]);
 });
 
 it("says what it does in words where a cross would read as Close", () => {
