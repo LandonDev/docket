@@ -228,6 +228,14 @@ describe('a job thread that opened a repo (row 52)', () => {
     })
     expect(code.getByRole('button', { name: 'Edit here' })).toBeTruthy()
     code.unmount()
+    // A copy opened to read is never edited.
+    act(() => sessionStore.adopt({ id: 'w1', environmentId: 'local', scope: 'work', status: 'idle', title: 'T', updatedAt: 2, cwd: '/job', openedRepos: [{ ...repo, mode: 'read', branch: null }] } as never))
+    const read = row('/own/b.ts', 'r3')
+    await act(async () => {
+      fireEvent.click(read.getByRole('button', { name: 'Edited b.ts' }))
+    })
+    expect(read.queryByRole('button', { name: 'Edit here' })).toBeNull()
+    read.unmount()
     const job = row('/job/plan.md', 'r2')
     await act(async () => {
       fireEvent.click(job.getByRole('button', { name: 'Changed plan.md' }))

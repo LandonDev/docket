@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { loadToast } from "../../components/ui/toaster";
 import type { CommitInfo, CompareResult, FileChange, MergeResult } from "@server/shared/domain";
 import { Alert, AlertDescription, AlertTitle } from "@renderer/components/ui/alert";
@@ -12,7 +12,7 @@ import { ROW_PRESS } from "@renderer/components/ui/press";
 import { Bones } from "@renderer/components/bones";
 import { cn } from "@renderer/lib/cn";
 import { timeAgo } from "../../lib/format";
-import { gitCompare, notifyGitChanged, type GitDiffIndex } from "../../lib/fs";
+import { gitCompare, notifyGitChanged, subscribeGitChanged, type GitDiffIndex } from "../../lib/fs";
 import type { ThreadRepo } from "../../lib/openedRepos";
 import { onFileEvent } from "../../lib/projectWatch";
 import {
@@ -75,6 +75,8 @@ export interface AgainstModel {
   onMove: (kind: AgainstMove) => void;
   /** The target is the thread's to land on: named, with nothing to pick or move (`useRepoAgainst`). */
   fixed?: boolean;
+  /** Ask again after a failed comparison; absent where the target picker is the way. */
+  onRetry?: () => void;
   /** opens a file's diff against the merge base */
   onOpen: (path: string) => void;
 }
@@ -235,22 +237,36 @@ export function useAgainst(projectId: string | null, onOpenDiff: (path: string) 
 /** The group for a repo a thread opened to change: its private branch against the branch it lands on, read again with
  *  every new index (a commit, an edit). Null for a read copy, and while its host cannot say (an older Docket). */
 export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex | null, onOpenDiff: (path: string) => void): AgainstModel | null {
-  const [read, setRead] = useState<{ cwd: string; compare: CompareResult | null } | null>(null);
+  const [read, setRead] = useState<{ cwd: string; compare?: CompareResult; failed: boolean } | null>(null);
+  const [asked, ask] = useReducer((n: number) => n + 1, 0);
   const [commitsOpen, setCommitsOpen] = useState(false);
   const { cwd, environmentId, target, mode } = repo ?? {};
   const asks = mode === "write" && !!index;
   useEffect(() => {
     if (!asks || !cwd || !environmentId || !target) return;
     let live = true;
-    const take = (compare: CompareResult | null): void => void (live && setRead({ cwd, compare }));
-    gitCompare(environmentId, cwd, target).then(take, () => take(null));
+    // A failure keeps the last good answer and says so: it never stands in for "no changes".
+    const failed = (): void => void (live && setRead((was) => ({ cwd, compare: was?.cwd === cwd ? was.compare : undefined, failed: true })));
+    gitCompare(environmentId, cwd, target).then((compare) => (compare ? live && setRead({ cwd, compare, failed: false }) : failed()), failed);
     return () => {
       live = false;
     };
-  }, [asks, index, cwd, environmentId, target]);
+  }, [asks, index, asked, cwd, environmentId, target]);
+  // A landing moves the target and leaves the index as it was: a change told of this checkout asks again.
+  useEffect(() => {
+    if (!asks || !cwd) return;
+    let timer: number | undefined;
+    const off = subscribeGitChanged(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(ask, 800);
+    }, cwd);
+    return () => {
+      window.clearTimeout(timer);
+      off();
+    };
+  }, [asks, cwd]);
   if (!cwd || !target || mode !== "write") return null;
-  const compare = read?.cwd === cwd ? read.compare : undefined;
-  if (compare === null) return null;
+  const { compare, failed = false } = read?.cwd === cwd ? read : {};
   return {
     fixed: true,
     current: repo?.branch ?? null,
@@ -262,7 +278,8 @@ export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex
     moving: null,
     blocked: false,
     conflicts: null,
-    error: null,
+    error: failed ? "Couldn't compare the branches" : null,
+    onRetry: ask,
     commitsOpen,
     onCommitsOpen: setCommitsOpen,
     onPick: noop,
@@ -293,7 +310,12 @@ export function AgainstHead({ model }: { model: AgainstModel }) {
   return (
     <section aria-label="Against" className="flex flex-col">
       {model.fixed ? (
-        <h3 className="flex h-8 items-center truncate px-2 text-xs font-medium text-muted-foreground">Against {target}</h3>
+        <Tooltip>
+          <TooltipTrigger render={<h3 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground" />}>
+            <span className="min-w-0 truncate">Against {target}</span>
+          </TooltipTrigger>
+          <TooltipContent>{target}</TooltipContent>
+        </Tooltip>
       ) : (
       <div className="flex h-8 items-center gap-2 pr-1 pl-2">
         <h3 className="shrink-0 text-xs font-medium text-muted-foreground">Against</h3>
@@ -356,7 +378,16 @@ export function AgainstHead({ model }: { model: AgainstModel }) {
       </div>
       )}
 
-      {shownError ? <p className="px-2 pb-1 text-xs break-words text-destructive">{shownError}</p> : null}
+      {shownError && model.onRetry ? (
+        <p role="alert" className="flex h-7 items-center gap-2 px-2 text-xs text-destructive">
+          <span className="min-w-0 flex-1 truncate">{shownError}</span>
+          <Button variant="ghost" size="xs" onClick={model.onRetry}>
+            Retry
+          </Button>
+        </p>
+      ) : shownError ? (
+        <p className="px-2 pb-1 text-xs break-words text-destructive">{shownError}</p>
+      ) : null}
       {conflicts ? (
         <Alert variant="error" className="my-1">
           <AlertTitle>

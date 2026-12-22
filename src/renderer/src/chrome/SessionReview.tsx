@@ -12,6 +12,7 @@ import {
   type CheckpointFile,
 } from "../lib/checkpoint";
 import { invalidateProjectFiles } from "../lib/fileIndex";
+import { checkoutNames, showRepoHolding } from "../lib/openedRepos";
 import { invalidateWatchedFiles } from "../lib/fileWatch";
 import { basename, notifyGitChanged, subscribeGitChanged } from "../lib/fs";
 import { Counts } from "../surfaces/transcript/Counts";
@@ -111,13 +112,16 @@ export function SessionReview({
     const previous = filesRef.current.map((file) => file.path);
     if (action === "undo") {
       const one = previous.length === 1;
+      // Files of more than one repo: the names, since Undo reaches past the one on screen.
+      const names = checkoutNames(sessionId, previous);
+      const where = names.length > 1 ? `In ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. ` : "";
       const ok = await confirmAction({
         title: one
           ? `Undo ${basename(filesRef.current[0]?.relative ?? "")}?`
           : `Undo ${previous.length} files?`,
         body: one
           ? "It goes back to before this thread changed it."
-          : "They go back to before this thread changed them.",
+          : `${where}They go back to before this thread changed them.`,
         action: "Undo",
         danger: true,
       });
@@ -154,7 +158,10 @@ export function SessionReview({
       files={files}
       busy={busy}
       acting={acting}
-      onReview={onOpenDiff}
+      onReview={(path) => {
+        showRepoHolding(sessionId, path ? [path] : files.map((file) => file.path));
+        onOpenDiff(path);
+      }}
       rootRef={rootRef}
       onUndo={() => void run("undo")}
       onKeep={() => void run("keep")}

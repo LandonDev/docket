@@ -1,7 +1,10 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { SessionRepo } from "@shared/events";
 import { openedReposOf, reposOpenTo } from "@shared/openedRepos";
+import { subscribeCheckpointChanged } from "./checkpoint";
 import { registry } from "./connection";
+import { notifyDirsChanged } from "./fileTree";
+import { notifyGitChanged } from "./gitChanged";
 import { rightPanel, useRightPanel } from "./rightPanel";
 import { setCheckoutOwner } from "./tcserver/projects";
 import { sessionStore } from "./tcserver/store";
@@ -23,10 +26,24 @@ const NONE: readonly ThreadRepo[] = [];
 export function drawOpenedRepos(): () => void {
   drawn = true;
   setCheckoutOwner((path) => openedCheckoutAt(path)?.environmentId);
+  // No project watches a private checkout, so its thread's own rows say when to read it again: a tool's result, a turn's
+  // end, and the checkpoint its host settles, which also holds what a shell or a landing did.
+  const offRows = sessionStore.onEvent((id, { event }) => {
+    if (event.type === "tool-result" || event.type === "turn-complete" || event.type === "status") changed(id, event.type !== "tool-result");
+  });
+  const offCheckpoints = subscribeCheckpointChanged((id) => changed(id, true));
   return () => {
     drawn = false;
     setCheckoutOwner(null);
+    offRows();
+    offCheckpoints();
   };
+}
+
+function changed(id: string, settled: boolean): void {
+  const repos = rawRepos(id);
+  for (const repo of repos) notifyGitChanged(repo.cwd);
+  if (settled && repos.length) notifyDirsChanged();
 }
 
 const rawRepos = (id: string | null | undefined): SessionRepo[] => {
@@ -96,16 +113,34 @@ export function useTerminalRepo(id: string | null | undefined): ThreadRepo | nul
 
 const inside = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir.replace(/\/+$/, "")}/`);
 
-let index: { metas: readonly SessionMeta[]; checkouts: { cwd: string; environmentId: string }[] } | null = null;
-/** The opened checkout a path lies in: its root and its host. These worktrees are in no catalog, so only the threads name them. */
-export function openedCheckoutAt(path: string): { cwd: string; environmentId: string } | undefined {
+/** Point the panel at the repo that holds these files, unless the one it shows holds some. */
+export function showRepoHolding(id: string, paths: readonly string[]): void {
+  const repos = threadRepos(id);
+  if (!repos.length) return;
+  const holds = (cwd: string): boolean => paths.some((p) => inside(p, cwd));
+  const own = sessionStore.metaOf(id)?.scope !== "work";
+  const shown = shownOf(repos, rightPanel.get(id).repo, own);
+  if (shown ? holds(shown.cwd) : paths.some((p) => !repos.some((r) => inside(p, r.cwd)))) return;
+  rightPanel.set(id, { repo: repos.find((r) => holds(r.cwd))?.linkId ?? "" });
+}
+
+/** The checkouts these files are in, by name, the thread's own first; empty where no repo is open. */
+export function checkoutNames(id: string, paths: readonly string[]): string[] {
+  const repos = threadRepos(id);
+  const names = repos.filter((r) => paths.some((p) => inside(p, r.cwd))).map((r) => r.name);
+  return repos.length && paths.some((p) => !repos.some((r) => inside(p, r.cwd))) ? ["its own checkout", ...names] : names;
+}
+
+let index: { metas: readonly SessionMeta[]; checkouts: { cwd: string; environmentId: string; readOnly: boolean }[] } | null = null;
+/** The opened checkout a path lies in: its root, its host and whether it was opened to read. These worktrees are in no catalog, so only the threads name them. */
+export function openedCheckoutAt(path: string): { cwd: string; environmentId: string; readOnly: boolean } | undefined {
   if (!drawn) return undefined;
   const metas = sessionStore.metas();
   if (index?.metas !== metas)
-    index = { metas, checkouts: metas.flatMap((m) => openedReposOf(m).map((r) => ({ cwd: r.cwd, environmentId: m.environmentId }))) };
+    index = { metas, checkouts: metas.flatMap((m) => openedReposOf(m).map((r) => ({ cwd: r.cwd, environmentId: m.environmentId, readOnly: r.mode === "read" }))) };
   return index.checkouts.find((c) => inside(path, c.cwd));
 }
 
-/** Whether a file is in a repo open to this thread, not among its job's files. */
-export const inOpenedRepo = (id: string | null | undefined, path: string | undefined): string | undefined =>
-  path ? rawRepos(id).find((r) => inside(path, r.cwd))?.cwd : undefined;
+/** The repo open to this thread that a file is in; none for its job's files. */
+export const inOpenedRepo = (id: string | null | undefined, path: string | undefined): SessionRepo | undefined =>
+  path ? rawRepos(id).find((r) => inside(path, r.cwd)) : undefined;

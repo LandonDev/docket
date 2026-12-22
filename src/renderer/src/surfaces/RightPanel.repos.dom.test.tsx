@@ -24,7 +24,7 @@ vi.mock("../chrome/FileTree", () => ({
 vi.mock("../chrome/railVirtualRows", () => ({ VirtualRows: (p: { count: number; render: (i: number) => React.ReactNode }) => <>{Array.from({ length: p.count }, (_, i) => <div key={i}>{p.render(i)}</div>)}</> }));
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 
-import { drawOpenedRepos, inOpenedRepo, openedCheckoutAt, threadRepos, workRepoOf } from "../lib/openedRepos";
+import { checkoutNames, drawOpenedRepos, inOpenedRepo, openedCheckoutAt, showRepoHolding, threadRepos, workRepoOf } from "../lib/openedRepos";
 import { rightPanel } from "../lib/rightPanel";
 import { takeReviewRequest } from "../lib/reviewRequest";
 import type { Session } from "../lib/session";
@@ -134,11 +134,63 @@ describe("a thread that opened a repo", () => {
     expect((await screen.findByTestId("files")).dataset.readOnly).toBe("true");
   });
 
+  it("reads the checkout again as the thread works, lands and settles, though no project watches it", async () => {
+    open({ scope: "work", openedRepos: [repo("site")] });
+    expect(await screen.findByText("a.ts")).toBeTruthy();
+    const [reads, compares] = [h.gitDiffIndex.mock.calls.length, h.gitCompare.mock.calls.length];
+    // A landing: the index is what it was, and only the comparison moves.
+    h.gitCompare.mockResolvedValue({ target: "main", mergeBase: "b2", ahead: 0, behind: 0, ours: [], theirs: [], files: [] });
+    act(() => (sessionStore as unknown as { eventListeners: Set<(id: string, row: object) => void> }).eventListeners.forEach((l) => l("t", { event: { type: "tool-result", callId: "c" } })));
+    await waitFor(() => expect(h.gitDiffIndex.mock.calls.length).toBeGreaterThan(reads), { timeout: 3_000 });
+    await waitFor(() => expect(h.gitCompare.mock.calls.length).toBeGreaterThan(compares), { timeout: 3_000 });
+    await waitFor(() => expect(screen.queryByText("landed.ts")).toBeNull());
+  });
+
+  it("says a comparison that failed, with Retry, and never No changes in its place", async () => {
+    h.gitDiffIndex.mockResolvedValue(index());
+    h.gitCompare.mockRejectedValueOnce(new Error("gone"));
+    open({ scope: "work", openedRepos: [repo("site")] });
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't compare the branches");
+    expect(screen.queryByText("No changes")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("landed.ts")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the picker over a repo that cannot be read, and the keyboard on it after a pick", async () => {
+    h.gitDiffIndex.mockImplementation((_env: string, cwd: string) => (cwd === "/private/link-gone" ? Promise.reject(new Error("no such folder")) : Promise.resolve(index())));
+    open({ scope: "work", openedRepos: [repo("gone", { workspaceId: "w-site" }), repo("api")] });
+    // Named before any read, and still there once the read fails.
+    expect(screen.getByRole("button", { name: "Repo Site" })).toBeTruthy();
+    expect(await screen.findByText("Couldn't read the changes")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Repo Site" }));
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Api" }));
+    const next = await screen.findByRole("button", { name: "Repo Api" });
+    await waitFor(() => expect(document.activeElement).toBe(next));
+  });
+
+  it("opens the panel on the repo that holds the changed files, and names the repos an Undo reaches", () => {
+    act(() => sessionStore.adopt(row({ scope: "work", openedRepos: [repo("site"), repo("api")] })));
+    const [site, api] = ["/private/link-site/a.ts", "/private/link-api/b.ts"];
+    showRepoHolding("t", [api]);
+    expect(workRepoOf("t")?.name).toBe("Api");
+    // The one on screen holds some: it stays.
+    showRepoHolding("t", [site, api]);
+    expect(workRepoOf("t")?.name).toBe("Api");
+    expect(checkoutNames("t", [site, api])).toEqual(["Site", "Api"]);
+    act(() => sessionStore.adopt(row({ id: "code", scope: undefined, workspaceId: "w-code", cwd: "/repos/code", openedRepos: [repo("site")] })));
+    showRepoHolding("code", [site]);
+    expect(rightPanel.get("code").repo).toBe("l-site");
+    showRepoHolding("code", ["/repos/code/c.ts"]);
+    expect(rightPanel.get("code").repo ?? "").toBe("");
+    expect(checkoutNames("code", ["/repos/code/c.ts", site])).toEqual(["its own checkout", "Site"]);
+  });
+
   it("knows whose a file is: the checkout's root and computer for a repo file, the job's otherwise", () => {
     act(() => sessionStore.adopt(row({ scope: "work", openedRepos: [repo("site")] })));
-    expect(openedCheckoutAt("/private/link-site/src/a.ts")).toEqual({ cwd: "/private/link-site", environmentId: "box" });
+    expect(openedCheckoutAt("/private/link-site/src/a.ts")).toEqual({ cwd: "/private/link-site", environmentId: "box", readOnly: false });
     expect(environmentOfCwd("/private/link-site")).toBe("box");
-    expect(inOpenedRepo("t", "/private/link-site/src/a.ts")).toBe("/private/link-site");
+    expect(inOpenedRepo("t", "/private/link-site/src/a.ts")?.cwd).toBe("/private/link-site");
     expect(inOpenedRepo("t", "/private/link-site-2/a.ts")).toBeUndefined();
     expect(inOpenedRepo("t", "/jobs/job/plan.docx")).toBeUndefined();
   });

@@ -502,7 +502,7 @@ async function openWindowFile(
   const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
   const file = {
     ...newFileTab(resolved, checkout?.cwd ?? folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, checkout?.environmentId ?? fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined)),
-    ...(options?.readOnly ? { readOnly: true as const } : {}),
+    ...(options?.readOnly || checkout?.readOnly ? { readOnly: true as const } : {}),
     ...(options?.note ? { note: options.note } : {}),
   };
   workspaceActions.openFile(file, mode === "beside");

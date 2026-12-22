@@ -1,5 +1,6 @@
 // Fixtures for `bun run ui:preview src/renderer/src/chrome/rail/ChangesPanel.tsx#ChangesView`. Static folds hold their open state.
 import type { GitDiffIndex } from "../../lib/fs";
+import { BranchPicker } from "../BranchPicker";
 import type { AgainstModel } from "./ChangesAgainst";
 import { HELD, READ_ONLY, changesRules, type ChangesView, type ChangesActions } from "./ChangesPanel";
 
@@ -127,6 +128,13 @@ const repoAgainst = against({ fixed: true, target: "main", locals: [], remotes: 
 export const repoPreviewCases = {
   working: base(unstaged, "", { local: true, against: repoAgainst }),
   committed: base(index({ upstream: null }), "", { local: true, against: repoAgainst }),
+  own: base({ ...unstaged, ahead: 2, behind: 1 }, "", {
+    pr: { number: 42, title: "A5", url: "https://github.com/o/r/pull/42", state: "open" },
+    rules: { ...changesRules({ ...unstaged, ahead: 2, behind: 1 }, null, "", false), canViewPr: true },
+    branchPicker: <BranchPicker variant="head" cwd="/p" branch={unstaged.branch ?? undefined} enabled={false} />,
+  }),
+  unread: base(null, "", { local: true, failed: true, actions: { ...actions, retry: noop } }),
+  uncompared: base(index({ upstream: null }), "", { local: true, against: against({ fixed: true, target: "release/2026-12-long-running-integration-branch", locals: [], remotes: [], branchesKnown: false, compare: undefined, error: "Couldn't compare the branches", onRetry: noop }) }),
   read: base(index({ branch: null }), "", { local: true, busy: READ_ONLY }),
 };
 

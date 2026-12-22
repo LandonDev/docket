@@ -166,8 +166,8 @@ export function EditRow({
   const environmentId = (sessionId ? sessionStore.environmentOf(sessionId) : undefined) ?? hostOfCwd(filePath ?? cwd ?? '')
   // A Work thread's row: the file and what happened lead; the line totals wait behind Show changes, and no code editor opens here.
   // A file of a repo the thread opened is code: its row reads and edits as a code thread's, in that checkout.
-  const checkout = inOpenedRepo(sessionId, filePath)
-  const work = !!sessionId && !checkout && isWorkThread(sessionStore.metaOf(sessionId))
+  const repo = inOpenedRepo(sessionId, filePath)
+  const work = !!sessionId && !repo && isWorkThread(sessionStore.metaOf(sessionId))
 
   // Editing in place: which line the editor opens at, and a bump after a
   // save so the diff re-locates in the file as it is now.
@@ -218,7 +218,7 @@ export function EditRow({
     filePath && onOpenFile
       ? () => onOpenFile(filePath, startLine ? { line: startLine } : undefined, { environmentId })
       : undefined
-  const canEdit = !work && !!filePath && !!cwd && !running && !m.remove && !omitted
+  const canEdit = !work && repo?.mode !== 'read' && !!filePath && !!cwd && !running && !m.remove && !omitted
   const editHere = (line?: number): void => {
     setEditLine(line ?? startLine)
     setEditMode(true)
@@ -272,7 +272,7 @@ export function EditRow({
                   >
                     <InlineEditor
                       path={filePath}
-                      cwd={checkout ?? cwd}
+                      cwd={repo?.cwd ?? cwd}
                       line={editLine}
                       highlight={addRanges(rows)}
                       onSave={() => {

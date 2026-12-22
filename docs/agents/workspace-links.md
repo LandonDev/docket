@@ -797,13 +797,20 @@ does, so it draws what it always drew.
 - **Changes and Files** show the opened checkout, on a job’s thread too, read
   on the thread’s own computer. Their first row leads with the repo’s name
   (`RepoHead`). More than one repo makes the name a menu, and the pick stays
-  with the thread. A code thread’s own checkout stands first in it.
+  with the thread. A code thread’s own checkout stands first in it, the name
+  in a row over its branch. The name is there before any git read, so a repo
+  that cannot be read still has its way out.
 - **Changes** lists the edits, then what the private branch has against the
   branch it lands on as origin has it (`git.compare`), so work the thread committed shows
   before it lands. He can stage, commit and discard. Nothing there pushes,
   pulls, opens a pull request or switches the branch: `merge_branch` lands
-  it. A copy opened to read draws no control that writes.
-- **Undo and Keep** stand over the composer for the repos’ files. The host
+  it. A copy opened to read draws no control that writes. No project watches
+  these folders, so the thread’s own rows (a tool’s result, a turn’s end) and
+  its settled checkpoint say when to read them again. A comparison that failed
+  says so with Retry, never “No changes”.
+- **Undo and Keep** stand over the composer for the repos’ files. The count
+  opens the panel on the repo that holds them, and the confirm names the repos
+  when there are several. The host
   keeps one checkpoint per opened repo (`checkpointRepos.ts`), a helper’s edits
   in it too. Nothing watches those folders live. What is dirty as a turn
   begins, with nobody at work there, is his, and what a turn leaves as it ends
