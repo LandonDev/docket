@@ -119,7 +119,7 @@ const hostsOf = (ctx: ToolCtx): string[] => [...new Set([ctx.host, ...(ctx.scope
  * ask here is a request of its own, as one over the link is: a press that looked for a name before it made the file
  * must not read that look's "not there" from the press's own request memo after (requestMemo.ts).
  */
-export async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
+async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
   if (jobBound(ctx)) {
     if (host !== ctx.host) throw new Error(NOT_A_PATH)
     guardJobRefs(ctx, [params.at, ...(params.refs as unknown[] ?? [])], verb === 'stat')
@@ -1295,7 +1295,7 @@ async function undoDrive(ctx: ToolCtx, workspaceId: string, verb: string, done: 
 // ── search, until the pillar's own search lands (F4) ──────────────────
 
 const SEARCH_FOLDERS = 300
-const SEARCH_HITS = 50
+export const SEARCH_HITS = 50
 
 /**
  * What this host's own search finds for a thread (`work.files.search`, search.ts: the names table, the workspace's

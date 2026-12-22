@@ -46,6 +46,9 @@ describe('a name files_list answers', () => {
 
   it('takes a name in another case, and the one written as asked before it', async () => {
     expect(await pathNamed(as(), 'run of show.TCDOC')).toBe(join(rig.folder, 'Run of show.tcdoc'))
+    // An accent is spelled two ways on a disk, and the list answers either.
+    put(rig.folder, 'Events', 'Cafe\u0301 plan.tcdoc')
+    for (const name of ['Caf\u00e9 plan.tcdoc', 'Cafe\u0301 plan.tcdoc']) expect((await pathNamed(as(), name)).normalize('NFC')).toBe(join(rig.folder, 'Events', 'Caf\u00e9 plan.tcdoc'))
     if (process.platform !== 'linux') return
     put(rig.folder, 'Events', 'run of show.tcdoc')
     expect(await pathNamed(as(), 'Run of show.tcdoc')).toBe(join(rig.folder, 'Run of show.tcdoc'))
@@ -53,6 +56,8 @@ describe('a name files_list answers', () => {
 
   it('opens none of several, and lists them by place and path, never by a path of the host', async () => {
     put(rig.folder, 'Plan.tcdoc')
+    expect(await pathNamed(as(), 'Plan.tcdoc')).toBe(join(rig.folder, 'Plan.tcdoc'))
+    // The second made a moment after the first was found.
     put(rig.folder, 'Events', 'Plan.tcdoc')
     const said = await refusal('Plan.tcdoc')
     expect(said).toMatch(/^2 files are named "Plan.tcdoc", so none was opened:/)

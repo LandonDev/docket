@@ -1,7 +1,6 @@
 import { statSync } from 'node:fs'
 import { basename, isAbsolute } from 'node:path'
 import { filesPaneOf } from '@shared/work'
-import type { FilesListing } from '@shared/contract-work-files'
 import { jobName } from '../../jobAuthority'
 import { appRoot } from '../../appRoot'
 import type { ToolCtx } from '../modules'
@@ -12,7 +11,8 @@ import { JOB_PLACE, type JobReply } from './jobFolder'
 import { JOB_FILES } from './jobLink'
 import { jobHome } from './jobTools'
 import { isNotReachable, locate, NotReachable, within, workspaceHere } from './policy'
-import { allPlaces, ask, refIn, wordsIn } from './tools'
+import { walkNames } from './search'
+import { allPlaces, refIn, SEARCH_HITS, wordsIn } from './tools'
 
 /**
  * The file a thread names to a tool that opens one by path (docs/agents/work-files.md "A file named to another
@@ -63,7 +63,7 @@ export async function pathNamed(ctx: ToolCtx, words: string): Promise<string> {
   const exact = all.filter((m) => m.file === file || (parts.length === 1 && basename(m.file) === file))
   const found = exact.length ? exact : all
   const only = found.length === 1 ? found[0]! : null
-  const unseen = [here.stopped ? 'the search stopped before it had seen every folder' : '', home.away ? `${home.away} is out of reach` : ''].filter(Boolean).join(', and ')
+  const unseen = [here.stopped ? 'the search stopped before it had seen every folder' : '', home.unseen].filter(Boolean).join(', and ')
   if (only?.path && !unseen) return only.path
   const list = found.slice(0, 20).map(({ place, file: at }) => JSON.stringify({ place, path: at })).join('\n')
   if (!found.length) throw new Error(`No file named "${file}" in this job's places on this computer${unseen ? ` so far: ${unseen}` : ''}. ${HOW}`)
@@ -94,17 +94,18 @@ async function matchesHere(ctx: ToolCtx, workspaceId: string, parts: readonly st
   for (const place of places) take(refIn(place.place, parts.join('/')).path, place)
   // With a folder in it, the words are the path files_list answered: one look in each place.
   if (parts.length > 1 || !places.length) return { found: [...found.values()], stopped }
-  const byId = new Map(places.map((n) => [n.place.id, n]))
-  let cursor: string | undefined
-  do {
-    const page: FilesListing = await ask<FilesListing>(ctx, ctx.host, 'search', { workspaceId, query: parts[0], filter: { places: [...byId.keys()] }, ...(cursor ? { cursor } : {}) })
-    for (const e of page.entries) {
-      const place = e.where ? byId.get(e.where.place) : undefined
-      if (place && e.kind !== 'folder' && e.ref?.at === 'file' && same(e.name, parts[0]!)) take(e.ref.path, place)
-    }
-    stopped ||= !!page.more || !!page.stale
-    cursor = page.next
-  } while (cursor)
+  // The disk as it is now, not a kept search: a second file of the name made a moment ago is seen.
+  // Its plain letters alone narrow the walk: an accent is spelled two ways on a disk (`same` settles it).
+  const words = parts[0]!.normalize('NFC').toLowerCase().split(/[^!-~]+/).filter(Boolean)
+  await Promise.all(
+    places.map(async (place) => {
+      // A place out of reach may hold one; its folder is not looked at.
+      if (place.place.state.state === 'unreachable') return void (stopped = true)
+      const walked = await walkNames(refIn(place.place).path, words, { signal: ctx.signal })
+      stopped ||= walked.more
+      for (const { path, row } of walked.names) if (!row.dir && same(row.name, parts[0]!)) take(path, place)
+    })
+  )
   return { found: [...found.values()], stopped }
 }
 
@@ -112,18 +113,18 @@ async function matchesHere(ctx: ToolCtx, workspaceId: string, parts: readonly st
  * Where this computer stands in for a job that lives on another, `files_list` answers names in the home's folder too
  * (jobTools.ts), so a name found here alone may be the other file's. The home is asked for the same name.
  */
-async function matchesHome(ctx: ToolCtx, workspaceId: string, file: string): Promise<{ found: Match[]; away?: string }> {
+async function matchesHome(ctx: ToolCtx, workspaceId: string, file: string): Promise<{ found: Match[]; unseen?: string }> {
   const home = jobHome(ctx, workspaceId)
   if (!home) return { found: [] }
   const whole = file.includes('/')
   try {
     const { result } = (await ctx.peer(home).call('files', JOB_FILES, { tool: 'files_search', args: { query: basename(file) } })) as JobReply
     const got = result.structuredContent as { found?: { file?: unknown; kind?: unknown }[]; stopped?: unknown } | undefined
-    if (result.isError || got?.stopped) return { found: [], away: jobName(ctx.db, home) }
+    if (result.isError || got?.stopped || (got?.found?.length ?? 0) >= SEARCH_HITS) return { found: [], unseen: `the search on ${jobName(ctx.db, home)} stopped early` }
     const rows = (got?.found ?? []).filter((h): h is { file: string; kind: string } => typeof h.file === 'string' && h.kind !== 'folder')
     return { found: rows.filter((h) => same(whole ? h.file : basename(h.file), file)).map((h) => ({ place: JOB_PLACE, file: h.file })) }
   } catch {
-    return { found: [], away: jobName(ctx.db, home) }
+    return { found: [], unseen: `${jobName(ctx.db, home)} is out of reach` }
   }
 }
 

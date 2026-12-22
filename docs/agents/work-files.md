@@ -1705,7 +1705,8 @@ Docket's own program folder, which the next update takes away.
 - **A full path** is taken as it is once a file is there (`pathNamed`).
 - **Anything else is a name**, looked up in the job's places on this
   computer's disk: with a folder in it (`Events/Plan.tcdoc`) one look in
-  each place, without one the places' own search too. Each match passes
+  each place, without one a walk of each place's names as the disk is now
+  (`walkNames`, never a kept search). Each match passes
   `locate`, so a link out, another job and `..` give none. Exactly one is
   opened. None, or several, is a refusal that names `files_list` and
   `files_open` and lists the matches by place and path. One match is
