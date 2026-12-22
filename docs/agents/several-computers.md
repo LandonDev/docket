@@ -1082,7 +1082,8 @@ or an independent copy. It need not wait for the box or a LifeOS status update.
 6. The first that is open: a free slot for the asker (`threads.free`) and nothing tight. None open: the shortest
    line (`threads.waiting`), and the start waits there (E1).
 
-Its answer says where and why ("Mac mini: MacBook Pro 16 has no free slot or is busy"). Who calls it:
+Its answer says where and why, naming what is short on each computer it passed ("Mac mini: MacBook Pro 16 has no
+free slot", "Mac mini: tempcode-box is at 97% memory"; `shortWords`). Who calls it:
 
 - `mac`, and other needs that default to a Mac, on `spawn_agent` and `app_start_thread` (crossHostAgents.ts `place`, with
   his order then the default Mac as the order). `placeStart` (orchestration.ts) fixes the host once, so the catalog
@@ -1099,6 +1100,41 @@ Its answer says where and why ("Mac mini: MacBook Pro 16 has no free slot or is 
   its Mac bridge. A Work thread is never given one this way. A box thread is offered the computer tools only once a
   Mac is chosen, so this meets a thread whose bridge was turned off or whose Mac went away; `mac_*` tools arrive at
   its next turn.
+
+### Placement by load
+
+His words, 2026-12-21: "auto load balance -> box first -> mac mini -> then any other available machine". A batch's
+build thread that names no computer and no need is placed by the app, not by the master's good will.
+
+- **Which starts.** `placeBatchStart` (apptools.ts), asked by `app_start_thread` before `placeStart`: an
+  `implementation` thread started by a master or a thread of its batch on this host, in a linked project, with
+  nothing that only this computer has (`planPath`, a planning thread's own plan, `seedThreadIds`, `after`, `from`,
+  `master`, `workspaceId`). Never a job's thread, a marked or protected one, a model test's, or one a far master
+  owns: those start as before. A plan, a report and a look stay with their master, which reads their file here. A
+  helper (`spawn_agent` with nothing named) stays with its parent, whose worktree it reads; on a host short of
+  memory the running cap holds it ("Waiting for memory").
+- **Among which computers.** `CrossHostAgents.placeBalanced`: this computer, and each of his own reachable from here
+  whose `checkouts` fact holds the project's link id and whose catalog serves the start as it would run there
+  (`startRefusal` over the master's recipe; a computer that sent no catalog is never picked). The box reads its own
+  table; a desktop asks the one box it links to (`fleetTable`, one ask for ten seconds of starts, 2.5 s at most) and
+  stays on itself when the box does not answer.
+- **The pick.** `pickHost` with `balance`: his order, and where he set none `defaultOrder` (a computer with no
+  screen first, the box; then those he is not at; then the one he is at; no name is written anywhere). The first
+  that is open (a free slot and nothing tight, host-load.md "Tight, measured"). None open: no pick, and the start
+  stays where it was asked, where the running cap may hold it.
+- **What still checks it.** The far computer judges the start exactly as one sent by name: its link and kind
+  (`mayAct`), its fence, its project by the link, its cap. A start the pick sent wrong is refused there and said.
+- **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
+  the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one notice in its
+  master's transcript. `list_hosts` gives each computer's `load.why`.
+- **His switch.** "Balance across my computers" (Settings › New threads › Computers; `hosts.balance`, beside his
+  order in the `hosts` set the box keeps and every computer follows; `balanceOn`). On unless he turns it off; off, a
+  start with nothing named stays on its starter's computer, as before.
+
+Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a need beats load, none open,
+kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
+master's line), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. Not built yet: moving a
+resting thread off a tight computer, and holding a next turn there.
 
 `list_hosts` (orchestrator tool and the bridge's, `app.listHosts`) gives a thread the same rows: name, id, platform,
 kind, online, whether placement may pick it (the asker's own row too, for `any`), its place in his order, what it has, whether he is at it, load and
