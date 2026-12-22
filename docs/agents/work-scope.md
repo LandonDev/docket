@@ -386,7 +386,7 @@ skip into a failure.
 | `.claude.json` local servers (per folder) | yes | the same |
 | a plugin enabled in `settings.json` | yes | `strictMcpConfig`; and the Work root holds its own `settings.json` |
 | the account's claude.ai connectors | yes | `strictMcpConfig` stops the mount; `disableClaudeAiConnectors` (flag settings and the root's file) and `ENABLE_CLAUDEAI_MCP_SERVERS=false` stop the fetch |
-| `.mcp.json` in the cwd, which an agent can write | yes | `strictMcpConfig`; `settingSources` reads no project or local tier |
+| `.mcp.json` in the cwd, which an agent can write | yes | `strictMcpConfig`; `settingSources` never reads the local tier, and the project tier only as "The settings folder" below says |
 | a `.mcp.json` server named `app` | yes: it takes the name of the app's own server | the same |
 | a `.claude.json` an agent wrote into the Work root | (the user plant) | `strictMcpConfig` alone |
 
@@ -394,7 +394,8 @@ skip into a failure.
 the thread mounts is in the options:
 
 - `strictMcpConfig: true`.
-- `settingSources: ['user']` under a Work root, `[]` with none.
+- `settingSources: ['user']` under a Work root, `[]` with none; a job's
+  thread may read `['user', 'project']` ("The settings folder" below).
 - **The Work root** (`ensureClaudeWorkRoot`, skills/claudeRoots.ts):
   `<userData>/harness/claude-config-work/<scope>/`, handed over as
   `CLAUDE_CONFIG_DIR`. It links the store's skills, `projects` (transcripts
@@ -418,6 +419,54 @@ the thread mounts is in the options:
   does not rest on the configuration above.
 - The same built-ins in `disallowedTools`.
 - `WORK_STANDING_RULE` appended to the system prompt.
+
+**The settings folder** (2026-12-22). A thread inside the fence that no
+pillar narrowed, and that is no reviewer, review seat, model-test attempt
+or sister, is a job's thread to the driver (`jobThread` in
+drivers/claude.ts), and has more of his setup than the bare fence gives:
+
+- **The job root** (`ensureClaudeWorkRoot(deps, 'job')`):
+  `<userData>/harness/claude-config-job/<scope>/`, beside the bare root
+  and put back at every spawn the same way. It links what the bare root
+  links and his `commands`, `agents`, `rules`, `output-styles` and
+  `plans` (`CLAUDE_JOB_LINKS`); a real folder written in the place of one
+  of those is removed. Its `settings.json` is written from his by a list
+  (`claudeJobSettings`): `permissions.allow`, `deny` and `ask`,
+  `includeCoAuthoredBy`, `attribution` (its `commit` and `pr` lines),
+  `outputStyle` and `language`, each only of its own kind. No other key
+  of his is carried: no hook, plugin, marketplace, `env`, server
+  approval, permission mode or extra folder. `CLAUDE_JOB_DROP` is removed
+  (`plugins`, `workflows`, `hooks`, `settings.local.json`,
+  `managed-settings.json`). The mail chat, a reviewer and the others
+  named above keep the bare root.
+- **Claude's own timers** (`CLAUDE_TIMER_TOOLS`: `CronCreate`,
+  `CronDelete`, `CronList`, `ScheduleWakeup`) are a job's thread's: a
+  wake-up is the thread acting again as itself, under the same fence.
+  `JOB_DENIED_TOOLS` keeps `RemoteTrigger`, `SendMessage` and
+  `ListAgents` denied.
+- **The repo's own tier**, for a code thread that carries a job (a
+  project thread, one a job's thread started) **at full access**
+  (`jobThreadTier`): `settingSources: ['user', 'project']`, so it reads
+  the repo's `CLAUDE.md` with its nested files and the repo's `.claude`
+  skills, commands, agents and settings, hooks among them. At full access
+  the thread's own shell already runs any command unasked, so a hook adds
+  no reach. **Below full access the tier is not read and no hook of the
+  repo runs**: that stays behind his approval, which today is the access
+  he gave the thread. There the repo's word on commit trailers is carried
+  alone (`repoTrailerSettings`: `includeCoAuthoredBy` and `attribution`
+  from the folder's `.claude/settings.json`, into the flag settings), and
+  a project thread of the one kind has the copy of the repo's CLAUDE.md
+  as before (`withRepoInstructions`). An access change restarts the
+  harness (`setPermission`), so the tier follows it. A Work thread in its
+  job's own folder never reads a project tier. The local tier
+  (`settings.local.json`) is read by no fenced thread.
+- What stays cut at every access: the folder's `.mcp.json`, the local
+  scope's servers, a plugin's server whoever enabled it, the account's
+  connectors (`strictMcpConfig`, the hook, the flags above). The real CLI
+  shows it (work/fence.proof.test.ts, the job root's two turns): with a
+  plugin, a hook and every server plant in his settings and the repo's,
+  only the app's server mounts, no hook of his runs, his command is
+  listed, and the repo's hook runs at full access alone.
 
 ### Codex: fenced at the harness, offered
 
@@ -474,7 +523,11 @@ In drivers/codex.ts:
 - `codexWorkArgs()`: the same switches on the argv.
 - `codexWorkThreadConfig(cwd)`: the switches, the untrusted folder and no
   climb to a parent's `.codex`, in the thread's config on start and resume.
-- `developerInstructions: WORK_STANDING_RULE`.
+- `developerInstructions`: `WORK_STANDING_RULE`, and for a thread that
+  is neither narrowed nor a reviewer his own standing words after it
+  (`personCodexAgents`: `~/.codex/AGENTS.override.md`, else `AGENTS.md`,
+  read at the spawn, at most 32 KB), under a line saying they are his
+  (`codexWorkInstructions`). The Work home still holds no `AGENTS.md`.
 - `codexWorkRefusal()`: a Work thread does not start on a host with a
   system config under `/etc/codex` (only root writes it, and it outranks
   the home), or with nowhere to keep the home.
@@ -735,8 +788,11 @@ The text is, in order (work/preamble.ts):
    thread.
 
 `WORK_STANDING_RULE` is the same rule in three sentences. It sits where a
-compaction does not reach: Claude's system prompt and Codex's developer
-instructions.
+compaction does not reach: Claude's system prompt, Codex's developer
+instructions and Antigravity's system prompt (`antigravitySystemPrompt`).
+Muse Code takes no system prompt from the driver, so a fenced Muse thread
+gets the rule again at the head of its next message after each compaction
+(`museWithStandingRule`, drivers/muse.ts).
 
 ### No code words in a Work thread's instructions
 

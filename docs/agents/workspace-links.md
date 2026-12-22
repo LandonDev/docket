@@ -1078,8 +1078,10 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
    send or permission, with the host's tags broken inside (`sealRepoText`, `sealed` from src/shared/forward.ts), so
    the text cannot pose as his steer, a master or the app. The text is kept with the stamp, once per root; a subagent
    reads its root's, and only while it is the kind (off, the chain reads none). A remote that cannot be read in 15 s
-   gives none for that spawn. The fence's setting tier stays user-only, so the
-   repo's `.claude/settings.json`, hooks, `.mcp.json` and plugins never load.
+   gives none for that spawn. Below full access the fence's setting tier stays user-only, so the
+   repo's `.claude/settings.json` and hooks never load; at full access a job's thread in a repo reads the repo's own
+   tier in place of the copy (docs/agents/work-scope.md "The settings folder"). The repo's `.mcp.json` and a plugin's
+   server load at no access.
 
 **Rules, not walls.** What a landed `CLAUDE.md` says is what a code thread in that repo reads too; review before merge
 on the project is its control, as for any landing. Codex reads the checkout's `AGENTS.md` itself, live at each spawn,

@@ -106,8 +106,8 @@ export function claudeJobSettings(personSettings: string | null): Record<string,
   for (const key of CLAUDE_JOB_SETTING_KEYS) {
     const value = settings[key]
     if (!Object.hasOwn(settings, key)) continue
-    // A flag, a name, or the two lines of `attribution`: nothing nested deeper is carried.
-    if (typeof value === 'boolean' || typeof value === 'string') out[key] = value
+    // A flag, a name, or the two lines of `attribution`, each of its own kind: nothing nested deeper is carried.
+    if (key === 'includeCoAuthoredBy' ? typeof value === 'boolean' : key !== 'attribution' && typeof value === 'string') out[key] = value
     else if (key === 'attribution' && value && typeof value === 'object' && !Array.isArray(value)) {
       const lines = Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([name, line]) => (name === 'commit' || name === 'pr') && typeof line === 'string'))
       if (Object.keys(lines).length) out[key] = lines
@@ -296,7 +296,7 @@ export function ensureClaudeWorkRoot(deps: ClaudeRootDeps, kind: 'work' | 'job' 
     // Nothing else here may point out of the root: a link is the person's entry under another name.
     if (lstatOrNull(path)?.isSymbolicLink()) {
       rmSync(path, { force: true })
-      log(`${path} was a link; this root links only ${links.join(', ')}`)
+      log(`${path} was a link; ${job ? 'a job root' : 'a Work root'} links only ${links.join(', ')}`)
     }
   }
   const settings = join(dir, 'settings.json')

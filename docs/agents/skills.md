@@ -63,7 +63,9 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   its own, `<userData>/harness/claude-config-work/<scope>/`, with the same
   skill links and none of the person's entries but `projects`, `CLAUDE.md`
   and `.credentials.json` (`ensureClaudeWorkRoot`;
-  [work-scope.md](work-scope.md)). Codex (skills/codexSkills.ts): each
+  [work-scope.md](work-scope.md)); a job's thread runs under
+  `claude-config-job/<scope>/`, which adds his commands, agents, rules,
+  output styles and his listed settings ("The settings folder" there). Codex (skills/codexSkills.ts): each
   home SKILL.md disabled per process (`-c skills.config`), the scope's
   generation as its extra root (`skills/extraRoots/set`), and `needsReboot`
   when a home SKILL.md appeared since the spawn. A `/skill` named in a

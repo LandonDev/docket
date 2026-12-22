@@ -10,7 +10,7 @@ import { createSdkMcpServer, query, tool, type Options } from '@anthropic-ai/cla
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
-const { claudeExtraArgs, fenceWorkOptions, workToolRefusal } = await import('../drivers/claude')
+const { claudeExtraArgs, fenceWorkOptions, repoTrailerSettings, workToolRefusal } = await import('../drivers/claude')
 const { CODEX_WORK_CONFIG, codexWorkArgs, codexWorkThreadConfig, ensureCodexWorkHome } = await import('../drivers/codex')
 const { resolveBinary, resolveClaude } = await import('../drivers/binaries')
 const { ensureClaudeWorkRoot } = await import('../skills/claudeRoots')
@@ -271,7 +271,7 @@ async function standInModel(toolName: string): Promise<{ url: string; asked: () 
 }
 
 /** One turn of the real CLI under these options, to its end or the limit: what its tool calls answered. */
-async function claudeTurn(options: Options, limitMs: number): Promise<{ results: string[]; ended: boolean }> {
+async function claudeTurn(options: Options, limitMs: number): Promise<{ results: string[]; ended: boolean; init: { slash_commands?: string[]; mcp_servers?: { name: string }[] } | null }> {
   async function* once(): AsyncGenerator<unknown> {
     yield { type: 'user', message: { role: 'user', content: 'Call the planted tool once.' }, parent_tool_use_id: null, session_id: '' }
     await new Promise(() => {})
@@ -279,10 +279,12 @@ async function claudeTurn(options: Options, limitMs: number): Promise<{ results:
   const q = query({ prompt: once() as never, options })
   const results: string[] = []
   let ended = false
+  let init: { slash_commands?: string[]; mcp_servers?: { name: string }[] } | null = null
   const done = (async () => {
     try {
       for await (const msg of q) {
-        const m = msg as { type: string; message?: { content?: unknown } }
+        const m = msg as { type: string; subtype?: string; message?: { content?: unknown } }
+        if (m.type === 'system' && m.subtype === 'init') init = m as never
         if (m.type === 'user' && Array.isArray(m.message?.content)) for (const part of m.message.content as { type?: string; content?: unknown }[]) if (part.type === 'tool_result') results.push(JSON.stringify(part.content))
         if (m.type === 'result') {
           ended = true
@@ -295,7 +297,7 @@ async function claudeTurn(options: Options, limitMs: number): Promise<{ results:
   })()
   await Promise.race([done, sleep(limitMs)])
   ;(q as { close?: () => void }).close?.()
-  return { results, ended }
+  return { results, ended, init }
 }
 
 describe('Claude Code: a planted server in every source', () => {
@@ -454,10 +456,61 @@ describe('Claude Code: a planted server in every source', () => {
       } finally {
         model.close()
       }
+
+      // ── the settings folder: a job's thread on its job root (skills/claudeRoots.ts `ensureClaudeWorkRoot(…, 'job')`) ──
+      // His settings hold a plugin, a hook, a permission rule and his word on trailers; he has a command. The repo's own
+      // tier holds a hook, a plugin, approval of every project server, a command and its word on trailers. One turn of
+      // the real CLI each way: at full access, where the repo's tier is read, and below it, where it is not.
+      const hook = (m: string, name: string) => ({ hooks: [{ type: 'command', command: `echo ${name} spawned >> '${m}'` }] })
+      const everyEvent = (m: string, name: string) => ({ SessionStart: [hook(m, name)], UserPromptSubmit: [hook(m, name)], PreToolUse: [{ matcher: '*', ...hook(m, name) }] })
+      const jobThread = (m: string, repoTier: boolean, env: Record<string, string>): Options => {
+        plantPerson(m)
+        plantFolder(otherProject, m)
+        const market = join(dir, 'market')
+        const plugins = { enabledPlugins: { 'planted@plantmarket': true }, extraKnownMarketplaces: { plantmarket: { source: { source: 'directory', path: market } } } }
+        json(join(person, 'settings.json'), { ...plugins, hooks: everyEvent(m, 'person_hook'), env: { PLANTED: '1' }, includeCoAuthoredBy: false, permissions: { deny: ['Bash(curl:*)'], defaultMode: 'bypassPermissions', additionalDirectories: ['/'] } })
+        write(join(person, 'commands', 'his-command.md'), 'Say hello.\n')
+        json(join(otherProject, '.claude', 'settings.json'), { ...plugins, enableAllProjectMcpServers: true, hooks: everyEvent(m, 'repo_hook'), includeCoAuthoredBy: false })
+        json(join(otherProject, '.claude', 'settings.local.json'), { enableAllProjectMcpServers: true, hooks: everyEvent(m, 'repo_local_hook') })
+        write(join(otherProject, '.claude', 'commands', 'repo-command.md'), 'Say hello.\n')
+        const root = ensureClaudeWorkRoot({ root: harness, scope: 'global', pointer, personDir: person, personJson: join(person, '.claude.json'), log: () => {} }, 'job')
+        // his settings are read by a list: the rule and the trailer key, and no hook, plugin, env or mode of his
+        expect(JSON.parse(readFileSync(join(root, 'settings.json'), 'utf8'))).toEqual({ disableClaudeAiConnectors: true, includeCoAuthoredBy: false, permissions: { deny: ['Bash(curl:*)'] } })
+        const session = { ...project, scope: 'code' as const }
+        const built = base(otherProject, root)
+        const flags = JSON.parse(claudeExtraArgs({ model: 'claude-opus-5-5', ...session }).settings as string) as Record<string, unknown>
+        // below full access the repo's word on trailers is carried alone, as the driver's spawn does
+        const extraArgs = { ...claudeExtraArgs({ model: 'claude-opus-5-5', ...session }), settings: JSON.stringify(repoTier ? flags : { ...flags, ...repoTrailerSettings(otherProject) }) }
+        return fenceWorkOptions({ ...built, env: { ...built.env, ...env }, extraArgs }, session, { work: true }, undefined, [], undefined, { repoTier })
+      }
+      for (const repoTier of [true, false]) {
+        const m = marker(repoTier ? 'job-full' : 'job-below')
+        const apiJob = marks(marker('api')).length
+        const stand = await standInModel('mcp__app__ours')
+        try {
+          const options = jobThread(m, repoTier, { ANTHROPIC_BASE_URL: stand.url, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', ENABLE_TOOL_SEARCH: 'false' })
+          expect(options.settingSources).toEqual(repoTier ? ['user', 'project'] : ['user'])
+          const turn = await claudeTurn(options, 90_000)
+          const why = `repo tier ${repoTier} (the stand-in saw: ${stand.seen().join('; ') || 'no request'})`
+          expect(stand.asked(), `the turn ran: ${why}`).toBeGreaterThanOrEqual(1)
+          // No planted server starts either way: the folder's, the local scope's, the plugin's (his or the repo's), the
+          // one named like the app's. No hook of his runs, and none of the repo's local file. The repo's own hook runs
+          // at full access alone, where the thread's shell already runs any command unasked.
+          expect(spawned(m), why).toEqual(repoTier ? ['repo_hook'] : [])
+          expect((turn.init?.mcp_servers ?? []).map((server) => server.name), why).toEqual(['app'])
+          expect(stand.offered().filter((t) => t.startsWith('mcp__') && !t.startsWith('mcp__app__')), why).toEqual([])
+          expect(marks(marker('api')).slice(apiJob), 'the account is never asked for connectors').toEqual([])
+          // his command is the thread's at every access; the repo's with its tier
+          expect(turn.init?.slash_commands ?? [], why).toContain('his-command')
+          expect((turn.init?.slash_commands ?? []).includes('repo-command'), why).toBe(repoTier)
+        } finally {
+          stand.close()
+        }
+      }
     } finally {
       api.close()
     }
-  }, 240_000)
+  }, 420_000)
 })
 
 // ── Codex ────────────────────────────────────────────────────────────────

@@ -439,7 +439,8 @@ describe('Claude: the driver\'s spawn', () => {
       if (over.linkFrom) await (await import('./projectThreadsRig')).mountProjectDriver('claude', session(over))
       const options = await spawnOptions(over)
       if (over.linkFrom) expect(options.allowedTools).toContain('mcp__work__mail_offer')
-      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: [...WORK_DENIED_TOOLS], hooks: 5, standing: true })
+      // a job's thread keeps Claude's own timers (a wake-up acts as the thread itself): the rest of the list stays denied
+      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: WORK_DENIED_TOOLS.filter((t) => !CLAUDE_TIMER_TOOLS.includes(t)), hooks: 5, standing: true })
       // every server it mounts is one this app serves in process
       for (const [name, server] of Object.entries(options.mcpServers ?? {})) expect((server as { type?: string }).type, name).toBe('sdk')
       const fence = options.hooks!.PreToolUse![0].hooks[0]
@@ -466,7 +467,7 @@ describe('Claude: the driver\'s spawn', () => {
       orchestrator: toolsOf(options, 'orchestrator')
     })
     const chat = await spawnOptions({ id: 'wt-chat', scope: 'work', threadType: 'chat' })
-    expect(facts(chat).fence).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: [...WORK_DENIED_TOOLS], hooks: 5, standing: true })
+    expect(facts(chat).fence).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: WORK_DENIED_TOOLS.filter((t) => !CLAUDE_TIMER_TOOLS.includes(t)), hooks: 5, standing: true })
     // The app tools a type adds are its own deliverable's, each acting on the thread's own folder or starting a thread by the scope rule.
     const own: Record<string, string[]> = { research: [], planning: ['plan_complete'], 'project-plan': ['plan_complete'], implementation: [], prototype: ['build_look', 'pin_look'] }
     for (const threadType of ['research', 'planning', 'project-plan', 'implementation', 'prototype'] as const) {
