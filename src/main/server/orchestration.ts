@@ -72,6 +72,7 @@ import { taskReport } from './work/links/rule'
 export { taskChip } from './work/links/rule'
 import { acrossLink, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
+import { sharePackages } from './worktreePackages'
 import { deferredTool } from './addons/exposure'
 import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRegistry } from './historyReadGate'
 
@@ -225,6 +226,7 @@ export async function worktreeFor(parentCwd: string, sessionTag: string, startPo
     const dir = join(homedir(), '.temp-code', 'worktrees', sessionTag)
     mkdirSync(join(homedir(), '.temp-code', 'worktrees'), { recursive: true })
     await execFileP('git', ['-C', parentCwd, 'worktree', 'add', dir, '-b', `tc/${sessionTag}`, ...(startPoint ? [startPoint] : [])])
+    void sharePackages(parentCwd, dir)
     return dir
   } catch {
     return null
@@ -242,6 +244,7 @@ export async function readWorktreeFor(cwd: string, sessionTag: string): Promise<
   const dir = join(homedir(), '.temp-code', 'worktrees', sessionTag)
   mkdirSync(join(homedir(), '.temp-code', 'worktrees'), { recursive: true })
   await git('worktree', 'add', '--detach', dir, head)
+  void sharePackages(cwd, dir)
   return dir
 }
 

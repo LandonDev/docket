@@ -112,6 +112,53 @@ the owner would hold this landing. If so, the call stops. The owner cannot
 verify this private checkout later. Otherwise the thread’s own host lands
 it. The private branch stays local.
 
+### An opened repo is the thread’s checkout
+
+`src/shared/openedRepos.ts` answers “does this thread have code, and where?”
+once, for every reader. `openedReposOf` lists what a thread opened itself.
+`reposOpenTo` adds what the threads above it opened: a helper works in the
+checkouts of the thread it helps, and a reviewer in none
+(`SessionRegistry.reposOpen`). A read copy never counts as something to land.
+
+- **Landing.** A job’s build that opened a repo to change lands a branch
+  (`landsBranch`, batch.ts `canLand`): the land step counts it, its ETA job
+  ends at the landing, and Archive done looks at its branch. Another host
+  says so of its own thread (`CrossHostThreadState.opensRepo`). An older
+  host says nothing, and that thread counts as landing nothing, as before.
+- **What it is told.** The answer to `repo_open` carries what a thread
+  started in that project reads first: the house rules, the journal and the
+  past threads (`repoBriefOf`, sessions.ts). The same call again reads them
+  again, after a compaction for one. Each later message names the checkout and
+  the journal (`repoNotice`). A repo with no project has none of them.
+- **The journal.** `projectContext` names the project’s `.temp-code` folder
+  whole, so a thread in a private worktree reads and writes the journal its
+  project’s other threads read. A fenced thread is told to put nothing of the
+  job’s mail, files or people there.
+- **A helper** reads each checkout with its first message and the house rules
+  once. It commits there and never lands: the thread that opened the repo
+  does. A helper on another computer gets no checkout.
+- **Pages, pictures and Resources.** `pagePathReach`, `ownFile` (looks.ts) and
+  the resource tools read files of an open checkout by their full path. The
+  rest of the computer stays shut to them.
+
+### Packages in a private worktree
+
+git leaves `node_modules` out of a new worktree. `worktreePackages.ts` shares
+the ones of the checkout it was cut from: every private worktree (a helper’s,
+a project thread’s, a worktree project’s, an opened repo, a project thread
+that moved here). It runs in the background, one worktree at a time, at the
+lowest priority, and no start waits for it. The copy is made in
+`~/.temp-code/packages` and moved in whole.
+
+On a Mac it is an APFS clone, on Linux a tree of hard links with each package
+that has a `binding.gyp` copied. This repo’s 2 GB in 126,000 files took 13 s
+and about 20 MB of disk on the Mac mini. A clone takes more only for files the
+thread changes. On Linux a file written in place is the main checkout’s too:
+replace it. Nothing is shared when that checkout has no packages, when git
+would not ignore the folder, across two disks, or on Windows. A thread whose
+lockfile differs still runs the repo’s own install. A folder the thread made
+first stays.
+
 ## Moving a project thread
 
 `freezeForMove` checks the other computer’s offer and owner binding.

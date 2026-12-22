@@ -797,7 +797,8 @@ this is the short one.
   deploy without a release step before it is skipped, as "needs a release",
   and the built-in steps when nothing landed and no thread can land, above); the land step counts only threads with a branch to land
   (`canLand`: implementation and orchestration, a chat or research thread
-  once it landed or holds one, a planner or a Work build never); a planning child whose
+  once it landed or holds one, a Work build once it opened a repo to
+  change, a planner never); a planning child whose
   plan is complete holds the batch open until its build exists. One on
   another host holds it until this host has taken its build in. One door:
   every root thread made on that host for a master here is handed to this

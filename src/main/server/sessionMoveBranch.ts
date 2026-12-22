@@ -14,6 +14,7 @@ import {
   type SessionMovePreview
 } from '@shared/contract-session-move'
 import { ensureLocalExclude } from './git'
+import { sharePackages } from './worktreePackages'
 import { execFileBudgeted } from './spawnBudget'
 
 /**
@@ -677,6 +678,7 @@ export async function landProjectBranch(plan: SessionMoveBranchPlan, project: No
   try {
     if (head !== commit) await git(cwd, ['restore', '--worktree', `--source=${commit}`, '--', '.'])
     await git(repo, ['update-ref', ref, commit])
+    void sharePackages(repo, cwd)
     return result
   } catch (err) {
     await undoBranchLanding(repo, result, null, git)
