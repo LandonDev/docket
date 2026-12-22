@@ -123,6 +123,24 @@ it("tells his changes from a shell's or Codex's, whatever begins and ends a turn
   expect(readdirSync(one.cwd).filter((n) => n.endsWith('.ts')).sort()).toEqual(['a.ts', 'his-too.ts', 'his.ts'])
 })
 
+it('leaves him what he changes while the thread is paused, and lets a send wait for the look before the first write', async () => {
+  const one = repo('one')
+  row.openedRepos = [one]
+  await send()
+  writeFileSync(join(one.cwd, 'theirs.ts'), '1\n')
+  // His Pause: the registry writes the row past its listeners, and the harness's own end is dropped.
+  await repos.edge('s1', 'paused')
+  writeFileSync(join(one.cwd, 'his.ts'), 'mine\n')
+  // Resume: the status begins the turn, and the send behind it waits for the same look.
+  void repos.edge('s1', 'running')
+  await send()
+  writeFileSync(join(one.cwd, 'more.ts'), '2\n')
+  await status('idle')
+  await vi.waitFor(async () => expect(await shown()).toEqual(['more.ts', 'theirs.ts']))
+  await repos.undo('s1', null, true)
+  expect(readFileSync(join(one.cwd, 'his.ts'), 'utf8')).toBe('mine\n')
+})
+
 it('takes a turn that begins at the heels of another for a new one', async () => {
   const one = repo('one')
   row.openedRepos = [one]

@@ -70,7 +70,25 @@ export class RepoCheckpoints {
   private begin(sessionId: string): Promise<unknown> {
     const openers = this.live.has(sessionId) ? [] : this.above(sessionId).filter((id) => !this.atWork(id))
     this.live.add(sessionId)
-    return Promise.all(openers.flatMap((id) => this.kept(id)).map((r) => this.turns.ensure(r.id, r.cwd)))
+    for (const id of openers) for (const r of this.kept(id)) this.look(r)
+    // Whoever begins, and a send whose turn its status already began, waits for the look before the first write.
+    return Promise.all(this.reached(sessionId).map((r) => this.looks.get(r.id)))
+  }
+
+  /** The baselines on their way, by checkpoint. */
+  private readonly looks = new Map<string, Promise<void>>()
+  private look(r: Kept): Promise<void> {
+    const look = this.turns.ensure(r.id, r.cwd).finally(() => {
+      if (this.looks.get(r.id) === look) this.looks.delete(r.id)
+    })
+    this.looks.set(r.id, look)
+    return look
+  }
+
+  /** A status the registry wrote past its event listeners (his Pause, a Stop of a paused turn: sessions.ts `appendStatus`). */
+  async edge(sessionId: string, status: string): Promise<void> {
+    if (IN_TURN.has(status)) return void (await this.begin(sessionId))
+    if (this.live.delete(sessionId)) await Promise.all(this.reached(sessionId).map((r) => this.turns.claim(r.id)))
   }
 
   /** Whether the thread or a helper below it is in a turn. */
@@ -91,7 +109,7 @@ export class RepoCheckpoints {
 
   /** A checkout opened mid-turn: nothing in it is the thread's yet. */
   opened(sessionId: string, linkId: string, cwd: string): Promise<void> {
-    return this.turns.ensure(repoId(sessionId, linkId), cwd)
+    return this.look({ id: repoId(sessionId, linkId), cwd })
   }
 
   liveEdit(push: Pick<LiveEditPush, 'cwd' | 'sessionIds' | 'edit'>): Promise<void> {
