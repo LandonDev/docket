@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasRoom, numbersOf, PRESSURE, pressureMoved, pressureOf, pressureWords, wireTight, type PressureFacts } from './hostPressure'
+import { hasRoom, measuresOf, numbersOf, PRESSURE, pressureMoved, pressureOf, pressureWords, said, wireTight, type PressureFacts } from './hostPressure'
 
 const GIB = 2 ** 30
 const idle: PressureFacts = { cores: 32, cpu: 2, memUsed: 30 * GIB, memTotal: 96 * GIB, load1: 3, lagMs: 8, swapUsed: 0, swapTotal: 12 * GIB }
@@ -35,6 +35,14 @@ describe('the pressure table', () => {
     expect(pressureOf({ ...idle, cpu: 29 })).toEqual(['cpu'])
     // A queue says more than a full CPU: one line for the CPU, never two.
     expect(pressureOf({ ...idle, cpu: 32, load1: 60 })).toEqual(['load'])
+  })
+
+  it('judges every measure alone, and says swap and a full CPU only where memory and a queue do not already', () => {
+    const both: PressureFacts = { ...idle, memUsed: 93 * GIB, swapUsed: 12 * GIB, cpu: 32, load1: 60 }
+    expect(measuresOf(both)).toEqual(['memory', 'swap', 'load', 'cpu'])
+    expect(said(measuresOf(both))).toEqual(['memory', 'load'])
+    expect(pressureOf(both)).toEqual(['memory', 'load'])
+    expect(said(['swap', 'cpu'])).toEqual(['swap', 'cpu'])
   })
 
   it('a full swap counts only beside memory past 80%', () => {

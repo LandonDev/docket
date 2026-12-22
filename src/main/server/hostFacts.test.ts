@@ -142,6 +142,21 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot().pressure).toMatchObject({ what: ['memory'] })
   })
 
+  it('a queue that gives way to a full CPU and back keeps the computer tight: reasons that replace each other never unsay it', () => {
+    let load1 = 0.4
+    const { facts, cpu, later } = make({ load1: () => load1 })
+    // Two cores: a load of 4 is a queue; with it gone the cores are still full.
+    const tight: string[] = []
+    for (const queue of [true, true, false, true, false, true]) {
+      load1 = queue ? 4 : 0.4
+      cpu.step(0.97)
+      later()
+      facts.tick()
+      tight.push((facts.snapshot().load?.tight ?? []).join())
+    }
+    expect(tight.slice(2)).toEqual(['cpu', 'cpu', 'cpu', 'cpu'])
+  })
+
   it('an older computer that reads no load average, loop or swap says none of them', () => {
     const { facts } = make()
     const { load, pressure } = facts.snapshot()

@@ -5186,7 +5186,7 @@ export class SessionRegistry {
       }
     }
     const read = HostSettingsSchema.safeParse({ order: json(order, []), releaseMac })
-    return { ...(read.success ? read.data : { order: [], releaseMac }), marks: readMarks(json(marks, {})), ...(balance === 'off' ? { balance: false } : {}) }
+    return { ...(read.success ? read.data : { order: [], releaseMac }), marks: readMarks(json(marks, {})), balance: balance !== 'off' }
   }
 
   setHostSettings(settings: HostSettings | null): void {

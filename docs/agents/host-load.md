@@ -299,7 +299,10 @@ One table says when a computer is tight (src/shared/hostPressure.ts
 `PRESSURE`, pure, tested in hostPressure.test.ts). The computer reads it
 of itself at each 15 s read (`pressureOf`), says or unsays each measure once
 two reads in a row agree on that measure (so memory steady at 97% is said
-while the loop's word comes and goes), and sends it in `load.tight` (two words every Docket reads)
+while the loop's word comes and goes). Every measure is judged alone
+(`measuresOf`) and held that way; only then are swap beside memory and a
+full CPU beside a queue left out of the words (`said`), so reasons that
+replace each other never leave a tight computer unsaid. It sends it in `load.tight` (two words every Docket reads)
 and in the `pressure` part (its own words and the numbers).
 
 | Measure | Tight at | Room below | That night |
