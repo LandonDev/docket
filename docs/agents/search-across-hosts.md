@@ -84,6 +84,6 @@ With One Docket on, the frame’s Search button, the menu and ⌘K (Ctrl+K on Wi
 
 ## A thread's search
 
-A thread searches with `app_list_threads {query}` (lane N2): its own computer's threads inside its fence through this
+A thread searches with `app_list_threads {query}` (lane N2): its own computer's threads it may read through this
 index (`searchEvents` held to those ids, one hit a thread), and his other computers' through the box's `thread.fleet`,
-each judged on its own host by the reader's fence. See several-computers.md "Threads see the fleet".
+each judged on its own host by the one read rule. See several-computers.md "Threads see the fleet".

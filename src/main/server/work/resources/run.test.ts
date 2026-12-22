@@ -85,7 +85,7 @@ describe('a made-up batch, to run.json, to parts', () => {
     const batches = madeUpBatches()
     batches.get('m-guide')!.state.children![0]!.title = 'See [the page](https://example.com)'
     const f = (await runFacts(madeUpSources(batches, (id) => id === 'g-work-1' || id === 'g-landed-3'), 'm-guide', RUN_NOW))!
-    expect(f.threads.find((t) => t.id.endsWith('g-work-1'))).toMatchObject({ title: 'A fenced thread', line: undefined, state: 'working' })
+    expect(f.threads.find((t) => t.id.endsWith('g-work-1'))).toMatchObject({ title: 'A thread kept to its job', line: undefined, state: 'working' })
     expect(f.decisions.map((d) => d.text).join(' ')).not.toMatch(/dark pictures|search page/i)
     const html = renderKitDocument(unpackRun(packRun(f, RUN_ZONE).bytes).parts, f.title)
     expect(html).not.toContain('href="https://example.com"')
@@ -140,7 +140,7 @@ describe('a made-up batch, to run.json, to parts', () => {
     const src = { ...madeUpSources(), fenced: (_m: string, id: string) => (asked.push(id), false) }
     const f = (await runFacts(src, 'm-guide', RUN_NOW))!
     expect(asked).toContain('env_mac:g-work-1')
-    expect(f.threads.some((t) => t.title === 'A fenced thread')).toBe(false)
+    expect(f.threads.some((t) => t.title === 'A thread kept to its job')).toBe(false)
   })
 
   it('leaves the model and the time out of a narrow table, which stays one row a thread', () => {

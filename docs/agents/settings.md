@@ -587,10 +587,7 @@ Prototypes page's design-system line opens the same dialog over that page. After
   that commit on Enter or blur. Subagents: Rules for its agents, "Same as Subagents" or "Set for this workspace",
   Change… opening the Subagents editor in a `Sheet`, whose title line holds Use Subagents… (asks first: the
   workspace's own set is deleted). Its job (`CodeWorkspaceSector`, Work's chunk, passed in as `job` while Work is on
-  for its computer): Job, the LifeOS job its threads may read; Read every Work thread (`ws.everyThread`), kept on
-  the box and read from it, his press there alone, asking once before it turns on; no box, or a given or managed
-  computer, no row; a stale reply is dropped; a key that may not
-  press on the box reads On or Off ([workspace-links.md](workspace-links.md) "Read every Work thread"). Projects, a find field past eight, each an open row to
+  for its computer): Job, the LifeOS job its threads may read. Projects, a find field past eight, each an open row to
   its sheet, ending in a chevron. An agent app with no account to pick reads "Auto, no other account to pick" and opens
   AI accounts. Accounts are their own read (`useAccountsRead`, `parts/useAccountsRead.ts`): bones until the computer
   answers, then the true value, never the store's empty snapshot standing in. The page hangs on one read, After each

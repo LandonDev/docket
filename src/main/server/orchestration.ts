@@ -82,7 +82,7 @@ export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, 
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).
-export { harnessDeniedOf, narrowedMethodRefusal } from './work/narrowing'
+export { harnessDeniedOf, narrowedAbove, narrowedMethodRefusal } from './work/narrowing'
 
 
 /**

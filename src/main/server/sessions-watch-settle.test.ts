@@ -373,7 +373,7 @@ describe('a settle the reader already holds', () => {
     const told = heard(parent.id).slice(1).join('\n')
     expect(told).toContain('The cap is read twice.')
     expect(told).not.toContain('40k')
-    expect(told).toContain(`A fenced thread (${marked.id}) settled with status idle; app_read_thread reads it. Its words come as material`)
+    expect(told).toContain(`A thread kept to its job (${marked.id}) settled with status idle; app_read_thread reads it. Its words come as material`)
     expect(told).not.toContain('"Marked"')
   })
 

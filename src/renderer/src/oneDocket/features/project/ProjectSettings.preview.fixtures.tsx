@@ -5,5 +5,8 @@ export default [
   { name: "Missing home", props: { scene: "missing" } },
   { name: "Second copy", props: { scene: "second" } },
   { name: "Unused stand-in", props: { scene: "standIn" } },
-  { name: "One kind of thread", props: { scene: "oneKind" } },
+  { name: "Switches", props: { scene: "oneKind" } },
+  { name: "Kept from the start", props: { scene: "purdue" } },
+  { name: "Switches loading", props: { scene: "reading" } },
+  { name: "Switches unread", props: { scene: "unread" } },
 ];

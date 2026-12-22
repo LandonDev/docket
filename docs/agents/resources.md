@@ -165,8 +165,8 @@ names it.
 - **No other writer.** `resource_file` refuses `.tcrun`; Files' edit verb and move refuse it
   (`refuseRunWrites`); a shell's write is replaced at the next rewrite. Rename and Move are refused in
   `resources.made.change` and left out of the row menu. Trash stops the rewrites and drops the stored page.
-- **Fenced threads** follow the timeline's rule (`wordsReach`): such a thread is "A fenced thread", with no
-  status line, review or decision of its own. Words from threads and step names have `](` broken with U+2060,
+- **Fenced threads** follow the timeline's rule (`wordsReach`): such a thread has no
+  status line, review or decision of its own, and its title only where the master may read it (`readsNow`). Words from threads and step names have `](` broken with U+2060,
   so no link forms.
 - **The page** lists each thread once: past 12, open threads in Threads and landed ones in Landed. An ended
   record names its day ("Finished Dec 19, 7:42 AM"); a cut timeline (`RUN_TIMELINE_MAX`) is said on the page.

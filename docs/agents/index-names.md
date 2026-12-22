@@ -98,7 +98,8 @@ Read the file a task touches before changing that subject.
   `newThreadPermission` (src/shared/defaults.ts), `newThreadAccess` and `withNewThreadModel`
   (lib/session.ts); the guard lib/accessGuard.test.ts. Full access allows what Away allows
   (`decideAsk`, shared/away.ts). docs/agents/new-thread-access.md (`docs/agents/new-thread-access.md`)
-- **Workspace links** — `links_propose` suggests. Only he links or turns on Read every Work thread (box).
+- **Workspace links** — `links_propose` suggests. Only he links or sets Keep threads to this job
+  (`keepThreads`, fleet/keptJobs.ts; the read rule `readAnswer`, `readRefusal`, `readsNow`, work/scope.ts).
   A Work master's `linkedTask` keeps one child per operation. `linkFrom` fences it through landing.
   Mail stays held (work/links/, pillar 66).
   docs/agents/workspace-links.md (`docs/agents/workspace-links.md`)
@@ -497,7 +498,7 @@ SplitShell `chatToggle={false}`.
 ## One kind of thread
 
 - `work_settings.oneKind` (src/shared/work/scope.ts), set by `work.workspace.set` on the job's home, his press
-  alone (`mustPressOneKind`, work/oneKind.ts); One Docket's switch `OneKindSwitch.tsx`, map row `job.oneKind`
+  alone (`mustPressOneKind`, work/oneKind.ts); One Docket's switch `OneKindSwitch.tsx` (over `JobSwitch.tsx`), map row `job.oneKind`
   (`PROJECT_ONE_KIND`).
 - `session_one_kind` (db.ts `markOneKind`, `isOneKind`, `oneKindInstructions`); sessions.ts `oneKindJob`,
   `registry.oneKindAt` (work/ctx.ts, `ONE_KIND_ASK_MS`); `ScopeFacts.oneKind`; `setOneKindSource`, `oneKindOf`,

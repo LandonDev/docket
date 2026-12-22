@@ -345,7 +345,7 @@ describe("a batch thread's failure in its master's news (A R3-S4)", () => {
     t.child({ ...work, status: 'idle', failure: { kind: 'quota', summary: 'purdue-landon@purdue.edu is out of usage' } } as unknown as SessionMeta)
     t.child({ ...code, status: 'error', failure: { kind: 'other', summary: 'the harness exited' } } as unknown as SessionMeta)
     const text = t.news('m')!.text
-    expect(text).toContain('A fenced thread (w) stopped on a usage limit')
+    expect(text).toContain('A thread kept to its job (w) stopped on a usage limit')
     expect(text).not.toContain('Budget')
     expect(text).not.toContain('purdue')
     expect(text).toContain('Parser failed, just now: the harness exited')
@@ -361,7 +361,7 @@ describe("an old fact of a marked thread still here (A R6-S4)", () => {
     t.said('m', { kind: 'thread-status', at: now, sessionId: 'b', title: 'Build export', text: 'Export built for Acme, invoice total 40k.', work: false })
     const text = t.news('m')!.text
     expect(text).not.toContain('40k')
-    expect(text).toContain('A fenced thread (b) posted a status')
+    expect(text).toContain('A thread kept to its job (b) posted a status')
   })
 })
 
@@ -377,7 +377,7 @@ describe('an old fact whose source is gone (A R7-S6)', () => {
     t.said('m', { kind: 'thread-status', at: now, sessionId: 'gone-plain', title: 'Parser', text: 'The parser is built.', work: false, fenceKnown: true })
     const text = t.news('m')!.text
     expect(text).not.toContain('40k')
-    expect(text).toContain('A fenced thread (gone-marked) posted a status')
+    expect(text).toContain('A thread kept to its job (gone-marked) posted a status')
     expect(text).toContain('Parser said, just now: The parser is built.')
   })
 })
@@ -404,9 +404,9 @@ describe('the name is a word too (A R9-S4)', () => {
     t.landed('wm', 'b2', inside.title)
     const text = t.news('m')!.text
     for (const word of ['Acme', '40k', '99k', 'invoice']) expect(text).not.toContain(word)
-    expect(text).toContain('- A fenced thread (b) posted a status, just now')
-    expect(text).toContain('- A fenced thread (b) failed, just now')
-    expect(text).toContain('- A fenced thread (b) is done and merged, just now')
+    expect(text).toContain('- A thread kept to its job (b) posted a status, just now')
+    expect(text).toContain('- A thread kept to its job (b) failed, just now')
+    expect(text).toContain('- A thread kept to its job (b) is done and merged, just now')
     expect(text).toContain('- Parser said, just now: The parser is built.')
     expect(text).toContain('- Parser is done and merged, just now')
     const within = t.news('wm')!.text

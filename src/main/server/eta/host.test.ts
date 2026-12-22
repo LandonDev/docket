@@ -921,7 +921,7 @@ describe('a batch on the host', () => {
     r.etas.tick()
     expect(r.facts.find((f) => f.entry.sessionId === 'a')?.entry.title).toBe('The status feed')
     expect(r.whispers).toHaveLength(1)
-    expect(r.whispers[0].line).toMatch(/^<eta-moved>\nA fenced thread \(a\): now about .+: it gave a new estimate \(was .+\)\n/)
+    expect(r.whispers[0].line).toMatch(/^<eta-moved>\nA thread kept to its job \(a\): now about .+: it gave a new estimate \(was .+\)\n/)
     expect(r.whispers[0].line).not.toContain('The status feed')
   })
 

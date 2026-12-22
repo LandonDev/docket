@@ -72,7 +72,7 @@ line is read back (`sourcesOf`), so nothing a thread wrote can name a source.
 | `find` | Words across the batch's threads (`searchEvents` held to their ids) |
 | `cannot_know` | Nothing: she says she looked and what would settle it; the window then says "Would settle it: …" |
 
-She reads only the master, its batch threads here and their subagents (`batchScope`), each through the one reach rule
+She reads only the master, its batch threads here and their subagents (`batchScope`), each through the one read rule
 with the master as the reader (`readReachOf`): nothing her master may not read. A thread on another computer is
 refused in plain words until slice S3. A thread's words come back inside `<thread-words from=… id=…>`, with any of
 our tags inside them broken (`threadWords`, `quoteWords`); her prompt (sister/prompt.ts) says what she reads is

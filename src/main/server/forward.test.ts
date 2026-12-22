@@ -17,6 +17,8 @@ import { userTextByOf } from './userTextBy'
 import { startWork, type Work } from './work/ctx'
 import { links } from './work/links/index'
 import { addLink, allLinks, dropLink } from './work/links/store'
+import { setReadGate } from './fleet/keptJobs'
+import { gateFor } from './fleet/readGate.fixture'
 import { setLinkSource } from './work/scope'
 
 /**
@@ -90,6 +92,7 @@ beforeEach(() => {
   setAppToolsRegistry(registry)
   work = startWork({ db, store, registry, environmentId: HERE, dataDir: root, log: () => {} }, [links])
   setLinkSource({ host: HERE, rows: () => allLinks(db) })
+  gateFor(HERE, store, db)
   deps = { registry, environmentId: HERE, hostName: (id) => (id === 'env_mac' ? 'the Mac' : null) }
   emits.clear()
   sends.clear()
@@ -103,6 +106,7 @@ beforeEach(() => {
 afterEach(async () => {
   work.close()
   setLinkSource({ host: '', rows: () => [] })
+  setReadGate(null)
   cancelMirrors()
   await registry.close()
   db.close()
@@ -827,7 +831,7 @@ describe('the one reach rule: every model read of a Work thread asks it (A R6)',
     expect(read).toContain('41 players')
   })
 
-  it("a marked code build is inside the fence: its code master reads it under the job's line while the job's link grants its workspace, its state after unlink; a plain code build reads as it is (A R7-S1)", async () => {
+  it("a marked code build is inside the fence: its code master reads it under the job's line while the job's link grants its workspace, nothing of a kept job after unlink; a plain code build reads as it is (A R7-S1)", async () => {
     const code = await registry.createWorkspace(folder('docket-r7'), 'Docket')
     const job = await registry.createWorkspace(folder('Work/Purdue-r7'), 'Purdue', { kind: 'work', sector: 'purdue' })
     const pair = { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null }
@@ -845,8 +849,11 @@ describe('the one reach rule: every model read of a Work thread asks it (A R6)',
     const after = (await appReadThread(registry, build.id, registry.get(master.id)!))!
     expect(after).not.toContain('40k')
     expect(after.startsWith('refused:')).toBe(true)
-    // Listed to its code master with no transcript path: its words are not a file away (A R8-S1).
-    const listed = (await appListThreads(registry, registry.get(master.id)!, true)).find((r) => r.threadId === build.id)
+    const list = async () => (await appListThreads(registry, registry.get(master.id)!, true)).find((r) => r.threadId === build.id)
+    expect(await list()).toBeUndefined()
+    // Linked, it is listed to its code master with no transcript path: its words are not a file away (A R8-S1).
+    addLink(db, { ...pair, workName: job.name, workSector: job.sector ?? null, codeName: code.name })
+    const listed = await list()
     expect(listed).toBeDefined()
     expect(listed).not.toHaveProperty('transcript')
     // The control: a plain code build, as it is.

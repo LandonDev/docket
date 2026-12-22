@@ -139,8 +139,8 @@ Muse tool list is at its byte cap.
 His press carries the quoted words across the fence and nothing more (docs/agents/work-scope.md).
 
 - A Work thread's message sent to a code thread is allowed: it is his act, as a paste was.
-- The reference (`thread` and `seq`, and the `app_read_thread` line) rides only where the receiver may already
-  read that thread: `withinFence(receiver, source, 'read')`, so a code thread gets it only across a workspace link,
+- The reference (`thread` and `seq`, and the `app_read_thread` line) rides only where the older fence reaches
+  that thread: `withinFence(receiver, source, 'read')` (a thread reads more than that, "Who reads what" in workspace-links.md), so a code thread gets it only across a workspace link,
   and a Work thread only for its own scope or a linked code workspace. On another host, only for a thread
   `app_read_thread` already answers the receiver for: one it started there, or holds in its batch
   (`CrossHostAgents.refFor`, the test `events` puts). A press opens no read the fence does not: a code thread holds

@@ -10,6 +10,8 @@ import { configureAddonScope, visibleAddons, workspaceIdOf } from '../addons/sco
 import { appListThreads, appReadThread, appStartThread, setAppCrossHost, setAppSkillTools, setAppToolsRegistry, WORK_PLAN_STAYS, WORK_SKILL_REFUSAL, workSkillRefusal } from '../apptools'
 import { skillWrite } from '../skills/tools'
 import { openDb, Store } from '../db'
+import { setReadGate } from '../fleet/keptJobs'
+import { gateFor } from '../fleet/readGate.fixture'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { cancelMirrors } from '../mirror'
 import { orchSendToAgent, orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry } from '../orchestration'
@@ -69,6 +71,7 @@ beforeEach(() => {
   store.setSetting('workspace.root', root)
   registry = new SessionRegistry(store)
   setOrchestrationRegistry(registry)
+  gateFor('', store, db)
   sent.clear()
   emits.clear()
   booted.length = 0
@@ -77,6 +80,7 @@ afterEach(async () => {
   setCrossHostAgents(null)
   setAppCrossHost(null)
   configureAddonScope(null)
+  setReadGate(null)
   cancelMirrors()
   await registry.close()
   db.close()
@@ -371,21 +375,21 @@ describe('with the Work switch on', () => {
   })
 
   describe('the fence between threads', () => {
-    it('a Work thread lists, reads, seeds from and sends to its own workspace\'s threads only', async () => {
+    it('a Work thread seeds from and sends to its own workspace\'s threads only, and reads his others; a kept job\'s are read by its own', async () => {
       const purdue = await workWorkspace('purdue')
       const { projectId } = await codeWorkspace()
       const mine = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id, title: 'Mine' }, 'a')
       const sibling = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id, title: 'Sibling' }, 'b')
       const code = await registry.startWith({ threadType: 'chat', projectId, title: 'Code' }, 'c')
       const caller = registry.get(mine.id)!
-      expect((await appListThreads(registry, caller, true)).map((t) => t.threadId).sort()).toEqual([mine.id, sibling.id].sort())
-      expect(await appReadThread(registry, code.id, caller)).toMatch(/is outside this Work thread's workspace/)
+      expect((await appListThreads(registry, caller, true)).map((t) => t.threadId).sort()).toEqual([mine.id, sibling.id, code.id].sort())
+      expect(await appReadThread(registry, code.id, caller)).not.toMatch(/refused/)
       expect(await appReadThread(registry, sibling.id, caller)).not.toMatch(/refused/)
       expect(await appStartThread(registry, caller, { threadType: 'chat', provider: 'claude', firstMessage: 'x', seedThreadIds: [code.id] })).toMatch(/^refused: seed thread/)
       expect(await orchSendToAgent(caller, code.id, 'do my bidding')).toMatch(/^refused/)
-      // a code thread reaches a Work thread only across a link (docs/agents/workspace-links.md): this one has none
+      // Purdue keeps its threads to itself (docs/agents/workspace-links.md "Who reads what")
       expect((await appListThreads(registry, registry.get(code.id)!, true)).map((t) => t.threadId)).not.toContain(mine.id)
-      expect(await appReadThread(registry, mine.id, registry.get(code.id)!)).toMatch(/is in a job this thread's workspace is not linked to/)
+      expect(await appReadThread(registry, mine.id, registry.get(code.id)!)).toMatch(/is in purdue, and "Keep threads to this job" is on/)
     })
 
     it('a batch holds one scope: a Work master takes no code thread, a code master no Work thread', async () => {

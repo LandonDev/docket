@@ -90,6 +90,32 @@ describe('his flip, through the Work mount', () => {
   })
 })
 
+describe('his limit on who reads a job\'s threads, through the Work mount', () => {
+  const keep = (workspaceId: string, on: boolean, principal?: Principal) => call('work.workspace.set', { workspaceId, patch: { keepThreads: on } }, principal)
+  it('his window sets it and reads it back, for Purdue too; it is unset until he does', async () => {
+    for (const name of ['cosmic', 'purdue']) {
+      const id = await job(name)
+      expect((await call<{ keepThreads?: boolean }>('work.workspace.get', { workspaceId: id })).keepThreads).toBeUndefined()
+      expect(await keep(id, false)).toMatchObject({ keepThreads: false })
+      expect(await keep(id, true)).toMatchObject({ keepThreads: true })
+    }
+  })
+
+  it("a thread, a bare socket, a peer or another agent's key cannot set it, on or off, and no module's write carries it", async () => {
+    const id = await job('purdue')
+    const others: Principal[] = [
+      { kind: 'local', thread: 'some-thread' },
+      { kind: 'local', socket: true },
+      { kind: 'remote', keyId: 'k', name: 'agent', audience: 'mcp', caps: ['read', 'operate', 'approve', 'admin'] } as Principal
+    ]
+    for (const principal of others)
+      for (const on of [true, false]) await expect(keep(id, on, principal), JSON.stringify(principal)).rejects.toThrow(NOT_A_PERSON)
+    await expect(work.handle(req('work.workspace.set', { workspaceId: id, patch: { keepThreads: false } }), LOCAL_PRINCIPAL, { peer: null })).rejects.toThrow(NOT_A_PERSON)
+    work.settings.setWorkspace(id, { keepThreads: false, voice: true })
+    expect(await call('work.workspace.get', { workspaceId: id })).not.toHaveProperty('keepThreads')
+  })
+})
+
 describe('turning it off takes back what the kind adds', () => {
   it('a thread born the kind acts as the older kind once he flips it off, and as the kind again when he flips it on', async () => {
     const cosmic = await job('cosmic')

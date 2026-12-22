@@ -898,11 +898,10 @@ fence:
 
 - `app_list_threads {hosts: 'all'}` lists this computer's threads as before, then every other computer's: each row
   with its `<host>:<id>` id and its `computer`, no transcript path. One linked project (its `linkId`), or every project
-  with `allProjects`; a project kept on no other computer lists none there. A computer the box could not ask is named
+  with `allProjects`; a project kept on no other computer lists none there; a thread with no project lists every project there. A computer the box could not ask is named
   under `notReached`.
-- `app_list_threads {query}` searches: this computer's threads inside the caller's fence through its own index, and the
-  others' through the box, one hit a thread with a snippet. A thread here it may list but not read (a grant not yet
-  confirmed) is its id and a fenced title, never a snippet.
+- `app_list_threads {query}` searches: this computer's threads the caller may read through its own index, and the
+  others' through the box, one hit a thread with a snippet.
 - `app_read_thread` takes a `<host>:<id>` of any of his computers, not only one the thread started.
 
 The ask is `thread.fleet` (`op` list, search or read; src/shared/contract-crosshost.ts). A computer sends it up its link
@@ -914,28 +913,23 @@ the caller and for each computer it would ask, and again on the computer that an
 his own computers read the giver, his own computers and the box; nothing reads a given or managed computer, and a
 given, managed or old full key reads nothing. A computer the reader may not read is not asked and not named.
 
-Each thread's own computer judges it by `fleetSees` (fleet/threads.ts), stricter than `reach`: a Work reader sees only
-Work threads of its own job (the same sector, or a workspace of the same link) and no code thread; a marked code
-reader sees nothing across the fleet; a plain code reader sees every plain code thread, and a Work job's thread only
-while that job's link grants its own workspace, under the line naming the job. A thread outside the fence is not
-listed, found or read: a read of one is refused in the words an unknown id gets. Subagents and archived threads are not
-listed. Purdue's Work threads therefore reach only Purdue Work threads on his other computers, and the Purdue PC,
-being managed, neither reads nor is read.
+Each thread's own computer judges it by the one read rule (`fleetSees`, fleet/threads.ts, over work/scope.ts
+`readAnswer`; [workspace-links.md](workspace-links.md) "Who reads what"): every thread of his, one that carries a job
+under the line naming it. A job he keeps to itself and a mail chat are read only from inside; a read of one is refused
+by the job and the switch, and a list ends with a line for it. A reader a routine may sit above, or whose computer
+does not say, sees plain code threads and what a link grants. The reader's computer stamps its fence, the job it carries (`job`), its
+workspace and `routine`; a workspace and a clean line count only beside the fence stamp. Subagents and archived threads
+are not listed. The Purdue PC, being managed, neither reads nor is read.
 
 A list judges a computer's threads newest first and stops once it holds `FLEET_LIST_MAX` (100) it may show, so a
 computer with thousands of threads judges about as many as it lists. Within one ask, a job's host is asked once
 whether its link still stands, however many of its threads are judged. A search still judges every thread, since any
 of them may hold the words.
 
-**Read every Work thread.** A code reader whose workspace he turned it on for also reads every job's threads on his
-other computers, under each job's line. Each computer asks the box whether it is on at the read; the box keeps the
-one list and grants only a reader on itself, the giver or an own computer. The asking thread's host stamps whether
-a routine may sit above it (`routine`), and the box passes the mark on; a reader that does not say reads Purdue as
-state. It stamps too whether the reader's line of starters and masters stays in that workspace (`ownLine`); a reader
-that does not say is granted nothing, and the box answers no to a computer that does not say it walks the line. A
-computer asks, and answers the fleet for, only the box it is bound to (`boundBoxOf`). The box passes a workspace on
-only beside the host's fence stamp, and a far thread the reader did not start is read through the box, never
-`crossHost.events` ([workspace-links.md](workspace-links.md) "Read every Work thread").
+**What a job keeps.** The computer that holds a job's thread asks the job's home whether the job keeps its threads
+(`thread.fleet` op `keptJob`, fleet/keptJobs.ts): a computer asks the box, the box asks the home. A computer asks, and
+answers the fleet for, only the box it is bound to (`boundBoxOf`). A far thread the reader did not start is read
+through the box, around one message too (`seq`), never by `crossHost.events`.
 
 **Branch claims.** The box keeps one claim per linked project and branch (fleet/claims.ts, the setting `fleet.claims`).
 When a thread's command makes a worktree branch in a linked project (the thread resources ledger,

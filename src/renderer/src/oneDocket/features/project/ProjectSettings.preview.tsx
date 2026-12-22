@@ -2,11 +2,12 @@ import type { WorkspaceLink } from "@shared/contract-work-links";
 import { workspaceIdentity } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
 import { registry } from "../../../lib/connection";
+import { KeepThreadsSwitch } from "./KeepThreadsSwitch";
 import { OneKindSwitch } from "./OneKindSwitch";
 import { SettingsSheet, UnusedStandIn } from "./ProjectSettings";
 import type { Homes } from "./homes";
 
-type Scene = "readonly" | "owner" | "offline" | "missing" | "second" | "standIn" | "oneKind";
+type Scene = "readonly" | "owner" | "offline" | "missing" | "second" | "standIn" | "oneKind" | "purdue" | "reading" | "unread";
 const computer = "preview-box";
 const sector = "garden";
 const name = "Garden";
@@ -20,14 +21,18 @@ const links: WorkspaceLink[] = repos.map(repo => ({
 }));
 const idle = () => {};
 
-// The home's answer for the flip, in this preview alone.
-const flipAnswer = { mayUseDesktop: [], voice: false, windowsVm: true, oneKind: true };
-const answerFlip = () => {
-  (registry as unknown as { link: unknown }).link = () => ({ connected: true, request: async () => flipAnswer });
+// The home's answer for its switches, in this preview alone.
+const answer = { mayUseDesktop: [], voice: false, windowsVm: true, oneKind: true };
+const switches = ["oneKind", "purdue", "reading", "unread"];
+const answerSwitches = (scene: Scene) => {
+  (registry as unknown as { link: unknown }).link = () => ({
+    connected: true,
+    request: () => scene === "reading" ? new Promise(() => {}) : scene === "unread" ? Promise.reject(new Error("offline")) : Promise.resolve(answer),
+  });
 };
 
 export function ProjectSettingsPreview({ scene = "owner" }: { scene?: Scene }) {
-  if (scene === "oneKind") answerFlip();
+  if (switches.includes(scene)) answerSwitches(scene);
   const identity = workspaceIdentity({
     primary: "local", box: computer, reachable: new Set([computer]), workOn: new Set([computer]),
     ownOrder: [], workspaces: [job, ...repos], links,
@@ -48,7 +53,12 @@ export function ProjectSettingsPreview({ scene = "owner" }: { scene?: Scene }) {
     <SettingsSheet name={name} sector={sector} job={identity.tabs.find(t => t.job)?.job ?? undefined}
       homes={homes} links={model} close={idle} onAdded={idle}>
       {scene === "standIn" && <UnusedStandIn name={name} onRemove={async () => {}} done={idle} />}
-      {scene === "oneKind" && <OneKindSwitch environmentId={computer} workspaceId={sector} />}
+      {switches.includes(scene) && (
+        <div className="grid gap-2">
+          {scene !== "purdue" && <OneKindSwitch environmentId={computer} workspaceId={sector} />}
+          <KeepThreadsSwitch environmentId={computer} workspaceId={sector} sector={scene === "purdue" ? "purdue" : sector} />
+        </div>
+      )}
     </SettingsSheet>
   );
 }

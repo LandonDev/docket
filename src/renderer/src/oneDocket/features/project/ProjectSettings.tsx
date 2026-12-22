@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import type { Home } from "@shared/contract-work-home";
 import { ONE_KIND_WITHHELD } from "@shared/work";
+import { KeepThreadsSwitch } from "./KeepThreadsSwitch";
 import { OneKindSwitch } from "./OneKindSwitch";
 import { WorkspaceServers } from "./WorkspaceServers";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
@@ -38,10 +39,14 @@ export function ProjectSettings(props: Props) {
       {job?.home && !homes.loading && props.links.state(job) === "ready" &&
         !outOfReach(job, props.links, matchingHome(homes.list, job)) && (
           <>
-            {!ONE_KIND_WITHHELD.includes(props.sector) && (
-              <OneKindSwitch key={"kind" + JSON.stringify([job.home.environmentId, job.home.id])}
-                environmentId={job.home.environmentId} workspaceId={job.home.id} jobKey={job.key} />
-            )}
+            <div className="grid gap-2 empty:hidden">
+              {!ONE_KIND_WITHHELD.includes(props.sector) && (
+                <OneKindSwitch key={"kind" + JSON.stringify([job.home.environmentId, job.home.id])}
+                  environmentId={job.home.environmentId} workspaceId={job.home.id} jobKey={job.key} />
+              )}
+              <KeepThreadsSwitch key={"keep" + JSON.stringify([job.home.environmentId, job.home.id])}
+                environmentId={job.home.environmentId} workspaceId={job.home.id} sector={props.sector} />
+            </div>
             <WorkspaceServers key={JSON.stringify([job.home.environmentId, job.home.id])}
               environmentId={job.home.environmentId} workspaceId={job.home.id} />
           </>

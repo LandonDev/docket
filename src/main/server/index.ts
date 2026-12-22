@@ -408,6 +408,7 @@ import {
   setPeerCatalogs,
   farWorkHomeOf,
   readsNow,
+  narrowedAbove,
   confirmFarDesktop,
   scopeFactsOf,
   workHomeOfSession,
@@ -458,7 +459,6 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
-import { narrowedAbove } from './work/narrowing'
 import { fencedSession, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
