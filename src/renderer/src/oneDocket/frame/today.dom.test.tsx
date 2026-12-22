@@ -6,10 +6,12 @@
  * thread or a write.
  */
 import { readFileSync } from "node:fs";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { IDLE_STATUS, registry } from "../../lib/connection";
 import { HELLO } from "../../lib/connection/testing";
+import { OPEN_SETTINGS_EVENT } from "../../lib/monaco/debugTab";
+import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { openWorkView, setWorkOn, workAddPort, workOpenPort, workStartPort, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { project, projectStore } from "../../stores/project";
@@ -18,11 +20,11 @@ import { resetDigestStore, seedDigestHost } from "../../work/digest/store";
 import { resetOutboxStore } from "../../work/outbox/store";
 import { clashAsk } from "../../work/clashes/open";
 import { WorkPlacePage } from "../../work/places/WorkPlacePage";
-import { resetLifeos } from "../../work/shell/lifeos";
+import { resetLifeos, setLifeosSession, setLifeosStatus } from "../../work/shell/lifeos";
 import { WorkRailHost } from "../../work/shell/WorkRailHost";
 import { FakeConvex, fakeSession } from "../../work/today/fakeLifeos";
 import { openAddWorkspace, openToday } from "../../work/today/open";
-import { resetToday } from "../../work/today/store";
+import { loadSources, resetToday } from "../../work/today/store";
 import Frame from "./Frame";
 
 const files = vi.hoisted(() => ({ opened: [] as unknown[][] }));
@@ -48,7 +50,7 @@ let convex: FakeConvex;
 const noon = new Date(2026, 10, 23, 12).getTime();
 const HOUR = 3_600_000;
 const mail = {
-  ref: { at: "lifeos", table: "outbox", id: "m1" }, kind: "mail.send", workspaceId: job.id, sessionId: null, sector: job.sector,
+  ref: { at: "lifeos", table: "outbox", id: "m1" }, kind: "mail.send", workspaceId: job.id, sessionId: "s1", sector: job.sector,
   summary: "Send to Dana Reyes: Budget", verb: "Send", account: "dana@example.edu", state: "held", createdAt: noon - HOUR, updatedAt: noon,
   payload: { id: "m1", status: "draft", message: { kind: "mail", accountId: "a", to: [{ name: "Dana Reyes", address: "dana@example.edu" }], cc: [], bcc: [], subject: "Budget", html: "<p>Hello</p>", text: "Hello" } },
   decidedBy: null, decidedAt: null, n: null, why: "lifeos", grantId: null, error: null, result: null, routineRunId: null,
@@ -68,11 +70,17 @@ function open(workspaces: object[] = [job, repo]) {
   workspaceStore.hydrate([{ environmentId: "box", workspaces: workspaces as never, projects: [] }]);
   setWorkOn("box", true);
   project.setProjectCwd(repo.path);
+  sessionStore.hydrate([{ environmentId: "box", sessions: [{
+    id: "s1", workspaceId: job.id, provider: "codex", title: "Budget thread", scope: "work", cwd: job.path, status: "idle",
+    threadType: "chat", updatedAt: 1, createdAt: 1, parentId: null, projectId: null, archived: false,
+  } as never] }]);
   openToday();
   return render(<div className="one-window"><Frame {...props} /><Page /><WorkRailHost onOpenWorkspace={vi.fn()} /></div>);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  // As the page's chunk does when it lands.
+  await loadSources();
   vi.useFakeTimers({ now: noon, toFake: ["Date"] });
   answers = {
     "work.outbox.list": { items: [mail], waiting: 1 }, "work.outbox.get": mail, "work.outbox.grants": { grants: [] }, "work.outbox.offers": { offers: [] },
@@ -134,6 +142,7 @@ afterEach(() => {
   workStartPort.set(null);
   workSwitch.reset();
   workspaceStore.reset();
+  sessionStore.reset();
   asked.length = files.opened.length = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -236,17 +245,53 @@ it("covers every action the page draws", async () => {
   open();
   await Promise.all(ROWS.map(([title]) => row(title)));
   const page = document.querySelector<HTMLElement>("[data-today]")!;
-  const verbs = [...page.querySelectorAll("[data-today-row] button:not([data-row-open]):not([role=checkbox])")].map(button => button.textContent);
-  await waitFor(() => expect([...new Set(verbs)].sort()).toEqual([...new Set(VERBS.map(([, verb]) => verb))].sort()));
+  await waitFor(() => {
+    const verbs = [...page.querySelectorAll("[data-today-row] button:not([data-row-open]):not([role=checkbox])")].map(button => button.textContent);
+    expect([...new Set(verbs)].sort()).toEqual([...new Set(VERBS.map(([, verb]) => verb))].sort());
+  });
+});
+
+it("unfolds a section, and asks a host again on Retry", async () => {
+  convex.answer("tasks:list", Array.from({ length: 9 }, (_, i) => ({ _id: "t" + i, title: "Task " + i, sector: job.sector, status: "todo", dueAt: noon + i, dueTimed: true })));
+  delete answers["work.money.owed"];
+  open();
+  await row("Task 0");
+  expect(screen.queryByText("Task 8")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "2 more" }));
+  await row("Task 8");
+  const before = askedOf("work.money.owed").length;
+  fireEvent.click(await within(screen.getByRole("region", { name: "Owed" })).findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(askedOf("work.money.owed").length).toBeGreaterThan(before));
+});
+
+it.each([["signed-out", "Sign in"], ["off", "Open Settings"]] as const)("offers the press for a LifeOS that is %s", async (state, name) => {
+  setLifeosStatus("box", { lifeos: { state }, keys: [] } as never);
+  setLifeosSession({ environmentId: "box", sector: null, client: null, state });
+  const settings = vi.fn();
+  window.addEventListener(OPEN_SETTINGS_EVENT, settings);
+  open();
+  fireEvent.click(await screen.findByRole("button", { name }, { timeout: 5000 }));
+  // AppShell hears the event in either layout (shell/AppShell.tsx `onSettings`).
+  if (state === "off") expect(settings).toHaveBeenCalledOnce();
+  else expect(await screen.findByRole("dialog", {}, { timeout: 5000 })).toBeTruthy();
+  window.removeEventListener(OPEN_SETTINGS_EVENT, settings);
+});
+
+it("opens a held item's thread from its sheet", async () => {
+  open();
+  fireEvent.click((await row("Send to Dana Reyes")).querySelector("[data-row-open]")!);
+  const sheet = await screen.findByRole("dialog", { name: mail.summary });
+  fireEvent.click(await within(sheet).findByRole("button", { name: "Budget thread" }));
+  expect(opened).toHaveBeenCalledWith("s1");
+  expect(shellStore.getState().workPlace).toBeNull();
 });
 
 it("draws no Sidebar in a page's header, where no column stands, and keeps Back", async () => {
-  const css = readFileSync(new URL("./frame.css", import.meta.url), "utf8");
+  const css = readFileSync(__dirname + "/frame.css", "utf8");
   const rule = /\/\* No side column[^]*?\*\/\s*([^{]+)\{\s*display: none;/.exec(css)![1]!.trim();
   open();
   const head = await screen.findByRole("region", { name: "Today" });
   expect([...document.querySelectorAll(rule)].map(button => button.getAttribute("aria-label"))).toEqual(["Sidebar"]);
   fireEvent.click(within(head).getByRole("button", { name: "Back" }));
-  act(() => {});
   expect(shellStore.getState().workPlace).toBeNull();
 });
