@@ -188,15 +188,19 @@ it('resumes recorded threads four at a time, children first, with the restart nu
   const stampBoot = vi.fn()
   const resumer = new BootResumer({ store, registry, gapMs: 0, now: () => 777, log: () => {}, stampBoot })
   resumer.onDone((n) => notices.push(n))
+  // Check the queue at dispatch. The four parallel boots can finish
+  // their asynchronous setup and reach the driver in any order.
+  const starts = vi.spyOn(registry, 'resumeStopped')
   const run = resumer.run()
-  await settle()
+  await expect.poll(() => held.size).toBe(4)
   // Four are booting (their `starting` promise covers them); the two still
   // queued stay exempt from the liveness sweep and re-recordable.
   expect(registry.resumePending.size).toBe(2)
   const { peak, order } = await drainHeld(6)
   const result = await run
   expect(peak).toBe(4)
-  expect(order.slice(0, 2).sort()).toEqual(children.sort())
+  expect(starts.mock.calls.slice(0, 2).map(([id]) => id).sort()).toEqual([...children].sort())
+  expect(order.sort()).toEqual([parent, ...children, ...roots].sort())
   expect(result.resumed.sort()).toEqual([parent, ...children, ...roots].sort())
   expect(result.skipped.sort()).toEqual([paused, 'gone-thread'].sort())
   expect(result.failed).toEqual([])
