@@ -316,6 +316,11 @@ it('with his limit off a plan of a master he started begins as it is filed; one 
   expect(file(sub.id)).toMatch(/It begins now, by itself/)
   await runPlans()!.runner.tick(under.id)
   expect(batchOf(under.id)).toEqual([])
+  expect([his.id, under.id].map((id) => runPlans()!.get(id).begins)).toEqual(['now', 'ask'])
+  // His press on that very master lets it, and the plan that waited begins.
+  await registry.setThreadRules(under.id, { standing: { askPlan: false } })
+  await runPlans()!.runner.tick(under.id)
+  await vi.waitFor(() => expect(batchOf(under.id).map((t) => t.title)).toEqual([`Of ${under.id}`]))
 })
 
 it('his limit is set and lifted by his own press alone', async () => {

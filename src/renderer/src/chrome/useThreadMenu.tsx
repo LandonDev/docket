@@ -13,6 +13,9 @@ import { useProjects, useWorkspaces } from "../lib/tcserver/workspaces";
 import { isWorkSession } from "../lib/workRow";
 import { everyTypeAt } from "../lib/workspacePolicy";
 import type { ThreadRules } from "@server/shared/rules";
+import { JOB_ADOPT_FEATURE } from "@shared/moveFeature";
+import { projectThread } from "@shared/work/sessionScope";
+import { registry } from "../lib/connection/registry";
 import type { SessionMeta, ThreadType } from "../lib/tcserver/types";
 import { continueTargetOf, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuExtra } from "../lib/threadMenu";
 import { isRemovable, loadThreadResources, startThreadResources, useThreadResources } from "../lib/threadResources";
@@ -120,6 +123,11 @@ export function useThreadDevServer(sessionId: string | null): { open: boolean } 
   return project && (servable || running) ? { open } : null;
 }
 
+/** A master a job's thread started: followed from the job where its mark names none, and on a computer from before such
+ *  a master could be followed (`threads.adoptJob` came with that). */
+const jobStarted = (meta: SessionMeta | null): boolean =>
+  meta?.linkFrom?.by === "thread" && !(projectThread(meta) && registry.statusOf(meta.environmentId).lastHello?.features?.includes(JOB_ADOPT_FEATURE));
+
 export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi {
   const latest = useRef(handlers);
   // The latest handlers, written after render (the React Compiler's rule).
@@ -160,7 +168,7 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
         projectId: t.projectId ?? null,
         parentId: t.parentId ?? null,
         master: masterIds.has(id),
-        jobStarted: metaOf(id)?.linkFrom?.by === "thread" && metaOf(id)?.linkFrom?.projectSector === undefined,
+        jobStarted: jobStarted(metaOf(id)),
         resources: own ? resources.length : 0,
         removable: own ? resources.filter(isRemovable).length : 0,
         goal,

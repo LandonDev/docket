@@ -267,3 +267,16 @@ describe("the words", () => {
     expect(afterWords(["A", "B", "C"])).toBe("after A and 2 more");
   });
 });
+
+describe("a plan that begins once the batch above it has", () => {
+  it("offers no press, not a later round's either, and says what round one waits for", () => {
+    // Its second round is on his word.
+    const plan = { ...smallPlan(), itself: true as const };
+    const above = view(answerOf(plan, { begins: "starter" }), fixtureFacts());
+    expect(above).toMatchObject({ above: true, press: null, roundOnly: null, started: false });
+    expect(above.rounds.map((round) => round.starts)).toEqual(["When the batch above begins", "On your word"]);
+    expect(view(answerOf(plan, { begins: "ask" }), fixtureFacts())).toMatchObject({ above: false, press: { label: "Start" } });
+    // One round draws no heading, so its facts say it.
+    expect(view(answerOf({ ...oneRoundPlan(), itself: true as const }, { begins: "starter" }), fixtureFacts()).facts.at(-1)).toBe("starts when the batch above begins");
+  });
+});

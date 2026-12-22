@@ -262,6 +262,9 @@ describe('whose press a master goes back to', () => {
     expect(planBegins(get, () => true, 'his')).toBe('now')
     expect([planBegins(get, () => true, 'sub'), planBegins(get, () => false, 'sub')]).toEqual(['now', 'starter'])
     expect(planBegins(get, () => true, 'of-helper')).toBe('ask')
+    // His own press on that very master stands behind it; his word on one above does not.
+    const freed = rows({ id: 'helper', threadRules: { standing: { askPlan: false } } }, { id: 'free', startedBy: 'helper', threadRules: { standing: { askPlan: false } } }, { id: 'not', startedBy: 'helper' })
+    expect([planBegins(freed, () => true, 'free'), planBegins(freed, () => true, 'not')]).toEqual(['now', 'ask'])
     // Every batch above it has begun, not its starter's alone.
     const line = rows({ id: 'top', isMaster: true }, { id: 'mid', isMaster: true, startedBy: 'top' }, { id: 'low', isMaster: true, startedBy: 'mid' })
     expect(planBegins(line, (id) => id !== 'top', 'low')).toBe('starter')

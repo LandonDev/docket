@@ -57,7 +57,9 @@ export function BatchRulesThreads() { return <RulesDialog rules={FIXTURE_BATCH.r
 /** Both parts, on the steps: what the board's Edit… opens. */
 export function BatchRulesWhenDone() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={STANDING} tab="done" onClose={noop} />; }
 /** A host that keeps whether a run plan asks him first (`rules.askPlan`): one row more. */
-export function BatchRulesPlans() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={{ ...STANDING, plans: true, effective: { ...STANDING.effective, askPlan: true } }} onClose={noop} />; }
+export function BatchRulesPlans() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={{ ...STANDING, plans: "asks" }} onClose={noop} />; }
+/** The same row while the host is asked how this master's plan begins: neither choice is claimed. */
+export function BatchRulesPlansUnread() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={{ ...STANDING, plans: null }} onClose={noop} />; }
 /** A master with nothing set: the defaults, and no model for any role. */
 export function BatchRulesUnset() { return <RulesDialog rules={FIXTURE_BATCH.rules} onSave={done} standing={{ ...STANDING, effective: DEFAULT_STANDING }} onClose={noop} />; }
 export function ShellStep() {

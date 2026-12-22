@@ -26,6 +26,8 @@ export type PlanAnswer = {
   plan: RunPlan | null;
   /** The host's reading of it; a host that sends none leaves the card to read the document alone. */
   view?: PlanView | null;
+  /** How a plan of this master begins now; a host from before plans began by themselves sends none: by his Start. */
+  begins?: "now" | "starter" | "ask";
   /** Slice P5. */
   warnings?: PlanWarning[];
   /** Slice P5: when the batch is done, as words ("about 11:40 PM"). */

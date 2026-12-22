@@ -1547,11 +1547,12 @@ export function startedByHim(get: (id: string) => (ProvenanceRow & Pick<SessionM
 /**
  * How a master's run plan begins where he has not asked to press Start himself (docs/agents/run-plan.md "Beginning"):
  * `now` for a master he started, and for one a master of his started once every batch above it has begun; `starter` until
- * then; `ask` for any other, whose line does not go back to his press: it waits for his Start. `begun` says whether a
+ * then; `ask` for any other, whose line does not go back to his press: it waits for his Start, unless he set this very
+ * master to start by itself (`askPlan: false` on its own row, which only his press writes). `begun` says whether a
  * master's own plan has begun, or that it keeps none.
  */
-export function planBegins(get: Parameters<typeof startedByHim>[0], begun: (masterId: string) => boolean, id: string): 'now' | 'starter' | 'ask' {
-  if (!startedByHim(get, id)) return 'ask'
+export function planBegins(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'isMaster'> & Partial<Pick<SessionMeta, 'threadRules'>>) | null | undefined, begun: (masterId: string) => boolean, id: string): 'now' | 'starter' | 'ask' {
+  if (!startedByHim(get, id)) return get(id)?.threadRules?.standing?.askPlan === false ? 'now' : 'ask'
   for (let up = get(id)?.startedBy; up; up = get(up)?.startedBy) if (!begun(up)) return 'starter'
   return 'now'
 }

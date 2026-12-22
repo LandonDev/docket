@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { BatchState } from "@server/shared/contract-batch";
+import type { RunPlanResult } from "@server/shared/contract-runplan";
 import { ownAfterEdit, type EffectiveRules } from "@server/shared/standingRules";
 import { registry } from "../../../lib/connection";
 import { useEnvironmentStatus } from "../../../lib/connection/status";
@@ -58,6 +59,23 @@ export function MasterRulesDialog({
     };
   }, [ask, host, masterId]);
 
+  // How this master's run plan begins is the host's to say: its line of starters decides as much as its rules.
+  const asksPlans = mayStanding && !!master && (features?.includes("rules.askPlan") ?? false);
+  const [plans, setPlans] = useState<"starts" | "asks" | "none" | null>(null);
+  useEffect(() => {
+    if (!asksPlans) return;
+    let live = true;
+    const link = registry.link(host);
+    if (!link) return setPlans("none");
+    link.request<RunPlanResult>("runPlan.get", { masterId }).then(
+      (answer) => live && setPlans(answer.begins ? (answer.begins === "ask" ? "asks" : "starts") : "none"),
+      () => live && setPlans("none"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [asksPlans, host, masterId]);
+
   const steps = given ?? (asked === "none" ? null : asked);
   const waiting = ask && asked === null;
   const showSteps = maySteps && (!!steps || waiting);
@@ -80,7 +98,7 @@ export function MasterRulesDialog({
   return (
     <RulesDialog
       {...(showSteps ? { rules: steps ?? null, loading: !steps, onSave: onSaveRules ?? ((rules: Partial<Rules>) => setBatchRules(host, masterId, rules)) } : {})}
-      {...(mayStanding ? { standing: { inherited: inheritedBy(master, metaOf), effective: effectiveOf(master, metaOf), master, work: isWorkThread(master), plans: features?.includes("rules.askPlan") ?? false, onSave: saveStanding } } : {})}
+      {...(mayStanding ? { standing: { inherited: inheritedBy(master, metaOf), effective: effectiveOf(master, metaOf), master, work: isWorkThread(master), ...(asksPlans && plans !== "none" ? { plans } : {}), onSave: saveStanding } } : {})}
       tab={tab}
       onClose={onClose}
     />

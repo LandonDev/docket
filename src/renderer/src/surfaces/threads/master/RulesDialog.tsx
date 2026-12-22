@@ -66,8 +66,8 @@ export type StandingProps = {
   master: Pick<SessionMeta, "environmentId" | "provider" | "model" | "reasoning" | "context1m">;
   /** A job's master that runs in no repo: its threads run on Work's providers alone. */
   work?: boolean;
-  /** The host keeps whether a run plan waits for his Start. */
-  plans?: boolean;
+  /** How this master's run plan begins, by the host's own answer; null while it is read, absent where the host keeps no such rule. */
+  plans?: "starts" | "asks" | null;
   /** The rules as edited, and as the form opened on them: the caller writes the fields that differ. */
   onSave: (edited: EffectiveRules, opened: EffectiveRules) => Promise<void>;
 };
@@ -143,7 +143,9 @@ function RulesForm({
   const panels = useRef<HTMLDivElement>(null);
 
   const steps = rules ? stepsOf(rules) : [];
-  const edited = form && opened ? rulesOfForm(form, opened) : null;
+  // The run plan's row opened on what the host says of this master, which its rules alone do not (a helper started it).
+  const base = opened && standing?.plans ? { ...opened, askPlan: standing.plans === "asks" } : opened;
+  const edited = form && base ? rulesOfForm(form, base) : null;
   // The part that holds Save: where it is the one on screen the button rests, else a press goes to it.
   const fault: RulesTab | null = rules && !stepsValid(steps) ? "done" : form && edited === null ? "threads" : null;
   const waiting = hasSteps && !rules && tab === "done";
@@ -162,7 +164,7 @@ function RulesForm({
     setError(null);
     let threads = savedAs !== null;
     try {
-      const before = savedAs ?? opened;
+      const before = savedAs ?? base;
       if (standing && before && edited && !sameStanding(before, edited)) {
         await standing.onSave(edited, before);
         threads = true;
@@ -311,11 +313,12 @@ function ThreadsFields({ form, setForm, standing }: { form: StandingForm; setFor
             onChange={(v) => set("tests", v)}
           />
         </FieldRow>
-        {standing.plans ? (
+        {standing.plans !== undefined ? (
           <FieldRow label="Run plan">
             <ChoiceToggle
               label="Run plan"
-              value={form.askPlan ? "asks" : "starts"}
+              value={form.askPlan === null ? (standing.plans ?? "") : form.askPlan ? "asks" : "starts"}
+              disabled={standing.plans === null}
               options={[
                 { value: "starts", label: "Starts by itself" },
                 { value: "asks", label: "Asks you first" },
