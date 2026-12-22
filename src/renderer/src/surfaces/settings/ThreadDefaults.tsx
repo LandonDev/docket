@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { inOrder, type HostSettings, type HostsState } from "@shared/hostOrder";
+import { balanceOn, inOrder, type HostSettings, type HostsState } from "@shared/hostOrder";
 import { PlanSettingsEditor } from "../../chrome/PlanSettingsFields";
 import { ThreadDefaultsEditor } from "../../chrome/ThreadDefaultsDialog";
 import { registry } from "../../lib/connection";
@@ -10,6 +10,7 @@ import { useComputerName, useComputerNames } from "../../lib/settings/computerNa
 import { useHostRead } from "../../lib/connection/hostRead";
 import { homeNote } from "../../lib/settingsHome";
 import { ChoiceSelect } from "../../components/choice-select";
+import { SettingSwitch } from "../../components/setting-switch";
 import { SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
 import { ValueWords } from "./parts/ValueWords";
@@ -53,8 +54,9 @@ export function ThreadDefaultsPage() {
 const ANY_MAC = "";
 
 /**
- * New threads → Computers (docs/agents/settings.md): the order a thread meant for a Mac takes his own computers in, and
- * the Mac a new release builds on (`hosts.order`, `hosts.releaseMac`, kept on the box). Drawn only once the box
+ * New threads → Computers (docs/agents/settings.md): the order a thread meant for a Mac takes his own computers in,
+ * whether a batch's threads are spread over them by load ("Balance across my computers", on unless he turns it off), and
+ * the Mac a new release builds on (`hosts.order`, `hosts.balance`, `hosts.releaseMac`, kept on the box). Drawn only once the box
  * names two or more computers to order; until then, and when the read fails, nothing: there is nothing to choose. A key
  * that may not change the set reads the words alone, and the box out of reach holds both controls.
  */
@@ -64,6 +66,7 @@ function ComputersSection() {
   const may = useLinkMay(link.environmentId, "hosts.set", { settings: null });
   const nameOf = useComputerNames();
   const saved = useSaved();
+  const balanced = useSaved();
   const [ordering, setOrdering] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const state = read.value;
@@ -91,6 +94,18 @@ function ComputersSection() {
         onOpen={may && !blocked ? () => setOrdering(true) : undefined}
         openLabel="Change the order of computers"
       />
+      <SettingRow id="defaults.balance" saved={may ? balanced : undefined} description="A batch's threads start on the first computer with room.">
+        {may ? (
+          <SettingSwitch
+            label="Balance across my computers"
+            on={balanceOn(state.settings)}
+            disabled={blocked}
+            onChange={(on) => balanced.run(() => write({ ...state.settings, balance: on }))}
+          />
+        ) : (
+          <ValueWords>{balanceOn(state.settings) ? "On" : "Off"}</ValueWords>
+        )}
+      </SettingRow>
       {options.length > 1 ? (
         <SettingRow id="defaults.releaseMac" saved={may ? saved : undefined} description="A new release builds and signs there.">
           {may ? (

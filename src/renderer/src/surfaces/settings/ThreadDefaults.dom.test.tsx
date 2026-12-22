@@ -1251,6 +1251,28 @@ describe("Computers: the order and the release Mac", () => {
     expect(state.hostsSet).toHaveBeenCalledWith({ order: ["env_box"], releaseMac: "env_mini" });
   });
 
+  it("Balance across my computers is on until he turns it off, and saves with the order kept", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: ["env_box"], releaseMac: null };
+    render(<ThreadDefaultsPage />);
+    const balance = await screen.findByRole("switch", { name: "Balance across my computers" });
+    expect(balance.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("A batch's threads start on the first computer with room.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(balance);
+    });
+    await flush();
+    expect(state.hostsSet).toHaveBeenCalledWith({ order: ["env_box"], releaseMac: null, balance: false });
+    expect(screen.getByRole("switch", { name: "Balance across my computers" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("reads Balance as stored: off stays off", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: [], releaseMac: null, balance: false } as typeof state.hostSettings;
+    render(<ThreadDefaultsPage />);
+    expect((await screen.findByRole("switch", { name: "Balance across my computers" })).getAttribute("aria-checked")).toBe("false");
+  });
+
   it("opens Order of computers and writes the order it saves", async () => {
     state.computers = TWO;
     render(<ThreadDefaultsPage />);
