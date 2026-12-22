@@ -2,7 +2,8 @@ import { z } from 'zod'
 import type { SessionMeta } from '@shared/events'
 import { browserHooks, type BrowserHost } from './hooks'
 import { farBrowserHooks } from './remote'
-import { browserBarred, BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, callBrowser, pageThread, READ_TOOLS, SIGN_IN_TOOL_NAMES, signInOn, type BrowserResult, type BrowserToolName } from './tools'
+import type { JobGuard } from './desktop/engine'
+import { browserBarred, BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, callBrowser, jobGuard, listedFor, pageThread, SIGN_IN_TOOL_NAMES, signInOn, type BrowserResult, type BrowserToolName } from './tools'
 
 /**
  * The browser's tools for a Codex, Muse or Antigravity thread, through the app bridge (docs/agents/browser.md "Every
@@ -17,7 +18,7 @@ export interface BrowserRoute {
   at: string | null
   /** what browser_open's text adds for a page on another computer, or '' */
   note: string
-  call(threadId: string, name: string, args: Record<string, unknown>, reviewer: boolean): Promise<BrowserResult>
+  call(threadId: string, name: string, args: Record<string, unknown>, reviewer: boolean, job?: JobGuard): Promise<BrowserResult>
 }
 
 type Meta = Pick<SessionMeta, 'id' | 'parentId'>
@@ -26,17 +27,21 @@ type MetaOf = (id: string) => Meta | null | undefined
 /** This computer's engine as a route, or null where pages cannot open here. */
 export function localRoute(host: BrowserHost | null = browserHooks.current): BrowserRoute | null {
   if (!host || host.refusal()) return null
-  return { at: null, note: '', call: (threadId, name, args, reviewer) => callBrowser(host, threadId, name, args, reviewer) }
+  return { at: null, note: '', call: (threadId, name, args, reviewer, job) => callBrowser(host, threadId, name, args, reviewer, undefined, job) }
 }
 
-/** A thread's route: this computer first, else the linked computer its pages are placed on (place.ts), else none. */
+/** A thread's route: this computer first, else the linked computer its pages are placed on (place.ts), else none; a job's thread this computer alone, where its sends are held. */
 export function browserRouteOf(session: Meta, metaOf: MetaOf): BrowserRoute | null {
   if (browserBarred(session, metaOf as never)) return null
+  if (jobGuard(session, metaOf as never)) return localRoute()
   return localRoute() ?? farBrowserHooks.current?.routeFor(session.id, pageThread(session, metaOf)) ?? null
 }
 
-/** Why a Work thread, a marked thread or one under them gets no browser here. */
-export const BROWSER_FENCED = "refused: this thread's browser is Work's, not the app's (the Work mount and the Outbox hold its acts)"
+/** Whether this thread's pages open on this computer in the app's own pane: Work's two tools of the same names then go by others (`WORK_BROWSER_NAMES`). */
+export const pagesHere = (session: Meta, metaOf: MetaOf): boolean => !browserHooks.box && !!localRoute() && !browserBarred(session, metaOf as never)
+
+/** Why a thread inside the fence gets no browser here (`browserBarred`). */
+export const BROWSER_FENCED = 'refused: this thread has no browser here'
 
 /**
  * The bridge's texts. The full listing (6.6 KB on 2026-12-19) passes the plan's 6,000 bytes for the whole browser, and
@@ -66,8 +71,8 @@ export interface ListedTool {
 }
 
 /** The listing itself: a reviewer's reads alone; `note` follows browser_open's text for pages on another computer. */
-export function browserBridgeList(reviewer: boolean, note = '', signIn = false): ListedTool[] {
-  return [...BROWSER_TOOL_NAMES, ...(signIn ? SIGN_IN_TOOL_NAMES : [])].filter((name) => !reviewer || READ_TOOLS.has(name)).map((name) => ({
+export function browserBridgeList(reviewer: boolean, note = '', signIn = false, job = false): ListedTool[] {
+  return listedFor([...BROWSER_TOOL_NAMES, ...(signIn ? SIGN_IN_TOOL_NAMES : [])], reviewer, job).map((name) => ({
     name,
     description: BROWSER_BRIDGE_LINES[name] + (name === 'browser_open' ? note : ''),
     inputSchema: z.toJSONSchema(z.object(BROWSER_SHAPES[name] as z.ZodRawShape)) as Record<string, unknown>
@@ -77,7 +82,7 @@ export function browserBridgeList(reviewer: boolean, note = '', signIn = false):
 /** app.browserTools: the thread's list, or none where its pages can open nowhere. */
 export function appBrowserTools(session: SessionMeta, metaOf: MetaOf, route: BrowserRoute | null = browserRouteOf(session, metaOf)): { tools: ListedTool[] } {
   if (browserBarred(session, metaOf as never)) return { tools: [] }
-  return { tools: route ? browserBridgeList(session.agentType === 'reviewer', route.note, signInFor(route)) : [] }
+  return { tools: route ? browserBridgeList(session.agentType === 'reviewer', route.note, signInFor(route), !!jobGuard(session, metaOf as never)) : [] }
 }
 
 /** A tool's arguments, checked against its own shape: an undeclared argument (a `threadId`, a `sessionId`) is refused. */
@@ -99,5 +104,5 @@ export async function appBrowserCall(session: SessionMeta, metaOf: MetaOf, p: { 
   if (!checked.ok) return { text: checked.text }
   const reviewer = session.agentType === 'reviewer'
   if (!route) return { text: (browserHooks.current?.refusal() ?? null) || 'refused: no computer of his that opens pages is awake' }
-  return route.call(pageThread(session, metaOf), p.tool, checked.args, reviewer)
+  return route.call(pageThread(session, metaOf), p.tool, checked.args, reviewer, jobGuard(session, metaOf as never))
 }

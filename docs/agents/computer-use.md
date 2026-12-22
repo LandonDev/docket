@@ -294,10 +294,22 @@ The service uses physical pixels for window geometry and input at every Windows 
   one thread offer a grant on the card he pressed, for that thread alone,
   never for money (`EARN_AT_COMPUTER`, outbox/computerGrant.ts;
   [work-outbox.md](work-outbox.md) "A computer act"). A code thread is
-  untouched. A box thread's act is
-  judged on the Mac (`hold.work` on `mac.computer`) and answers
-  `HELD_UNAVAILABLE` when outward; the box sends such an act only to a Mac
-  that offers `computer-hold`.
+  untouched.
+- **A send prepared on a Mac from the box.** A box thread's act is judged on
+  the Mac (`hold.work` on `mac.computer`; the box sends one only to a Mac
+  that offers `computer-hold`). An outward one runs nothing there: the Mac
+  answers `held` (`MacHeldAct`: the window, its picture, the mark, the
+  targets) and the box writes it in the Outbox where the thread runs, its
+  card ending "on <the Mac's name>" (`via: 'mac'`, bridge.ts `held`). His
+  press goes back as `hold.pressed` (`ComputerBridge.press`) to that Mac,
+  whatever Mac the thread uses now, and runs that one call through
+  `ctx.pressed`, bound to the window's id; a Mac whose app started again
+  since (`boot`) finds the window by its title, and a browser's then reads
+  stale. No link, the Mac's bridge or computer use off, and a money act
+  under Away read failed, not sent, and a plain press tries again. A link
+  lost after the call left reads failed with its end unknown. No picture
+  stays on the Mac. A Mac that does not offer `computer-keeps` answers
+  `HELD_UNAVAILABLE` as before. Held by remote/macHold.test.ts.
 - **Microsoft Forms is not a page to drive.** Only the msform tools reach
   Forms (docs/agents/work-msforms.md). In a Work thread, on a Mac or a PC
   (and in the Windows VM), every step that sends input to a browser takes a

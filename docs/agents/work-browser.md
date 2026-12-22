@@ -55,6 +55,9 @@ the existing Work arguments below. See [browser.md](browser.md).
   same item), records the site (its address without query or fragment, so a
   sign-in link's code reaches no client), clears `needs`, and keeps the sources only
   while the agent stays on the same site (host). While he drives it answers `OWNER_DRIVES`.
+- On a Mac or a PC where the thread has the app's own browser pane
+  ([browser.md](browser.md) "A job's thread"), these two are listed as
+  `browser_show` and `browser_show_needs_you`.
 - `browser_needs_you {needs}`: a sign in, a password, a second factor, a
   captcha. The bar turns amber with his words and Take over. The agent never
   types a password: in a Work thread text into a password field asks a card
@@ -358,9 +361,6 @@ cannot enforce that fence, run the browsers under a separate Unix user.
 
 ## Not built here
 
-- Holding a box thread's act on the Mac (a Mac-side row the box presses
-  over the peer link): a box thread's computer act on the Mac is refused,
-  not held (milestone 10).
 - A computer call already running when he takes over finishes; the stop
   ends the turn's session after it, and the gate below refuses the next one.
 - The Mac locked: the canvas shows no "As it was at" line for a locked Mac.

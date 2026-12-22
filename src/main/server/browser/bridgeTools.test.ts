@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { BROWSER_NO_PICTURE, bridgeFor, browserResult } from '../../../../scripts/app-mcp-bridge.mjs'
 import { appBrowserCall, appBrowserTools, browserArgs, browserBridgeList, BROWSER_FENCED, localRoute, type BrowserRoute } from './bridgeTools'
 import { BOX_TOOL_NAMES, BROWSER_TOOL_NAMES } from './shapes'
 import { FAR_WORDS } from './remote'
+import { configureComputerHold } from '../computer/run'
+import { configureOpenServers } from '../openServers'
 
 vi.mock('../lookPorts', () => ({ lookPorts: () => [] }))
 
@@ -50,7 +52,29 @@ describe("the browser's tools through the app bridge", () => {
   })
 })
 
-describe('a fenced thread', () => {
+describe('a job\'s thread', () => {
+  const rows: Record<string, SessionMeta> = {
+    work: meta('work', { scope: 'work' } as Partial<SessionMeta>),
+    helper: meta('helper', { parentId: 'work', scope: 'work' } as Partial<SessionMeta>)
+  }
+  const of = (id: string) => rows[id]
+  afterEach(() => {
+    configureComputerHold(null)
+    configureOpenServers(null)
+  })
+
+  it('is listed the browser, and its call goes to its root\'s pages with what keeps its sends', async () => {
+    configureComputerHold({ hold: () => 'Held' })
+    configureOpenServers({ jobOf: () => ({ id: 'job', sector: 'lab' }), settings: () => ({}) } as never)
+    const jobs: unknown[] = []
+    const route: BrowserRoute = { at: null, note: '', call: async (threadId, name, _args, _reviewer, job) => (jobs.push([threadId, job?.thread]), { text: name }) }
+    expect(appBrowserTools(rows.helper!, of, route).tools.map((t) => t.name)).toEqual([...BROWSER_TOOL_NAMES])
+    expect((await appBrowserCall(rows.helper!, of, { tool: 'browser_read', args: {} }, route)).text).toBe('browser_read')
+    expect(jobs).toEqual([['work', 'helper']])
+  })
+})
+
+describe('a thread inside the fence with nothing to keep its sends', () => {
   it('is listed no browser tool, and its call is refused before any route is asked', async () => {
     const route = recording()
     const fenced: Record<string, SessionMeta> = {

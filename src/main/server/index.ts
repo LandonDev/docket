@@ -212,6 +212,7 @@ import { MergeReviews, mergeReviews, setMergeReviews } from './mergeReview'
 import { atFirstWrite, fastForwardMerge, treesRootOf } from './mergeBranch'
 import { MacThreadTokens, MacTools, macToolsHooks, rebootWhenSettled } from './macTools'
 import type { AppRef } from '@shared/computer/protocol'
+import type { ComputerToolName } from '@shared/computer/tools'
 import { computerUnavailable } from './computer/binary'
 import { computerHooks, type ComputerHost } from './computer/mcp'
 import type { VmPreviews } from './work/winvm/picture'
@@ -236,7 +237,7 @@ import { screenEnvOf } from '@shared/video/screen'
 import { VideoPublisher, judgeWatch, machineKind } from './video/publisher'
 import { ComputerService } from './computer/service'
 import { ComputerSessions } from './computer/sessions'
-import { configureHeldComputer, configureScreenDriven } from './computer/run'
+import { configureHeldComputer, configureScreenDriven, HELD_STALE } from './computer/run'
 import { configureDriveSessions, driveComputer } from './computer/drive'
 import { ComputerHistory, KEEP_PICTURES_SETTING, historyPicturesFromEnv, historyRoot } from './computer/history'
 import { ComputerHistoryRpc, handleComputerHistory } from './computer/historyRpc'
@@ -3579,7 +3580,10 @@ export async function startServer(
       const far = parseMacComputerKey(threadId)
       if (far) return browserCalls.jarOf(threadId) ?? undefined
       const m = registry.get(threadId)
-      return m ? registry.awayKeyOf?.(m) : undefined
+      const key = m ? registry.awayKeyOf?.(m) : undefined
+      // A job's thread in a repo signs in to a jar of its own: a plain thread of that repo, whose sends no hold keeps,
+      // never inherits a sign-in made under one (the box's rule, browser/box/spaces.ts `browserWorkspace`).
+      return key && m?.linkFrom?.by === 'thread' ? `fenced:${JSON.stringify([key, m.linkFrom.host, m.linkFrom.workspaceId])}` : key
     },
     own: (url) => {
       try {
@@ -3594,8 +3598,15 @@ export async function startServer(
       return [...(m.projectId || m.workspaceId ? [m.cwd] : []), ...attachmentDirsOf(threadId), browserDownloads(threadId)].filter(Boolean)
     },
     downloads: (threadId) => (parseMacComputerKey(threadId) ? farDownloads(options.dataDir ?? dirname(dbPath), threadId) : registry.get(threadId) ? browserDownloads(threadId) : ''),
+    pictures: (threadId) => {
+      const m = registry.get(threadId)
+      return m ? join(attachmentDir(m), 'computer') : ''
+    },
     title: (threadId) => registry.get(threadId)?.title ?? ''
   }
+  // A held step on a page of the pane is carried out by the engine that holds the page (browser/desktop/engine.ts). After
+  // a restart no page of the last run is open, so its row is out of date.
+  configureHeldComputer('page', { unavailable: () => null, run: async () => ({ steps: [], shots: [], body: HELD_STALE, isError: true, stale: true as const }) })
   // An archived thread's pages close (the engine sets the hook once it has made a page).
   registry.onMeta((m) => {
     if (m.archived) browserHooks.closeThread?.(m.id)
@@ -3650,6 +3661,12 @@ export async function startServer(
         keep: (id, mac) => void macTools.setThread(id, mac)
       }),
       trace: process.env.TEMP_CODE_COMPUTER_TRACE === '1'
+    })
+    // A held act on a linked Mac's screen is carried out there from its row, his press the only thing that sends it (work/outbox/ctx.ts).
+    configureHeldComputer('mac', {
+      unavailable: (mac) => bridge.heldUnavailable(mac),
+      run: (threadId, tool, args, pressed, mac) =>
+        mac ? bridge.press(threadId, tool as ComputerToolName, args, pressed, mac) : Promise.resolve({ steps: [], shots: [], body: bridge.heldUnavailable(undefined), isError: true, notSent: true as const })
     })
     peerCalls.onOffers((id, offers) => bridge.offersChanged(id, offers))
     peerCalls.onDrop((id) => bridge.linkDown(id))

@@ -71,6 +71,7 @@ import {
   MAC_BRIDGE_MAX_COMPUTER_CAP,
   MAC_COMPUTER_CODE_OFFER,
   MAC_COMPUTER_HOLD_OFFER,
+  MAC_COMPUTER_KEEPS_OFFER,
   MAC_COMPUTER_OFFER,
   MAX_COMPUTER_PREFIX,
   isMacComputerPeerMethod
@@ -442,7 +443,7 @@ type Remember = MacDecideRemember
 export const bridgeOffers = (forwarded: boolean, computer: boolean): string[] => [
   MAC_BRIDGE_OFFER,
   ...(forwarded ? [BRIDGE_FORWARD_OFFER] : []),
-  ...(computer ? [MAC_COMPUTER_OFFER, MAC_COMPUTER_HOLD_OFFER, MAC_COMPUTER_CODE_OFFER] : [])
+  ...(computer ? [MAC_COMPUTER_OFFER, MAC_COMPUTER_HOLD_OFFER, MAC_COMPUTER_KEEPS_OFFER, MAC_COMPUTER_CODE_OFFER] : [])
 ]
 
 export class MacBridge {

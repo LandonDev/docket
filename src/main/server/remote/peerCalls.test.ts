@@ -524,7 +524,7 @@ describe('host facts on the wire (hostFacts.ts)', () => {
   it('accepts all 17 offers from a 1.0.529 Mac with computer use on', () => {
     const register = schemaOf(MacBridgeRequestSchemas, 'peer.register')
     const offers = [
-      'mac-bridge', 'mac-bridge.forward', 'computer', 'computer-hold', 'computer-code',
+      'mac-bridge', 'mac-bridge.forward', 'computer', 'computer-hold', 'computer-keeps', 'computer-code',
       'threads', 'threads.startOnce', 'threads.reach', 'threads.startAgain', 'devices', 'publish',
       'addon-sign-in', 'relay', 'video', 'ports', 'threads.move', 'threads.projectSector'
     ]

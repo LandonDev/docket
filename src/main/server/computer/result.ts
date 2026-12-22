@@ -35,6 +35,10 @@ export interface ComputerToolOutcome {
   isError: boolean
   /** the host's own refusal, by kind: the thread's journal words it for the person (computer/history.ts); never part of the answer */
   refused?: HostErrorKind
+  /** a pressed act whose window no longer holds what he was shown: nothing ran, and no press can bring it back */
+  stale?: true
+  /** a pressed act refused before it reached the computer it runs on: nothing ran, and a plain press may try again */
+  notSent?: true
 }
 
 export interface StepsResult {

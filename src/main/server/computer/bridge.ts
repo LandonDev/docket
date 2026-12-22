@@ -2,7 +2,7 @@ import { fencedSession } from '@shared/work/ids'
 import { randomBytes } from 'node:crypto'
 import { approvalLine } from '@shared/approvalLine'
 import type { ComputerSessionRow } from '@shared/contract-computer'
-import { MAC_BRIDGE_OFFER } from '@shared/contract-macbridge'
+import { MAC_BRIDGE_OFF, MAC_BRIDGE_OFFER } from '@shared/contract-macbridge'
 import {
   COMPUTER_BAD_ANSWER,
   COMPUTER_BRIDGE_IDLE_CLOSE_MS,
@@ -14,10 +14,15 @@ import {
   ComputerPeerProgressSchema,
   MAC_COMPUTER_CODE_OFFER,
   MAC_COMPUTER_HOLD_OFFER,
+  MAC_COMPUTER_KEEPS_OFFER,
   MAC_COMPUTER_OFFER,
   askingWords,
   bridgedDeadlineMs,
+  COMPUTER_SWITCH_OFF,
+  computerUnavailableOnMac,
   type ComputerPeerAnswer,
+  type MacComputerCallArgs,
+  type MacHeldAct,
   type MacComputerEndArgs,
   macLacksReader,
   type MacComputerReaderResult
@@ -36,7 +41,7 @@ import type { MacThreadTokens } from '../macTools'
 import { OfflineError } from '../threadResources'
 import { isSoftCancel, type CallReader } from './pending'
 import { refusal, type ComputerToolOutcome, type LandedShot } from './result'
-import { abortedLine, AWAY_PASSWORD, checkComputerCall, ownerDrivesLine, threadAsked, type ComputerToolContext } from './run'
+import { abortedLine, AWAY_PASSWORD, canHold, checkComputerCall, HELD_UNAVAILABLE, holdForPress, ownerDrivesLine, threadAsked, type ComputerToolContext, type HeldComputerCall, type HeldMac } from './run'
 import { landShotBytes, nextShotNumber } from './shots'
 import { bridgeLegs, bridgeOverhead, timingLine, type BridgeStamps } from '@shared/computer/bridgeTiming'
 import { currentLag, recordComputerSpan } from '../stalls'
@@ -178,6 +183,30 @@ interface ThreadBridge {
 export const WORK_MAC_TOO_OLD =
   "refused: the app on that Mac is older than the hold on a job's sends, so it would carry out this step unjudged. Update the Mac's app; until then this thread can read the Mac's screen and nothing more."
 
+/** The Mac's own refusals before it does anything (its bridge or its computer use off, Away on a money act): his press may be made again. */
+const refusedThere = (err: unknown): boolean => {
+  const said = err instanceof Error ? err.message : String(err)
+  return [MAC_BRIDGE_OFF, COMPUTER_SWITCH_OFF, MAC_AWAY_REFUSAL].includes(said) || said.startsWith(computerUnavailableOnMac(''))
+}
+
+/** What a job's thread's call says of the hold: judged there, kept here when both ends can, and his press when it is one. */
+const holdOf = (id: string, keeps: boolean, his: { pressed: NonNullable<ComputerToolContext['pressed']>; mac: HeldMac } | undefined): NonNullable<MacComputerCallArgs['hold']> => ({
+  work: true,
+  ...(threadAsked(id) ? { asked: true as const } : {}),
+  ...(keeps && !his ? { keeps: true as const } : {}),
+  ...(his
+    ? {
+        pressed: {
+          mark: his.pressed.mark,
+          targets: his.pressed.targets,
+          ...(his.pressed.confirm !== undefined ? { confirm: his.pressed.confirm } : {}),
+          boot: his.mac.boot,
+          ...(his.mac.windowId !== undefined ? { windowId: his.mac.windowId } : {})
+        }
+      }
+    : {})
+})
+
 export class ComputerBridge {
   private readonly threads = new Map<string, ThreadBridge>()
   private readonly rowListeners = new Set<(rows: ComputerSessionRow[]) => void>()
@@ -282,6 +311,35 @@ export class ComputerBridge {
     })
   }
 
+  /**
+   * His press on an act a Mac held for this host's thread (`held` below): the call runs there as it was held, behind the
+   * thread's own queue, bound to the window he was shown. A Stop, a pause and his own hands on the pane do not refuse it:
+   * the press is his. What was refused before it left this host says so (`notSent`), so a plain press may try again.
+   */
+  press(threadId: string, tool: ComputerToolName, args: Record<string, unknown>, pressed: NonNullable<ComputerToolContext['pressed']>, mac: HeldMac): Promise<ComputerToolOutcome> {
+    const startedAt = this.clock.now()
+    const t = this.thread(threadId)
+    this.disarmIdle(t)
+    const job = t.queue.then(async () => {
+      try {
+        return await this.dispatch(t, { threadId }, tool, args, startedAt, { pressed, mac })
+      } catch (err) {
+        this.log(`thread=${threadId}: his press on a held act failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`)
+        return refusal(`the computer call failed: ${err instanceof Error ? err.message : String(err)}`)
+      } finally {
+        this.armIdle(t)
+      }
+    })
+    t.queue = job
+    return job
+  }
+
+  /** Why his press cannot reach a Mac now, in his words, or null. */
+  heldUnavailable(mac: HeldMac | undefined): string | null {
+    if (!mac) return 'This step does not say which computer it waits on. Ask the thread again.'
+    return this.deps.calls.online(mac.id, MAC_COMPUTER_KEEPS_OFFER) ? null : `${mac.name} is not awake and linked now. Press again once it is.`
+  }
+
   /** What refuses a call before it reaches the Mac: given up, Stopped this turn, paused, the owner driving its pane (Take over), no Mac, the Mac offline. */
   private refusalFor(id: string, signal: AbortSignal | undefined): string | null {
     const given = abortedLine(signal)
@@ -301,16 +359,25 @@ export class ComputerBridge {
     return this.threads.get(sessionId)?.heldWords ?? null
   }
 
-  private async dispatch(t: ThreadBridge, ctx: BridgedCallContext, tool: ComputerToolName, args: Record<string, unknown>, startedAt: number): Promise<ComputerToolOutcome> {
+  private async dispatch(
+    t: ThreadBridge,
+    ctx: BridgedCallContext,
+    tool: ComputerToolName,
+    args: Record<string, unknown>,
+    startedAt: number,
+    /** his press on an act a Mac held: it goes to that Mac, whatever Mac the thread uses now */
+    his?: { pressed: NonNullable<ComputerToolContext['pressed']>; mac: HeldMac }
+  ): Promise<ComputerToolOutcome> {
+    const refuse = (line: string): ComputerToolOutcome => ({ ...refusal(line), ...(his ? { notSent: true as const } : {}) })
     const id = t.id
     // nothing goes to the Mac unread: a call left pending waits here for someone to read it
     const reader = ctx.reader
     if (reader && !reader.present() && ctx.signal) await reader.whenPresent(ctx.signal)
     // the same refusals again: a call can be given up, Stopped or paused while it waits behind another
-    const late = this.refusalFor(id, ctx.signal)
-    if (late) return refusal(late)
+    const late = his ? this.heldUnavailable(his.mac) : this.refusalFor(id, ctx.signal)
+    if (late) return refuse(late)
     const stamps = { startedAt, dispatchedAt: this.clock.now(), sentAt: 0, repliedAt: 0 }
-    const mac = this.deps.macPeerOf(id)!
+    const mac = his ? his.mac.id : this.deps.macPeerOf(id)!
     const meta = this.deps.sessions.get(id)
     const permission = ctx.permission?.() ?? meta?.permission ?? 'safe'
     // An act of a thread that carries a job is judged by the Mac's own read of the screen, whatever the model flagged
@@ -320,12 +387,15 @@ export class ComputerBridge {
     // A queued call may outlive the job's permission to use this Mac.
     if (work && this.deps.mayUseDesktop) {
       try {
-        if (!await this.deps.mayUseDesktop(meta, mac)) return refusal('This job’s settings do not allow that Mac. He can turn it on there: Computer use on, in Project settings.')
-      } catch (err) { return refusal(err instanceof Error ? err.message : 'Could not check this job’s Work settings.') }
-      const stopped = this.refusalFor(id, ctx.signal)
-      if (stopped || this.deps.macPeerOf(id) !== mac) return refusal(stopped ?? 'The Mac changed. Try again.')
+        if (!await this.deps.mayUseDesktop(meta, mac)) return refuse('This job’s settings do not allow that Mac. He can turn it on there: Computer use on, in Project settings.')
+      } catch (err) { return refuse(err instanceof Error ? err.message : 'Could not check this job’s Work settings.') }
+      // (his press goes to the Mac that read the act, whatever the thread did since)
+      const stopped = his ? null : this.refusalFor(id, ctx.signal)
+      if (!his && (stopped || this.deps.macPeerOf(id) !== mac)) return refusal(stopped ?? 'The Mac changed. Try again.')
     }
-    if (work && tool !== 'computer_observe' && !this.deps.calls.online(mac, MAC_COMPUTER_HOLD_OFFER)) return refusal(WORK_MAC_TOO_OLD)
+    if (work && tool !== 'computer_observe' && !this.deps.calls.online(mac, MAC_COMPUTER_HOLD_OFFER)) return refuse(WORK_MAC_TOO_OLD)
+    // What that Mac may not carry out waits in this host's Outbox, once it can say what it held.
+    const keeps = work && canHold() && this.deps.calls.online(mac, MAC_COMPUTER_KEEPS_OFFER)
     // His one-time code is asked on the Mac's own card (remote/macComputer.ts askCode); a Mac without it is told nothing
     // it cannot do, and the thread asks him in words, as B8's refusal says.
     if (tool === 'computer_act' && args.code === true && !this.deps.calls.online(mac, MAC_COMPUTER_CODE_OFFER)) return refusal(CODE_LINES.bridged)
@@ -361,14 +431,14 @@ export class ComputerBridge {
     // the thread's workspace by this host's word: the Mac asks its own Away switch of that workspace
     const space = this.deps.spaceOf?.(id)
     try {
-      const raw = await this.deps.pause.guard({ sessionId: id, macPeer: mac, method: 'mac.computer', waitMs: 0, whilePaused: 'refuse' }, (callId) => {
+      const raw = await this.deps.pause.guard({ sessionId: id, macPeer: mac, method: 'mac.computer', waitMs: 0, whilePaused: 'refuse', ...(his ? { pressed: true } : {}) }, (callId) => {
         inflight.callId = callId
         if (given) return Promise.reject(new Error(abortedLine(ctx.signal) ?? hostErrorLine('cancelled')))
         stamps.sentAt = this.clock.now()
         return this.deps.calls.call<unknown>(
           mac,
           'mac.computer',
-          { thread: { id, title: meta?.title ?? '', permission, ...(space ? { space } : {}) }, args: { call, turn: `${this.boot}:${t.turn}`, rootId: this.deps.pause.rootOf(id), features: [...BOX_READS], ...(work ? { hold: { work: true, ...(threadAsked(id) ? { asked: true } : {}) } } : {}) } } as never,
+          { thread: { id, title: meta?.title ?? '', permission, ...(space ? { space } : {}) }, args: { call, turn: `${this.boot}:${t.turn}`, rootId: this.deps.pause.rootOf(id), features: [...BOX_READS], ...(work || his ? { hold: holdOf(id, keeps, his) } : {}) } } as never,
           bridgedDeadlineMs(call),
           { callId, onProgress: (frame) => this.progress(t, inflight, frame.chunk) }
         )
@@ -376,7 +446,8 @@ export class ComputerBridge {
       stamps.repliedAt = this.clock.now()
       return await this.answer(t, meta, call, raw, inflight, stamps)
     } catch (err) {
-      return this.failure(t, call, err)
+      const out = this.failure(t, call, err)
+      return his && refusedThere(err) ? { ...out, notSent: true } : out
     } finally {
       ctx.signal?.removeEventListener('abort', onAbort)
       offReader?.()
@@ -488,7 +559,54 @@ export class ComputerBridge {
       t.ledgered = true
     }
     this.timed(t.id, call.tool, { ...stamps, answeredAt: this.clock.now(), timing: a.timing })
-    return { steps: a.steps, shots, body: a.body, isError: a.isError }
+    if (a.held) return await this.held(t, meta, call, a.held, inflight.macPeer)
+    return { steps: a.steps, shots, body: a.body, isError: a.isError, ...(a.stale ? { stale: true as const } : {}) }
+  }
+
+  /**
+   * An act the Mac read as outward and did not run: written in this host's Outbox with the window's picture, as an act
+   * of the thread's own computer is, and carried out on his press by the same call, on that Mac (`press`).
+   */
+  private async held(t: ThreadBridge, meta: SessionMeta | null | undefined, call: ComputerToolCall, act: MacHeldAct, macPeer: string): Promise<ComputerToolOutcome> {
+    const name = this.deps.macName(macPeer)
+    const mac: HeldMac = { id: macPeer, name, boot: act.boot, ...(act.windowId !== undefined ? { windowId: act.windowId } : {}) }
+    let picture: LandedShot | null = null
+    if (act.picture && meta) {
+      try {
+        const dir = this.deps.landing(meta)
+        t.nextShot ??= await nextShotNumber(dir)
+        const { n, ...landed } = await landShotBytes(act.picture, dir, t.nextShot)
+        t.nextShot = n + 1
+        picture = landed
+      } catch (err) {
+        this.log(`thread=${t.id}: a held act's picture was not kept: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    // the title the window bore as it was read: a `#id` or a part of a title says nothing once that Mac starts again
+    const args = act.window && call.tool !== 'computer_apps' ? { ...call.args, window: act.window } : { ...call.args }
+    try {
+      const line = holdForPress({
+        threadId: t.id,
+        tool: call.tool,
+        args,
+        app: act.app,
+        window: act.window,
+        why: act.why,
+        label: act.label,
+        title: `${act.title} on ${name}`,
+        read: act.read as HeldComputerCall['read'],
+        mark: act.mark,
+        targets: act.targets,
+        picture: picture ? { path: picture.path, mimeType: picture.mimeType, width: picture.width, height: picture.height } : null,
+        via: 'mac',
+        mac,
+        carryOut: () => this.press(t.id, call.tool, args, { mark: act.mark, targets: act.targets, ...(act.read ? { confirm: act.read.label } : {}) }, mac)
+      })
+      if (line !== null) return { steps: [], shots: [], body: line, isError: false }
+    } catch (err) {
+      this.log(`thread=${t.id}: an act held on ${name} could not be kept: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    return refusal(HELD_UNAVAILABLE)
   }
 
   /** The call's legs: a trace line when asked, and a stalls.log line when the bridge's own part passed COMPUTER_SPAN_MS. */

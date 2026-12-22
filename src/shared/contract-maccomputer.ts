@@ -24,6 +24,8 @@ import { BridgeTimingSchema } from './computer/bridgeTiming'
 export const MAC_COMPUTER_OFFER = 'computer'
 /** The offer of a Mac that judges a Work thread's acts itself when a call says `hold.work` (computer/run.ts). */
 export const MAC_COMPUTER_HOLD_OFFER = 'computer-hold'
+/** The offer of a Mac that hands back what it held (`MacHeldAct`) for the box's Outbox, and runs it on his press. To one without it such an act stays refused. */
+export const MAC_COMPUTER_KEEPS_OFFER = 'computer-keeps'
 /**
  * The offer of a Mac that asks a box thread's one-time code on its own card (shared/computer/codeCard.ts): he types
  * it there and the Mac types it, so it never crosses to the box. To a Mac without it the box answers a `code: true`
@@ -79,6 +81,37 @@ export function bridgedDeadlineMs(call: ComputerToolCall): number {
 export { macComputerKey, parseMacComputerKey } from './computer/macKey'
 
 // ── payloads ─────────────────────────────────────────────────────────
+/** outward.ts `HeldTarget`: an element a held step acts on, by what it is. */
+const MacHeldTargetSchema = z.object({
+  step: z.number().int().nonnegative(),
+  param: z.enum(['element', 'start_element', 'focus', 'point']),
+  sig: z.string(),
+  ordinal: z.number().int().nonnegative(),
+  count: z.number().int().positive()
+})
+
+/**
+ * An act of a job's thread that this Mac read as outward, or the model flagged: nothing of it ran. The box writes it in
+ * the job's Outbox with this window and picture, and his press comes back as `hold.pressed` with the same `boot` and
+ * `windowId`: a Mac that started again since knows the window by its title alone (run.ts `pressed.rebuilt`).
+ */
+export const MacHeldActSchema = z.object({
+  app: z.object({ name: z.string(), bundleId: z.string().nullable() }),
+  window: z.string().nullable(),
+  windowId: z.number().int().optional(),
+  boot: z.string(),
+  why: z.enum(['screen', 'flag']),
+  label: z.string(),
+  title: z.string(),
+  read: z
+    .object({ step: z.number(), why: z.string(), label: z.string(), on: z.string(), grantable: z.literal(false).optional(), kind: z.enum(['send', 'access']).optional(), outward: z.literal(true).optional() })
+    .nullable(),
+  mark: z.string(),
+  targets: z.array(MacHeldTargetSchema),
+  picture: ComputerToolResultSchema.shape.images.element.nullable()
+})
+export type MacHeldAct = z.infer<typeof MacHeldActSchema>
+
 export const MacComputerCallArgsSchema = z.object({
   call: ComputerToolCallSchema,
   /** The box thread's turn: a new value clears the Mac session's Stop for the turn. */
@@ -96,7 +129,31 @@ export const MacComputerCallArgsSchema = z.object({
    * `asked`: the owner asked the thread for its job, by the box's own word; an act that stays with him then runs
    * (shared/work/leaves.ts). An older Mac drops the key and holds as before; an older box sends none: not asked.
    */
-  hold: z.object({ work: z.literal(true), asked: z.literal(true).optional() }).optional()
+  hold: z
+    .object({
+      work: z.literal(true),
+      asked: z.literal(true).optional(),
+      /**
+       * The box keeps what this Mac may not carry out: an act read as outward, or flagged, runs nothing and comes back
+       * as the answer's `held`, for the job's Outbox there. An older box sends none and hears `HELD_UNAVAILABLE`; an
+       * older Mac drops the key and answers that.
+       */
+      keeps: z.literal(true).optional(),
+      /**
+       * His press on an act this Mac held (`MacHeldAct`), said by the box whose Outbox kept it: the call runs as it was
+       * held, once, and only while the window still holds what he was shown. An older Mac drops the key and holds.
+       */
+      pressed: z
+        .object({
+          mark: z.string(),
+          targets: z.array(MacHeldTargetSchema),
+          confirm: z.string().optional(),
+          boot: z.string(),
+          windowId: z.number().int().optional()
+        })
+        .optional()
+    })
+    .optional()
 })
 export type MacComputerCallArgs = z.infer<typeof MacComputerCallArgsSchema>
 
@@ -156,6 +213,10 @@ export const ComputerPeerAnswerSchema = z.object({
   /** A card was refused because the person is away: the box writes its away row. */
   away: z.literal(true).optional(),
   images: ComputerToolResultSchema.shape.images,
+  /** Nothing ran: the act waits for his press, in the box's Outbox (only when the call said `hold.keeps`). */
+  held: MacHeldActSchema.optional(),
+  /** A pressed act whose window no longer holds what he was shown: nothing ran. */
+  stale: z.literal(true).optional(),
   /** The Mac's row for the session after the call. */
   row: ComputerSessionRowSchema.nullable(),
   /** What the Mac spent, leg by leg (computer/bridgeTiming.ts); an older Mac sends none. */

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { makeKeys } from '../../keys/hooks'
 import { SignInSetting } from '../../keys/setting'
@@ -6,6 +6,8 @@ import { browserBridgeList, browserArgs } from './bridgeTools'
 import { KEYS_WORDS } from '../../keys/broker'
 import { localToolNames, SIGN_IN_TOOL_NAMES, BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, browserContent, browserTools, callBrowser, pageThread } from './tools'
 import { browserHooks, type BrowserHost } from './hooks'
+import { configureComputerHold } from '../computer/run'
+import { configureOpenServers } from '../openServers'
 
 vi.mock('../lookPorts', () => ({ lookPorts: () => [{ port: 5173, host: '127.0.0.1', key: 'row-1', sessionId: 'running' }] }))
 
@@ -55,16 +57,53 @@ describe('the browser tools', () => {
     expect(browserTools(meta('t1'), () => null, null, null)).toEqual([])
   })
 
-  it('give no browser to a Work thread, a marked thread, or a reviewer under a Work root; a plain thread gets eight', () => {
+  describe('of a job', () => {
     const rows: Record<string, SessionMeta> = {
       work: meta('work', { scope: 'work' } as Partial<SessionMeta>),
-      marked: meta('marked', { linkFrom: { by: 'thread' } } as Partial<SessionMeta>),
+      repo: meta('repo', { linkFrom: { by: 'thread', host: 'h', workspaceId: 'job', projectSector: 'lab' } } as Partial<SessionMeta>),
+      helper: meta('helper', { parentId: 'work', scope: 'work' } as Partial<SessionMeta>),
       reviewer: meta('reviewer', { parentId: 'work', agentType: 'reviewer' }),
+      marked: meta('marked', { linkFrom: { by: 'thread', host: 'h', workspaceId: 'job' } } as Partial<SessionMeta>),
+      purdue: meta('purdue', { linkFrom: { by: 'thread', host: 'h', workspaceId: 'p', projectSector: 'purdue' } } as Partial<SessionMeta>),
+      under: meta('under', { parentId: 'purdue' }),
       plain: meta('plain')
     }
     const of = (id: string) => rows[id]
-    for (const id of ['work', 'marked', 'reviewer']) expect(browserTools(rows[id]!, of, host()), id).toEqual([])
-    expect(browserTools(rows.plain!, of, host()).map((t) => t.name)).toHaveLength(8)
+    const names = (id: string, at = host()) => browserTools(rows[id]!, of, at).map((t) => t.name)
+    // Work's Outbox is up: something can keep an act for his press (computer/run.ts)
+    beforeEach(() => {
+      configureComputerHold({ hold: (call) => `Held for ${call.threadId}` })
+      configureOpenServers({ jobOf: (s: SessionMeta) => (s.scope === 'work' ? { id: 'job', sector: 'lab' } : { id: s.linkFrom!.workspaceId, sector: s.linkFrom!.projectSector }), settings: () => ({}) } as never)
+    })
+    afterEach(() => {
+      configureComputerHold(null)
+      configureOpenServers(null)
+    })
+
+    it('are the eight in the job, in a repo of it and for a helper; a reviewer reads its root\'s pages', () => {
+      for (const id of ['work', 'repo', 'helper', 'plain']) expect(names(id), id).toEqual([...BROWSER_TOOL_NAMES])
+      expect(names('reviewer')).toEqual(['browser_read', 'browser_find', 'browser_look', 'browser_logs', 'browser_pages'])
+    })
+
+    it('are none for a marked thread that carries no job, a job with rules of its own (Purdue) and what is under one', () => {
+      for (const id of ['marked', 'purdue', 'under']) expect(names(id), id).toEqual([])
+    })
+
+    it('are none while nothing can keep a send, and never on another computer\'s pages, which could not hand one back', () => {
+      const far = { routeFor: () => ({ at: 'env_x', note: '', call: async () => ({ text: '' }) }) }
+      expect(browserTools(rows.work!, of, host('no window'), far as never)).toEqual([])
+      expect(browserTools(rows.plain!, of, host('no window'), far as never)).toHaveLength(8)
+      configureComputerHold(null)
+      expect(names('work')).toEqual([])
+      expect(names('plain')).toHaveLength(8)
+    })
+
+    it('reach the engine with who acts and what keeps a send; a plain thread\'s carry neither', async () => {
+      const acts: unknown[] = []
+      const at: BrowserHost = { refusal: () => null, engine: async () => ({ actTool: async (_t: string, _a: unknown, job?: { thread: string; hold(c: unknown): string | null }) => (acts.push(job && [job.thread, job.hold({ threadId: job.thread })]), { text: 'ok' }) }) as never }
+      for (const id of ['helper', 'plain']) await browserTools(rows[id]!, of, at).find((t) => t.name === 'browser_act')!.handler({ steps: [{ do: 'wait' }] }, {} as never)
+      expect(acts).toEqual([['helper', 'Held for helper'], undefined])
+    })
   })
 
   it('give a reviewer reads alone', async () => {

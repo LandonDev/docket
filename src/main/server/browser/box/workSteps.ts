@@ -6,14 +6,14 @@ import type { IndexBook } from './ax'
 /** No Work input goes directly to the debugger. Resolve the same node in the computer's own read, then
  * let the ordinary computer policy, password check, hit test and Outbox judge one step at a time. */
 export async function workStep(
-  host: WorkspaceHost, thread: string, target: string, book: IndexBook, step: Step | null, linked: boolean, check: () => void, signal?: AbortSignal
+  host: WorkspaceHost, thread: string, target: string, book: IndexBook, step: Step | null, noOutbox: boolean, check: () => void, signal?: AbortSignal
 ): Promise<string | null> {
   await host.service.connection()
   const service = host.scope.service
   if (!service) throw new Error('The browser session closed.')
   const window = '#' + await service.windowFor(target)
-  // A marked code thread has no Work hold of its own. Refuse any outward step there.
-  const ctx = { threadId: thread, signal, work: linked }
+  // A marked code thread that carries no job has no Outbox to keep an outward step in: it is refused there.
+  const ctx = { threadId: thread, signal, work: noOutbox }
   const args = { app: 'Chromium', window, screenshot: false }
   check()
   const read = await host.sessions.run(ctx, 'computer_observe', args)

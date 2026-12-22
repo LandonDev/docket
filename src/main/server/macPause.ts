@@ -93,6 +93,8 @@ export interface GuardedCall {
    * for minutes would land on something else).
    */
   whilePaused?: 'hold' | 'refuse'
+  /** his own press on a held act: a paused thread does not stop it */
+  pressed?: boolean
 }
 
 let heldSeq = 0
@@ -145,7 +147,7 @@ export class MacPause {
    * out) when the thread runs or the call is a read; held when paused.
    */
   guard<T>(call: GuardedCall, send: (callId: string) => Promise<T>): Promise<T> {
-    if (isMacRead(call.method) || !this.isPaused(call.sessionId)) return this.dispatch(call, send)
+    if (call.pressed || isMacRead(call.method) || !this.isPaused(call.sessionId)) return this.dispatch(call, send)
     if (call.whilePaused === 'refuse') {
       this.log(`thread=${call.sessionId}: ${call.method} refused (paused)`)
       return Promise.reject(new Error(REFUSED_PAUSED))

@@ -267,6 +267,14 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   // ── the hold on a Work thread's computer acts ───────────────────────
   /** How to carry out each live act, by its row: the thread's own computer session, which a restart does not keep. */
   const carries = new Map<string, HeldComputerCall['carryOut']>()
+  /** What each live act still needs open until its row ends (a page of the browser pane): told once. */
+  const ended = new Map<string, () => void>()
+  const letGo = (id: string): void => {
+    carries.delete(id)
+    const tell = ended.get(id)
+    ended.delete(id)
+    tell?.()
+  }
   /** The thread is here and not archived (its undecorated row: a Work root's decoration reads the Outbox). */
   const alive = (sessionId: string): boolean => {
     const s = rowOf(deps.registry, sessionId)
@@ -283,7 +291,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const id = act.item.ref.at === 'host' ? act.item.ref.id : ''
       // A computer that cannot run now (the VM asleep, computer use off) sends nothing: a plain press tries again.
       const computer = heldComputer(p.via)
-      const why = computer?.unavailable() ?? null
+      const why = computer?.unavailable(p.mac) ?? null
       if (why) throw new ActNotSent(why)
       let carry = carries.get(id)
       if (!carry) {
@@ -297,10 +305,11 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         // By the title the row kept from the window as it was read, whatever the call named it by (a `#id`, a part of
         // its title): the host then finds exactly one window that bears it, and acts in that one by its id (run.ts).
         const args = p.window ? { ...p.args, window: p.window } : p.args
-        carry = () => computer.run(sessionId, p.tool, args, { mark: p.mark, targets: p.targets, rebuilt: true, ...(p.read ? { confirm: p.label } : {}) })
+        carry = () => computer.run(sessionId, p.tool, args, { mark: p.mark, targets: p.targets, rebuilt: true, ...(p.read ? { confirm: p.label } : {}) }, ...(p.mac ? [p.mac] : []))
       }
       const out = await carry()
       if (out.stale) throw new ActStale(`${HELD_STALE}. Nothing was sent.`)
+      if (out.notSent) throw new ActNotSent(out.body ?? 'It was refused before anything ran.')
       if (out.isError) throw new Error(out.body ?? 'the computer call failed')
       return { summary: act.item.summary, ref: { text: outcomeText(out) } }
     },
@@ -325,17 +334,21 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         mark: call.mark,
         targets: call.targets,
         ...(call.via ? { via: call.via } : {}),
+        ...(call.mac ? { mac: call.mac } : {}),
         thread: call.threadId
       }
       // Its way to run is kept before anything may run it: approved automatically, it goes as it is held.
-      const { row } = outbox.hold({ kind: 'computer.act', sessionId: call.threadId, payload, why: call.why, origin: 'computer', state: 'live', onRow: (made) => carries.set(made.id, call.carryOut) })
+      const { row } = outbox.hold({ kind: 'computer.act', sessionId: call.threadId, payload, why: call.why, origin: 'computer', state: 'live', onRow: (made) => {
+        carries.set(made.id, call.carryOut)
+        if (call.ended) ended.set(made.id, () => call.ended?.())
+      } })
       return heldLine(row)
     },
     asked: (threadId) => ctx.threads.asked(threadId)
   })
   // A row that reached its end keeps no way to run again.
   store.onChange((row) => {
-    if (row.state === 'sent' || row.state === 'discarded' || row.state === 'stale') carries.delete(row.id)
+    if (row.state === 'sent' || row.state === 'discarded' || row.state === 'stale') letGo(row.id)
   })
 
   // ── LifeOS's own held items, while Work is on ───────────────────────
@@ -382,7 +395,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     isLifeosRow: (row) => !!addons && isLifeosRow(addons, row, mcpUrl()),
     ...(farLifeos ? { farLifeos } : {}),
     forget(sessionIds) {
-      for (const id of sessionIds) for (const row of store.liveOf(id)) carries.delete(row.id)
+      for (const id of sessionIds) for (const row of store.liveOf(id)) letGo(row.id)
     }
   })
 

@@ -1246,7 +1246,7 @@ the removals together?"
 **After a restart.** A `live` row keeps waiting. Its press makes the call
 again from the row's `tool`, `args`, `mark` and `targets`, through its
 thread's queue, on the computer that held it: the payload's `via` (`vm`,
-`box`; none for this host's own screen), found by `heldComputer`, which
+`box`, `mac` with the linked computer in `mac`, `page`; none for this host's own screen), found by `heldComputer`, which
 each computer's wiring sets with `configureHeldComputer` (run.ts). The press
 reads the window first, as every press does. A computer that cannot run now
 (the VM asleep, computer use off, none on this host) fails the press as not
@@ -1369,10 +1369,14 @@ Start's search running what is typed there; a script inside an Office file
 (Windows Terminal pinned as the console closes it); and a window title in
 another language.
 
-A box thread's act on a Mac's screen is judged on the Mac but cannot be
-held there: the Mac answers `HELD_UNAVAILABLE` and nothing runs. The box
+A box thread's act on a Mac's screen is judged on the Mac and held here,
+in the Outbox of the computer the thread runs on, as its other acts are:
+the Mac hands it back with the window's picture and runs it on his press
+([computer-use.md](computer-use.md) "A send prepared on a Mac"). The box
 sends such a thread's act only to a Mac that offers `computer-hold`, and
-marks its shell calls `scope: 'work'` on the wire. That
+marks its shell calls `scope: 'work'` on the wire. A step on a page of the
+app's browser pane is held the same way (`via: 'page'`,
+[browser.md](browser.md) "A job's thread"). That
 thread's `security`, `sudo` and the rest of the bridge's always-ask
 list stay a prompt on the Mac under full access and under Away, and so does
 its `osascript`, save one: Apple's (`/usr/bin/osascript` as argv[0]),

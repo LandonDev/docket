@@ -22,7 +22,9 @@ export const ComputerActPayloadSchema = z.object({
   mark: z.string(),
   targets: z.array(z.object({ step: z.number(), param: z.enum(['element', 'start_element', 'focus', 'point']), sig: z.string(), ordinal: z.number(), count: z.number() })),
   /** the computer that held it (run.ts `HeldVia`): the Windows VM, or the box browser; absent, this host's own screen */
-  via: z.enum(['vm', 'box']).optional(),
+  via: z.enum(['vm', 'box', 'mac', 'page']).optional(),
+  /** `via: 'mac'`: the linked computer whose screen it is, the run of its app that read the window, and the window's id there (run.ts `HeldMac`) */
+  mac: z.object({ id: z.string(), name: z.string(), boot: z.string(), windowId: z.number().optional() }).optional(),
   /** the thread that held it, which a grant on it names (computerGrant.ts); absent on a row held before grants fit computer acts */
   thread: z.string().optional()
 })
@@ -37,7 +39,9 @@ export type ComputerActPayload = z.infer<typeof ComputerActPayloadSchema>
  */
 export const ComputerActMatcherSchema = z.object({
   thread: z.string(),
-  via: z.enum(['vm', 'box']).nullable(),
+  via: z.enum(['vm', 'box', 'mac', 'page']).nullable(),
+  /** the linked computer by its id, for `via: 'mac'` */
+  mac: z.string().optional(),
   app: z.string(),
   window: z.string(),
   why: z.enum(['screen', 'flag']),
@@ -87,7 +91,7 @@ export function computerMatcherOf(p: ComputerActPayload): ComputerActMatcher | n
     if (typeof flag !== 'string' || !GRANTABLE_FLAGS.includes(flag)) return null
     on = `flag:${flag}`
   }
-  return { thread: p.thread, via: p.via ?? null, app: p.app.bundleId ?? p.app.name, window: p.window, why: p.why, label: p.label, on }
+  return { thread: p.thread, via: p.via ?? null, ...(p.mac ? { mac: p.mac.id } : {}), app: p.app.bundleId ?? p.app.name, window: p.window, why: p.why, label: p.label, on }
 }
 
 /** Whether a grant fits a held computer act: the act would be granted by exactly this matcher. */

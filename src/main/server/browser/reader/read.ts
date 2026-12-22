@@ -32,6 +32,8 @@ export interface ReadOptions {
   root?: number
   /** the whole page, not only what is on screen and near it */
   full?: boolean
+  /** every field's value whole in `tree` */
+  whole?: boolean
   budget?: number
 }
 
@@ -110,7 +112,7 @@ export async function readPage(link: CdpLink, sid: string, oopifs: ReadonlyMap<s
     frames.passwords.size > 0 ? passwordValues(link, frames) : Promise.resolve([] as string[])
   ])
   const facts = { ready: raw.ready, title: cutTitle(String(raw.title ?? '')), url: String(raw.url ?? '').slice(0, 2_000) }
-  let tree = readTree(nodes, book, { page: o.page, passwords: frames.passwords, ...(o.root !== undefined ? { root: o.root } : {}) })
+  let tree = readTree(nodes, book, { page: o.page, passwords: frames.passwords, ...(o.root !== undefined ? { root: o.root } : {}), ...(o.whole ? { whole: true } : {}) })
   let below = 0
   if (clip && rects.size > 0) {
     const byIndex = new Map<number, { y: number; h: number }>()

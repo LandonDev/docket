@@ -1,6 +1,7 @@
 import type { BrowserPage } from '@shared/browserPane'
 import { diffObservation } from '@shared/computer/diff'
 import { fencedSession } from '@shared/work/ids'
+import { projectThread, sessionScopeOf } from '@shared/work/sessionScope'
 import { isTempCodeOrigin, type TempCodeOrigins } from '../../remote/tempcodeOrigins'
 import { BROWSER_WORDS as words } from '../words'
 import { agentPressRefusal } from '../ownKeys'
@@ -288,7 +289,10 @@ export class BoxPages {
           if (why) throw new Error(why)
         }
         if (work && step.do !== 'wait') {
-          const held = await workStep(h, thread, target, book, step, this.spaces.wiring.registry.get(thread)?.scope !== 'work', check, signal)
+          // A job's thread, in the job or in a repo of it, has the job's Outbox to keep a send in; a marked one that
+          // carries no job has none, and its outward step is refused.
+          const row = this.spaces.wiring.registry.get(thread)
+          const held = await workStep(h, thread, target, book, step, !row || (sessionScopeOf(row) !== 'work' && !projectThread(row)), check, signal)
           if (held) {
             this.work.held(thread, root, h)
             return bounded(words.untrusted + '\n' + maskValues(held, p.secrets), 12_000)

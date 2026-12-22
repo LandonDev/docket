@@ -32,6 +32,7 @@ import { frameNodes, landsOn, pageFrames, type FrameCtx } from '../reader/frames
 import { settle, sleep, trackLink } from '../reader/settle'
 import { keyOf, MODIFIER_BITS } from '../reader/keys'
 import { PAGE_HEIGHT, PAGE_WIDTH } from './display'
+import { closedToAgents } from '../closedHosts'
 
 /**
  * The Linux computer-use service (docs/computer-protocol.md §28): the wire
@@ -92,21 +93,7 @@ export const RESERVED_TARGETS = new Set<string>()
 /** The address a reserved tab is made at, so no thread takes it in the moment before it is listed. */
 export const RESERVED_URL = 'about:blank#tc-reserved'
 
-/**
- * His mailbox is reached through the Office tools, never driven: the
- * imported sign-in serves every tab, and Outlook on the web acts on bare
- * keys (Delete, E) that no hold can read as outward.
- */
-export const AGENT_CLOSED_HOSTS = ['outlook.office.com', 'outlook.office365.com', 'outlook.live.com', 'outlook.cloud.microsoft']
-export function closedToAgents(url: string): boolean {
-  let host = ''
-  try {
-    host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
-  } catch {
-    return false
-  }
-  return AGENT_CLOSED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))
-}
+export { AGENT_CLOSED_HOSTS, closedToAgents } from '../closedHosts'
 const CLOSED = 'his mailbox is not driven in the browser: use the office_* tools for his mail and calendar'
 
 const hostOf = (url: string): string | null => {

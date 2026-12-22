@@ -32,7 +32,8 @@ page closes. Each preview uses a separate context for its verified listener.
 `browser_pages` reads Chromium's current history index for `BrowserPage.canGoBack`.
 The list says “Back available” when a previous page exists. It omits history URLs.
 `browser_act` returns changes since the last read. Work checks input through
-its computer sessions and stops on a held step. Use refs for Work clicks.
+its computer sessions and stops on a held step, in the job and in a repo of it alike
+(`workSteps.ts`); a marked thread that carries no job has its outward step refused. Use refs for Work clicks.
 A Work reviewer can list and read its root's open pages through Work while
 the root has access. A takeover invalidates old refs. Page text carries an untrusted label.
 Read and action replies have byte limits of 24,000 and 12,000 respectively.
@@ -161,6 +162,36 @@ src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, by
   pages, hidden pages sleep, least recently used first.
 - **His address field** (`browser-view:go`): any address, a server by its port, a path on the only server, or his own
   words, which search; main reads it again and fences it as a thread's.
+
+## A job's thread
+
+A thread of a job on a Mac or a PC, in the job or in a repo of it, and a helper under one, has the eight tools on this
+computer's own pages. Reading, looking, scrolling, hovering, waiting, back, forward and reload run as they are. Every
+other step is judged first, from a fresh whole read of the page, by the rule the computer tools and the box's browser
+use (`readOutward`, [work-outbox.md](work-outbox.md) "Computer use"): one that sends, posts, pays, deletes or submits
+runs nothing and waits in the Outbox as a `computer.act` (`via: 'page'`), and the call stops there
+(`browser/desktop/held.ts`, engine.ts `judge`). His press runs that one step on that page, once, while the page holds
+what he was shown; else the row reads stale. A dialog of the page's own that asks the same is confirmed with it
+(`confirmOf`).
+
+- **More that waits**: an upload, always, bound to each file's contents; and `dialog {accept: true}`, held together
+  with the step after it, since nobody sees the question before it is asked. Neither takes a grant.
+- **Refused in words**: a click by `x`,`y` (use a ref); text into a password field on the web (`browser_needs_you`, or
+  `browser_sign_in`, whose card is his press); on the thread's own dev server a password runs. His mailbox, Microsoft
+  Forms and pages that show another machine open for no thread of a job (`closedHosts.ts`, one list with the box).
+- **The page waits too**: a page with a held step is not put to sleep or closed by the sweep for a day. While he
+  drives it the press says to hand it back first. The app started again, its pages are gone and the row reads stale.
+- **Who has none** (`browserBarred`): a marked thread that carries no job, a narrowed thread (a mail chat), a job with
+  rules of its own he has not opened (Purdue, `ownRulesAtStart`), and all of them while nothing can keep a send
+  (`canHold`). A reviewer in a job reads its root's pages and opens none.
+- **Only here**: a job's thread takes no page on another computer (`browser.call`), which cannot hand a step back.
+- **Names**: Work's own `browser_open` and `browser_needs_you` (the browser he drives on the screen,
+  [work-browser.md](work-browser.md)) are listed to such a thread as `browser_show` and `browser_show_needs_you`
+  (`WORK_BROWSER_NAMES`).
+- **Sign-ins**: a job's thread in a repo has a jar of its own, so a plain thread of that repo, whose sends no hold
+  keeps, never inherits one.
+
+Held by desktop/held.engine.test.ts (the engine on a real Chromium), tools.test.ts and bridgeTools.test.ts.
 
 ## Every harness
 
@@ -325,8 +356,8 @@ and the sign-in need moved into the shared `threadNeed.tsx`), then the second lo
   For an hour, `always` known and refused. `asks.ts`: the card's asks, Touch ID before Allow. `scrub.ts`, `site.ts`,
   `setting.ts` (his switch), `hooks.ts`.
 - **Tools** (`browser/tools.ts`, `bridgeTools.ts`): `keys_list {query?}`, `browser_sign_in {page?, item}`, listed and
-  taken only while the switch is on and the pages are on this computer, and never for a fenced thread (B2's
-  `browserBarred`: no browser tool at all). A reviewer gets neither. Every browser answer
+  taken only while the switch is on and the pages are on this computer, and for a job's
+  thread too (the card is his press), never where `browserBarred` says no. A reviewer gets neither. Every browser answer
   passes `SecretBook.scrub`.
 - **The fill** (`browser/signIn.ts`, `desktop/engine.ts signInTool`): the site check before any card, the card, the
   grant used inside the page's queue, the fill, the clear, the taint.

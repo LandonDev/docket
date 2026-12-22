@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CallTiming, type BridgeTiming } from '@shared/computer/bridgeTiming'
@@ -28,6 +29,8 @@ import {
   computerUnavailableOnMac,
   macComputerKey,
   type ComputerPeerAnswer,
+  type MacComputerCallArgs,
+  type MacHeldAct,
   type MacComputerEndResult,
   type MacComputerPeerMethod,
   type MacComputerReaderResult
@@ -39,7 +42,7 @@ import { needsApproval } from '@shared/computer/words'
 import { askDeciderOf, awayVerdict, decideAsk } from '@shared/away'
 import { MAC_AWAY_REFUSAL } from '../awayPrompts'
 import type { ComputerToolOutcome } from '../computer/result'
-import { abortedLine, AWAY_PASSWORD, type ComputerToolContext } from '../computer/run'
+import { abortedLine, AWAY_PASSWORD, type ComputerToolContext, type HeldComputerCall } from '../computer/run'
 import { serviceSessionId } from '../computer/sessions'
 import type { ApprovalRequest } from '../drivers/types'
 
@@ -62,7 +65,10 @@ import type { ApprovalRequest } from '../drivers/types'
  *    cap, waits in line with its standing when either is full, and gives
  *    the slot back at the box turn's settle, a Stop, or three idle minutes.
  *  - In safe and edits an acting call asks on the Mac as a card of kind
- *    `computer` (Allow, Deny, nothing remembered). While the call is out its
+ *    `computer` (Allow, Deny, nothing remembered). An act of a job's thread
+ *    this Mac reads as outward runs nothing: it goes back as the answer's
+ *    `held` for the box's Outbox, and his press there runs that one act here
+ *    (`hold.pressed`), while the window still holds what he was shown. While the call is out its
  *    row reaches the box as `peer.progress`, with `asking` while a card waits.
  *  - The answer is the outcome's step lines and body apart and its pictures
  *    read back as base64; the files land under a directory of their own here
@@ -209,6 +215,17 @@ const REAL_CLOCK: MacComputerClock = {
 }
 
 let localCalls = 0
+
+/** This run of the app: an act it held names it, so a press after a restart finds the window by its title again (run.ts `rebuilt`). */
+const BOOT = randomUUID()
+
+/** His press as the box carried it: bound to the window this run read, or, after a restart here, to the one window that still bears its title. */
+export const pressedHere = (p: NonNullable<NonNullable<MacComputerCallArgs['hold']>['pressed']>, boot: string = BOOT): NonNullable<ComputerToolContext['pressed']> => ({
+  mark: p.mark,
+  targets: p.targets,
+  ...(p.confirm !== undefined ? { confirm: p.confirm } : {}),
+  ...(p.boot !== boot ? { rebuilt: true } : p.windowId !== undefined ? { windowId: p.windowId } : {})
+})
 
 /** The call's gate on the box's word (mac.computerReader): every request waits while nobody there reads the call. */
 function readerOf(own: CallState): NonNullable<ComputerToolContext['reader']> {
@@ -421,6 +438,7 @@ export class MacComputer {
       const budget = computerCallBudgetMs(call)
       const tally = new CallTiming()
       const runFrom = this.clock.now()
+      let kept: HeldComputerCall | null = null
       const outcome = await host.sessions.run(
         {
           threadId: key,
@@ -430,8 +448,11 @@ export class MacComputer {
           approve: (req) => this.ask(env, thread, st, own, req, ctx.deadlineAt - budget, callId, line),
           askCode: (input, cardSignal) => this.askCode(env, thread, st, own, input, cardSignal, ctx.deadlineAt - budget, callId, line),
           reader: readerOf(own),
-          // a Work thread's call, by its own box's word: this Mac judges each act from the screen and carries out none it reads as outward (run.ts)
+          // a Work thread's call, by its own box's word: this Mac judges each act from the screen and carries out none it
+          // reads as outward (run.ts); such an act goes back for the box's Outbox, and his press on it comes as `pressed`
           ...(hold?.work ? { work: true, ...(hold.asked ? { asked: true } : {}) } : {}),
+          ...(hold?.keeps ? { keep: (c: HeldComputerCall) => ((kept = c), '') } : {}),
+          ...(hold?.pressed ? { pressed: pressedHere(hold.pressed) } : {}),
           timing: tally,
           // the journal groups the box thread's calls by its own turn, whatever this Mac's session saw of it
           turn
@@ -443,12 +464,13 @@ export class MacComputer {
       if (own.awayDenied) throw new Error(own.awayPassword ? AWAY_PASSWORD : MAC_AWAY_REFUSAL)
       const shotsFrom = this.clock.now()
       const images = await this.readShots(outcome)
+      const held = kept ? await this.heldAct(kept) : null
       const shotsTo = this.clock.now()
       const sessionRow = host.sessions.rowOf(key)
       const row = sessionRow && rowForPeer(sessionRow, st.readsFront === true)
       const first = row?.apps[0]
       if (st.live && first) this.deps.bridge.updateLive(st.live.id, { app: first.name, window: first.window })
-      line(outcome.isError ? `answered: ${outcome.body ?? 'error'}` : `answered (${outcome.steps.length} step(s), ${images.length} picture(s))`)
+      line(held ? `held for his press: ${held.title}` : outcome.isError ? `answered: ${outcome.body ?? 'error'}` : `answered (${outcome.steps.length} step(s), ${images.length} picture(s))`)
       const span = (from: number, to: number): number => Math.max(0, Math.round(to - from))
       const timing: BridgeTiming = {
         macMs: span(startedAt, this.clock.now()),
@@ -460,7 +482,7 @@ export class MacComputer {
         shotsMs: span(shotsFrom, shotsTo),
         shotChars: images.reduce((n, i) => n + i.data.length, 0)
       }
-      return { steps: outcome.steps, body: outcome.body, isError: outcome.isError, ...(own.away ? { away: true as const } : {}), images, row, timing }
+      return { steps: outcome.steps, body: outcome.body, isError: outcome.isError, ...(own.away ? { away: true as const } : {}), ...(held ? { held } : {}), ...(outcome.stale ? { stale: true as const } : {}), images, row, timing }
     } finally {
       this.clock.clearTimeout(deadline)
       rowsOff?.()
@@ -770,6 +792,26 @@ export class MacComputer {
         if (timer !== null) this.clock.clearTimeout(timer)
         timer = null
       }
+    }
+  }
+
+  /** An act this Mac may not carry out, as the box's Outbox keeps it: the window's picture goes with it, and stays on no disk here. */
+  private async heldAct(c: HeldComputerCall): Promise<MacHeldAct> {
+    const p = c.picture
+    const data = p ? await readFile(p.path).then((b) => b.toString('base64'), () => null) : null
+    if (p) await rm(p.path, { force: true }).catch(() => undefined)
+    return {
+      app: c.app,
+      window: c.window,
+      ...(c.windowId !== undefined ? { windowId: c.windowId } : {}),
+      boot: BOOT,
+      why: c.why,
+      label: c.label,
+      title: c.title,
+      read: c.read,
+      mark: c.mark,
+      targets: c.targets,
+      picture: p && data !== null ? { label: 'held', data, mimeType: p.mimeType, width: p.width, height: p.height } : null
     }
   }
 

@@ -60,6 +60,8 @@ import { deviceOf, ensureScreenUse, recordScreenUse, screenUseCounts } from './s
 import { WORK_LOAD_FAULTS, WORK_MODULES, workModulesAsked, type Caller, type PushTo, type ToolCtx, type WorkCtx, type WorkModule, type WorkSend, type WorkTool, PLAIN_KEPT_TOOLS, PLAIN_WITHHELD_MODULES } from './modules'
 import type { HealthReport, WorkDesktop } from '@shared/work'
 import { checkHost, connectionsTool, HEALTH_KEEP_MS, lapsesOf, rowsReadyBy, signInAsk, type HostHealth } from './health'
+import { pagesHere } from '../browser/bridgeTools'
+import { WORK_BROWSER_NAMES } from '../browser/tools'
 import { heldPart, outboxHostOf } from './outbox/ctx'
 import { reveal, type RevealWindow } from './reveal'
 import { resultsPart } from './outbox/results'
@@ -572,14 +574,18 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     },
     listing(session) {
       const named = zoneWords(Date.now())
+      // Where the thread has the app's own browser pane, Work's two tools of the same names go by others (browser/tools.ts).
+      const row = rowOf(deps.registry, session.id)
+      const pane = !!row && pagesHere(row, (id) => rowOf(deps.registry, id))
       return (tools.of(session)?.tools ?? []).map((tool) => ({
-        name: tool.name,
+        name: (pane && WORK_BROWSER_NAMES[tool.name]) || tool.name,
         description: named(tool.description),
         inputSchema: JSON.parse(named(JSON.stringify(z.toJSONSchema(tool.input, { io: 'input' })))) as Record<string, unknown>,
         readOnly: tool.readOnly
       }))
     },
-    async call(session, name, args, signal) {
+    async call(session, asked, args, signal) {
+      const name = Object.keys(WORK_BROWSER_NAMES).find((own) => WORK_BROWSER_NAMES[own] === asked) ?? asked
       const mounted = tools.of(session)
       const tool = mounted?.tools.find((t) => t.name === name)
       if (!mounted || !tool) {

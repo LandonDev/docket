@@ -5,6 +5,9 @@ import type { OutboxItem } from '@shared/contract-work-outbox'
 import type { CanvasItem } from '@shared/work'
 import { awayVerdict } from '@shared/away'
 import { CONFIRM_KIND_INFO } from '@shared/computer/policy'
+import type { WorkspaceMeta } from '@shared/domain'
+import type { SessionMeta } from '@shared/events'
+import { browserHooks } from '../../browser/hooks'
 import { ownerDrivesLine } from '../../computer/run'
 import { configureDriveSessions } from '../../computer/drive'
 import { configureManagedKey } from '../../video/managedKeys'
@@ -52,6 +55,21 @@ beforeEach(async () => {
 afterEach(async () => {
   configureTeamsCarrier(null)
   await rig.close()
+})
+
+describe("beside the app's own browser pane", () => {
+  afterEach(() => void (browserHooks.current = null))
+
+  it("goes by other names in a job's thread that has the pane, calls and all; in Purdue, which has none, by its own", async () => {
+    rig.workspace('ws-unify', { kind: 'work', sector: 'unify' } as Partial<WorkspaceMeta>)
+    rig.thread('t-unify', { scope: 'work', workspaceId: 'ws-unify' } as Partial<SessionMeta>)
+    const named = (id: string) => rig.work.tools.listing({ id, scope: 'work' }).map((t) => t.name).filter((n) => n.startsWith('browser_'))
+    expect(named('t-unify')).toEqual(['browser_open', 'browser_needs_you', 'browser_sources'])
+    browserHooks.current = { refusal: () => null, engine: () => Promise.reject(new Error('no engine')) }
+    expect(named('t-unify')).toEqual(['browser_show', 'browser_show_needs_you', 'browser_sources'])
+    expect(named('t-work')).toEqual(['browser_open', 'browser_needs_you', 'browser_sources'])
+    expect(text(await tool('browser_show', { url: 'https://arbitersports.com/', name: 'Arbiter', title: 'My availability' }, 't-unify'))).toMatch(/^The browser is open beside the thread/)
+  })
 })
 
 describe('the live browser', () => {

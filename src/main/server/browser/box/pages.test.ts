@@ -12,7 +12,7 @@ import { cast, makeRig, type Rig } from '../../work/outbox/rig'
 import { browserHooks } from '../hooks'
 import { BOX_TOOL_NAMES } from '../shapes'
 import { findChromium } from './chromium'
-import { boxDriveChanged, boxSpaces, LEGACY_BOX_TOOLS, setBoxBrowser, wireBoxBrowser, type BoxRegistry, type BoxBrowserHost } from './index'
+import { boxDriveChanged, boxPageTools, boxSpaces, LEGACY_BOX_TOOLS, setBoxBrowser, wireBoxBrowser, type BoxRegistry, type BoxBrowserHost } from './index'
 import { bounded } from './pages'
 import { SITE_PAGES, serveTestSite, type TestSite } from './testSite'
 
@@ -291,4 +291,29 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     expect(await box.call(code, 'browser_act', fill)).toContain('refused')
     expect(await box.call(code, 'browser_pages', { close: page })).not.toContain('Expense portal')
   }, 30000)
+
+  it('keeps a submit of the job’s thread in a repo for his press too, and refuses one of a marked thread that carries no job', async () => {
+    const saved = rig.sessions.get(code)!
+    const mark = { by: 'thread' as const, host: 'env_box', workspaceId: 'ws-purdue' }
+    const opened: string[] = []
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const answer = await boxPageTools().find((t) => t.name === name)!.run(args, { sessionId: code, signal: new AbortController().signal } as never)
+      return (answer.content as { text: string }[])[0]!.text
+    }
+    try {
+      for (const [linkFrom, says] of [[{ ...mark, projectSector: 'purdue' }, /Held as item \d+: Submit in Chromium/], [mark, /cannot be kept for the owner's press/]] as const) {
+        rig.sessions.set(code, { ...saved, linkFrom })
+        const text = await run('browser_open', { path: '/review?name=Dana&amount=7', page: 'new' })
+        expect(await run('browser_act', { steps: [{ do: 'click', ref: ref(text, 'button "Submit expense"') }] })).toMatch(says)
+        opened.push(/\b(p\d+) · box/.exec(text)![1]!)
+      }
+      const item = (await rig.waiting()).find((i) => i.sessionId === code)!
+      const before = site.posts.length
+      expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: item.ref })).toMatchObject({ state: 'sent' })
+      expect(site.posts).toHaveLength(before + 1)
+      for (const close of opened) await run('browser_pages', { close })
+    } finally {
+      rig.sessions.set(code, saved)
+    }
+  }, 60_000)
 })

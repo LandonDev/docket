@@ -20,6 +20,8 @@ export interface BrowserServerFacts {
   roots(threadId: string): string[]
   /** where a thread's downloads land */
   downloads(threadId: string): string
+  /** where the picture of a step held for his press lands; '' for a thread with no folder here */
+  pictures?(threadId: string): string
   /** the thread's title, as his sign-in card names it */
   title?(threadId: string): string
 }

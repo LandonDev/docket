@@ -109,6 +109,7 @@ export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | '
         own: (url) => browserHooks.facts?.own(url) ?? false,
         roots: (threadId) => browserHooks.facts?.roots(threadId) ?? [],
         downloads: (threadId) => browserHooks.facts?.downloads(threadId) ?? '',
+        pictures: (threadId) => browserHooks.facts?.pictures?.(threadId) ?? '',
         hostWindow: () => [...panes].find((w) => !w.isDestroyed()) ?? null,
         metrics: () => app.getAppMetrics().map((m) => ({ pid: m.pid, cpu: m.cpu.percentCPUUsage, memoryKb: m.memory.workingSetSize }))
       })

@@ -138,6 +138,8 @@ export interface ReadOptions {
   passwords: ReadonlySet<string>
   /** only this element's subtree (`state.get` with `element`) */
   root?: number
+  /** every value whole, never cut: what a hold binds (desktop/held.ts) */
+  whole?: boolean
 }
 
 /** One kept element and what acting on it needs. */
@@ -206,7 +208,7 @@ export function readTree(nodes: readonly AxNode[], book: IndexBook, o: ReadOptio
           role: role!,
           ...(name ? { name: cutName(name) } : {}),
           // An element read (`root`) answers its values uncut (§4.4): the hold binds a long field by what it holds whole.
-          ...(value ? { value: hasRoot ? value : cutValue(value) } : {}),
+          ...(value ? { value: hasRoot || o.whole ? value : cutValue(value) } : {}),
           states: states === EMPTY_STATES ? [] : states,
           actions: EMPTY_ACTIONS as ElementLine['actions']
         }

@@ -1,6 +1,7 @@
 import type { SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { fencedSession } from '@shared/work/ids'
+import { projectThread, sessionScopeOf } from '@shared/work/sessionScope'
 import type { SessionMeta } from '@shared/events'
 import { deferredTool } from '../addons/exposure'
 import { tool } from '../claudeSdk'
@@ -10,6 +11,10 @@ import { KEYS_WORDS } from '../../keys/broker'
 import { browserHooks, type BrowserHost } from './hooks'
 import { BROWSER_WORDS } from './words'
 import { farBrowserHooks, type FarBrowser } from './remote'
+import { canHold, holdForPress } from '../computer/run'
+import { ownRulesAtStart } from '../openServers'
+import { harnessDeniedOf } from '../work/narrowing'
+import type { JobGuard } from './desktop/engine'
 
 /**
  * The browser's tools for a thread (docs/agents/browser.md, plan r7-browser §2): every thread on a computer with
@@ -35,19 +40,41 @@ export function eagerBrowser(threadId: string): boolean {
   return used.has(threadId) || lookPorts().some((p) => p.sessionId === threadId)
 }
 
-/**
- * A thread that gets no browser in B2: a Work thread, a marked code thread a job's thread started, and any subagent
- * under one. A job's signed-in jar is shared with plain threads of its linked repos, and nothing here holds a fenced
- * thread's acts for his press; a Work thread's browser is the Work mount's, through the Outbox (B3).
- */
-export function browserBarred(session: Pick<SessionMeta, 'id' | 'parentId'> & { scope?: SessionMeta['scope']; linkFrom?: SessionMeta['linkFrom'] }, metaOf: (id: string) => (Pick<SessionMeta, 'id' | 'parentId'> & { scope?: SessionMeta['scope']; linkFrom?: SessionMeta['linkFrom'] }) | null | undefined): boolean {
-  let at: typeof session | null | undefined = session
+type Row = Pick<SessionMeta, 'id' | 'parentId'> & Partial<Pick<SessionMeta, 'scope' | 'linkFrom' | 'cwd' | 'agentType'>>
+type RowOf = (id: string) => Row | null | undefined
+
+/** The thread and those above it that stand inside the fence, nearest first. */
+function fencedAbove(session: Row, metaOf: RowOf): Row[] {
+  const out: Row[] = []
+  let at: Row | null | undefined = session
   for (let hops = 0; at && hops < 32; hops++) {
-    if (fencedSession(at)) return true
+    if (fencedSession(at)) out.push(at)
     at = at.parentId ? metaOf(at.parentId) : null
   }
-  return false
+  return out
 }
+
+/**
+ * Whether a thread gets no browser here. A job's thread, in the job or in a repo of it, has it: what a step would send
+ * waits in the Outbox (desktop/held.ts). Kept from it: a thread inside the fence that carries no job, one a pillar
+ * narrowed (a mail chat), one of a job with rules of its own he has not opened (Purdue), and every one of them while
+ * nothing here can keep an act for his press.
+ */
+export function browserBarred(session: Row, metaOf: RowOf): boolean {
+  const fenced = fencedAbove(session, metaOf)
+  if (!fenced.length) return false
+  if (!canHold()) return true
+  return fenced.some((at) => (sessionScopeOf(at) !== 'work' && !projectThread(at)) || ownRulesAtStart(at as SessionMeta) || harnessDeniedOf(at.id).length > 0)
+}
+
+/** What holds a job's thread's acts at a page, for the calling thread itself; undefined for a thread outside the fence, whose steps run as they are. */
+export const jobGuard = (session: Row, metaOf: RowOf): JobGuard | undefined => (fencedAbove(session, metaOf).length ? { thread: session.id, hold: holdForPress } : undefined)
+
+/** The app's names for Work's own two browser tools where a job's thread has the pane's (Work's show the browser he drives on the screen: work/browser). */
+export const WORK_BROWSER_NAMES: Readonly<Record<string, string>> = { browser_open: 'browser_show', browser_needs_you: 'browser_show_needs_you' }
+
+/** The tools a thread is listed: a reviewer's reads, and for one inside a job no page of its own to open (it reads its root's). */
+export const listedFor = (names: readonly BrowserToolName[], reviewer: boolean, job: boolean): BrowserToolName[] => names.filter((name) => !reviewer || (READ_TOOLS.has(name) && !(job && name === 'browser_open')))
 
 /** The thread whose pages a call reaches: a subagent shares its root's. */
 export function pageThread(session: Pick<SessionMeta, 'id' | 'parentId'>, metaOf: (id: string) => Pick<SessionMeta, 'id' | 'parentId'> | null | undefined): string {
@@ -69,8 +96,8 @@ export interface BrowserResult {
 }
 
 /** One call: the engine's answer, the timing kept to the journal (never the model's). */
-export async function callBrowser(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean, keys: KeysState | null = keysHooks.current): Promise<BrowserResult> {
-  const r = await callEngine(host, threadId, name, args, reviewer, keys)
+export async function callBrowser(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean, keys: KeysState | null = keysHooks.current, job?: JobGuard): Promise<BrowserResult> {
+  const r = await callEngine(host, threadId, name, args, reviewer, keys, job)
   // Every answer of every page, scrubbed of each value Docket typed for this thread, in every form (keys/scrub.ts).
   return keys ? { ...r, text: keys.secrets.scrub(threadId, r.text) } : r
 }
@@ -84,27 +111,27 @@ async function listKeys(keys: KeysState, query: string): Promise<string> {
   return `${lines.join('\n')}${listed.more ? `\n… ${listed.more} more: narrow the query` : ''}`
 }
 
-async function callEngine(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean, keys: KeysState | null): Promise<BrowserResult> {
+async function callEngine(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean, keys: KeysState | null, job: JobGuard | undefined): Promise<BrowserResult> {
   const why = host.refusal()
   if (why) return { text: why }
-  if (reviewer && (!READ_TOOLS.has(name) || (name === 'browser_pages' && args['close']))) return { text: `${BROWSER_WORDS.refused}: a reviewer reads pages and does not act on them` }
+  if (reviewer && (!READ_TOOLS.has(name) || (name === 'browser_pages' && args['close']) || (job && name === 'browser_open'))) return { text: `${BROWSER_WORDS.refused}: a reviewer reads pages and does not act on them` }
   used.add(threadId)
   if ((SIGN_IN_TOOL_NAMES as readonly string[]).includes(name) && !signInOn(keys)) return { text: KEYS_WORDS.off }
   if (name === 'keys_list') return { text: keys ? await listKeys(keys, typeof args['query'] === 'string' ? args['query'] : '') : KEYS_WORDS.none }
   const engine = await host.engine()
   switch (name) {
     case 'browser_open':
-      return engine.openTool(threadId, args as Parameters<typeof engine.openTool>[1])
+      return engine.openTool(threadId, args as Parameters<typeof engine.openTool>[1], job)
     case 'browser_read':
-      return engine.readTool(threadId, args as Parameters<typeof engine.readTool>[1])
+      return engine.readTool(threadId, args as Parameters<typeof engine.readTool>[1], job)
     case 'browser_find':
-      return engine.findTool(threadId, args as Parameters<typeof engine.findTool>[1])
+      return engine.findTool(threadId, args as Parameters<typeof engine.findTool>[1], job)
     case 'browser_act':
-      return engine.actTool(threadId, args as Parameters<typeof engine.actTool>[1])
+      return engine.actTool(threadId, args as Parameters<typeof engine.actTool>[1], job)
     case 'browser_look':
-      return engine.lookTool(threadId, args as Parameters<typeof engine.lookTool>[1])
+      return engine.lookTool(threadId, args as Parameters<typeof engine.lookTool>[1], job)
     case 'browser_logs':
-      return engine.logsTool(threadId, args as Parameters<typeof engine.logsTool>[1])
+      return engine.logsTool(threadId, args as Parameters<typeof engine.logsTool>[1], job)
     case 'browser_pages':
       return engine.pagesTool(threadId, args as { close?: string })
     case 'browser_needs_you':
@@ -128,26 +155,28 @@ export function browserContent(r: BrowserResult): ({ type: 'text'; text: string 
 /**
  * A Claude thread's browser tools. On the box, the box engine's (box/tools.ts: its own offer, Work and reviewer rules).
  * Elsewhere: here where pages open, else on the linked computer its pages are placed on (remote.ts, place.ts), else
- * none, and none for a fenced thread (Work's own browser is its mount's); deferred behind tool search unless the
+ * none; a job's thread has them only where the page is on this computer, its sends held (`jobGuard`); deferred behind tool search unless the
  * thread is going to use them (`eagerBrowser`).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function browserTools(session: SessionMeta, metaOf: (id: string) => Pick<SessionMeta, 'id' | 'parentId'> | null | undefined, host: BrowserHost | null = browserHooks.current, far: FarBrowser | null = farBrowserHooks.current): SdkMcpToolDefinition<any>[] {
+export function browserTools(session: SessionMeta, metaOf: RowOf, host: BrowserHost | null = browserHooks.current, far: FarBrowser | null = farBrowserHooks.current): SdkMcpToolDefinition<any>[] {
   const box = browserHooks.box
   if (box) return boxTools(session, metaOf, box)
   if (browserBarred(session, metaOf)) return []
   const threadId = pageThread(session, metaOf)
   const local = host && !host.refusal() ? host : null
-  const route = local ? null : (far?.routeFor(session.id, threadId) ?? null)
+  const job = jobGuard(session, metaOf)
+  // (a far page's steps run on that computer, which cannot hand one back to be held)
+  const route = local || job ? null : (far?.routeFor(session.id, threadId) ?? null)
   if (!local && !route) return []
   const eager = eagerBrowser(threadId)
   const reviewer = session.agentType === 'reviewer'
-  return (local ? localToolNames() : [...BROWSER_TOOL_NAMES]).filter((name) => !reviewer || READ_TOOLS.has(name)).map((name) => {
+  return listedFor(local ? localToolNames() : [...BROWSER_TOOL_NAMES], reviewer, !!job).map((name) => {
     const def = tool(
       name,
       BROWSER_DESCRIPTIONS[name] + (route && name === 'browser_open' ? route.note : ''),
       BROWSER_SHAPES[name] as z.ZodRawShape,
-      async (args) => ({ content: browserContent(local ? await callBrowser(local, threadId, name, args as Args, reviewer) : await route!.call(threadId, name, args as Args, reviewer)) }),
+      async (args) => ({ content: browserContent(local ? await callBrowser(local, threadId, name, args as Args, reviewer, undefined, job) : await route!.call(threadId, name, args as Args, reviewer)) }),
       eager ? { alwaysLoad: true } : { searchHint: BROWSER_SEARCH_HINT }
     )
     return eager ? def : deferredTool(def)

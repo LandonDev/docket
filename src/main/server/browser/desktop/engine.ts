@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { appendFile, mkdir, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { WebContentsView, type BrowserWindow, type DownloadItem, type Rectangle, type WebContents } from 'electron'
 import { parseTarget, type BrowserTarget } from '@shared/browserAddress'
 import { diffObservation, MORE_BELOW } from '@shared/computer/diff'
@@ -16,7 +18,9 @@ import { capSecrets, maskValues } from '../mask'
 import { agentPressRefusal, leaveKey, windowKey } from '../ownKeys'
 import { PageBook, type PageDownload, type PageEntry, type PageFailure } from '../pageBook'
 import { jarPartition, Jars, pagePreferences, type PageOwner } from '../session'
-import { runStep, type Step } from '../reader/act'
+import { runStep, type ActPage, type Step } from '../reader/act'
+import { jobPageRefusal } from '../closedHosts'
+import { asAction, heldStep, movesAbout, PAGE_HOLD, pageScreen, pressedStep, readStep, type JobCaller } from './held'
 import { debuggerLink, ReaderRefusal, type CdpLink } from '../reader/link'
 import { cutTitle, readPage, type PageRead } from '../reader/read'
 import { isSessionBusy, settle, trackLink, type SettleOptions } from '../reader/settle'
@@ -25,6 +29,11 @@ import type { KeysState } from '../../../keys/hooks'
 import { matchSite } from '../../../keys/site'
 import { fillSignIn, SIGN_IN_WORDS } from '../signIn'
 import { SIGN_IN_FAILED } from '@shared/keys'
+import { confirmOf, type HeldTarget, type Screen } from '@shared/computer/outward'
+import type { ComputerAction } from '@shared/computer/protocol'
+import type { ComputerToolOutcome } from '../../computer/result'
+import type { HeldComputerCall } from '../../computer/run'
+import { landShotBytes, nextShotNumber } from '../../computer/shots'
 
 /** A page's own size while no window shows it: reads and acts lay it out as a desktop window would. */
 const HIDDEN_BOUNDS: Rectangle = { x: 0, y: 0, width: 1280, height: 800 }
@@ -76,12 +85,14 @@ export interface BrowserFacts {
   roots(threadId: string): string[]
   /** Where a thread's downloads land; '' when it has no place, and then nothing is saved. */
   downloads(threadId: string): string
+  /** Where the picture of a step held for his press lands, beside the thread's other pictures; '' for none. */
+  pictures(threadId: string): string
   /** A window to hold a page no pane shows, so a picture of it can be taken. */
   hostWindow(): BrowserWindow | null
   /** Each process's cost now (`app.getAppMetrics()`). */
   metrics(): { pid: number; cpu: number; memoryKb: number }[]
 }
-const NO_FACTS: BrowserFacts = { workspaceKey: () => undefined, own: () => false, roots: () => [], downloads: () => '', hostWindow: () => null, metrics: () => [] }
+const NO_FACTS: BrowserFacts = { workspaceKey: () => undefined, own: () => false, roots: () => [], downloads: () => '', pictures: () => '', hostWindow: () => null, metrics: () => [] }
 
 /** One live page behind a book entry. */
 interface Live {
@@ -156,6 +167,39 @@ export interface BrowserAnswer {
   /** `browser_look`'s picture */
   image?: { data: string; mimeType: string }
 }
+
+/** A job's thread at a page: who acts, and what keeps a step that leaves the page for his press (computer/run.ts `holdForPress`); null when nothing can. */
+export interface JobGuard extends JobCaller {
+  hold(call: HeldComputerCall): string | null
+}
+
+/** A step kept for his press, as this run of the app holds it. */
+interface HeldPageStep {
+  step: Step
+  /** the question the step raises, answered Yes with it */
+  dialog: Extract<Step, { do: 'dialog' }> | null
+  action: ComputerAction
+  targets: HeldTarget[]
+  mark: string
+  label: string
+  /** what each file it uploads held when he was shown it */
+  files: string[]
+}
+/** His press on one, and how it went. */
+interface PagePress {
+  held: HeldPageStep
+  ran: boolean
+  stale?: string
+  failed?: boolean
+}
+/** A page with a step that waits for him is not put to sleep for this long: asleep, its form is gone. */
+const HELD_MAX_MS = 24 * 3_600_000
+
+const digestOf = (path: string): Promise<string> =>
+  new Promise((done, fail) => {
+    const h = createHash('sha256')
+    createReadStream(path).on('error', fail).on('data', (d) => h.update(d)).on('end', () => done(h.digest('hex')))
+  })
 
 /** The one-shot answer to a page's next confirm or prompt, put on by a `dialog` step; it says what was asked. */
 const ARM = (accept: boolean, text: string | undefined): string => `(() => {
@@ -255,6 +299,8 @@ export class DesktopBrowser extends EventEmitter {
   /** Each page's refs, kept across a sleep or a failure: a number is never given twice on a page, so a ref the thread
    *  still holds from before can only be stale, never another element. */
   private readonly books = new Map<string, IndexBook>()
+  /** Steps that wait for his press, by page: when each was held. */
+  private readonly waiting = new Map<string, number[]>()
   private sweeper: NodeJS.Timeout | null = null
   private grants: NodeJS.Timeout | null = null
   private timingsDirReady = false
@@ -374,7 +420,7 @@ export class DesktopBrowser extends EventEmitter {
     // The ceiling holds as a page opens, not at the next sweep: the least recently used page no window shows sleeps
     // first, and with every awake page on screen the open is refused.
     while (this.live.size >= this.book.max.pages) {
-      const spare = this.book.spare(entry.id, (id) => this.live.has(id))
+      const spare = this.book.spare(entry.id, (id) => this.live.has(id) && !this.waits(id))
       if (!spare) return BROWSER_WORDS.tooMany(this.book.max.pages)
       this.drop(spare.id, 'asleep')
     }
@@ -722,14 +768,20 @@ export class DesktopBrowser extends EventEmitter {
   /** Every minute or so: pages hidden and unused sleep, pages unused and unseen for an hour close. */
   sweep(): void {
     const { sleep, close } = this.book.sweep()
-    for (const id of sleep) this.drop(id, 'asleep')
-    for (const id of close) this.close(id)
+    for (const id of sleep) if (!this.waits(id)) this.drop(id, 'asleep')
+    for (const id of close) if (!this.waits(id)) this.close(id)
     // Memory, measured: over the ceiling, the least recently used page no window shows sleeps, until it holds.
     for (let over = this.memoryMb() - this.book.max.memoryMb; over > 0; over = this.memoryMb() - this.book.max.memoryMb) {
-      const spare = this.book.spare('', (id) => this.live.has(id))
+      const spare = this.book.spare('', (id) => this.live.has(id) && !this.waits(id))
       if (!spare) break
       this.drop(spare.id, 'asleep')
     }
+  }
+
+  /** Whether a step on this page waits for his press: the page stays as he was shown it. */
+  private waits(id: string): boolean {
+    const now = Date.now()
+    return (this.waiting.get(id) ?? []).some((at) => now - at < HELD_MAX_MS)
   }
 
   /** Each awake page's renderer process and what it costs now, by page id. */
@@ -917,7 +969,7 @@ export class DesktopBrowser extends EventEmitter {
 
   // ── the thread's side ────────────────────────────────────────────────
 
-  private async withPage(threadId: string, pageId: string | undefined, tool: string, run: (entry: PageEntry, live: Live, t: Timing, signal: AbortSignal) => Promise<string>): Promise<BrowserAnswer> {
+  private async withPage(threadId: string, pageId: string | undefined, tool: string, run: (entry: PageEntry, live: Live, t: Timing, signal: AbortSignal) => Promise<string>, job?: JobCaller): Promise<BrowserAnswer> {
     const t: Timing = { tool, queueMs: 0, engineMs: 0, settleMs: 0, readMs: 0, bytes: 0 }
     const started = performance.now()
     const done = (text: string): BrowserAnswer => {
@@ -940,7 +992,9 @@ export class DesktopBrowser extends EventEmitter {
         if (woken.held && tool !== 'browser_sign_in' && tool !== 'browser_open') return BROWSER_WORDS.heldAfterSignIn
         // His Take over aborts `signal`: it ends this act's waits and holds back its next input. It never stops the
         // page's own load: a submit the act already made goes through, and he sees where it lands.
-        return run(entry, woken, t, signal)
+        // A job's thread reads and drives no page of a site only another tool reaches, wherever a link or a redirect took it.
+        const closed = (): string | null => (job ? jobPageRefusal(entry.url) : null)
+        return closed() ?? (await run(entry, woken, t, signal).then((said) => closed() ?? said))
       })
       const masked = maskValues(text, [...woken.typed, ...woken.secrets])
       return done(Buffer.byteLength(masked) > ANSWER_MAX_BYTES ? `${Buffer.from(masked).subarray(0, ANSWER_MAX_BYTES).toString().replace(/\uFFFD$/, '')}\n… cut at 32 KB` : masked)
@@ -959,7 +1013,7 @@ export class DesktopBrowser extends EventEmitter {
     return this.book.of(entry.threadId).filter((p) => p.id !== entry.id).map((p) => `${p.id} ${p.title || hostOf(p.url)}`)
   }
 
-  private async read(entry: PageEntry, live: Live, t: Timing, o: { root?: number; full?: boolean; budget?: number }): Promise<PageRead> {
+  private async read(entry: PageEntry, live: Live, t: Timing, o: { root?: number; full?: boolean; whole?: boolean; budget?: number }): Promise<PageRead> {
     const r0 = performance.now()
     const read = await readPage(live.link, '', live.oopifs, live.book, { page: entry.id, label: this.header(entry, live), others: this.others(entry), ...o })
     t.readMs += Math.round(performance.now() - r0)
@@ -1042,11 +1096,13 @@ export class DesktopBrowser extends EventEmitter {
   }
 
   /** `browser_open`: a page on the web or on the thread's own server, its first read in the same answer. */
-  async openTool(threadId: string, args: { url?: string; port?: number; path?: string; page?: string; fresh?: boolean }): Promise<BrowserAnswer> {
+  async openTool(threadId: string, args: { url?: string; port?: number; path?: string; page?: string; fresh?: boolean }, job?: JobCaller): Promise<BrowserAnswer> {
     const started = performance.now()
     const said = (text: string): BrowserAnswer => ({ text: /^refused|^He is driving/.test(text) ? text : `${BROWSER_WORDS.refused}: ${text}`, timing: NO_TIMING('browser_open', started) })
     const target = await this.targetOf(threadId, args)
     if (typeof target === 'string') return said(target)
+    const closed = job && target.kind === 'web' ? jobPageRefusal(target.url) : null
+    if (closed) return said(closed)
     const reuse = args.page && args.page !== 'new' ? this.book.pick(threadId, args.page) : undefined
     let entry: PageEntry | string
     if (reuse && this.live.get(reuse.id)?.control.controller) entry = BROWSER_WORDS.ownerDrives
@@ -1073,23 +1129,23 @@ export class DesktopBrowser extends EventEmitter {
       const read = await this.read(e, live, t, {})
       live.last = read.text
       return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${read.text}${this.tail(read)}`
-    })
+    }, job)
     answer.timing.engineMs += Math.round(performance.now() - started) - answer.timing.engineMs - answer.timing.queueMs - answer.timing.settleMs - answer.timing.readMs
     return answer
   }
 
   /** `browser_read`: the page, a subtree, or the whole page. */
-  readTool(threadId: string, args: { page?: string; ref?: number; full?: boolean }): Promise<BrowserAnswer> {
+  readTool(threadId: string, args: { page?: string; ref?: number; full?: boolean }, job?: JobCaller): Promise<BrowserAnswer> {
     return this.withPage(threadId, args.page, 'browser_read', async (entry, live, t) => {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
       const read = await this.read(entry, live, t, { ...(args.ref !== undefined ? { root: args.ref } : {}), ...(args.full ? { full: true } : {}) })
       if (args.ref === undefined) live.last = read.text
       return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${read.text}${this.tail(read)}`
-    })
+    }, job)
   }
 
   /** `browser_find`: the lines of the whole page that hold the words, with their refs. */
-  findTool(threadId: string, args: { page?: string; query: string }): Promise<BrowserAnswer> {
+  findTool(threadId: string, args: { page?: string; query: string }, job?: JobCaller): Promise<BrowserAnswer> {
     return this.withPage(threadId, args.page, 'browser_find', async (entry, live, t) => {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
       // the whole page, past a read's usual cut: only the lines that hold the words are given
@@ -1102,7 +1158,7 @@ export class DesktopBrowser extends EventEmitter {
       if (!hits.length) return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${BROWSER_WORDS.noMatch(cut(args.query.trim(), 80))}`
       const more = hits.length > FIND_MAX ? `\n… ${hits.length - FIND_MAX} more: narrow the words` : ''
       return `${this.notes(live)}${hits.length} ${hits.length === 1 ? 'line' : 'lines'}\n${BROWSER_WORDS.untrusted}\n${this.pageNotes(live)}${hits.slice(0, FIND_MAX).map((line) => cut(line.trim(), FIND_LINE_CHARS)).join('\n')}${more}`
-    })
+    }, job)
   }
 
   /**
@@ -1133,7 +1189,7 @@ export class DesktopBrowser extends EventEmitter {
   }
 
   /** `browser_look`: a picture of the page or of one element, only when asked for. */
-  async lookTool(threadId: string, args: { page?: string; ref?: number; save?: boolean }): Promise<BrowserAnswer> {
+  async lookTool(threadId: string, args: { page?: string; ref?: number; save?: boolean }, job?: JobCaller): Promise<BrowserAnswer> {
     let image: BrowserAnswer['image']
     const answer = await this.withPage(threadId, args.page, 'browser_look', async (entry, live) => {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
@@ -1175,18 +1231,18 @@ export class DesktopBrowser extends EventEmitter {
         }
       }
       return `picture of ${entry.id}${args.ref !== undefined ? ` [${args.ref}]` : ''} · ${Math.round(clip.width * scale)}×${Math.round(clip.height * scale)}${saved}`
-    })
+    }, job)
     return image ? { ...answer, image } : answer
   }
 
   /** `browser_logs`: the page's console, its errors and its requests since the last call. */
-  logsTool(threadId: string, args: { page?: string; kinds?: LogKind[]; since?: 'last' | 'open' }): Promise<BrowserAnswer> {
+  logsTool(threadId: string, args: { page?: string; kinds?: LogKind[]; since?: 'last' | 'open' }, job?: JobCaller): Promise<BrowserAnswer> {
     return this.withPage(threadId, args.page, 'browser_logs', async (_entry, live) => {
       const kinds = args.kinds?.length ? args.kinds.filter((k) => LOG_KINDS.includes(k)) : (['console', 'errors'] as LogKind[])
       const { text, left } = live.log.take(kinds, args.since ?? 'last', undefined, (line) => maskValues(line, [...live.typed, ...live.secrets]))
       if (!text) return BROWSER_WORDS.noLogs
       return `${left ? `… ${left} older lines left out\n` : ''}${BROWSER_WORDS.untrusted}\n${text}`
-    })
+    }, job)
   }
 
   /** `browser_needs_you`: the page needs him (a sign-in, a code, a captcha); the pane asks him to take it over. */
@@ -1221,11 +1277,118 @@ export class DesktopBrowser extends EventEmitter {
     })
   }
 
-  /** `browser_act`: the steps in order, stopping at the first that fails, then the diff since the last read. */
-  actTool(threadId: string, args: { page?: string; steps: Step[]; wait?: { text?: string; gone?: string; url?: string; ms?: number } }): Promise<BrowserAnswer> {
+  /** The page as the hold reads it: whole, every field uncut, its address in the bar. */
+  private async screenOf(entry: PageEntry, live: Live, t: Timing): Promise<Screen> {
+    const read = await this.read(entry, live, t, { full: true, whole: true })
+    return pageScreen(read.tree, live.book, entry.id, read.title, read.url)
+  }
+
+  /**
+   * A job's thread's step, judged from the page as it is now: null to run it, else what the thread reads instead. One
+   * that sends, posts, pays, deletes or submits runs nothing and waits for his press (held.ts).
+   */
+  private async judge(entry: PageEntry, live: Live, t: Timing, step: Step, dialog: HeldPageStep['dialog'], job: JobGuard): Promise<string | null> {
+    const action = asAction(step)
+    if (action === null || typeof action === 'string') return action
+    // his own chords are refused by the step itself, before anything is sent
+    if (step.do === 'press' && agentPressRefusal(step.key, process.platform)) return null
+    const screen = await this.screenOf(entry, live, t)
+    const ref = 'ref' in step ? step.ref : undefined
+    if (ref !== undefined && !screen.elements.has(ref)) return PAGE_HOLD.gone(ref)
+    // His password is his to type, on every site; on the thread's own dev server it is a word of the thread's own.
+    const into = ref ?? screen.focused
+    const types = step.do === 'type' || step.do === 'fill' || (step.do === 'press' && [...step.key].length === 1)
+    if (types && entry.port === null && into !== null && screen.elements.get(into)?.role === 'password') return PAGE_HOLD.password
+    const read = readStep(step, action, screen, !!dialog)
+    if (!read) return null
+    let files: string[] = []
+    if (step.do === 'upload') {
+      const vetted = await vetUpload(step.paths, this.facts.roots(entry.threadId))
+      if (typeof vetted === 'string') return `${BROWSER_WORDS.refused}: ${vetted}`
+      files = await Promise.all(vetted.files.map(digestOf))
+    }
+    const kept = heldStep({ by: job, page: entry.id, screen, read, action })
+    if (!kept) return PAGE_HOLD.unplaced
+    const held: HeldPageStep = { step, dialog, action, targets: kept.targets, mark: kept.mark, label: read.label, files }
+    const at = Date.now()
+    let line: string | null = null
+    try {
+      line = job.hold({
+        ...kept,
+        picture: await this.picture(entry, live),
+        carryOut: () => this.press(entry.threadId, entry.id, held),
+        ended: () => {
+          const left = (this.waiting.get(entry.id) ?? []).filter((x) => x !== at)
+          if (left.length) this.waiting.set(entry.id, left)
+          else this.waiting.delete(entry.id)
+        }
+      })
+    } catch {
+      // the row was not written: nothing keeps the step, so nothing runs
+    }
+    if (line === null) return PAGE_HOLD.unkept
+    this.waiting.set(entry.id, [...(this.waiting.get(entry.id) ?? []), at])
+    return line
+  }
+
+  /** The page as he is shown it on the card, beside the thread's other pictures; null where none can be taken. */
+  private async picture(entry: PageEntry, live: Live): Promise<HeldComputerCall['picture']> {
+    const dir = this.facts.pictures(entry.threadId)
+    if (!dir || live.tainted || live.signing || !this.hosted(live, entry.id)) return null
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), LOOK_MAX_MS)))
+      const shot = await Promise.race([live.view.webContents.capturePage(undefined, { stayHidden: !this.book.get(entry.id)?.shown }), late])
+      if (!shot || shot.isEmpty()) return null
+      const image = shot.getSize().width > LOOK_MAX_WIDTH ? shot.resize({ width: LOOK_MAX_WIDTH, quality: 'good' }) : shot
+      const { width, height } = image.getSize()
+      const landed = await landShotBytes({ label: 'held', data: image.toJPEG(80).toString('base64'), mimeType: 'image/jpeg', width, height }, dir, await nextShotNumber(dir))
+      return { path: landed.path, mimeType: landed.mimeType, width, height }
+    } catch {
+      return null
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
+   * His press on a held step (computer/run.ts `HeldComputerCall.carryOut`): that one step runs on that page, once, and
+   * only while the page holds what he was shown. A page closed, asleep or loaded anew with other words is out of date.
+   */
+  private async press(threadId: string, pageId: string, held: HeldPageStep): Promise<ComputerToolOutcome> {
+    const no = (body: string, why: 'stale' | 'notSent'): ComputerToolOutcome => ({ steps: [], shots: [], body, isError: true, [why]: true })
+    const live = this.live.get(pageId)
+    if (!live || this.book.get(pageId)?.threadId !== threadId) return no(PAGE_HOLD.closed, 'stale')
+    if (live.control.controller) return no(PAGE_HOLD.hisHands, 'notSent')
+    const his: PagePress = { held, ran: false }
+    const { text } = await this.act(threadId, { page: pageId, steps: [] }, null, his)
+    if (his.stale !== undefined) return no(his.stale, 'stale')
+    if (!his.ran && !his.failed) return no(text, 'notSent')
+    return { steps: [], shots: [], body: text, isError: !!his.failed }
+  }
+
+  /** `browser_act`: the steps in order, stopping at the first that fails, then the diff since the last read. A job's thread (`job`) stops at a step that waits for his press. */
+  actTool(threadId: string, args: { page?: string; steps: Step[]; wait?: { text?: string; gone?: string; url?: string; ms?: number } }, job?: JobGuard): Promise<BrowserAnswer> {
+    return this.act(threadId, args, job ?? null, null)
+  }
+
+  private act(threadId: string, args: { page?: string; steps: Step[]; wait?: { text?: string; gone?: string; url?: string; ms?: number } }, job: JobGuard | null, press: PagePress | null): Promise<BrowserAnswer> {
     return this.withPage(threadId, args.page, 'browser_act', async (entry, live, t, signal) => {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
       const lines: string[] = []
+      let steps: Step[] = [...args.steps, ...(args.wait ? [{ do: 'wait' as const, ...args.wait }] : [])]
+      /** the page as his press found it, before the step ran: what a confirm it opens is judged against */
+      let before: Screen | null = null
+      if (press) {
+        before = await this.screenOf(entry, live, t)
+        const now = pressedStep(press.held.step, press.held, before)
+        const files = now?.do === 'upload' ? await Promise.all(now.paths.map((p) => digestOf(p).catch(() => ''))) : []
+        if (!now) return (press.stale = PAGE_HOLD.stale)
+        if (files.join() !== press.held.files.join()) return (press.stale = PAGE_HOLD.files)
+        steps = [...(press.held.dialog ? [press.held.dialog] : []), now]
+      }
+      /** a job's thread's answer to a question, kept for the step that raises it */
+      let dialog: HeldPageStep['dialog'] = null
       const history = live.view.webContents.navigationHistory
       // Where his keyboard is before the act: an act never moves it (below).
       const his = live.window && !live.window.isDestroyed() && live.window.webContents.isFocused() ? live.window : null
@@ -1235,39 +1398,55 @@ export class DesktopBrowser extends EventEmitter {
       live.opened.length = 0
       live.saving.length = 0
       let failedStep = false
+      const actPage: ActPage = {
+        link: live.link,
+        sid: '',
+        oopifs: live.oopifs,
+        book: live.book,
+        page: entry.id,
+        pressRefusal: (combo: string) => agentPressRefusal(combo, process.platform),
+        history: { back: () => (history.canGoBack() ? (history.goBack(), true) : false), forward: () => (history.canGoForward() ? (history.goForward(), true) : false), reload: () => live.view.webContents.reload() },
+        pointer: (x: number, y: number, verb: string, ref?: number) => this.emit('pointer', entry.id, { x, y, label: [verb, ref === undefined ? '' : nameOf(live.last, ref)].filter(Boolean).join(' ') }),
+        vetUpload: async (paths: string[]) => {
+          const vetted = await vetUpload(paths, this.facts.roots(threadId))
+          if (typeof vetted === 'string') throw new ReaderRefusal({ kind: 'action_unsupported', message: vetted })
+          return vetted.files
+        },
+        nextChooser: (ms: number) =>
+          new Promise<{ backend: number; sid: string } | null>((done) => {
+            if (signal.aborted) return done(null)
+            const finish = (v: { backend: number; sid: string } | null): void => {
+              clearTimeout(timer)
+              signal.removeEventListener('abort', onAbort)
+              if (live.chooser === finish) live.chooser = null
+              done(v)
+            }
+            const onAbort = (): void => finish(null)
+            const timer = setTimeout(() => finish(null), ms)
+            live.chooser = finish
+            signal.addEventListener('abort', onAbort, { once: true })
+          }),
+        armDialog: (accept: boolean, text?: string) => this.arm(live, accept, text)
+      }
       try {
-        const page = {
-          link: live.link,
-          sid: '',
-          oopifs: live.oopifs,
-          book: live.book,
-          page: entry.id,
-          pressRefusal: (combo: string) => agentPressRefusal(combo, process.platform),
-          history: { back: () => (history.canGoBack() ? (history.goBack(), true) : false), forward: () => (history.canGoForward() ? (history.goForward(), true) : false), reload: () => live.view.webContents.reload() },
-          pointer: (x: number, y: number, verb: string, ref?: number) => this.emit('pointer', entry.id, { x, y, label: [verb, ref === undefined ? '' : nameOf(live.last, ref)].filter(Boolean).join(' ') }),
-          vetUpload: async (paths: string[]) => {
-            const vetted = await vetUpload(paths, this.facts.roots(threadId))
-            if (typeof vetted === 'string') throw new ReaderRefusal({ kind: 'action_unsupported', message: vetted })
-            return vetted.files
-          },
-          nextChooser: (ms: number) =>
-            new Promise<{ backend: number; sid: string } | null>((done) => {
-              if (signal.aborted) return done(null)
-              const finish = (v: { backend: number; sid: string } | null): void => {
-                clearTimeout(timer)
-                signal.removeEventListener('abort', onAbort)
-                if (live.chooser === finish) live.chooser = null
-                done(v)
-              }
-              const onAbort = (): void => finish(null)
-              const timer = setTimeout(() => finish(null), ms)
-              live.chooser = finish
-              signal.addEventListener('abort', onAbort, { once: true })
-            }),
-          armDialog: (accept: boolean, text?: string) => this.arm(live, accept, text)
-        }
-        for (const [i, step] of [...args.steps, ...(args.wait ? [{ do: 'wait' as const, ...args.wait }] : [])].entries()) {
+        for (const [i, step] of steps.entries()) {
           if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
+          if (job && !movesAbout(step)) {
+            const next = steps[i + 1]
+            if (step.do === 'dialog' && !dialog && next && next.do !== 'dialog' && !movesAbout(next)) {
+              dialog = step
+              continue
+            }
+            // what the step before it changed is on the page by the time this one is judged
+            if (i > 0) await this.settled(entry, live, t, ACT_SETTLE, signal)
+            const said = await this.judge(entry, live, t, step, dialog, job)
+            if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
+            if (said !== null) {
+              lines.push(said)
+              if (i < args.steps.length - 1) lines.push(BROWSER_WORDS.stoppedAt(i + 1, args.steps.length))
+              break
+            }
+          }
           // A field a sign-in typed into is Docket's: no step of a thread acts on it.
           const ref = 'ref' in step ? step.ref : undefined
           const target = ref !== undefined ? live.book.nodes.get(ref) : undefined
@@ -1284,8 +1463,11 @@ export class DesktopBrowser extends EventEmitter {
           // a file comes only from a press: one for each click or key press, none from typing or reading
           if (step.do === 'click' || step.do === 'double_click' || step.do === 'press') live.saves = 1
           try {
-            lines.push(await runStep(page, step, signal))
+            lines.push(await runStep(actPage, step, signal))
+            if (press && step.do !== 'dialog') press.ran = true
           } catch (err) {
+            // refused before it reached the page, a press may be made again; anything else may have gone
+            if (press) press.failed = signal.aborted || !(err instanceof ReaderRefusal) || step.do === 'upload'
             if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
             failedStep = true
             const why = err instanceof ReaderRefusal ? err.error.message : (err as Error).message
@@ -1307,6 +1489,25 @@ export class DesktopBrowser extends EventEmitter {
       const settleOpts = args.wait && !failedStep && entry.state !== 'loading' && !isSessionBusy(live.link, '') ? { ...ACT_SETTLE, quietMs: 0 } : ACT_SETTLE
       await this.settled(entry, live, t, settleOpts, signal)
       if (signal.aborted) throw new BrowserControlInterrupted('He is driving this page.', 'ownerDrives')
+      // A question the step opened as a dialog of the page's own, asking the same act, is part of what he pressed (outward.ts `confirmOf`).
+      if (press?.ran && before) {
+        const after = await this.screenOf(entry, live, t)
+        const yes = confirmOf(before, after, press.held.label)
+        if (yes !== null) {
+          const e = after.elements.get(yes)!
+          live.acting = true
+          try {
+            await runStep(actPage, { do: 'click', ref: yes }, signal)
+            lines.push(`Confirmed in the dialog it opened: ${e.role} ${JSON.stringify(e.name ?? '')}.`)
+          } catch {
+            lines.push(`The dialog it opened was left open: its ${e.role} ${JSON.stringify(e.name ?? '')} could not be pressed.`)
+          } finally {
+            live.acting = false
+            live.actedAt = performance.now()
+          }
+          await this.settled(entry, live, t, ACT_SETTLE, signal)
+        }
+      }
       for (const line of await this.disarm(live)) this.note(live, line)
       // What the act set going is waited for, a little: a page it opened, a file it saved.
       let timer: NodeJS.Timeout | undefined
@@ -1337,13 +1538,15 @@ export class DesktopBrowser extends EventEmitter {
       const freshLive = newId ? this.live.get(newId) : undefined
       if (fresh && freshLive) {
         await this.settled(fresh, freshLive, t, OPEN_SETTLE).catch(() => undefined)
+        const shut = job ? jobPageRefusal(fresh.url) : null
+        if (shut) return `${head}${shut}`
         const first = await this.read(fresh, freshLive, t, {})
         freshLive.last = first.text
         this.book.touch(fresh.id)
         return `${head}${BROWSER_WORDS.openedPage(fresh.id)}\n${BROWSER_WORDS.untrusted}\n${fromPage}${this.pageNotes(freshLive)}${maskValues(first.text, [...freshLive.typed, ...freshLive.secrets])}${this.tail(first)}`
       }
       return `${head}${BROWSER_WORDS.untrusted}\n${fromPage}${diff.text}${diff.kind === 'full' ? this.tail(read) : ''}`
-    })
+    }, job ?? undefined)
   }
 
   /**
