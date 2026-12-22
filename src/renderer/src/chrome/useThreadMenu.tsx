@@ -14,7 +14,6 @@ import { isWorkSession } from "../lib/workRow";
 import { everyTypeAt } from "../lib/workspacePolicy";
 import type { ThreadRules } from "@server/shared/rules";
 import { JOB_ADOPT_FEATURE } from "@shared/moveFeature";
-import { projectThread } from "@shared/work/sessionScope";
 import { registry } from "../lib/connection/registry";
 import type { SessionMeta, ThreadType } from "../lib/tcserver/types";
 import { continueTargetOf, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuExtra } from "../lib/threadMenu";
@@ -124,9 +123,9 @@ export function useThreadDevServer(sessionId: string | null): { open: boolean } 
 }
 
 /** A master a job's thread started: followed from the job where its mark names none, and on a computer from before such
- *  a master could be followed (`threads.adoptJob` came with that). */
+ *  a master could be followed (`threads.adoptJob` came with that). The mark is read here as `projectThread` reads it: Work's files stay out of the first paint. */
 const jobStarted = (meta: SessionMeta | null): boolean =>
-  meta?.linkFrom?.by === "thread" && !(projectThread(meta) && registry.statusOf(meta.environmentId).lastHello?.features?.includes(JOB_ADOPT_FEATURE));
+  meta?.linkFrom?.by === "thread" && !(meta.linkFrom.projectSector !== undefined && registry.statusOf(meta.environmentId).lastHello?.features?.includes(JOB_ADOPT_FEATURE));
 
 export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi {
   const latest = useRef(handlers);
