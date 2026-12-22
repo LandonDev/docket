@@ -203,11 +203,12 @@ export interface MacCallThread {
    */
   paused?: true
   /**
-   * The thread is a Work thread on its box (docs/agents/work-outbox.md): a
+   * The thread carries a job on its box, in the job or in one of its repos
+   * (`fencedSession`; docs/agents/work-outbox.md): a
    * command on its floor (macBridgeRules.ts `workFloor`: the always-ask
    * list, `security` and the rest, save an `osascript` that drives only
    * local apps) stays a prompt for the owner, whatever the thread's
-   * permission and whether or not he is away. Absent for a code thread and from an older box.
+   * permission and whether or not he is away. Absent for a thread with no job and from an older box.
    */
   scope?: 'work'
   /**
@@ -223,7 +224,7 @@ export type MacAwayCaller = Pick<MacCallThread, 'scope' | 'space'>
 
 /**
  * Whether a command of this thread must ask the owner at the Mac whatever
- * else would admit it: a Work thread's, on its floor (`reason` is
+ * else would admit it: a thread that carries a job, on its floor (`reason` is
  * macBridgeRules.ts `workFloor`'s answer). Full access on its box does not
  * admit it and neither does Away: an `osascript` that could drive Mail or
  * Outlook, `security`, `sudo`.

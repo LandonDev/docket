@@ -1,3 +1,4 @@
+import { fencedSession } from '@shared/work/ids'
 import { randomBytes } from 'node:crypto'
 import { approvalLine } from '@shared/approvalLine'
 import type { ComputerSessionRow } from '@shared/contract-computer'
@@ -312,9 +313,10 @@ export class ComputerBridge {
     const mac = this.deps.macPeerOf(id)!
     const meta = this.deps.sessions.get(id)
     const permission = ctx.permission?.() ?? meta?.permission ?? 'safe'
-    // A Work thread's act is judged by the Mac's own read of the screen, whatever the model flagged (docs/agents/work-outbox.md).
-    // A Mac from before that would run it unjudged, so to such a Mac a Work thread sends reads and nothing else.
-    const work = meta?.scope === 'work'
+    // An act of a thread that carries a job is judged by the Mac's own read of the screen, whatever the model flagged
+    // (docs/agents/work-outbox.md): what goes out waits for his press.
+    // A Mac from before that would run it unjudged, so to such a Mac the thread sends reads and nothing else.
+    const work = !!meta && fencedSession(meta)
     // A queued call may outlive the job's permission to use this Mac.
     if (work && this.deps.mayUseDesktop) {
       try {

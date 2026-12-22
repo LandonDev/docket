@@ -235,6 +235,19 @@ describe('ComputerBridge: one call', () => {
     await code
   })
 
+  it("a job's thread in a repo is judged the same way: no act to a Mac without the hold, and the mark on what goes", async () => {
+    const b = box()
+    b.sessions.set('t1', meta('t1', { permission: 'auto', linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread', projectSector: 'purdue' } } as Partial<SessionMeta>))
+    expect(await b.run('computer_act', click)).toMatchObject({ isError: true })
+    expect(b.ofMethod('mac.computer')).toEqual([])
+    b.register(['mac-bridge', 'computer', 'computer-hold'])
+    const act = b.run('computer_act', click)
+    await b.until(() => b.ofMethod('mac.computer').length === 1, 'the act')
+    expect((b.ofMethod('mac.computer')[0]!.params.args as { hold?: unknown }).hold).toEqual({ work: true })
+    b.reply(b.ofMethod('mac.computer')[0]!.callId, answer())
+    await act
+  })
+
   it("marks a Work thread's call asked when this host's hold says he asked the thread, and only then", async () => {
     const b = box()
     b.register(['mac-bridge', 'computer', 'computer-hold'])

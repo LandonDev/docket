@@ -151,12 +151,14 @@ export type AwayAsk =
 const bare = (tool: string): string => tool.replace(/^mcp__app__/, '')
 
 /**
- * Away's answer, by the scope of the thread that asks (`sessions.scope`).
+ * Away's answer, by whether the thread that asks carries a job: `work` for a
+ * Work thread and for a job's thread in a repo (`fencedSession`, never the
+ * row's scope alone), `code` for one with no job.
  *
  * Every thread needs a person to manage servers. Code also refuses
  * computer acts the model flagged `pay` or `subscribe`.
  *
- * A Work thread decides and carries on, and nothing it does leaves: a
+ * A thread that carries a job decides and carries on, and nothing it does leaves: a
  * computer act the host reads as outward, or the model flagged at all, is
  * held for the owner's press; text into a password field is denied; adding
  * or removing an add-on is denied; every other card (a file edit, a shell

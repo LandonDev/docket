@@ -1177,7 +1177,8 @@ keeps Dismiss.
 
 ## Computer use
 
-In a Work thread the host classes each call from the screen, whatever the
+In a thread that carries a job (a Work thread, or a job's thread in one of
+its repos: `fencedSession`) the host classes each call from the screen, whatever the
 model flagged (`readOutward`, `shared/computer/outward.ts`; the list of
 names is data there). Held: a click, press or pick on a control named for an
 outward act, or inside one; a click by position that lands on one; a press
@@ -1370,8 +1371,9 @@ another language.
 
 A box thread's act on a Mac's screen is judged on the Mac but cannot be
 held there: the Mac answers `HELD_UNAVAILABLE` and nothing runs. The box
-sends a Work thread's act only to a Mac that offers `computer-hold`. A
-Work thread's `security`, `sudo` and the rest of the bridge's always-ask
+sends such a thread's act only to a Mac that offers `computer-hold`, and
+marks its shell calls `scope: 'work'` on the wire. That
+thread's `security`, `sudo` and the rest of the bridge's always-ask
 list stay a prompt on the Mac under full access and under Away, and so does
 its `osascript`, save one: Apple's (`/usr/bin/osascript` as argv[0]),
 with `-e` text that names only apps in `WORK_LOCAL_SCRIPT_APPS` (Contacts,
@@ -1390,7 +1392,7 @@ is here (`req.awayDenies` in `MacComputer.ask`, `AWAY_PASSWORD`).
 ## Away
 
 `awayVerdict(ask, scope)` (`shared/away.ts`) replaces `awayAllowsKind`. A
-code thread: as before. A Work thread: an outward or flagged computer act
+thread with no job: as before. One that carries a job: an outward or flagged computer act
 is held, unless it stays with him in a thread he asked ("Computer use",
 "What stays with him"), where Away answers it as a plain act; text into a password field is denied; `addon_add` and
 `addon_remove` are denied; every other card is allowed. No verdict releases

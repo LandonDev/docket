@@ -342,7 +342,7 @@ export class MacTools {
       id: session.id,
       title: session.title,
       permission: session.permission,
-      ...(session.scope === 'work' ? { scope: 'work' as const } : {}),
+      ...(fencedSession(session) ? { scope: 'work' as const } : {}),
       ...spaceField(this.deps.spaceOf?.(session.id)),
       ...(isMacRead(method) && this.pause.isPaused(session.id) ? { paused: true } : {})
     }
@@ -512,8 +512,8 @@ export class MacTools {
           macPeer,
           method,
           {
-            // A Work thread says so: the Mac's Away judges it by the Work switch, and its floor keeps asking (macJobs.ts).
-            thread: { id: session.id, title: session.title, permission: session.permission, ...(session.scope === 'work' ? { scope: 'work' as const } : {}) },
+            // A thread that carries a job says so: the Mac's Away judges it by the Work switch, and its floor keeps asking (macJobs.ts).
+            thread: { id: session.id, title: session.title, permission: session.permission, ...(fencedSession(session) ? { scope: 'work' as const } : {}) },
             args
           },
           deadlineMs,

@@ -2330,7 +2330,7 @@ export async function startServer(
       const r = await peerCalls.call<MacRunResult>(
         hostId,
         'mac.run',
-        { thread: { id: thread.id, title: thread.title, permission: thread.permission, ...(thread.scope === 'work' ? { scope: 'work' as const } : {}) }, args: { argv, cwd, timeoutMs: 120_000 } },
+        { thread: { id: thread.id, title: thread.title, permission: thread.permission, ...(fencedSession(thread) ? { scope: 'work' as const } : {}) }, args: { argv, cwd, timeoutMs: 120_000 } },
         MAC_APPROVAL_WAIT_MS + 120_000 + 5_000
       )
       return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr }

@@ -9,7 +9,9 @@ import {
   MacBridgeRequestSchemas,
   macToolDescriptions,
   type MacBridgePush,
-  type MacCallParams
+  workMustAsk,
+  type MacCallParams,
+  type MacCallThread
 } from '@shared/contract-macbridge'
 import type { SessionMeta } from '@shared/events'
 import {
@@ -26,6 +28,7 @@ import { MAC_AWAY_REFUSAL, MAC_AWAY_REFUSAL_LEGACY } from './awayPrompts'
 import { MAC_JOB_TOOLS, MAC_NOT_FOR_WORKSPACE, type MacToolsDeps } from './macTools'
 import { MAC_JOB_TOOL_PARAMS } from '@shared/contract-macjobs'
 import { macBridgeLandingDir } from './macBridgeLanding'
+import { workFloor } from './remote/macBridgeRules'
 import {
   PeerCalls,
   servePeerCall,
@@ -264,6 +267,26 @@ describe('MacTools gate', () => {
       await tools.call('work', token, 'mac.run', { argv: ['ls'], background: true })
       expect(sent.map((c) => c.method)).toEqual(['mac.readFile', 'mac.jobStart'])
       for (const c of sent) expect(c.thread).toMatchObject({ id: 'work', scope: 'work' })
+    } finally {
+      farDesktop.allow = false
+    }
+  })
+
+  it("says the same of a job's thread in a repo, so the Mac asks for its `sudo` and its mail scripts", async () => {
+    farDesktop.allow = true
+    try {
+      const sent: MacCallThread[] = []
+      const { tools, tokens, sessions } = setup(async (method, params) => {
+        sent.push((params as { thread: MacCallThread }).thread)
+        return method === 'mac.jobStart' ? { jobId: 'j1', pty: false } : 'ok'
+      })
+      sessions.set('repo', meta('repo', { permission: 'auto', linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread', projectSector: 'purdue' } } as Partial<SessionMeta>))
+      tools.setThread('repo', 'env_mac')
+      const token = tokens.tokenFor('repo')
+      await tools.call('repo', token, 'mac.run', { argv: ['sudo', 'ls'] })
+      await tools.call('repo', token, 'mac.run', { argv: ['sudo', 'ls'], background: true })
+      expect(sent).toHaveLength(2)
+      for (const thread of sent) expect(workMustAsk(thread, workFloor({ argv: ['sudo', 'ls'], cwd: '/' }, '/Users/x')), 'asks him').toBe(true)
     } finally {
       farDesktop.allow = false
     }

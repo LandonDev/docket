@@ -169,6 +169,29 @@ describe('a Work thread under full access', () => {
     expect(h.cards).toHaveLength(0)
   })
 
+  it("holds the same click of a thread that works for a job in one of its repos, and of the older kind with no sector", async () => {
+    for (const linkFrom of [{ host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' }, { host: 'env_box', workspaceId: 'job', by: 'thread' as const }]) {
+      useHold()
+      const { h } = await thread('code')
+      h.set('t1', { permission: 'auto', linkFrom })
+      const o = await click(h, SEND)
+      expect(o).toMatchObject({ isError: false, body: expect.stringContaining('Held as item') })
+      expect(acts(h)).toBe(0)
+    }
+  })
+
+  it("refuses that thread Forms too, and leaves a thread he started himself from the job as it was", async () => {
+    useHold()
+    const linkFrom = { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' }
+    const { h } = await thread('code')
+    h.set('t1', { permission: 'auto', linkFrom })
+    expect((await h.run('computer_apps', { launch: 'Google Chrome', open: ['https://forms.office.com/r/abc'] })).body).toContain(FORMS_OPEN_REFUSED)
+    // one he started himself from the job (`by: 'owner'`) carries no job's word and is as it was
+    h.set('t1', { permission: 'auto', linkFrom: { host: 'env_box', workspaceId: 'job', by: 'owner' } })
+    await click(h, SEND)
+    expect(acts(h)).toBe(1)
+  })
+
   it('runs a click on an element with no outward name, and does not call the hold', async () => {
     useHold()
     const { h } = await thread('work')

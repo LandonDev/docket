@@ -266,8 +266,8 @@ The service uses physical pixels for window geometry and input at every Windows 
   `--force-renderer-accessibility`, it reads and acts like Chrome. The
   listener requires a known Host for the owner UI and its browser socket,
   and the UI refuses to load in a frame.
-- **The hold in a Work thread** (docs/computer-protocol.md §19.3 "The hold
-  in a Work thread", [work-outbox.md](work-outbox.md)). The host classes
+- **The hold in a thread that carries a job** (docs/computer-protocol.md §19.3 "The hold
+  in a Work thread", [work-outbox.md](work-outbox.md)), in the job or in one of its repos. The host classes
   each call from the screen, whatever the model flagged
   (src/shared/computer/outward.ts `readOutward`): a click on a control
   named Send and its kin, Return in a chat's message box, a send chord, an

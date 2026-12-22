@@ -1730,7 +1730,7 @@ What the host enforces whatever the model flagged (`src/main/server/computer/pol
 
 #### The hold in a Work thread
 
-In a thread whose row says `scope: 'work'` (docs/agents/work-outbox.md) the model's flag is not what decides. The **host** classes every `computer_act`, `computer_batch` and flagged `computer_apps` call before anything runs (`readOutward`, `src/shared/computer/outward.ts`; `runChecked` in `run.ts`), since a tricked model is the one that will not flag its click.
+In a thread that carries a job (`fencedSession`: `scope: 'work'`, or a job's thread in a repo; docs/agents/work-outbox.md) the model's flag is not what decides. The **host** classes every `computer_act`, `computer_batch` and flagged `computer_apps` call before anything runs (`readOutward`, `src/shared/computer/outward.ts`; `runChecked` in `run.ts`), since a tricked model is the one that will not flag its click.
 
 | The step | Held when |
 |---|---|

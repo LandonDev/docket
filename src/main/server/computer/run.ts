@@ -71,6 +71,7 @@ import { landShot, nextShotNumber } from './shots'
 import type { SessionTierGate, TierDecision, TierGateContext } from './tierGate'
 import type { Admitted, SettingsStore, TierVerdicts } from './verdicts'
 import type { CallTiming } from '@shared/computer/bridgeTiming'
+import { fencedSession } from '@shared/work/ids'
 import { isFormsUrl } from '@shared/work/msforms'
 import { computerActStays } from '@shared/work/leaves'
 import { OS_APP_NAME } from '@shared/appName'
@@ -649,9 +650,11 @@ async function runChecked(
   // with no window read (it closed), the service has no id to hold text into a named window to: refused as before
   if (!ctx.pressed && args.window && blindText && !app()?.window) return refused('no_observation', noReadForTextLine(args.app!, args.window))
 
-  // A Work thread's acts are judged by the host, whatever the model flagged (below, once the app is pinned): one the
-  // host reads as outward, or the model flagged, is kept for the owner's press and asks no card. So the flag is no card here.
-  const work = ctx.work === true || host.registry.get(threadId)?.scope === 'work'
+  // The acts of a thread that carries a job (a Work thread, or one of the job in a repo) are judged by the host, whatever
+  // the model flagged (below, once the app is pinned): one the host reads as outward, or the model flagged, is kept for the
+  // owner's press and asks no card. So the flag is no card here.
+  const own = host.registry.get(threadId)
+  const work = ctx.work === true || (!!own && fencedSession(own))
   // In a thread he asked for the job, an act that stays with him runs with no hold (shared/work/leaves.ts): a bridged
   // call takes its own host's word, a thread of this host the hold's. Read only when something would be held.
   const stays = (read: OutwardRead | null, kind: string | null): boolean =>
@@ -662,7 +665,7 @@ async function runChecked(
     const line =
       (typeof args.launch === 'string' ? refusedLaunch(args.launch, !!host.vm, work) : null) ?? (openOf(args).map((item) => refusedOpenItem(item, !!host.vm)).find((l) => l !== null) ?? null)
     if (line) return refusalOf(line)
-    // a Work thread opens no Forms page: only the msform tools reach Forms
+    // a thread that carries a job opens no Forms page: only the msform tools reach Forms
     if (work && openOf(args).some(isFormsUrl)) return refusal(FORMS_OPEN_REFUSED)
     if (work && openOf(args).some(isMirrorUrl)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
   }
@@ -1039,7 +1042,7 @@ async function runChecked(
           if (!now) return refusal(unreadWhy ? `${HELD_UNREAD} The read failed: ${unreadWhy}` : HELD_UNREAD)
           screen = now
         }
-        // Forms is reached only through the msform tools: no step of a Work thread on its pages, held or run
+        // Forms is reached only through the msform tools: no step of a thread that carries a job on its pages, held or run
         if (acting && formsPageHost(screen)) return refusal(FORMS_STEP_REFUSED)
         if (acting && mirrorPage(screen)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
         // A key or text to an element by a name the window does not hold once, as the service picks it: nobody can say where it goes.
