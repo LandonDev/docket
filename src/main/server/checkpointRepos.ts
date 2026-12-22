@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path'
 import type { CheckpointStatus } from '@shared/contract-checkpoint'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { openedReposOf } from '@shared/openedRepos'
+import type { CheckpointStore } from './checkpoint'
 import type { CheckpointTurns } from './checkpointTurns'
 import type { LiveEditPush } from './livediff'
 
@@ -28,13 +29,15 @@ export function checkpointRow(id: string, get: (sessionId: string) => Row | null
   return keptOf(row).find((repo) => repo.id === id) ?? null
 }
 
+/** The statuses a turn runs through. */
+const IN_TURN: ReadonlySet<string> = new Set(['starting', 'running', 'waiting', 'queued'])
 const NOTHING: CheckpointStatus = { files: [] }
 const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => ({ files: all.flatMap((s) => s.files) })
 
 export class RepoCheckpoints {
   constructor(
     private readonly turns: Pick<CheckpointTurns, 'ensure' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
-    private readonly store: { discard(id: string): Promise<void> },
+    private readonly store: Pick<CheckpointStore, 'discard' | 'record'>,
     private readonly get: (sessionId: string) => Row | null | undefined
   ) {}
 
@@ -46,17 +49,47 @@ export class RepoCheckpoints {
 
   /** Those its writes may land in: a helper works in the checkouts of the threads above it, whose checkpoints hold them. */
   private reached(sessionId: string): Kept[] {
-    const out: Kept[] = []
-    const seen = new Set<string>()
-    for (let row = this.get(sessionId); row && !seen.has(row.id); row = row.parentId ? this.get(row.parentId) : null) {
-      seen.add(row.id)
-      out.push(...keptOf(row))
-    }
-    return out
+    return this.above(sessionId).flatMap((id) => this.kept(id))
   }
 
+  /** The thread, then those above it. */
+  private above(sessionId: string): string[] {
+    const ids: string[] = []
+    for (let row = this.get(sessionId); row && !ids.includes(row.id); row = row.parentId ? this.get(row.parentId) : null) ids.push(row.id)
+    return ids
+  }
+
+  /** Threads whose turn this host saw begin and not end, and those it saw end with none begun since. */
+  private readonly live = new Set<string>()
+  private readonly rested = new Set<string>()
+
+  /** Whether what is dirty in the thread's repos can only be his: nobody that writes there is in a turn. A thread this
+   *  host has seen no turn of (a restart cut it) is not known to rest. */
+  private atRest(sessionId: string): boolean {
+    if (!this.rested.has(sessionId)) return false
+    for (const id of this.live) if (this.above(id).includes(sessionId)) return false
+    return true
+  }
+
+  /**
+   * No live watcher runs in an opened repo, so a shell's or Codex's writes there are known only at a settle. A message
+   * into a live turn would take them for his baseline: they are claimed first, and the baseline finds nothing new.
+   */
   async ensure(sessionId: string, cwd: string): Promise<void> {
-    await Promise.all([this.turns.ensure(sessionId, cwd), ...this.kept(sessionId).map((r) => this.turns.ensure(r.id, r.cwd))])
+    const rest = this.atRest(sessionId)
+    this.rested.delete(sessionId)
+    this.live.add(sessionId)
+    await Promise.all([
+      this.turns.ensure(sessionId, cwd),
+      ...this.kept(sessionId).map(async (r) => {
+        if (!rest) await this.store.record(r.id, r.cwd, [], { sync: true }).catch(() => null)
+        await this.turns.ensure(r.id, r.cwd)
+      })
+    ])
+  }
+
+  private ended(event: EventRow['event']): boolean {
+    return event.type === 'turn-complete' || (event.type === 'status' && !IN_TURN.has(event.status))
   }
 
   /** A checkout opened mid-turn: nothing in it is the thread's yet. */
@@ -71,12 +104,18 @@ export class RepoCheckpoints {
   /** Each checkout's own checkpoint takes the paths under it, and settles with the turn. */
   async observe(row: EventRow): Promise<void> {
     const { type } = row.event
+    if (this.ended(row.event)) {
+      this.live.delete(row.sessionId)
+      this.rested.add(row.sessionId)
+    }
     const repos = type === 'tool-call' || type === 'turn-complete' || type === 'status' ? this.reached(row.sessionId) : []
     await Promise.all([this.turns.observe(row), ...repos.map((r) => this.turns.observe({ ...row, sessionId: r.id }))])
   }
 
   /** The thread is swept into the archive: its checkpoint goes, and each repo's. */
   async discard(sessionId: string): Promise<void> {
+    this.live.delete(sessionId)
+    this.rested.delete(sessionId)
     await Promise.all([sessionId, ...this.kept(sessionId).map((r) => r.id)].map((id) => this.store.discard(id)))
   }
 

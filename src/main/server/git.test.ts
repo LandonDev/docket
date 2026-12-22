@@ -69,6 +69,9 @@ describe('the compare target', () => {
     const read = await compareWithRemote(dir, 'master')
     expect(read).toMatchObject({ target: 'origin/master', ahead: 1, behind: 0 })
     expect(read!.files.map((f) => f.path)).toEqual(['b.txt'])
+    // It landed: origin moved up to a HEAD that stayed, and the answer kept for the pair before it is not given.
+    git('update-ref', 'refs/remotes/origin/master', 'HEAD')
+    expect(await compareWithRemote(dir, 'master')).toMatchObject({ ahead: 0, files: [] })
   })
 
   it('defaults to another branch when one exists', async () => {

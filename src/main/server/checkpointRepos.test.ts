@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { EventRow, SessionMeta, SessionRepo } from '@shared/events'
 import { CheckpointStore, inHeadMany, listTracked } from './checkpoint'
 import { checkpointRow, checkpointThread, RepoCheckpoints } from './checkpointRepos'
@@ -85,6 +85,39 @@ it("keeps a helper's edits in the repo its thread opened, across that thread's n
   expect((await repos.status('h1', true)).files).toEqual([])
   await repos.undo('s1', null, true)
   expect(readFileSync(join(one.cwd, 'a.ts'), 'utf8')).toBe('one\n')
+})
+
+it('claims what a shell or Codex wrote before a message into the live turn, and takes his own edits as his between turns', async () => {
+  const one = repo('one')
+  row.openedRepos = [one]
+  await repos.opened('s1', one.linkId, one.cwd)
+  await repos.ensure('s1', row.cwd)
+  // No tool names these: a formatter's write in his thread, then one by a helper still at work.
+  writeFileSync(join(one.cwd, 'a.ts'), 'by shell\n')
+  await repos.ensure('s1', row.cwd)
+  await observe({ type: 'turn-complete' })
+  await repos.ensure('h1', helper.cwd)
+  writeFileSync(join(one.cwd, 'b.ts'), 'by a helper\n')
+  await repos.ensure('s1', row.cwd)
+  await observe({ type: 'turn-complete' }, 'h1')
+  await observe({ type: 'turn-complete' })
+  expect((await repos.status('s1', true)).files.map((f) => f.relative).sort()).toEqual(['a.ts', 'b.ts'])
+  // At rest, a file he makes there is his: the next send keeps it out of Undo.
+  writeFileSync(join(one.cwd, 'his.ts'), 'mine\n')
+  await repos.ensure('s1', row.cwd)
+  await observe({ type: 'turn-complete' })
+  await repos.undo('s1', null, true)
+  expect(readFileSync(join(one.cwd, 'a.ts'), 'utf8')).toBe('one\n')
+  expect(existsSync(join(one.cwd, 'b.ts'))).toBe(false)
+  expect(readFileSync(join(one.cwd, 'his.ts'), 'utf8')).toBe('mine\n')
+  // A host that restarted mid-turn has seen no end of it: what stands there is the thread's.
+  await repos.ensure('s1', row.cwd)
+  writeFileSync(join(one.cwd, 'a.ts'), 'before the restart\n')
+  const again = new RepoCheckpoints(turns, new CheckpointStore(join(root, 'checkpoints')), (id) => (id === 's1' ? row : null))
+  await again.ensure('s1', row.cwd)
+  await again.observe({ sessionId: 's1', seq: 2, ts: 2, event: { type: 'turn-complete' } } as unknown as EventRow)
+  // The host answers what it last read at once and reads again behind it (heldAnswer.ts).
+  await vi.waitFor(async () => expect((await again.status('s1', true)).files.map((f) => f.relative)).toEqual(['a.ts']))
 })
 
 it('never guesses which repo a name means, and answers an older window for the thread’s own checkout alone', async () => {
