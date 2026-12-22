@@ -3,7 +3,7 @@ import type { CursorShape, InputEvent } from "@server/shared/video/nsl1";
 import { VIDEO_MIN_EDGE, VIDEO_RETRIES, type VideoCloseFace, type VideoCopyAnswer, type VideoOpenAnswer, type VideoSizeAnswer, type VideoSizeParams } from "@server/shared/contract-video";
 import { SIZE_REST_MS, sizeAskDue } from "@server/shared/video/guestSize";
 import { registry } from "../connection/registry";
-import { SCREEN_DRIVE_ENDED, screenAskEdge, setScreenDriving, setScreenRefused } from "../screens";
+import { SCREEN_DRIVE_ENDED, SCREEN_DRIVE_FAILED, screenAskEdge, setScreenDriving, setScreenRefused } from "../screens";
 import { SCREEN_FAILED, screenEnvOf, type ScreenRefusal } from "@server/shared/video/screen";
 import type { GuestSizeAsk } from "../guestSize";
 import { afterClose, RETRY_DELAYS_MS, streamUrl, type FromWorker, type StreamReading, type ToWorker } from "./messages";
@@ -705,8 +705,12 @@ export class VideoStreams {
         if (want.drive && (explicitRefusal || screenEnvOf(entry.key))) {
           entry.driveError = explicitRefusal ? msg.replace(/^(forbidden|refused):\s*/i, "").trim() || "The computer refused the stream." : "The computer did not answer.";
         }
-        // the computer tried to capture its screen and could not: said as that, with Retry
-        if (screenEnvOf(entry.key) && msg === `refused: ${SCREEN_FAILED}`) return this.set(entry, { status: "over", face: "refused", reason: "failed" });
+        // the computer tried to capture its screen and could not: the plate says that, with Retry, so the bar says only what
+        // became of his Take over (true still once Retry brings the picture back)
+        if (screenEnvOf(entry.key) && msg === `refused: ${SCREEN_FAILED}`) {
+          if (want.drive) entry.driveError = SCREEN_DRIVE_FAILED;
+          return this.set(entry, { status: "over", face: "refused", reason: "failed" });
+        }
         // a host that does not know the call, or a socket that dropped: the picture says which
         this.set(entry, { status: "over", face: "picture" });
       });

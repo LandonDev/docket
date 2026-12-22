@@ -144,6 +144,8 @@ export function setScreenDriving(env: string, on: boolean): void {
 
 /** The bar's line when his Take over ended on that computer as its drive stream opened (his Stop there, its switch). */
 export const SCREEN_DRIVE_ENDED = "The Take over ended there";
+/** The bar's line when his Take over's own stream could not capture that screen: the plate below says why. */
+export const SCREEN_DRIVE_FAILED = "The Take over did not start";
 
 /** How long a refused Take over's words stay on the bar: the in-use rule's own two minutes, after which they may be untrue. */
 export const SCREEN_REFUSED_MS = 120_000;

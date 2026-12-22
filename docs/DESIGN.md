@@ -1807,7 +1807,9 @@ place, opened by a key many times a day: no motion on open or close.
   for Docket in System Settings there"; `screenRefusedWords`), with no press
   but for two, both "Mac mini can't show its screen": an old Docket there,
   "Update Docket there", with Open Updates; and a capture that failed, "The
-  screen capture did not start", with Retry. A screen stopped there (his Stop on its
+  screen capture did not start", with Retry (full screen and the pop-out say
+  that one line, with Retry; the bar after a Take over, "The Take over did not
+  start"). A screen stopped there (his Stop on its
   sign): "The picture stopped", with Retry. A PC's secure desktop that is not its lock (a UAC prompt,
   Ctrl+Alt+Del) comes in the picture itself: the service's plate, the last
   picture dimmed with a padlock. Asleep: the desk the VM slept on, "Asleep", "Since 1:14 PM". Waking:

@@ -952,6 +952,13 @@ describe("the window's streams", () => {
     await settle();
     await expect(mini.streams.waitForDrive("env_mini", "screen:env_mini", 500)).resolves.toEqual({ ok: false, reason: "The display is busy right now." });
     b.release();
+    // its capture failed: the plate says that, and the bar what became of his Take over, never one sentence twice
+    const failed = rig([new Error(`refused: ${SCREEN_FAILED}`)]);
+    const f = failed.streams.acquire("env_mini", "screen:env_mini", { edge: 1920, take: true, drive: true });
+    await settle();
+    expect(f.view()).toEqual({ status: "over", face: "refused", reason: "failed" });
+    await expect(failed.streams.waitForDrive("env_mini", "screen:env_mini", 500)).resolves.toEqual({ ok: false, reason: "The Take over did not start" });
+    f.release();
   });
 
   it("does not wait out the limit on a pending entry no place will turn to drive", async () => {
