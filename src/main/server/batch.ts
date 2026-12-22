@@ -1016,6 +1016,17 @@ export class Batches {
       const owedQueued = row.steps.filter((s) => s.status === 'running' && s.detail.startsWith('queued') && (row.landingDebts ?? []).some((d) => d.commands.includes(s.id)))
       for (const s of owedQueued) this.reset(row, s.id)
       if (owedQueued.length) this.save(row)
+      // The same for a landing's command in a project beside the batch's (`shipRow`): queued, it is still owed; begun, it
+      // is lost and said. An end's own other projects and a batch_gate's are read again by their own runs.
+      if (!row.phase && !row.gateCall)
+        for (const s of (row.shipSteps ?? []).filter((x) => x.status === 'running')) {
+          if (s.detail.startsWith('queued')) this.reset(row, s.id)
+          else {
+            this.end(row, s.id, 'failed', 'the host restarted during the step')
+            if (master) this.tell(master, 'failed', `The step "${s.name}" was running after a landing when this host restarted, and that run is lost. The next landing there runs it again.`)
+          }
+          this.save(row)
+        }
       const lostAll = row.steps.filter((s) => s.status === 'running' && s.kind !== 'deploy' && s.kind !== 'publish' && s.kind !== 'land')
       const lost = lostAll.at(-1)
       // A landing's command lost (each-landing) is its landing's, not the end's: told once below, it leaves the saved end

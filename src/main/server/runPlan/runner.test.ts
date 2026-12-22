@@ -115,7 +115,11 @@ describe('a plan that begins by itself (his words: "queue/start everything prope
     expect(w.calls.map(([t]) => t)).toEqual(['A'])
     expect(w.woke.at(-1)).toContain('it starts by itself once fixed')
     w.answer.delete('A')
-    w.store.write('m', { by: 'master', via: 'tool', op: 'fixed', briefs: [{ itemId: 'A', text: 'brief of A' }] }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: {} }], 'master', 2).plan)
+    // The whole plan filed again says nothing of it.
+    w.store.write('m', { by: 'master', via: 'tool', op: 'refiled' }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: {} }], 'master', 2).plan)
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    w.store.write('m', { by: 'master', via: 'tool', op: 'fixed', briefs: [{ itemId: 'A', text: 'brief of A' }] }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: {}, again: true }], 'master', 2).plan)
     await w.runner.tick('m')
     settle(w, 'A', {})
     await w.runner.tick('m')

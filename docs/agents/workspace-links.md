@@ -1112,12 +1112,10 @@ Still worded by kind, each inside a function another build is changing now: "The
 to this job" and "A project thread can start Work only in its own job" (scope.ts `scopeAtBirth`, apptools.ts
 `startAcrossLink`: `r11-start-anywhere` rewrites both, and "this Work thread has no job to link from" beside them);
 "… is not available in a Work thread" and "… this Work thread loads" (drivers/claude.ts `workToolRefusal`:
-`r11-one-toolset`); three refusals of a far start or spawn (crossHostAgents.ts: `r11-start-anywhere`); "a Work master
-adopts only a thread it started" (batch.ts `adoptTool`) and "does not review a Work or project thread yet"
-(reviews/engine.ts `requestRefusal`), both being rewritten by `r11-job-masters`; "this Work master's job"
-(work/links/task.ts); four refusals of a move in sessionMove.ts ("A project thread must travel with its private
+`r11-one-toolset`); three refusals of a far start or spawn (crossHostAgents.ts: `r11-start-anywhere`); "this Work
+master's job" (work/links/task.ts); four refusals of a move in sessionMove.ts ("A project thread must travel with its private
 checkout", "Both computers must support project threads", "The private branch must travel with its project thread",
-"which job a Work thread is from": moves are `r11-job-masters`'). This list is what a sweep of `refused:` strings
+"which job a Work thread is from"). This list is what a sweep of `refused:` strings
 found on 2026-12-22, not a proof that none is left: the move's landing words, the peer's, the Mac bridge's, the
 documents tool's, the model test's, Antigravity's fence words and the unknown-tool words were reworded after reviewers
 found them. In One Docket a task's start in a repo reads "Start a thread in a repo…" (`repoThreadWords`); the

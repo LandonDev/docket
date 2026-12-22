@@ -418,6 +418,25 @@ describe('after the security review', () => {
     expect(w.shells).toEqual([{ run: 'echo deployed', cwd: p1 }])
   })
 
+  it('a landing in a second repo owes that repo\'s each-landing step, and the first one\'s, still waiting, runs in its own', async () => {
+    const [p1, p2] = [repo('one'), repo('two')]
+    const each = (id: string, run: string) => ({ ...shell(id, run), when: 'each-landing' as const })
+    const w = world([meta('a', { masterId: 'm', projectId: 'p1', status: 'running' }), meta('b', { masterId: 'm', projectId: 'p2', status: 'running' })], { p1, p2 }, {
+      p1: { id: 'wp1', name: 'Game', order: 1, steps: [each('dev', 'echo game')] },
+      p2: { id: 'wp2', name: 'Site', order: 2, steps: [each('dev', 'echo site')] }
+    })
+    w.sessions.set('m', meta('m', { isMaster: true, scope: 'work', projectId: null }))
+    const b = w.make()
+    b.landed(w.landed('a'))
+    b.landed(w.landed('b'))
+    await until(() => w.shells.length === 2)
+    expect(w.shells).toEqual([{ run: 'echo game', cwd: p1 }, { run: 'echo site', cwd: p2 }])
+    await until(() => !JSON.parse(w.settings.get('batch:m')!).landingDebts)
+    b.landed(w.landed('b'))
+    await until(() => w.shells.length === 3)
+    expect(w.shells[2]).toEqual({ run: 'echo site', cwd: p2 })
+  })
+
   it('a job\'s master he started takes the steps of the repo it landed in, and gives them back once it has landed in a second', async () => {
     const [p1, p2] = [repo('one'), repo('two')]
     const w = world([meta('a', { masterId: 'm', projectId: 'p1' }), meta('b', { masterId: 'm', projectId: 'p2' })], { p1, p2 }, {
