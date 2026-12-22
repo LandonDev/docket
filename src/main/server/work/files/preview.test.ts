@@ -465,6 +465,8 @@ describe('the queue', () => {
       await vi.waitFor(() => expect(running).toBe(2))
     } finally {
       open()
+      // Drain every render before the scratch folder is removed, even if the check failed.
+      await Promise.allSettled(asks)
     }
     expect(await Promise.all(asks)).toEqual(names.map(() => 'picture'))
     expect(mostAtOnce).toBe(2)

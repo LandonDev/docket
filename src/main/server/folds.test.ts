@@ -219,7 +219,7 @@ describe('registry fold writes', () => {
 
   it('create() seeds an empty row so a new session is never unfolded', async () => {
     const reg = new SessionRegistry(store)
-    const s = await reg.create({ cwd: '/tmp', provider: 'claude' })
+    const s = await reg.create({ cwd: '/tmp', provider: 'claude' }, { eager: false })
     expect(store.getFold(s.id)).toMatchObject({ foldedSeq: 0, foldVersion: FOLD_VERSION, tasks: null, goal: null, canContinue: false })
     expect(await sweep(reg)).toBe(0)
   })
@@ -242,7 +242,7 @@ describe('registry fold writes', () => {
 
   it('a deleted session leaves no row', async () => {
     const reg = new SessionRegistry(store)
-    const s = await reg.create({ cwd: '/tmp', provider: 'claude' })
+    const s = await reg.create({ cwd: '/tmp', provider: 'claude' }, { eager: false })
     reg.append(s.id, { type: 'user-text', text: 'go' })
     expect(store.getFold(s.id)).not.toBeNull()
     await reg.delete(s.id)
