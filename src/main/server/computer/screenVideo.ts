@@ -5,7 +5,7 @@ import type { PublishViewer } from '@shared/video/watchRule'
 import { HERE_IDLE_MS } from '@shared/hostFacts'
 import type { VideoAsk, VideoOpening, VideoSource } from '../video/rpc'
 import { RPC_ERROR } from '@shared/computer/protocol'
-import { ComputerRpcError, type ComputerConnection } from './connection'
+import { ComputerRpcError } from './connection'
 import { ServiceVideoFeed, type ComputerVideoDeps } from './videoFeed'
 
 /**
@@ -141,10 +141,9 @@ export class ScreenVideo implements VideoSource {
     if (!ask.published) return { ok: false, reason: 'unsupported' }
     const from = Date.now()
     for (let tries = 1; ; tries++) {
-      let conn: ComputerConnection | null = null
       let feed: ServiceVideoFeed | null = null
       try {
-        conn = await this.deps.service.connection()
+        const conn = await this.deps.service.connection()
         if (!conn.video || !conn.features.has('screen')) return { ok: false, reason: 'unsupported' }
         const input = ask.drive && this.deps.drive.driving()
         const opened: ServiceVideoFeed = new ServiceVideoFeed(this.deps, conn, key, { maxEdge: screenEdge(ask.maxEdge), mode: 'budget' }, { input, driving: () => this.deps.drive.driving(), gone: () => void this.feeds.delete(opened) })
@@ -161,8 +160,6 @@ export class ScreenVideo implements VideoSource {
         const wait = START_WAITS_MS[tries - 1]
         // a service that would not start has its own backoff; only a start it was asked for is tried again
         if (feed && !permission && !unsupported && rpc?.data?.kind !== 'cancelled' && wait !== undefined && Date.now() - from + wait < START_TRIES_MS) {
-          // the service says so itself: it cannot send video again until it is restarted
-          if (/bytes pipe/i.test(message)) conn?.kill()
           await new Promise((r) => setTimeout(r, wait))
           continue
         }

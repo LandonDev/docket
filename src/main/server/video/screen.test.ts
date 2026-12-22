@@ -253,14 +253,14 @@ describe('a screen whose capture fails to start', () => {
     expect((await r.open()).ok).toBe(true)
   })
 
-  it('starts the service again when it says its bytes pipe is closed', async () => {
-    const r = await hosts({ env: { FAKE_SCREEN_FAILS: '1', FAKE_SCREEN_FAILURE: 'The bytes pipe for video is closed; restart the service.' } })
-    const first = await r.service.connection()
-    // the process that takes its place has a pipe that works
-    ;(r.service as unknown as { opts: { env: Record<string, string> } }).opts.env.FAKE_SCREEN_FAILS = '0'
-    expect((await r.open()).ok).toBe(true)
-    expect(first.alive).toBe(false)
+  it('begins no try later than 2 s after the ask, so a slow failure still answers inside the box’s 5 s', async () => {
+    const r = await hosts({ env: { FAKE_SCREEN_FAILS: '3', FAKE_SCREEN_FAIL_MS: '900' } })
+    const service = await r.service.connection()
+    await expect(r.open()).rejects.toThrow(SCREEN_FAILED)
     expect(r.starts()).toHaveLength(2)
+    expect(r.logged).toEqual([expect.stringMatching(/after 2 tries/)])
+    // the service is every thread's: a failed screen never restarts it
+    expect(service.alive).toBe(true)
   })
 
   it('asks once for a missing grant, and says that', async () => {

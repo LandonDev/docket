@@ -1,7 +1,7 @@
 import { OS_APP_NAME } from "@shared/appName";
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import type { HistoryPictureNone } from "@server/shared/contract-computer";
-import { screenEnvOf } from "@server/shared/video/screen";
+import { SCREEN_FAILED, screenEnvOf } from "@server/shared/video/screen";
 import { Button } from "@renderer/components/ui/button";
 import { CONSOLE } from "@renderer/components/ui/console";
 import { Bone } from "@renderer/components/bones";
@@ -67,6 +67,10 @@ export const ENDED_WORDS: Record<EndReason, string> = {
   error: "The preview stopped",
   refused: "This screen can't be shown here",
 };
+/** The one line of a picture that is over: a screen's failed capture says that, the rest `ENDED_WORDS`. */
+export const endedWords = (state: PreviewState): string =>
+  state.status !== "ended" ? ENDED_WORDS.error : state.reason === "refused" && state.refused === "failed" ? SCREEN_FAILED : ENDED_WORDS[state.reason];
+
 /**
  * The ends the person can retry; the rest name what to do instead. A minimized window is one: the host starts the
  * stream again when the service says the window was restored, and Retry is there for a restore it did not hear.

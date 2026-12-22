@@ -988,14 +988,15 @@ under it differs (tc-computer on a Mac, tc-computer.exe on a PC).
   `video.open` keeps its reason (`StreamView` `face: 'refused'`, then
   `PreviewState` `{ status: 'ended', reason: 'refused', refused }`), and the
   stage's plate says it in `screenRefusedWords` (src/shared/video/screen.ts),
-  with no Retry: `unsupported` "Mac mini can't show its screen", "Update
+  with no Retry but for a capture that failed (below): `unsupported` "Mac mini can't show its screen", "Update
   Docket there"; `permission` "Screen Recording is off on Mac mini", "Turn it
   on for Docket in System Settings there"; `off` and `refused` "Mac mini
   doesn't let this computer watch its screen", "Change it on Mac mini, in
-  Settings, Computer use". `unsupported` alone has a press, Open Updates (the
-  Computers place's Updates view), since only a newer Docket there changes the
-  answer. Full screen and the pop-out say "This screen can't
-  be shown here" (`ENDED_WORDS.refused`). Where another stream would give way
+  Settings, Computer use". `unsupported` has Open Updates (the Computers
+  place's Updates view), since only a newer Docket there changes the answer.
+  Full screen and the pop-out say "This screen can't be shown here"
+  (`ENDED_WORDS.refused`), or "The screen capture did not start", with Retry
+  (`endedWords`). Where another stream would give way
   to the picture (the host does not know the call, no link, the retries
   spent, `moved`, `busy`, `held`) a screen's stopped, with Retry; a window
   that cannot decode video says "The preview stopped".

@@ -72,6 +72,13 @@ describe("the pop-out's body", () => {
     v.rerender(view({ stream: { ...streamOf({ status: "ended", reason: "window-closed" }), retry } }));
     expect(screen.getByText("The window closed")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    // a screen whose capture failed says that beside its Retry, not the words of a screen it may not see
+    v.rerender(view({ stream: { ...streamOf({ status: "ended", reason: "refused", refused: "failed" }), retry } }));
+    expect(screen.getByText("The screen capture did not start")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).not.toBeNull();
+    v.rerender(view({ stream: { ...streamOf({ status: "ended", reason: "refused", refused: "off" }), retry } }));
+    expect(screen.getByText("This screen can't be shown here")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     v.rerender(view({ tile: null, stream: { ...streamOf({ status: "ended", reason: "error" }), retry } }));
     expect(screen.getByText("Nothing is driving this now")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
