@@ -108,6 +108,8 @@ export const terminalRepoOf = (id: string | null | undefined): ThreadRepo | null
   const repo = workRepoOf(id);
   return repo?.environmentId === registry.primaryEnvironmentId ? repo : null;
 };
+/** Where a terminal opens for the thread on screen: the repo a job's thread opened, else its own folder. */
+export const terminalCwdOf = (active: { id: string; cwd: string } | null | undefined): string | undefined => terminalRepoOf(active?.id)?.cwd ?? active?.cwd;
 export function useTerminalRepo(id: string | null | undefined): ThreadRepo | null {
   const repo = useWorkRepo(id);
   return repo?.environmentId === registry.primaryEnvironmentId ? repo : null;

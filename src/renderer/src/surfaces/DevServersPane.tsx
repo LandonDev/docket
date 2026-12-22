@@ -10,7 +10,7 @@ import { devPane, useDevPane } from "../lib/devPane";
 import { serverGroups, shownServer, useDevTab, useDockProject, useLiveDevServers, type LiveServer } from "../lib/devServers";
 import { findProjectTerminal, selectDockTerminal, withDockOpen, withDockSize } from "../lib/projectTerminal";
 import { useProjects } from "../lib/tcserver/workspaces";
-import { useWorkRepo } from "../lib/openedRepos";
+import { terminalCwdOf, useWorkRepo } from "../lib/openedRepos";
 import { dockCwdOf, useActivePane, useProject } from "../stores/project";
 import { terminals, useTerminals } from "../stores/terminals";
 import { DevConsole } from "./DevConsole";
@@ -48,7 +48,6 @@ export function DevServersPane({
   const projects = useProjects();
   const project = repo ? projects.find((p) => p.id === repo.projectId && p.environmentId === repo.environmentId) : docked;
   const starter = useDevStarter(project?.id ?? null);
-  const activeCwd = active?.cwd;
 
   // One height for the dock: the pane takes the terminals' before paint.
   useLayoutEffect(() => {
@@ -80,8 +79,8 @@ export function DevServersPane({
         onAdd={
           onShowTerminal
             ? () => {
-                // Where the terminal dock's own New terminal opens: the thread on screen's folder.
-                if (dock) terminals.openNext(cwd, activeCwd || cwd);
+                // Where the terminal dock's own New terminal opens (`terminalCwdOf`).
+                if (dock) terminals.openNext(cwd, terminalCwdOf(active) || cwd);
                 onShowTerminal();
               }
             : undefined

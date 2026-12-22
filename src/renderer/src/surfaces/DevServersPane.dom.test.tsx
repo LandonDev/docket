@@ -29,6 +29,8 @@ const request = (env: string) => async (method: string, params: unknown) => {
 vi.mock('./DevConsole', () => ({
   DevConsole: ({ source }: { source: { runId?: string; resourceId?: string } }) => <div data-console={source.runId ?? source.resourceId} />
 }))
+let terminalCwd: string | undefined
+vi.mock('../lib/openedRepos', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/openedRepos')>()), terminalCwdOf: () => terminalCwd }))
 vi.mock('../lib/tcserver/workspaces', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/tcserver/workspaces')>()),
   useProjects: () => [{ id: 'p9', environmentId: 'env_box', cwd: '/srv/agents/work/cosmicweb', workspaceId: 'w', name: 'cosmicweb', archived: false }],
@@ -193,6 +195,16 @@ describe('DevServersPane', () => {
     const tab = [...probe!.container.querySelectorAll('[role="tab"]')].find((t) => t.textContent === 'build') as HTMLElement
     await probe!.act(async () => tab.click())
     expect(currentDock(CWD)?.pane.activeFileId).toBe('tb')
+    expect(onShowTerminal).toHaveBeenCalledTimes(1)
+  })
+
+  it('New terminal opens where the thread on screen has its terminals: the repo a job’s thread opened', async () => {
+    terminalsStore.setState(initialTerminalsState([createProjectTerminal(CWD, newTerminalFile(CWD, 'zsh'))]), true)
+    terminalCwd = '/private/link-site'
+    mount()
+    await probe!.act(async () => (probe!.container.querySelector('[aria-label="New terminal"]') as HTMLElement).click())
+    terminalCwd = undefined
+    expect(currentDock(CWD)?.pane.files.map((f) => f.cwd)).toEqual([CWD, '/private/link-site'])
     expect(onShowTerminal).toHaveBeenCalledTimes(1)
   })
 

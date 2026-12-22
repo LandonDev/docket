@@ -28,7 +28,7 @@ vi.mock("../chrome/FileTree", () => ({
 vi.mock("../chrome/railVirtualRows", () => ({ VirtualRows: (p: { count: number; render: (i: number) => React.ReactNode }) => <>{Array.from({ length: p.count }, (_, i) => <div key={i}>{p.render(i)}</div>)}</> }));
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 
-import { checkoutNames, drawOpenedRepos, inOpenedRepo, openedCheckoutAt, showRepoHolding, threadRepos, workRepoOf } from "../lib/openedRepos";
+import { checkoutNames, drawOpenedRepos, inOpenedRepo, openedCheckoutAt, showRepoHolding, terminalCwdOf, threadRepos, workRepoOf } from "../lib/openedRepos";
 import { IDLE_STATUS, registry } from "../lib/connection";
 import { rightPanel } from "../lib/rightPanel";
 import { takeReviewRequest } from "../lib/reviewRequest";
@@ -228,6 +228,17 @@ describe("a thread that opened a repo", () => {
     showRepoHolding("code", ["/repos/code/c.ts"]);
     expect(rightPanel.get("code").repo ?? "").toBe("");
     expect(checkoutNames("code", ["/repos/code/c.ts", site])).toEqual(["Code", "Site"]);
+  });
+
+  it("opens a terminal in the repo on this computer, in the thread's own folder otherwise", () => {
+    act(() => sessionStore.adopt(row({ scope: "work", openedRepos: [repo("site")] })));
+    const here = vi.spyOn(registry, "primaryEnvironmentId", "get");
+    here.mockReturnValue("box");
+    expect(terminalCwdOf({ id: "t", cwd: "/jobs/job" })).toBe("/private/link-site");
+    here.mockReturnValue("mac");
+    expect(terminalCwdOf({ id: "t", cwd: "/jobs/job" })).toBe("/jobs/job");
+    expect(terminalCwdOf(undefined)).toBeUndefined();
+    here.mockRestore();
   });
 
   it("knows whose a file is: the checkout's root and computer for a repo file, the job's otherwise", () => {

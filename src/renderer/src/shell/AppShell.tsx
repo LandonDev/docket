@@ -8,7 +8,7 @@ import { markKeyNav } from "../lib/navByKey";
 import { registry } from "../lib/connection";
 import { notSentWords } from "../lib/dialogErrorWords";
 import { environmentOfCwd } from "../lib/tcserver/projects";
-import { openedCheckoutAt, terminalRepoOf } from "../lib/openedRepos";
+import { openedCheckoutAt, terminalCwdOf, terminalRepoOf } from "../lib/openedRepos";
 import { copiesOf, newThreadContext, preferredHost } from "../lib/projectHostChoice";
 import {
   draftKeyOf,
@@ -512,9 +512,6 @@ async function openWindowFile(
   if (mode === "diff") rightPanel.show("changes");
   focus.composer(false);
 }
-
-/** Where a terminal opens for the thread on screen: the repo a job's thread opened, else its own folder. */
-const terminalCwdOf = (active: { id: string; cwd: string } | undefined): string | undefined => (active && terminalRepoOf(active.id)?.cwd) ?? active?.cwd;
 
 function environmentForContext(ctx: ResolvedContext): string {
   // A Work Chat goes to a host with Work on: the box by default (lib/workSwitch.ts workHome).
@@ -3849,7 +3846,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
                     onSizePaint={paintDockSize}
                     onSizeCommit={commitDockSize}
                     onAddTerminal={() =>
-                      onOpenTerminal(active?.cwd ?? projectCwd)
+                      onOpenTerminal(terminalCwdOf(active) ?? projectCwd)
                     }
                     onSelectTerminal={onSelectProjectTerminal}
                     onCloseTerminal={onCloseProjectTerminal}
