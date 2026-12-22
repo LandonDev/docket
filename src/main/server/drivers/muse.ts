@@ -301,7 +301,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       if (phase === 'started') emit({ type: 'compaction', phase: 'start', trigger: item.trigger === 'manual' ? 'manual' : 'auto' })
       else if (phase === 'completed') {
         // Muse has no standing place for a thread's own words: a thread inside the fence is told its rule again with
-        // the first message after each compaction, which may have taken the first message's (work/preamble.ts).
+        // the first message after each compaction, which may have taken the first message's, and after a resume
+        // (`ruleOwed`, work/preamble.ts).
         if (work) ruleOwed = true
         emit({
           type: 'compaction',

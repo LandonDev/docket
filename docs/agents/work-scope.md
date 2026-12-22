@@ -793,7 +793,7 @@ compaction does not reach: Claude's system prompt, Codex's developer
 instructions and Antigravity's system prompt (`antigravitySystemPrompt`).
 Muse Code takes no system prompt from the driver, so a fenced Muse thread
 gets the rule again at the head of its next message after each compaction
-(`museWithStandingRule`, drivers/muse.ts).
+and after each resume (`museWithStandingRule`, drivers/muse.ts).
 
 ### No code words in a Work thread's instructions
 

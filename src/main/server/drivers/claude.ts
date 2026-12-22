@@ -773,14 +773,19 @@ export function workToolRefusal(toolName: string, servers: Readonly<Record<strin
  *    (openServers.ts), so the hook below names them too.
  *  - `settingSources`: the user tier alone, and only under a Work root
  *    (skills/claudeRoots.ts), which holds the store's skills and none of the
- *    person's settings, plugins or servers. No project or local tier, so
- *    nothing in the cwd is read: not .mcp.json, not .claude/settings.json.
+ *    person's plugins or servers (a job's thread runs under a job root,
+ *    which carries his listed settings). No local tier ever, and no project
+ *    tier but for a job's thread in a repo at full access (`JobThread`):
+ *    there the cwd's CLAUDE.md and .claude/settings.json are read, hooks
+ *    among them, and its .mcp.json stays cut by `strictMcpConfig`.
  *    With no Work root (a host without the skills store) no tier is read.
  *  - the account's connectors off, by the setting (claudeExtraArgs, and the
  *    Work root's own settings.json) and by the CLI's env switch.
  *  - a PreToolUse hook, first in the list, that denies any `mcp__*` tool
- *    these servers do not list and each of WORK_DENIED_TOOLS. A hook runs in
- *    every permission mode.
+ *    these servers do not list and each of WORK_DENIED_TOOLS (a job's
+ *    thread: JOB_DENIED_TOOLS, which leaves it Claude's timers). A hook runs
+ *    in every permission mode, and the flag settings keep hooks on
+ *    (`claudeExtraArgs`) whatever a settings file says.
  *  - the standing rule in the system prompt, where a compaction does not
  *    reach: whose word counts, and that nothing is sent by shell.
  *  - `denied`: the built-ins a pillar takes from this one thread

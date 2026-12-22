@@ -1086,7 +1086,9 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
 **Rules, not walls.** What a landed `CLAUDE.md` says is what a code thread in that repo reads too; review before merge
 on the project is its control, as for any landing. Codex reads the checkout's `AGENTS.md` itself, live at each spawn,
 for a fenced thread as for a code thread: a Codex project thread's own writes to it do reach its prompt. That
-predates this slice.
+predates this slice. A Claude job's thread at full access reads the checkout's `CLAUDE.md` the same way, live and
+with edits not yet landed (docs/agents/work-scope.md "The settings folder"): review before merge is no control
+there, as it is none on what a thread at full access runs from its shell. Below full access it reads the landed copy.
 
 ### What it does not change
 
