@@ -357,8 +357,13 @@ this computer's settings (`work.servers.toldOff`, ids alone), so a restart
 while the home is silent does not turn one back on either.
 
 The page says under the list that his own servers load in Claude Code and
-Codex threads with the thread's access, and the hold's line that Codex
-threads load none of them while it is on. A server only one app's config
+Codex threads with the thread's access, or in Claude Code threads alone
+while his hold is on. The workspace's two switches are the sheet's own
+switch row (JobSwitches.tsx `Row`, settings map `job.holdOwnSends` and
+`job.fenceServers`), each with a line for what holds now. A stdio server
+his per-computer rule keeps from the workspace reads "Doesn't start where
+this workspace lives": the list is the job's home's, whichever computer he
+looks from. A server only one app's config
 names loads in that app's threads alone, and its row says so ("Codex
 threads only").
 
