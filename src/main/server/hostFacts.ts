@@ -49,6 +49,8 @@ export interface HostFactsDeps {
 }
 
 const SLOW_EVERY = SLOW_FACTS_MS / QUICK_FACTS_MS
+/** The table's words in the order `pressureOf` says them. */
+const PRESSURE_ORDER: Pressure[] = ['memory', 'swap', 'lag', 'load', 'cpu']
 
 type CpuTotals = { busy: number; all: number }
 function cpuTotals(cpus: Pick<os.CpuInfo, 'times'>[]): CpuTotals {
@@ -67,10 +69,10 @@ export class HostFactsCollector {
   /** What `onChange` last said: a read moved when it differs from this past its step. */
   private told: HostFacts = {}
   private lastCpu: CpuTotals | null = null
-  /** What is tight, as said, and as the last read found it: a change is said once two reads in a row agree, so a
-   *  computer that sits at the line does not send it every 15 s. */
+  /** What is tight, as said, and as the last read found it: a measure changes once two reads in a row agree on it,
+   *  so a computer that sits at a line does not send it every 15 s. */
   private tight: Pressure[] | null = null
-  private tightRead = ''
+  private tightRead: Pressure[] | null = null
   private work = false
   private quickReads = 0
   private started = false
@@ -229,10 +231,16 @@ export class HostFactsCollector {
     }
     const { memUsed, memTotal: total, ...seamed } = this.deps.override?.() ?? {}
     const numbers = { ...load, ...beside, ...seamed, ...(memUsed === undefined ? {} : { memUsed, memTotal: total ?? memTotal }) }
-    // The table (shared/hostPressure.ts): what is short by this read's numbers, said once two reads agree.
+    // The table (shared/hostPressure.ts): what is short by this read's numbers. Each measure is said, or unsaid,
+    // once two reads in a row agree on it, so memory steady at 97% is said while the loop's word comes and goes.
     const read = pressureOf(numbers)
-    if (this.tight === null || read.join() === this.tightRead) this.tight = read
-    this.tightRead = read.join()
+    const before = this.tightRead
+    const held = this.tight
+    this.tight =
+      held === null || before === null
+        ? read
+        : PRESSURE_ORDER.filter((what) => (read.includes(what) === before.includes(what) ? read.includes(what) : held.includes(what)))
+    this.tightRead = read
     this.set('load', { at, cores, cpu: numbers.cpu, memUsed: numbers.memUsed, memTotal: numbers.memTotal, tight: wireTight(this.tight) })
     const said: PressureFact = { at, what: this.tight, ...beside, ...seamed }
     this.set('pressure', said as NonNullable<HostFacts['pressure']>)

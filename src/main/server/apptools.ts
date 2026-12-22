@@ -1218,30 +1218,44 @@ export async function placeBatchStart(
   if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
   if (!balanceOn(reg.getHostSettings?.())) return null
   const callerNow = reg.get(caller.id) ?? caller
-  // A planning thread's build reads its plan file, which is here.
-  if (callerNow.threadType === 'planning' && callerNow.planPath) return null
+  // A build inherits its starter's plan (startThread's `planPath` default), and that file is here.
+  if (callerNow.planPath) return null
   if (isTrial(callerNow.id) || sessionScopeOf(callerNow) === 'work' || fencedSession(callerNow) || protectedBatchThread(callerNow)) return null
   const membership = batchMembershipFrom(callerNow, (id) => reg.get(id) ?? null)
   // A far master's batch starts threads only on the computer its starter runs on.
   if (!membership || membership.owner) return null
   const project = (wanted.projectId ? reg.getProject(wanted.projectId) : callerNow.projectId ? reg.getProject(callerNow.projectId) : null) ?? null
   if (!project?.linkId) return null
+  // The start as it runs here, the master's recipe laid on it: another computer takes it only as this same start
+  // (provider, model, effort and window). One this computer cannot run is refused or pointed elsewhere as before.
+  const here = hostCatalogView(caller.id, undefined)
+  if (typeof here === 'string') return null
+  const filledHere = recipeFill(reg, caller, wanted, here).args
+  const asHere = startRefusal(filledHere, here)
+  if (typeof asHere === 'string') return null
   const serves = (host: string): boolean => {
     const view = farCatalogView(host)
     if (!view) return false
-    const there = { ...wanted, environmentId: host }
-    return typeof startRefusal(recipeFill(reg, caller, there, view).args, view) !== 'string'
+    const filled = recipeFill(reg, caller, { ...wanted, environmentId: host }, view).args
+    const there = startRefusal(filled, view)
+    return typeof there !== 'string' && there.provider === asHere.provider && there.model === asHere.model && there.reasoning === asHere.reasoning && !!filled.context1m === !!filledHere.context1m
   }
   const picked = await crossHost.placeBalanced({ project: project.linkId, serves }).catch(() => null)
   if (!picked || picked.here) return null
   return { environmentId: picked.host, placed: picked.why }
 }
 
-/** One line to the master when a thread of its batch started one the app placed on another computer for load. */
+/**
+ * One line to the master when a thread of its batch started one the app placed on another computer for load: a
+ * notice in its transcript for him, and the same line to its model at its next turn (`whisper`: it starts no turn).
+ * A start its computer has not taken yet is said as asked for, never as started.
+ */
 function toldPlaced(reg: SessionRegistry, caller: SessionMeta, started: StartedThread, why: string): void {
   const membership = batchMembershipFrom(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)
   if (!membership || membership.masterId === caller.id) return
-  reg.append(membership.masterId, { type: 'notice', kind: 'batch', message: `Started "${started.title}" on ${why}.` })
+  const line = `${started.pending || started.starting ? 'Asked for' : 'Started'} "${started.title}" on ${why}.`
+  reg.append(membership.masterId, { type: 'notice', kind: 'batch', message: line })
+  reg.whisper?.(membership.masterId, line)
 }
 
 /** A start held to his playbook's lowest effort (shared/playbook/floor.ts): raised, never refused, and told so. */

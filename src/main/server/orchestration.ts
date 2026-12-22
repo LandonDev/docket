@@ -167,6 +167,13 @@ export function needsJobPlacement(home: string | null | undefined, args: { envir
   return args.environmentId === ANY_HOST_ALIAS || (!args.environmentId && (!!home || !!args.needs?.length))
 }
 
+/** The word that keeps a start on the computer its starter runs on, whatever the load (placement by load). */
+export const HERE_HOST_ALIAS = 'here'
+
+/** Whether a start names this computer: `here`, or its own environment id. */
+export const pinsHere = (environmentId: string | undefined, self: string | undefined): boolean =>
+  !!environmentId?.trim() && (environmentId.trim() === HERE_HOST_ALIAS || environmentId.trim() === self)
+
 /**
  * Where a start with `mac`, `any` or `needs` goes (crossHostAgents.ts `place`),
  * fixed once to a host id so every later step reads the same answer, and why
@@ -174,12 +181,14 @@ export function needsJobPlacement(home: string | null | undefined, args: { envir
  * else passes as it came.
  */
 export function placeStart(
-  hosts: Pick<CrossHostAgents, 'place'> | null,
+  hosts: (Pick<CrossHostAgents, 'place'> & { environmentId?: string }) | null,
   sessionId: string,
   environmentId: string | undefined,
   needs: readonly string[] | undefined
 ): { environmentId: string | undefined; placed?: string } | string {
   const wanted = environmentId?.trim()
+  // `here`, or this computer's own id: a pin. It starts on this computer, and placement by load leaves it alone.
+  if (pinsHere(wanted, hosts?.environmentId)) return { environmentId: undefined }
   if (!needs?.length && wanted !== MAC_HOST_ALIAS && wanted !== ANY_HOST_ALIAS) return { environmentId }
   if (!hosts) return 'refused: threads on other hosts are not available here'
   try {
@@ -1296,6 +1305,9 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
     try { asked = { ...asked, environmentId: await crossHost.placeJob(job.home, asked.needs), needs: undefined } }
     catch (err) { return `refused: ${err instanceof Error ? err.message : String(err)}` }
   }
+  // A batch entry that names this computer (`here`, its own id) starts here, as one that names none does.
+  if (asked.agents?.some((a) => pinsHere(a.environmentId, crossHost?.environmentId)))
+    asked = { ...asked, agents: asked.agents.map((a) => (pinsHere(a.environmentId, crossHost?.environmentId) ? { ...a, environmentId: undefined } : a)) }
   const at = placeStart(crossHost, parentNow.id, asked.environmentId, asked.needs)
   if (typeof at === 'string') return at
   const { needs: _needs, ...rest } = asked
@@ -1839,7 +1851,7 @@ const spawnEntryShape = (parent: SessionMeta) => ({
   title: z.string().optional()
 })
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
-export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
+export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine (a batch's build thread is then placed by load; `here` pins it); `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
 
 /** `needs` on a single spawn and app_start_thread (placement.ts): an open list read in each computer's facts. */
 export const NEEDS_PARAM_DESCRIPTION = 'The host must meet these needs. `mac`, `xcode`, `simulator`, `signing`, `screen` default to Macs. `windows`, `linux` or `work` search all hosts.'
