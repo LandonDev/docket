@@ -133,7 +133,7 @@ checkouts of the thread it helps, and a reviewer in none
   files by path, the house rules, the journal and the past threads
   (`repoBriefOf`, sessions.ts). Claude Code is pointed at CLAUDE.md, the other
   harnesses at AGENTS.md, and at the other kind where a repo has only that
-  (`repoFilesNotice`, work/preamble.ts). A job with rules of its own (Purdue)
+  (`repoFilesNotice`, projectPreamble.ts). A job with rules of its own (Purdue)
   is not pointed at them. The same call again reads it all again, after a
   compaction for one. Each later message names the checkout and the journal
   (`repoNotice`). A repo with no project has its files alone.

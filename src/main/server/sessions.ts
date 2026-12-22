@@ -260,7 +260,7 @@ import {
 } from './mirror'
 import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
-import { composePreambled, decidePreamble, houseRules, normalizePreamble, PROJECT_RULE_WAIT_MS } from './projectPreamble'
+import { composePreambled, decidePreamble, houseRules, normalizePreamble, PROJECT_RULE_WAIT_MS, repoFilesNotice } from './projectPreamble'
 import { MasterRules } from './masterRules'
 import { PlaybookPages } from './playbook/pages'
 import type { Fact } from '@shared/playbook/facts'

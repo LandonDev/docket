@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { WorkScope } from '@shared/work'
-import { decidePreamble } from '../projectPreamble'
-import { composeWorkPreambled, linkPreambleHead, modulePreambles, repoFilesNotice, shellStartsElsewhere, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
+import { decidePreamble, repoFilesNotice } from '../projectPreamble'
+import { composeWorkPreambled, linkPreambleHead, modulePreambles, shellStartsElsewhere, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
 
 /**
  * The Work preamble's text and how it is joined: the fixed head says whose

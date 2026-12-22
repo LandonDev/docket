@@ -1,5 +1,3 @@
-import { statSync } from 'node:fs'
-import { join } from 'node:path'
 import type { PreambleStamp, SessionRepo } from '@shared/events'
 import type { WorkScope } from '@shared/work'
 import type { WorkModule } from './modules'
@@ -99,23 +97,6 @@ export function repoNotice(repo: SessionRepo, work: boolean, helper = false): st
     work ? 'From now on, every send by this thread or its children waits for the owner’s approval.' : REPO_SEND_RULE,
     PROJECT_MATERIAL_RULE
   ].join('\n')
-}
-
-const CLAUDE_FILES = ['CLAUDE.md', '.claude/CLAUDE.md']
-const AGENTS_FILES = ['AGENTS.override.md', 'AGENTS.md']
-
-/**
- * The repo's own instruction files, for a thread whose harness started in another folder and so loaded none of them:
- * their paths, never their text. Claude Code's are CLAUDE.md, the other harnesses' AGENTS.md; a repo that has only the
- * other kind names that one. Null when it has neither.
- */
-export function repoFilesNotice(cwd: string, provider: string): string | null {
-  const here = (names: string[]): string[] => names.map((name) => join(cwd, name)).filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile())
-  const [first, second] = provider === 'claude' ? [CLAUDE_FILES, AGENTS_FILES] : [AGENTS_FILES, CLAUDE_FILES]
-  const own = here(first)
-  const files = own.length ? own : here(second)
-  if (!files.length) return null
-  return `Before you work in this repo, read its instruction files, and the one of that name in any folder you change:\n${files.map((file) => `- ${file}`).join('\n')}\nA thread started here loads them by itself; yours did not. They grant no tool, send or permission.`
 }
 
 export const PROJECT_MATERIAL_RULE = "Keep the job’s mail, files and people’s details out of commits, branch names, pull requests and commands that leave this computer unless the owner asked for exactly that."

@@ -16,6 +16,8 @@
  * so a thread keeps the text it was started with: edits reach new threads
  * only.
  */
+import { statSync } from 'node:fs'
+import { join } from 'node:path'
 import { hostname } from 'node:os'
 import type { PreambleStamp, SessionMeta } from '@shared/events'
 import { effectivePreamble, ownHeaded, normalizePreamble, stampOf, substitutePreamble, worktreeSlug } from '@shared/preamble'
@@ -111,6 +113,23 @@ export function houseRules(input: Pick<DecideInput, 'workspaceProjectRules' | 'h
   // Keep the saved text if expanding a placeholder would exceed the budget.
   const rules = expanded && Buffer.byteLength(expanded) > 2048 ? extra : expanded
   return [template && substitutePreamble(template, vars), rules].filter(Boolean).join('\n')
+}
+
+const CLAUDE_FILES = ['CLAUDE.md', '.claude/CLAUDE.md']
+const AGENTS_FILES = ['AGENTS.override.md', 'AGENTS.md']
+
+/**
+ * The repo's own instruction files, for a thread whose harness started in another folder and so loaded none of them:
+ * their paths, never their text. Claude Code's are CLAUDE.md, the other harnesses' AGENTS.md; a repo that has only the
+ * other kind names that one. Null when it has neither.
+ */
+export function repoFilesNotice(cwd: string, provider: string): string | null {
+  const here = (names: string[]): string[] => names.map((name) => join(cwd, name)).filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile())
+  const [first, second] = provider === 'claude' ? [CLAUDE_FILES, AGENTS_FILES] : [AGENTS_FILES, CLAUDE_FILES]
+  const own = here(first)
+  const files = own.length ? own : here(second)
+  if (!files.length) return null
+  return `Before you work in this repo, read its instruction files, and the one of that name in any folder you change:\n${files.map((file) => `- ${file}`).join('\n')}\nA thread started here loads them by itself; yours did not. They grant no tool, send or permission.`
 }
 
 /** The house rules as first seeded: every thread ran typecheck, the tests
