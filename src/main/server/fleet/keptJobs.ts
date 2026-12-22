@@ -28,7 +28,7 @@ export interface KeptJob {
 export interface ReadGate {
   /** Whether the job keeps its threads to itself; null: its home did not say. */
   keeps(job: KeptJob): Promise<boolean | null>
-  /** The same as last heard, without waiting; null: not heard. */
+  /** The same as last heard, however long ago, without waiting (for a name in a line, never for words); null: not heard. */
   keptNow(job: KeptJob): boolean | null
   /** Whether a thread is a mail chat, or works under one. */
   mailChat(sessionId: string): boolean
@@ -102,10 +102,15 @@ export class KeptJobs implements ReadGate {
     const { job, row } = this.at(asked)
     const here = this.here(job, row)
     if (here !== null) return here
-    const last = this.last(keyOf(job))
-    // The next line that names one of its threads has the answer.
-    if (last === null) void this.keeps(job)
-    return last
+    const last = this.heard.get(keyOf(job))
+    // A name waits for nobody: its last word, however old, and it is asked again for the next line.
+    if (!last || this.now() - last.at > KEPT_SHARE_MS) void this.keeps(job)
+    return last?.kept ?? null
+  }
+
+  /** Asks each job's home once, for the names to come. */
+  warm(jobs: readonly KeptJob[]): void {
+    for (const job of new Map(jobs.map((j) => [keyOf(j), j])).values()) void this.keeps(job)
   }
 
   keeps(asked: KeptJob): Promise<boolean | null> {
@@ -117,9 +122,10 @@ export class KeptJobs implements ReadGate {
     const kept = this.asked.get(key)
     if (kept && now - kept.at <= KEPT_SHARE_MS) return kept.answer
     for (const [k, v] of this.asked) if (now - v.at > KEPT_SHARE_MS) this.asked.delete(k)
-    const answer = this.home(job, key)
-    this.asked.set(key, { at: now, answer })
-    return answer
+    // Shared while it waits, and for the window once it is in: a slow home holds a whole list once, not once a thread.
+    const entry = { at: Infinity, answer: this.home(job, key).finally(() => (entry.at = this.now())) }
+    this.asked.set(key, entry)
+    return entry.answer
   }
 
   private async home(job: KeptJob, key: string): Promise<boolean | null> {

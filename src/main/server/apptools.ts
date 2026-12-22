@@ -220,7 +220,7 @@ import {
   narrowedMethodRefusal,
   type Reach
 } from './orchestration'
-import { ANY_HOST_ALIAS, MAC_HOST_ALIAS, CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_HITS_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
+import { ANY_HOST_ALIAS, MAC_HOST_ALIAS, CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_HITS_MAX, FLEET_LIST_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
 import { keptLines, type FleetThreads } from './fleet/threads'
 
 /**
@@ -705,7 +705,10 @@ export async function appListThreads(reg: SessionRegistry, caller: SessionMeta, 
     .filter((s) => !s.parentId && !s.archived && (allProjects || near(s)))
     .sort((a, b) => b.updatedAt - a.updatedAt)
   const { seen, kept } = await judged(reg, reader, candidates)
-  return [...seen.map(([s, r]) => threadRow(s, reader, facts, r)), ...kept.map((note) => ({ note }))]
+  // A thread outside every workspace is near nothing: the newest, and how to find the rest. `allProjects` asks for all.
+  const max = allProjects || workspaceOfSession(facts, reader) ? Infinity : FLEET_LIST_MAX
+  const more = seen.length > max ? [`${seen.length - max} older threads not listed: search with query, or pass allProjects.`] : []
+  return [...seen.slice(0, max).map(([s, r]) => threadRow(s, reader, facts, r)), ...[...more, ...kept].map((note) => ({ note }))]
 }
 
 /** The threads of `candidates` the reader may read, with what it reads of each, and a line a job for the ones kept from it. */
@@ -1352,7 +1355,7 @@ async function startThread(
     return `refused: seedThreadIds contains an unknown thread id. app_list_threads shows valid ids.`
   }
   const outside = seeds.find((s) => !withinFence(scopeFactsOf(reg), reg.get(caller.id) ?? caller, s!))
-  if (outside) return `refused: seed thread "${outside.id}" ${OUTSIDE_FENCE}. Nothing was started; seed it with threads app_list_threads lists.`
+  if (outside) return `refused: seed thread "${outside.id}" ${OUTSIDE_FENCE}. Nothing was started; a seed is of this thread's own workspace or one linked to it. Read any other with app_read_thread and say what matters in firstMessage.`
   // "Start implementation from this plan" is zero-config: the caller's own
   // plan file is the default for the types that execute one.
   // A Work caller's own path is a plan only when it is a planning thread: a research thread's is its report.
@@ -1501,7 +1504,7 @@ async function startAcrossLink(
   const seeds = (args.seedThreadIds ?? []).map((id) => reg.get(id))
   if (seeds.some((s) => !s)) return 'refused: seedThreadIds contains an unknown thread id. app_list_threads shows valid ids.'
   const unreached = seeds.find((s) => !withinFence(facts, callerNow, s!))
-  if (unreached) return `refused: seed thread "${unreached.id}" is outside this thread's reach. Nothing was started; seed it with threads app_list_threads lists.`
+  if (unreached) return `refused: seed thread "${unreached.id}" is outside this thread's reach. Nothing was started; a seed is of this thread's own workspace or one linked to it. Read any other with app_read_thread and say what matters in firstMessage.`
   // A master's `after` holds here as on any start of its batch (scheduler.ts): the sibling it names must be of that batch.
   const membership = batchMembershipOf(callerNow)
   const afterRefused = afterRefusal(reg, membership, args.after)

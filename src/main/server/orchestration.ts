@@ -78,7 +78,7 @@ import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRe
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
-export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, readRefusal, readsNow, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused, type Reach } from './work/scope'
+export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, readRefusal, readsNow, jobOfThread, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused, type Reach } from './work/scope'
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).
@@ -886,6 +886,13 @@ const readerReach = (parent: SessionMeta, child: SessionMeta): Promise<Reach> =>
 export const REACH_WITHHELD = "its words are a Work job's, and no link grants them to this thread's workspace now; its state alone"
 /** A thread's title for `reader`'s model: its own wherever the reader may read the thread (work/scope.ts `readsNow`), else the words for one kept from it. */
 const named = (reader: SessionMeta, thread: SessionMeta): string => (registry && readsNow(scopeFactsOf(registry), reader, thread) ? thread.title : FENCED_TITLE)
+/** The same for a call that can wait: a job whose home is another computer is asked (`readAnswerOf`), so a readable thread has its title the first time. */
+async function namedHere(reader: SessionMeta, thread: SessionMeta, reached?: Reach): Promise<string> {
+  if (reached !== undefined && reached !== 'state') return thread.title
+  const now = named(reader, thread)
+  if (now !== FENCED_TITLE || typeof registry?.readAnswerOf !== 'function') return now
+  return (await registry.readAnswerOf(reader, thread)).reach === 'state' ? now : thread.title
+}
 /** A read's text by its reach: as it is, under the job's line, or nothing (its state alone). */
 const underReach = (reached: Reach, text: string): string => {
   if (reached === 'state') return ''
@@ -1473,7 +1480,7 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
   const pending = pendingOf(turn)
   return JSON.stringify({
     agentId,
-    title: named(registry.get(parent.id) ?? parent, meta),
+    title: await namedHere(registry.get(parent.id) ?? parent, meta, reached),
     status: statusOf(meta),
     idleForSeconds: idleSeconds(agentId),
     currentTurn: {
@@ -1731,11 +1738,12 @@ export function orchListHosts(): string {
 
 export async function orchListAgents(parent: SessionMeta): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
-  // A row's title wherever the caller may read the thread (`readsNow`); one kept from it is named by its id.
+  // A row's title wherever the caller may read the thread (`namedHere`); one kept from it is named by its id.
   const titles = new Map<string, string>()
   const children = registry.childrenOf(parent.id)
   const held = batchOf(parent)
-  for (const s of [...children, ...held]) titles.set(s.id, named(registry.get(parent.id) ?? parent, s))
+  const reader = registry.get(parent.id) ?? parent
+  await Promise.all([...children, ...held].map(async (s) => titles.set(s.id, await namedHere(reader, s))))
   const local = children
     .map((s) => ({
       agentId: s.id,

@@ -643,14 +643,15 @@ the thread; the table of every reader against every thread, before and after, is
   before this was kept) counts as a routine's for a thread inside the fence alone: a routine starts Work threads, and what
   they start is fenced.
 - **Titles.** A line the host writes by itself (a settle, news, a moved time, a run record) says the title of a thread
-  its reader may read (`readsNow`, from what is known without asking; a far thread's host says `open`), and never its
-  words: those keep `wordsReach` above. One it may not read is `FENCED_TITLE`, "A thread kept to its job", and its id.
+  its reader may read (`readsNow`, from what is known without asking; a far thread's host says `open`; a job's home elsewhere
+  is asked as its link comes up, and a name goes by its last word whatever its age), and never its
+  words: those keep `wordsReach` above. check_agent and list_agents ask (`namedHere`). One it may not read is `FENCED_TITLE`, "A thread kept to its job", and its id.
 - **Reads alone.** Only app_list_threads, its search, app_read_thread (`thread.fleet` and `thread.events` across
   computers) and a master's sister ask `readAnswer`; readTable.test.ts pins the callers. A write, start, seed, hold,
   check, wait and a file that rides a forward keep `withinFence` and `reachConfirmed`. A read is a digest: a row opened
   by this rule carries no transcript or plan path.
 - **Lists.** `app_list_threads` lists the thread's own project; from a thread with no project, its workspace, a job and
-  its repos together; with `allProjects`, or from a thread outside every workspace, everything.
+  its repos together; with `allProjects`, everything. A thread outside every workspace lists the newest 100 and says how many more there are.
 - **A thread whose job is gone** (its workspace deleted, or no Work workspace now) has no switch left and is open. A
   marked thread of a deleted job keeps its sector's default.
 - **The older switch.** Read every Work thread (2026-12-17, a list of code workspaces on the box) is gone: what it gave

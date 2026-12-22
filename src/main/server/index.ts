@@ -408,6 +408,7 @@ import {
   setPeerCatalogs,
   farWorkHomeOf,
   readsNow,
+  jobOfThread,
   narrowedAbove,
   confirmFarDesktop,
   scopeFactsOf,
@@ -2741,6 +2742,11 @@ export async function startServer(
     toSetupWindows({ push: 'device-offer', envId })
   }
   peers.onLinkUp(() => computersReadCache.invalidate())
+  // The jobs of this host's threads whose home is another computer are asked as a link comes up, so the first line that
+  // names one of them has its title (fleet/keptJobs.ts `keptNow`).
+  const warmKept = (): void => keptJobs.warm(registry.list().flatMap((s) => (fencedSession(s) && !s.archived ? (jobOfThread(scopeFactsOf(registry), s).job ?? []) : [])))
+  peers.onLinkUp(warmKept)
+  peerCalls.onRegister(warmKept)
   peers.onRemoved(() => computersReadCache.invalidate())
   /** This host's Work LifeOS session (work/lifeos/ctx.ts), once Work has started; loaded on first need. */
   const lifeosHost = async () => {

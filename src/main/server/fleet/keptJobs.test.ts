@@ -54,6 +54,21 @@ describe('a job whose home is another computer', () => {
     expect(await kept.keeps(job())).toBe(true)
   })
 
+  it('a home that hangs holds one list once: its answer is shared from when it came', async () => {
+    let asks = 0
+    const { kept, clock } = host('env_mini', { ask: async () => (asks++, (clock.at += 4_000), Promise.reject(new Error('late'))) })
+    for (let i = 0; i < 5; i++) expect(await kept.keeps(job())).toBeNull()
+    expect(asks).toBe(1)
+  })
+
+  it('warmed, asks each job once, and the first name has its answer', async () => {
+    let asks = 0
+    const { kept } = host('env_mini', { ask: async () => (asks++, false) })
+    kept.warm([job(), job(), job({ sector: 'life' })])
+    await kept.keeps(job())
+    expect([asks, kept.keptNow(job())]).toEqual([2, false])
+  })
+
   it('with the home out of reach, its last word stands ten minutes; with none, nobody knows', async () => {
     let up = true
     const { kept, clock } = host('env_mini', { ask: async () => { if (!up) throw new Error('offline'); return false } })
@@ -65,6 +80,8 @@ describe('a job whose home is another computer', () => {
     expect(kept.keptNow(job())).toBe(false)
     clock.at += KEPT_SHARE_MS + 1
     expect(await kept.keeps(job())).toBeNull()
+    // A name in a line goes by the last word whatever its age; the words themselves do not.
+    expect(kept.keptNow(job())).toBe(false)
     expect(await kept.keeps(job({ sector: 'life' }))).toBeNull()
     expect(await host('env_mini', { box: () => null }).kept.keeps(job())).toBeNull()
   })

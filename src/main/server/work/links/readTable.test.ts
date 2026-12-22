@@ -238,7 +238,8 @@ describe('only an explicit read asks it', () => {
     }
     walk(join(root, 'src/main'))
     // The rule's own definition; the registry's three and what each asks; app_list_threads with its search, and
-    // app_read_thread; thread.fleet's read for another computer; thread.events, app_read_thread's far route; a master's sister.
-    expect(asks).toEqual({ 'src/main/server/work/scope.ts': 1, 'src/main/server/sessions.ts': 6, 'src/main/server/apptools.ts': 2, 'src/main/server/fleet/threads.ts': 1, 'src/main/server/remote/crossHostThreads.ts': 1, 'src/main/server/index.ts': 1 })
+    // app_read_thread; thread.fleet's read for another computer; thread.events, app_read_thread's far route; a master's sister; and
+    // orchestration.ts, for the title alone in check_agent and list_agents.
+    expect(asks).toEqual({ 'src/main/server/work/scope.ts': 1, 'src/main/server/sessions.ts': 6, 'src/main/server/apptools.ts': 2, 'src/main/server/fleet/threads.ts': 1, 'src/main/server/remote/crossHostThreads.ts': 1, 'src/main/server/index.ts': 1, 'src/main/server/orchestration.ts': 1 })
   })
 })

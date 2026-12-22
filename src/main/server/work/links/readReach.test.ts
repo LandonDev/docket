@@ -14,7 +14,7 @@ import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { LINE_PREFIX, setReadGate } from '../../fleet/keptJobs'
 import { gateFor } from '../../fleet/readGate.fixture'
 import { cancelMirrors } from '../../mirror'
-import { orchSpawnAgent, setOrchestrationRegistry } from '../../orchestration'
+import { orchListAgents, orchSpawnAgent, setOrchestrationRegistry } from '../../orchestration'
 import { SessionRegistry } from '../../sessions'
 import { markNarrowed } from '../narrowing'
 import { batchMayHold, KEEP_THREADS_TITLE, reach, scopeFactsOf, setLinkSource, withinFence } from '../scope'
@@ -147,6 +147,28 @@ describe('every thread of his reads the others', () => {
     expect(await ids(siteThread.id, false)).toEqual(expect.arrayContaining([acmeThread.id, master.id]))
     expect(await ids(acmeThread.id, true)).toEqual(expect.arrayContaining([reader.id]))
     expect(await ids(acmeThread.id, true)).not.toContain(purdueThread.id)
+  })
+
+  it('a chat outside every workspace lists the newest hundred and says how to find the rest', async () => {
+    const { reader } = await setup()
+    const chat = await registry.startWith({ threadType: 'chat', workspaceId: null }, 'outside')
+    const row = store.getSession(reader.id)!
+    for (let i = 0; i < 120; i++) store.insertSession({ ...row, id: `old${i}`, updatedAt: i } as never)
+    const rows = await list(chat.id, false)
+    expect(rows.filter((r) => r.threadId)).toHaveLength(100)
+    expect(rows.find((r) => String(r.note).includes('older threads'))?.note).toMatch(/^\d+ older threads not listed: search with query, or pass allProjects\.$/)
+    expect((await list(chat.id)).filter((r) => r.threadId).length).toBeGreaterThan(120)
+  })
+
+  it('a child of a job whose home is another computer has its title the first time it is listed or checked', async () => {
+    const { docket } = await setup()
+    const starter = await registry.startWith({ threadType: 'chat', workspaceId: docket.id }, 'over there')
+    const child = await registry.startWith({ threadType: 'chat', parentId: starter.id }, 'its child')
+    db.prepare(`UPDATE sessions SET link_from = ? WHERE id = ?`).run(JSON.stringify({ host: 'env_far', workspaceId: 'job', by: 'thread' }), child.id)
+    store.updateSession(child.id, { title: 'Update 43' })
+    gateFor(HERE, store, db, { box: () => 'env_box', ask: async () => false })
+    const listed = JSON.parse(await orchListAgents(at(starter.id))) as { agentId: string; title: string }[]
+    expect(listed.find((a) => a.agentId === child.id)?.title).toBe('Update 43')
   })
 
   it('search finds their words here, each under its line, and never asks for a kept thread', async () => {

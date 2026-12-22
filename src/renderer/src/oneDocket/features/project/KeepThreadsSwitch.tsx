@@ -6,7 +6,7 @@ import { JobSwitch } from "./JobSwitch";
  *  its own rules (Purdue), which starts with it on. */
 export function KeepThreadsSwitch({ sector, ...home }: { environmentId: string; workspaceId: string; sector: string }) {
   return (
-    <JobSwitch {...home} setting={PROJECT_KEEP_THREADS} line="Threads elsewhere can’t read them"
+    <JobSwitch {...home} setting={PROJECT_KEEP_THREADS} line="Only this job and its linked repos read them"
       read={s => keepsThreads(s ?? {}, sector)} patch={keepThreads => ({ keepThreads })} />
   );
 }
