@@ -358,6 +358,49 @@ describe('the muse driver over the fake host', () => {
     expect(of(t.events, 'compaction').map((c) => c.phase)).toEqual(['start', 'done'])
   })
 
+  it.skipIf(process.platform !== 'linux')('tells a thread inside the fence its standing rule again with the first message after a compaction, once, and a code thread never', async () => {
+    const { WORK_STANDING_RULE } = await import('../work/preamble')
+    const { museWithStandingRule } = await import('./muse')
+    const base = mkdtempSync(join(tmpdir(), 'muse-rule-'))
+    const folder = join(base, 'folder')
+    mkdirSync(folder)
+    configureMuseDirs({ root: join(base, 'muse-accounts'), readBlob: () => null, userConfigDir: join(base, 'cfg', 'muse') })
+    configureMuseSkills({ scopeOf: () => null, pointers: { path: () => join(base, 'scope', 'global') } })
+    const said = (t: ReturnType<typeof ctxFor>) => of(t.events, 'assistant-text').filter((e) => !(e as { partial?: boolean }).partial).map((e) => e.text)
+    try {
+      expect(museWithStandingRule('hello')).toBe(`${WORK_STANDING_RULE}\n\nhello`)
+      const work = ctxFor({ id: 'w-rule', cwd: folder, scope: 'work' } as Partial<SessionMeta>)
+      const h = await museDriver.start(work.ctx)
+      handles.push(h)
+      await h.send('before')
+      await waitFor(() => settled(work.events) === 1, 'the first turn')
+      await h.send('compact')
+      await waitFor(() => settled(work.events) === 2, 'the compaction turn')
+      await h.send('after')
+      await waitFor(() => settled(work.events) === 3, 'the turn after it')
+      await h.send('later')
+      await waitFor(() => settled(work.events) === 4, 'the turn after that')
+      const heard = said(work).join('\n')
+      // the fake answers with what it was sent: the rule rode the one message after the compaction
+      expect(heard).toContain('echo: before')
+      expect(heard).toContain(`echo: ${WORK_STANDING_RULE}`)
+      expect(heard.split(WORK_STANDING_RULE)).toHaveLength(2)
+      expect(heard).toContain('echo: later')
+      // a code thread is told no such rule
+      const code = ctxFor({ id: 'c-rule', cwd: folder } as Partial<SessionMeta>)
+      const c = await museDriver.start(code.ctx)
+      handles.push(c)
+      await c.send('compact')
+      await waitFor(() => settled(code.events) === 1, 'its compaction')
+      await c.send('after')
+      await waitFor(() => settled(code.events) === 2, 'its next turn')
+      expect(said(code).join('\n')).not.toContain(WORK_STANDING_RULE)
+    } finally {
+      configureMuseDirs(null)
+      configureMuseSkills(null)
+    }
+  })
+
   it('a host that dies mid-turn errors the row; one that dies idle is reported gone', async () => {
     const gone: string[] = []
     const t = ctxFor({}, { harnessGone: () => gone.push('gone') })

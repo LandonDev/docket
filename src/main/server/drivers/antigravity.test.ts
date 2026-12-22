@@ -129,6 +129,11 @@ describe('the antigravity driver over the fake agy', () => {
     expect(t.sent()[2]).toMatchObject({ method: 'session/new', params: { cwd, mcpServers: [APP_TOOLS] } })
     expect(t.sent()[2].params).not.toHaveProperty('_meta')
     expect(antigravitySystemPrompt(t.ctx.session)).toBeNull()
+    // A thread inside the fence holds its standing rule where a compaction does not reach, whatever else it is told there.
+    const { WORK_STANDING_RULE } = await import('../work/preamble')
+    expect(antigravitySystemPrompt({ ...t.ctx.session, scope: 'work' })).toBe(WORK_STANDING_RULE)
+    expect(antigravitySystemPrompt({ ...t.ctx.session, linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' } } as never)).toBe(WORK_STANDING_RULE)
+    expect(antigravitySystemPrompt({ ...t.ctx.session, threadType: 'implementation', scope: 'work' })?.endsWith(WORK_STANDING_RULE)).toBe(true)
     expect(t.nativeIds).toEqual([SID])
     expect(h.alive?.()).toBe(true)
     expect(typeof h.pid?.()).toBe('number')

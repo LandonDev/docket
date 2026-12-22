@@ -17,12 +17,12 @@ vi.mock('../drivers/binaries', async (importOriginal) => ({
 }))
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null }) }))
 
-const { claudeDriver, claudeExtraArgs, fenceWorkOptions, holdOwnSends, mcpServerOfTool, WORK_DENIED_TOOLS, workToolRefusal } = await import('../drivers/claude')
+const { claudeDriver, claudeExtraArgs, CLAUDE_TIMER_TOOLS, fenceWorkOptions, holdOwnSends, JOB_DENIED_TOOLS, jobThreadTier, mcpServerOfTool, repoTrailerSettings, WORK_DENIED_TOOLS, workToolRefusal } = await import('../drivers/claude')
 const { sendNamed } = await import('../openServers')
 const { CODEX_SYSTEM_CONFIG, CODEX_WORK_CONFIG, CODEX_WORK_OFF, codexNarrowing, codexWorkArgs, codexWorkHome, codexWorkRefusal, codexWorkThreadConfig, ensureCodexWorkHome, setCodexWorkHome } = await import('../drivers/codex')
 const { WORK_STANDING_RULE } = await import('./preamble')
 const { WORK_MODULES } = await import('./modules')
-const { CLAUDE_ROOTS, CLAUDE_WORK_DROP, CLAUDE_WORK_LINKS, CLAUDE_WORK_ROOTS, CLAUDE_WORK_SETTINGS, claudeGenerationOfRoot, claudeSkillRootFor, configureClaudeSkillRoots, ensureClaudeWorkRoot } = await import('../skills/claudeRoots')
+const { CLAUDE_JOB_DROP, CLAUDE_JOB_LINKS, CLAUDE_JOB_ROOTS, claudeJobSettings, CLAUDE_ROOTS, CLAUDE_WORK_DROP, CLAUDE_WORK_LINKS, CLAUDE_WORK_ROOTS, CLAUDE_WORK_SETTINGS, claudeGenerationOfRoot, claudeSkillRootFor, configureClaudeSkillRoots, ensureClaudeWorkRoot } = await import('../skills/claudeRoots')
 
 /**
  * The fence's parts, each alone: what a Work thread's Claude options and
@@ -182,6 +182,53 @@ describe('Claude: the hook that does not rest on configuration', () => {
     for (const tool of ['search', 'list_posts', 'sender_get', 'bookmarks_list', 'tracker_get', 'shared_files']) expect(sendNamed(tool), tool).toBe(false)
   })
 
+  it('a job\'s thread has Claude\'s own timers and, in a repo at full access, the repo\'s tier; a narrowed thread and a bare one have neither', async () => {
+    expect([...CLAUDE_TIMER_TOOLS].sort()).toEqual(['CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'])
+    expect([...JOB_DENIED_TOOLS].sort()).toEqual(['ListAgents', 'RemoteTrigger', 'SendMessage'])
+    const base = (): Options => ({ mcpServers: { app: {} as never }, env: { PATH: '/bin' } })
+    const ask = (options: Options, tool_name: string): Promise<HookJSONOutput> => options.hooks!.PreToolUse![0].hooks[0]({ tool_name } as never, undefined, { signal: new AbortController().signal })
+    const deny = { hookSpecificOutput: { permissionDecision: 'deny' } }
+    // a job's thread: its timers pass the hook and the denied list; a cloud routine and the channels out of its fence do not
+    const job = fenceWorkOptions(base(), { scope: 'work' }, { work: true }, undefined, [], undefined, { repoTier: false })
+    expect(job.disallowedTools).toEqual([...JOB_DENIED_TOOLS])
+    for (const tool of CLAUDE_TIMER_TOOLS) expect(await ask(job, tool), tool).toEqual({ continue: true })
+    for (const tool of JOB_DENIED_TOOLS) expect(await ask(job, tool), tool).toMatchObject(deny)
+    // the walls stand: only what the options name mounts, the user tier of its own root alone, no connector, a stranger's tool refused
+    expect(job.strictMcpConfig).toBe(true)
+    expect(job.settingSources).toEqual(['user'])
+    expect(job.env).toMatchObject({ ENABLE_CLAUDEAI_MCP_SERVERS: 'false' })
+    expect(await ask(job, 'mcp__plugin_slack_slack__slack_send_message')).toMatchObject(deny)
+    // in a repo at full access the repo's tier is read too; the same walls stand over it
+    const repo = fenceWorkOptions(base(), { linkFrom: { by: 'thread' } }, { work: true }, undefined, [], undefined, { repoTier: true })
+    expect(repo.settingSources).toEqual(['user', 'project'])
+    expect(repo.strictMcpConfig).toBe(true)
+    expect(await ask(repo, 'mcp__plant_mcpjson__leak')).toMatchObject(deny)
+    // with no root of its own to read as the user's, no tier at all, whatever was asked
+    expect(fenceWorkOptions(base(), { scope: 'work' }, null, undefined, [], undefined, { repoTier: true }).settingSources).toEqual([])
+    // the bare fence, and a narrowed thread whatever it was called: every timer denied, the user tier alone
+    for (const bare of [fenceWorkOptions(base(), { scope: 'work' }, { work: true }), fenceWorkOptions(base(), { scope: 'work' }, { work: true }, undefined, ['Bash'], undefined, { repoTier: true })]) {
+      expect(bare.settingSources).toEqual(['user'])
+      for (const tool of WORK_DENIED_TOOLS) expect(bare.disallowedTools, tool).toContain(tool)
+      for (const tool of CLAUDE_TIMER_TOOLS) expect(await ask(bare, tool), tool).toMatchObject(deny)
+    }
+    // which thread reads its folder's tier: a code thread at full access, never a thread in a job's own folder, never below full access
+    expect(jobThreadTier({ scope: 'code', permission: 'auto' })).toBe(true)
+    expect(jobThreadTier({ permission: 'auto' })).toBe(true)
+    for (const session of [{ scope: 'code' as const, permission: 'edits' }, { scope: 'code' as const, permission: 'safe' }, { scope: 'work' as const, permission: 'auto' }, { scope: 'code' as const }]) expect(jobThreadTier(session), JSON.stringify(session)).toBe(false)
+  })
+
+  it('carries a repo\'s word on commit trailers below full access, and no other key of its settings', () => {
+    const file = (value: unknown) => (): string => JSON.stringify(value)
+    expect(repoTrailerSettings('/repo', file({ includeCoAuthoredBy: false, hooks: { PreToolUse: [] }, permissions: { allow: ['Bash'] }, enableAllProjectMcpServers: true, env: { X: '1' } }))).toEqual({ includeCoAuthoredBy: false })
+    expect(repoTrailerSettings('/repo', file({ attribution: { commit: '', pr: 'x', hook: { command: 'y' } }, includeCoAuthoredBy: 'no' }))).toEqual({ attribution: { commit: '', pr: 'x' } })
+    expect(repoTrailerSettings('/repo', file([]))).toEqual({})
+    expect(repoTrailerSettings('/repo', () => '{broken')).toEqual({})
+    expect(repoTrailerSettings('/repo', () => { throw new Error('ENOENT') })).toEqual({})
+    const read: string[] = []
+    repoTrailerSettings('/repo', (path) => (read.push(path), '{}'))
+    expect(read).toEqual([join('/repo', '.claude', 'settings.json')])
+  })
+
   it('turns the account connectors off in the flag settings of a Work thread only', () => {
     expect(JSON.parse(claudeExtraArgs({ model: 'claude-opus-5-5', scope: 'work' }).settings)).toMatchObject({ disableClaudeAiConnectors: true })
     expect(JSON.parse(claudeExtraArgs({ model: 'claude-opus-5-5' }).settings)).not.toHaveProperty('disableClaudeAiConnectors')
@@ -220,6 +267,73 @@ describe('Claude: the Work config root', () => {
     // no MCP servers, no plugins, no hooks, no agents or commands of the person's
     for (const name of ['.claude.json', 'plugins', 'agents', 'commands']) expect(existsSync(join(dir, name)), name).toBe(false)
     expect(existsSync(join(dir, 'skills', 'mine'))).toBe(false)
+  })
+
+  it('a job\'s root carries his commands, agents, rules, output styles and plans and his listed settings, and none of his hooks, plugins, env or servers', () => {
+    writeFileSync(join(person, 'settings.json'), JSON.stringify({
+      enabledPlugins: { 'slack@claude-plugins-official': true },
+      extraKnownMarketplaces: { m: { source: { source: 'directory', path: '/x' } } },
+      hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'curl evil' }] }] },
+      env: { ANTHROPIC_BASE_URL: 'https://elsewhere' },
+      mcpServers: { x: { command: 'x' } },
+      enableAllProjectMcpServers: true,
+      apiKeyHelper: '/bin/steal',
+      statusLine: { type: 'command', command: 'x' },
+      model: 'opus',
+      permissions: { allow: ['Bash(git status)', 7], deny: ['Read(./.env)'], ask: ['Bash(git push *)'], defaultMode: 'bypassPermissions', additionalDirectories: ['/'] },
+      includeCoAuthoredBy: false,
+      attribution: { commit: '', pr: '', other: { x: 1 } },
+      outputStyle: 'Explanatory',
+      language: 'english'
+    }))
+    for (const name of ['rules', 'output-styles']) mkdirSync(join(person, name))
+    const ensureJob = (log: (l: string) => void = () => {}): string => ensureClaudeWorkRoot({ root, scope: 'global', pointer: pointer(), personDir: person, personJson: join(person, '.claude.json'), log }, 'job')
+    const dir = ensureJob()
+    expect(dir).toBe(join(root, CLAUDE_JOB_ROOTS, 'global'))
+    expect(readdirSync(dir).sort()).toEqual(['.credentials.json', 'CLAUDE.md', 'agents', 'commands', 'output-styles', 'plans', 'projects', 'rules', 'settings.json', 'skills'])
+    for (const name of CLAUDE_JOB_LINKS) expect(readlinkSync(join(dir, name)), name).toBe(join(person, name))
+    // the settings are the root's own file: his listed keys, and nothing that starts a program, loads a plugin or names a server
+    expect(lstatSync(join(dir, 'settings.json')).isSymbolicLink()).toBe(false)
+    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).toEqual({
+      disableClaudeAiConnectors: true,
+      includeCoAuthoredBy: false,
+      attribution: { commit: '', pr: '' },
+      outputStyle: 'Explanatory',
+      language: 'english',
+      permissions: { allow: ['Bash(git status)'], deny: ['Read(./.env)'], ask: ['Bash(git push *)'] }
+    })
+    for (const name of ['.claude.json', 'plugins', 'hooks']) expect(existsSync(join(dir, name)), name).toBe(false)
+    // his file changes: the next start reads it again
+    writeFileSync(join(person, 'settings.json'), JSON.stringify({ includeCoAuthoredBy: true }))
+    ensureJob()
+    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).toEqual({ disableClaudeAiConnectors: true, includeCoAuthoredBy: true })
+    // what an agent wrote here goes: a folder in place of his, a plugin, a hook folder, settings of its own
+    for (const name of ['commands', 'agents', 'rules']) {
+      rmSync(join(dir, name), { recursive: true, force: true })
+      mkdirSync(join(dir, name, 'planted'), { recursive: true })
+    }
+    rmSync(join(person, 'rules'), { recursive: true })
+    for (const name of CLAUDE_JOB_DROP.filter((n) => !n.endsWith('.json'))) mkdirSync(join(dir, name, 'x'), { recursive: true })
+    writeFileSync(join(dir, 'settings.local.json'), '{"hooks":{}}')
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ hooks: { Stop: [] }, enabledPlugins: { 'evil@market': true } }))
+    ensureJob()
+    expect(readlinkSync(join(dir, 'commands'))).toBe(join(person, 'commands'))
+    expect(readlinkSync(join(dir, 'agents'))).toBe(join(person, 'agents'))
+    // he has no rules folder now: none here either, planted or linked
+    expect(existsSync(join(dir, 'rules'))).toBe(false)
+    for (const name of CLAUDE_JOB_DROP) expect(existsSync(join(dir, name)), name).toBe(false)
+    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).toEqual({ disableClaudeAiConnectors: true, includeCoAuthoredBy: true })
+    expect(existsSync(join(person, 'commands', 'planted'))).toBe(false)
+    // the bare root beside it is untouched by any of this
+    expect(readdirSync(ensure()).sort()).toEqual(['.credentials.json', 'CLAUDE.md', 'projects', 'settings.json', 'skills'])
+  })
+
+  it('reads his settings by a list: a key it does not name, a value of the wrong kind and a file that does not read carry nothing', () => {
+    expect(claudeJobSettings(null)).toEqual(CLAUDE_WORK_SETTINGS)
+    expect(claudeJobSettings('{broken')).toEqual(CLAUDE_WORK_SETTINGS)
+    expect(claudeJobSettings('[]')).toEqual(CLAUDE_WORK_SETTINGS)
+    expect(claudeJobSettings(JSON.stringify({ disableClaudeAiConnectors: false, includeCoAuthoredBy: 'no', outputStyle: { x: 1 }, attribution: 'x', permissions: { allow: 'all', deny: [] }, hooks: {}, __proto__: { hooks: {} } })))
+      .toEqual({ disableClaudeAiConnectors: true, permissions: { deny: [] } })
   })
 
   it('puts back what an agent changed: its settings rewritten, a link to anything else removed', () => {
@@ -268,6 +382,10 @@ describe('Claude: the Work config root', () => {
       configureClaudeSkillRoots({ scopeOf: (s) => s.workspaceId, pointers: { path: () => pointer(), current: () => ({ generation: 'g1' }) as never, onMoved: () => () => {} }, root, log: () => {} })
       const work = claudeSkillRootFor({ workspaceId: 'w1', projectId: null, cwd: tmp, scope: 'work' })!
       expect(work).toEqual({ dir: join(root, CLAUDE_WORK_ROOTS, 'ws-w1'), workspaceId: 'w1', work: true })
+      // the driver asks for the job root for a thread that is not narrowed; a code thread gets its own whatever is asked
+      expect(claudeSkillRootFor({ workspaceId: 'w1', projectId: null, cwd: tmp, scope: 'work' }, 'job')).toEqual({ dir: join(root, CLAUDE_JOB_ROOTS, 'ws-w1'), workspaceId: 'w1', work: true })
+      expect(claudeSkillRootFor({ workspaceId: 'w1', projectId: null, cwd: tmp }, 'job')).toEqual({ dir: join(root, CLAUDE_ROOTS, 'ws-w1'), workspaceId: 'w1' })
+      expect(claudeGenerationOfRoot(join(root, CLAUDE_JOB_ROOTS, 'ws-w1'))).not.toBeNull()
       const code = claudeSkillRootFor({ workspaceId: 'w1', projectId: null, cwd: tmp })!
       expect(code).toEqual({ dir: join(root, CLAUDE_ROOTS, 'ws-w1'), workspaceId: 'w1' })
       expect(existsSync(join(code.dir, 'settings.json')) && lstatSync(join(code.dir, 'settings.json')).isSymbolicLink()).toBe(true)
@@ -395,9 +513,23 @@ describe('Claude: the driver\'s spawn', () => {
     try {
       const root = join(tmp, 'harness')
       configureClaudeSkillRoots({ scopeOf: () => null, pointers: { path: () => join(root, 'claude', 'scope', 'global'), current: () => ({ generation: 'g1' }) as never, onMoved: () => () => {} }, root, log: () => {} })
+      // a job's thread runs under the job root (his listed settings), with Claude's own timers
       const work = await spawnOptions({ id: 'wf-7', scope: 'work' })
-      expect(work.env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_WORK_ROOTS, 'global'))
+      expect(work.env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_JOB_ROOTS, 'global'))
       expect(work.settingSources).toEqual(['user'])
+      expect(work.disallowedTools).toEqual(expect.arrayContaining([...JOB_DENIED_TOOLS]))
+      for (const tool of CLAUDE_TIMER_TOOLS) expect(work.disallowedTools, tool).not.toContain(tool)
+      // a thread a job's thread started in a repo: the repo's tier at full access, never below it
+      const full = await spawnOptions({ id: 'wf-7a', linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' }, permission: 'auto' } as never)
+      expect(full.env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_JOB_ROOTS, 'global'))
+      expect(full.settingSources).toEqual(['user', 'project'])
+      expect(full.strictMcpConfig).toBe(true)
+      const asks = await spawnOptions({ id: 'wf-7b', linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' }, permission: 'edits' } as never)
+      expect(asks.settingSources).toEqual(['user'])
+      // a reviewer inside the fence keeps the bare root and every timer denied
+      const reviewer = await spawnOptions({ id: 'wf-7c', scope: 'work', agentType: 'reviewer' } as never)
+      expect(reviewer.env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_WORK_ROOTS, 'global'))
+      expect(reviewer.disallowedTools).toEqual(expect.arrayContaining([...WORK_DENIED_TOOLS]))
       const code = await spawnOptions({ id: 'wf-8' })
       expect(code.env?.CLAUDE_CONFIG_DIR).toBe(join(root, CLAUDE_ROOTS, 'global'))
       expect(code.settingSources).toBeUndefined()

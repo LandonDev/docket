@@ -83,6 +83,8 @@ export const CLAUDE_WORK_SETTINGS = { disableClaudeAiConnectors: true } as const
 export const CLAUDE_JOB_ROOTS = 'claude-config-job'
 /** Every entry of the person's dir a job root links: the Work root's, and the folders the CLI reads his commands, agents, rules, output styles and plans from. */
 export const CLAUDE_JOB_LINKS: readonly string[] = [...CLAUDE_WORK_LINKS, 'commands', 'agents', 'rules', 'output-styles', 'plans']
+/** The folders among them: his, or absent, never the root's own. */
+export const CLAUDE_JOB_FOLDERS: readonly string[] = ['commands', 'agents', 'rules', 'output-styles', 'plans']
 /** Entries a job root never keeps, link or not: where a hook, a plugin or a managed setting would be read from. */
 export const CLAUDE_JOB_DROP: readonly string[] = ['plugins', 'workflows', 'hooks', 'settings.local.json', 'managed-settings.json']
 /** The keys of his own settings.json a job root's carries: none can start a program, load a plugin or name a server. */
@@ -264,8 +266,15 @@ export function ensureClaudeWorkRoot(deps: ClaudeRootDeps, kind: 'work' | 'job' 
   const dir = join(deps.root, job ? CLAUDE_JOB_ROOTS : CLAUDE_WORK_ROOTS, deps.scope)
   mkdirSync(dir, { recursive: true })
   mkdirSync(join(personDir, 'projects'), { recursive: true })
+  // A plan written in plan mode lands in his own plans, as a code thread's does.
+  if (job) mkdirSync(join(personDir, 'plans'), { recursive: true })
   for (const name of links) {
     const path = join(dir, name)
+    // His folders are his: one written in their place here (only an agent's shell would) is not, whether he has one or not.
+    if (CLAUDE_JOB_FOLDERS.includes(name) && lstatOrNull(path) && !lstatOrNull(path)!.isSymbolicLink()) {
+      rmSync(path, { recursive: true, force: true })
+      log(`${path} was a folder of its own; removed, and linked to the person's where they have one`)
+    }
     // The person's standing instructions are the person's file, never one written in its place here (a copy in step is theirs).
     if (name === 'CLAUDE.md' && lstatOrNull(path) && !lstatOrNull(path)!.isSymbolicLink() && !(copies && copiedNames(dir).includes(name))) {
       rmSync(path, { recursive: true, force: true })

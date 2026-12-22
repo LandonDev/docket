@@ -87,7 +87,7 @@ vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null, acc
 vi.mock('../apptools', () => ({ bridgeMcpConfig: vi.fn(() => ({ command: 'node', args: ['bridge.mjs'] })) }))
 vi.mock('../gatewayObserve', () => ({ observeCodexSnapshot: () => undefined }))
 
-const { codexDriver, codexWarm, CODEX_WORK_CONFIG, CODEX_WORK_OFF, codexWorkArgs, setCodexWorkHome } = await import('../drivers/codex')
+const { codexDriver, codexWarm, CODEX_AGENTS_MAX, CODEX_WORK_CONFIG, CODEX_WORK_OFF, codexWorkArgs, codexWorkInstructions, personCodexAgents, setCodexWorkHome } = await import('../drivers/codex')
 const { WORK_STANDING_RULE } = await import('./preamble')
 
 let tmp: string
@@ -329,6 +329,27 @@ it("hands a job's thread his own config.toml servers in its thread config, from 
     configureOpenServers(null)
     configureUserServers(null)
   }
+})
+
+it("hands a job's thread his own AGENTS.md text after the standing rule, from a home that still holds no such file, and a narrowed thread the rule alone", async () => {
+  // he has none: the rule alone, as before
+  expect(personCodexAgents(join(tmp, 'person'))).toBeNull()
+  expect((await start({ id: 'cx-a0', scope: 'work' })).starts[0].params.developerInstructions).toBe(WORK_STANDING_RULE)
+  writeFileSync(join(tmp, 'person', 'AGENTS.md'), '  Answer in short sentences.\n')
+  const proc = await start({ id: 'cx-a1', scope: 'work' })
+  const said = proc.starts[0].params.developerInstructions as string
+  expect(said.startsWith(WORK_STANDING_RULE)).toBe(true)
+  expect(said).toBe(codexWorkInstructions('Answer in short sentences.'))
+  expect(said).toContain('Answer in short sentences.')
+  // the Work home still holds no instruction file of its own
+  expect(existsSync(join(workHome, 'AGENTS.md'))).toBe(false)
+  // an override of his stands in the file's place, as Codex reads it; a long one is cut
+  writeFileSync(join(tmp, 'person', 'AGENTS.override.md'), 'x'.repeat(CODEX_AGENTS_MAX + 10))
+  expect(personCodexAgents(join(tmp, 'person'))).toHaveLength(CODEX_AGENTS_MAX)
+  rmSync(join(tmp, 'person', 'AGENTS.override.md'))
+  // a reviewer inside the fence, and a code thread, are not handed it this way
+  expect((await start({ id: 'cx-a2', scope: 'work', agentType: 'reviewer' } as never)).starts[0].params.developerInstructions).toBe(WORK_STANDING_RULE)
+  expect((await start({ id: 'cx-a3' })).starts[0].params).not.toHaveProperty('developerInstructions')
 })
 
 it('a Work thread is not started where its home cannot be kept', async () => {
