@@ -169,9 +169,11 @@ describe("hydrateWorkspaceSnapshot", () => {
     const session = chat("s1", "/tmp/a");
     const files = [newFileTab("/own/a.ts", "/own"), newFileTab("/own/a.ts", "/own", true), newFileTab("/own/b.ts", "/own")].map((file, i) => (i < 2 ? { ...file, readOnly: true as const } : file));
     const tab = { ...newTab("s1"), id: "t1", editorPanes: [{ id: "e1", files, activeFileId: files[0]!.id }] };
+    files.push({ ...newFileTab("/own/c.ts", "/own"), readOnly: true, note: { text: "This Mac's copy is different" } });
     const saved = JSON.parse(JSON.stringify(collectWorkspaceSnapshot([tab], [session], "t1", "/tmp/a")));
     const workspace = hydrateWorkspaceSnapshot(saved, new Map([["s1", session]]));
-    expect(workspace?.tabs[0]?.editorPanes[0]?.files.map((file) => file.readOnly)).toEqual([true, true, undefined]);
+    // The last is a preview of this Mac's own copy: plain again, as it always came back.
+    expect(workspace?.tabs[0]?.editorPanes[0]?.files.map((file) => file.readOnly)).toEqual([true, true, undefined, undefined]);
   });
 
   it("reopens splits, file panes, and stored transcripts", () => {

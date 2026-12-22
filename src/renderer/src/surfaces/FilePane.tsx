@@ -11,7 +11,7 @@ import type { EditorNavigationTarget, OpenFileFn } from "../lib/search";
 import { navigationForFile } from "../lib/search";
 import { editorChunk, mediaChunk, releaseNotesChunk, terminalChunk } from "./chunks";
 import { SurfaceSkeleton } from "./SurfaceSkeleton";
-import { FileNoteBar } from "./FileNoteBar";
+import { FileNoteBar, ReadCopyBar } from "./FileNoteBar";
 
 // Monaco, shiki, and the LSP client live behind this boundary; the first
 // Monaco tab pulls the chunk in, never app start.
@@ -100,6 +100,8 @@ function FilePaneComponent({
               <div className="flex h-full min-h-0 flex-col">
                 {file.note ? (
                   <FileNoteBar note={file.note} readOnly={file.readOnly} />
+                ) : file.readOnly ? (
+                  <ReadCopyBar />
                 ) : null}
                 <div className="relative min-h-0 flex-1">
                   <MediaGate

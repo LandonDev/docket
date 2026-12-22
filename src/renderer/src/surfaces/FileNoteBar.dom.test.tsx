@@ -8,7 +8,7 @@ vi.mock("../lib/native", () => ({
 }));
 
 import { mountProbe } from "../test/renderProbe";
-import { FileNoteBar, noteTone } from "./FileNoteBar";
+import { FileNoteBar, ReadCopyBar, noteTone } from "./FileNoteBar";
 
 describe("noteTone", () => {
   it("is info for a read-only preview and error for a launcher that fell back or an action that failed", () => {
@@ -39,6 +39,12 @@ describe("FileNoteBar", () => {
     expect(alert().getAttribute("role")).toBe("status");
     expect(alert().className).toContain("bg-info/10");
     expect(probe.container.querySelector("[title]")).toBeNull();
+  });
+
+  it("says once that a copy opened to read is read-only", () => {
+    probe = mountProbe(<ReadCopyBar />);
+    expect(alert().textContent).toBe("This copy is read-only");
+    expect(alert().className).toContain("bg-info/10");
   });
 
   it("is an error on a writable file: the launcher failed and the app opened it instead", () => {

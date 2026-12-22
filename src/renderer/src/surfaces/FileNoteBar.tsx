@@ -43,6 +43,11 @@ export function FileNoteBar({ note, readOnly = false }: { note: FileNote; readOn
   );
 }
 
+/** The line above a file of a repo a thread opened to read. */
+export function ReadCopyBar() {
+  return <EditorAlert tone="info" role="status" text="This copy is read-only" actions={[]} />;
+}
+
 export type EditorAlertAction = { label: string; onClick: () => void; tooltip?: ReactNode };
 
 /**

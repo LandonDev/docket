@@ -12,6 +12,7 @@ import {
   layoutSashes,
   leaf,
   newDebugFile,
+  linkedFileTab,
   newFileTab,
   newReleaseNotesWorkspaceTab,
   newTab,
@@ -266,6 +267,26 @@ describe("closeLeaf", () => {
 
   it("returns null when closing the last remaining pane", () => {
     expect(closeLeaf(newTab("session-a"), "session-a")).toBeNull();
+  });
+});
+
+describe("linkedFileTab", () => {
+  const at = { cwd: "/job", environmentId: "mac" };
+  const note = { text: "This Mac's copy is different" };
+
+  it("opens a file of an opened repo in that checkout, on its host, with no edits in a copy to read", () => {
+    const own = { cwd: "/own", environmentId: "box" };
+    expect(linkedFileTab("/own/a.ts", at, { ...own, readOnly: true }, { review: true })).toMatchObject({ ...own, path: "/own/a.ts", review: true, readOnly: true });
+    const write = linkedFileTab("/own/a.ts", at, { ...own, readOnly: false });
+    expect(write).toMatchObject(own);
+    expect(write.readOnly).toBeUndefined();
+  });
+
+  it("opens any other file from the page's folder, read-only and noted only when asked", () => {
+    const plain = linkedFileTab("/job/b.ts", at, undefined);
+    expect(plain).toMatchObject(at);
+    expect([plain.readOnly, plain.note]).toEqual([undefined, undefined]);
+    expect(linkedFileTab("/job/b.ts", at, undefined, { readOnly: true, note })).toMatchObject({ readOnly: true, note });
   });
 });
 

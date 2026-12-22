@@ -23,7 +23,7 @@ vi.mock("./monaco", () => ({
   editorFontFamily: () => "mono",
   followEditorFont: () => () => {},
   tabSizeForPath: () => 2,
-  monaco: new Proxy({}, { get: (_t, key) => (key === "editor" ? new Proxy({}, { get: (_e, name) => (name === "create" ? (_el: unknown, options: object) => (h.create(options), h.any) : h.any) }) : h.any) }),
+  monaco: new Proxy({}, { get: (_t, key) => (key === "KeyMod" || key === "KeyCode" ? new Proxy({}, { get: () => 1 }) : key === "editor" ? new Proxy({}, { get: (_e, name) => (name === "create" ? (_el: unknown, options: object) => (h.create(options), h.any) : h.any) }) : h.any) }),
 }));
 
 import MonacoPane from "./MonacoPane";

@@ -117,6 +117,21 @@ export function newFileTab(
   };
 }
 
+/** The tab a file link opens. A file of a repo a thread opened belongs to that checkout: its folder, its host, and no edits in a copy to read. */
+export function linkedFileTab(
+  path: string,
+  at: { cwd: string; environmentId?: string },
+  checkout: { cwd: string; environmentId: string; readOnly: boolean } | undefined,
+  options: { review?: boolean; editor?: "monaco"; readOnly?: boolean; note?: FileNote } = {},
+): FilePaneTab {
+  const home = checkout ?? at;
+  return {
+    ...newFileTab(path, home.cwd, options.review, options.editor, home.environmentId),
+    ...(options.readOnly || checkout?.readOnly ? { readOnly: true } : {}),
+    ...(options.note ? { note: options.note } : {}),
+  };
+}
+
 export function newDebugFile(cwd: string, path: string): FilePaneTab {
   return { id: crypto.randomUUID(), path, cwd, debug: true };
 }
