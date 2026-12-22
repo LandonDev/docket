@@ -403,7 +403,7 @@ function SectionBody({
     <RepoHead
       choices={[...(ownCheckout ? [{ id: OWN_CHECKOUT, name: ownCheckoutName(session) }] : []), ...repos.map((r) => ({ id: r.linkId, name: r.name }))]}
       value={repo?.linkId ?? OWN_CHECKOUT}
-      tip={!repo ? undefined : repo.mode === "read" ? "Read only" : `Lands on ${repo.target}`}
+      tip={!repo ? undefined : repo.mode === "read" ? "Read-only" : `Lands on ${repo.target}`}
       onPick={(id) => rightPanel.set(session.id, { repo: id === OWN_CHECKOUT ? "" : id })}
     />
   ) : undefined;

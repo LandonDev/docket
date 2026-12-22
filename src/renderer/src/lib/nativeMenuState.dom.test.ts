@@ -5,12 +5,15 @@ import { messageListFold } from "./messageListFold";
 import { awayStateFrom } from "@server/shared/away";
 import { awayStore, resetAwayForTest } from "./away";
 import { showAwayPlaces } from "./awayPlace";
+import type { MenuState } from "@shared/menuState";
 import { registry } from "./connection/registry";
 import { codeCommandRefused, liveFocused, MENU_STATE_CLOCK_MS, MENU_STATE_THROTTLE_MS, menuStateOf, publishMenuState, type MenuFacts } from "./nativeMenuState";
+import { drawOpenedRepos } from "./openedRepos";
 import { rightPanel } from "./rightPanel";
 import { sessionStore } from "./tcserver/store";
 import type { SessionMeta } from "./tcserver/types";
 import { workspaceStore } from "./tcserver/workspaces";
+import { workSwitch } from "./workSwitch";
 
 const NONE = { pause: 0, resume: 0, stop: 0, archiveDone: 0 };
 const facts = (over: Partial<MenuFacts> = {}): MenuFacts => ({
@@ -86,6 +89,10 @@ describe("menuStateOf", () => {
   it("a Work thread in front draws no Terminal row and neither of Go's symbol rows; a code thread keeps them all", () => {
     expect(menuStateOf(facts({ workOn: true, workThread: true })).hidden).toEqual(["new_terminal", "toggle_terminal", "go_to_symbol", "show_hierarchy"]);
     expect(menuStateOf(facts({ workOn: true, workThread: false })).hidden).toBeUndefined();
+    // A repo it opened on this computer brings the terminal back; the thread is still the job's, so Open Beside stays.
+    const repo = menuStateOf(facts({ workOn: true, workThread: true, repoTerminal: true }));
+    expect(repo.hidden).toEqual(["go_to_symbol", "show_hierarchy"]);
+    expect(repo.disabled).not.toContain("open_beside");
   });
 
   it("hides Work's own rows (Go → Search Work…, Today) while no host has Work on, and names none hidden while one has; Away's rows are every workspace's", () => {
@@ -360,6 +367,26 @@ describe("a code command's keys with a Work thread in front", () => {
     front({ id: "w", scope: "work", parentId: null });
     for (const id of ["toggle_terminal", "new_terminal", "new_terminal_tab", "go_to_symbol", "show_hierarchy"]) expect(codeCommandRefused(id)).toBe(true);
     expect(codeCommandRefused("new_tab")).toBe(false);
+  });
+
+  it("a repo it opened on this computer brings the terminal's back, one on another computer nothing", () => {
+    const off = drawOpenedRepos();
+    const keys = ["toggle_terminal", "new_terminal", "new_terminal_tab", "go_to_symbol", "show_hierarchy"];
+    const openedRepo = { linkId: "l", sector: "job", workspaceId: "c", projectId: "p", base: "/app", target: "main", cwd: "/own" };
+    const kept = (environmentId: string) => {
+      front({ id: "w", scope: "work", parentId: null, environmentId, openedRepo });
+      vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("here");
+      vi.spyOn(workSwitch, "anyOn").mockReturnValue(true);
+      const send = vi.fn();
+      publishMenuState(() => ({ dockOpen: false, dockUsable: true }), send).stop();
+      const { hidden, disabled } = send.mock.calls[0]![0] as MenuState;
+      expect(disabled).not.toContain("open_beside");
+      return [keys.filter((id) => !codeCommandRefused(id)), keys.filter((id) => !hidden?.includes(id))];
+    };
+    // The new tab has no row of its own to hide.
+    expect(kept("here")).toEqual([keys.slice(0, 3), keys.slice(0, 3)]);
+    expect(kept("box")).toEqual([[], ["new_terminal_tab"]]);
+    off();
   });
 
   it("a code thread in front keeps every one", () => {

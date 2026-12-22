@@ -1474,6 +1474,8 @@ nothing under it repeats them.
   that failed: "Couldn't open it in IntelliJ IDEA. Opened here instead.", never the thrown text), is one `Alert` above everything (surfaces/FileNoteBar.tsx):
   info for a read-only preview, error for a launcher that fell back or an
   action that failed, "Read-only" after the text, the one action at the end.
+  A file of a repo a thread opened to read has no note: "This copy is
+  read-only" stands there alone (`ReadCopyBar`).
 - **The conflict bar** (surfaces/ConflictBar.tsx, the note's shape through
   `EditorAlert`) sits under the note and above the header, in both editors.
   A disk change under unsaved edits merges in when it touches other lines
