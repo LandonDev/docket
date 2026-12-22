@@ -77,6 +77,10 @@ export function RepoPanelPreview() {
       <RepoCase name="One opened repo, all committed" choices={ONE} state="committed" />
       <RepoCase name="Two opened repos, the long name at 260" choices={TWO} value="b" width={260} />
       <RepoCase name="A code thread that opened a second repo" choices={OWN} value="b" job={false} />
+      <RepoCase name="Its own checkout first: branch, Sync and a pull request" choices={OWN} value={OWN_CHECKOUT} state="own" job={false} />
+      <RepoCase name="The same at 260" choices={OWN} value={OWN_CHECKOUT} state="own" job={false} width={260} />
+      <RepoCase name="A repo that cannot be read" choices={TWO} state="unread" />
+      <RepoCase name="A comparison that failed, a long target" choices={ONE} state="uncompared" />
       <RepoCase name="A repo opened to read" choices={ONE} state="read" />
       <RepoCase name="Files, two opened repos" choices={TWO} section="files" />
     </div>

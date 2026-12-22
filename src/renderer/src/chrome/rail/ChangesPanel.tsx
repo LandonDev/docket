@@ -533,7 +533,7 @@ export function ChangesView({
   against?: AgainstModel | null;
   /** The branch name as the switch (BranchPicker's head); plain text without it. */
   branchPicker?: ReactNode;
-  /** Which of the thread's checkouts this is (RepoHead); it takes the branch's place where the branch is only the thread's. */
+  /** Which of the thread's checkouts this is (RepoHead): in the branch's place where the branch is only the thread's, in a row over it on the thread's own checkout. */
   place?: ReactNode;
   /** A private checkout: its branch goes nowhere by hand, so nothing pulls, pushes or opens a pull request. */
   local?: boolean;
@@ -618,13 +618,26 @@ export function ChangesView({
     <div className="flex min-h-0 flex-1 flex-col" data-slot="changes-section">
       {/* Bones only while the index loads: a failed read with nothing cached is the red line alone. The rows' bones
           say the wait, so this region says nothing. */}
-      <Region loading={!index && !failed} label="" className="shrink-0" bones={TopRowBones}>
-        {index ? (
-          <TooltipProvider>
-            <TopRow index={index} pr={pr} rules={rules} busy={busy} actions={actions} branchPicker={branchPicker} place={place} local={local} />
-          </TooltipProvider>
-        ) : null}
-      </Region>
+      {/* A checkout of its own has a branch to switch, sync and open a request from: the repo's name takes a row over it. */}
+      {place && !local ? (
+        <TooltipProvider>
+          <TopRow index={null} pr={null} rules={rules} busy={busy} actions={actions} place={place} />
+        </TooltipProvider>
+      ) : null}
+      {place && local ? (
+        // The repo's name is known before any read, and its menu is the way out of a repo that cannot be read.
+        <TooltipProvider>
+          <TopRow index={index} pr={pr} rules={rules} busy={busy} actions={actions} place={place} local />
+        </TooltipProvider>
+      ) : (
+        <Region loading={!index && !failed} label="" className="shrink-0" bones={TopRowBones}>
+          {index ? (
+            <TooltipProvider>
+              <TopRow index={index} pr={pr} rules={rules} busy={busy} actions={actions} branchPicker={branchPicker} />
+            </TooltipProvider>
+          ) : null}
+        </Region>
+      )}
       {error ? (
         <p role="alert" className="shrink-0 px-3 pb-2 text-xs break-words text-destructive">
           {gitErrorWords(error)}
@@ -743,7 +756,8 @@ function TopRow({
   place,
   local,
 }: {
-  index: GitDiffIndex;
+  /** Null while it loads or cannot be read: the row is the repo's name alone (`place`). */
+  index: GitDiffIndex | null;
   pr: GitPr | null;
   rules: ChangesRules;
   busy: string | null;
@@ -752,6 +766,7 @@ function TopRow({
   place?: ReactNode;
   local?: boolean;
 }) {
+  if (!index) return <div data-slot="section-top" className="flex h-9 shrink-0 items-center pr-3 pl-1.5">{place}</div>;
   const files = index.files;
   const hasUnstaged = files.some((f) => f.unstaged);
   const hasStaged = files.some((f) => f.staged);
@@ -759,9 +774,13 @@ function TopRow({
   // A key that may only read: the branch and an open PR stay, nothing that writes is drawn.
   const writes = busy !== READ_ONLY;
   return (
-    <div data-slot="section-top" className={cn("flex h-9 shrink-0 items-center gap-1 pr-3", branchPicker || place ? "pl-1.5" : "pl-3")}>
-      {place}
-      {local ? <span className="flex-1" /> : branchPicker ?? (
+    <div data-slot="section-top" className={cn("flex h-9 shrink-0 items-center gap-1 pr-3", branchPicker || local ? "pl-1.5" : "pl-3")}>
+      {local ? (
+        <>
+          {place}
+          <span className="flex-1" />
+        </>
+      ) : branchPicker ?? (
         <Tooltip>
           <TooltipTrigger render={<span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground" />}>{branch}</TooltipTrigger>
           <TooltipContent>{trackingWords(index)}</TooltipContent>
