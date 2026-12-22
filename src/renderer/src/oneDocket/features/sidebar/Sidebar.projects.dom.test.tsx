@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
 import { ownWork } from "@shared/mastersRules";
@@ -304,6 +304,11 @@ it("names where New thread starts: the shown thread's project in a flipped works
   cleanup();
   putOneKind("job:lab", true);
   show(rows, standing, "In launch", { newThread });
+  expect(name()).toBe("New thread in Launch");
+  // his limit switched on (or read back as stored) moves the mounted button's name at once, and back
+  act(() => putOneKind("job:lab", false));
+  expect(name()).toBe("New thread");
+  act(() => putOneKind("job:lab", true));
   expect(name()).toBe("New thread in Launch");
   cleanup();
   show(rows, standing, "Loose", { newThread });

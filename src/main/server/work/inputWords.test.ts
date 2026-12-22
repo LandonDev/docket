@@ -64,7 +64,7 @@ describe('unknown tools', () => {
   })
   it('says the tool is not in the list and to read it again', () => {
     expect(unknownToolWords('file_list', names)).toBe(
-      "Nothing ran: file_list is not in this thread's tool list. A Work thread's tools depend on its workspace. Read the tool list again and call a tool it names; the nearest is files_list."
+      "Nothing ran: file_list is not in this thread's tool list. Its tools depend on its workspace. Read the tool list again and call a tool it names; the nearest is files_list."
     )
     expect(unknownToolWords('mail_send', names)).not.toContain('nearest')
   })

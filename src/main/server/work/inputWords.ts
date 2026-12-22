@@ -172,7 +172,7 @@ export function nearestName(name: string, names: readonly string[]): string | nu
 /** The answer to a call of a tool this thread does not have. `names` are the thread's own tools, so the hint is never one it may not call. */
 export function unknownToolWords(name: string, names: readonly string[]): string {
   const near = nearestName(name, names)
-  return `Nothing ran: ${name} is not in this thread's tool list. A Work thread's tools depend on its workspace. Read the tool list again and call a tool it names${near ? `; the nearest is ${near}` : ''}.`
+  return `Nothing ran: ${name} is not in this thread's tool list. Its tools depend on its workspace. Read the tool list again and call a tool it names${near ? `; the nearest is ${near}` : ''}.`
 }
 
 /** The answer to a Work tool call while Work is off on this host. */

@@ -40,7 +40,7 @@ it("reads both limits off in one read at the job's home, where nothing is stored
   await screen.findByText("Saved");
   // the switch is his limit: on stores his off
   expect(request).toHaveBeenLastCalledWith(...set({ oneKind: false }));
-  expect(document.getElementById(kind.getAttribute("aria-describedby")!)?.textContent).toBe("Threads do work or code");
+  expect(document.getElementById(kind.getAttribute("aria-describedby")!)?.textContent).toBe("New threads do work or code");
   fireEvent.click(keep);
   await waitFor(() => expect(request).toHaveBeenLastCalledWith(...set({ keepThreads: true })));
   await screen.findByText("Only this job and its linked repos read them");

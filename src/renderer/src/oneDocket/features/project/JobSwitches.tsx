@@ -26,11 +26,9 @@ function homeLink(env: string) {
 }
 
 /**
- * A job's switches (docs/agents/workspace-links.md), both limits of his and both off by default: one kind of thread
- * ("Keep work and code apart": every thread of the job does work and code unless he switches it on, which stores
- * `oneKind: false`), and who reads its threads. Both are read once from the job's home and set there
- * (`work.workspace.get`, `.set`), which takes them from his press alone. Drawn only where this window's key may set
- * them.
+ * A job's switches (docs/agents/workspace-links.md), both limits of his, off by default: one kind of thread, and who
+ * reads its threads. Both are read once from the job's home and set there (`work.workspace.get`, `.set`), which takes
+ * them from his press alone. Drawn only where this window's key may set them.
  */
 export function JobSwitches(job: Job) {
   const may = useLinkMay(job.environmentId, "work.workspace.set");
@@ -77,8 +75,9 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
   return (
     <div className="grid gap-2">
       {!ownRules && (
-        // The switch is the limit: on stores `oneKind: false`, off stores `true` (absent reads the same).
-        <Row setting={PROJECT_ONE_KIND} on={settings && !oneKindOn(settings)} line={apart => apart ? "Threads do work or code" : "Threads do work and code"}
+        // The switch is the limit: on stores `oneKind: false`, off stores `true` (absent reads the same). On, it
+        // holds for threads started from then on (a thread keeps the tools it has); off, it reaches every thread.
+        <Row setting={PROJECT_ONE_KIND} on={settings && !oneKindOn(settings)} line={apart => apart ? "New threads do work or code" : "Threads do work and code"}
           set={apart => set({ oneKind: !apart })} />
       )}
       <Row setting={PROJECT_KEEP_THREADS} on={settings && keepsThreads(settings, sector)}

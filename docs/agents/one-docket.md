@@ -1834,9 +1834,10 @@ permission, the Project view explains why and offers only Cancel.
 
 The job’s Project settings sheet shows [Servers](add-ons.md#workspace-servers)
 below Code for a window that can change the home’s settings. Between them
-stand two switches of the job, One kind of thread and Keep threads to this
-job ([workspace-links.md](workspace-links.md) "Who reads what"); Purdue has
-the second alone. A server’s switch changes access to that job alone. Open a server to search all tools and
+stand two switches of the job, both his limits and off by default: Keep
+work and code apart, and Keep threads to this job
+([workspace-links.md](workspace-links.md) "One kind of thread", "Who reads
+what"); Purdue has the second alone. A server’s switch changes access to that job alone. Open a server to search all tools and
 review their shared rules. Each row shows failures, changed tools and
 calls waiting in this job. The editor names other jobs sharing the rules.
 Save rules applies only the edits made in the dialog. Closing a draft
@@ -1893,7 +1894,9 @@ every job but Purdue and one he limited. With it off, or in Classic, nothing loo
 
 The sweep of One Docket for two kinds of thread found none left after A7: "Chats" and "Work chats" name places
 outside workspaces (now spelled "Work Chats" everywhere), "New code folder…" adds a repo. They stay. The switch is now
-his limit, "Keep work and code apart", with no second line.
+his limit, "Keep work and code apart", with a line under it saying what holds ("Threads do work and code"; with the
+limit on, "New threads do work or code"). In One Docket a task's start in a repo is "Start a thread in a repo…"
+(`repoThreadWords`, lib/workspacePolicy.ts); Classic keeps "Open a code thread…".
 New words: New thread and Project settings… in a heading's menu; Repo, None, Ship steps, Edit in the sheet; Ship
 steps as the editor's title.
 

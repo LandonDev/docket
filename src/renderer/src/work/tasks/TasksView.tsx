@@ -19,6 +19,7 @@ import { reveal, yields } from "../../components/ui/reveal";
 import { CHECKBOX_BOX, CHECKBOX_SHAPES } from "../../components/ui/checkbox-box";
 import { Bones, Region } from "../../components/bones";
 import { cn } from "../../lib/cn";
+import { useRepoThreadWords } from "../../lib/workspacePolicy";
 import { moveBetweenRows } from "../rowKeys";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import type { WorkViewProps } from "../views/registry";
@@ -438,10 +439,11 @@ function TaskMenu({
   const runPlay = playRunner();
   // Snooze writes to LifeOS itself: held only while this computer is offline.
   const offline = useComputerOffline();
+  const repoThread = useRepoThreadWords();
   return (
     <ContextMenuContent>
       {thread === undefined ? null : thread ? <ContextMenuItem onClick={() => openThread(thread, () => onStart(task))}>Open thread</ContextMenuItem> : <ContextMenuItem onClick={() => onStart(task)}>Start thread</ContextMenuItem>}
-      <ContextMenuItem onClick={() => onCode(task)}>Open a code thread…</ContextMenuItem>
+      <ContextMenuItem onClick={() => onCode(task)}>{repoThread.item}</ContextMenuItem>
       {runPlay ? <ContextMenuItem onClick={() => runPlay(chipOf(task))}>Run a play…</ContextMenuItem> : null}
       <ContextMenuItem onClick={() => onOpen(task)}>Open</ContextMenuItem>
       <ContextMenuItem disabled={doneHeld} onClick={onDone}>Done</ContextMenuItem>

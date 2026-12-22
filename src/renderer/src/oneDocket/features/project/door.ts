@@ -10,7 +10,7 @@ import type { Route } from "../../navigation/routes";
 import { applied, bandOf, filer, startOf } from "../projects/filing";
 import { useSyncExternalStore } from "react";
 import { listed, subscribe as onProjects } from "../projects/store";
-import { readOneKind } from "./oneKind";
+import { readOneKind, subscribeOneKind } from "./oneKind";
 import { rememberOrigin } from "./draftOrigin";
 
 // New thread in a flipped workspace (docs/agents/one-docket.md): one door, no kind asked. A thread in a
@@ -97,10 +97,12 @@ export function doorPlace(identity: Identity, route: Route): string | undefined 
   return projectOf(identity, job, shown)?.name;
 }
 
+// His limit moves the door too: switched on, or read back as stored, the name falls to plain "New thread" at once.
 const onPlaces = (listener: () => void) => {
   const a = onProjects(listener);
   const b = workspaceStore.subscribe(listener);
-  return () => { a(); b(); };
+  const c = subscribeOneKind(listener);
+  return () => { a(); b(); c(); };
 };
 
 /** New thread's words: "New thread in <project>" where `oneDoor` starts in one, else "New thread". */

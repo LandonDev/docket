@@ -12,6 +12,7 @@ import { StatusMark } from "../../components/ui/status";
 import { TimeField } from "../../components/ui/time-field";
 import { loadToast } from "../../components/ui/toaster";
 import { cn } from "../../lib/cn";
+import { repoThreadWords } from "../../lib/workspacePolicy";
 import { keyCaps, keyHint } from "../../lib/keys";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { openUrl } from "../../lib/native";
@@ -436,7 +437,7 @@ export function projectsKitFor(env: string, workspaceId: string): ProjectsKit {
       newThread: (project) => void startIn(workspaceId, project, projectChip(project)),
       startThread: (task, project) => void startIn(workspaceId, project, taskChip(task)),
     },
-    menuLead: (task) => [{ id: "code-thread", label: "Open a code thread…", run: () => hostOf(workspaceId).codeThread(task) }],
+    menuLead: (task) => [{ id: "code-thread", label: repoThreadWords().item, run: () => hostOf(workspaceId).codeThread(task) }],
     addItems: (project) => addRows(env, workspaceId, project),
     // A project's ⋯ holds Share… (its guest links, view only) and its settings (name, state, target, rules, accounts), beside Board and Delete.
     projectMenu: (project) => [

@@ -1091,9 +1091,13 @@ to this job" and "A project thread can start Work only in its own job" (scope.ts
 `r11-one-toolset`); three refusals of a far start or spawn (crossHostAgents.ts: `r11-start-anywhere`); "a Work master
 adopts only a thread it started" (batch.ts `adoptTool`) and "does not review a Work or project thread yet"
 (reviews/engine.ts `requestRefusal`), both being rewritten by `r11-job-masters`; "this Work master's job"
-(work/links/task.ts). This list is what a sweep of `refused:` strings found on 2026-12-22, not a proof that none is
-left: the move's, the peer's, the Mac bridge's, the documents tool's and the model test's were reworded after a
-reviewer found them. Classic and the phone keep their words.
+(work/links/task.ts); four refusals of a move in sessionMove.ts ("A project thread must travel with its private
+checkout", "Both computers must support project threads", "The private branch must travel with its project thread",
+"which job a Work thread is from": moves are `r11-job-masters`'). This list is what a sweep of `refused:` strings
+found on 2026-12-22, not a proof that none is left: the move's landing words, the peer's, the Mac bridge's, the
+documents tool's, the model test's, Antigravity's fence words and the unknown-tool words were reworded after reviewers
+found them. In One Docket a task's start in a repo reads "Start a thread in a repo…" (`repoThreadWords`). Classic and
+the phone keep their words.
 
 ### First request
 
