@@ -528,7 +528,7 @@ bubble phase, and only when no surface inside took the file first
 | Where | Opens in |
 |---|---|
 | a Work thread's pane, anywhere but the composer's box | that thread's canvas; the wash covers the canvas when it has items, else the pane |
-| a job's thread in a repo: over the job's items beside it | that thread's canvas; anywhere else in its pane the file is attached, as in any code thread |
+| a job's thread in a repo | attached to the message, as in any code thread; Open File… opens one beside it |
 | a Work draft's pane (a Work workspace's or a Work Chat's draft), anywhere but its composer | the draft, made a thread first (`ensureCreated`) |
 | a Work view (`[data-file-opens]` on its region: Files, Tasks, Mail and the rest) | a Files tab of the view's workspace, as a double-click on its row in Files: the file kept in the workspace's folder under the Files pane's upload (`landFile` with `filesPaneOf`), then `openInFiles`, one tab a file with Files shown, a file no kind of ours shows too; no thread starts (openOutside.tsx `openInFilesTabs`) |
 | the composer's box | attached to the message, as before |
@@ -548,7 +548,7 @@ file, puts them in the thread's composer as attachments (`giveComposerFiles`,
 lib/composerDrafts.ts). From a view every file opens in Files instead
 (above).
 
-**Where the bytes go** (work/canvas/fileOpen.ts, `openFiles`). A file a kind
+**Where the bytes go** (work/canvas/fileOpen.ts, `openFiles`; for a job's thread in a repo "the workspace's own folder" is the job's, never the repo's: attachmentDir.ts `workspaceFolderOf`). A file a kind
 shows is uploaded to the thread's host with `attachment.begin {into:
 'workspace'}`: it lands in the workspace's own folder under its real name
 (`keptFileName`, `Name (1).ext` on a collision), or the thread's attachment

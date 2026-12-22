@@ -61,9 +61,9 @@ describe("where a drop opens", () => {
     expect(dropPlaceOf(at("t1-composer"), look)).toBeNull();
     // A code thread is out of it.
     expect(dropPlaceOf(at("c1-item"), look)).toBeNull();
-    // A job's thread in a repo takes one over the job's items alone: beside them a file is for his message, as in any code.
+    // A job's thread in a repo takes a file for his message, over its board as beside it.
     pane("r1");
-    expect(dropPlaceOf(at("r1-item"), look)?.place).toEqual({ at: "thread", sessionId: "r1" });
+    expect(dropPlaceOf(at("r1-item"), look)).toBeNull();
     expect(dropPlaceOf(at("r1-transcript"), look)).toBeNull();
     // A Work draft is opened anywhere but its composer, and is made a thread first.
     expect(dropPlaceOf(at("d1-transcript"), look)).toEqual({ place: { at: "draft", sessionId: "d1" }, zone: at("d1-transcript").closest("[data-session-drop]") });

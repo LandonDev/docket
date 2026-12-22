@@ -49,8 +49,9 @@ export interface SearchHostDeps {
 }
 
 export function makeSearchHost(deps: SearchHostDeps): SearchHost {
-  /** The thread under the job it carries; null for one that carries none. */
+  /** The thread under the job it carries; null for one that carries none, a reviewer among them (as `jobOf` says). */
   const threadOf = (s: SessionMeta): WorkThread | null => {
+    if (s.agentType === 'reviewer') return null
     if (sessionScopeOf(s) === 'work') return rowFor(s, (s.projectId ? deps.workspaceOfProject(s.projectId) : null) ?? s.workspaceId ?? null)
     const job = deps.repoJob(s)
     return job ? rowFor(s, job) : null

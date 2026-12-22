@@ -61,11 +61,10 @@ export function dropPlaceOf(target: Element | null, look: FileLook): { place: Fi
   const pane = target.closest<HTMLElement>("[data-session-drop]");
   const id = pane?.dataset.sessionDrop;
   const place = pane && id ? sessionFilePlace(id, look) : null;
-  if (!pane || !place) return null;
+  // A job's thread in a repo takes a dropped file for his message, as code does; Open File… and the picker open one beside it.
+  if (!pane || !place || (place.at === "thread" && !isWorkThread(look.meta(place.sessionId)))) return null;
   // The wash goes where the file will show: a Work thread's canvas when it has one, else the pane.
   const board = place.at === "thread" ? pane.querySelector<HTMLElement>("[data-board]") : null;
-  // A job's thread in a repo takes a file for his message, as code does, but over the job's items beside it.
-  if (place.at === "thread" && !isWorkThread(look.meta(place.sessionId)) && !board?.contains(target)) return null;
   return { place, zone: board ?? pane };
 }
 
