@@ -319,7 +319,7 @@ export function ownServerRows(job: WorkspaceMeta): OwnServerRow[] {
       const asks = row.apps.filter((app) => seen.get(name)?.[app] === 'sign-in')
       const here = row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'sign-in'
       const signIn = asks.length ? (asks.length === row.apps.length ? ('all' as const) : asks[0]) : here ? ('codex-here' as const) : null
-      const failed = row.apps.some((app) => seen.get(name)?.[app] === 'failed')
+      const failed = row.apps.some((app) => seen.get(name)?.[app] === 'failed') || (row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'failed')
       return { name, apps: row.apps, failed, on: !off.has(OWN_SERVER + name), held: row.held === row.apps.length ? ('computer' as const) : null, signIn }
     })
     .sort((a, b) => a.name.localeCompare(b.name))

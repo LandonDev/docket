@@ -174,15 +174,15 @@ it("lists his own servers beside the add-ons, on unless he switched one off, and
   const toggle = await screen.findByRole("switch", { name: "Allow Cosmic Admin" });
   // one list, by name: his servers and the add-on, each with its one line
   expect(screen.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual([
-    "Allow Cosmic Admin", "Allow Mobbin", "Allow Node REPL", "Allow Notes", "Allow ReUI", "Allow Zeta", "Allow Zulu", "Hold sends from my own servers", "Fence this workspace’s threads",
+    "Allow Cosmic Admin", "Allow Mobbin", "Allow Node REPL", "Allow Notes", "Allow ReUI", "Allow Zeta", "Allow Zulu", "Hold sends from your MCP servers", "Fence this workspace’s threads",
   ]);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   // which threads load his own servers, and how they run, is said once under the list; a server's row speaks only of what stands in its way
-  expect(screen.getAllByText("My own servers load in Claude Code and Codex threads, with the thread’s access.")).toHaveLength(1);
+  expect(screen.getAllByText("Your MCP servers load in Claude Code and Codex threads, with the thread’s access.")).toHaveLength(1);
   expect(screen.queryByText(/Runs with/)).toBeNull();
   // each of the workspace's two switches says what holds now, in the sheet's own row
   expect(screen.getByText("Sends go out like any other call")).toBeTruthy();
-  expect(screen.getByText("Every server above loads")).toBeTruthy();
+  expect(screen.getByText("Servers load unless switched off")).toBeTruthy();
   expect(document.querySelector('[data-setting="job.holdOwnSends"]')).toBeTruthy();
   expect(document.querySelector('[data-setting="job.fenceServers"]')).toBeTruthy();
   expect(screen.getByText("Needs sign-in")).toBeTruthy();
@@ -216,20 +216,20 @@ it("fences the workspace with one switch, off until he turns it on, and reads th
   const fence = await screen.findByRole("switch", { name: "Fence this workspace’s threads" });
   expect(fence.getAttribute("aria-checked")).toBe("false");
   // his hold on sends through his own servers: off until he turns it on, one press
-  const holdSwitch = screen.getByRole("switch", { name: "Hold sends from my own servers" });
+  const holdSwitch = screen.getByRole("switch", { name: "Hold sends from your MCP servers" });
   expect(holdSwitch.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(holdSwitch);
   await waitFor(() => expect(holdSwitch.getAttribute("aria-checked")).toBe("true"));
   expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", hold: true }, { retry: false });
   // the hold on: a Codex thread loads none of his servers, so the line under the list names Claude Code alone
   await screen.findByText("Each send waits for a press");
-  expect(screen.getByText("My own servers load in Claude Code threads, with the thread’s access.")).toBeTruthy();
+  expect(screen.getByText("Your MCP servers load in Claude Code threads, with the thread’s access.")).toBeTruthy();
   expect(screen.queryByText(/Claude Code and Codex threads/)).toBeNull();
   fireEvent.click(fence);
   await waitFor(() => expect(fence.getAttribute("aria-checked")).toBe("true"));
   expect(request).toHaveBeenCalledWith("work.addons.set", { workspaceId: "ws", fence: true }, { retry: false });
   // fenced: none of his own servers load, so the line that says where they load is gone, and the hold says so and waits
-  await waitFor(() => expect(screen.queryByText(/My own servers load/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/Your MCP servers load/)).toBeNull());
   expect(screen.getByText("None of them load here")).toBeTruthy();
   expect(screen.getByText("Only add-ons switched on here load")).toBeTruthy();
   expect(holdSwitch.hasAttribute("disabled") || holdSwitch.getAttribute("aria-disabled") === "true" || holdSwitch.hasAttribute("data-disabled")).toBe(true);
@@ -259,7 +259,7 @@ it("tells an add-on from his own server of the same name, says a failed one is n
   await screen.findByRole("switch", { name: "Allow Tracker" });
   // two rows named Slack: the one that is his own server says so
   expect(screen.getAllByRole("switch", { name: "Allow Slack" })).toHaveLength(2);
-  expect(screen.getAllByText("My own server")).toHaveLength(1);
+  expect(screen.getAllByText("Your MCP server")).toHaveLength(1);
   expect(screen.getByText("Not responding")).toBeTruthy();
   // marked for every job, yet its switch here decides: "All jobs" is not said until the workspace is fenced
   expect(screen.queryByText(/All jobs/)).toBeNull();

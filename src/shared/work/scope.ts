@@ -69,7 +69,7 @@ export interface WorkspaceWorkSettings {
   fenceServers?: boolean
   /** His own servers, and the add-ons every workspace has, that he switched off for this workspace's threads: a server's name, an add-on's id. */
   serversOff?: string[]
-  /** "Hold sends from my own servers": a send through one of his own servers waits for his press in this workspace's threads. His press alone sets it; off when absent. */
+  /** "Hold sends from your MCP servers": a send through one of his own servers waits for his press in this workspace's threads. His press alone sets it; off when absent. */
   holdOwnSends?: boolean
 }
 export { ONE_KIND_WITHHELD, oneKindFor, oneKindOn } from './oneKind'

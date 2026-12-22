@@ -307,7 +307,7 @@ their own configs are separate files.
 Three switches are his alone, each by `work.addons.set` on the job's home
 (admin, `mustBePerson`, never a thread): a server off for this workspace
 (`serversOff` in the workspace's Work settings: `own:<name>`, or an
-add-on's id); **Hold sends from my own servers** (`holdOwnSends`, off by
+add-on's id); **Hold sends from your MCP servers** (`holdOwnSends`, off by
 default: a call named as a send through one of his servers waits for his
 press in a Claude thread, Away denies it, and a Codex thread is handed
 none of his servers while it is on. The hook asks the job at each call,
@@ -356,7 +356,7 @@ last list standing: silence turns nothing back on. The list is kept in
 this computer's settings (`work.servers.toldOff`, ids alone), so a restart
 while the home is silent does not turn one back on either.
 
-The page says under the list that his own servers load in Claude Code and
+The page calls them "Your MCP servers", as Settings does. It says under the list that they load in Claude Code and
 Codex threads with the thread's access, or in Claude Code threads alone
 while his hold is on. The workspace's two switches are the sheet's own
 switch row (JobSwitches.tsx `Row`, settings map `job.holdOwnSends` and

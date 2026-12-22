@@ -137,7 +137,7 @@ function ServerList({ environmentId, workspaceId }: Home) {
               {/* Not in a fenced workspace: none of them load there, and their switches say so. With his hold on, a Codex thread loads none either. */}
               {!listed.fenced && listed.rows.some((row) => row.own) && (
                 <p className="pt-2 text-xs text-muted-foreground">
-                  {listed.hold ? "My own servers load in Claude Code threads, with the thread’s access." : "My own servers load in Claude Code and Codex threads, with the thread’s access."}
+                  {listed.hold ? "Your MCP servers load in Claude Code threads, with the thread’s access." : "Your MCP servers load in Claude Code and Codex threads, with the thread’s access."}
                 </p>
               )}
             </>
@@ -158,7 +158,7 @@ function ServerList({ environmentId, workspaceId }: Home) {
             <JobSwitch
               setting={PROJECT_FENCE_SERVERS}
               on={listed.fenced}
-              line={(on) => (on ? "Only add-ons switched on here load" : "Every server above loads")}
+              line={(on) => (on ? "Only add-ons switched on here load" : "Servers load unless switched off")}
               set={async (next) => {
                 const answer = await setServers(environmentId, workspaceId, { fence: next });
                 if (!Array.isArray(answer?.own) || answer.fenced !== next) throw new Error(NOT_SET);
@@ -195,7 +195,7 @@ function details(row: WorkspaceServer, fenced: boolean) {
         : row.state === "starting"
           ? "Connecting…"
           : row.state === "other-platform"
-            ? "Unavailable on this computer"
+            ? "Unavailable where this workspace lives"
             : row.state === "needs-grant"
               ? "Needs sign-in or key"
               : row.tools.length === 0
@@ -300,7 +300,7 @@ function OwnServerRow({
               ? (row.apps[0] === "codex" ? "Codex" : "Claude Code") + " threads only"
               : null;
   // An add-on of the same name sits beside it in the list: this row says which of the two it is.
-  const detail = namesake ? ["My own server", state].filter(Boolean).join(" · ") : state;
+  const detail = namesake ? ["Your MCP server", state].filter(Boolean).join(" · ") : state;
   async function change(next: boolean) {
     if (saving) return;
     setPending(next);

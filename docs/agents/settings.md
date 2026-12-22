@@ -656,4 +656,5 @@ a notice setting for code threads; the phone's End Show confirm; a press that tu
 The One Docket sheet renders it directly. Classic search has no route to
 this sheet. See [workspace servers](add-ons.md#workspace-servers).
 `PROJECT_ONE_KIND` and `PROJECT_KEEP_THREADS` are the sheet's two switches (`JobSwitches`), kept off Classic's
-search the same way.
+search the same way. `PROJECT_HOLD_SENDS` and `PROJECT_FENCE_SERVERS` are the Servers list's two switches, drawn
+with the same row under the list and kept off Classic's search too.
