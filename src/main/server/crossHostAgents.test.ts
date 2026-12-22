@@ -485,7 +485,7 @@ describe('CrossHostAgents: placement (E2)', () => {
       const two = { ...box(), facts: { ...box().facts, threads: { at: 1, running: 6, waiting: 0, cap: 8, free: 2 } } }
       const rows = [two, mini(), book()]
       const { agents } = balanced(rows)
-      const picks = []
+      const picks: (string | undefined)[] = []
       for (let i = 0; i < 3; i++) picks.push((await agents.placeBalanced({ project: P, serves: all }))?.host)
       expect(picks).toEqual([BOX, BOX, MINI])
       expect((await agents.placeBalanced({ project: P, serves: all }))?.why).toBe('Mac mini: The box has no free slot')
