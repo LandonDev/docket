@@ -20,7 +20,7 @@ function setup(holdMs?: number) {
   const lists = new ReviewsLists({
     read,
     listen: (moved, tell) => {
-      hooks.moved = moved
+      hooks.moved = (wide = false) => moved(wide)
       hooks.tell = tell
       return off
     },
