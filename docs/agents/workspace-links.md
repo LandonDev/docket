@@ -804,7 +804,9 @@ does, so it draws what it always drew.
   branch it lands on as origin has it (`git.compare`), so work the thread committed shows
   before it lands. He can stage, commit and discard. Nothing there pushes,
   pulls, opens a pull request or switches the branch: `merge_branch` lands
-  it. A copy opened to read draws no control that writes. No project watches
+  it. A copy opened to read draws no control that writes, and its file’s tab
+  says “This copy is read-only”: both editors and the diff refuse edits, after
+  a relaunch too. No project watches
   these folders, so the thread’s own rows (a tool’s result, a turn’s end) and
   its settled checkpoint say when to read them again. A comparison that failed
   says so with Retry, never “No changes”.
@@ -819,7 +821,9 @@ does, so it draws what it always drew.
   still go back through their History.
 - **An edit’s row** opens the editor in place for a repo’s file. A job’s file
   keeps the job’s row.
-- **Terminal** opens in the repo when it is on this computer. **Dev server**
+- **Terminal** opens in the repo when it is on this computer, from the title
+  bar, the menu bar and its keys alike. Go to Symbol and Type Hierarchy stay
+  out of a job’s thread. **Dev server**
   serves the repo’s project, from the project’s own folder.
 - **What the thread was told** (the fold over its first message) shows.
 

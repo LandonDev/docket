@@ -13,7 +13,7 @@ import { threadsToMarkRead } from "./markRead";
 import { messageListFold } from "./messageListFold";
 import { menuStateSender } from "./native";
 import { menuBarPlace } from "../chrome/MenuBar";
-import { hasOpenedRepo } from "./openedRepos";
+import { terminalRepoOf } from "./openedRepos";
 import { rightPanel } from "./rightPanel";
 import { loadLastSeen, seenFloor, subscribeLastSeen } from "./sessionSeen";
 import { sessionStore } from "./tcserver/store";
@@ -65,6 +65,8 @@ export type MenuFacts = {
   live?: boolean;
   /** The focused thread is Work's (lib/workRow.ts): the code rows (`CODE_ONLY_IDS`) are not drawn. */
   workThread?: boolean;
+  /** That Work thread opened a repo on this computer (lib/openedRepos.ts `terminalRepoOf`): the terminal's rows are drawn. */
+  repoTerminal?: boolean;
   /** A computer fills the display (lib/fullWindow.ts): Exit Full Screen; `ready` while one is offered to it. */
   fullScreen?: "open" | "ready";
 };
@@ -74,19 +76,22 @@ export type MenuFacts = {
  * Go's symbol rows, which open the code symbol picker on some project a Work thread does not have.
  */
 export const CODE_ONLY_IDS = ["new_terminal", "toggle_terminal", "go_to_symbol", "show_hierarchy"] as const;
+const TERMINAL_IDS: readonly string[] = ["new_terminal", "toggle_terminal", "new_terminal_tab"];
 
-/** The focused thread is a Work thread (lib/workRow.ts), by its row, and has opened no repo: it has no code to act on. */
+/** The focused thread is a Work thread (lib/workRow.ts), by its row. */
 export function workThreadInFront(): boolean {
   const focusedId = rightPanel.focused();
-  return !!focusedId && !hasOpenedRepo(focusedId) && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), workspaceStore.getSnapshot().workspaces);
+  return !!focusedId && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), workspaceStore.getSnapshot().workspaces);
 }
 
 /**
  * A code command reached by its keys (⌘J, ⌃`, ⌃⇧`, Go to Symbol's) with a Work thread in front: it does nothing, as
- * the menu bar draws no row for it. The terminal's new tab counts with the terminal.
+ * the menu bar draws no row for it. The terminal's new tab counts with the terminal, which a repo it opened on this
+ * computer brings back.
  */
 export function codeCommandRefused(id: string): boolean {
-  return (id === "new_terminal_tab" || (CODE_ONLY_IDS as readonly string[]).includes(id)) && workThreadInFront();
+  const terminal = TERMINAL_IDS.includes(id);
+  return (terminal || (CODE_ONLY_IDS as readonly string[]).includes(id)) && workThreadInFront() && !(terminal && terminalRepoOf(rightPanel.focused()));
 }
 
 const FLEET_IDS: Record<BatchAction, string> = {
@@ -125,7 +130,7 @@ export function menuStateOf(f: MenuFacts): MenuState {
   // Away's rows: this workspace's tick is held while the window cannot name the workspace, or its host refuses one workspace alone.
   if (!f.away.key || f.away.held) disabled.push("away");
   // Work's own rows (Go → Today) are drawn only while some host has Work on; code's only while a Work thread is not in front.
-  const hidden = [...(f.workOn ? [] : WORK_ONLY_IDS), ...(f.workThread ? CODE_ONLY_IDS : [])];
+  const hidden = [...(f.workOn ? [] : WORK_ONLY_IDS), ...(f.workThread ? CODE_ONLY_IDS.filter((id) => !(f.repoTerminal && TERMINAL_IDS.includes(id))) : [])];
   return { open, disabled, checked: { away_all: f.away.all, away: f.away.here }, ...(f.editing?.length ? { editing: f.editing } : {}), ...(f.live ? { live: true } : {}), ...(hidden.length ? { hidden } : {}) };
 }
 
@@ -180,7 +185,8 @@ function readFacts(dock: { dockOpen: boolean; dockUsable: boolean }, caret?: Eve
     editing: caret !== undefined ? editorHeld(caret) : typeof document === "undefined" ? [] : editorHeld(document.activeElement),
     live: liveFocused(caret !== undefined ? caret : typeof document === "undefined" ? null : document.activeElement) || pageFocused(),
     fullScreen: fullWindowTarget() ? "open" : canFullScreen() ? "ready" : undefined,
-    workThread: !!focusedId && !hasOpenedRepo(focusedId) && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), catalog.workspaces),
+    workThread: !!focusedId && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), catalog.workspaces),
+    repoTerminal: !!terminalRepoOf(focusedId),
   };
 }
 
