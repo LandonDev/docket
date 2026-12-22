@@ -92,7 +92,6 @@ const MENU_PAIRS: [desk: string, desktop: string][] = [
   ["previousThread", "prev_tab"],
   ["nextThread", "next_tab"],
   ["today", "open_today"],
-  ["computers", "open_computers"],
   ["goInbox", "open_inbox"],
 ];
 
@@ -121,6 +120,12 @@ describe("the iPad's keys", () => {
     const ours = deskKey(deskId);
     const theirs = desktopKey(desktopId);
     expect(spell(ours), `${deskId} is ${spell(ours)} on the iPad, ${desktopId} is ${spell(theirs)} on the desktop`).toBe(spell(theirs));
+  });
+
+  it("keeps ⇧⌘L for Computers on iPad and Screens on desktop", () => {
+    expect(spell(deskKey("computers"))).toBe("⇧⌘l");
+    expect(desktopKey("open_screens")).toEqual(deskKey("computers"));
+    expect(desktopKey("open_computers")).toBeNull();
   });
 
   it("Inbox has no key on either side", () => {

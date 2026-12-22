@@ -135,6 +135,8 @@ export function noticeRows(reviewerId = 'ios-notices-reviewer'): AgentEvent[] {
       away: { kind: 'decision', text: 'Kept the old column width' }
     },
     { type: 'notice', kind: 'limit', message: 'Resumed after a usage limit, 1 of 3 in 12 hours' },
+    { type: 'notice', kind: 'harness', message: 'The model changed for the next turn.' },
+    { type: 'notice', kind: 'links', message: 'A repo link needs your review.' },
     { type: 'notice', kind: 'landing', message: 'Landing cancelled: feature into master', landing: { branch: 'feature', target: 'master', outcome: 'cancelled', detail: 'The turn that waited on it ended while it was running typecheck.' } }
   ]
 }

@@ -61,6 +61,17 @@ describe('ui-preview and import.meta.glob', () => {
     expect(Object.keys(maps[1])).toEqual(['./fonts/c.txt', './fonts/a.woff2'])
   })
 
+  it('keeps lazy feature imports keyed by their relative paths', async () => {
+    const { expandGlobs } = await import('./lib/previewGlobs')
+    const dir = mkdtempSync(join(root, 'scripts/.ui-preview-test-'))
+    dirs.push(dir)
+    mkdirSync(join(dir, 'ports'))
+    mkdirSync(join(dir, 'features/search'), { recursive: true })
+    writeFileSync(join(dir, 'features/search/entry.ts'), 'export const ready = true')
+    const out = expandGlobs('import.meta.glob("../features/*/entry.ts")', join(dir, 'ports/useFeatures.ts'))
+    expect(out).toBe('({"../features/search/entry.ts": () => import("../features/search/entry.ts")})')
+  })
+
   it('lists every renderer module that calls it, so a page that reaches one draws', async () => {
     const { GLOB_MODULES } = await import('./lib/previewGlobs')
     const found = spawnSync('grep', ['-rl', '--include=*.ts', '--include=*.tsx', '--exclude=*.test.ts', '--exclude=*.test.tsx', 'import\\.meta\\.glob', 'src/renderer/src'], { cwd: root, encoding: 'utf8' })

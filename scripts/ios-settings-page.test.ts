@@ -24,7 +24,7 @@ const PAGES = [
   'Shell/Hosts/MacBridgeRows.swift',
   'Shell/Hosts/MacDevicesSection.swift',
   'Shell/Hosts/RelayedHostRow.swift',
-  'Shell/Hosts/SyncLines.swift',
+  'Shell/Hosts/PresenceLine.swift',
 ]
 
 /** Code with comments cut, so a sentence about a footer does not count as one. */
@@ -105,25 +105,28 @@ describe("the phone's settings pages", () => {
 
   it("draws a computer row in Home's anatomy, and a locked Mac quiet", () => {
     const hosts = code('Shell/HostsView.swift')
-    const row = hosts.slice(hosts.indexOf('var body', hosts.indexOf('struct ComputerRow')), hosts.indexOf('func computerIsQuiet'))
+    const row = hosts.slice(hosts.indexOf('var body', hosts.indexOf('struct ComputerRow')), hosts.indexOf('struct HostDetailView'))
     // The host glyph leads, the name and its line, what trails, the state dot at the end.
-    const order = ['Glyph(Icon(named: HostKind', 'client.environment.name', 'subline', 'trailing', 'ConnectionDot(']
+    const order = ['Glyph(Icon(named: HostKind', 'client.environment.name', 'subline', 'trailing', 'HostDot(state: client.hostState)']
     const at = order.map((piece) => row.indexOf(piece))
     expect(at.every((i) => i >= 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
-    expect(row).toMatch(/\.textStep\(\.title, tint: computerIsQuiet\(client\) \? Ink\.muted : nil\)/)
-    expect(hosts).toMatch(/case \.busy, \.away, \.refused, \.asleep, \.unreachable: true/)
+    expect(row).toMatch(/\.textStep\(\.title, tint: client\.hostState\.isQuiet \? Ink\.muted : nil\)/)
+    const state = code('../../TempCodeClient/Sources/TempCodeClient/Shell/HostState.swift')
+    expect(state).toContain('var isQuiet: Bool { !link.takesWork }')
     expect(hosts).toMatch(/struct HostRow[\s\S]*?ComputerRow\(client: client\)/)
     expect(code('Shell/Hosts/RelayedHostRow.swift')).toMatch(/ComputerRow\(client: client\)/)
     // Amber means he is needed: a locked relayed Mac answers every call, so its dot is the quiet one.
-    expect(code('Hosts/HostDot.swift')).toMatch(/case \.locked: Tint\.quiet/)
+    expect(state).toMatch(/case \.locked:\s*return HostWords\([^\n]*tone: \.quiet\)/)
+    expect(code('Hosts/HostDot.swift')).toContain('case .quiet: Tint.quiet')
   })
 
-  it('keeps every waiting state quiet and gives the pairing field its focus and refusal edges', () => {
-    // Amber means he is needed: connecting, paired and locked are the quiet dot.
+  it('uses the shared connection tones and gives the pairing field its focus and refusal edges', () => {
+    const state = code('../../TempCodeClient/Sources/TempCodeClient/Shell/HostState.swift')
+    expect(state).toMatch(/case \.trying[^:]*:\s*if first \{ return HostWords\([^\n]*tone: \.amber\)/)
     const dot = code('Hosts/HostDot.swift')
-    expect(dot).toMatch(/case \.busy: Tint\.quiet/)
-    expect(dot).not.toMatch(/Tint\.warning/)
+    expect(dot).toContain('case .amber: Tint.warning')
+    expect(dot).toContain('case .faint: Ink.faint')
     expect(code('Shell/Hosts/HostExtrasStyles.swift')).toMatch(/case \.between: Tint\.quiet/)
     const sheet = code('Shell/AddEnvironmentSheet.swift')
     expect(sheet).toMatch(/\.tcField\(focused: focus == \.link, invalid: linkInvalid\)/)

@@ -26,6 +26,7 @@ const arg = (name: string): string | undefined => {
 const root = mkdtempSync(join(tmpdir(), 'tc-landing-guards-'))
 // Its own data and its own vault, and no key of the live host's: set before any server module loads.
 process.env.TEMP_CODE_USER_DATA = join(root, 'data')
+process.env.WINVM_DIR = join(root, 'winvm')
 process.env.TEMP_CODE_ALIAX_DATA_DIR = join(root, 'aliax')
 for (const key of Object.keys(process.env)) if (/^TEMP_CODE_(HUB|APNS)_/.test(key) || key === 'TEMP_CODE_GATE_STUB') delete process.env[key]
 mkdirSync(process.env.TEMP_CODE_USER_DATA, { recursive: true })

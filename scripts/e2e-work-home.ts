@@ -92,7 +92,7 @@ async function pair(copy?: ReturnType<typeof scan>) {
         PROOF_JOBS: JSON.stringify(rows),
         ...ownerEnv(),
         PATH: '/usr/bin:/bin', HOME: dir, TMPDIR: dir, NODE_ENV: 'test', TEMP_CODE_HEADLESS: '1',
-        TEMP_CODE_BUILD_PLATFORM: platform, TEMP_CODE_USER_DATA: dir, TEMP_CODE_ALIAX_DATA_DIR: join(dir, 'aliax'),
+        TEMP_CODE_BUILD_PLATFORM: platform, TEMP_CODE_USER_DATA: dir, TEMP_CODE_ALIAX_DATA_DIR: join(dir, 'aliax'), WINVM_DIR: join(dir, 'winvm'),
         TEMP_CODE_NO_PROVIDER_CLI: '1', TEMP_CODE_WARM_HARNESS: '0', TEMP_CODE_FAKE_PROVIDERS: 'http://127.0.0.1:9'
       }
     })

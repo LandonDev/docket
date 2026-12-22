@@ -41,6 +41,7 @@ for (const key of Object.keys(process.env)) {
 }
 const CHECK_MS = Number(process.env.CHECK_MS ?? 15_000)
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'tc-landing-queue-')))
+process.env.WINVM_DIR = join(root, 'winvm')
 process.env.TEMP_CODE_ALIAX_DATA_DIR = join(root, 'aliax')
 process.env.TEMP_CODE_USER_DATA = join(root, 'userData')
 const store = new Store(openDb(join(root, 'app.db')))

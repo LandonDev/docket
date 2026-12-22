@@ -135,7 +135,7 @@ class Client {
   }
 
   async initialize(): Promise<void> {
-    const result = await this.call('initialize', { protocol: 1, client: { name: 'fake-test', version: '1' }, dataDir: this.dataDir, features: ['front', 'commit', 'save_as', 'video'] })
+    const result = await this.call('initialize', { protocol: 1, client: { name: 'fake-test', version: '1' }, dataDir: this.dataDir, features: ['front', 'commit', 'save_as', 'video', 'screen'] })
     this.epoch = result.epoch
     this.features = result.features ?? []
     expect(this.epoch).toMatch(/^e-[a-z0-9]{8}$/)
@@ -212,6 +212,9 @@ describe('fake tc-computer wire', () => {
     const video = await c.call('capture.video.start', { ...c.target(), maxEdge: 1280, mode: 'budget' })
     expect(video).toEqual({ stream: 1, width: 1280, height: 1072 })
     await c.call('capture.video.stop', { stream: video.stream })
+    const screen = await c.call('capture.screen.start', { maxEdge: 1280, mode: 'budget' })
+    expect(screen).toEqual({ stream: 2, width: 1280, height: 720 })
+    await c.call('capture.video.stop', { stream: screen.stream })
     expect(await c.call('input.probe', c.target())).toEqual({ pid: 16800, bundleId: 'com.apple.TextEdit', keyWindow: 'target', results: ['scroll', 'key', 'click'].map((kind) => ({ class: kind, outcome: 'honoured', restored: true, ms: 5 })) })
     expect(await c.call('input.restoreSession', {})).toEqual({ frontmost: 'nothing', pointer: 'nothing', held: null })
     expect(await c.call('clipboard.state', {})).toMatchObject({ changeCount: 1, foreignChangeAt: null, watchingSince: expect.any(Number) })
@@ -802,7 +805,7 @@ describe('steps that need the app active (§26)', () => {
   it('answers its features to a host that lists them, and runs Fronty\'s Save only in front', async () => {
     const c = new Client()
     await c.open()
-    expect(c.features).toEqual(['front', 'commit', 'save_as', 'video'])
+    expect(c.features).toEqual(['front', 'commit', 'save_as', 'video', 'screen'])
     await c.call('state.get', c.target('Fronty'))
     expect(await c.act('Fronty', { action: 'key', text: 'super+s' })).toMatchObject({ step: { error: { kind: 'needs_tier', needed: 'front', menu: ['File', 'Save'] } } })
     const saved = await c.act('Fronty', { action: 'key', text: 'super+s' }, ['ax', 'process', 'front'])

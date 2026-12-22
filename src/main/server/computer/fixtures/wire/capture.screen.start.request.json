@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": 33,
+  "method": "capture.screen.start",
+  "params": {
+    "maxEdge": 1280,
+    "mode": "budget"
+  }
+}

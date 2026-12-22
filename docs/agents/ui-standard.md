@@ -160,6 +160,10 @@
   full suite or a dev instance. The renderer's prettier style differs from
   the root config: never run prettier or `--fix` on src/renderer.
 
+The preview expands the renderer’s eager asset globs to file URLs. It keeps
+One Docket’s feature entries lazy so the same loader can import them on demand.
+List new modules that use `import.meta.glob` in `scripts/lib/previewGlobs.ts`.
+
 ### Preview sweep
 
 Run `bun run script:preview-smoke` to render the renderer's fixture and

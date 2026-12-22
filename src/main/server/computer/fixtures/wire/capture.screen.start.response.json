@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": 33,
+  "result": {
+    "stream": 2,
+    "width": 1280,
+    "height": 720
+  }
+}

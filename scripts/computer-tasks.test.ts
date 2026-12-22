@@ -292,10 +292,10 @@ describe('devapp-form', () => {
   const t = taskById('devapp-form')
   const instance = (url: string, workspaceId: string | null = null): TaskStart => {
     const userData = scratch()
-    const db = openDb(join(userData, 'temp-code.db'))
+    const db = openDb(join(userData, 'docket.db'))
     new AddonStore(db).set({ name: 'bench-n0', workspaceId, spec: { transport: 'http', url, headers: [], auth: 'none' } }, { kind: 'person' })
     db.close()
-    return start({ app: 'Electron', window: 'TempCode', dev: { database: join(userData, 'temp-code.db'), stop: async () => {} } })
+    return start({ app: 'Electron', window: 'TempCode', dev: { userData, stop: async () => {} } })
   }
 
   it('passes on the instance’s database holding the row, and fails on a wrong url or a workspace scope', async () => {
@@ -309,7 +309,7 @@ describe('devapp-form', () => {
     expect(await t.setup(ctx({ devInstance: async () => ({ skip: 'out/ is not HEAD’s build' }) }))).toEqual({ skip: 'out/ is not HEAD’s build' })
     let stopped = 0
     const s = (await t.setup(ctx({ devInstance: async () => ({ userData: '/tmp/u', window: 'TempCode', stop: async () => void stopped++ }) }))) as TaskStart
-    expect(s.dev!.database).toBe('/tmp/u/temp-code.db')
+    expect(s.dev!.userData).toBe('/tmp/u')
     await t.teardown!(s, noExec)
     expect(stopped).toBe(1)
   })
