@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { fileDocName } from 'work-kit/collab-server'
 import { workText, type WorkToolResult } from '@shared/work'
 import { COPY_ACROSS_MAX, seatOf } from '@shared/work/files'
@@ -13,6 +13,7 @@ import type { Caller, ToolCtx, WorkCtx } from '../modules'
 import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
 import { entryOf, freeIn, said, where } from './verbs'
 import { makeFile, runOp } from './write'
+import { canonicalPath } from '../service/ctx'
 
 /**
  * A thread's copy out of a place on another computer of his into a folder of this host only he holds (the workspace's
@@ -142,13 +143,12 @@ function follow(ctx: WorkCtx, row: Draft): OpenCopy {
 const notSaved = (ctx: WorkCtx, err: unknown) => ctx.log(`Job file was not saved. ${err instanceof Error ? err.message : err}`)
 
 /** Whether a path lies where working copies of job files do. */
-export function isJobCopy(ctx: Pick<WorkCtx, 'dataDir'>, path: string): boolean {
-  try {
-    return dirname(dirname(path)) === join(realpathSync(ctx.dataDir), 'work-job-open')
-  } catch {
-    return false
-  }
+export function isJobCopy(ctx: WorkCtx, path: string): boolean {
+  const dir = dirname(dirname(path))
+  return basename(dir) === basename(copiesRoot(ctx)) && canonicalPath(dir) === canonicalPath(copiesRoot(ctx))
 }
+/** A copy's document as the service names it: by the disk's own spelling of its path. */
+const docNameOf = (disk: string): string => fileDocName(canonicalPath(disk))
 
 /**
  * The copy at a path, followed again when a lost home had ended that while its item stayed open with an edit in it:
@@ -157,8 +157,11 @@ export function isJobCopy(ctx: Pick<WorkCtx, 'dataDir'>, path: string): boolean 
 function copyAt(ctx: WorkCtx, path: string): OpenCopy | Draft | undefined {
   const active = copies.get(ctx.db)?.get(path)
   if (active) return active
-  const row = isJobCopy(ctx, path) ? tracked(ctx, path) : undefined
-  if (!row) return
+  // The service names a file by the disk's own spelling, which on Windows and a Mac may not be the row's.
+  const disk = isJobCopy(ctx, path) && (tracked(ctx, path) ? path : trackedDisks(ctx).find(d => canonicalPath(d) === path))
+  if (!disk) return
+  if (disk !== path) return copyAt(ctx, disk)
+  const row = tracked(ctx, disk)!
   return ctx.canvas.get(row.id)?.state === 'open' ? follow(ctx, row) : row
 }
 const saveCopyNow = (ctx: WorkCtx, copy: OpenCopy | Draft): Promise<Sent> =>
@@ -242,7 +245,7 @@ export function sendWaitingCopies(ctx: WorkCtx): void {
 
 /** The service's own store of a document, made now: its file then holds every edit sent before this. */
 const storeDoc = (ctx: WorkCtx, path: string) =>
-  ctx.service.internal('/internal/docs/stored', { name: fileDocName(path), fence: { sectors: 'all' } })
+  ctx.service.internal('/internal/docs/stored', { name: docNameOf(path), fence: { sectors: 'all' } })
 
 /**
  * What a thread is told of the job's own file once a tool wrote to a working copy of it (work/ctx.ts `tools.call`):
@@ -275,7 +278,7 @@ export async function homeToo(ctx: WorkCtx, result: WorkToolResult, wrote: Reado
 
 /** A window asked for its document to be stored (work.docs.send `stored`): stored means on the job's home too. */
 export async function jobDocStored(ctx: WorkCtx, name: string): Promise<void> {
-  const path = trackedDisks(ctx).find((disk) => /\.tcdoc$/i.test(disk) && fileDocName(disk) === name)
+  const path = trackedDisks(ctx).find((disk) => /\.tcdoc$/i.test(disk) && docNameOf(disk) === name)
   const copy = path && copyAt(ctx, path)
   if (copy) await saveCopyNow(ctx, copy)
 }

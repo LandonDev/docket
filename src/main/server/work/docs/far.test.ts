@@ -19,6 +19,7 @@ import type { HomeRoute } from '../home'
 import { mountStandInCalls } from '../home/calls'
 import { standIns } from '../home/standIn'
 import { WORK_MODULES, type ToolCtx } from '../modules'
+import { lifeosHostOf } from '../lifeos/ctx'
 import { outbox } from '../outbox'
 import { outboxHostOf } from '../outbox/ctx'
 import { startFakeConvex, type FakeConvex } from '../service/fakeConvex'
@@ -306,19 +307,29 @@ describe('a LifeOS document from a computer that does not serve them', () => {
 
   it('is refused to a computer that is not his, a job that moved, another account and another sector', async () => {
     kind = 'given'
-    expect((await call('doc_create', { title: 'Notes' })).error).toBe(true)
+    expect((await call('doc_create', { title: 'Notes' })).text).toMatch(/nothing was made\..*one of your own computers/)
     kind = 'own'
     box.db.exec("UPDATE work_job_homes SET home='elsewhere' WHERE sector='purdue'")
     expect((await call('doc_create', { title: 'Notes' })).error).toBe(true)
     box.db.exec("UPDATE work_job_homes SET home='box' WHERE sector='purdue'")
     convex.docs.set('kdlife', { _id: 'kdlife', sector: 'life', seq: 0, title: 'Private', shared: false, markdown: 'secret', plain: 'secret' } as never)
     expect((await call('doc_read', { doc: 'kdlife' })).text).toBe('LifeOS has no such document')
+    // Each computer's own LifeOS sign-in goes with the call.
+    const mine = lifeosHostOf(desk.ctx)!.directory
+    const his = lifeosHostOf(box.ctx)!.directory
+    vi.spyOn(his, 'account').mockReturnValue({ issuer: 'lifeos', ownerId: 'him' } as never)
+    const signed = vi.spyOn(mine, 'account').mockReturnValue({ issuer: 'lifeos', ownerId: 'someone' } as never)
+    expect((await call('doc_create', { title: 'Notes' })).text).toContain('signed in to another LifeOS account')
+    signed.mockReturnValue({ issuer: 'lifeos', ownerId: 'him' } as never)
+    expect((await call('doc_read', { doc: 'kdlife' })).text).toBe('LifeOS has no such document')
+    signed.mockReturnValue(null)
+    vi.mocked(his.account).mockReturnValue(null)
     const { serveDocs } = await import('./far')
     const from = { source: 'desk', session: thread.id, sector: 'purdue' }
     const ask = { tool: 'doc_read', args: { doc: 'kd1' }, account: null, said: { his: false, named: false }, routine: false }
     expect(words((await serveDocs(box.ctx, from, { ...ask, account: 'someone' })).result)).toContain('another LifeOS account')
     for (const args of [{ file: join(folder, 'Plan.tcdoc') }, { item: 'x' }, { doc: 'kd1', file: '/etc/x.tcdoc' }]) expect(words((await serveDocs(box.ctx, from, { ...ask, args })).result)).toBe('That call names no LifeOS document.')
-    await expect(serveDocs(box.ctx, from, { ...ask, tool: 'doc_find' })).rejects.toThrow()
+    expect((await serveDocs(box.ctx, from, { ...ask, tool: 'doc_find' })).result.isError).toBe(true)
     // The desktop serves none, so it answers none; and a call with no ticket is no call.
     await expect(desk.folders.receive('box', JOB_DOCS, 'window')).rejects.toThrow()
     await expect(box.folders.receive('desk', JOB_DOCS, 'window')).rejects.toThrow()

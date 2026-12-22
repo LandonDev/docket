@@ -4,8 +4,7 @@ import type { WorkingEffect } from '@shared/work/working'
 import type { WorkingWhere } from '@shared/contract-work-working'
 import { jobHome } from '../files/jobTools'
 import { DocsAway, JOB_DOCS } from '../files/jobLink'
-import { lifeosHostOf } from '../lifeos/ctx'
-import { ownerTag } from '../lifeos/bindings'
+import { accountTag } from '../lifeos/ctx'
 import type { ToolCtx, WorkCtx } from '../modules'
 import { sharedBySource } from '../scope'
 import { targetOf } from './target'
@@ -25,7 +24,7 @@ const request = z
   .object({
     tool: z.enum(TOOLS),
     args: z.record(z.string(), z.unknown()),
-    /** The LifeOS account the asking computer is signed in to: a document's id means nothing in another's. */
+    /** The LifeOS account the asking computer is signed in to (files/jobLink.ts adds it): a document's id means nothing in another's. */
     account: z.string().max(64).nullable(),
     /** What the asking computer found of the quote in his own messages: that it is his, and that the message names this document. */
     said: z.object({ his: z.boolean(), named: z.boolean() }).strict(),
@@ -40,11 +39,6 @@ export interface FarAnswer {
   did?: { effect: WorkingEffect; where?: WorkingWhere }
   /** `doc_create`: the document it made. */
   made?: { id: string; where: string }
-}
-
-const accountOf = (ctx: WorkCtx): string | null => {
-  const account = lifeosHostOf(ctx)?.directory.account()
-  return account ? ownerTag(account) : null
 }
 
 /** The host to ask for a LifeOS document; null when this one serves them, or none is known. */
@@ -76,7 +70,7 @@ const saidOf = (ctx: ToolCtx, a: { because?: unknown; quote?: unknown }, names: 
 }
 
 const ask = (ctx: ToolCtx, server: string, tool: FarDocTool, args: Record<string, unknown>, names: readonly string[] = []): Promise<FarAnswer> =>
-  ctx.peer(server).call('docs', JOB_DOCS, { tool, args, account: accountOf(ctx), said: saidOf(ctx, args, names), routine: !!ctx.scope.routineRunId } satisfies Request) as Promise<FarAnswer>
+  ctx.peer(server).call('docs', JOB_DOCS, { tool, args, said: saidOf(ctx, args, names), routine: !!ctx.scope.routineRunId } satisfies Omit<Request, 'account'>) as Promise<FarAnswer>
 
 /**
  * A document tool's call on a LifeOS document this host does not serve, answered by the host that does. Null for
@@ -122,17 +116,21 @@ export async function makeAtServer(ctx: ToolCtx, a: { title: string; markdown?: 
     )
   }
   const said = answer.result.content.find((c) => c.type === 'text')?.text ?? ''
-  if (answer.result.isError || !answer.made) throw new Error(`${said || 'The document was not made.'} Nothing was made.`)
+  if (answer.result.isError || !answer.made) throw new Error(`${said || 'It was not made.'} Nothing was made.${makeInFolder(ctx)}`)
   return { ...answer.made, said }
 }
 
+/** A refusal as the thread hears it. The call was answered, so nothing was made or changed: never thrown, which would read as an answer lost. */
+export const no = (text: string): FarAnswer => ({ result: { ...workText(text), isError: true } })
+
 /** The box's side: one document tool for a thread of the job on another of his computers. */
 export async function serveDocs(ctx: WorkCtx, from: { source: string; session: string; sector: string }, raw: unknown): Promise<FarAnswer> {
-  const p = request.parse(raw)
-  const no = (text: string): FarAnswer => ({ result: { ...workText(text), isError: true } })
+  const got = request.safeParse(raw)
+  if (!got.success) return no('That computer needs an update to ask for LifeOS documents.')
+  const p = got.data
   if (serverOf(ctx) || servedNowhere(ctx)) return no('That computer does not keep LifeOS documents.')
   if (!ctx.lifeos.connected()) return no("LifeOS is not connected on the computer that keeps its documents.")
-  if (p.account !== accountOf(ctx)) return no('That computer is signed in to another LifeOS account.')
+  if (p.account !== accountTag(ctx)) return no('That computer is signed in to another LifeOS account.')
   const scope: WorkScope = { sessionId: from.session, host: from.source, sector: from.sector, workspaceId: null, away: false, routineRunId: p.routine ? 'far' : null, shared: sharedBySource }
   let did: FarAnswer['did']
   const refuse = (): never => {

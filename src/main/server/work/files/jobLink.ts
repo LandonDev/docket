@@ -7,6 +7,7 @@ import { fencedSession, projectThread, sessionScopeOf, type WorkScope } from '@s
 import { builtInSector } from '@shared/work/ids'
 import { jobName } from '../../jobAuthority'
 import type { WorkPartDeps } from '../ctx'
+import { accountTag } from '../lifeos/ctx'
 import { sameJob } from '../home/rule'
 import { standIns } from '../home/standIn'
 import type { WorkCtx } from '../modules'
@@ -97,8 +98,9 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
 
   return {
     /** Asks the box, which serves LifeOS's documents, to run a document tool for this thread. */
-    async docs(scope: WorkScope, server: string, request: unknown, signal?: AbortSignal) {
+    async docs(scope: WorkScope, server: string, ask: object, signal?: AbortSignal) {
       let sent = false
+      const request = { ...ask, account: accountTag(ctx) }
       try {
         const before = await callOf(scope, null, request, signal)
         if (route?.box || route?.link?.()?.id !== server) throw new Error(docsDenied)
@@ -143,9 +145,13 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         // The box alone serves LifeOS's documents, and it alone knows whose computer asks and where the job lives.
         check(route?.box)
         const e = envelope.parse(await send(from, TAKE_JOB_FILES, raw))
-        check(peer(from) && e.source === from)
-        checkHome(e, true)
-        const { serveDocs } = await import('../docs/far')
+        const { no, serveDocs } = await import('../docs/far')
+        try {
+          check(peer(from) && e.source === from)
+          checkHome(e, true)
+        } catch {
+          return no(docsDenied)
+        }
         return serveDocs(ctx, { source: e.source, session: e.session, sector: e.job.sector }, e.request)
       }
       check(verb === JOB_FILES)

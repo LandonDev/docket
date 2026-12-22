@@ -87,6 +87,11 @@ export interface LifeosHost {
 const hosts = new WeakMap<WorkCtx, LifeosHost>()
 /** The host's LifeOS, for the module's own methods (work/lifeos/index.ts). */
 export const lifeosHostOf = (ctx: WorkCtx): LifeosHost | undefined => hosts.get(ctx)
+/** The LifeOS account this host is signed in to, as a mark that tells one from another; null when none is known. The host's own context: a tool's copy of it has none. */
+export const accountTag = (ctx: WorkCtx): string | null => {
+  const account = lifeosHostOf(ctx)?.directory.account()
+  return account ? ownerTag(account) : null
+}
 
 /** Each time this host's Work session reaches LifeOS: a Remove's owed enrollment revokes go then (devices/giverDevices.ts `revokeOwed`). */
 export const lifeosConnectedHooks = new Set<() => void>()
