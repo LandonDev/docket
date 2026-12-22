@@ -3307,6 +3307,12 @@ export class SessionRegistry {
     return ws?.path ?? meta.cwd
   }
 
+  /** The repos a thread may work in beside its own folder: those it opened, then those of the threads above it. */
+  reposOpen(sessionId: string): SessionRepo[] {
+    const meta = this.store.getSession(sessionId)
+    return meta ? reposOpenTo(meta, (id) => this.store.getSession(id)) : []
+  }
+
   /** What a thread that opened a repo reads of it, once: what a thread started there reads in its first message, the
    *  project's house rules, journal and past threads. Empty for a repo with no project. */
   repoBriefOf(sessionId: string, repo: SessionRepo): string {
@@ -6746,7 +6752,7 @@ export class SessionRegistry {
       }
       // Keep the checkout and the material rule through a resume or provider compaction.
       // A helper works in the checkouts of the thread it helps: it reads their house rules once, as that thread did.
-      const repos = command ? [] : reposOpenTo(meta, (id) => this.store.getSession(id))
+      const repos = command ? [] : this.reposOpen(sessionId)
       if (repos.length) {
         const own = openedReposOf(meta).length
         const notices = repos.map((repo, i) => {

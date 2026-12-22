@@ -30,6 +30,7 @@ import {
   type Reasoning
 } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
+import { reposOpenTo } from '@shared/openedRepos'
 import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RolePick, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
 import { ProposalArgs } from '@shared/linkProposal'
@@ -1763,7 +1764,7 @@ function guideOnce(sessionId: string | undefined, args: { parts?: unknown; path?
 
 /**
  * What a page's `path` may name for this caller. A thread held inside a fence (a Work thread, a marked code
- * thread: `fencedSession`) reads only its own folder and attachments, since `path` would else bring in any
+ * thread: `fencedSession`) reads only its own folder, attachments and the repos open to it, since `path` would else bring in any
  * .html or .json on the host, another job's among them, and hand it back as a picture. The same rule judges
  * every local picture its page names. Any other thread reads
  * the host's files with its own tools, so `path` gives it nothing new.
@@ -1784,7 +1785,8 @@ export function pagePathReach(
   // Its attachment folders are not known, so a sibling thread's could not be told from its own: it reads nothing
   // by path, rather than its whole folder.
   if (own.length === 0) return { mayRead: async () => false }
-  return { mayRead: fencedPageReach({ folder: session.cwd, own }) }
+  const checkouts = reposOpenTo(session, (id) => sessions?.get(id)).map((repo) => repo.cwd)
+  return { mayRead: fencedPageReach({ folder: session.cwd, own, checkouts }) }
 }
 
 /** Screenshot + metrics of a page; throws with a message the agent can act on. */

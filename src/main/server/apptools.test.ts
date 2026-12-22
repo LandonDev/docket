@@ -505,6 +505,17 @@ it('a fenced thread\'s page path is held to its own folders; any other thread\'s
   rmSync(job, { recursive: true, force: true })
 })
 
+it('a job thread and its helper read a page from the repo the thread opened (row 43)', async () => {
+  const { pagePathReach } = await import('./apptools')
+  const job = realpathSync(mkdtempSync(join(tmpdir(), 'tc-reach-')))
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'tc-repo-')))
+  const openedRepos = [{ linkId: 'l', sector: 's', workspaceId: 'w', projectId: null, base: '/b', target: 'main', cwd: repo, mode: 'write', branch: 'b' }]
+  const rows: Record<string, object> = { opened: { id: 'opened', cwd: job, scope: 'work', openedRepos }, helper: { id: 'helper', cwd: job, scope: 'work', parentId: 'opened' }, other: { id: 'other', cwd: job, scope: 'work' } }
+  const reach = (id: string) => pagePathReach(id, { get: (x: string) => rows[x] } as never, (s) => [join(job, s.id)]).mayRead!(join(repo, 'page.html'))
+  expect([await reach('opened'), await reach('helper'), await reach('other')]).toEqual([true, true, false])
+  for (const dir of [job, repo]) rmSync(dir, { recursive: true, force: true })
+})
+
 // ── app_start_thread from a master (CLAUDE.md "Master threads") ──────
 
 it('app_start_thread from a master stamps masterId and carries after', async () => {
