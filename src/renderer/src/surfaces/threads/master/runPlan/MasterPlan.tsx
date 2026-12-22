@@ -69,10 +69,10 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
   const setHosts = hosts.set;
   useEffect(() => {
     if (!link) return;
-    return link.onPush((push) => {
-      if (push.push !== "hosts-order") return;
-      void link.request<HostsState>("hosts.get", {}).then(setHosts, () => undefined);
-    });
+    const again = (): void => void link.request<HostsState>("hosts.get", {}).then(setHosts, () => undefined);
+    // A flip made while the link was down sent no push here: a new socket reads it again too.
+    const offs = [link.onPush((push) => (push.push === "hosts-order" ? again() : undefined)), link.onOpen(again)];
+    return () => offs.forEach((off) => off());
   }, [link, setHosts]);
   const balance = placesBuilds(master, hosts.value);
   // The plan's started threads as this window's rows have them: a thread that failed counts as failed, one that asks
