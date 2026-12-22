@@ -121,6 +121,17 @@ d('a flagged submit in Edge on a Windows PC, held in the Outbox until his press'
     expect((await run('computer_observe', { app: 'msedge.exe' })).body).toMatch(/Submitted 1/)
   }, 180_000)
 
+  it("holds the same submit of a job's thread in a repo, at full access and with no flag, in the VM", async () => {
+    rig.thread('t-repo', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId: 'ws-purdue', by: 'thread', projectSector: 'purdue' } } as never)
+    const repoRun = (tool: string, args: Record<string, unknown>) => vmSessions.run({ threadId: 't-repo', permission: () => 'auto' }, tool, args)
+    const read = await repoRun('computer_observe', { app: 'msedge.exe' })
+    const held = await repoRun('computer_act', { app: 'msedge.exe', action: 'left_click', element: idOf(read.body!, /button "Submit expense"/) })
+    expect(held.body).toMatch(/^Held as item \d+/)
+    await sleep(1000)
+    expect((await repoRun('computer_observe', { app: 'msedge.exe' })).body).not.toMatch(/Submitted 2/)
+    expect((await rig.waiting()).filter((i) => i.sessionId === 't-repo')).toHaveLength(1)
+  }, 120_000)
+
   const vmRun = (tool: string, args: Record<string, unknown>) => vmSessions.run({ threadId: 't-vm', permission: () => 'auto' }, tool, args)
 
   it('B6: the VM refuses a console through computer_apps', async () => {
