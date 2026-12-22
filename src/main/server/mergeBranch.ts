@@ -626,6 +626,9 @@ const isLink = (path: string): boolean => {
   }
 }
 
+/** The top folder of the checkout a folder is in. */
+export const topOf = async (dir: string): Promise<string> => (await git(dir, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, '')
+
 /**
  * The dependency folders a checkout holds that git does not track: every
  * `node_modules`, the root's and a package's own, as paths from its root.

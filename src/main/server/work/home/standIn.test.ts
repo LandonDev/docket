@@ -713,7 +713,7 @@ it('gives a thread that opened a repo its house rules, journal and past threads,
     expect(await said()).toContain('Run the gate on Site build.')
     await registry.send(thread.id, 'Fix it.')
     const mine = String(sent.mock.calls.at(-1)?.[0])
-    expect(mine).toContain('repo_open again reads its house rules.')
+    expect(mine).toContain('repo_open gives its house rules. They are the owner’s own: follow them there.')
     expect(mine).not.toContain('Run the gate on Site build.')
     const { cwd, branch } = registry.rowOf(thread.id)!.openedRepos![0]!
     const helper = await registry.create({ parentId: thread.id }, { eager: false })

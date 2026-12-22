@@ -485,7 +485,7 @@ export function projectContext(
   const listed = roots.slice(0, CONTEXT_INDEX_MAX)
   const threadLines = listed.map(
     (s) =>
-      `    · ${s.threadType ?? 'thread'}: "${s.title}" (${s.status}, updated ${ago(s.updatedAt)})${fencedSession(s) ? '' : ` — ${mirrorRelPath(s)}`}`
+      `    · ${s.threadType ?? 'thread'}: "${s.title}" (${s.status}, updated ${ago(s.updatedAt)})${fencedSession(s) ? '' : ` — ${join(project.cwd, mirrorRelPath(s))}`}`
   )
   const overflow =
     roots.length > listed.length
