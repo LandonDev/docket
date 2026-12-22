@@ -284,7 +284,8 @@ export function needing(
   function walk(item: Item): boolean {
     let below = false
     for (const child of item.children) below = walk(child) || below
-    // An item a master raised is said in its own words (`raised`), though Clear puts it away with the rest.
+    // An item a master raised is said in its own words, beside its question too: Clear drops it for good, so the row
+    // names it. A failed or stopped master keeps its own state's words; its Clear counts the item (`clearWords`).
     const own = !!item.held || !!item.row.clear?.some((target) => target.own !== undefined || !!target.sends?.length)
     const raised = needsOf(item)?.find((n) => n.kind !== 'thread' || !listed.has(n.id))
     const queued = item.pending.some((child) => child.status === 'waiting')
@@ -292,7 +293,7 @@ export function needing(
     const asks = item.row.needsYou || (item.row.status === 'waiting' && !item.row.needCleared) || queued
     if (!own && !raised && !(asks && !below)) return below
     listed.add(item.row.ref.sessionId)
-    found.push({ item: alone(item), ...(raised && !own ? { words: words(raised) } : {}) })
+    found.push({ item: alone(item), ...(raised && (!own || (raised.kind === 'item' && item.row.status !== 'error' && item.row.status !== 'stopped')) ? { words: words(raised) } : {}) })
     return true
   }
   for (const item of items) walk(item)

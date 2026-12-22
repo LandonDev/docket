@@ -261,10 +261,10 @@ export function clearNeeds(targets: readonly NeedTarget[], quiet = false): void 
   });
 }
 
-/** The row for a thread's menu. Where a press would clear nothing it is disabled, `clearBlock`'s words its reason. */
+/** The row for a thread's menu: it says how many needs it takes, as the cross does. Where a press would clear nothing it is disabled, `clearBlock`'s words its reason. */
 export function clearRow(targets: readonly NeedTarget[]): MenuRow {
   const block = clearBlock(targets);
-  return { kind: "item", id: CLEAR_ROW, label: CLEAR_NEED, icon: X, ...(block ? { disabled: true, reason: block } : {}) };
+  return { kind: "item", id: CLEAR_ROW, label: block ? CLEAR_NEED : clearWords(targets, clearable(targets) ?? []), icon: X, ...(block ? { disabled: true, reason: block } : {}) };
 }
 
 /**
@@ -299,7 +299,8 @@ export function ClearNeed({ targets, title, words, line }: { targets: readonly N
       {line ? "Clear" : words ? CLEAR_NEED : <X />}
     </Button>
   );
-  const tip = block ?? (words || line ? null : what);
+  // In words it says Clear Needs you itself: the tip adds what the words leave out, how many needs a press takes.
+  const tip = block ?? (line || (words && what === CLEAR_NEED) ? null : what);
   return tip ? <Tip label={tip}>{button}</Tip> : button;
 }
 

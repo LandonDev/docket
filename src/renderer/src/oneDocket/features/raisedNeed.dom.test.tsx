@@ -199,6 +199,24 @@ it("a master's X takes the question its batch waits on with its item, and a fold
   expect(sent().map(([, method, params]) => [method, params.items ?? params.id])).toEqual([["session.clearNeed", [thread("asks", "waiting"), thread("halted", "stopped")]], ["batch.clearNeed", item.id]]);
 });
 
+it("Overview names the item beside the master's own question, and says in the tip what a press takes", async () => {
+  metas = [{ ...LEAD, status: "waiting" }];
+  PLACES[2]![1]();
+  expect(document.querySelector(".ov-need-words")!.textContent).toContain(item.title);
+  const button = screen.getByRole("button", { name: "Clear Needs you on 1 thread and 1 item for Lead" });
+  expect(button.textContent).toBe("Clear Needs you");
+  fireEvent.focus(button);
+  expect(await screen.findByText("Clear Needs you on 1 thread and 1 item")).toBeTruthy();
+  cleanup();
+  // A failed master says it failed; the item is counted.
+  metas = [{ ...LEAD, status: "error" }];
+  made = null;
+  PLACES[2]![1]();
+  expect(document.querySelector(".ov-need-words")!.textContent).toContain("Failed");
+  expect(screen.getByRole("button", { name: "Clear Needs you on 1 thread and 1 item for Lead" })).toBeTruthy();
+  expect(clearRow(snapshot().rows[0]!.clear!)).toMatchObject({ label: "Clear Needs you on 1 thread and 1 item" });
+});
+
 it("shows an item raised again, and never the one he cleared, whatever the host's word lags", async () => {
   render(<Live draw={() => <Tile item={root()} {...still} />} />);
   fireEvent.click(clear()!);
