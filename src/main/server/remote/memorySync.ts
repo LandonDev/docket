@@ -106,7 +106,9 @@ export const MEMORY_LAG_MAX_WAIT_MS = 15 * 60_000
  *  it). Rounds come in bursts: the second round of a trigger, each Mac after a nudge. A file a thread wrote is older
  *  than this by the time its settle is told (IDLE_DEBOUNCE_MS), and what this host lands itself ends the reuse. */
 export const MEMORY_WALK_REUSE_MS = 2_000
-/** The longest an exchange or its landing works on the host's loop before it gives the loop a turn. */
+/** The longest an exchange or its landing may work on the host's loop before it gives the loop a turn. No code here
+ *  reads it: `MEMORY_SLICE_MS` is what keeps to it, and scripts/bench-memory-sync.ts measures each round's longest
+ *  stretch against it and fails when one is over. */
 export const MEMORY_LOOP_BUDGET_MS = 20
 /** How long its passes work between turns: under half the budget, so a slice and the one step after it fit in it. */
 const MEMORY_SLICE_MS = 8
@@ -307,6 +309,8 @@ export class MemorySync {
   private queuedWalk: { home: string; run: Promise<{ manifest: Manifest; hashMs: number; hashed: number }> } | null = null
   /** The last walk, and how many files this host had written or removed when it started. */
   private lastWalk: { home: string; at: number; changes: number; manifest: Manifest } | null = null
+  /** The last listing of this host's work root that was read (`checkoutNames`). */
+  private listed: { workRoot: string; names: string[] } | null = null
   /** A manifest's files by path, for the receiver's pass. */
   private readonly byPath = new WeakMap<Manifest, Map<string, MemoryEntry>>()
   /** Files this host wrote or removed (dropHash): a walk from before one is not reused. */
@@ -659,8 +663,26 @@ export class MemorySync {
     const here = { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
     // For a sender whose one path is home and work root, the names at the top of this host's work root settle a
     // folder name that could be a checkout or a folder of the home (`Desktop-site`). One listing a round.
-    const checkouts = here.workRoot && onePathSender(sender, here) ? await readdir(here.workRoot).catch(() => [] as string[]) : []
+    const checkouts = here.workRoot && onePathSender(sender, here) ? await this.checkoutNames(here.workRoot) : []
     return memoryTranslation(this.deps.pathMap(), sender, here, checkouts)
+  }
+
+  /**
+   * The names at the top of this host's work root. A work root that is not there has none. A listing that fails any
+   * other way (no leave to read it, a disk fault) is never read as "no checkouts": that one round would pair a
+   * checkout's folder with the home and make the second folder the rule is there to prevent. The last listing that
+   * was read stands in; with none yet the round fails, and the driver tries it again at its next.
+   */
+  private async checkoutNames(workRoot: string): Promise<string[]> {
+    try {
+      const names = await readdir(workRoot)
+      this.listed = { workRoot, names }
+      return names
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []
+      if (this.listed?.workRoot === workRoot) return this.listed.names
+      throw new Error(`memory sync: the work root ${JSON.stringify(workRoot)} could not be listed (${(err as Error).message})`)
+    }
   }
 
   /** The map a sender's paths land under (peerHomes.ts translationBetween): the skills store's text map reads it. */

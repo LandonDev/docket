@@ -13,6 +13,8 @@
  * Cases: cold (no hash kept), warm (nothing changed), fold (a PC whose work root is its home: before 2026-12-22 the
  * box read and sent half its files to it every round), and the first round after a restart (hashes and state on disk).
  * The same file runs against an older checkout (`--walker` is ignored there), which is how "before" was measured.
+ * With the walk on its thread and no `--busy`, each round's longest stretch is checked against
+ * `MEMORY_LOOP_BUDGET_MS` (20 ms) and the run exits 1 when one is over.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
@@ -30,7 +32,7 @@ const BUSY_MS = Number(arg('busy', '0'))
 const WALKER = arg('walker', 'worker')
 
 const src = resolve(dirname(new URL(import.meta.url).pathname), '..', 'src/main/server/remote')
-const { MemorySync } = (await import(join(src, 'memorySync.ts'))) as typeof import('../src/main/server/remote/memorySync')
+const { MemorySync, MEMORY_LOOP_BUDGET_MS } = (await import(join(src, 'memorySync.ts'))) as typeof import('../src/main/server/remote/memorySync')
 const hasWalker = existsSync(join(src, 'memoryWalk.ts'))
 const walkers = hasWalker ? ((await import(join(src, 'memoryWalk.ts'))) as typeof import('../src/main/server/remote/memoryWalk')) : null
 
@@ -180,6 +182,14 @@ const or = (n: number): string => (Number.isNaN(n) ? '-' : ms(n))
 console.log('| case | exchange ms | files ms | timer worst stall ms | timer mean stall ms | work on the loop ms | longest stretch ms | files sent |')
 console.log('|---|---:|---:|---:|---:|---:|---:|---:|')
 for (const r of rows) console.log(`| ${r.name} | ${ms(r.exchangeMs)} | ${ms(r.filesMs)} | ${ms(r.worst)} | ${ms(r.mean)} | ${or(r.work)} | ${or(r.longest)} | ${r.pushed} |`)
+// The budget (memorySync.ts MEMORY_LOOP_BUDGET_MS): no stretch of a round on the host's loop may be longer. Checked
+// where the stretches are measured and the walk is on its thread; an older checkout has no budget to check.
+let over = 0
+if (typeof MEMORY_LOOP_BUDGET_MS === 'number' && !BUSY_MS && WALKER !== 'local') {
+  const longest = Math.max(...rows.map((r) => r.longest))
+  over = rows.filter((r) => r.longest > MEMORY_LOOP_BUDGET_MS).length
+  console.log(`\nlongest stretch ${ms(longest)} ms; the budget is ${MEMORY_LOOP_BUDGET_MS} ms: ${over ? `OVER in ${over} of ${rows.length} rounds` : 'kept in every round'}`)
+}
 await new Promise((r) => setTimeout(r, 200))
 rmSync(root, { recursive: true, force: true })
-process.exit(0)
+process.exit(over ? 1 : 0)

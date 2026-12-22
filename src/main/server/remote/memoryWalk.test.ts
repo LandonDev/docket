@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -390,6 +390,36 @@ describe('a computer whose work root is its home', () => {
     expect(readFileSync(join(box, mem(join(work, 'Desktop-site'), 'three.md')), 'utf8')).toBe('three')
     expect(readFileSync(join(box, mem(join(box, 'Desktop', 'shots'), 'four.md')), 'utf8')).toBe('four')
     expect(existsSync(join(box, '.claude/projects', encodeProjectDir(join(box, 'public-site'))))).toBe(false)
+  })
+
+  // chmod does not keep root out of a folder.
+  it.skipIf(process.getuid?.() === 0)('never reads a work root it cannot list as holding no checkouts: the last listing stands in, and with none the round fails', async () => {
+    mkdirSync(join(work, 'Desktop-site'))
+    const pcDir = (file: string): string => `.claude/projects/C--Users-tc-Desktop-site/memory/${file}`
+    const paired = (file: string): string => join(box, mem(join(work, 'Desktop-site'), file))
+    const { sync } = receiver()
+    // A work root that is not there has no checkouts, and the round goes on.
+    const none = receiver({ workRoot: () => join(root, 'no-such-work'), dataDir: join(root, 'box-data-none') }).sync
+    expect((await exchange(none, [entry(pcDir('zero.md'), 'zero')], 'env_pc', PC, PC)).pull).toEqual([pcDir('zero.md')])
+    expect((await exchange(sync, [entry(pcDir('one.md'), 'one')], 'env_pc', PC, PC)).pull).toEqual([pcDir('one.md')])
+    await finish(sync, {}, [{ relPath: pcDir('one.md'), body: 'one' }])
+    expect(readFileSync(paired('one.md'), 'utf8')).toBe('one')
+    chmodSync(work, 0o000)
+    try {
+      // The listing fails: the one read a round ago stands in, and the note lands in the checkout's folder again.
+      const theirs = [entry(pcDir('one.md'), 'one'), entry(pcDir('two.md'), 'two')]
+      expect((await exchange(sync, theirs, 'env_pc', PC, PC)).pull).toEqual([pcDir('two.md')])
+      await finish(sync, {}, [{ relPath: pcDir('two.md'), body: 'two' }])
+      expect(readFileSync(paired('two.md'), 'utf8')).toBe('two')
+      // A host that has read no listing yet fails the round: nothing is paired by guess.
+      const fresh = receiver({ dataDir: join(root, 'box-data-fresh') }).sync
+      await expect(exchange(fresh, theirs, 'env_pc', PC, PC)).rejects.toThrow(/the work root .* could not be listed/)
+      chmodSync(work, 0o755)
+      expect((await exchange(fresh, theirs, 'env_pc', PC, PC)).pull).toEqual([])
+    } finally {
+      chmodSync(work, 0o755)
+    }
+    expect(existsSync(join(box, '.claude/projects', encodeProjectDir(join(box, 'Desktop', 'site'))))).toBe(false)
   })
 
   it('is not sent a file whose path there is another file\'s: two folders here that are one folder there cross once, not every round', async () => {

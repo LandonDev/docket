@@ -1543,7 +1543,9 @@ slot for it. The checks are unchanged: harnessSet's walk and its link rule,
   remembered once the file is in place, so a write that failed is tried
   again by the next round.
 - The receiver's pass over the driver's entries gives the loop a turn every
-  8 ms, so no stretch passes 20 ms (`MEMORY_LOOP_BUDGET_MS`).
+  8 ms, so no stretch passes 20 ms (`MEMORY_LOOP_BUDGET_MS`: the bench below
+  measures each round's longest stretch against it and exits 1 when one is
+  over).
 - A round that changed no file here answers `memory.files` with the count
   its exchange walked. Walks asked for before one starts are one walk, and on
   a host an exchange uses a walk under 2 s old (`MEMORY_WALK_REUSE_MS`) unless
@@ -1578,7 +1580,9 @@ name has `-` for every separator, so `Desktop-site` may be `Desktop/site` or
 a checkout of that name: there a system folder counts only in the system's
 own spelling (`public-site` and `music-app` are checkouts, as a text reads
 them), and a name this host has at the top of its own work root is a
-checkout.
+checkout. A work root that cannot be listed is never read as holding
+nothing: the last listing that was read stands in, and with none the round
+fails and is tried again.
 Harness sync and the skills store keep `translationBetween`, which reads
 that path as the home: what they carry lives in the home, and harness sync
 hashes its map, so a changed map would land every file that PC wrote again.
