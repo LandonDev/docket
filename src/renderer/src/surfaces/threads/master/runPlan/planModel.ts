@@ -179,6 +179,7 @@ export function placedByLoad(thread: PlanThread): boolean {
 }
 
 function threadRow(thread: PlanThread, host: HostThread | undefined, byId: ReadonlyMap<string, PlanThread>, facts: PlanFacts): ThreadRow {
+  const ran = thread.runs?.at(-1)?.host ?? thread.starting?.host;
   const waits = (thread.after ?? []).flatMap((id) => {
     const other = byId.get(id);
     return other && live(other) ? [other.title] : [];
@@ -191,7 +192,9 @@ function threadRow(thread: PlanThread, host: HostThread | undefined, byId: Reado
     type: thread.threadType,
     model: host?.pick ?? null,
     review: reviewWords(host?.review ?? thread.review, facts.review),
-    computer: facts.computerOf(thread.computer, placedByLoad(thread)),
+    // Once it has started it runs somewhere: that computer is named (`here` is the master's own). "Docket picks"
+    // is said only of a build still to start.
+    computer: ran ? facts.computerOf(ran) : facts.computerOf(thread.computer, placedByLoad(thread)),
     // A start the host could not make says so after the name; its reason is the name's tip (`held`).
     notes: [...(after ? [after] : []), ...(thread.thenBuild ? ["then its build"] : []), ...(thread.held ? ["could not start"] : [])],
     minutes: thread.minutes ?? null,
@@ -216,7 +219,8 @@ function changedWords(thread: PlanThread, facts: PlanFacts): string[] {
       case "review":
         return `review was ${inSentence(reviewWords((old ?? undefined) as PlanThread["review"], facts.review))}`;
       case "computer":
-        return `computer was ${inSentence(facts.computerOf((old ?? undefined) as string | undefined).name)}`;
+        // As he approved it: a build with no computer named then was Docket's to place.
+        return `computer was ${inSentence(facts.computerOf((old ?? undefined) as string | undefined, placedByLoad({ ...thread, computer: (old ?? undefined) as string | undefined })).name)}`;
       case "title":
         return typeof old === "string" ? `was "${old}"` : "renamed";
       case "threadType":
