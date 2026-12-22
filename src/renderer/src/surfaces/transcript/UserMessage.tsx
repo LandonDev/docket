@@ -32,6 +32,7 @@ import { copyUserMessage } from "../../lib/copyMessage";
 import { MessageMenu, SendMessageButton } from "./MessageMenu";
 import { PreambleRow } from "../PreambleRow";
 import { useWorkSessionId } from "../../lib/workRow";
+import { useHasOpenedRepo } from "../../lib/openedRepos";
 import { useTranscriptSession } from "../transcriptSession";
 import { ParkPendingContext } from "../turnState";
 import { NoticeLine } from "./NoticeLine";
@@ -124,7 +125,9 @@ export function UserMessageBlock({
   const files = (block.attachments ?? []).map((a) => a.name);
   const source = () => (sessionId && full && ready ? { sessionId, seq: block.seq, text: full, ...(wrote ? { wrote } : {}), ...(files.length ? { files } : {}), forward: !!block.forward } : null);
   // A Work thread's rules live in its project's settings, never as a row over his message.
-  const work = useWorkSessionId(sessionId);
+  // What a job's thread is told stays unsaid until it opens a repo: from there it is read like any code thread's.
+  const opened = useHasOpenedRepo(sessionId);
+  const work = useWorkSessionId(sessionId) && !opened;
 
   // Whether the clamp cuts anything, read again whenever the words, the quote's part (it lands with talkChunk) or a
   // clamped box's size change: a pane made narrower can cut what fit before.

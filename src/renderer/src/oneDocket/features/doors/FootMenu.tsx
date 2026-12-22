@@ -10,6 +10,7 @@ import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { pausableRoots } from "../../../lib/threadStripModel";
 import { useWorkSessionId } from "../../../lib/workRow";
+import { useTerminalRepo } from "../../../lib/openedRepos";
 import { headerStore } from "../../../stores/header";
 import { dockCwdOf, useProject } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
@@ -23,6 +24,7 @@ export function FootMenu({ actions }: { actions: TitleActions }) {
   const model = useStore(headerStore, state => state.model);
   const id = model.activeId;
   const work = useWorkSessionId(id);
+  const repo = useTerminalRepo(id);
   const menu = useThreadMenu({
     onArchive: events.onArchive, onDelete: events.onDelete,
     onSetType: events.onSetType, onSetRules: events.onSetRules,
@@ -56,7 +58,7 @@ export function FootMenu({ actions }: { actions: TitleActions }) {
         onPick={pick => { if (id && connected()) menu.onPick(id, pick); }}
         running={pausableRoots(roots, refused).length}
         onPauseAll={events.onPauseAll}
-        terminal={work ? { active: false } : { active: terminal, onShow: actions.onShowTerminal, onNew: actions.onNewTerminal }}
+        terminal={work && !repo ? { active: false } : { active: terminal, onShow: actions.onShowTerminal, onNew: actions.onNewTerminal }}
         recent={model.dormant}
         onOpenRecent={events.onSelect}
         archived={archived.filter(m => registry.holds(m.environmentId)).sort((a, b) => b.updatedAt - a.updatedAt)

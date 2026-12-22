@@ -104,6 +104,10 @@ type Props = {
   onFileMoved?: (from: string, to: string) => void;
   onFileDeleted?: (path: string) => void;
   gitStatuses?: GitStatusMap;
+  /** Which of a thread's checkouts this is (rail/RepoHead.tsx), leading the buttons' row. */
+  place?: ReactNode;
+  /** A copy to read: no verb that changes its files. */
+  readOnly?: boolean;
 };
 
 type Creating = { id: number; parent: string; isDir: boolean };
@@ -221,9 +225,12 @@ export function FileTree({
   onFileMoved,
   onFileDeleted,
   gitStatuses,
+  place,
+  readOnly = false,
 }: Props) {
   const environmentId = environmentOfCwd(cwd) ?? registry.primary().environmentId;
-  const mayWrite = useLinkMay(environmentId, "fs.createPath");
+  const may = useLinkMay(environmentId, "fs.createPath");
+  const mayWrite = may && !readOnly;
   // Round 2: while the host is away its writes are held, the link's words their tooltip.
   const held = useHostHeld(environmentId);
   // A file of this window's own computer is one it may copy to another (lane N6).
@@ -707,9 +714,15 @@ export function FileTree({
         >
           <div
             data-slot="section-top"
-            className="flex h-9 shrink-0 items-center justify-end gap-0.5 px-3"
+            className={`flex h-9 shrink-0 items-center justify-end gap-0.5 ${place ? "pr-3 pl-1.5" : "px-3"}`}
             onContextMenu={(e) => e.stopPropagation()}
           >
+            {place ? (
+              <>
+                {place}
+                <span className="flex-1" />
+              </>
+            ) : null}
             {mayWrite ? (
               <>
                 <HeldTip held={held}>

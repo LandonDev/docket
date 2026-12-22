@@ -40,6 +40,7 @@ export type ServerCommand =
   | "git_diff_index"
   | "git_diff_stats"
   | "git_discard_file"
+  | "git_compare"
   | "git_file_diff"
   | "git_file_media"
   | "git_github_pr_diff"
@@ -208,6 +209,7 @@ const serverMethods: Record<PassthroughCommand, string> = {
   git_diff_index: "git.diffIndex",
   git_diff_stats: "git.diffStats",
   git_discard_file: "git.discardFile",
+  git_compare: "git.compare",
   git_file_diff: "git.fileDiff",
   git_file_media: "git.fileMedia",
   git_github_pr_diff: "github.prDiff",

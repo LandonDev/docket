@@ -1,7 +1,7 @@
 // bun run ui:preview src/renderer/src/chrome/FileTree.fixtures.tsx#FilesPreview --shot --fresh
 // Export FilesPreview. The directory answers come from memory. The name fields mount
 // in their open state through the real controls. Keyboard traversal needs a live page.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { FileTree } from "./FileTree";
 import { saveExpanded, saveSelected } from "../lib/fileTree";
 import { bindServer } from "../lib/native";
@@ -26,7 +26,7 @@ bindServer({
   }),
 });
 
-function Tree({ state = "tree" }: { state?: "tree" | "loading" | "failed" | "empty" | "create" | "rename" }) {
+function Tree({ state = "tree", place }: { state?: "tree" | "loading" | "failed" | "empty" | "create" | "rename"; place?: ReactNode }) {
   const cwd = "/guide/" + state;
   const frame = useRef<HTMLDivElement>(null);
   saveExpanded(cwd, new Set([cwd, cwd + "/src", cwd + "/drafts"]));
@@ -45,11 +45,11 @@ function Tree({ state = "tree" }: { state?: "tree" | "loading" | "failed" | "emp
       return () => clearTimeout(timer);
     }
   }, [state]);
-  return <div ref={frame} className="min-h-0 flex-1"><FileTree cwd={cwd} onOpenFile={noop} /></div>;
+  return <div ref={frame} className="min-h-0 flex-1"><FileTree cwd={cwd} onOpenFile={noop} place={place} /></div>;
 }
 
-export function FilesPreview({ state }: { state?: "tree" | "loading" | "failed" | "empty" | "create" | "rename" } = {}) {
-  return <Tree state={state} />;
+export function FilesPreview({ state, place }: { state?: "tree" | "loading" | "failed" | "empty" | "create" | "rename"; place?: ReactNode } = {}) {
+  return <Tree state={state} place={place} />;
 }
 
 export default [

@@ -16,6 +16,7 @@ import { bindMasterPage, bindRunPlan, bindSideFace } from "../features/master/fa
 import { resourcesFace } from "../features/resources/face";
 import { sisterFace } from "../features/sister";
 import { nameCleanUp } from "../../lib/threadMenu";
+import { drawOpenedRepos } from "../../lib/openedRepos";
 import { bindBrowserPane } from "../features/browser";
 import { bindWorktreeSeat, warmWorktreeChunk } from "../features/project/bindWorktreeSeat";
 import { GoActions } from "../features/justGo";
@@ -135,6 +136,9 @@ import.meta.hot?.dispose(releaseResources);
 // The thread menu's clean-up row is "Clean up…" here, so Resources (features/resources) keeps his word.
 const releaseCleanUp = nameCleanUp("Clean up");
 import.meta.hot?.dispose(releaseCleanUp);
+// A thread shows the repos it opened: their changes, files, undo, terminal and dev servers (lib/openedRepos.ts).
+const releaseOpenedRepos = drawOpenedRepos();
+import.meta.hot?.dispose(releaseOpenedRepos);
 const releaseBrowserPane = bindBrowserPane();
 import.meta.hot?.dispose(releaseBrowserPane);
 // Where a repo draft's thread works: the repo's folder, a worktree he has, or a new one (features/project/worktree.ts).

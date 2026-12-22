@@ -57,7 +57,8 @@ import { useProjects } from "../../lib/tcserver/workspaces";
 import { IconAction } from "../../surfaces/transcript/IconAction";
 import { confirmAction } from "../ConfirmDialog";
 import { FileTypeIcon } from "../FileTypeIcon";
-import { AgainstCommits, AgainstFileRow, AgainstHead, useAgainst, type AgainstModel } from "./ChangesAgainst";
+import type { ThreadRepo } from "../../lib/openedRepos";
+import { AgainstCommits, AgainstFileRow, AgainstHead, useAgainst, useRepoAgainst, type AgainstModel } from "./ChangesAgainst";
 import { BranchPicker } from "../BranchPicker";
 import { RowsContextMenu, tidy, type MenuRow } from "../menuRows";
 import { VirtualRows } from "../railVirtualRows";
@@ -213,8 +214,14 @@ export function ChangesPanel({
   selectedPath,
   onOpenDiff,
   onOpenFile,
+  repo,
+  place,
 }: {
   cwd: string;
+  /** A repo the thread opened (lib/openedRepos.ts): a private checkout, whose branch only the thread lands. */
+  repo?: ThreadRepo;
+  /** Which of the thread's checkouts this is (RepoHead), leading the first row. */
+  place?: ReactNode;
   /** The panel's thread: a branch switched in the head is its branch change. */
   sessionId?: string;
   /** The thread's turn is running: its branch does not change under it. */
@@ -226,7 +233,8 @@ export function ChangesPanel({
   /** the fallback for "Open in <editor>" when no editor is set up */
   onOpenFile?: OpenFileFn;
 }) {
-  const project = projectForCwd(cwd, useProjects());
+  const projects = useProjects();
+  const project = repo ? undefined : projectForCwd(cwd, projects);
   const sessionActions = useContext(SessionActionsContext);
   const environmentId = environmentOfCwd(cwd) ?? registry.primary().environmentId;
   const { index, failed } = useGitIndexRead(cwd);
@@ -235,15 +243,17 @@ export function ChangesPanel({
   const held = useHostHeld(environmentId);
   const mayWrite = useLinkMay(environmentId, "git.stageFile");
   const editorConfig = useEditorConfig();
-  const { pr, reload: reloadPr } = usePrStatus(environmentId, cwd, index?.branch);
+  const { pr, reload: reloadPr } = usePrStatus(environmentId, cwd, repo ? null : index?.branch);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const shownBusy = busy ?? (!mayWrite ? READ_ONLY : held ? HELD : null);
+  const shownBusy = busy ?? (!mayWrite || repo?.mode === "read" ? READ_ONLY : held ? HELD : null);
   const [error, setError] = useState<string | null>(null);
   const [hunks, setHunks] = useState<Record<string, HunkSet | "loading">>({});
   const files = index?.files ?? [];
   const rules = changesRules(index, pr, message, !!shownBusy);
-  const against = useAgainst(project?.id ?? null, onOpenDiff);
+  const ofProject = useAgainst(project?.id ?? null, onOpenDiff);
+  const ofRepo = useRepoAgainst(repo, index, onOpenDiff);
+  const against = repo ? ofRepo : ofProject;
   const drop = (key: string) =>
     setHunks((prev) => {
       const { [key]: _gone, ...rest } = prev;
@@ -434,8 +444,10 @@ export function ChangesPanel({
       editorLabel={(file) => editorLabelFor(file.path, editorConfig)}
       actions={actions}
       against={against}
+      place={place}
+      local={!!repo}
       branchPicker={
-        index ? (
+        index && !repo ? (
           <BranchPicker
             variant="head"
             cwd={cwd}
@@ -498,6 +510,8 @@ export function ChangesView({
   actions,
   against,
   branchPicker,
+  place,
+  local = false,
   rowsInFlow = false,
   failed = false,
 }: {
@@ -519,6 +533,10 @@ export function ChangesView({
   against?: AgainstModel | null;
   /** The branch name as the switch (BranchPicker's head); plain text without it. */
   branchPicker?: ReactNode;
+  /** Which of the thread's checkouts this is (RepoHead); it takes the branch's place where the branch is only the thread's. */
+  place?: ReactNode;
+  /** A private checkout: its branch goes nowhere by hand, so nothing pulls, pushes or opens a pull request. */
+  local?: boolean;
   /** Every row in flow, no virtualizer: the ui:preview fixtures, whose document has no layout to measure. */
   rowsInFlow?: boolean;
 }) {
@@ -526,7 +544,8 @@ export function ChangesView({
   const hasStaged = files.some((f) => f.staged);
   const compare = against?.compare;
   const hasAgainst = !!against;
-  const items = useMemo(() => changesItems(index, hasAgainst ? { compare } : undefined, failed), [index, hasAgainst, compare, failed]);
+  const fixed = against?.fixed;
+  const items = useMemo(() => changesItems(index, hasAgainst ? { compare, fixed } : undefined, failed), [index, hasAgainst, compare, fixed, failed]);
   const fileItems = useMemo(() => {
     const byKey = new Map<string, { file: GitChangedFile; side: ChangeSide }>();
     for (const item of items) if (item.kind === "file") byKey.set(item.key, item);
@@ -602,7 +621,7 @@ export function ChangesView({
       <Region loading={!index && !failed} label="" className="shrink-0" bones={TopRowBones}>
         {index ? (
           <TooltipProvider>
-            <TopRow index={index} pr={pr} rules={rules} busy={busy} actions={actions} branchPicker={branchPicker} />
+            <TopRow index={index} pr={pr} rules={rules} busy={busy} actions={actions} branchPicker={branchPicker} place={place} local={local} />
           </TooltipProvider>
         ) : null}
       </Region>
@@ -635,7 +654,7 @@ export function ChangesView({
       </div>
       {index && files.length > 0 && busy !== READ_ONLY ? (
         <TooltipProvider>
-          <CommitFooter staged={hasStaged} message={message} onMessage={onMessage} rules={rules} busy={busy} actions={actions} />
+          <CommitFooter staged={hasStaged} message={message} onMessage={onMessage} rules={rules} busy={busy} actions={actions} local={local} />
         </TooltipProvider>
       ) : null}
     </div>
@@ -721,6 +740,8 @@ function TopRow({
   busy,
   actions,
   branchPicker,
+  place,
+  local,
 }: {
   index: GitDiffIndex;
   pr: GitPr | null;
@@ -728,6 +749,8 @@ function TopRow({
   busy: string | null;
   actions: ChangesActions;
   branchPicker?: ReactNode;
+  place?: ReactNode;
+  local?: boolean;
 }) {
   const files = index.files;
   const hasUnstaged = files.some((f) => f.unstaged);
@@ -736,14 +759,15 @@ function TopRow({
   // A key that may only read: the branch and an open PR stay, nothing that writes is drawn.
   const writes = busy !== READ_ONLY;
   return (
-    <div data-slot="section-top" className={cn("flex h-9 shrink-0 items-center gap-1 pr-3", branchPicker ? "pl-1.5" : "pl-3")}>
-      {branchPicker ?? (
+    <div data-slot="section-top" className={cn("flex h-9 shrink-0 items-center gap-1 pr-3", branchPicker || place ? "pl-1.5" : "pl-3")}>
+      {place}
+      {local ? <span className="flex-1" /> : branchPicker ?? (
         <Tooltip>
           <TooltipTrigger render={<span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground" />}>{branch}</TooltipTrigger>
           <TooltipContent>{trackingWords(index)}</TooltipContent>
         </Tooltip>
       )}
-      {!writes ? null : rules.canPublish ? (
+      {!writes || local ? null : rules.canPublish ? (
         <Button variant="ghost" size="sm" disabled={!!busy} onClick={actions.sync}>
           <BusyLabel busy={busy === "sync"} label="Publish" />
         </Button>
@@ -760,7 +784,7 @@ function TopRow({
           <TooltipContent>Pull, then push {index.upstream}</TooltipContent>
         </Tooltip>
       ) : null}
-      {rules.canViewPr && pr ? (
+      {local ? null : rules.canViewPr && pr ? (
         <Button variant="ghost" size="sm" onClick={actions.viewPr}>
           PR #{pr.number}
         </Button>
@@ -772,7 +796,7 @@ function TopRow({
           <TooltipContent>{index.defaultBranch ? `Into ${index.defaultBranch}` : "Open a pull request"}</TooltipContent>
         </Tooltip>
       ) : null}
-      {writes ? (
+      {writes && !(local && files.length === 0) ? (
       <DropdownMenu>
         <Tooltip>
           <TooltipTrigger
@@ -792,16 +816,20 @@ function TopRow({
           <TooltipContent>More</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" aria-label="More git actions">
-          <DropdownMenuItem disabled={!index.upstream || !!busy} onClick={actions.pull}>
-            Pull
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={!index.remote || !!busy} onClick={actions.push}>
-            {index.upstream ? "Push" : "Publish"}
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={files.length === 0 || !!busy} onClick={actions.stash}>
-            Stash changes
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
+          {local ? null : (
+            <>
+              <DropdownMenuItem disabled={!index.upstream || !!busy} onClick={actions.pull}>
+                Pull
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!index.remote || !!busy} onClick={actions.push}>
+                {index.upstream ? "Push" : "Publish"}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={files.length === 0 || !!busy} onClick={actions.stash}>
+                Stash changes
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem disabled={!hasUnstaged || !!busy} onClick={actions.stageAll}>
             Stage all
           </DropdownMenuItem>
@@ -1050,6 +1078,7 @@ function CommitFooter({
   rules,
   busy,
   actions,
+  local,
 }: {
   staged: boolean;
   message: string;
@@ -1057,6 +1086,7 @@ function CommitFooter({
   rules: ChangesRules;
   busy: string | null;
   actions: ChangesActions;
+  local?: boolean;
 }) {
   const committing = busy === "commit";
   return (
@@ -1085,13 +1115,14 @@ function CommitFooter({
         <Tooltip>
           <TooltipTrigger
             render={
-              <Button size="sm" className="min-w-0 flex-1 rounded-r-none" disabled={!rules.canCommit} onClick={() => actions.commit("none")} />
+              <Button size="sm" className={cn("min-w-0 flex-1", !local && "rounded-r-none")} disabled={!rules.canCommit} onClick={() => actions.commit("none")} />
             }
           >
             <BusyLabel busy={committing} label="Commit" />
           </TooltipTrigger>
           <TooltipContent>Commit {keyHint("mod+return")}</TooltipContent>
         </Tooltip>
+        {local ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="Commit options"
@@ -1109,6 +1140,7 @@ function CommitFooter({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        )}
       </div>
     </div>
   );

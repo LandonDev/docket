@@ -8,6 +8,7 @@ import { markKeyNav } from "../lib/navByKey";
 import { registry } from "../lib/connection";
 import { notSentWords } from "../lib/dialogErrorWords";
 import { environmentOfCwd } from "../lib/tcserver/projects";
+import { openedCheckoutAt, terminalRepoOf } from "../lib/openedRepos";
 import { copiesOf, newThreadContext, preferredHost } from "../lib/projectHostChoice";
 import {
   draftKeyOf,
@@ -489,7 +490,9 @@ async function openWindowFile(
   const mine = parked ? choose() : undefined;
   const before = workViewNow();
   if (!destination.current()) return;
-  const resolved = (await resolveOpenablePath(parked ? folder : currentGitCwd(), path)) ?? path;
+  // A file of a repo a thread opened: that checkout is its folder, on the thread's own host.
+  const checkout = openedCheckoutAt(path);
+  const resolved = (await resolveOpenablePath(checkout?.cwd ?? (parked ? folder : currentGitCwd()), path)) ?? path;
   if (!destination.current()) return;
   if (mine !== undefined) {
     if (!stillChosen(mine, before, job?.id ?? "")) return;
@@ -498,7 +501,7 @@ async function openWindowFile(
   rememberOpenedFile(folder, resolved);
   const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
   const file = {
-    ...newFileTab(resolved, folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined)),
+    ...newFileTab(resolved, checkout?.cwd ?? folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, checkout?.environmentId ?? fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined)),
     ...(options?.readOnly ? { readOnly: true as const } : {}),
     ...(options?.note ? { note: options.note } : {}),
   };
@@ -507,6 +510,9 @@ async function openWindowFile(
   if (mode === "diff") rightPanel.show("changes");
   focus.composer(false);
 }
+
+/** Where a terminal opens for the thread on screen: the repo a job's thread opened, else its own folder. */
+const terminalCwdOf = (active: { id: string; cwd: string } | undefined): string | undefined => (active && terminalRepoOf(active.id)?.cwd) ?? active?.cwd;
 
 function environmentForContext(ctx: ResolvedContext): string {
   // A Work Chat goes to a host with Work on: the box by default (lib/workSwitch.ts workHome).
@@ -1265,8 +1271,8 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
   );
 
   const onNewTerminal = useCallback(() => {
-    onOpenTerminal(active?.cwd ?? dockCwd);
-  }, [active?.cwd, onOpenTerminal, dockCwd]);
+    onOpenTerminal(terminalCwdOf(active) ?? dockCwd);
+  }, [active, onOpenTerminal, dockCwd]);
 
   const onShowProjectTerminal = useCallback(() => {
     const dock = currentDock(dockCwd);
@@ -1275,9 +1281,9 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       focusProjectTerminal();
       return;
     }
-    onOpenTerminal(active?.cwd ?? dockCwd);
+    onOpenTerminal(terminalCwdOf(active) ?? dockCwd);
   }, [
-    active?.cwd,
+    active,
     focusProjectTerminal,
     onOpenTerminal,
     dockCwd,
@@ -1289,7 +1295,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
         (entry) => entry.id === sessionId,
       );
       onOpenTerminal(
-        session ? sessionWorkCwd(session) : dockCwd,
+        session ? (terminalRepoOf(session.id)?.cwd ?? sessionWorkCwd(session)) : dockCwd,
         false,
         sessionId,
       );
@@ -1306,7 +1312,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       return;
     }
     if (!dock) {
-      openProjectTerminal(active?.cwd ?? dockCwd);
+      openProjectTerminal(terminalCwdOf(active) ?? dockCwd);
       return;
     }
     const nextOpen = !dock.open;
@@ -1314,7 +1320,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
     if (nextOpen) focusProjectTerminal();
     else setProjectTerminalFocused(false);
   }, [
-    active?.cwd,
+    active,
     focusProjectTerminal,
     openProjectTerminal,
     dockCwd,
@@ -1363,8 +1369,8 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
   );
 
   const onNewTerminalTab = useCallback(() => {
-    onOpenTerminal(active?.cwd ?? projectCwd, true);
-  }, [active?.cwd, onOpenTerminal, projectCwd]);
+    onOpenTerminal(terminalCwdOf(active) ?? projectCwd, true);
+  }, [active, onOpenTerminal, projectCwd]);
 
   const onCloseTab = useCallback(
     async (id: string, opts?: { confirmedTerminalIds?: string[] }) => {

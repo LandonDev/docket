@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { devPane, useDevPane } from "../lib/devPane";
+import { hasOpenedRepo, useWorkRepo } from "../lib/openedRepos";
 import { linkMay } from "../lib/linkMayCore";
 import { hostsHeld } from "./hostOffline";
 import { useDevRunning, useDevServable } from "../lib/devServers";
@@ -105,10 +106,12 @@ function titleOf(id: string): string {
  *  and closes the Dev servers pane and never starts anything. */
 export function useThreadDevServer(sessionId: string | null): { open: boolean } | null {
   // The thread's project and host only: a streaming turn must not re-render the menu's owner.
-  const where = useSyncExternalStore(sessionStore.subscribe, () => {
+  const repo = useWorkRepo(sessionId);
+  const own = useSyncExternalStore(sessionStore.subscribe, () => {
     const t = sessionId ? (sessionStore.get(sessionId) ?? sessionStore.metaOf(sessionId)) : undefined;
     return t?.projectId ? `${t.environmentId}|${t.projectId}` : "";
   });
+  const where = repo ? `${repo.environmentId}|${repo.projectId ?? ""}` : own;
   const [environmentId, projectId] = where.split("|");
   const project = useProjects().find((p) => p.id === projectId && p.environmentId === environmentId);
   const servable = useDevServable(project);
@@ -169,6 +172,7 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
         side: !!sidePane(id),
         close: actions?.onCloseTab ? closeFact(id) : undefined,
         dev: own ? dev : null,
+        repo: hasOpenedRepo(id),
         draft: sessionStore.isDraft(id),
         play: t.scope === "work" && !!t.workspaceId && !t.parentId && !!workPlayPort.get()?.maySave(environmentId),
         work: isWorkSession(t, workspaces),
