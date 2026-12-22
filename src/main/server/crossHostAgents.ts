@@ -1700,7 +1700,7 @@ export class CrossHostAgents {
     // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
     const linkCode = args.link?.kind === 'code' || args.link?.kind === 'task'
     if (args.link?.kind === 'task' && !args.binding) throw new WorkRefused('refused: missing linked task binding')
-    if (isWork(session) && !args.work && !linkCode) throw new WorkRefused('a Work thread starts a thread on another host only as a Work thread')
+    if (isWork(session) && !args.work && !linkCode) throw new WorkRefused("a job's thread starts a thread on another computer only in that job")
     // A thread a job started in a repo starts another there only as one of that job: across a link, whose home the far
     // host asks about both repos (docs/agents/workspace-links.md). A bare code start would land outside the fence.
     if (isMarked(session) && args.link?.kind !== 'work' && !(args.link?.kind === 'code' && args.link.starter)) throw new WorkRefused('a thread of a job starts a thread on another computer only inside its job')
@@ -1847,8 +1847,8 @@ export class CrossHostAgents {
     const standIn = mark ? this.standInJob?.(session) : undefined
     // A Work thread's subagent there is a Work thread of that host's own workspace for the job, or the call is refused there.
     const home = isWork(session) ? this.deps.workHomeOf?.(session) : null
-    if (home === undefined) throw new WorkRefused('this host cannot name a Work thread\'s workspace to another host, so its subagents run here')
-    if (home === 'orphan') throw new WorkRefused('this Work thread has no Work workspace on this host, so it spawns nothing on another host')
+    if (home === undefined) throw new WorkRefused('this computer cannot name this thread\'s job to another computer, so its subagents run here')
+    if (home === 'orphan') throw new WorkRefused('this thread has no workspace for its job on this computer, so it spawns nothing on another one')
     const host = this.resolveHost(session.id, environmentId)
     const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[] = []
     // A Work child lands in that host's workspace for the job, never in a code project.

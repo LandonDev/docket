@@ -1609,7 +1609,7 @@ export class Batches {
                 : s.masterId && s.masterId !== masterId
                   ? `it is in the batch of ${s.masterId}`
                   : !fencedSession(master) && protectedBatchThread(s)
-                    ? 'a plain code master cannot adopt a protected thread'
+                    ? "a job's thread started it, or its sends wait for his press, so this master cannot take it; leave it where it is"
                     : null
       if (why) {
         refused.push({ sessionId: id, why })
@@ -1904,7 +1904,7 @@ export class Batches {
       if (to !== here && !this.deps.remote?.offers?.(to, JOB_ADOPT_FEATURE)) return refused(`refused: "${m.title}" stays where it is: ${this.deps.remote?.hostName?.(to) ?? to} is out of reach, or runs an older Docket that could not give it back to your batch; update it`)
     }
     if (!job && m.local && (projectPressRequired(m.local) || m.local.farStarter === 'project' || m.local.linkFrom?.by === 'thread'))
-      return refused('refused: only the person can move a protected thread from a window')
+      return refused("refused: a job's thread started it, or its sends wait for his press, so only he can move it, from a window")
     let moved: { sessionId: string; to: string }
     try {
       moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: job ? 'job' : true, ...(cwd ? { cwd } : {}) })
@@ -5406,7 +5406,7 @@ export class Batches {
     const host = this.deps.environmentId
     const hardware = this.deps.hardware
     if (args.check !== undefined && (!host || !hardware || !canCheck(live, host) || !args.check.trim() || args.check.length > 1024 || args.check.includes('\0')))
-      return 'refused: a check needs a verified machine, an unfenced full-access code master and a command of 1–1024 characters. Raise without a check and review it at each wake.'
+      return "refused: a check needs a verified machine, a full-access master that no job's thread started and whose sends do not wait for his press, and a command of 1–1024 characters. Raise without a check and review it at each wake."
     const minutes = args.expiresInMinutes
     const item: NeedsYou = {
       id,

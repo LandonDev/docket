@@ -206,7 +206,7 @@ export class CanvasStore {
   private workThread(sessionId: string): Pick<SessionMeta, 'id' | 'workspaceId'> {
     const pane = paneWorkspace(sessionId)
     if (pane !== null && !this.deps.session(sessionId)) {
-      if (!this.deps.workWorkspace?.(pane)) throw new Error(`not a Work workspace: ${pane}`)
+      if (!this.deps.workWorkspace?.(pane)) throw new Error(`no such job here: ${pane}`)
       return { id: sessionId, workspaceId: pane }
     }
     const session = this.deps.session(sessionId)

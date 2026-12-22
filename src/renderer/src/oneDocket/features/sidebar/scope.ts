@@ -11,6 +11,7 @@ import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 import { applied, bandOf, homeRepo, NO_PROJECT, type Band, type Filing } from "../projects/filing";
+import { ONE_WORDS } from "../../words";
 
 export const sections = ["Needs you", "Running", "Unread", "Waiting", "Review later"] as const;
 export type Section = (typeof sections)[number];
@@ -197,7 +198,7 @@ export function scope(
     for (const name of filed.keys()) groups.set(name, []);
   } else if (chats) {
     groups.set("Chats", []);
-    if (showWork) groups.set("Work Chats", []);
+    if (showWork) groups.set(ONE_WORDS.chats, []);
   } else {
     for (const name of projects?.keys() ?? [PLACE]) groups.set(name, []);
   }
@@ -208,7 +209,7 @@ export function scope(
   const places = [...sections, "Recent"];
   for (const root of roots.values()) {
     const place = chats ? undefined : projects ? home(root) : members[0];
-    const name = filed ? sectionOf(root) : chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects && place ? place.key : PLACE;
+    const name = filed ? sectionOf(root) : chats ? (root.row.scope === "work" ? ONE_WORDS.chats : "Chats") : projects && place ? place.key : PLACE;
     if (filed) labelFiled(root, name);
     else label(root, place);
     rank.set(root, chats ? 0 : root.row.isMaster ? (rested(root) ? -1 : -2) : places.indexOf(section(root) ?? "Recent"));

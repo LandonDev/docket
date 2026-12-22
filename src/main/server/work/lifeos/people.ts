@@ -180,7 +180,7 @@ export const personPageTool: WorkTool = {
     "One person's page in this workspace's LifeOS sector: who they are (addresses, numbers, notes), then what is live with them here: recent mail threads, coming and recent events they attend, open tasks they asked for or that wait on them, the owner's documents, sheets and projects shared with them by guest link, the job's Microsoft forms they answered, and the meetings set up with them (their bookings and the polls they answered: titles, times and states, never what they typed). Name them by their person id (from list_people), an address, or their name. Read-only.",
   input: z.object({
     person: z.string().min(1).max(200).describe('Their LifeOS person id, one of their addresses, or their name.'),
-    sector: z.string().min(1).max(40).optional().describe("Only in a Work Chat, which reads every sector: the sector to read. A workspace's thread reads its own.")
+    sector: z.string().min(1).max(40).optional().describe("Only in a chat outside every job, which reads every sector: the sector to read. A job's thread reads its own.")
   }),
   readOnly: true,
   run: async (args, ctx) => {
@@ -190,7 +190,7 @@ export const personPageTool: WorkTool = {
     if (own && a.sector && a.sector !== own) return fail(`This thread reads only the ${own} sector.`)
     if (!own && ctx.scope.workspaceId) return fail('This workspace is linked to no LifeOS sector.')
     const sector = (own ?? a.sector) as SectorKey | undefined
-    if (!sector || (!own && !builtInSector(sector))) return fail('Name a built-in sector for Work Chats.')
+    if (!sector || (!own && !builtInSector(sector))) return fail('Name a built-in sector: this chat reads every one.')
     try {
       const owner = ctx.lifeos.owner()
       const rows = (await owner.query<Person[]>('people:directory', { sector })) ?? []

@@ -527,7 +527,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   deps.crossHostThreads?.serveLinks((from, ask) => serveLinkAsk(ctx, from, ask, period.signal))
   // A linked code thread's read of a job here, from its own host (work.links.call, links/index.ts).
   setLinkRunner(ctx, async (job, toolName, args, sessionId, signal) => {
-    if (!LINK_READ_TOOLS.has(toolName)) throw new Error(`refused: ${toolName} is not a tool a linked code thread reads`)
+    if (!LINK_READ_TOOLS.has(toolName)) throw new Error(`refused: ${toolName} is not a tool a repo's thread reads across a link`)
     const scope = linkScopeFor(sessionId, job)
     const tool = moduleTools(scope).tools.find((t) => t.name === toolName)
     if (!tool) throw new Error(`unknown tool: ${toolName}`)
@@ -802,7 +802,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         case 'work.workspace.set': {
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const { workspaceId, patch } = req.params
-          if (knownWorkspace(workspaceId).kind !== 'work') throw new Error('refused: only a Work workspace has Work settings')
+          if (knownWorkspace(workspaceId).kind !== 'work') throw new Error('refused: only a job has Work settings')
           // One kind of thread, and who reads the job's threads, are his alone (oneKind.ts): no thread, script, peer or bare socket sets them.
           if (patch.oneKind !== undefined || patch.keepThreads !== undefined) {
             // A peer socket that has not registered yet is a peer all the same (`peer: null`).

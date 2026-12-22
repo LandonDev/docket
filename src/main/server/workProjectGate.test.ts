@@ -31,12 +31,12 @@ const pass = { verify: true, build: false, commit: 'off' } as unknown as NonNull
 
 describe('the code settings a Work project refuses', () => {
   it.each([
-    ['project.setBranch', { projectId: 'work1', branch: 'feature' }, 'A branch is not for a Work project'],
-    ['project.setStartOn', { projectId: 'work1', startOn: 'mac' }, 'A start host is not for a Work project'],
-    ['review.set', { projectId: 'work1', settings: review }, 'Review before merge is not for a Work project'],
-    ['plans.set', { projectId: 'work1', settings: plans }, 'A plan setting is not for a Work project'],
-    ['build.set', { workspaceId: 'ws_work', projectId: 'work1', config: build }, 'A build command is not for a Work project'],
-    ['turnpass.set', { workspaceId: 'ws_work', projectId: 'work1', pass }, 'A completed-turn pass is not for a Work project']
+    ['project.setBranch', { projectId: 'work1', branch: 'feature' }, "A job's project has no branch"],
+    ['project.setStartOn', { projectId: 'work1', startOn: 'mac' }, "A job's project has no start host"],
+    ['review.set', { projectId: 'work1', settings: review }, "A job's project has no review before merge"],
+    ['plans.set', { projectId: 'work1', settings: plans }, "A job's project has no plan setting"],
+    ['build.set', { workspaceId: 'ws_work', projectId: 'work1', config: build }, "A job's project has no build command"],
+    ['turnpass.set', { workspaceId: 'ws_work', projectId: 'work1', pass }, "A job's project has no completed-turn pass"]
   ])('%s', (method, params, words) => {
     expect(ask(method, params)).toBe(words)
     // The same call on a code project passes.
@@ -44,11 +44,11 @@ describe('the code settings a Work project refuses', () => {
   })
 
   it('refuses a settings bundle that carries a review, plans, a build, a turn pass or a start host', () => {
-    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ review }) })).toBe('Review before merge is not for a Work project')
-    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ plans }) })).toBe('A plan setting is not for a Work project')
-    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ build }) })).toBe('A build command is not for a Work project')
-    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ turnPass: pass }) })).toBe('A completed-turn pass is not for a Work project')
-    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ startOn: 'mac' }) })).toBe('A start host is not for a Work project')
+    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ review }) })).toBe("A job's project has no review before merge")
+    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ plans }) })).toBe("A job's project has no plan setting")
+    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ build }) })).toBe("A job's project has no build command")
+    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ turnPass: pass }) })).toBe("A job's project has no completed-turn pass")
+    expect(ask('project.settings.set', { projectId: 'work1', bundle: bundle({ startOn: 'mac' }) })).toBe("A job's project has no start host")
     expect(ask('project.settings.set', { projectId: 'code1', bundle: bundle({ review, plans, build, turnPass: pass }) })).toBeNull()
   })
 
@@ -60,13 +60,13 @@ describe('the code settings a Work project refuses', () => {
   })
 
   it("refuses a client's project.create in a Work workspace, and passes one in a code workspace", () => {
-    expect(ask('project.create', { workspaceId: 'ws_work', name: 'Side', mode: 'local' })).toBe("A Work workspace's projects come from LifeOS: make the project there")
+    expect(ask('project.create', { workspaceId: 'ws_work', name: 'Side', mode: 'local' })).toBe("A job's projects come from LifeOS: make the project there")
     expect(ask('project.create', { workspaceId: 'ws_code', name: 'Side', mode: 'local' })).toBeNull()
   })
 
   it("refuses a Work workspace's own build command and turn pass, which its projects would inherit", () => {
-    expect(ask('build.set', { workspaceId: 'ws_work', config: build })).toBe('A build command is not for a Work workspace')
-    expect(ask('turnpass.set', { workspaceId: 'ws_work', pass })).toBe('A completed-turn pass is not for a Work workspace')
+    expect(ask('build.set', { workspaceId: 'ws_work', config: build })).toBe('A job has no build command')
+    expect(ask('turnpass.set', { workspaceId: 'ws_work', pass })).toBe('A job has no completed-turn pass')
     expect(ask('build.set', { workspaceId: 'ws_code', config: build })).toBeNull()
     expect(ask('turnpass.set', { workspaceId: 'ws_code', pass })).toBeNull()
     expect(ask('build.set', { workspaceId: 'ws_work', config: null })).toBeNull()

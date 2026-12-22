@@ -29,7 +29,7 @@ export const REQUEST_TTL_MS = 24 * 3_600_000
 /** The most waiting items of one job a thread's reach reads. */
 const REACH_MAX = 1000
 
-export const ASK_NO_THREAD = 'Refused: only a Work thread with a job asks for his press.'
+export const ASK_NO_THREAD = 'Refused: only a thread of a job asks for his press.'
 /** One refusal for a ref unknown here and one of another job's: a thread learns nothing of what waits elsewhere. */
 export const ASK_UNKNOWN = (ref: string): string => `Refused: there is no waiting item ${ref} in this thread's job. Call outbox_list for the refs.`
 export const ASK_NOT_WAITING = (ref: string): string => `Refused: item ${ref} is not waiting on him (it is being sent, scheduled or done).`

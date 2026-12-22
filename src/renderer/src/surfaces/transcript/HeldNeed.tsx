@@ -14,6 +14,7 @@ import { shell } from "../../stores/shell";
 import { HeldDetail, rememberOutboxTab } from "../../work/outbox/OutboxView";
 import { useOutbox, type HostItem } from "../../work/outbox/store";
 import { NeedLine } from "../threads/NeedLine";
+import { layoutWords } from "../../lib/layoutWords";
 
 const keyOf = (item: HostItem): string => `${item.environmentId}:${item.ref.at}:${item.ref.id}`;
 
@@ -33,7 +34,7 @@ export function HeldItemSheet({ item, onClose }: { item: HostItem | null; onClos
           <HeldDetail
             key={keyOf(item)}
             item={item}
-            workspace={workspaces.find((w) => w.environmentId === item.environmentId && w.id === item.workspaceId)?.name ?? "Work Chats"}
+            workspace={workspaces.find((w) => w.environmentId === item.environmentId && w.id === item.workspaceId)?.name ?? layoutWords().chats}
             host={environments.find((e) => e.id === item.environmentId)?.name ?? "A host"}
             alone
             via="outbox"

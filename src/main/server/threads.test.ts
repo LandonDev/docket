@@ -218,7 +218,7 @@ it('a Work build keeps the task list and the pass, with no git rules and no merg
     expect(text).not.toContain('Merging:')
     expect(text).toContain(list)
     expect(text).toContain('Keep exactly one item in_progress')
-    expect(text).toContain('Every send, post, share, publish or delete still goes through the hold, as in any Work thread')
+    expect(text).toContain('Every send, post, share, publish or delete still goes through the hold: ')
     expect(text).toContain('The ONLY way to run another model is the spawn_agent tool')
   }
   expect(threadPreamble(work('implementation'))).toContain("tick them (`- [x]`) in the plan file")
@@ -272,7 +272,7 @@ it("a Work prototype's looks are pages and pictures in its own folder, with no r
   expect(text).toContain("Each look is a self-contained HTML page or a picture, saved in this thread's folder.")
   expect(text).toContain('Pin each look with pin_look')
   expect(text).toContain('call build_look with it: it starts the thread that makes the real thing in this job')
-  expect(text).toContain('Every send, post, share, publish or delete still goes through the hold, as in any Work thread')
+  expect(text).toContain('Every send, post, share, publish or delete still goes through the hold: ')
   // What its looks are made from: the job's own brand and templates, or the workspace's setting where it names one.
   expect(text).toContain("find what this job's things are made from before you draw anything: a brand guide, a template")
   const named = threadPreamble(work('prototype'), { designSystem: { name: 'Kobra on Base UI', docs: ['docs/DESIGN.md'], preview: '', sizes: [], themes: [] } }) ?? ''

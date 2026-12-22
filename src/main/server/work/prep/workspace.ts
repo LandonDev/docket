@@ -6,7 +6,7 @@ export const sectorWord = (sector: SectorKey): string => sector.charAt(0).toUppe
 /** A Work workspace and its sector, from the frame's own row. */
 export function workspaceSector(ctx: Pick<WorkCtx, 'db'>, workspaceId: string): SectorKey {
   const row = ctx.db.prepare('SELECT kind, sector FROM workspaces WHERE id = ?').get(workspaceId) as { kind: string | null; sector: string | null } | undefined
-  if (!row || row.kind !== 'work' || !row.sector) throw new Error('A meeting’s page is for a Work workspace linked to a LifeOS sector.')
+  if (!row || row.kind !== 'work' || !row.sector) throw new Error('A meeting’s page is for a job linked to a LifeOS sector.')
   return row.sector as SectorKey
 }
 

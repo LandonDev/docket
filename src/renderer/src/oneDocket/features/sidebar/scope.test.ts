@@ -215,8 +215,8 @@ it("leads a job's place with a Work chat that pinned itself, its starts folded u
   // In Work Chats, outside every job, a master holds its order among the chats; its starts still fold under it.
   const out = (r: ActivityRow) => ({ ...r, workspace: undefined });
   const chats = list([out({ ...chat, isMaster: true }), ...starts.map((r) => out({ ...r, master: chat.ref })), out({ ...loose, updatedAt: 900 })], "workChats");
-  expect(names(chats, "Work Chats")).toEqual(["loose", "chat"]);
-  expect(chats.groups.get("Work Chats")![1].children).toHaveLength(3);
+  expect(names(chats, "Chats across jobs")).toEqual(["loose", "chat"]);
+  expect(chats.groups.get("Chats across jobs")![1].children).toHaveLength(3);
 });
 
 it("moves no master when its state changes, or when he reads it", () => {

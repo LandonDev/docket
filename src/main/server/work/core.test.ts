@@ -96,7 +96,7 @@ describe("a workspace's Work settings", () => {
     const code = join(root, 'repo')
     mkdirSync(code, { recursive: true })
     const codeId = (await registry.createWorkspace(code)).id
-    await expect(call('work.workspace.set', { workspaceId: codeId, patch: { voice: true } })).rejects.toThrow('only a Work workspace has Work settings')
+    await expect(call('work.workspace.set', { workspaceId: codeId, patch: { voice: true } })).rejects.toThrow('only a job has Work settings')
     switchWork(false)
     await expect(call('work.workspace.set', { workspaceId: id, patch: { voice: true } })).rejects.toThrow('Work is off on this host')
   })
@@ -191,8 +191,8 @@ describe('a LifeOS project opened in a Work workspace', () => {
     mkdirSync(code, { recursive: true })
     const codeId = (await registry.createWorkspace(code)).id
     const unlinked = await workWorkspace('Side', null)
-    await expect(call('work.project.open', { workspaceId: codeId, lifeosProjectId: 'lp_1', name: 'x' })).rejects.toThrow('is not a Work workspace linked to LifeOS')
-    await expect(call('work.project.open', { workspaceId: unlinked, lifeosProjectId: 'lp_1', name: 'x' })).rejects.toThrow('is not a Work workspace linked to LifeOS')
+    await expect(call('work.project.open', { workspaceId: codeId, lifeosProjectId: 'lp_1', name: 'x' })).rejects.toThrow('is not a job linked to LifeOS')
+    await expect(call('work.project.open', { workspaceId: unlinked, lifeosProjectId: 'lp_1', name: 'x' })).rejects.toThrow('is not a job linked to LifeOS')
   })
 })
 

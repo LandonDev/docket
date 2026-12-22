@@ -157,7 +157,7 @@ describe('with the Work switch on', () => {
     expect(row).toMatchObject({ kind: 'work', sector: 'purdue', git: false, name: 'purdue' })
     expect(statSync(row.path).isDirectory()).toBe(true)
     const { path } = await codeWorkspace()
-    await expect(registry.createWorkspace(path, 'x', { kind: 'work' })).rejects.toThrow(/code workspace at that folder/)
+    await expect(registry.createWorkspace(path, 'x', { kind: 'work' })).rejects.toThrow(/repo's workspace at that folder/)
     // and a code workspace's own row carries no kind at all
     expect(registry.listWorkspaces().find((w) => w.path === path)).not.toHaveProperty('kind')
   })
@@ -430,7 +430,7 @@ describe('with the Work switch on', () => {
       // the spawner opts out, and the parent's own first row is beside the point
       const child = await registry.startWith({ parentId: thread.id, cwd: purdue.path }, 'look into it', { preamble: false })
       expect(first(child.id)).toContain(workPreambleHead({ workspace: 'purdue', sector: 'purdue', child: true }))
-      expect(first(child.id)).toContain("Another of the owner's Work threads started this one")
+      expect(first(child.id)).toContain("Another of the owner's threads started this one")
       // and its user row shows the task alone, the rules folded behind it
       const row = registry.eventsAfter(child.id, 0).find((r) => r.event.type === 'user-text')!
       expect(row.event).toMatchObject({ text: 'look into it', preamble: { text: workPreambleHead({ workspace: 'purdue', sector: 'purdue', child: true }) } })

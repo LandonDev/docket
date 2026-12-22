@@ -129,6 +129,7 @@ import type { SessionMeta, ThreadType } from '../lib/tcserver/types'
 import { useProjects } from '../lib/tcserver/workspaces'
 import { useWorkHosts, fileDropClaimed } from '../lib/workSwitch'
 import { useWorkMentions } from './useWorkMentions'
+import { layoutWords } from '../lib/layoutWords'
 
 type Props = {
   enabled?: boolean
@@ -1279,11 +1280,11 @@ export function Composer({
                         ? 'Add context, or send to continue…'
                         : hearer
                         ? hearer
-                        : work
+                        : work && !layoutWords().oneSet
                           ? draft
                             ? 'What should it do?'
                             : 'Reply, or steer the work'
-                          : shell
+                          : shell || (work && draft)
                             ? 'How can I help you today?'
                             : 'Reply…'
                 }

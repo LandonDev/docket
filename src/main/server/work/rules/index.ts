@@ -55,7 +55,7 @@ export function rulesPreamble(db: DatabaseSync, scope: Pick<WorkScope, 'workspac
 
 const knownWork = (ctx: WorkCtx, workspaceId: string) => {
   const ws = workspaceFacts(ctx, workspaceId)
-  if (!ws) throw new Error('only a Work workspace has house rules')
+  if (!ws) throw new Error('only a job has house rules')
   return ws
 }
 

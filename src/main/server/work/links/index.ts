@@ -119,13 +119,13 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
     if (copy) throw new Error(linksLiveElsewhere(copy.workName, host.hostName(copy.workHost), !(hostReadOf(ctx)?.hosts().includes(copy.workHost) ?? false)))
     throw new Error(`unknown workspace: ${params.workWorkspaceId}`)
   }
-  if (workspaceKindOf(work) !== 'work') throw new Error(`refused: ${work.name} is not a Work workspace; a link starts from a job`)
+  if (workspaceKindOf(work) !== 'work') throw new Error(`refused: ${work.name} is not a job; a link starts from one`)
   if (work.home) throw new Error(linksLiveElsewhere(work.name, host.hostName(work.home), false))
   let code = { host: params.code.host, workspaceId: params.code.workspaceId, linkId: params.code.linkId ?? null, name: params.code.name ?? params.code.workspaceId }
   if (code.host === ctx.host) {
     const local = host.workspaces().find((w) => w.id === code.workspaceId)
     if (!local) throw new Error(`unknown workspace: ${code.workspaceId}`)
-    if (workspaceKindOf(local) === 'work') throw new Error(`refused: ${local.name} is a Work workspace; a job links to code workspaces`)
+    if (workspaceKindOf(local) === 'work') throw new Error(`refused: ${local.name} is a job; a job links to repos`)
     code = { ...code, linkId: local.linkId ?? null, name: local.name }
   }
   const pair = { workHost: ctx.host, workWorkspaceId: work.id, codeHost: code.host, codeWorkspaceId: code.workspaceId, codeLinkId: code.linkId }
@@ -170,9 +170,9 @@ export async function linkCall(
   by: Caller,
   signal: AbortSignal
 ): Promise<WorkToolResult> {
-  if (!by.peer) throw new Error("refused: work.links.call is a linked code thread's read from another host")
+  if (!by.peer) throw new Error("refused: work.links.call is a repo thread's read from another computer")
   if (params.host !== undefined && params.host !== by.peer) throw new Error('refused: the call names another host as its own')
-  if (!LINK_READ_TOOLS.has(params.tool)) throw new Error(`refused: ${params.tool} is not a tool a linked code thread reads`)
+  if (!LINK_READ_TOOLS.has(params.tool)) throw new Error(`refused: ${params.tool} is not a tool a repo's thread reads across a link`)
   const code = { host: by.peer, workspaceId: params.code.workspaceId, linkId: params.code.linkId ?? null }
   const row = linksHostOf(ctx)?.workspaces().find(w => w.kind === 'work' && w.home && w.id === params.job)
   let rows: readonly WorkspaceLink[]

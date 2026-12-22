@@ -1,8 +1,9 @@
 # One Docket on desktop
 
-Open a job to see its Work threads and the threads in its linked repos.
-A repo outside a job has its own tab. **Chats** opens the two lists for
-threads outside workspaces. Docket picks the computer when you navigate.
+Open a job to see its threads, those in its linked repos among them. A repo
+outside a job has its own tab. **Chats** lists the threads outside
+workspaces: the plain ones, then **Chats across jobs**, which read every
+job's data. Docket picks the computer when you navigate.
 
 ## Switch at restart
 
@@ -238,7 +239,7 @@ has covered fixtures only.
 
 ## Project threads
 
-**Pages → Code → Add code…** and a repo tab’s **Add to a project…**
+**Pages → Repos → Add repo…** and a repo tab’s **Add to a project…**
 call `work.links.set` on the job’s home. Only the owner can grant or
 remove that link. Undo removes the new grant. Removing one job’s link
 leaves the other jobs, existing threads and files in place.
@@ -477,15 +478,15 @@ clock limits and cleanup.
 
 **New…** follows the last tab or ends **More workspaces**. New… and tab
 actions share a menu: a tab’s menu ends with New… too. The dialog
-offers a Work project or a code folder. A project uses the linked box
+offers a project or a folder. A project uses the linked box
 when Work is on there, otherwise this computer with Work on. A read-only
 link cannot create a project. The folder button opens the rail’s existing
 local picker. The shell handles known folders and the setup of new ones.
-With projects open, the code folder kind lists them under **Project**,
-None first. A chosen project opens its Add code dialog on the folder
+With projects open, **Folder** lists them under **Project**,
+None first. A chosen project opens its Add repos dialog on the folder
 chooser, so the folder joins the project by that dialog's Add press.
-A project's Add code dialog has the same door: **New code folder…**
-([workspace links](workspace-links.md#add-code)).
+A project's Add repos dialog has the same door: **Choose folder…**
+([workspace links](workspace-links.md#add-repos)).
 
 The table follows the old door numbers. `OneLayout` passes its existing
 rail callbacks through `FramePorts.rail`. The menu and dialogs
@@ -494,7 +495,7 @@ live in `features/workspaceMenu`. The New workspace dialog lives in
 
 | Doors | Classic action | Tab or dialog |
 | --- | --- | --- |
-| 1 | Add workspace | New… → Code folder → Choose folder… uses `onOpenProject`. |
+| 1 | Add workspace | New… → Folder → Choose folder… uses `onOpenProject`. |
 | 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. Today’s Add workspace, shown while no job exists, opens the same dialog on Project (`workAddPort`, which `WorkspaceRow` holds). |
 | 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
 | 16, 17 | Pin, Unpin and manual order | Move → Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
@@ -502,9 +503,9 @@ live in `features/workspaceMenu`. The New workspace dialog lives in
 | 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks only that repo’s threads in this project. The rail sends marks to each thread’s host. |
 | 20 | Pause, Resume, Stop and Archive done | Each uses the rail’s confirmation rules. The tab’s own rows cover the whole workspace. Each linked repo has its own submenu, scoped by its path. |
 | 21 | Archive workspace | Hide tab and Show replace the local archive list so all windows agree. |
-| 22 | Remove | Only a single unlinked code folder can be deleted. Wait for the host to count active and archived threads. Show the count only when positive. Leave an active folder for Chats before removal. Hide other tabs. Remove from a project keeps the repo and its threads. |
+| 22 | Remove | Only a single unlinked folder can be deleted. Wait for the host to count active and archived threads. Show the count only when positive. Leave an active folder for Chats before removal. Hide other tabs. Remove from a project keeps the repo and its threads. |
 | 23 | Held actions | Read keys omit host edits. Unreachable actions wait with a reason. Tab order and visibility still follow layout permissions. |
-| 24, 25 | Link to and LifeOS sector | Add code… and Add to a project… use the project grant. The tab omits the old direct sector link because it bypasses that grant. The new project’s sector belongs to the job. |
+| 24, 25 | Link to and LifeOS sector | Add repo… and Add to a project… use the project grant. The tab omits the old direct sector link because it bypasses that grant. The new project’s sector belongs to the job. |
 
 ### Thread controls for the whole workspace
 
@@ -601,7 +602,7 @@ narrow window when a top bar shortcut drops out.
 | Back and Forward (11, 68) | Leading edge of the top bar. Forward appears when the visit trail allows it. Native pages keep their own Back. |
 | Sidebar toggle and resize handles (12, 13) | Activity folds the desktop list. At 760 px and below it opens a drawer and leaves the saved fold alone. The column has a set width. |
 | Tab order, Hide and Show (17, 50) | Drag or open the tab menu. Press a tab to enter it. More workspaces holds overflow and hidden tabs. |
-| Link a repo and choose a sector (24, 25) | Add code in the job’s Pages or Add to a project on a repo. The link grants access. A sector label alone grants none. |
+| Link a repo and choose a sector (24, 25) | Add repo… in the job’s Pages or Add to a project on a repo. The link grants access. A sector label alone grants none. |
 | Projects and archived projects (28–30, 40) | New thread at the head of the side column starts in the tab, and the draft's own row picks the repo. A new thread takes the repo's [home project](#a-repos-home-project). Manage in the workspace tab's menu names each repo: see [The repo's menu](#the-repos-menu). The existing project picker handles an empty folder choice. |
 | Rename and row actions (31, 32) | Double-click a thread title to rename it or use the context menu on the activity row. Access controls which actions appear. |
 | Thread menu, Recent and Archived threads (33, 45, 71) | The menu at the status line's right end keeps the thread’s commands, including Move and Open on when available, on every route with a thread list; the pane's strip shows none while the line holds it. |
@@ -614,9 +615,9 @@ narrow window when a top bar shortcut drops out.
 | Attention marks (42) | Pages and the Inbox, Masters, Computers and Outbox entries show the rail’s counts and warnings. |
 | Unused sidebar props and startup work (43, 44) | Unused props add no commands. `features/doors/Notices.tsx` reports resumed threads once and warms the editor for the selected folder. |
 | Panel and Build (46, 75) | Panel stays at the pane’s top right. Its views include Build. |
-| Work heading, workspace and Work pages (48, 64–66) | The open thread keeps its heading. Pages lists the job’s views. Across Work holds Today, All projects and Review. No side column stands beside those three, so frame.css hides their header’s Sidebar button. |
-| Outbox and Work search (49, 56, 63) | Pages → Across Work. Connections also lives here. |
-| Chats and Work Chats (51, 52) | Open Chats in the tab row. Find Work Chats below Chats when Work is on, or under Across Work. |
+| Work heading, workspace and Work pages (48, 64–66) | The open thread keeps its heading. Pages lists the job’s views. All jobs holds Today, All projects and Review. No side column stands beside those three, so frame.css hides their header’s Sidebar button. |
+| Outbox and Search jobs (49, 56, 63) | Pages → All jobs. Connections also lives here. |
+| Chats and Chats across jobs (51, 52) | Open Chats in the tab row. Find Chats across jobs below Chats when Work is on, or under All jobs. |
 | Search and Inbox (53, 54) | Search in the top bar. Inbox has a wide-screen shortcut. Pages → Docket also offers both. |
 | Notes, Masters, Computers, Mark all read, Accounts and Stats (55, 57–60) | Pages → Docket on desktop. Mark all read sits at the foot of Pages. |
 | A workspace’s Mark all read and fleet switches (19, 20) | The tab’s menu, or Thread actions at the head of Activity. |
@@ -856,7 +857,7 @@ the threads at work, then the masters at rest, then the threads at rest.
 A master at work is always shown. A tab that keeps every master it ever
 had lists forty rows and Show more threads. A title search
 lists its hits flat under each place's heading, with no group and no
-fold but the heading's own. In Chats and Work Chats the two lists keep
+fold but the heading's own. In Chats and Chats across jobs the two lists keep
 their order by last update and their one heading each; a folded master
 there still carries the Needs you mark of a thread under it, since those
 lists have no group.
@@ -1089,7 +1090,7 @@ and what needs him. Keep working, queued and waiting threads,
 open questions and approvals, unseen failures, every master and the open
 thread. Keep a result outside a batch until the reader opens it or marks it
 read. Read results leave the list once the reader moves on. Badges, unread
-counts and the separate Chats and Work Chats lists use the full set.
+counts and the separate Chats and Chats across jobs lists use the full set.
 
 A master whose own turn is over (watching, or idle) reads Running while
 any thread of its batch, at any depth, is starting, running, watching or
@@ -1826,12 +1827,12 @@ Dev server and edit from a row work there too
 ### Workspace menu commands (14–16, 18–23, 26–27)
 
 The tab menu groups all four moves under **Move**. **Hide tab** stays
-in the main menu. On a project, **Code** heads the repo submenus and
-**Add code…** when available.
+in the main menu. On a project, **Repos** heads the repo submenus and
+**Add repo…** when available.
 
 ### New workspace dialog (1–2)
 
-**Project** asks for a name and an optional sector. **Code folder**
+**Project** asks for a name and an optional sector. **Folder**
 opens the local folder picker. When Work is off or the window lacks
 permission, the Project view explains why and offers only Cancel.
 
@@ -1897,11 +1898,21 @@ every job but Purdue and one he limited. With it off, or in Classic, nothing loo
 
 ### Words
 
-The sweep of One Docket for two kinds of thread found none left after A7: "Chats" and "Work chats" name places
-outside workspaces (now spelled "Work Chats" everywhere), "New code folder…" adds a repo. They stay. The switch is now
-his limit, "Keep work and code apart", with a line under it saying what holds ("Threads do work and code"; with the
+A thread is "a thread", in "a workspace". No string he reads in One Docket, and no answer the host sends, names a kind:
+never Work thread, code thread, project thread, marked, fenced or plain thread, Work Chat, or a Work or code workspace,
+session or master. Where two things must be told apart, say what matters to him: the job's name, the repo's name, "a
+thread that reads mail", "a thread another thread started". `lib/kindWordsGuard.test.ts` holds it over this tree, the
+shared parts and the host's strings, with each exception justified in its list. A shared part whose words differ in
+Classic takes them from `lib/layoutWords.ts`: Classic's stand unless `OneApp.tsx` brings `oneDocket/words.ts`.
+
+- Threads outside workspaces are **Chats**; those that read every job's data are **Chats across jobs** (the host's
+  `CROSS_JOB_CHATS`). Pages lists what spans jobs under **All jobs**, with **Search jobs**.
+- A job's repos are **Repos**, with **Add repo…**. New workspace asks **Project** or **Folder**.
+- The message box, the access names and the type hints are one set in every thread.
+
+The switch is his limit, "Keep work and code apart", with a line under it saying what holds ("Threads do work and code"; with the
 limit on, "New threads do work or code"). In One Docket a task's start in a repo is "Start a thread in a repo…"
-(`repoThreadWords`, lib/workspacePolicy.ts); Classic keeps "Open a code thread…".
+(`repoThreadItem`); Classic keeps "Open a code thread…".
 New words: New thread and Project settings… in a heading's menu; Repo, None, Ship steps, Edit in the sheet; Ship
 steps as the editor's title.
 
@@ -1917,7 +1928,7 @@ steps as the editor's title.
    draft adds the step rather than submitting.
 8. The head names the project through two optional policy methods; Classic registers no policy.
 9. The sheet's two facts, Repo and Ship steps, share one label voice: small muted headings.
-10. "Work chats" became "Work Chats" wherever it was a label, the Away list included.
+10. "Work chats" became one label everywhere, the Away list included: "Chats across jobs" since round eleven.
 11. settings.md names a project's homes: steps in its sheet, servers, tool rules and the flip on the workspace.
 
 ### Contract changes
@@ -1949,8 +1960,8 @@ RulesDialog and MasterRulesDialog tests rerun.
 
 The door, the words, the project in the head and the project sheet are whole. From the review, left as they are:
 
-- New workspace's kind choice still says "Project | Code folder" (`NewWorkspace.tsx:68`), where "project" now means
-  the thing inside a workspace.
+- New workspace's choice says "Project | Folder" (`NewWorkspace.tsx`), where "project" now means the thing inside a
+  workspace.
 - "Project settings…" opens a sheet whose only setting is its steps; "Project…" may read truer.
 - The job's coloured dot sits before a project's name in the head; check on real data that it does not read as the
   project's own colour.

@@ -201,6 +201,9 @@ export const wordsReach = (reader: { scope?: SessionScope | null; linkFrom?: { b
  *  untitled thread from its brief (A R9-S4). Every thread the reader may open has its own title, on his screens always. */
 export const FENCED_TITLE = 'A thread kept to its job'
 
+/** The chats outside every job that read each job's data, as the host and One Docket (oneDocket/words.ts) name the place. */
+export const CROSS_JOB_CHATS = 'Chats across jobs'
+
 /** A thread's title inside a line the host writes: one line, never a tag. */
 export const titleInLine = (title: string): string => title.replace(/[<>\s]+/g, ' ').trim().slice(0, 200) || 'a thread'
 

@@ -80,9 +80,9 @@ describe('the fence', () => {
     await expect(gather(ctx, 'ws-purdue', 'missing', NOW)).rejects.toThrow('LifeOS has no such event.')
   })
 
-  it('is for a Work workspace linked to a sector, with LifeOS connected', async () => {
+  it('is for a job linked to a sector, with LifeOS connected', async () => {
     const { ctx, lifeos } = world()
-    for (const id of ['ws-bare', 'ws-code', 'nope']) await expect(gather(ctx, id, 'ev1', NOW)).rejects.toThrow('A meeting’s page is for a Work workspace linked to a LifeOS sector.')
+    for (const id of ['ws-bare', 'ws-code', 'nope']) await expect(gather(ctx, id, 'ev1', NOW)).rejects.toThrow('A meeting’s page is for a job linked to a LifeOS sector.')
     expect(lifeos.calls).toEqual([])
     lifeos.connected = false
     await expect(gather(ctx, 'ws-purdue', 'ev1', NOW)).rejects.toThrow('LifeOS is not connected on this computer.')

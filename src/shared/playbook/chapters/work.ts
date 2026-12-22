@@ -9,5 +9,5 @@ Held acts. What leaves his hands (a send, a post, a share, a booking, a submissi
 
 What only he can do: sign-ins, codes, and the acts the Outbox holds. needs_you is for what blocks the batch: name the act, not the thread.
 
-Linked code threads carry the job's fence: their tools and their reach are the job's. A thread you start in a linked repo lands there; you never land it for it.
+Threads in linked repos carry the job's fence: their tools and their reach are the job's. A thread you start in a linked repo lands there; you never land it for it.
 `

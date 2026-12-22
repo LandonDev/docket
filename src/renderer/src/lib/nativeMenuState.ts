@@ -1,3 +1,4 @@
+import { CLASSIC_WORDS, layoutWords } from "./layoutWords";
 import { pageFocused, subscribePageFocus } from "./browserPanePort";
 import { useEffect } from "react";
 // From the state's own module: a value import of the menu tree would put every row of it in the first paint.
@@ -112,6 +113,8 @@ export function menuStateOf(f: MenuFacts): MenuState {
   if (f.split) open.push("close_tab");
   if (f.today) open.push("open_today");
   if (f.masters) open.push("open_masters");
+  // Not a toggle: the row's second name, for a layout that calls the search by another.
+  if (layoutWords().search !== CLASSIC_WORDS.search) open.push("search_work");
   if (f.fullScreen === "open") open.push("full_screen");
   else if (!f.fullScreen) disabled.push("full_screen");
   if (!f.dockUsable) disabled.push("toggle_terminal");

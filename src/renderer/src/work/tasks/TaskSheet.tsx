@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../components/ui/sheet";
 import { Region } from "../../components/bones";
 import { openUrl } from "../../lib/native";
-import { useRepoThreadWords } from "../../lib/workspacePolicy";
+import { layoutWords } from "../../lib/layoutWords";
 import { formatDue, formatTaskDue } from "work-kit/views/lib/format";
 import type { Task } from "./client";
 import { openTaskThread, useLiveLink } from "./links";
@@ -86,7 +86,6 @@ type Full = NonNullable<Detail>["task"];
 
 /** The sheet once the task is known: its facts, the words it came from, its notes, and its presses or its state. */
 function TaskBody({ full, detail, threadId, projectOf, onClose, onStart, onDone, heldWords, onCode }: Omit<Props, "useThread"> & { full: Full; detail: Detail | undefined; threadId: string | null | undefined; heldWords: string | null }) {
-  const repoThread = useRepoThreadWords();
   // The window's one minute clock, as the list reads it: a sheet open past midnight stops saying "Today".
   const now = useMinute();
   const closed = closedWords(full.status, detail?.task.completedAt, now);
@@ -148,7 +147,7 @@ function TaskBody({ full, detail, threadId, projectOf, onClose, onStart, onDone,
           </Button>
         </Tip>
         <Button size="sm" variant="ghost" onClick={() => (onClose(), onCode(full))}>
-          {repoThread.item}
+          {layoutWords().repoThreadItem}
         </Button>
       </div>
       )}

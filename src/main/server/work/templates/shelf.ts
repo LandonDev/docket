@@ -45,7 +45,7 @@ export interface WorkspaceRow {
   sector: string | null
 }
 
-export const NO_WORKSPACE = 'That workspace is not a Work workspace on this computer.'
+export const NO_WORKSPACE = 'That workspace is not a job on this computer.'
 export const OUT_OF_REACH = "That workspace's folder is outside what this key may reach."
 
 /** The Work workspace of this id on this host. Throws for any other. */

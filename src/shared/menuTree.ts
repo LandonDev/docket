@@ -28,7 +28,8 @@ export interface MenuCommand {
   desktopOnly?: true
   /** Two labels: `show` normally, `hide` while the window names the id in
    *  `MenuState.open` (Show/Hide on a toggle; Close Tab/Close Pane on ⌘W,
-   *  open while the focused tab is split). `label` is the `show` one. */
+   *  open while the focused tab is split; Search Work/Search Jobs, named while
+   *  One Docket runs). `label` is the `show` one. */
   toggle?: { show: string; hide: string }
   /** A checkbox row, ticked while the window names the id true in `MenuState.checked`. */
   checkbox?: true
@@ -186,7 +187,7 @@ export const MENU_TREE: MenuSection[] = [
     items: [
       cmd('open_search', 'Search…', 'CmdOrCtrl+K'),
       // Work search: the page owns the key (a code editor keeps ⌘⇧K for Delete Line), and the row is Work's own.
-      cmd('search_work', 'Search Work…', 'CmdOrCtrl+Shift+K', { pageKey: true, workOnly: true }),
+      { ...cmd('search_work', 'Search Work…', 'CmdOrCtrl+Shift+K', { pageKey: true, workOnly: true }), toggle: { show: 'Search Work…', hide: 'Search Jobs…' } },
       cmd('go_to_file', 'Go to File…', 'CmdOrCtrl+P'),
       cmd('go_to_symbol', 'Go to Symbol…', 'CmdOrCtrl+Shift+O'),
       cmd('show_hierarchy', 'Type Hierarchy', 'CmdOrCtrl+T'),

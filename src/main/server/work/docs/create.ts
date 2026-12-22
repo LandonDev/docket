@@ -38,7 +38,7 @@ export async function makeDoc(ctx: ToolCtx, a: { title: string; project?: string
     where = projectId ? `a LifeOS document in the project` : 'a LifeOS document in this job'
   } else {
     const folder = workspaceFolder(ctx, ctx.scope.workspaceId)
-    if (!folder) throw new Error(sector ? 'LifeOS is not connected on this computer, and this thread has no workspace folder to keep a document in.' : 'A Work Chat has no folder to keep a document in. Make it from a thread of a Work workspace.')
+    if (!folder) throw new Error(sector ? 'LifeOS is not connected on this computer, and this thread has no workspace folder to keep a document in.' : "This chat is in no job, so it has no folder to keep a document in. Make it from a job's thread.")
     const path = save ?? freePath(folder, a.title)
     if (sharedOf(ctx, { at: 'file', host: ctx.host, path })) throw new Error("This workspace's folder is a place other people can open, so a thread does not make a document there.")
     const blank = blankOf('tcdoc')

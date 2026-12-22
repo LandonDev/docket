@@ -10,6 +10,7 @@
  * iframes or CSS rewriting. Both embed out/renderer/assets/*.css when present;
  * --fresh compiles the app's own stylesheet from source in the built one's
  * place (about a second), so a class or a token newer than the build draws;
+ * --one-docket draws a shared part with One Docket's words (lib/layoutWords.ts), as its root sets them;
  * a page under src/hosted gets its own sheet (guest.css) compiled the same way.
  * Adjacent component.fixtures.tsx carries [{ name, props, prepare?, now? }] (the
  * export-specific array, then the default, `fixtures`, or the first array).
@@ -273,13 +274,14 @@ async function main(): Promise<void> {
       'shot-widths': { type: 'string' },
       out: { type: 'string', default: '/tmp/ui-preview' },
       shot: { type: 'boolean', default: false },
-      fresh: { type: 'boolean', default: false }
+      fresh: { type: 'boolean', default: false },
+      'one-docket': { type: 'boolean', default: false }
     }
   })
   const [target] = positionals
   const match = target?.match(/^(.+)#([^#]+)$/)
   if (positionals.length !== 1 || !match) {
-    throw new Error('Usage: bun scripts/ui-preview.ts <module>#<export> [--props \'<json>\'] [--width 480] [--out <dir>] [--shot] [--shot-widths 864,400] [--fresh]')
+    throw new Error('Usage: bun scripts/ui-preview.ts <module>#<export> [--props \'<json>\'] [--width 480] [--out <dir>] [--shot] [--shot-widths 864,400] [--fresh] [--one-docket]')
   }
   const width = Number(values.width)
   if (!Number.isSafeInteger(width) || width <= 0) throw new Error('--width must be a positive integer')
@@ -296,6 +298,10 @@ async function main(): Promise<void> {
   documentWindow()
   // Skullet rides a chunk of its own: in hand before the first render, so a region draws its bones in it.
   await (await import('../src/renderer/src/components/bones')).bonesReady()
+  if (values['one-docket']) {
+    const { setLayoutWords } = await import('../src/renderer/src/lib/layoutWords')
+    setLayoutWords((await import('../src/renderer/src/oneDocket/words')).ONE_WORDS)
+  }
   const module = await import(pathToFileURL(modulePath).href)
   if (typeof module.previewClock === 'number') {
     const clock = module.previewClock

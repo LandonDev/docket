@@ -96,7 +96,7 @@ describe('work_search', () => {
     const { text } = await run(rig, 't-chat', [perJob('mail')])
     expect(text).toContain('Budget in Purdue')
     expect(text).toContain('Budget in Cosmic')
-    expect(text).toMatch(/Budget in a chat.*Work Chats/)
+    expect(text).toMatch(/Budget in a chat.*Chats across jobs/)
     expect(text).toMatch(/Budget in Purdue \(Purdue\)/)
   })
   it('tells a thread with no reach it has nothing to search, and asks no source', async () => {

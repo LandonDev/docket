@@ -36,6 +36,7 @@ import { SummaryList, type SummaryRow } from "./SummaryList";
 import { aheadTime, doneWords, itemKey, resultsHead, type RowResult } from "./waiting";
 import { SAMPLE_NOW, SAMPLE_SECTIONS } from "./samples";
 import { RequestCardBones } from "../../surfaces/transcript/cardWaits";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * A thread's request for his press (docs/DESIGN.md "The Outbox", "A
@@ -392,8 +393,8 @@ function RequestFacts({ request, onOpenSession }: { request: HostRequest; onOpen
   const workspaces = useWorkspaces();
   const job =
     !request.workspaceId || request.workspaceId === WORK_CHATS_KEY
-      ? "Work Chats"
-      : (workspaces.find((w) => w.environmentId === request.environmentId && w.id === request.workspaceId)?.name ?? "A Work workspace");
+      ? layoutWords().chats
+      : (workspaces.find((w) => w.environmentId === request.environmentId && w.id === request.workspaceId)?.name ?? layoutWords().aWorkspace);
   const title = storeTitleOf(request.sessionId);
   const from = title ? (
     onOpenSession ? (

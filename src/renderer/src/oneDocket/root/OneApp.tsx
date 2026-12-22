@@ -23,6 +23,11 @@ import { GoActions } from "../features/justGo";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import { bindRunning, warmRunningChunks } from "../features/running/bind";
 import Frame from "../frame/Frame";
+import { setLayoutWords } from "../../lib/layoutWords";
+import { ONE_WORDS } from "../words";
+
+// Before anything draws: what shared parts call a place in this layout.
+setLayoutWords(ONE_WORDS);
 
 const masterPageChunk = defineChunk("masterPage", () => import("../features/master/MasterPage"));
 const masterPlanChunk = defineChunk("masterPlan", () => import("../../surfaces/threads/master/runPlan/MasterPlan"));

@@ -102,7 +102,7 @@ async function show() {
 it("marks only the chat home with a running loose thread", async () => {
   render(<Pages ports={{ ...ports(), running: new Map([["workChats", 1]]) }} />);
   await show();
-  expect(button("Open Work Chats").querySelector("[data-state=working]")).toBeTruthy();
+  expect(button("Open Chats across jobs").querySelector("[data-state=working]")).toBeTruthy();
   expect(button("Open Chats").querySelector("[data-state=working]")).toBeNull();
 });
 
@@ -410,12 +410,12 @@ it("mixes job pages and repo changes and only writes stars under the project", a
   const changes = button("Open Changes in Code");
   expect(changes.closest("li")?.contains(button("Remove Code"))).toBe(true);
   const section = changes.closest("section")!;
-  expect(section.getAttribute("aria-label")).toBe("Code");
+  expect(section.getAttribute("aria-label")).toBe("Repos");
   expect(section.previousElementSibling?.querySelector("h3")?.textContent).toBe(job.name);
-  expect(section.nextElementSibling?.querySelector("h3")?.textContent).toBe("Across Work");
+  expect(section.nextElementSibling?.querySelector("h3")?.textContent).toBe("All jobs");
   expect(screen.queryByText("Code", { selector: "li span" })).toBeNull();
   expect(button("Open Mail")).toBeTruthy();
-  expect(button("Add code…")).toBeTruthy();
+  expect(button("Add repo…")).toBeTruthy();
   expect(button("Pin Changes in Code").hasAttribute("disabled")).toBe(true);
   const stop = workspaceLayout.start({
     connected: true, onOpen: () => () => {}, onPush: () => () => {},
@@ -434,7 +434,7 @@ it("mixes job pages and repo changes and only writes stars under the project", a
   await waitFor(() => expect(api.workspaceLinks?.remove).toHaveBeenCalledOnce());
   fireEvent.change(screen.getByLabelText("Find a page"), { target: { value: "Changes" } });
   expect(screen.getAllByLabelText("Open Changes in Code")).toHaveLength(1);
-  expect(screen.queryByText("Add code…")).toBeNull();
+  expect(screen.queryByText("Add repo…")).toBeNull();
   expect(screen.getAllByLabelText("Remove Code")).toHaveLength(1);
   fireEvent.click(button("Open Changes in Code"));
   expect(await screen.findByRole("dialog", { name: "Changes in Code" })).toBeTruthy();
@@ -454,14 +454,14 @@ it("uses the Code section to add a repo and enter the folded tab", async () => {
   api.workspaceLinks = { identity: api.identity, links: [], state: () => "ready", add, remove: vi.fn(), retry: vi.fn() };
   render(<Pages ports={api} />);
   await show();
-  fireEvent.click(button("Add code…"));
+  fireEvent.click(button("Add repo…"));
   fireEvent.click(await screen.findByRole("checkbox", { name: "Code" }));
   fireEvent.click(button("Add"));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "workspace", workspaceKey: "code:box:repo" }));
   expect(add).toHaveBeenCalledOnce();
 });
 
-it("uses the native Work search, connection, load and account actions", async () => {
+it("uses the native Search jobs, connection, load and account actions", async () => {
   const { onWorkSearch } = await import("../../../lib/workSearchPort");
   const search = vi.fn();
   const stop = onWorkSearch(search);
@@ -657,7 +657,7 @@ it("opens project settings from Pages and reports another copy without a pretend
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(screen.getAllByText("Operations")).toHaveLength(1);
   expect(settings.textContent).toContain("Sector Purdue");
-  expect(screen.queryByRole("heading", { name: "Code" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Repos" })).toBeNull();
   expect(settings.textContent).toContain("Lives on the box");
   expect(settings.textContent).not.toContain("Lives on Office");
   expect(settings.textContent).toContain("A second copy");

@@ -346,7 +346,7 @@ describe('deciding a proposal', () => {
     const rule = await call<HouseRule>('work.rules.add', { workspaceId: 'ws-purdue', text: 'Sign as the director' })
     await expect(call('work.rules.edit', { id: rule.id, text: 'Sign as the dean' }, model)).rejects.toThrow('only the owner')
     await expect(call('work.rules.remove', { id: rule.id }, model)).rejects.toThrow('only the owner')
-    await expect(call('work.rules.add', { workspaceId: 'ws-code', text: 'x' })).rejects.toThrow('only a Work workspace')
+    await expect(call('work.rules.add', { workspaceId: 'ws-code', text: 'x' })).rejects.toThrow('only a job')
     expect(rules.tools!(scope('t1')).map((t) => t.name)).toEqual(['voice_examples'])
   })
 })

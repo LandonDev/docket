@@ -59,7 +59,7 @@ try {
   run.note(`shelf: ${first.templates.map((t) => t.id).join(', ') || '(empty)'}`)
   const starters = first.templates.filter((t) => t.where === 'starter')
   run.check('the shelf answers over the wire, with our starters for the job and for every job', starters.some((t) => t.id.startsWith('starter:ref/')) && starters.some((t) => t.id.startsWith('starter:any/')), first.templates.map((t) => t.id).join(', '))
-  run.check('a workspace that is none is refused in words', (await refused(run.call('work.templates.list', { workspaceId: 'nope' }))).includes('not a Work workspace'))
+  run.check('a workspace that is none is refused in words', (await refused(run.call('work.templates.list', { workspaceId: 'nope' }))).includes('is not a job'))
 
   // His own template for the job: a Word file whose field Word split over three runs, put in the job's Templates folder as he would.
   mkdirSync(join(folder, 'Templates'), { recursive: true })

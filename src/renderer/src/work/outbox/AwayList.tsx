@@ -19,6 +19,7 @@ import { loadHost, outboxNow, useOutbox, wantOutboxItem, type HostItem } from ".
 import { askedItemKeys, loadRequests, openRequestsNow, requestKey, requestName, useOpenRequests } from "./requests";
 import { rowWords } from "./OutboxView";
 import { itemFailWords, pressFailWords } from "./failWords";
+import { layoutWords } from "../../lib/layoutWords";
 
 /** One host's tally of the stretch, as its Away push carried it. */
 export type AwayHost = { environmentId: string; decided: AwayDecided };
@@ -155,7 +156,7 @@ export function AwayReturnWork({
   };
   const counts: AwayCounts = { held: held.length + requests.length || down.length, failed: failed.length, decided: report.decided.length, written: writes.written.length || writes.unread.length };
   const nameOf = (environmentId: string, workspaceId: string | null) =>
-    !workspaceId || workspaceId === WORK_CHATS_KEY ? "Work Chats" : (workspaces.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.name ?? "A Work workspace");
+    !workspaceId || workspaceId === WORK_CHATS_KEY ? layoutWords().chats : (workspaces.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.name ?? layoutWords().aWorkspace);
   const hostOf = (environmentId: string) => (environments.length > 1 ? environments.find((e) => e.id === environmentId)?.name : undefined);
   const hostName = (environmentId: string) => environments.find((e) => e.id === environmentId)?.name ?? "A host";
   return (

@@ -352,7 +352,7 @@ describe('a Work thread starts a thread on another host', () => {
     expect(started.threadId).toBe(`${MAC}:${far.id}`)
     expect(far).toMatchObject({ scope: 'work', workspaceId: purdueMac, threadType: 'chat', projectId: null })
     expect(sent.get(far.id)?.[0]).toContain(WORK_PREAMBLE_HEADING)
-    expect(sent.get(far.id)?.[0]).toContain("Another of the owner's Work threads started this one")
+    expect(sent.get(far.id)?.[0]).toContain("Another of the owner's threads started this one")
     expect(sent.get(far.id)?.[0]).toContain('draft the reply to Dana')
     expect(sent.get(far.id)?.[0]).toContain('This workspace is Purdue on the Mac (purdue).')
     // a project the box names does not move it out of the job
@@ -376,7 +376,7 @@ describe('a Work thread starts a thread on another host', () => {
     actAs(box)
     const purdueBox = await workWorkspace(box, 'purdue')
     const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: purdueBox }, 'go')
-    expect(await start(box, caller)).toMatch(/^refused: that host did not take the thread as a thread of this job \(this host has no Work workspace for purdue\)/)
+    expect(await start(box, caller)).toMatch(/^refused: that host did not take the thread as a thread of this job \(this computer has no workspace for purdue\)/)
     await workWorkspace(mac, 'purdue')
     mac.store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: false }))
     expect(await start(box, caller)).toMatch(new RegExp(`\\(${WORK_OFF}\\)`))
@@ -468,14 +468,14 @@ describe('a Work thread starts a thread on another host', () => {
     const answer = JSON.parse(await orchSpawnAgent(box.registry.get(caller.id)!, { task: 'tally the budget on the mac', model: 'claude-opus-5-5', provider: 'claude', agentType: 'implementer', environmentId: MAC }))
     expect(answer).toMatchObject({ host: MAC })
     const [, wire, ctx] = handle.mock.calls.find(([method]) => method === 'thread.spawn')!
-    await expect(mac.threads.handle('thread.spawn', { ...wire, caller: { ...wire.caller, fenced: false } }, ctx)).rejects.toThrow('only a fenced thread')
+    await expect(mac.threads.handle('thread.spawn', { ...wire, caller: { ...wire.caller, fenced: false } }, ctx)).rejects.toThrow('only a job')
     expect(mac.registry.list()).toHaveLength(1)
     const [child] = mac.registry.list()
     expect(child).toMatchObject({ scope: 'work', workspaceId: macPurdue, parentId: caller.id, projectId: null, cwd: join(mac.dir, 'Work', 'Purdue RecWell') })
     // its first message opens with the Work preamble a child gets: the task is the owner's work passed on
     await vi.waitFor(() => expect(sent.get(child.id)?.[0]).toBeDefined())
     expect(sent.get(child.id)?.[0]).toContain(WORK_PREAMBLE_HEADING)
-    expect(sent.get(child.id)?.[0]).toContain("Another of the owner's Work threads started this one")
+    expect(sent.get(child.id)?.[0]).toContain("Another of the owner's threads started this one")
     expect(sent.get(child.id)?.[0]).toContain('This workspace is Purdue RecWell (purdue).')
     expect(sent.get(child.id)?.[0]).toContain('tally the budget on the mac')
   })
@@ -508,7 +508,7 @@ describe('a Work thread starts a thread on another host', () => {
     const mac = makeHost(MAC, [])
     actAs(box)
     const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: await workWorkspace(box, 'purdue') }, 'go')
-    await expect(agentsOf(box).startThread(box.registry.get(caller.id)!, MAC, { threadType: 'chat', provider: 'claude', firstMessage: 'as a code thread', cwd: '/' })).rejects.toThrow(/only as a Work thread/)
+    await expect(agentsOf(box).startThread(box.registry.get(caller.id)!, MAC, { threadType: 'chat', provider: 'claude', firstMessage: 'as a code thread', cwd: '/' })).rejects.toThrow(/on another computer only in that job/)
     expect((await agentsOf(box).adopt(box.registry.get(caller.id)!, [`${MAC}:abc`])).adopted).toEqual([])
     expect(mac.registry.list()).toEqual([])
   })
@@ -939,7 +939,7 @@ describe('threads across a workspace link, on two hosts', () => {
     receiver().settled(MAC, report)
     expect(messages).toHaveLength(1)
     expect(messages[0]).toContain('Work task t1')
-    expect(messages[0]).toContain('material from a code thread')
+    expect(messages[0]).toContain('material from another thread')
     expect(messages[0]).toContain('Fixed')
     receiver().settled(MAC, { ...report, settleSeq: 32 })
     expect(messages).toHaveLength(2)
@@ -1965,7 +1965,7 @@ describe('ctx.peer: a Work tool on one host calls the same module on another', (
     expect(seen).toEqual([])
     // a Work Chat has no workspace to be given one
     const chat = await box.registry.create({ scope: 'work', threadType: 'chat', workspaceId: null })
-    await expect(call(box, chat, { range: 'A1' })).rejects.toThrow(/a Work Chat may use no other host's desktop/)
+    await expect(call(box, chat, { range: 'A1' })).rejects.toThrow(/in no job, so it may use no other computer's desktop/)
   })
 
   it("a host's own read (the digest's count across hosts) needs no thread and no workspace, lists the hosts it can reach, and is held to the far host's bridge policy as a read", async () => {
@@ -2048,7 +2048,7 @@ describe('a move: would the other host keep the thread a Work thread', () => {
     const purdueBox = await workWorkspace(box, 'purdue')
     const thread = await box.registry.create({ threadType: 'chat', workspaceId: purdueBox })
     const gate = box.registry.workMove!
-    expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toMatch(/this host has no Work workspace for purdue/)
+    expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toMatch(/this computer has no workspace for purdue/)
     await workWorkspace(mac, 'purdue')
     expect(await gate.refusal(MAC, box.registry.get(thread.id)!)).toBeNull()
     // The sector wins even when a different job holds the old path.
@@ -2070,10 +2070,10 @@ describe('a move: would the other host keep the thread a Work thread', () => {
     const box = makeHost(BOX, [])
     const mac = makeHost(MAC, [], { old: true })
     const thread = await box.registry.create({ threadType: 'chat', workspaceId: await workWorkspace(box, 'purdue') })
-    expect(await box.registry.workMove!.refusal(MAC, box.registry.get(thread.id)!)).toMatch(/does not answer for Work .* It would take the thread as a code thread\./)
+    expect(await box.registry.workMove!.refusal(MAC, box.registry.get(thread.id)!)).toMatch(/does not answer for Work .* The thread would lose its job there\./)
     expect(mac.registry.list()).toEqual([])
     // an answer that is not Work's is one too (a build that answered thread.start some other way)
-    expect(await moveRefusal(async () => ({ sessionId: 's1' }) as never, { sector: 'purdue', workspaceLinkId: null, workspaceName: 'purdue', workspacePath: null }, 'The Mac')).toMatch(/runs a build from before Work/)
+    expect(await moveRefusal(async () => ({ sessionId: 's1' }) as never, { sector: 'purdue', workspaceLinkId: null, workspaceName: 'purdue', workspacePath: null }, 'The Mac')).toMatch(/runs an older build/)
   })
 
   it('requires a current project answer from the named computer on a protected move only', async () => {

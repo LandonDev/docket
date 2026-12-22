@@ -618,7 +618,7 @@ function inlineReference(text: string, tokens: string[], title: string, digest: 
 const STOP_MARK = 'stop-mark:'
 
 /** Why a marked thread left in a shared checkout by an older version takes no turn (R2-S4). */
-export const LEGACY_SHARED_MARKED = 'This thread ran in a folder code threads share. Start a new one from the job.'
+export const LEGACY_SHARED_MARKED = 'This thread ran in a folder other threads share. Start a new one from the job.'
 
 /**
  * A reference to a thread on another host: its digest (read there) lands in
@@ -4572,7 +4572,7 @@ export class SessionRegistry {
   private async createWorkspaceNow(path: string, key: string, name: string | undefined, opts: { linkId?: string; kind?: 'work'; sector?: string | null; home?: string }): Promise<WorkspaceMeta> {
     const existing = this.store.listWorkspaces().find((w) => workspacePathKey(w.path) === key)
     // A folder is one workspace: a Work create never turns a code workspace's folder into a job.
-    if (existing && opts.kind === 'work' && workspaceKindOf(existing) !== 'work') throw new Error(`${existing.name} is a code workspace at that folder`)
+    if (existing && opts.kind === 'work' && workspaceKindOf(existing) !== 'work') throw new Error(`${existing.name} is a repo's workspace at that folder`)
     if (existing) return existing
     // The Work switch decides whether a Work thing can be made (work/scope.ts); the row decides everything after.
     if (opts.kind === 'work' && !workEnabled(this.store)) throw new WorkRefused(WORK_OFF)

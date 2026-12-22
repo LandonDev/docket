@@ -84,13 +84,13 @@ it("holds unavailable actions without naming a computer and hides host actions o
   vi.mocked(registry.holds).mockReturnValue(true);
   vi.mocked(access.linkMay).mockReturnValue(false);
   const readOnly = workspaceMenu(tab, { ...model, state: () => "readonly" }, [], true);
-  expect(JSON.stringify(readOnly)).not.toMatch(/Rename|Customize|Remove|Mark all|Pause all|Add code/);
+  expect(JSON.stringify(readOnly)).not.toMatch(/Rename|Customize|Remove|Mark all|Pause all|Add repo/);
 });
 
 it("labels the repo and Add code group only when there are code actions", () => {
   const rows = menu();
-  const label = { kind: "label", label: "Code" };
-  const start = rows.findIndex(row => row.kind === "label" && row.label === "Code");
+  const label = { kind: "label", label: "Repos" };
+  const start = rows.findIndex(row => row.kind === "label" && row.label === "Repos");
   expect(start).toBeGreaterThanOrEqual(0);
   expect(rows[start + 1]).toMatchObject({ kind: "sub", label: "Cart" });
   expect(rows[start + 2]).toMatchObject({ id: "add-code" });

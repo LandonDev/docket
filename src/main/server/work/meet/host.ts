@@ -13,7 +13,7 @@ import { answersWithheld, MEET_WITHHELD_WORDS } from './withhold'
 /** The LifeOS sector of one of this host's Work workspaces; a refusal when it is none or is linked to no sector. */
 export function sectorOfWorkspace(ctx: Pick<WorkCtx, 'db'>, workspaceId: string): string {
   const row = ctx.db.prepare("SELECT sector FROM workspaces WHERE id = ? AND kind = 'work'").get(workspaceId) as { sector?: string | null } | undefined
-  if (!row) throw new MeetError('That is not a Work workspace of this computer.')
+  if (!row) throw new MeetError('That is not a job on this computer.')
   if (!row.sector) throw new MeetError('This workspace is linked to no LifeOS sector.')
   return row.sector
 }

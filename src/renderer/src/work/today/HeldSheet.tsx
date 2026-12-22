@@ -14,6 +14,7 @@ import { HeldDetail, rememberOutboxTab } from "../outbox/OutboxView";
 import { outboxNow, useOutbox, type HostItem } from "../outbox/store";
 import { heldKey, placeOf } from "./held";
 import { advanceHeld, leave, openHeld, todayNow, useTodayState } from "./store";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * A held item whole, over Today (docs/DESIGN.md "Today"): a sheet from the
@@ -48,7 +49,7 @@ export function HeldSheet() {
     if (at !== -1) runOrder = waiting.filter((i) => needsHim(i) || i === waiting[at]).map(heldKey);
   }, [at, waiting]);
   // The place as the item's row names it (held.ts `placeOf`).
-  const workspace = (i: HostItem): string => placeOf(i, (environmentId, workspaceId) => workspaces.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.name) ?? "A Work workspace";
+  const workspace = (i: HostItem): string => placeOf(i, (environmentId, workspaceId) => workspaces.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.name) ?? layoutWords().aWorkspace;
   const host = (i: HostItem): string => environments.find((e) => e.id === i.environmentId)?.name ?? "A host";
   return (
     <Sheet open={key !== null} onOpenChange={(open) => (open ? undefined : openHeld(null))}>

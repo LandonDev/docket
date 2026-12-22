@@ -9,6 +9,7 @@ import { downWords } from "../../work/shell/lifeosDown";
 import { connectingWords } from "../../work/shell/lifeosWords";
 import { asksNetwork, busy, rowsOf, withLifeosLine } from "../../work/search/model";
 import type { WorkResult } from "./scope";
+import { layoutWords } from "../layoutWords";
 
 // `made`: what threads made (Resources), a kind of file as Files keeps it.
 const kinds = ["task", "mail", "project", "file", "doc", "made"];
@@ -67,10 +68,10 @@ export function useWorkResults(parsed: ParsedQuery, access: string, scope: strin
   const workOnly = !!scope && parsed.types?.every((type) => type === "mail" || type === "task");
   let issue = model?.quiet[0]?.line ?? null;
   if (!issue && workOnly && text) {
-    if (text.length > SEARCH_TEXT_MAX) issue = `Use up to ${SEARCH_TEXT_MAX} characters to search Work.`;
-    else if (parsed.project) issue = "Remove the project filter to search Work.";
-    else if (!controller) issue = "Work search is unavailable on the selected computers.";
-    else if (!asksNetwork(text)) issue = "Type at least two characters to search all of Work.";
+    if (text.length > SEARCH_TEXT_MAX) issue = layoutWords().searchTooLong(SEARCH_TEXT_MAX);
+    else if (parsed.project) issue = layoutWords().searchFiltered;
+    else if (!controller) issue = layoutWords().searchAway;
+    else if (!asksNetwork(text)) issue = layoutWords().searchShort;
   }
   return { hits, searching: !!model && (!model.gen || busy(model)), issue };
 }

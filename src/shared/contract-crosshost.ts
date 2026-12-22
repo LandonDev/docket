@@ -309,12 +309,12 @@ export const ThreadStartArgsSchema = z
   wip: z.object({ project: z.string().min(1).max(200), thread: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).optional()
   })
   .superRefine((args, ctx) => {
-    if (args.work && args.firstMessage !== '') ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a Work call leaves firstMessage empty' })
+    if (args.work && args.firstMessage !== '') ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a call for a job leaves firstMessage empty' })
     if (args.link && args.link.kind !== 'work' && (args.work || args.firstMessage !== '')) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a start across a link leaves firstMessage empty' })
     if (args.link?.kind === 'task' &&
         (!args.masterId || !args.childId || args.masterHost !== args.link.from.host || args.planPath || args.wip || args.project || args.workRoot || args.cwd !== '/'))
       ctx.addIssue({ code: 'custom', path: ['link'], message: 'a linked task needs a batch child and carries no local paths' })
-    if (args.link?.kind === 'work' && args.work?.kind !== 'start') ctx.addIssue({ code: 'custom', path: ['link'], message: "a code thread's start of a Work thread rides work: {kind: 'start'}" })
+    if (args.link?.kind === 'work' && args.work?.kind !== 'start') ctx.addIssue({ code: 'custom', path: ['link'], message: "a repo thread's start in a job rides work: {kind: 'start'}" })
     if (!args.work && !args.link && args.firstMessage.length < 1) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a thread starts with a message' })
   })
 export type ThreadStartArgs = z.infer<typeof ThreadStartArgsSchema>

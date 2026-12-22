@@ -6,7 +6,8 @@ press. The plan is `.temp-code/plans/project.md` and its contracts are
 `.temp-code/plans/work-architecture.md`; section numbers (§) below point
 there.
 
-**This file is the frame, and what a Work thread is.** The switch,
+**This file is the frame, and what a job's thread is** (`scope: 'work'` in the
+code, "Work thread" below; to him it is a thread). The switch,
 the core columns, the shared types, the module list, the context the modules
 share, one entry per pillar in every closed list, the tool mount and the two
 build entries; and on that, Work workspaces, Work Chats and Work threads on

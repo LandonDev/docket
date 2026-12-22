@@ -35,7 +35,7 @@ export interface DropRow {
 
 export const NUDGE_ROUTINE = 'Nudge mail with no reply'
 const NOT_A_PERSON = 'only a person can start a nudge or change Waiting on'
-const NOT_WORK = 'Waiting on is for a Work workspace with a sector'
+const NOT_WORK = 'Waiting on is for a job with a LifeOS sector'
 const OTHER_SECTOR = "That mail is not in this workspace's sector"
 
 const who = (to: WaitRow['waiting']['to']): string => {

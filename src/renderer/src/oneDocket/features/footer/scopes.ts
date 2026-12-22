@@ -3,6 +3,7 @@ import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
 import { workspaceByPath } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceRef } from "../../ports";
 import { ownerTab } from "../../identity";
+import { ONE_WORDS } from "../../words";
 
 export type Owner = {
   environmentId: string;
@@ -21,9 +22,9 @@ export type Scope = {
 };
 
 function home(work: boolean): Scope {
-  const label = work ? "Work Chats" : "Chats";
+  const label = work ? ONE_WORDS.chats : "Chats";
   const key = work ? "workChats" : "chats";
-  return { key, choice: key, label, place: label + " outside workspaces" };
+  return { key, choice: key, label, place: work ? label : label + " outside workspaces" };
 }
 
 const localKey = (env: string, id: string) => JSON.stringify([env, id]);

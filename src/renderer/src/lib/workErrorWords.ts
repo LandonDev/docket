@@ -76,7 +76,8 @@ const RULES: Rule[] = [
   [/did not start on this host|^not built\b|is not built yet|no handler for/i, (c) => `This part of Work is not running on ${c.host}. Look under Settings, Connections; if the two computers run different versions, update both.`],
   [/^(unknown|no such) workspace\b/i, (c) => `This workspace is no longer on ${c.host}.`],
   [/^(there is )?no canvas item\b/i, () => "This tab is no longer open. Open the file again from Files."],
-  [/^not a work workspace\b|^unknown thread\b/i, () => "The thread or workspace this belongs to is gone. Open it again from Work."],
+  // The canvas store's (work/canvas/store.ts), and what an older host says for the same.
+  [/^no such job here\b|^not a work workspace\b|^unknown thread\b/i, () => "The thread or workspace this belongs to is gone. Open it again from Work."],
   // The disk, by errno: the file's own words, never the path.
   // A line that starts with it reaches here capitalized (`refusalWords`): "Spawn osascript ENOENT".
   // The computer first, so the sentence reads whole for any name it gets ("This Mac", "The box", "That computer").

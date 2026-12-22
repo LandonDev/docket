@@ -44,7 +44,7 @@ vi.mock("../frame/Frame", () => ({
   default: ({ actions, park, setActivityOpen }: FrameProps) => (
     <>
       <button onClick={() => actions.chats()}>Chats</button>
-      <button onClick={() => actions.workChats()}>Work Chats</button>
+      <button onClick={() => actions.workChats()}>Chats across jobs</button>
       <button onClick={() => actions.thread("a", 18, 73)}>Thread</button>
       <button onClick={() => park(true)}>Overview</button>
       <button onClick={() => { park(false); setActivityOpen(true); }}>Activity</button>
@@ -73,7 +73,7 @@ it("routes both chat doors and a thread through the rail and keeps the same pane
   fireEvent.change(pane, { target: { value: "draft" } });
   const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   press("Chats");
-  press("Work Chats");
+  press("Chats across jobs");
   press("Thread");
   expect(rail.onOpenChats).toHaveBeenCalledOnce();
   expect(rail.onOpenWorkChats).toHaveBeenCalledOnce();

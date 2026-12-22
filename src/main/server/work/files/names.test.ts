@@ -222,6 +222,6 @@ describe('the fence', () => {
   })
 
   it('answers no workspace that is not on this host', async () => {
-    await expect(call('work.files.names', { workspaceId: 'far', text: 'x' })).rejects.toThrow('No such Work workspace on this host.')
+    await expect(call('work.files.names', { workspaceId: 'far', text: 'x' })).rejects.toThrow('No such job on this computer.')
   })
 })

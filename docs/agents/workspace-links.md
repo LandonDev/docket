@@ -1,8 +1,10 @@
-# Workspace links: a job joined to code workspaces
+# Workspace links: a job and its repos
 
-He links a Work workspace (a job) to one or more code workspaces, and a code workspace to one or more jobs. Every
-thread reads every other ("Who reads what"). Across a link a code thread reads the job's things, and a thread on either
-side can start, message and wait on threads of the other. A Work master runs the code threads it starts there as
+A thread is a thread: in a job or in one of the job's repos, it does work and code. He links a job to one or more
+repos, and a repo to one or more jobs. Every thread reads every other ("Who reads what"). A repo's thread reads its
+job's things, and a thread on either side can start, message and wait on threads of the other. The code tells them
+apart by where a thread's row lives (`scope`, `linkFrom`), and this file says "Work thread", "marked thread" and
+"project thread" for those rows; no sentence he reads does (one-docket.md, "Words"). A Work master runs the code threads it starts there as
 a code master runs a batch: they plan, land through `merge_branch` and sit on its board. Only his press makes or
 removes a link. No start, message, wait or job tool reaches a workspace that is not linked. The plan was `.temp-code/plan-qATZtguzDOnA.md`.
 
@@ -754,10 +756,10 @@ no grant or Outbox item. Away, automatic approval, a tool, a peer and
 a read key cannot apply or undo it. A home without receipt support
 must update before it can accept a proposal from the card.
 
-## Add code
+## Add repos
 
 In [One Docket](one-docket.md#workspace-routes), open a job and choose
-**Pages → Code → Add code…**. Tick one or more repos. Starting from a standalone
+**Pages → Repos → Add repo…**. Tick one or more repos. Starting from a standalone
 repo, open its tab menu, choose **Add to a project…** and pick the job.
 The dialog names both sides and says what the threads can do. Press **Add**
 to grant access. Leaving the dialog changes nothing.
@@ -771,7 +773,7 @@ one removal fails, retry to remove the rest. Other jobs keep their links.
 The checkout and existing threads stay in place. See
 [project threads](#project-threads) for what changes on the next Work call.
 
-A repo Docket does not list yet comes in through **New code folder…**
+A repo Docket does not list yet comes in through **Choose folder…**
 under the list, shown for a job this window may change. It opens the
 folder chooser New workspace uses (`chooseFolder` in the shell, passed as
 `rail.onPickFolder` and `model.pickFolder`), on the computer Docket
@@ -784,7 +786,7 @@ workspace with its own tab and the dialog says so in one line. Clone by
 URL and a new empty repo are not offered, because Docket has no such act.
 
 At /ui the chooser is the host's folder browser (`RemoteFolderDialog`),
-opened inside Add code as New workspace's dialog is, so Escape closes it
+opened inside Add repos as New workspace's dialog is, so Escape closes it
 alone and the ticks stay. Until Docket lists the new folder its row is a
 bone. In New workspace the **Project** select lists jobs only where this
 window may call `workspace.create`.
@@ -805,7 +807,8 @@ the saved links.
 
 The classic layout keeps these controls.
 
-- In **Settings → Jobs**, open the job. Under **Linked code workspaces**, choose **Link a code workspace…**,
+- In **Settings → Jobs**, open the job. Under **Linked repos**, choose **Link a repo…** (Classic: **Linked code
+  workspaces**, **Link a code workspace…**),
   tick one or more repos and press **Link**. Each row has Unlink. A code workspace's Jobs lists its jobs with Unlink and Link to a job…; with none its old
   sector pick stands. Both live in work/links/LinkSections.tsx; the picker is LinkDialog.tsx.
 - A rail row's menu, code or job, has Link to… (`WorkRailPort.linkRows`).
@@ -1101,26 +1104,8 @@ predates this slice.
 
 ### Words
 
-A refusal a thread reads back to him says "a job's thread" or "this thread", not "a Work thread", wherever this build
-owns the words: scope.ts (`notWorkTypeWords`, `workProviderRefusal`, `OUTSIDE_FENCE`, `workPlanRefusal`, and
-`scopeAtBirth`'s refusals of a start outside the thread's own workspace), apptools.ts (`workBridgeRefusal`,
-`WORK_ADDON_REFUSAL`, `WORK_SKILL_REFUSAL`, and `appStartThread`'s refusals), sessions.ts (the batch refusal, the two
-move refusals), and the bridge's copy in scripts/app-mcp-bridge.mjs. One Docket's own words name no kind of thread;
-"Work Chats" is a place.
-
-Still worded by kind, each inside a function another build is changing now: "The project thread no longer has access
-to this job" and "A project thread can start Work only in its own job" (scope.ts `scopeAtBirth`, apptools.ts
-`startAcrossLink`: `r11-start-anywhere` rewrites both, and "this Work thread has no job to link from" beside them);
-"… is not available in a Work thread" and "… this Work thread loads" (drivers/claude.ts `workToolRefusal`:
-`r11-one-toolset`); three refusals of a far start or spawn (crossHostAgents.ts: `r11-start-anywhere`); "this Work
-master's job" (work/links/task.ts); four refusals of a move in sessionMove.ts ("A project thread must travel with its private
-checkout", "Both computers must support project threads", "The private branch must travel with its project thread",
-"which job a Work thread is from"). This list is what a sweep of `refused:` strings
-found on 2026-12-22, not a proof that none is left: the move's landing words, the peer's, the Mac bridge's, the
-documents tool's, the model test's, Antigravity's fence words and the unknown-tool words were reworded after reviewers
-found them. In One Docket a task's start in a repo reads "Start a thread in a repo…" (`repoThreadWords`); the
-add-on tools sheet's empty state says "No add-on tools yet"; the starter play no longer names a command. Classic and
-the phone keep their words.
+No sentence the host sends names a kind of thread: the rule is one-docket.md's "Words", held over every string by
+`lib/kindWordsGuard.test.ts`. A refusal says "this thread", "a job's thread" or "a repo's thread", and the way on.
 
 ### First request
 

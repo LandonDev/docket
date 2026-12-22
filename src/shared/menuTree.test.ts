@@ -231,9 +231,11 @@ describe('menu tree', () => {
   })
 
   it('gives every toggle both labels, and ⌘W its Tab and Pane', () => {
-    const toggles = MENU_COMMANDS.filter((c) => c.toggle && c.id !== 'close_tab' && c.id !== 'open_today' && c.id !== 'open_masters' && c.id !== 'full_screen')
+    const toggles = MENU_COMMANDS.filter((c) => c.toggle && c.id !== 'close_tab' && c.id !== 'open_today' && c.id !== 'open_masters' && c.id !== 'full_screen' && c.id !== 'search_work')
     expect(toggles.map((c) => c.id)).toEqual(['toggle_sidebar', 'toggle_panel', 'toggle_terminal', 'toggle_message_list'])
     expect(MENU_COMMANDS.find((c) => c.id === 'close_tab')!.toggle).toEqual({ show: 'Close Tab', hide: 'Close Pane' })
+    // not a toggle: One Docket's name for the search (nativeMenuState.ts names the id while that layout runs)
+    expect(MENU_COMMANDS.find((c) => c.id === 'search_work')!.toggle).toEqual({ show: 'Search Work…', hide: 'Search Jobs…' })
     // the key closes the page it opened, and the row says so while the page is open
     expect(MENU_COMMANDS.find((c) => c.id === 'open_today')!.toggle).toEqual({ show: 'Today', hide: 'Close Today' })
     expect(MENU_COMMANDS.find((c) => c.id === 'open_masters')!.toggle).toEqual({ show: 'Masters', hide: 'Close Masters' })

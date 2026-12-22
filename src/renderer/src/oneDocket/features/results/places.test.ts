@@ -30,7 +30,7 @@ it("joins Away and saved results by host and thread, including a host with no wi
   const { result, rerender, unmount } = renderHook(useResultPlaces, { initialProps: ports });
   const places = result.current;
   expect(places.get(threadKey(here))).toEqual({ workspaceKey: "job:lab", label: "Lab", mixed: false });
-  expect(places.get(threadKey(far))).toMatchObject({ workspaceKey: "workChats", label: "Work Chats" });
+  expect(places.get(threadKey(far))).toMatchObject({ workspaceKey: "workChats", label: "Chats across jobs" });
   rerender({ ...ports, back: () => {} });
   expect(result.current).toBe(places);
   act(() => {

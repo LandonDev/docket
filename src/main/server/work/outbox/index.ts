@@ -268,7 +268,7 @@ export const outbox: WorkModule = {
       case 'work.outbox.setAuto': {
         mustBePerson(by, 'approve')
         const { workspaceId, on, shown } = req.params
-        if (!host.isWorkScope(workspaceId)) throw new Error('refused: approving automatically is set on a Work workspace of this host')
+        if (!host.isWorkScope(workspaceId)) throw new Error('refused: approving automatically is set on a job of this computer')
         const result = box.setAuto(workspaceId, on, person(by), shown)
         // A thread's open card there folds: its items go as they are held.
         if (result.on) host.requests.autoOn(workspaceId)

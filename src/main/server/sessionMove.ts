@@ -336,7 +336,7 @@ export function workLandingRefusal(
   sameFolder: (senderPath: string) => boolean
 ): string | null {
   if (!home) return `the thread has no workspace for its job on the other host and would join ${landing.name} here`
-  if (!home.sector && !home.workspaceLinkId && !home.workspaceName && !home.workspacePath) return `a Work Chat would land in ${landing.name}, a job's workspace on this host`
+  if (!home.sector && !home.workspaceLinkId && !home.workspaceName && !home.workspacePath) return `a chat outside every job would land in ${landing.name}, a job's workspace on this host`
   const job = home.sector ?? home.workspaceName ?? 'another job'
   const other = `the thread is from ${job} and would land in ${landing.name}, another job's workspace on this host`
   if (home.sector || landing.sector) {
@@ -465,7 +465,7 @@ export class MoveExport {
     checkProjectMove(host, to, sessions)
     const root = sessions[0]
     if (privateProject(root) !== !!branch?.project || (sessions.some(privateProject) && !branch?.project))
-      throw new MoveRefused('A project thread must travel with its private checkout.')
+      throw new MoveRefused("A job's thread in a repo must travel with its private checkout.")
     const folds = ids.flatMap((id) => {
       const f = db.prepare(`SELECT * FROM session_folds WHERE session_id = ?`).get(id) as Row | undefined
       return f ? [{ ...f }] : []
@@ -746,7 +746,7 @@ export function checkToolMove(rows: readonly Row[], byTool: ByTool, sectorOf?: (
     const sector = row.scope === 'work' ? (sectorOf ? sectorOf(row) : undefined) : (mark.projectSector as string)
     return sector === null || (!!sector && ONE_KIND_WITHHELD.includes(sector))
   }
-  if (rows.some(held)) throw new MoveRefused('Only the person can move a protected thread from a window.')
+  if (rows.some(held)) throw new MoveRefused('Only the person can move this thread, from a window.')
 }
 
 /** The sector of the job a Work row's workspace is, on the computer that holds the row; null outside every job. */
@@ -759,7 +759,7 @@ export function rowSector(db: DatabaseSync, row: Row): string | null {
 
 /** Older hosts discard the pinned job and the press requirement on delegated Work. */
 export function checkProjectMove(host: MoveHost, peer: string, rows: readonly Row[]): void {
-  if (rows.some(protectedMove) && !host.projectMoves?.(peer)) throw new MoveRefused(`Both computers must support project threads. Update Docket on ${host.peerName?.(peer) ?? peer} and use one of your own computers.`)
+  if (rows.some(protectedMove) && !host.projectMoves?.(peer)) throw new MoveRefused(`Both computers must be able to run a job's threads in its repos. Update Docket on ${host.peerName?.(peer) ?? peer} and use one of your own computers.`)
 }
 
 interface BranchState {
@@ -884,7 +884,7 @@ export class MoveImports {
     let branch: BranchState | null = null
     const carried = manifest.modules?.project?.[0] as PreparedBranch['project']
     if (!!carried !== privateProject(root) || (!carried && manifest.sessions.some(privateProject)))
-      throw new MoveRefused('The private branch must travel with its project thread.')
+      throw new MoveRefused('The private branch must travel with its thread.')
     const site = carried && await this.host.projectSites?.()?.arrival(carried.ticket)
     if (carried) {
       const descriptor = manifest.branch
@@ -918,7 +918,7 @@ export class MoveImports {
     const matched = sector && tableColumns(db, 'workspaces').has('kind')
       ? db.prepare("SELECT id, path FROM workspaces WHERE kind = 'work' AND sector = ?").get(sector) as { id: string; path: string } | undefined : undefined
     if (site?.ticket.opened && matched?.id !== site.job.id) throw new MoveRefused('The job changed during the move.')
-    if (sector && !site && (branch || manifest.projectLink)) throw new MoveRefused('A Work job cannot move by a code project link or branch.')
+    if (sector && !site && (branch || manifest.projectLink)) throw new MoveRefused("A job's thread cannot move by a repo's link or branch.")
     const linked = await this.linkedCopy(manifest.projectLink ?? null, manifest.workRoot)
     let rootCwd = matched?.path ?? (branch ? branch.plan.cwd : land(String(root.cwd)))
     // No branch to carry (an empty thread, or no checkout): a folder missing here is the linked copy's.
@@ -954,7 +954,7 @@ export class MoveImports {
         | undefined
       if (sector && landing?.kind !== 'work') throw new MoveRefused('This computer has no workspace for this job.')
       if (landing?.kind === 'work') {
-        if (!manifest.workHomes) throw new MoveRefused(`the other host's build does not say which job a Work thread is from; update it, then move the thread`)
+        if (!manifest.workHomes) throw new MoveRefused(`the other host's build does not say which job a thread is from; update it, then move the thread`)
         const sameFolder = (senderPath: string): boolean => landingCandidates(senderPath, ctx).some((c) => stripSlash(c) === stripSlash(landing.path))
         const { sectorOwner } = workHomeOf({ ...landing, id: workspaceId, kind: 'work', git: false, createdAt: 0 })
         for (const s of work) {

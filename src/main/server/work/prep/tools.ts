@@ -41,7 +41,7 @@ const dueAt = (due: string): number => Date.parse(due.length === 10 ? `${due}T09
 
 function toolWorkspace(ctx: ToolCtx) {
   const { workspaceId, sector } = ctx.scope
-  if (!workspaceId || !sector || workspaceSector(ctx, workspaceId) !== sector) throw new Error('This thread needs a Work workspace linked to its LifeOS sector.')
+  if (!workspaceId || !sector || workspaceSector(ctx, workspaceId) !== sector) throw new Error('This thread needs a job linked to its LifeOS sector.')
   return { workspaceId, sector }
 }
 

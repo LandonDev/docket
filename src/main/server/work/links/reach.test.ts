@@ -176,10 +176,10 @@ describe('link.call from another host', () => {
     const params = { tool: 'doc_read', args: {}, job: job.id, code: { workspaceId: 'mac-site' }, sessionId: 's1' }
     const peer: Caller = { kind: 'remote', caps: ['read'], peer: 'mac' }
     expect((await linkCall(ctxOf(), params, peer, signal)).content.map((c) => (c as { text: string }).text)).toEqual([`doc_read read ${job.id}`])
-    await expect(linkCall(ctxOf(), params, { kind: 'remote', caps: ['read'], audience: 'client' }, signal)).rejects.toThrow(/from another host/)
+    await expect(linkCall(ctxOf(), params, { kind: 'remote', caps: ['read'], audience: 'client' }, signal)).rejects.toThrow(/from another computer/)
     await expect(linkCall(ctxOf(), { ...params, host: 'pc' }, peer, signal)).rejects.toThrow('the call names another host')
     await expect(linkCall(ctxOf(), params, { ...peer, peer: 'pc' }, signal)).rejects.toThrow(/is not linked/)
-    await expect(linkCall(ctxOf(), { ...params, tool: 'outbox_request' }, peer, signal)).rejects.toThrow(/not a tool a linked code thread reads/)
+    await expect(linkCall(ctxOf(), { ...params, tool: 'outbox_request' }, peer, signal)).rejects.toThrow(/not a tool a repo's thread reads across a link/)
   })
 })
 

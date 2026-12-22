@@ -184,7 +184,7 @@ export function fenced(ctx: Host, h: House, path: string, privateFile = false, c
     throw new Error('Outside this house.')
   if (privateFile) {
     if (!h.code || !h.projectId || !h.fallback || h.job !== h.workspaceId)
-      throw new Error('Private pictures need a code project outside Work.')
+      throw new Error("Private pictures need a repo's project outside every job.")
     for (const w of ctx.db.prepare("SELECT path FROM workspaces WHERE kind='work' AND path != ''").all()) {
       const root = String(w.path)
       if (within(path, resolve(root)) || (lstatSync(root, { throwIfNoEntry: false }) && within(path, realpathSync(root))))
@@ -204,7 +204,7 @@ export function fenced(ctx: Host, h: House, path: string, privateFile = false, c
         throw new Error('A Resources folder cannot hold a nested repository.')
     }
     const git = lstatSync(join(h.root, '.git'), { throwIfNoEntry: false })
-    if (privateFile && !git) throw new Error('Private pictures need an ignored code folder.')
+    if (privateFile && !git) throw new Error('Private pictures need a repo that ignores their folder.')
     if (git) {
       if (git.isSymbolicLink()) throw new Error('The Git directory cannot be a link.')
       try {

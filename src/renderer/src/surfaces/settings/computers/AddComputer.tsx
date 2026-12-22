@@ -1,3 +1,4 @@
+import { layoutWords } from "../../../lib/layoutWords";
 import { useCallback, useState } from "react";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import { DialogFooter } from "../../../chrome/ConfirmDialog";
@@ -84,7 +85,7 @@ export function wayChoices(): { value: Way; label: string; description: string }
   const here = thisDesktopInLine();
   return [
     { value: "device", label: `Sign a device in to ${here}`, description: "A phone, a browser, or a computer that already runs Docket" },
-    { value: "setup", label: "Set up a new computer", description: "Link it to the box and hand it your accounts, LifeOS and Work folders. You pick before the link is made." },
+    { value: "setup", label: "Set up a new computer", description: layoutWords().setupLine },
     { value: "link", label: `Link ${here} to another computer`, description: "Paste the link, or the address and key, that computer made" },
     { value: "use-link", label: `Use a setup link on ${here}`, description: `Paste the link another computer made for ${here}` },
   ];

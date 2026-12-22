@@ -62,7 +62,7 @@ export function sectorFor(ctx: Pick<ToolCtx, 'scope'>, asked?: string): SectorKe
   if (own && asked && asked !== own) throw new MeetError(`This thread reads only the ${own} sector.`)
   if (!own && ctx.scope.workspaceId) throw new MeetError('This workspace is linked to no LifeOS sector.')
   const sector = own ?? asked
-  if (!sector || (!own && !builtInSector(sector))) throw new MeetError('Name a built-in sector for Work Chats.')
+  if (!sector || (!own && !builtInSector(sector))) throw new MeetError('Name a built-in sector: this chat reads every one.')
   return sector
 }
 

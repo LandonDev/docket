@@ -301,7 +301,7 @@ try {
   run.check("a thread in Cosmic finds Cosmic's things", mine.includes('Budget for the spring launch') && mine.includes('Bea Budgett') && mine.includes('mailThreads:m1'))
   run.check("and nothing of Unify's, of a sector with no job, or of a code thread", !mine.includes('Q4 budget draft') && !mine.includes('offsite') && !mine.includes('whistles') && !mine.includes('parser'), mine.slice(0, 300))
   const wide = textOf(await run.tool(chat, 'work_search', { query: 'budget', kinds: ['mail', 'thread'], limit: 10 }))
-  run.check('a Work Chat finds every job, and says which', wide.includes('Q4 budget draft') && wide.includes('(Sam Ortiz;') && /Unify/.test(wide) && /Cosmic/.test(wide) && wide.includes('Work Chats'))
+  run.check('a Work Chat finds every job, and says which', wide.includes('Q4 budget draft') && wide.includes('(Sam Ortiz;') && /Unify/.test(wide) && /Cosmic/.test(wide) && wide.includes('Chats across jobs'))
   const listed = await run.call<{ tools: { name: string }[] }>('app.workTools', { sessionId: code.id, token: run.workToken(code.id), appToken: run.appToken(code.id) }).then((r) => r.tools.map((t) => t.name), () => [])
   run.check('a code thread is listed no work_search', !listed.includes('work_search'))
   void inUnify

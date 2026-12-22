@@ -55,7 +55,7 @@ function rig(o: { signed?: string | null; running?: boolean; inbox?: string[] } 
     carrier: () => carrier,
     lifeos: () => lifeos,
     sector: (id) => {
-      if (!sectors[id]) throw new Error('Waiting on is for a Work workspace with a sector')
+      if (!sectors[id]) throw new Error('Waiting on is for a job with a LifeOS sector')
       return sectors[id] as never
     },
     now: () => t.now
@@ -104,7 +104,7 @@ describe("Purdue faces from Outlook on the box", () => {
   it('refuses a workspace whose mail does not go through Outlook on the box, and one that is not Work', async () => {
     const { faces, asked } = rig()
     await expect(faces.faces('w-cosmic', ['ann.lee@purdue.edu'])).rejects.toThrow(NOT_OUTLOOK)
-    await expect(faces.faces('w-code', ['ann.lee@purdue.edu'])).rejects.toThrow('Work workspace')
+    await expect(faces.faces('w-code', ['ann.lee@purdue.edu'])).rejects.toThrow('is for a job')
     // a sector is decided by its mailbox, not its name: Outlook signed in as someone else has no Purdue faces either
     const other = rig({ signed: 'someone@contoso.com' })
     await expect(other.faces.faces('w-purdue', ['ann.lee@purdue.edu'])).rejects.toThrow(NOT_OUTLOOK)

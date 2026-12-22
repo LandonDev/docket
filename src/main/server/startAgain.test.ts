@@ -286,7 +286,7 @@ describe('StartAgain, on the master', () => {
       expect([f.asks, f.starts, f.heres]).toEqual([[], [], []])
     }
     const f = fleet({ here: true })
-    expect(await f.engine.restart({ ...master, projectPress: true }, 'mac:t1')).toContain('protected thread')
+    expect(await f.engine.restart({ ...master, projectPress: true }, 'mac:t1')).toContain('whose sends wait for his press, cannot start again')
     expect(f.asks).toEqual([])
   })
 

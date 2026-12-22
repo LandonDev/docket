@@ -96,7 +96,7 @@ export const lifeos: WorkModule = {
         const workspace = host.workspaces().find((w) => w.id === workspaceId)
         if (!workspace) throw new Error(`unknown workspace: ${workspaceId}`)
         // A Work workspace's sector is its fence, set when it is made (workspace.create {kind: 'work'}).
-        if (workspaceKindOf(workspace) === 'work') throw new Error("refused: a Work workspace's sector is set when it is made")
+        if (workspaceKindOf(workspace) === 'work') throw new Error("refused: a job's sector is set when it is made")
         // A linked code workspace's sectors are its jobs' (docs/agents/workspace-links.md).
         if (linksOfCode(allLinks(ctx.db), { host: ctx.host, workspaceId, linkId: workspace.linkId ?? null }).length) throw new Error(SECTOR_FROM_LINKS)
         // Its add-ons, and so its key, live on that host: the link is made there.

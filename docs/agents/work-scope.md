@@ -1,8 +1,9 @@
-# Work scope: what a Work thread is, its fence and its preamble
+# Work scope: the fence and the preamble of a thread that reads mail
 
-A Work thread reads mail, pages and files that other people wrote, and it
-runs at his default access (full access, as he sets it; new-thread-access.md). So three things hold for it that do not
-hold for an ordinary code thread. Children inherit the fence.
+A thread that carries a job reads mail, pages and files that other people
+wrote, and it runs at his default access (full access, as he sets it; new-thread-access.md). So three things hold for
+it that do not hold for a thread in no job. Children inherit the fence. The code calls its row `scope: 'work'`, and
+this file calls it a Work thread; he reads "a thread" (one-docket.md, "Words").
 
 1. It loads no MCP server Docket did not hand it: the app's own, and his
    own servers under his switches for the job (add-ons.md "Workspace
@@ -541,7 +542,7 @@ Work row, start and resume, and again at the sandbox restart:
 - argv is a code thread's: `muse serve --trust-workspace`
   (+ `--disable-sandbox` where the host says the sandbox is gone).
 - The shell starts in the empty root, so the Work preamble names the
-  folder for a Muse thread ("Your work folder is …; your shell starts
+  folder for a Muse thread ("Your folder is …; your shell starts
   elsewhere, so cd there or use absolute paths.", `folder` in
   `WorkPreambleFacts`). It goes by the provider when the first message is
   sent; a thread switched to Muse later is not told.

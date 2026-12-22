@@ -1,3 +1,4 @@
+import { CROSS_JOB_CHATS } from '@shared/work/ids'
 import type { LifeosStatus } from '@shared/contract-work-lifeos'
 import { errorText, WORK_HOME, type HealthRow, type SectorKey } from '@shared/work'
 import type { HealthSource } from '../modules'
@@ -131,7 +132,7 @@ export async function lifeosRows(o: { status: LifeosStatus; owner: LifeosClient;
   if (enrolled) rows.push({ id: 'lifeos.keys:enrolled', pillar: 'lifeos', group: 'LifeOS', title: "Agents' LifeOS keys", state: 'broken', line: enrolled.error ?? ENROLLED_WORDS })
   for (const key of o.status.keys) {
     if (key.state !== 'failed') continue
-    const title = key.workspaceId === WORK_HOME ? 'Work Chats' : (o.workspaceName(key.workspaceId) ?? key.workspaceId)
+    const title = key.workspaceId === WORK_HOME ? CROSS_JOB_CHATS : (o.workspaceName(key.workspaceId) ?? key.workspaceId)
     rows.push({ id: `lifeos.key:${key.workspaceId}`, pillar: 'lifeos', group: 'LifeOS', title: `${title} key`, state: 'broken', line: key.error ? redact(key.error) : 'The key was not made; the next pass tries again', ...(key.sectors.length === 1 ? { sector: key.sectors[0] } : { personal: true as const }) })
   }
   const ms = o.answerMs ?? LIFEOS_ANSWER_MS

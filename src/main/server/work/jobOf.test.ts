@@ -152,7 +152,7 @@ describe("a job's thread in a repo", () => {
       store.insertSession(row)
       registry.workPreambleParts = () => ['House rules for Purdue', '- Sign as Sam.']
       const opens = (meta: SessionMeta): string | null => (registry as unknown as { workPreambleOf(m: SessionMeta): string | null }).workPreambleOf(meta)
-      expect(opens(row)).toMatch(/^This is a project thread for [\s\S]*House rules for Purdue\n\n- Sign as Sam\.$/)
+      expect(opens(row)).toMatch(/^This thread works for a job\. Work in the repo [\s\S]*House rules for Purdue\n\n- Sign as Sam\.$/)
       expect(opens(chat)).toBeNull()
       registry.workOutcomeOf = () => ({ words: '1 mail to send', tone: 'held' })
       expect(registry.get('repo')?.workOutcome).toEqual({ words: '1 mail to send', tone: 'held' })

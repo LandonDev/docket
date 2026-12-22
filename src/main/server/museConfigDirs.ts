@@ -384,7 +384,7 @@ function realDir(base: string, ...parts: string[]): string {
 
 /** Why a Work thread cannot run on Muse here, or null. */
 export function museWorkRefusal(): string | null {
-  return deps ? null : "this host has no data folder for a Work thread's Muse dirs"
+  return deps ? null : "this host has no data folder for this thread's Muse dirs"
 }
 
 /** The Work dirs for a thread, put back as the fence keeps them (above). Throws when the host has none. */

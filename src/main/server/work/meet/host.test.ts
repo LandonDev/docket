@@ -43,8 +43,8 @@ describe('work.meet.preview', () => {
   it("refuses another job's poll, a workspace that is not this host's Work workspace, and one linked to no sector", async () => {
     const r = rig({ 'meet:poll': { _id: 'p1', sector: 'purdue' }, 'meet:preview': { path: '/p/x', expiresAt: 1 } })
     await expect(preview(r.ctx, { workspaceId: 'ws_unify', kind: 'poll', id: 'p1' })).rejects.toThrow('No poll p1 in this job')
-    await expect(preview(r.ctx, { workspaceId: 'ws_code', kind: 'poll', id: 'p1' })).rejects.toThrow('not a Work workspace')
-    await expect(preview(r.ctx, { workspaceId: 'nope', kind: 'poll', id: 'p1' })).rejects.toThrow('not a Work workspace')
+    await expect(preview(r.ctx, { workspaceId: 'ws_code', kind: 'poll', id: 'p1' })).rejects.toThrow('not a job')
+    await expect(preview(r.ctx, { workspaceId: 'nope', kind: 'poll', id: 'p1' })).rejects.toThrow('not a job')
     await expect(preview(r.ctx, { workspaceId: 'ws_free', kind: 'poll', id: 'p1' })).rejects.toThrow('linked to no LifeOS sector')
     expect(r.calls.some((c) => c.fn === 'meet:preview')).toBe(false)
   })

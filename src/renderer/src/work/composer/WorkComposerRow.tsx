@@ -40,8 +40,9 @@ import { openLifeosProject } from "../shell/actions";
 import { useColumnProjects } from "../shell/columnProjects";
 import { openWorkspaceSettings } from "../../lib/settings";
 import { readAuto, useAutoApprove, useAutoRead } from "../outbox/store";
-import { WORK_ACCESS_AUTO, WORK_ACCESS_HINT, WORK_ACCESS_HOLD, WORK_ACCESS_LABEL } from "./access";
+import { WORK_ACCESS_AUTO, WORK_ACCESS_HOLD, workAccessHint, workAccessLabel } from "./access";
 import { filingOf, jobLabel, placeOf, type FilingProject } from "./filing";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * The row under a Work thread's or Work draft's box (docs/DESIGN.md "A Work draft"), in the code row's place and
@@ -191,7 +192,7 @@ function FilingControl({
       .finally(() => setOpening(null));
   };
 
-  const label = job ? jobLabel(job, workspaces, hostName) : "Work Chats";
+  const label = job ? jobLabel(job, workspaces, hostName) : layoutWords().chats;
   const shownProject = opening ?? project?.name ?? null;
   return (
     <DropdownMenu onOpenChange={(open) => void (open && (picked.current = false))}>
@@ -275,8 +276,6 @@ function JobItems({ jobs, all, onPick }: { jobs: readonly WorkspaceMeta[]; all: 
 }
 
 const DraftTune = draftTypeChunk.surface("DraftTune");
-
-const ACCESS_ITEMS = PICKER_RUNTIME_MODES.map((mode) => ({ value: mode, label: WORK_ACCESS_LABEL[mode] }));
 
 function WorkSettings({
   sessionId,
@@ -374,10 +373,10 @@ function WorkSettings({
 function WorkAccess({ runtimeMode, auto, onRuntimeModeChange, bar = false }: Pick<WorkComposerRowProps, "runtimeMode" | "onRuntimeModeChange"> & { auto: boolean; bar?: boolean }) {
   const access = shownRuntimeMode(runtimeMode);
   const Icon = ACCESS_ICONS[access];
-  const name = `Access: ${WORK_ACCESS_LABEL[access]}`;
+  const name = `Access: ${workAccessLabel(access)}`;
   return (
     <Select
-      items={ACCESS_ITEMS}
+      items={PICKER_RUNTIME_MODES.map((mode) => ({ value: mode, label: workAccessLabel(mode) }))}
       value={access}
       onValueChange={(next) => {
         if (next !== null && next !== access) onRuntimeModeChange(next as RuntimeMode);
@@ -389,22 +388,22 @@ function WorkAccess({ runtimeMode, auto, onRuntimeModeChange, bar = false }: Pic
             <SelectValue>
               <Icon className="size-3.5" />
               {/* Work's row also names where the draft files: under 26rem the mode's words go before that name does. */}
-              <span className="@max-[26rem]/composer-bar:hidden">{WORK_ACCESS_LABEL[access]}</span>
+              <span className="@max-[26rem]/composer-bar:hidden">{workAccessLabel(access)}</span>
             </SelectValue>
           </TooltipTrigger>
           <TooltipContent>{name}</TooltipContent>
         </Tooltip>
       ) : (
         <SelectTrigger size="sm" aria-label={name} className={ROW_SELECT_TRIGGER}>
-          <SelectValue>{WORK_ACCESS_LABEL[access]}</SelectValue>
+          <SelectValue>{workAccessLabel(access)}</SelectValue>
         </SelectTrigger>
       )}
       <SelectContent side="top" align="end" alignItemWithTrigger={false} data-access-picker className="w-72 p-1">
         {PICKER_RUNTIME_MODES.map((mode) => (
-          <SelectItem key={mode} value={mode} label={WORK_ACCESS_LABEL[mode]} className="items-start py-1.5">
+          <SelectItem key={mode} value={mode} label={workAccessLabel(mode)} className="items-start py-1.5">
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span>{WORK_ACCESS_LABEL[mode]}</span>
-              <span className="whitespace-normal text-xs text-muted-foreground">{WORK_ACCESS_HINT[mode]}</span>
+              <span>{workAccessLabel(mode)}</span>
+              <span className="whitespace-normal text-xs text-muted-foreground">{workAccessHint(mode)}</span>
             </span>
           </SelectItem>
         ))}

@@ -5,7 +5,7 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { builtInSector, FAR_JOB, farJobId, fencedSession, NotBuilt, ONE_KIND_WITHHELD, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { builtInSector, CROSS_JOB_CHATS, FAR_JOB, farJobId, fencedSession, NotBuilt, ONE_KIND_WITHHELD, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { configureOpenServers } from '../openServers'
@@ -146,7 +146,7 @@ export function linkedWorkspaceName(facts: ScopeFacts, from: { host: string; wor
     if (here) return here.name
   }
   const row = linksOf(facts).find((l) => (side === 'work' ? l.workHost === from.host && l.workWorkspaceId === from.workspaceId : l.codeHost === from.host && l.codeWorkspaceId === from.workspaceId))
-  return (side === 'work' ? row?.workName : row?.codeName) ?? (side === 'work' ? 'a job' : 'a code workspace')
+  return (side === 'work' ? row?.workName : row?.codeName) ?? (side === 'work' ? 'a job' : 'a repo')
 }
 
 /** Whether two workspaces of this host's rows are joined by a link (links/rule.ts `linked`). */
@@ -498,7 +498,7 @@ export function sameJobThreads(facts: ScopeFacts, a: SessionMeta, b: SessionMeta
 export function jobOfThread(facts: ScopeFacts, thread: SessionMeta): { job: KeptJob | null; name: string } {
   if (sessionScopeOf(thread) === 'work') {
     const home = workHomeOfSession(facts, thread)
-    if (home === 'chat') return { job: null, name: 'Work Chats' }
+    if (home === 'chat') return { job: null, name: CROSS_JOB_CHATS }
     if (home === 'orphan') return { job: null, name: 'a job that is no longer here' }
     const sector = home.sector ?? null
     return { job: home.home ? { host: home.home, workspaceId: null, sector } : { host: hostOf(facts), workspaceId: home.id, sector }, name: home.name }
@@ -625,7 +625,7 @@ export function sameJob(facts: ScopeFacts, a: SessionMeta, b: SessionMeta): bool
 }
 
 /** Why a Work thread may not reach `other`, in the words a model reads. */
-export const OUTSIDE_FENCE = "is outside this thread's workspace; a job's thread reaches only the threads of its own workspace and of the code workspaces linked to it"
+export const OUTSIDE_FENCE = "is outside this thread's workspace; a job's thread reaches only the threads of its own job and of the repos linked to it"
 /** Why a code thread may not reach a Work thread: no link joins their workspaces. */
 export const OUTSIDE_LINKS = "is in a job this thread's workspace is not linked to; he links them in the job's settings"
 
@@ -1047,7 +1047,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
   const starter = work(asked.startedBy)
   if (starter && !asked.parentId && namedIsCode && asked.scope !== 'work') {
     const home = workHomeOfSession(facts, starter)
-    if (typeof home === 'string') throw new WorkRefused(`refused: ${home === 'chat' ? 'a Work Chat' : 'this thread'} has no job to link from, so it starts no threads in a repo.`)
+    if (typeof home === 'string') throw new WorkRefused(`refused: ${home === 'chat' ? 'this chat' : 'this thread'} has no job to link from, so it starts no threads in a repo.`)
     if (!workspacesLinked(facts, sideOf(facts, home), sideOf(facts, named!))) throw new WorkRefused(notLinkedWords(named!.name, home.name))
     // One kind (docs/agents/workspace-links.md): a thread of the one kind starts a project thread of its own job,
     // with the job's Work tools and the code tools, behind the same fence, its sends held for his press. Only on the
@@ -1065,7 +1065,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     const home = workHomeOfSession(facts, from)
     if (home === 'orphan') throw new WorkRefused('refused: this thread has no workspace for its job on this host, so it starts no threads.')
     const own = home === 'chat' ? null : home
-    const where = own ? `its own workspace (${own.name})` : 'Work Chats, outside every workspace'
+    const where = own ? `its own workspace (${own.name})` : 'chats across jobs, outside every workspace'
     if (project && project.workspaceId !== own?.id) throw new WorkRefused(`refused: a job's thread starts threads only in ${where}; project "${project.name}" is outside it.`)
     if (!project && asked.workspaceId && asked.workspaceId !== own?.id) throw new WorkRefused(`refused: a job's thread starts threads only in ${where}.`)
     if (asked.scope === 'code') throw new WorkRefused("refused: a thread a job's thread starts is a thread of that job; leave scope out.")
@@ -1087,7 +1087,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     }
     workspace = named
   } else if (asked.scope === 'work') {
-    if (project || asked.workspaceId) throw new WorkRefused(`refused: ${named?.name ?? 'that workspace'} is not a job. A thread with scope "work" lives in a job or in Work Chats.`)
+    if (project || asked.workspaceId) throw new WorkRefused(`refused: ${named?.name ?? 'that workspace'} is not a job. A thread with scope "work" lives in a job or outside every workspace.`)
     workspace = null
   } else {
     if (markedUp?.linkFrom) {
@@ -1122,7 +1122,7 @@ export function workPlanRefusal(facts: ScopeFacts, sessions: readonly SessionMet
     return its === 'chat' ? !home : typeof its !== 'string' && its.id === home?.id
   }
   if (sessions.some((s) => s.threadType === 'planning' && s.planPath === planPath && sessionScopeOf(s) === 'work' && ours(s))) return null
-  const where = home ? `its own workspace (${home.name})` : 'Work Chats'
+  const where = home ? `its own workspace (${home.name})` : 'chats outside every job'
   return `refused: a build in a job works only from a plan of ${where}; ${planPath} is not one. Leave planPath out, or name the plan one of its planning threads wrote.`
 }
 

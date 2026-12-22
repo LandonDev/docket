@@ -114,9 +114,9 @@ export async function moveRefusal(ask: (work: Extract<ThreadWork, { kind: 'probe
     answer = await ask({ kind: 'probe', ...home })
   } catch (err) {
     // A build from before Work reads the probe as a thread start with no message and refuses it.
-    return `${hostName} does not answer for Work (${oneLine(err)}): it runs a build from before Work, or is out of reach. It would take the thread as a code thread.`
+    return `${hostName} does not answer for Work (${oneLine(err)}): it runs an older build, or is out of reach. The thread would lose its job there.`
   }
-  if (!answer?.work || typeof answer.work.enabled !== 'boolean') return `${hostName} runs a build from before Work; it would take the thread as a code thread.`
+  if (!answer?.work || typeof answer.work.enabled !== 'boolean') return `${hostName} runs an older build; the thread would lose its job there.`
   if (!answer.work.enabled) return `Work is off on ${hostName}.`
   if (project && answer.work.projectMove !== 1) return `Update Docket on ${hostName} and use one of your own computers.`
   if (!answer.work.home) return answer.work.why ? `${hostName}: ${answer.work.why}.` : `${hostName} has no workspace for this thread's job.`
@@ -232,7 +232,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
             throw new Error(
               scope.workspaceId
                 ? `this workspace may not use that host's desktop (its Work settings name ${allowed.length ? allowed.join(', ') : 'no host'})`
-                : 'a Work Chat may use no other host\'s desktop: only a workspace can be given one'
+                : 'this chat is in no job, so it may use no other computer\'s desktop: only a job can be given one'
             )
           // The harness cancelled the tool, or Work was turned off: the call stops waiting (the far host's own deadline ends its side).
           if (signal?.aborted) throw new Error('cancelled')

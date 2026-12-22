@@ -57,6 +57,7 @@ import { inWorkspaceOrder, tabOrder, workspaceOrder, workspaceRows, type Row } f
 import { RunningMark } from "../RunningMark";
 import { WorkspaceRow } from "./WorkspaceRow";
 import "./frame.css";
+import { ONE_WORDS } from "../words";
 
 const overviewRoute = { version: 2, kind: "overview" } as const;
 const utility = (utility: Utility): Route => ({ version: 2, kind: "utility", utility });
@@ -174,12 +175,12 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   }
   const [retrying, setRetrying] = useState<number | null>(null);
   const [failure, fail] = useState<(Failure & { route: Route; mode: Mode }) | null>(null);
-  // Away names workspaces by the tabs' keys: every tab with Chats (and Work chats where Work is on), and the one
+  // Away names workspaces by the tabs' keys: every tab with Chats (and Chats across jobs where Work is on), and the one
   // shown as the workspace in front. A utility page (Settings) is over the one it was opened from.
   const awayKey = route.kind === "utility" ? undefined : route.workspaceKey;
   const awaySpaces = JSON.stringify([
     { key: "chats", label: "Chats" },
-    ...(workHosts.size ? [{ key: "workChats", label: "Work Chats" }] : []),
+    ...(workHosts.size ? [{ key: "workChats", label: ONE_WORDS.chats }] : []),
     ...identity.tabs.map(tab => ({ key: tab.key, label: tab.label })),
   ]);
   const awayFront = useRef<string | undefined>(undefined);
@@ -654,11 +655,11 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       items.push({ kind: "item", id: "loose", label: "Workspace chats" });
     } else if (current) items.push({ kind: "item", id: "loose", label: "Workspace chats" });
     if (workHosts.size) {
-      items.push({ kind: "label", label: "Across Work" });
+      items.push({ kind: "label", label: "All jobs" });
       for (const page of workPlaceRows())
         items.push({ kind: "item", id: page.id, label: page.id === "projects" ? "All projects" : page.label, icon: page.icon });
       items.push(
-        { kind: "item", id: "workChats", label: "Work Chats", end: counts.working.has("workChats") ? <RunningMark /> : undefined },
+        { kind: "item", id: "workChats", label: ONE_WORDS.chats, end: counts.working.has("workChats") ? <RunningMark /> : undefined },
         { kind: "item", id: "outbox", label: "Outbox" },
       );
     }

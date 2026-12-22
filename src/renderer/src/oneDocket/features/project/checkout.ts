@@ -29,7 +29,7 @@ export async function prepareCheckout(draft: Session, repo: CodeGroup, env: stri
     p.workspaceId === home?.id && p.linkId === project.linkId);
   if (!home || (draft.projectId && !copy)) {
     const args = project && ensureLinkedArgs(project, source);
-    if (!args) throw new Error("This repo needs a linked code project before Docket can fetch it.");
+    if (!args) throw new Error("This repo needs a linked project before Docket can fetch it.");
     const found = await withDraftProgress(draft.id, "Getting the repo…", async () => {
       const answer = await ensureLinkedOn(env, {
         ...args, clone: true, ...(source?.githubRepo ? { workspaceGithubRepo: source.githubRepo } : {}),

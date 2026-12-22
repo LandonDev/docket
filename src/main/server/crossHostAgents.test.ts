@@ -1289,13 +1289,13 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const answer = await Promise.race([agents.joinMaster({ id: 't1', title: 'T' }, 'm1'), new Promise((r) => setTimeout(() => r('late'), 200))])
     expect(answer).toEqual({ joined: true })
     // The owner's refusal is not hidden behind the stalled host either.
-    const why = 'a Work master takes no thread from another host into its batch'
+    const why = 'a master with a job takes no thread from another computer into its batch'
     const refusing = setup({ linked: { [BOX2]: linkedBox({ join: { joined: false, why } }).request, [MAC2]: stalled } })
     expect(await Promise.race([refusing.agents.joinMaster({ id: 't1', title: 'T' }, 'm1'), new Promise((r) => setTimeout(() => r('late'), 200))])).toEqual({ joined: false, why })
   })
 
   it("joinMaster: joined when a host took the thread in; else the reason the master's host gave, or none when no host holds it", async () => {
-    const why = 'a Work master takes no thread from another host into its batch'
+    const why = 'a master with a job takes no thread from another computer into its batch'
     const holder = setup({ linked: { [BOX2]: linkedBox({ join: { joined: false, why } }).request, [MAC2]: linkedBox().request } })
     expect(await holder.agents.joinMaster({ id: 't1', title: 'T' }, 'm1')).toEqual({ joined: false, why })
     const none = setup({ linked: { [BOX2]: linkedBox().request } })
@@ -1678,14 +1678,14 @@ describe("CrossHostAgents: a Work thread's calls to another host (the rule is in
   it('a Work thread spawns nothing there when this host cannot name its workspace, or it has none here', async () => {
     for (const workHomeOf of [undefined, () => 'orphan' as const]) {
       const { agents, seen } = setup({ parent: work, ...(workHomeOf ? { workHomeOf } : {}) })
-      await expect(agents.spawn(work, MAC, [spec])).rejects.toThrow(/subagents run here|spawns nothing on another host/)
+      await expect(agents.spawn(work, MAC, [spec])).rejects.toThrow(/subagents run here|spawns nothing on another one/)
       expect(seen).toEqual([])
     }
   })
 
   it('a Work thread starts there only as a Work start, and adopts nothing from there', async () => {
     const { agents, seen } = setup({ parent: work, workHomeOf: () => purdue })
-    await expect(agents.startThread(work, MAC, { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })).rejects.toThrow(/only as a Work thread/)
+    await expect(agents.startThread(work, MAC, { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })).rejects.toThrow(/on another computer only in that job/)
     expect(await agents.adopt(work, [encodeAgentId(MAC, 'a'), encodeAgentId(MAC, 'a'), encodeAgentId(MAC, 'b')])).toEqual({
       adopted: [],
       refused: [

@@ -15,6 +15,7 @@ import { hostIdOfLink, linkIdOfHost } from "../shell/actions";
 import { LinkDialog, refusedWords, type LinkChoice } from "./LinkDialog";
 import { codeOfJob, codeToOffer, jobsOfCode, jobsToOffer } from "./model";
 import { setWorkspaceLink, useLinkPlace, useLinks, useLocalHost } from "./useLinks";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * The two places he links workspaces (docs/agents/workspace-links.md "Where he makes it"): a job's page lists its
@@ -125,7 +126,7 @@ export function JobCodeSection({ workspace }: { workspace: WorkspaceMeta }) {
   };
   const add = may ? (
     <Button variant="ghost" size="sm" onClick={() => setPicking(true)}>
-      Link a code workspace…
+      {layoutWords().linkRepo}…
     </Button>
   ) : null;
   return (
@@ -150,16 +151,16 @@ export function JobCodeSection({ workspace }: { workspace: WorkspaceMeta }) {
               );
             })
           ) : (
-            <PageEmpty>No code workspaces</PageEmpty>
+            <PageEmpty>{layoutWords().noRepos}</PageEmpty>
           )
         }
       </SectionRead>
       {picking ? (
         <LinkDialog
-          title="Link a code workspace"
+          title={layoutWords().linkRepo}
           description={workspace.name}
           choices={codeToOffer(choices, linked)}
-          empty="Every code workspace is linked"
+          empty={layoutWords().everyRepoLinked}
           onLink={async (code) => { await setWorkspaceLink(workspace, code, true); }}
           onClose={() => setPicking(false)}
         />
@@ -240,14 +241,14 @@ export function LinkPickerFor({ workspace, onClose }: { workspace: WorkspaceMeta
   // Its links are read first: a list offered before them could offer one it already has. A read that failed says so in the list.
   if (!place || (read.value === undefined && !read.error)) return null;
   if (read.value === undefined)
-    return <LinkDialog title={job ? "Link a code workspace" : "Link to a job"} description={workspace.name} choices={[]} empty={read.error ?? ""} onLink={async () => {}} onClose={onClose} />;
+    return <LinkDialog title={job ? layoutWords().linkRepo : "Link to a job"} description={workspace.name} choices={[]} empty={read.error ?? ""} onLink={async () => {}} onClose={onClose} />;
   if (job)
     return (
       <LinkDialog
-        title="Link a code workspace"
+        title={layoutWords().linkRepo}
         description={workspace.name}
         choices={codeToOffer(codeChoices, codeOfJob(read.value, place))}
-        empty="Every code workspace is linked"
+        empty={layoutWords().everyRepoLinked}
         onLink={async (code) => { await setWorkspaceLink(workspace, code, true); }}
         onClose={onClose}
       />

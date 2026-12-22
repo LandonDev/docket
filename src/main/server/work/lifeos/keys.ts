@@ -306,7 +306,7 @@ export class SectorKeys {
         ...(named ? { id: named.id } : {}),
         name: LIFEOS_ADDON_NAME,
         workspaceId: want.scope,
-        description: want.sectors === 'all' ? 'LifeOS for the Work Chats: every sector, drafts only.' : `LifeOS, held to ${sectors.join(', ')}: reads and drafts only.`,
+        description: want.sectors === 'all' ? 'LifeOS for chats across jobs: every sector, drafts only.' : `LifeOS, held to ${sectors.join(', ')}: reads and drafts only.`,
         spec: { transport: 'http', url: this.deps.mcpUrl, headers: ['Authorization'], auth: 'fields' },
         enabled: true
       })

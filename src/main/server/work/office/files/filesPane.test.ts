@@ -55,8 +55,8 @@ describe('a copy for a Files tab', () => {
     await expect(copy(PANE)).rejects.toThrow('keeps Teams files where they are')
     setCopyAllowed(rig.db, WS, true)
     setCopyAllowed(rig.db, 'code1', true)
-    await expect(copy(filesPaneOf('code1'))).rejects.toThrow('No such Work workspace')
-    await expect(copy(PANE, FAR, thread('t1'))).rejects.toThrow('No such Work thread here.')
+    await expect(copy(filesPaneOf('code1'))).rejects.toThrow('No such job')
+    await expect(copy(PANE, FAR, thread('t1'))).rejects.toThrow('No such thread of a job here.')
     expect(asked).toEqual([])
   })
 

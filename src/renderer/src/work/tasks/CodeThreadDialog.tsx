@@ -6,7 +6,7 @@ import { DialogFooter } from "../../chrome/ConfirmDialog";
 import { Field } from "../../chrome/DialogField";
 import { Search } from "../../chrome/icons";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
-import { useRepoThreadWords } from "../../lib/workspacePolicy";
+import { layoutWords } from "../../lib/layoutWords";
 import { PickerNote } from "../../chrome/PickerDialog";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
 import { ChoiceSelect } from "../../components/choice-select";
@@ -51,9 +51,8 @@ function useNotes(id: string): Detail | undefined | "failed" {
 export type CodeThreadStart = (about: ContextChip, at: { cwd: string; projectId: string | null }) => void;
 
 export function CodeThreadDialog({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "title">; sector: string | null; onStart: CodeThreadStart; onClose: () => void }) {
-  const { title } = useRepoThreadWords();
   return (
-    <Modal onClose={onClose} title={title} description={task.title} size="sm">
+    <Modal onClose={onClose} title={layoutWords().repoThread} description={task.title} size="sm">
       <Body task={task} sector={sector} onStart={onStart} onClose={onClose} />
     </Modal>
   );
@@ -137,7 +136,7 @@ function Body({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "ti
               onKeyDown={onKey}
             />
           </InputGroup>
-          <WorkspaceList rows={shown} chosen={chosen} onChoose={choose} empty={all.length ? "No workspace matches" : "No code workspace on a host with Work on"} />
+          <WorkspaceList rows={shown} chosen={chosen} onChoose={choose} empty={all.length ? "No workspace matches" : layoutWords().noRepoToStartIn} />
         </div>
         {chosen?.projects.length ? (
           <Field label="Project">

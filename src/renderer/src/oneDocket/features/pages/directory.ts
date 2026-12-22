@@ -36,6 +36,7 @@ import { modelTestsMounted } from "../modelTests/door";
 import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
+import { ONE_WORDS } from "../../words";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
 type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "asks" | "reviews" | "yourWays" | "reviewProjects" | "modelTests";
@@ -64,7 +65,7 @@ export const markRead = action("read", "Mark all read", ListChecks);
 function chats(scope: "work" | "global"): Item {
   return {
     id: scope,
-    label: scope === "work" ? "Work Chats" : "Chats",
+    label: scope === "work" ? ONE_WORDS.chats : "Chats",
     icon: MessageMultiple,
     to: { version: 2, kind: "chats", workspaceKey: scope === "work" ? "workChats" : "chats" },
   };
@@ -99,11 +100,11 @@ export function directory(work: boolean, web = isWebMode(), away = awayHistoryMo
       favorite: "place:" + id,
     }));
     groups.push({
-      name: "Across Work",
+      name: "All jobs",
       items: [
         ...places,
         utility("outbox", "Outbox", Outbox),
-        action("workSearch", "Work search", Search),
+        action("workSearch", ONE_WORDS.search, Search),
         chats("work"),
         action("connections", "Connections", Link),
       ],

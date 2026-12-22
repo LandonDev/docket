@@ -7,7 +7,7 @@ import { codeSideIs } from './work/links/rule'
 import type { ScopeFacts } from './work/scope'
 
 type Caller = Pick<SessionMeta, 'scope' | 'linkFrom' | 'openedRepo' | 'projectPress' | 'farStarter'>
-export const refusesProposal = 'refused: only your own code threads started outside a job can propose links'
+export const refusesProposal = 'refused: only a thread he started outside a job can propose links'
 
 export function canPropose(caller: Caller | undefined | null): boolean {
   return !!caller && caller.scope !== 'work' && !caller.linkFrom && !protectedBatchThread(caller)

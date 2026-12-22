@@ -199,7 +199,7 @@ describe('the tools a thread has', () => {
     expect((await r.call('meet_report', { poll: 'nope' })).text).toBe('No poll nope in this job. List them with meet_list.')
     // It may not name another sector, and a Work Chat must name one.
     expect((await r.call('meet_list', { sector: 'purdue' })).text).toBe('This thread reads only the unify sector.')
-    expect((await rig({ sector: null, workspaceId: null }).call('meet_list', {})).text).toBe('Name the sector: a Work Chat reads every one.')
+    expect((await rig({ sector: null, workspaceId: null }).call('meet_list', {})).text).toBe('Name a built-in sector: this chat reads every one.')
     expect((await rig({ sector: null }).call('meet_list', {})).text).toBe('This workspace is linked to no LifeOS sector.')
   })
 

@@ -56,7 +56,7 @@ export async function sentOfSector(ctx: Pick<WorkCtx, 'lifeos'>, sector: SectorK
 
 export async function voiceFacts(ctx: Pick<WorkCtx, 'db' | 'lifeos'>, workspaceId: string, now = Date.now()): Promise<VoiceFacts> {
   const ws = workspaceFacts(ctx, workspaceId)
-  if (!ws) throw new Error('only a Work workspace has a voice')
+  if (!ws) throw new Error('only a job has a voice')
   if (!ws.sector) return { on: ws.voice, count: 0, since: null, from: [] }
   // A session that is not connected is no error of this row's: the page says the state once, at Waiting on, with its press.
   if (!ctx.lifeos.connected()) return { on: ws.voice, count: null, since: null, from: [] }
@@ -75,7 +75,7 @@ const name = (w: Who | undefined): string => w?.name?.trim() || w?.address?.trim
 
 /** What a thread reads: the newest sent mails of its sector, as plain text. */
 export async function voiceExamples(ctx: Pick<WorkCtx, 'db' | 'lifeos' | 'clock'>, workspaceId: string | null, limit = VOICE_EXAMPLES): Promise<string> {
-  if (!workspaceId) throw new Error('A Work Chat has no voice: it is outside every workspace.')
+  if (!workspaceId) throw new Error('This chat has no voice: it is outside every job.')
   const ws = workspaceFacts(ctx, workspaceId)
   if (!ws?.voice) throw new Error('The owner has not turned on his voice for this workspace, so his sent mail is not yours to read.')
   if (!ws.sector) throw new Error('This workspace is linked to no LifeOS sector, so there is no sent mail to read.')

@@ -57,7 +57,7 @@ describe('template_list', () => {
   it('answers a Work Chat in words', async () => {
     const said = await tool('template_list').run({}, ctx(null))
     expect(said.isError).toBe(true)
-    expect(text(said)).toBe('A Work Chat has no templates: they belong to a workspace.')
+    expect(text(said)).toBe('This chat has no templates: they belong to a job.')
   })
 })
 

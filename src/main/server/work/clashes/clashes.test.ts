@@ -143,7 +143,7 @@ describe('the wire', () => {
   })
 
   it('refuses miles for a workspace that is not a Work workspace with a job', async () => {
-    await expect(call('work.clashes.miles', { workspaceId: 'repo', from: { start: true }, to: { event: 'e_game' } })).rejects.toThrow('Only a Work workspace linked to a job')
+    await expect(call('work.clashes.miles', { workspaceId: 'repo', from: { start: true }, to: { event: 'e_game' } })).rejects.toThrow('Only a job with a LifeOS sector')
     await expect(call('work.clashes.miles', { workspaceId: 'nope', from: { start: true }, to: { event: 'e_game' } })).rejects.toThrow('No such workspace')
     expect(calls).toEqual([])
   })
@@ -382,7 +382,7 @@ describe('clashes_list', () => {
   it('refuses a Work thread with no Work home: it reads no job, as a Work Chat would every one', async () => {
     db.prepare("UPDATE sessions SET workspace_id = 'repo' WHERE id = 't1'").run()
     const out = await run(scope(null, null), { sector: 'purdue' })
-    expect(out).toEqual({ text: 'This thread belongs to no Work workspace, so it reads no job.', error: true })
+    expect(out).toEqual({ text: 'This thread belongs to no job, so it reads none.', error: true })
     expect(calls.filter((c) => c.fn === 'clashes:range')).toEqual([])
     // A Work Chat (its row names no workspace) still reads the job it names.
     db.prepare("UPDATE sessions SET workspace_id = NULL WHERE id = 't1'").run()
@@ -390,7 +390,7 @@ describe('clashes_list', () => {
   })
 
   it('lets a thread name a job only once its row is read as a Work Chat: a row it cannot read, or none, reads no job', async () => {
-    const refused = { text: 'This thread belongs to no Work workspace, so it reads no job.', error: true }
+    const refused = { text: 'This thread belongs to no job, so it reads none.', error: true }
     db.prepare("DELETE FROM sessions WHERE id = 't1'").run()
     expect(await run(scope(null, null), { sector: 'purdue' })).toEqual(refused)
     db.exec('DROP TABLE sessions')

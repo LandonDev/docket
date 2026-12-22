@@ -266,7 +266,7 @@ it('does not index private words or previews, and refuses shared or Work destina
   expect(r.path.startsWith(join(rig.outside, '.temp-code', 'resources') + '/')).toBe(true)
   expect(await host.tool(threads[5], { tool: 'resources_list', args: {} })).toMatchObject([{ title: 'Proof' }])
   expect(await host.tool(threads[1], { tool: 'resources_list', args: {} })).toEqual([])
-  await expect(file(host.store, { ...args, house: house(5) })).rejects.toThrow('outside Work')
+  await expect(file(host.store, { ...args, house: house(5) })).rejects.toThrow('outside every job')
   rig.db.prepare('UPDATE workspaces SET path=? WHERE id=?').run(rig.team, 'code1')
   rig.db.exec('DELETE FROM resource_folders')
   await expect(file(host.store, { ...args, house: houseOf(rig.ctx, threads[5], threadMap(host.inputs), true) })).rejects.toThrow(

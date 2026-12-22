@@ -72,7 +72,7 @@ export const clashesListTool: WorkTool = {
     "This job's calendar clashes with any of the owner's jobs, from today on: two events at once, or two he cannot drive between in time. Another job's event shows only as that job's name and its times. Read-only: to answer a clash, draft the change with the calendar or mail tools this thread has; it waits in the Outbox for his press.",
   input: z.object({
     days: z.number().int().min(1).max(14).optional().describe(`How many days to read from midnight today in the owner's zone (${HIS_ZONE}): 7 when left out, 14 at most.`),
-    sector: z.string().min(1).max(40).optional().describe("Only in a Work Chat, which belongs to no job: the job to read. A workspace's thread reads its own.")
+    sector: z.string().min(1).max(40).optional().describe("Only in a chat outside every job: the job to read. A job's thread reads its own.")
   }),
   readOnly: true,
   run: async (args, ctx) => {
@@ -81,9 +81,9 @@ export const clashesListTool: WorkTool = {
     const own = ctx.scope.sector
     if (own && a.sector && a.sector !== own) return fail(`This thread reads only the ${own} job's clashes.`)
     if (!own && ctx.scope.workspaceId) return fail('This workspace is linked to no LifeOS sector.')
-    if (!own && !knownChat(ctx)) return fail('This thread belongs to no Work workspace, so it reads no job.')
+    if (!own && !knownChat(ctx)) return fail('This thread belongs to no job, so it reads none.')
     const sector = own ?? a.sector
-    if (!sector) return fail('Name the job: a Work Chat belongs to none.')
+    if (!sector) return fail('Name the job: this chat belongs to none.')
     const days = Math.min(14, Math.max(1, a.days ?? 7))
     try {
       const zone = hisZone(ctx)

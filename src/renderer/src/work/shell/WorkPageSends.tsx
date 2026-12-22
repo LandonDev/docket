@@ -24,6 +24,7 @@ import { useSaved } from "../../surfaces/settings/parts/useSaved";
 import { useHeldLook } from "../../surfaces/settings/parts/useHeldLook";
 import { grantLine, WORK_CHATS_KEY } from "../outbox/model";
 import { loadHost, removeGrant, useOutbox, useOutboxPage, type HostGrant } from "../outbox/store";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * What Work threads may do without his press (docs/agents/settings.md "The pages: Work"): the standing send grants,
@@ -104,7 +105,7 @@ const lowerFirst = (words: string): string => words.charAt(0).toLowerCase() + wo
 /** A grant's job by its workspace's name; Work Chats' own grants by that name. */
 function useGrantJobName(): (workspaceId: string) => string {
   const workspaces = useWorkspaces();
-  return useCallback((workspaceId: string) => (workspaceId === WORK_CHATS_KEY ? "Work Chats" : (workspaces.find((w) => w.id === workspaceId)?.name ?? "a job")), [workspaces]);
+  return useCallback((workspaceId: string) => (workspaceId === WORK_CHATS_KEY ? layoutWords().chats : (workspaces.find((w) => w.id === workspaceId)?.name ?? "a job")), [workspaces]);
 }
 
 /** The sheet over the Outbox's store: every computer with Work on, each grant removed from the computer that holds it. */

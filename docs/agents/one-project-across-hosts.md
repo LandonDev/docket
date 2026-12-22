@@ -46,7 +46,7 @@ names the far child).
   In [One Docket](one-docket.md#workspace-routes), `workspaceKey` uses
   `job:<sector>` for the job and `code:<linkId>` for the repo’s copies.
   A job with no sector keeps its own host and row ID. `jobHome` skips
-  stand-ins. A [job’s grant](workspace-links.md#add-code) puts the repo
+  stand-ins. A [job’s grant](workspace-links.md#add-repos) puts the repo
   under that job’s tab. This leaves the repo’s `linkId` alone.
 - **Missing code projects.** The linker also makes the
   copies still missing, both ways (`makeCopies`): a project with no link id,

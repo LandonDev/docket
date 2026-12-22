@@ -26,7 +26,7 @@ const run = async (body: () => Promise<WorkToolResult>): Promise<WorkToolResult>
     return fail(err instanceof MeetError ? err.message : errorText(err))
   }
 }
-const sector = z.string().min(1).max(40).optional().describe("Only in a Work Chat, which reads every sector: the sector to use. A workspace's thread uses its own.")
+const sector = z.string().min(1).max(40).optional().describe("Only in a chat outside every job, which reads every sector: the sector to use. A job's thread uses its own.")
 const id = (what: string) => z.string().min(1).max(200).describe(`The ${what}'s id, from meet_list.`)
 
 const newPublicId = (): string => randomBytes(12).toString('base64url')

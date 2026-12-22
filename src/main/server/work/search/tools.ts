@@ -1,3 +1,4 @@
+import { CROSS_JOB_CHATS } from '@shared/work/ids'
 import { z } from 'zod'
 import { workText, type WorkScope, type WorkToolResult } from '@shared/work'
 import { SEARCH_ORDER, searchLabel, type SearchAnswer, type SearchHit, type SearchReach } from '@shared/work/search'
@@ -45,7 +46,7 @@ function docOf(hit: SearchHit): string | null {
 }
 
 function line(hit: SearchHit, reach: SearchReach, zone: string): string {
-  const job = reach.workspaces.length + (reach.chats ? 1 : 0) > 1 ? (hit.workspaceId === null ? 'Work Chats' : (reach.workspaces.find((w) => w.id === hit.workspaceId)?.name ?? null)) : null
+  const job = reach.workspaces.length + (reach.chats ? 1 : 0) > 1 ? (hit.workspaceId === null ? CROSS_JOB_CHATS : (reach.workspaces.find((w) => w.id === hit.workspaceId)?.name ?? null)) : null
   const facts = [
     hit.kind === 'file' && hit.detail ? `in ${hit.detail}` : hit.detail,
     hit.cloud ? 'kept in the cloud' : null,
@@ -93,7 +94,7 @@ export function searchTools(own: () => readonly SearchSource[], modules: readonl
     {
       name: 'work_search',
       description:
-        "Start here to find anything in this thread's job by words: people, mail, chat messages, tasks, events, files (by name), documents, projects and Work threads. Matches come grouped by kind, and the answer names any source it could not search. For files in one place use files_search; for document text and filters use doc_find. In a Work Chat it reads every job. Read-only. A LifeOS row is named as table:id for the LifeOS tools; a thread by its id.",
+        "Start here to find anything in this thread's job by words: people, mail, chat messages, tasks, events, files (by name), documents, projects and threads. Matches come grouped by kind, and the answer names any source it could not search. For files in one place use files_search; for document text and filters use doc_find. In a chat outside every job it reads them all. Read-only. A LifeOS row is named as table:id for the LifeOS tools; a thread by its id.",
       input: z.object({
         query: z.string().min(1).max(200).describe('The words to look for.'),
         kinds: z.array(z.string().max(40)).max(20).optional().describe(`Only these kinds: ${SEARCH_ORDER.join(', ')}.`),
@@ -103,7 +104,7 @@ export function searchTools(own: () => readonly SearchSource[], modules: readonl
       run: async (args, ctx) => {
         const a = args as { query: string; kinds?: string[]; limit?: number }
         const reach = threadReach(ctx, ctx.sessionId)
-        if (!reach) return fail('This thread has nothing to search: it belongs to no Work workspace on this host.')
+        if (!reach) return fail('This thread has nothing to search: it belongs to no job on this computer.')
         if (!a.query.trim()) return fail('Give the words to look for.')
         const limit = a.limit ?? LIMIT
         // Documents asked for and not files: where a job's Files holds LifeOS, a document is listed as a file, so

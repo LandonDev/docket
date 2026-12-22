@@ -57,7 +57,7 @@ const threadOf = (sessionId: string): Caller => ({ kind: 'model', caps: [], sess
 /** His own window: the press on a held act runs as the window's change, after the thread's fence is checked again. */
 const WINDOW: Caller = { kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] }
 
-export const NO_PLACE_IN_CHAT = 'A Work Chat has no files place. Files belong to a Work workspace; ask the owner which one.'
+export const NO_PLACE_IN_CHAT = 'This chat is in no job, so it has no files place. Files belong to a job; ask the owner which one.'
 const NO_SUCH_PLACE = (place: string): string => `No place "${place}" here: list them with files_places.`
 const TWO_PLACES = (place: string): string => `Two computers have a place "${place}": name the host as files_places shows it.`
 const NOT_A_PATH = 'Name a file by its path inside the place, with forward slashes (Events/Poster.png): no "." or "..".'
@@ -557,7 +557,7 @@ function movedWords(done: CarryDone, from: string): string {
 export async function carryFromWindow(ctx: WorkCtx, by: Caller, p: { workspaceId: string; verb: 'copy' | 'move'; refs: FileRef[]; to: FolderRef; op: string; asked?: boolean }, signal?: AbortSignal): Promise<CarryDone & { summary: string }> {
   if (by.kind === 'model' || !pressesFor(by)) throw new Error(NEEDS_PRESS)
   if (!p.asked) throw new Error(ASK_FIRST)
-  if (!workspaceHere(ctx.db, p.workspaceId)) throw new Error('No such Work workspace on this host.')
+  if (!workspaceHere(ctx.db, p.workspaceId)) throw new Error('No such job on this computer.')
   // The workspace's own folder named as a place (its row in the sidebar): its top folder, here.
   if (p.to.at === 'place' && p.to.id === PLACE.folder) p = { ...p, to: placeRoot(ctx, by, p.workspaceId, p.to.id) }
   const from = (p.refs[0] as { host?: string }).host
@@ -949,7 +949,7 @@ async function runHere(ctx: ToolCtx, me: Caller, workspaceId: string, a: Asked, 
     if (a.verb === 'move') return driveMove(ctx, me, { workspaceId, op, refs: [...r.refs], to: r.to! }, method)
     if (a.verb === 'trash') {
       const workspace = workspaceHere(ctx.db, workspaceId)
-      if (!workspace) throw new Error('No such Work workspace on this host.')
+      if (!workspace) throw new Error('No such job on this computer.')
       return driveTrash(ctx, me, workspace, [...r.refs], op)
     }
     throw new Error('Nothing can be copied in a Google Drive from here.')

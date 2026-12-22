@@ -249,6 +249,8 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/factsGuard.test.ts',
   'src/renderer/src/lib/focusGuard.test.ts',
   'src/renderer/src/lib/hostWordsGuard.test.ts',
+  // A thread is a thread: no string he reads names a kind of one (his words of 2026-12-22).
+  'src/renderer/src/lib/kindWordsGuard.test.ts',
   'src/renderer/src/lib/keysGuard.test.ts',
   'src/renderer/src/lib/lazyMenuGuard.test.ts',
   'src/renderer/src/lib/motionGuard.test.ts',

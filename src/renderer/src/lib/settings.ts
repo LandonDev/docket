@@ -1,5 +1,6 @@
 import { joinCaps, keyCaps } from "./keys";
 import { requestSettings } from "./monaco/debugTab";
+import { CLASSIC_WORDS, layoutWords } from "./layoutWords";
 
 const SECTION_KEY = "docket.settingsSection";
 
@@ -72,7 +73,7 @@ export function settingsGroupLabel(id: SettingsGroupId | "jobs" | "workspaces", 
       return "Jobs";
     case "workspaces":
       // A job is a workspace too: these are the code ones, as Appearance says Code and Work.
-      return "Code workspaces";
+      return layoutWords().repos;
     default:
       return "";
   }
@@ -163,7 +164,10 @@ export function visibleSettingsSections(web: boolean, mac: boolean, work = false
 
 /** The keybinding groups this window handles: the terminal's only in the desktop app. */
 export function visibleKeybindingGroups(web: boolean, work = false): KeybindingGroup[] {
-  return KEYBINDING_GROUPS.filter((group) => !(web && group.desktopOnly) && (work || !group.work));
+  return KEYBINDING_GROUPS.filter((group) => !(web && group.desktopOnly) && (work || !group.work)).map((group) =>
+    // The one name the layouts say differently (`shortcutFor` still finds it by this table's).
+    group.work ? { ...group, bindings: group.bindings.map((b) => (b.name === CLASSIC_WORDS.search ? { ...b, name: layoutWords().search } : b)) } : group,
+  );
 }
 
 const prefixed = (value: unknown, prefix: string): value is string => typeof value === "string" && value.startsWith(prefix) && value.length > prefix.length;
@@ -385,7 +389,9 @@ export const KEYBINDING_SCOPE_LABEL: Record<NonNullable<Keybinding["scope"]>, st
   editor: "In the editor",
   "outside-editor": "Outside the editor",
   files: "In the file tree",
-  "work-search": "In Work search",
+  get "work-search"() {
+    return layoutWords().searchScope;
+  },
   outbox: "In the Outbox",
   settings: "In Settings",
 };

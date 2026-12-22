@@ -25,7 +25,7 @@ export const NOT_A_PERSON = 'refused: only a person takes over the browser or ha
 export const HANDED_BACK = 'He handed the browser back. Read the window again before you act: he may have changed the page. Then carry on.'
 export const OWNER_DRIVES = 'He is driving the browser now. Do not use computer use until he hands it back; end your turn and say where you will pick up.'
 
-export const NOT_WORK = 'refused: that is not a Work thread'
+export const NOT_WORK = 'refused: that thread is in no job'
 export const NOT_A_PERSON_SETS = 'refused: only a person changes how the browser runs'
 
 /** Handing back wakes the thread that was driving (a subagent, say), else the pane's own; the wheel is his to give either way. */

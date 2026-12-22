@@ -28,6 +28,7 @@ import { fedOf, focusOfToday, keepFocus, keepScroll, scrollOfToday, unfold, useT
 import { ROW_GRID, ROW_SLOT, TITLE_EDGE, TODAY_COLUMN, TODAY_INSET, TodayRowSlot, TodayRowView, type RowPhase } from "./TodayRow";
 import type { TodayFailure, TodayRow, TodaySection } from "./types";
 import { noteOpened, pageOpen, SourceRuns } from "./warm";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * Today (docs/DESIGN.md "Today", docs/agents/work-today.md): one column
@@ -223,7 +224,7 @@ export function TodayPageView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when the stops change under the focus
   }, [keys]);
-  if (model.kind === "no-jobs") return <EmptyState title="No jobs yet" line="Add a Work workspace to see its day here." action={{ label: "Add workspace", onClick: openAddWorkspace }} />;
+  if (model.kind === "no-jobs") return <EmptyState title="No jobs yet" line={layoutWords().todayEmpty} action={{ label: "Add workspace", onClick: openAddWorkspace }} />;
   if (model.kind === "clear") return <EmptyState title="All clear" line={model.line ?? "Nothing needs you today."} />;
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if ((event.target as HTMLElement).hasAttribute("data-roving-key")) roving.onRowKeyDown(event);

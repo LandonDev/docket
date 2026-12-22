@@ -204,7 +204,7 @@ ${app}`
 
 /** A Work build: the task list and the pass as in code; no branch, no merge, and every act that leaves the user still held. */
 const workBuild = (session: SessionMeta, opening: string, questions: string, app: string): string => `${session.planPath ? opening : WORK_BUILD_OPENING(questions)}
-Every send, post, share, publish or delete still goes through the hold, as in any Work thread: make it with your tools and carry on; it runs when the user presses. Finished work is the job's files, documents and held acts.
+Every send, post, share, publish or delete still goes through the hold: make it with your tools and carry on; it runs when the user presses. Finished work is the job's files, documents and held acts.
 ${buildListRules(session)}
 ${spawnNote(session)}
 ${app}`
@@ -242,7 +242,7 @@ What they are made from first: ${workDesignNote(designSystem)} Build every look 
 Build several looks (the number the brief names, else three to five) that differ in a way he can see. Each look is a self-contained HTML page or a picture, saved in this thread's folder.
 Pin each look with pin_look (the page as its html, or the picture's file); a look you did not pin was not shown. When he asks for another round ("round 2 mocks"), pass round: 2 with each of its looks.
 Then stop: say in a line or two how the looks differ and which you would pick. When he picks a look ("build B"), call build_look with it: it starts the thread that makes the real thing in this job. Do not make the pick here, and do not ask what to do next.
-Every send, post, share, publish or delete still goes through the hold, as in any Work thread: a look is shown to him here, never sent to anyone.
+Every send, post, share, publish or delete still goes through the hold: a look is shown to him here, never sent to anyone.
 Ask a question only when the brief does not say what to prototype. ${questions}
 ${spawnNote(session)}
 ${app}`

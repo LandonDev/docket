@@ -12,6 +12,7 @@ import { heldWhen } from "../outbox/when";
 import { itemFailWords } from "../outbox/failWords";
 import { openHeld } from "./store";
 import type { TodayAnswer, TodayEnv, TodayRow, TodaySection, TodaySource } from "./types";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * Waiting on you: what waits on his press in the Outbox, on every host, as
@@ -42,7 +43,7 @@ function leadOf(kind: HostItem["kind"]): TodayRow["lead"] {
  * (`nameOf`, by host and id), or none where the window does not know it.
  */
 export function placeOf(item: Pick<HostItem, "environmentId" | "workspaceId">, nameOf: (environmentId: string, workspaceId: string) => string | undefined): string | undefined {
-  return !item.workspaceId || item.workspaceId === WORK_CHATS_KEY ? "Work Chats" : nameOf(item.environmentId, item.workspaceId);
+  return !item.workspaceId || item.workspaceId === WORK_CHATS_KEY ? layoutWords().chats : nameOf(item.environmentId, item.workspaceId);
 }
 
 /**

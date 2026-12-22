@@ -254,7 +254,7 @@ export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
           }
         )
         if (sessionScopeOf(thread) !== 'work' && !(projectThread(thread) && thread.linkFrom?.workspaceId === o.workspaceId))
-          throw new Error(`thread ${thread.id} was not made a Work thread`)
+          throw new Error(`thread ${thread.id} was not made in this job`)
         return thread.id
       },
       async resume(sessionId, notice) {

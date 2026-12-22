@@ -9725,11 +9725,11 @@ describe('Batches: move_thread (lane N5)', () => {
     const move = vi.fn()
     const b = w.make({ move })
     for (const member of members) {
-      expect(await b.adoptTool(w.sessions.get('m')!, { threadId: member.id })).toMatch(/^refused: .*protected thread/)
+      expect(await b.adoptTool(w.sessions.get('m')!, { threadId: member.id })).toMatch(/^refused: a job's thread started it, or its sends wait for his press, so this master cannot take it/)
       expect(w.sessions.get(member.id)?.masterId).toBeFalsy()
       // A batch saved before this check may still contain the member.
       w.sessions.set(member.id, { ...member, masterId: 'm' })
-      expect(await b.moveTool(w.sessions.get('m')!, { threadId: member.id, to: PC })).toMatch(/only the person/)
+      expect(await b.moveTool(w.sessions.get('m')!, { threadId: member.id, to: PC })).toMatch(/only he can move it, from a window/)
     }
     expect(move).not.toHaveBeenCalled()
   })
@@ -9749,7 +9749,7 @@ describe('Batches: move_thread (lane N5)', () => {
     expect(move).toHaveBeenCalledWith({ sessionId: 'a', from: 'env_here', to: PC, byTool: 'job' })
     // The app's own move for load takes no job's thread with it.
     w.set('a', { masterId: 'm' })
-    expect(await b.moveForLoad('m', 'a', PC, '/wt')).toEqual({ moved: null, words: 'refused: only the person can move a protected thread from a window' })
+    expect(await b.moveForLoad('m', 'a', PC, '/wt')).toEqual({ moved: null, words: "refused: a job's thread started it, or its sends wait for his press, so only he can move it, from a window" })
     expect(move).toHaveBeenCalledTimes(1)
   })
 

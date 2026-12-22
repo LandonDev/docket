@@ -401,8 +401,8 @@ class Staging {
 export async function copyIn(ctx: WorkCtx, sessionId: string, source: CanvasSource, signal?: AbortSignal, progress?: (done: number, total: number) => void, folder?: string, forRead = false): Promise<{ source: CanvasSource; entry: TeamsEntry; version?: string; sha256: string; bytes: Buffer }> {
   const pane = filesPaneWorkspace(sessionId)
   const scope = pane === null ? ctx.scopeOf(sessionId) : null
-  if (pane === null && !scope) throw new Error(`thread ${sessionId} is not a Work thread here`)
-  if (pane !== null && !workspaceHere(ctx.db, pane)) throw new Error('No such Work workspace on this host.')
+  if (pane === null && !scope) throw new Error(`thread ${sessionId} is in no job here`)
+  if (pane !== null && !workspaceHere(ctx.db, pane)) throw new Error('No such job on this computer.')
   const workspaceId = pane ?? scope!.workspaceId
   // `forRead`: a thread's snapshot of a file on another computer to read (files_open), which no switch decides: reading is
   // not copying (the owner's ruling of 2026-12-04). Any other copy here is the workspace's Copy Teams files to allow.
@@ -708,7 +708,7 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       // His own window copies into a Files pane as well; a thread copies only into itself.
       if (filesPaneWorkspace(owner) !== null && by.kind !== 'model') return handled(await copyIn(ctx, owner, p.source as CanvasSource, signal))
       const scope = ctx.scopeOf(owner)
-      if (!scope || (by.kind === 'model' && by.sessionId !== scope.sessionId)) throw new Error('No such Work thread here.')
+      if (!scope || (by.kind === 'model' && by.sessionId !== scope.sessionId)) throw new Error('No such thread of a job here.')
       return handled(await copyIn(ctx, scope.sessionId, p.source as CanvasSource, signal))
     }
   }

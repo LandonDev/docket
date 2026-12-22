@@ -1045,7 +1045,7 @@ function afterRefusal(reg: SessionRegistry, membership: { masterId: string } | {
 }
 
 /** Why a master stays on this host: thread.start to another host carries no pin. */
-export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; leave environmentId out, or start a plain thread there.'
+export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; leave environmentId out, or leave master out.'
 
 /** Create a thread and kick it off exactly as if the user had — same
  *  preambles, plan seed, project context, thread-reference digests.
@@ -1531,7 +1531,7 @@ async function startThread(
   if (homeOf === 'orphan') return 'refused: this thread has no workspace for its job on this host, so it starts no threads.'
   const home = homeOf === 'chat' ? null : homeOf
   if (work && args.projectId && known && known.workspaceId !== home?.id)
-    return `refused: project "${known.name}" is outside this thread's workspace. A job's thread starts threads only in ${home ? `its own workspace (${home.name})` : 'Work Chats'}; leave projectId out, or name one of its projects.`
+    return `refused: project "${known.name}" is outside this thread's workspace. A job's thread starts threads only in ${home ? `its own workspace (${home.name})` : 'chats across jobs'}; leave projectId out, or name one of its projects.`
   if (work && args.projectId && !known) return `refused: unknown projectId "${args.projectId}".`
   // On another host an id this host does not know is no refusal: the far
   // host lands the thread in its copy of the caller's project by the link.
@@ -2584,7 +2584,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         "Start a visible thread ONLY for a handoff the user requested or approved. Any catalog model, independent of subagent policy.",
         {
           ...(sessionScopeOf(session) === 'work' && master && registry && hasLinks(registry, session) ? {
-            linkedTask: LinkedTaskSchema.optional().describe('One Docket Work master only. Use the chosen workspace and host. Repeat the same operation to check it.')
+            linkedTask: LinkedTaskSchema.optional().describe('Only for a master in the job itself. Use the chosen workspace and host. Repeat the same operation to check it.')
           } : {}),
           threadType: ThreadTypeSchema,
           provider: z.enum(providerIds(session)),

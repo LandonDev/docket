@@ -23,7 +23,7 @@ The list is grouped by what a row in the group changes (`SETTINGS_GROUPS` and `S
   hit, a fix a computer sends as `settings:<id>`) in the place. Add a computer… is the place's header verb.
 - **Work**, then **Jobs**: Setup (the Work page, `work`, titled Work), Digest, Mail, Files, Connections; then each
   job (`ws:<id>`).
-- **Code workspaces**: each code workspace (`ws:<id>`). **Archive** stands last, alone, under no heading.
+- **Code workspaces** (**Repos** in One Docket): each code workspace (`ws:<id>`). **Archive** stands last, alone, under no heading.
 - **A project** of a job (One Docket) has no page of its own: its ship steps live in its sheet (the heading's menu,
   Project settings…). Servers, tool rules, his limit on one kind of thread ("Keep work and code apart", stored as
   `work_settings.oneKind: false`) and who reads its threads (`keepThreads`) live in the job's own Project settings

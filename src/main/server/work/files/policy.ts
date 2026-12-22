@@ -93,7 +93,7 @@ export type Located =
 
 export const NOT_HERE = 'That file is on another host: ask that host.'
 export const NOT_REACHED = "That is not in this workspace's folder or a library it may use."
-export const NO_WORKSPACE = 'No such Work workspace on this host.'
+export const NO_WORKSPACE = 'No such job on this computer.'
 export const THREAD_ELSEWHERE = "A thread reaches only its own workspace's files."
 export const PEER_LIBRARIES = "Another host reaches only this host's libraries."
 export const NOT_DRIVE = "That Google account is not one of this workspace's."

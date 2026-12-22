@@ -46,7 +46,7 @@ describe("a Mail view's pane", () => {
   })
 
   it('is refused for a workspace that is not a Work one', () => {
-    expect(() => store.open(mailPaneOf('code1'), { kind: 'pdf', source: attachment, title: 'x.pdf' })).toThrow('not a Work workspace: code1')
+    expect(() => store.open(mailPaneOf('code1'), { kind: 'pdf', source: attachment, title: 'x.pdf' })).toThrow('no such job here: code1')
     expect(() => store.reorder(mailPaneOf('code1'), [])).toThrow('unknown thread')
   })
 })

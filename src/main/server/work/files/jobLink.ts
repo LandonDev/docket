@@ -14,7 +14,7 @@ import { scopeFactsOf, workspaceOfSession } from '../scope'
 
 export const JOB_FILES = 'jobFolder'
 export const TAKE_JOB_FILES = 'takeJobFolder'
-const denied = 'Only a running Work thread of this job on one of your own computers can use its folder.'
+const denied = 'Only a running thread of this job on one of your own computers can use its folder.'
 const check = (ok: unknown): void => { if (!ok) throw new Error(denied) }
 const id = z.string().min(1).max(200)
 const envelope = z.object({

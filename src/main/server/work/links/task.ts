@@ -31,7 +31,7 @@ export function mountLinkedTasks(host: Host): void {
   taskAccess.set(host.store, access)
 }
 
-const unavailable = 'refused: choose a code workspace linked to this Work master’s job.'
+const unavailable = 'refused: choose a repo linked to this master’s job.'
 const conflict = 'refused: this task operation already names a different request.'
 const digest = (fields: unknown): string => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 

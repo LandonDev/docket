@@ -523,7 +523,7 @@ describe('a thread making a document', () => {
 
   it("a Work Chat, with no folder and no LifeOS, is told where a document can be made", async () => {
     const r = await rig()
-    expect(await r.tool('doc_create', { title: 'Brief' })).toEqual({ text: expect.stringContaining('A Work Chat has no folder'), error: true })
+    expect(await r.tool('doc_create', { title: 'Brief' })).toEqual({ text: expect.stringContaining('so it has no folder'), error: true })
   })
 })
 

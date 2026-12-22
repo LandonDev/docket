@@ -106,7 +106,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     }
     const row = mounted && rowOf(mounted.scope.workspaceId)
     if (mounted && row && session.scope === 'work') mounted.tools.push({
-      name: 'app_linked_workspaces', description: 'Ask the job’s home which code workspaces this job can use.',
+      name: 'app_linked_workspaces', description: 'Ask the job’s home which repos this job can use.',
       readOnly: true, input: z.object({}).strict(),
       async run() {
         const rows = (await service.read(row, 'links')).links!

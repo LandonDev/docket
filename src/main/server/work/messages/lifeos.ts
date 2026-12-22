@@ -11,7 +11,7 @@ import type { WorkCtx } from '../modules'
  * reads as one that does not exist.
  */
 
-export const NOT_WORK = 'Messages is for a Work workspace with a sector'
+export const NOT_WORK = 'Messages is for a job with a LifeOS sector'
 export const NO_CHAT = 'LifeOS has no such conversation'
 
 /** A Work workspace's sector, from the frame's own row: a code workspace, or one with no sector, is refused. */

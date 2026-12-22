@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkScope } from '@shared/work'
 import { decidePreamble } from '../projectPreamble'
-import { composeWorkPreambled, modulePreambles, shellStartsElsewhere, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
+import { composeWorkPreambled, linkPreambleHead, modulePreambles, shellStartsElsewhere, WORK_PREAMBLE_HEADING, WORK_STANDING_RULE, WORK_TASK_HEADING, workPreamble, workPreambleHead } from './preamble'
 
 /**
  * The Work preamble's text and how it is joined: the fixed head says whose
@@ -10,6 +10,16 @@ import { composeWorkPreambled, modulePreambles, shellStartsElsewhere, WORK_PREAM
  */
 
 const scope: WorkScope = { sessionId: 's', workspaceId: 'w1', sector: 'purdue', host: 'env_test', away: false, routineRunId: null, shared: () => false }
+
+describe("a repo's thread of a job", () => {
+  const first = (job: string | null): string => linkPreambleHead({ projectFolder: '/w/web', job, starter: null }).split(/(?<=\.) /)[0]!
+
+  it('is told which job it works for, and says a job where this computer cannot name it', () => {
+    expect(first('Purdue')).toBe('This thread works for the job Purdue.')
+    // `linkedWorkspaceName` answers 'a job' for a job this computer cannot name.
+    expect([first('a job'), first(null)]).toEqual(['This thread works for a job.', 'This thread works for a job.'])
+  })
+})
 
 describe('the fixed head', () => {
   const head = workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: false })
@@ -43,13 +53,13 @@ describe('the fixed head', () => {
     // an unlinked workspace has a name and no sector; a Work Chat has neither
     expect(workPreambleHead({ workspace: 'Odd jobs', sector: null, child: false })).toContain('This workspace is Odd jobs. Use only')
     const chat = workPreambleHead({ workspace: null, sector: null, child: false })
-    expect(chat).toContain('This is a Work Chat, outside every workspace.')
+    expect(chat).toContain('This chat is outside every workspace.')
     expect(chat).not.toContain('This workspace is')
   })
 
   it("a thread another Work thread started is told its task is the owner's work passed on, and the same rules", () => {
     const child = workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: true })
-    expect(child).toContain("Another of the owner's Work threads started this one, and the task it gave you is the owner's work passed on.")
+    expect(child).toContain("Another of the owner's threads started this one, and the task it gave you is the owner's work passed on.")
     expect(child.split('\n\n').slice(1)).toEqual(head.split('\n\n').slice(1))
   })
 
@@ -61,11 +71,11 @@ describe('the fixed head', () => {
     expect(named).toContain('You draft; Landon sends.')
     // the one place the words stay: who he is
     expect(named.match(/the owner/g)).toEqual(['the owner'])
-    expect(workPreambleHead({ workspace: null, sector: null, child: true, owner: 'Landon' })).toContain("Another of Landon's Work threads started this one")
+    expect(workPreambleHead({ workspace: null, sector: null, child: true, owner: 'Landon' })).toContain("Another of Landon's threads started this one")
     // a blank name is no name
     expect(workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: false, owner: '  ' })).toBe(head)
     // A harness whose shell starts elsewhere (Muse's fence) is told where its folder is, last.
-    expect(workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: false, folder: '/w/job' })).toBe(`${head}\n\nYour work folder is /w/job; your shell starts elsewhere, so cd there or use absolute paths.`)
+    expect(workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: false, folder: '/w/job' })).toBe(`${head}\n\nYour folder is /w/job; your shell starts elsewhere, so cd there or use absolute paths.`)
     expect(workPreambleHead({ workspace: 'Purdue RecWell', sector: 'purdue', child: false, folder: null })).toBe(head)
     // Named for the harnesses whose fence starts the shell elsewhere.
     expect(['claude', 'codex', 'muse', 'antigravity'].filter(shellStartsElsewhere)).toEqual(['muse', 'antigravity'])

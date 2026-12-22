@@ -64,7 +64,7 @@ export function draftPrompt(words: readonly { by: 'owner' | 'app' | 'agent'; tex
     lines.unshift(line)
   }
   return [
-    'Draft a "play" from the work thread below: saved instructions the owner starts with one press to do this kind of work again.',
+    'Draft a "play" from the thread below: saved instructions the owner starts with one press to do this kind of work again.',
     'Write the instructions an agent follows next time, in the owner’s voice, as short numbered steps. Make them general: name the kind of thing it starts from ("This mail…"), never this one case. At most 200 words.',
     'Tell the agent to leave anything that sends, posts, books or shares as a draft for the owner; never to send it.',
     `Pick what the play takes in: none or more of ${PLAY_TAKES.join(', ')}.`,
@@ -149,7 +149,7 @@ export async function handlePlays(req: ClientRequest, ctx: WorkCtx, by: Caller, 
     case 'work.routines.playDraft': {
       person(by)
       const thread = host.session(req.params.sessionId) ?? refuse(`no thread ${req.params.sessionId}`)
-      if (sessionScopeOf(thread) !== 'work' || !thread.workspaceId) refuse('a play is drafted from a Work thread of a workspace')
+      if (sessionScopeOf(thread) !== 'work' || !thread.workspaceId) refuse('a play is drafted from a thread of a job')
       const workspace = host.workspace(thread.workspaceId!) ?? refuse(`no workspace ${thread.workspaceId}`)
       // Drafting sends the thread to a model of its own; Purdue's data goes to no tool the university has not cleared.
       if (workspace.sector === 'purdue') refuse('a Purdue thread is not sent to a model to draft from; write the play yourself')

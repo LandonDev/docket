@@ -667,7 +667,7 @@ describe('only his own edit goes back', () => {
     await expect(call('work.files.rename', { ref: { at: 'file', host: HOST, path: copy }, name: 'x.xlsx', op: 'op-1' }, thread('t1'))).rejects.toThrow('files_* tools')
     await expect(call('work.files.copyKeep', { tabId: 'any' }, thread('t1'))).rejects.toThrow('files_* tools')
     // A thread copying into the pane is refused: a thread copies only into itself.
-    await expect(officeHandle({ id: '1', method: 'work.office.filesCopy', params: { sessionId: filesPaneOf(WS), source: { at: 'file', host: MAC, path } } } as never, box.ctx, thread('t1'), () => null)).rejects.toThrow('No such Work thread here.')
+    await expect(officeHandle({ id: '1', method: 'work.office.filesCopy', params: { sessionId: filesPaneOf(WS), source: { at: 'file', host: MAC, path } } } as never, box.ctx, thread('t1'), () => null)).rejects.toThrow('No such thread of a job here.')
     // The editors' holds read the copy as a shared file (the sheet's suggestions, the deck's, a key's approve).
     expect(sharedOf(box.ctx, { at: 'file', host: HOST, path: copy })).toBe(true)
     expect(readFileSync(path, 'utf8')).toBe('one')

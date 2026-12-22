@@ -111,7 +111,7 @@ describe('Draft a nudge', () => {
     await expect(startNudge(ctx, model, 'ws', 'mt1')).rejects.toThrow('only a person')
     await expect(startNudge(ctx, { kind: 'remote', caps: ['read'] }, 'ws', 'mt1')).rejects.toThrow('only a person')
     await expect(startNudge(ctx, owner, 'ws', 'mt1')).rejects.toThrow("not in this workspace's sector")
-    await expect(startNudge(ctx, owner, 'code', 'mt1')).rejects.toThrow('Work workspace with a sector')
+    await expect(startNudge(ctx, owner, 'code', 'mt1')).rejects.toThrow('a job with a LifeOS sector')
     expect(started).toHaveLength(0)
   })
 

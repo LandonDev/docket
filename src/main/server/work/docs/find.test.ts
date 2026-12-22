@@ -191,7 +191,7 @@ describe('work.docs.find', () => {
 
   it('refuses a workspace that is not Work', async () => {
     const { ctx } = rig()
-    await expect(findDocs(ctx, LOCAL, { workspaceId: 'code' })).rejects.toThrow('no such Work workspace')
+    await expect(findDocs(ctx, LOCAL, { workspaceId: 'code' })).rejects.toThrow('no such job here')
   })
 
   it("walks the folder with Files' own walk: its caps, and hidden names left out as a listing leaves them", async () => {

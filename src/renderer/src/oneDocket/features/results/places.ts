@@ -5,6 +5,7 @@ import { readSnapshot } from "../../ports/features";
 import type { ActivitySnapshot } from "../activity/activity";
 import { threadWorkspace, type WorkspaceIdentity } from "../../identity";
 import { mixedWorkspaces } from "../activity/membership";
+import { ONE_WORDS } from "../../words";
 
 /** Pins and Away events keep their original wire address. Join by that
  * address, never a title, so a renamed or linked workspace follows its tab. */
@@ -15,7 +16,7 @@ function resultPlaces(identity: WorkspaceIdentity, activity?: ActivitySnapshot) 
   for (const row of activity.rows) {
     const key = threadWorkspace(identity, row);
     if (!key) continue;
-    const label = key === "chats" ? "Chats" : key === "workChats" ? "Work Chats" : identity.groups.get(key)?.label;
+    const label = key === "chats" ? "Chats" : key === "workChats" ? ONE_WORDS.chats : identity.groups.get(key)?.label;
     if (label) places.set(threadKey(row.ref), { workspaceKey: key, label, mixed: mixed.has(key) });
   }
   return places;

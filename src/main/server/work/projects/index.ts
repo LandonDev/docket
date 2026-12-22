@@ -25,7 +25,7 @@ const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: tr
 /** The Work workspace a link is made in, with the sector that fences it; throws in words a screen can show. */
 function linkedWorkspace(ctx: WorkCtx, workspaceId: string): { name: string; sector: string } {
   const row = ctx.db.prepare('SELECT name, kind, sector FROM workspaces WHERE id = ?').get(workspaceId) as { name: string; kind: string | null; sector: string | null } | undefined
-  if (!row || workspaceKindOf({ kind: row.kind as 'work' | 'code' | null }) !== 'work' || !row.sector) throw new Error('That workspace is not a Work workspace linked to a LifeOS sector here.')
+  if (!row || workspaceKindOf({ kind: row.kind as 'work' | 'code' | null }) !== 'work' || !row.sector) throw new Error('That workspace is not a job linked to a LifeOS sector here.')
   return { name: row.name, sector: row.sector }
 }
 

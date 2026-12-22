@@ -225,7 +225,7 @@ describe('a move between two computers, through the box', () => {
     const older = end === 'source' ? mini : pc
     older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_MOVE_FEATURE)
     const move = () => mini.mover.move({ sessionId: ROOT, to: pc.env })
-    await expect(move()).rejects.toThrow(/Both computers must support project threads/)
+    await expect(move()).rejects.toThrow(/Both computers must be able to run a job's threads in its repos/)
     expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
     expect(row(pc)).toBeUndefined()
     expect(relays(box)).toBe(0)
@@ -243,7 +243,7 @@ describe('a move between two computers, through the box', () => {
     mini.registry.admitThreadWrite(ROOT, 'writer')
     expect(mini.store.getSession(ROOT)?.projectPress).toBe(true)
     for (const [caller, target] of [[mini, box], [box, pc], [pc, pc], [giver, pc]]) {
-      await expect(caller.mover.move({ sessionId: ROOT, from: mini.env, to: target.env, byTool: true })).rejects.toThrow(/person can move a protected thread/)
+      await expect(caller.mover.move({ sessionId: ROOT, from: mini.env, to: target.env, byTool: true })).rejects.toThrow(/person can move this thread/)
       expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
       expect(row(target)).toBeUndefined()
     }
@@ -273,7 +273,7 @@ describe('a move between two computers, through the box', () => {
     const older = end === 'source' ? mini : pc
     older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_MOVE_FEATURE)
     const move = () => mini.mover.move({ sessionId: ROOT, to: pc.env })
-    await expect(move()).rejects.toThrow(/Both computers must support project threads/)
+    await expect(move()).rejects.toThrow(/Both computers must be able to run a job's threads in its repos/)
     expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
     expect(row(pc)).toBeUndefined()
     older.features = HOST_FEATURES
@@ -288,7 +288,7 @@ describe('a move between two computers, through the box', () => {
     box.features = []
     const mark = { by: 'thread', host: mini.env, workspaceId: 'repo', projectPress: true }
     mini.db.prepare('UPDATE sessions SET link_from = ? WHERE id = ?').run(JSON.stringify(mark), ROOT)
-    await expect(mini.mover.move({ sessionId: ROOT, to: BOX })).rejects.toThrow(/Both computers must support project threads/)
+    await expect(mini.mover.move({ sessionId: ROOT, to: BOX })).rejects.toThrow(/Both computers must be able to run a job's threads in its repos/)
     expect(row(box)).toBeUndefined()
     expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
   })

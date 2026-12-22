@@ -78,7 +78,7 @@ async function reply(box: FakeTransport, links: WorkspaceLink[], linked?: boolea
   await act(async () => request.resolve({ links }));
 }
 async function add(box: FakeTransport, side: "job" | "code") {
-  if (side === "job") click("Add code…");
+  if (side === "job") click("Add repo…");
   else {
     click("Site menu");
     const add = await screen.findByRole("menuitem", { name: "Add to a project…" });
@@ -90,7 +90,7 @@ async function add(box: FakeTransport, side: "job" | "code") {
   expect(screen.getAllByRole(role)).toHaveLength(1);
   expect(button("Add").hasAttribute("disabled")).toBe(true);
   fireEvent.click(choice);
-  expect(screen.getByRole("dialog", { name: side === "job" ? "Add code to Campus" : "Add Site to a project" })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: side === "job" ? "Add repos to Campus" : "Add Site to a project" })).toBeTruthy();
   expect(screen.getByText("Threads in Campus will work in Site.")).toBeTruthy();
   expect(box.pendingMethods()).toEqual([]);
   click("Add");
@@ -108,7 +108,7 @@ it("adds from either side, folds, undoes and removes on the home alone", async (
   expect(tabs()).toBe("code:wl_site,job:campus");
   await add(box, "job");
   // The Code section names each repo beside its own mark.
-  expect(document.querySelector('section[aria-label="Code"] [data-project-mark="code:wl_site"]')).not.toBeNull();
+  expect(document.querySelector('section[aria-label="Repos"] [data-project-mark="code:wl_site"]')).not.toBeNull();
   expect(toast.mock.calls[0][0]).toBe("Added Site to Campus");
   toast.mock.calls[0][1].action.onClick();
   await reply(box, [], false);
@@ -145,12 +145,12 @@ it("does not undo a later replacement grant", async () => {
 it("retries a failed list, then shows a refused press without changing tabs", async () => {
   const box = connect("box");
   render(<Window />);
-  expect(screen.queryByText("Add code…")).toBeNull();
+  expect(screen.queryByText("Add repo…")).toBeNull();
   await act(async () => box.requests.shift()!.reject(new Error("offline")));
-  expect(screen.queryByText("Add code…")).toBeNull();
+  expect(screen.queryByText("Add repo…")).toBeNull();
   click("Retry");
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   await act(async () => box.requests.shift()!.reject(new Error("refused: access changed.")));
@@ -163,7 +163,7 @@ it("keeps an unreachable job visible and retries without a picker or a write", (
   const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
   render(<Window data={{ ...input, reachable: new Set() }} />);
   expect(screen.getByText("Campus is out of reach.")).toBeTruthy();
-  expect(screen.queryByText("Add code…")).toBeNull();
+  expect(screen.queryByText("Add repo…")).toBeNull();
   click("Retry");
   expect(retry.mock.calls).toEqual([["box"], ["local"]]);
 });
@@ -172,9 +172,9 @@ it("describes read-only access on the repo list without a visible message or edi
   vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { ...IDLE_STATUS, lastHello: { ...HELLO, key: "read", caps: ["read"] } }]]));
   render(<Window />);
   await reply(box, [grant]);
-  expect(screen.queryByText("Add code…")).toBeNull();
+  expect(screen.queryByText("Add repo…")).toBeNull();
   expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
-  const section = within(screen.getByRole("region", { name: "Code" }));
+  const section = within(screen.getByRole("region", { name: "Repos" }));
   const description = "You can only view repos in Campus.";
   expect(section.queryByText(description)).toBeNull();
   const list = section.getByRole("list");
@@ -201,7 +201,7 @@ it("uses the wire id of code away from the job and removes the saved pair after 
   const local = connect("local");
   const view = render(<Window data={{ ...input, workspaces: input.workspaces.filter((w) => w !== code) }} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   const remote = { ...grant, codeHost: "env_mac", codeWorkspaceId: "copy" };
@@ -223,7 +223,7 @@ it.each([[], [{ ...grant, id: "another-grant" }]].map((links) => ({ links })))("
   const box = connect("box");
   render(<Window />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   act(() => box.deliver({ push: "work.links", links }));
@@ -396,7 +396,7 @@ it.each(["Add", "Undo"])("names the project when %s loses its connection", async
   render(<Window />);
   await reply(box, []);
   if (action === "Add") {
-    click("Add code…");
+    click("Add repo…");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
     click("Add");
   } else {
@@ -422,7 +422,7 @@ it("shows a single offline message when the project disconnects during Add", asy
   const box = connect("box");
   render(<Window />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   await act(async () => box.drop());
@@ -446,11 +446,11 @@ const boxDown = { ...input, reachable: new Set(["local"]) };
 
 function expectOfflineProject() {
   expect(tabs()).toBe("job:campus");
-  const section = within(screen.getByRole("region", { name: "Code" }));
+  const section = within(screen.getByRole("region", { name: "Repos" }));
   expect(section.getByText("Site")).toBeTruthy();
   expect(section.getByText("Campus is out of reach.")).toBeTruthy();
   expect(section.getByRole("button", { name: "Retry" })).toBeTruthy();
-  expect(section.queryByRole("button", { name: /Add code|Remove/ })).toBeNull();
+  expect(section.queryByRole("button", { name: /Add repo|Remove/ })).toBeNull();
 }
 
 it("keeps the repo in memory through a drop and a failed read without switching to the live copy", async () => {
@@ -475,11 +475,11 @@ it("keeps the repo in memory through a drop and a failed read without switching 
   expect(back.pendingMethods()).toEqual(["work.links.list"]);
   await act(async () => back.requests.shift()!.reject(new Error("timed out")));
   expect(tabs()).toBe("job:campus");
-  expect(screen.queryByRole("button", { name: /Add code|Remove/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add repo|Remove/ })).toBeNull();
   click("Retry");
   await reply(back, [grant]);
   expect(button("Remove Site")).toBeTruthy();
-  expect(button("Add code…")).toBeTruthy();
+  expect(button("Add repo…")).toBeTruthy();
 });
 
 it("restores a pushed link on launch before the box registers and clears it after an empty reply", async () => {
@@ -556,7 +556,7 @@ it("lets the live home take over when the reachable box turns Work off", async (
   await reply(local, []);
   expect(tabs()).toBe("code:wl_site,job:campus");
   expect(screen.queryByText("Campus is out of reach.")).toBeNull();
-  expect(button("Add code…")).toBeTruthy();
+  expect(button("Add repo…")).toBeTruthy();
   expect(box.requests).toEqual([]);
 });
 
@@ -604,7 +604,7 @@ it("adds two checked repos in one press and navigates once", async () => {
   const other = { ...code, id: "web", name: "Web", linkId: "wl_web" };
   render(<Window data={{ ...input, workspaces: [...input.workspaces, other] }} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Web" }));
   expect(box.requests).toHaveLength(0);
@@ -627,7 +627,7 @@ function Picker({ data = input, pick, choosing }: { data?: GroupInput; pick?: Wo
 }
 // Wait for the same dialogs chunk the shell uses, including a cold import when this test runs alone.
 async function openFolderDialog() {
-  click("New code folder…");
+  click("Choose folder…");
   await act(() => vi.dynamicImportSettled());
 }
 const fresh = { id: "new", environmentId: "box", name: "Tools", linkId: "wl_tools", path: "/srv/tools", git: false, createdAt: 3 };
@@ -639,9 +639,9 @@ it("makes a workspace of a new folder, ticks it and links it only at Add", async
   vi.mocked(createWorkspace).mockResolvedValue(fresh);
   const view = render(<Picker pick={pick} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   await openFolderDialog();
-  expect(pick).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(Function), "Add code to Campus");
+  expect(pick).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(Function), "Add repos to Campus");
   expect(await screen.findByRole("dialog", { name: "Add tools" })).toBeTruthy();
   click("Add workspace");
   await waitFor(() => expect(createWorkspace).toHaveBeenCalledExactlyOnceWith("box", fresh.path));
@@ -670,7 +670,7 @@ it("names every new folder a refused Add left unlinked", async () => {
   vi.mocked(createWorkspace).mockResolvedValueOnce(fresh).mockResolvedValueOnce(docs);
   const view = render(<Picker pick={pick} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   await openFolderDialog();
   click("Add workspace");
   view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh] }} />);
@@ -693,8 +693,8 @@ it("ticks a folder Docket already knows without making a workspace, and says whe
   vi.spyOn(workspaceStore, "workspaces", "get").mockReturnValue([code as never]);
   const view = render(<Picker pick={picks("/site/")} />);
   await reply(box, []);
-  click("Add code…");
-  click("New code folder…");
+  click("Add repo…");
+  click("Choose folder…");
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Site" }).getAttribute("aria-checked")).toBe("true"));
   expect(createWorkspace).not.toHaveBeenCalled();
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
@@ -702,8 +702,8 @@ it("ticks a folder Docket already knows without making a workspace, and says whe
   click("Cancel");
   act(() => box.deliver({ push: "work.links", links: [grant] }));
   view.rerender(<Picker pick={picks("/site")} />);
-  click("Add code…");
-  click("New code folder…");
+  click("Add repo…");
+  click("Choose folder…");
   expect(await screen.findByText("Site is already in Campus.")).toBeTruthy();
 });
 
@@ -712,15 +712,15 @@ it("offers the folder alone when no repo is left, and nothing where the window h
   const data = { ...input, workspaces: [job] };
   const view = render(<Picker data={data} pick={picks("/x")} />);
   await reply(box, []);
-  click("Add code…");
-  expect(button("New code folder…")).toBeTruthy();
+  click("Add repo…");
+  expect(button("Choose folder…")).toBeTruthy();
   expect(screen.queryByText("No repos left to add.")).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   click("Cancel");
   view.rerender(<Picker data={data} />);
-  click("Add code…");
+  click("Add repo…");
   expect(await screen.findByText("No repos left to add.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "New code folder…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Choose folder…" })).toBeNull();
 });
 
 it("hides the new folder button where this window may not make a workspace", async () => {
@@ -728,25 +728,25 @@ it("hides the new folder button where this window may not make a workspace", asy
   vi.spyOn(registry, "statusOf").mockReturnValue({ ...IDLE_STATUS, lastHello: { ...HELLO, key: "read", caps: ["read"] } });
   render(<Picker pick={picks("/x")} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   expect(screen.getAllByRole("checkbox").length).toBeGreaterThan(0);
-  expect(screen.queryByRole("button", { name: "New code folder…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Choose folder…" })).toBeNull();
 });
 
 it("closes only the Add workspace dialog on Escape and returns focus to Add code", async () => {
   const box = connect("box");
   render(<Picker pick={picks(fresh.path)} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
-  button("New code folder…").focus();
+  button("Choose folder…").focus();
   await openFolderDialog();
   const inner = await screen.findByRole("dialog", { name: "Add tools" });
   await waitFor(() => expect(inner.contains(document.activeElement)).toBe(true));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add tools" })).toBeNull());
-  const outer = screen.getByRole("dialog", { name: "Add code to Campus" });
-  await waitFor(() => expect(document.activeElement).toBe(button("New code folder…")));
+  const outer = screen.getByRole("dialog", { name: "Add repos to Campus" });
+  await waitFor(() => expect(document.activeElement).toBe(button("Choose folder…")));
   expect(screen.getByRole("checkbox", { name: "Site" }).getAttribute("aria-checked")).toBe("true");
   expect(createWorkspace).not.toHaveBeenCalled();
 });
@@ -756,7 +756,7 @@ it("shows the new folder's row as a bone until Docket lists it", async () => {
   vi.mocked(createWorkspace).mockResolvedValue(fresh);
   const view = render(<Picker pick={picks(fresh.path)} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   await openFolderDialog();
   click("Add workspace");
   const busy = () => document.querySelector('[role="dialog"] [data-region][aria-busy="true"]');
@@ -776,17 +776,17 @@ it("browses the host's folders inside Add code at /ui and keeps what was ticked"
   vi.mocked(createWorkspace).mockResolvedValue(fresh);
   const view = render(<Picker pick={pick} />);
   await reply(box, []);
-  click("Add code…");
+  click("Add repo…");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   await openFolderDialog();
   expect(pick).not.toHaveBeenCalled();
-  const outer = screen.getByText("Add code to Campus").closest<HTMLElement>('[role="dialog"]')!;
-  const browse = await screen.findByRole("dialog", { name: "Add code to Campus on box" });
+  const outer = screen.getByText("Add repos to Campus").closest<HTMLElement>('[role="dialog"]')!;
+  const browse = await screen.findByRole("dialog", { name: "Add repos to Campus on box" });
   await waitFor(() => expect(browse.contains(document.activeElement)).toBe(true));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add code to Campus on box" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add repos to Campus on box" })).toBeNull());
   expect(outer.isConnected).toBe(true);
-  click("New code folder…");
+  click("Choose folder…");
   click("Use this folder");
   await waitFor(() => expect(screen.getByRole("dialog", { name: "Add tools" })).toBeTruthy());
   click("Add workspace");
@@ -806,5 +806,5 @@ it("opens on the folder dialog once when New… named the project", async () => 
   expect(pick).not.toHaveBeenCalled();
   await reply(box, []);
   view.rerender(<Picker pick={pick} choosing />);
-  expect(pick).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(Function), "Add code to Campus");
+  expect(pick).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(Function), "Add repos to Campus");
 });

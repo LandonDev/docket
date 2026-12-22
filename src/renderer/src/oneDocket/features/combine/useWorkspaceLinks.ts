@@ -206,7 +206,7 @@ async function addRepo(
     const repo = latest?.identity.groups.get(code.key);
     if (owner?.kind === "job" && !owner.home) throw new Error(`${owner.label} is out of reach.`);
     if (!latest || owner?.kind !== "job" || repo?.kind !== "code" || !sameHome(owner, job)) {
-      throw new Error("The link changed. Check the project’s Code section.");
+      throw new Error("The link changed. Check the project’s Repos section.");
     }
     await removeRepo({ job: owner, code: repo }, latest, active, saved);
   };

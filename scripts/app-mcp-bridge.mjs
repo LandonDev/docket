@@ -1454,7 +1454,7 @@ function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, 
       const tool = tools[at]
       const linkedTask = {
         type: 'object',
-        description: 'One Docket Work master only. Use the chosen workspace and host. Repeat the same operation to check it.',
+        description: 'Only for a master in the job itself. Use the chosen workspace and host. Repeat the same operation to check it.',
         properties: { oneDocket: { type: 'boolean', enum: [true] }, operationId: { type: 'string' }, taskId: { type: 'string' } },
         required: ['oneDocket', 'operationId', 'taskId'],
         additionalProperties: false

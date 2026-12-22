@@ -133,7 +133,7 @@ describe('the google wire', () => {
     expect(items.get(itemId)).toMatchObject({ kind: 'document', source: { at: 'google', account: ME, fileId: 'doc1', mime: GOOGLE_MIME.doc } })
     const sheet = await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'sh1' })
     expect(items.get(sheet.itemId)?.kind).toBe('sheet')
-    await expect(call('work.google.open', { sessionId: 'code-thread', account: ME, fileId: 'sh1' })).rejects.toThrow('Work thread')
+    await expect(call('work.google.open', { sessionId: 'code-thread', account: ME, fileId: 'sh1' })).rejects.toThrow('open in a thread of a job')
   })
 
   const openPresentation = async () => items.get((await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'deck1' })).itemId)!

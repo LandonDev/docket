@@ -121,7 +121,7 @@ describe('the rows of a host', () => {
       ['lifeos.source:s2', 'broken']
     ])
     expect(rows[1]).toMatchObject({ title: 'Cosmic key', sector: 'cosmic' })
-    expect(rows[2]).toMatchObject({ title: 'Work Chats key' })
+    expect(rows[2]).toMatchObject({ title: 'Chats across jobs key' })
     expect(rows[2]!.sector).toBeUndefined()
     expect(calls.sort()).toEqual(['health:ping', 'sources:list'])
     // No token reaches a row, even one an error carried.

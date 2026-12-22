@@ -63,8 +63,8 @@ export function CodeSection({ model, jobKey, onAdded, row, showAdd = true, custo
   const target = code.find((c) => c.key === removing);
   const clear = () => setRemoving(null);
   return (
-    <section className="shrink-0" aria-label="Code">
-      <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Code</h3>
+    <section className="shrink-0" aria-label="Repos">
+      <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Repos</h3>
       {state === "loading" ? (
         <Bones label="Loading repos">
           <RepoRow label="Repository" />
@@ -89,7 +89,7 @@ export function CodeSection({ model, jobKey, onAdded, row, showAdd = true, custo
       )}
       {showAdd && state === "ready" && (
         <Button size="sm" variant="ghost" className="gap-2 px-1 font-normal pointer-coarse:min-h-11"
-          onClick={() => setAdding(true)}><Plus className="text-muted-foreground" />Add code…</Button>
+          onClick={() => setAdding(true)}><Plus className="text-muted-foreground" />Add repo…</Button>
       )}
       {adding && <AddDialog model={model} onAdded={onAdded} from={job} onClose={() => setAdding(false)} />}
       {target && state === "ready" && (

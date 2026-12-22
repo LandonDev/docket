@@ -101,7 +101,7 @@ export async function openMirror(
   lifeosProjectId: string,
   o: { forSettings?: boolean } = {}
 ): Promise<ProjectMeta> {
-  if (workspaceKindOf(workspace) !== 'work' || !workspace.sector) throw new Error(`${workspace.name} is not a Work workspace linked to LifeOS`)
+  if (workspaceKindOf(workspace) !== 'work' || !workspace.sector) throw new Error(`${workspace.name} is not a job linked to LifeOS`)
   const mine = registry.listProjects().find((p) => p.workspaceId === workspace.id && p.lifeosProjectId === lifeosProjectId)
   if (mine) return mine.archived && !o.forSettings ? (await lifeosProjectIn(ctx, workspace, lifeosProjectId), mine) : mine
   const code = registry.listProjects().find(p => p.lifeosProjectId === lifeosProjectId &&
@@ -313,9 +313,9 @@ export function mirrorsPart(ctx: WorkCtx, deps: WorkPartDeps): void {
             { held: p.startOn != null, clear: () => registry.setProjectStartOn(p.id, null) }
           ]
         })
-        if (cleared) ctx.log(`projects: cleared the code settings of ${cleared} Work project${cleared === 1 ? '' : 's'}`)
+        if (cleared) ctx.log(`projects: cleared the code settings of ${cleared} of the jobs' projects`)
       } catch (err) {
-        ctx.log(`projects: the code settings of Work projects were not cleared: ${err instanceof Error ? err.message : String(err)}`)
+        ctx.log(`projects: the code settings of jobs' projects were not cleared: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
     return followMirrors(ctx, {

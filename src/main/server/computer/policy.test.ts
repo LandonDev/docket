@@ -168,7 +168,7 @@ describe('refusedTarget', () => {
   })
 
   it("refuses a Work thread a screen of another computer or a phone, which may show TempCode with his approve key (the hold's ninth review)", () => {
-    const mirror = /^a Work thread may not use a screen of another computer or a phone/
+    const mirror = /^this thread may not use a screen of another computer or a phone/
     for (const bundleId of ['com.apple.ScreenContinuity', 'com.apple.iphonesimulator', 'com.apple.ScreenSharing', 'mstsc.exe', 'Windows365.exe']) {
       expect(refusedTarget({ pid: 9, bundleId }, 'read', 7, true), bundleId).toMatch(mirror)
       expect(refusedTarget({ pid: 9, bundleId }, 'act', 7, true), bundleId).toMatch(mirror)

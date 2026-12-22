@@ -59,7 +59,7 @@ describe('the owner', () => {
   })
 
   it('owns nothing for a workspace this host does not have', () => {
-    expect(() => store.open(filesPaneOf('nope'), { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('not a Work workspace: nope')
+    expect(() => store.open(filesPaneOf('nope'), { kind: 'pdf', source: file('/a.pdf'), title: 'A' })).toThrow('no such job here: nope')
     expect(() => store.reorder(filesPaneOf('nope'), [])).toThrow('unknown thread')
   })
 

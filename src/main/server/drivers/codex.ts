@@ -158,7 +158,7 @@ export const codexPluginsOff = (env: NodeJS.ProcessEnv = process.env): boolean =
 export const CODEX_WORK_OFF = ['plugins', 'remote_plugin', 'apps', 'hooks', 'skill_mcp_dependency_install', 'tool_suggest'] as const
 const workFeatures = (): Record<string, false> => Object.fromEntries(CODEX_WORK_OFF.map((f) => [f, false as const]))
 /** The Work home's whole config.toml. */
-export const CODEX_WORK_CONFIG = `# Docket's Codex home for Work threads. Rewritten before every thread starts; edits do not survive.\n[features]\n${CODEX_WORK_OFF.map((f) => `${f} = false`).join('\n')}\n`
+export const CODEX_WORK_CONFIG = `# Docket's Codex home for jobs' threads. Rewritten before every thread starts; edits do not survive.\n[features]\n${CODEX_WORK_OFF.map((f) => `${f} = false`).join('\n')}\n`
 /** The system config files a home cannot outrank. */
 export const CODEX_SYSTEM_CONFIG = ['/etc/codex/config.toml', '/etc/codex/managed_config.toml', '/etc/codex/requirements.toml'] as const
 /**
@@ -293,8 +293,8 @@ export const REVIEW_SEAT_NARROWING = { sandbox: 'read-only', approvalPolicy: 'ne
 /** Why a Work thread cannot run on Codex here, or null: a system config no home outranks, or no place for the Work home. */
 export function codexWorkRefusal(exists: (path: string) => boolean = existsSync): string | null {
   const system = CODEX_SYSTEM_CONFIG.find((path) => exists(path))
-  if (system) return `this host has a system Codex config (${system}) that a Work thread cannot be kept from; Codex is not offered for Work here`
-  if (!codexWorkHome()) return 'this host has no data folder for a Work thread\'s Codex home'
+  if (system) return `this host has a system Codex config (${system}) that a job's thread cannot be kept from; Codex is not offered in jobs here`
+  if (!codexWorkHome()) return 'this host has no data folder for a job thread\'s Codex home'
   return null
 }
 

@@ -175,7 +175,7 @@ describe('scope follows the parent', () => {
     expect(() => stamp({ parentId: 'work-purdue', threadType: null }, { project: 'p-repo' })).toThrow(WorkRefused)
     expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-cosmic' })).toThrow(/its own workspace \(purdue\)/)
     expect(() => stamp({ startedBy: 'work-purdue', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(WorkRefused)
-    expect(() => stamp({ startedBy: 'work-chat' }, { project: 'p-purdue' })).toThrow(/Work Chats/)
+    expect(() => stamp({ startedBy: 'work-chat' }, { project: 'p-purdue' })).toThrow(/chats across jobs/)
     expect(() => stamp({ startedBy: 'work-purdue', scope: 'code' })).toThrow(/is a thread of that job/)
   })
 

@@ -37,6 +37,7 @@ import { SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
 import { SwitchListDialog } from "./parts/SwitchListDialog";
 import { PickerRow } from "./PickerSettings";
+import { layoutWords } from "../../lib/layoutWords";
 
 const MOD_ENTER = keyCaps("mod+return");
 
@@ -137,7 +138,7 @@ export function LayoutSetting() {
       <SettingRow
         id="general.oneDocket"
         wide
-        description={pending ? "Restart to apply" : "Show Work and Code workspaces across the top of the window."}
+        description={pending ? "Restart to apply" : layoutWords().layoutLine}
         error={error}
       >
         {pending && (

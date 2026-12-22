@@ -300,7 +300,7 @@ export class ProjectLinker {
       const [peerWs, peerPr] = await Promise.all([workspaces?.() ?? link.request<WorkspaceMeta[]>('workspace.list'), link.request<ProjectMeta[]>('project.list')])
       // A Work workspace is never linked (shared/projectLinks.ts): a link one carries from before is cleared here first.
       const unlinked = this.deps.registry.unlinkWorkWorkspaces?.() ?? 0
-      if (unlinked) this.log(`${id}: cleared the link of ${unlinked} Work workspace${unlinked === 1 ? '' : 's'}`)
+      if (unlinked) this.log(`${id}: cleared the link of ${unlinked} job${unlinked === 1 ? '' : 's'}`)
       const localWs = this.deps.registry.listWorkspaces()
       const localPr = this.deps.registry.listProjects()
       const me = this.deps.environmentId

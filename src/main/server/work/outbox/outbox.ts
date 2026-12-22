@@ -979,7 +979,7 @@ export class Outbox {
     const parsed = seal ? def.matcher.parse(seal(def.matcher.parse(matcher) as never, payload as never)) : def.matcher.parse(matcher)
     if (!def.matches(parsed, payload)) throw new Error('refused: a grant must fit the item it is made from')
     const scope = item.sessionId ? this.deps.scopeKeyOf(item.sessionId) : null
-    if (!scope) throw new Error('refused: this item belongs to no Work workspace, so no grant can be made from it')
+    if (!scope) throw new Error('refused: this item belongs to no job, so no grant can be made from it')
     // A routine's act gives a grant for that routine alone, whatever was asked: no agent's run widens into every thread.
     const routineId = item.routineRunId ? this.deps.routineOf(item.routineRunId) : null
     if (item.routineRunId && !routineId) throw new Error("refused: this item's routine is not known on this host, so no grant can be made from it")

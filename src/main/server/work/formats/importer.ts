@@ -178,7 +178,7 @@ export async function importFile(ctx: WorkCtx, by: Caller, params: ImportParams)
     } else folder = dirname(original)
     name = basename(original)
   } else {
-    if (params.sessionId && workspaceOfOwner(ctx, params.sessionId) === undefined) throw new Error('import into a Work thread or the Files place')
+    if (params.sessionId && workspaceOfOwner(ctx, params.sessionId) === undefined) throw new Error("import into a job's thread or the Files place")
     folder = folderFor(ctx, params.sessionId)
     name = safeName(from.name)
     if (from.at === 'bytes') {

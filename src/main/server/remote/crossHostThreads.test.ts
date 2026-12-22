@@ -1260,7 +1260,7 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     for (const mark of [{ projectPress: true }, { linkFrom: { by: 'thread', host: BOX, workspaceId: 'job', projectSector: 'purdue' } }]) {
       const member = await registry.create({ provider: 'codex', cwd: '/x' })
       Object.assign(member, mark)
-      await expect(svc.handle('thread.adopt', { caller, args: { sessionId: member.id, masterId: 'box-master' } }, ctx)).rejects.toThrow('cannot adopt a protected thread')
+      await expect(svc.handle('thread.adopt', { caller, args: { sessionId: member.id, masterId: 'box-master' } }, ctx)).rejects.toThrow('so a master on another computer cannot take it')
       expect(settings.has(`${OWNER_PREFIX}${member.id}`)).toBe(false)
     }
     expect(members).toEqual([`${loose.id}→box-master`])
@@ -1759,7 +1759,7 @@ describe("CrossHostThreads: a marked thread's landing reads its link", () => {
     expect(await svc.landingLink(site)).toBe("refused: Site is not linked to a job. Only he links them: ask him to link Site to a job in Project settings. Nothing was merged.")
     rows.push(link('w-site'))
     expect(await svc.landingLink({ ...site, workspaceId: 'w-other' } as SessionMeta)).toMatch(/^refused: Other is not linked to Purdue\..*Nothing was merged\.$/)
-    expect(await svc.landingLink({ ...site, workspaceId: 'gone' } as SessionMeta)).toMatch(/^refused: this thread is in no code workspace of this host/)
+    expect(await svc.landingLink({ ...site, workspaceId: 'gone' } as SessionMeta)).toMatch(/^refused: this thread is in no repo of this computer/)
   })
 
   it("a job on another host: its own answer is read before every landing check; a stale copy here alone lands nothing (R2-S2)", async () => {
@@ -1985,7 +1985,7 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     const args = { ...startArgs, firstMessage: '', work }
     const linkStart = { ...args, link: { kind: 'work' as const, jobId: 'job', from: { host: BOX, workspaceId: 'w-site' } } }
     await expect(svc.handle('thread.start', { caller, args: linkStart }, ctx)).rejects.toThrow('another workspace')
-    await expect(svc.handle('thread.start', { caller, args }, ctx)).rejects.toThrow('only a fenced thread')
+    await expect(svc.handle('thread.start', { caller, args }, ctx)).rejects.toThrow('only a job')
     expect(started).toEqual([])
     const r = (await svc.handle('thread.start', { caller: { ...caller, fenced: true }, args }, ctx)) as { sessionId: string }
     expect(started[0].opts?.linkFrom).toEqual({ host: BOX, workspaceId: 'w-site', by: 'thread' })

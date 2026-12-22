@@ -78,8 +78,8 @@ macBridgeWrite.test.ts.
 
 ## In a Work thread
 
-The same three modes, named by what a Work thread does on its own (work/composer/access.ts, the
-Work composer's settings popover): Supervised reads "Asks first" (asks before it changes a file or
+The same three modes. One Docket names them as it does everywhere, with the same lines. Classic names
+them by what a Work thread does on its own (work/composer/access.ts, the Work composer's settings popover): Supervised reads "Asks first" (asks before it changes a file or
 runs a program), Auto-accept edits "Edits on its own" (changes files, asks before it runs a
 program), Full access "Works on its own" (changes files and runs programs without asking). The list
 ends on "Sending, posting and sharing always wait for your press.": the hold above, which no mode

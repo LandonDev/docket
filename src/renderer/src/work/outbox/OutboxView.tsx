@@ -34,6 +34,7 @@ import { pressMany, TickedDetail, type Batch } from "./Ticked";
 import { RequestCard } from "./RequestCard";
 import { askedItemKeys, requestKey, useOpenRequests } from "./requests";
 import { doneDays, FOLD_AT, FOLD_SHOWS, itemKey, tickable, waitingSections } from "./waiting";
+import { layoutWords } from "../../lib/layoutWords";
 
 export { HeldDetail } from "./HeldDetail";
 export { batchVerb, canEdit, HostRetry, KindGlyph, rowWords, splitSummary } from "./parts";
@@ -140,7 +141,7 @@ export function OutboxView({ besideRail = false, onClose, onToggleSidebar, onOpe
     // The jobs in the rail's order; Work Chats after every job.
     const order = new Map(workspaces.filter((w) => w.kind === "work").map((w, i) => [`${w.environmentId}:${w.id}`, i]));
     const jobOf = (environmentId: string, workspaceId: string | null) =>
-      !workspaceId || workspaceId === WORK_CHATS_KEY ? "Work Chats" : (names.get(`${environmentId}:${workspaceId}`) ?? "A Work workspace");
+      !workspaceId || workspaceId === WORK_CHATS_KEY ? layoutWords().chats : (names.get(`${environmentId}:${workspaceId}`) ?? layoutWords().aWorkspace);
     return {
       jobOf,
       jobOrder: (environmentId: string, workspaceId: string | null) => (workspaceId ? (order.get(`${environmentId}:${workspaceId}`) ?? 10_000) : 20_000),

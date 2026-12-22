@@ -33,6 +33,7 @@ import { canStartAbout, openHit, startAbout } from "./open";
 import { openChatPicker } from "../../lib/besidePort";
 import { besideOf } from "../beside/model";
 import { factOf, marksOf, timeOf } from "./words";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * Work search (docs/DESIGN.md "Work search"; docs/agents/work-search.md):
@@ -294,7 +295,7 @@ export function WorkSearch({ seed, onClose }: { seed: WorkSearchSeed; onClose: (
 
   return (
     <PickerDialog
-      label="Search Work"
+      label={layoutWords().search}
       data-work-search
       search={search}
       query={query}
@@ -410,7 +411,7 @@ export function Results({
   mixed,
   jobOf,
   now,
-  label = "Work search results",
+  label,
   asked,
   startable = true,
   onPoint,
@@ -586,7 +587,7 @@ export function Results({
           ref={setList}
           id={LIST_ID}
           role="listbox"
-          aria-label={label}
+          aria-label={label ?? layoutWords().searchResults}
           data-work-search-list
           onMouseMove={onMouseMove}
           onScroll={onScroll}
@@ -666,8 +667,8 @@ export function Results({
                         {/* The dot at its own 8px, so the name keeps the column's room. */}
                         {job ? <SectorDot sector={job.sector} className="size-2" /> : <span aria-hidden className="size-2 shrink-0" />}
                         {/* Cut in its 112px, the name is said whole on hover. */}
-                        <TruncateTip text={job ? job.name : hit.workspaceId === null ? "Work Chats" : ""}>
-                          <span className="min-w-0 truncate max-[480px]:sr-only">{job ? job.name : hit.workspaceId === null ? "Work Chats" : ""}</span>
+                        <TruncateTip text={job ? job.name : hit.workspaceId === null ? layoutWords().chats : ""}>
+                          <span className="min-w-0 truncate max-[480px]:sr-only">{job ? job.name : hit.workspaceId === null ? layoutWords().chats : ""}</span>
                         </TruncateTip>
                       </span>
                     ) : null}

@@ -69,10 +69,10 @@ describe('a sheet on the Files pane', () => {
 
   it('refuses an owner that is neither a thread nor a Files pane of a Work workspace here', async () => {
     rig.db.prepare(`INSERT INTO workspaces (id, name, path, kind) VALUES ('code2', 'Repo', '/tmp', 'code')`).run()
-    await expect(createSheet(s, filesPaneOf('code2'), 'X')).rejects.toThrow(/Work threads/)
-    await expect(createSheet(s, filesPaneOf('gone'), 'X')).rejects.toThrow(/Work threads/)
-    await expect(createSheet(s, mailPaneOf(WS), 'X')).rejects.toThrow(/Work threads/)
-    await expect(createSheet(s, 'stranger', 'X')).rejects.toThrow(/Work threads/)
+    await expect(createSheet(s, filesPaneOf('code2'), 'X')).rejects.toThrow(/a job's thread/)
+    await expect(createSheet(s, filesPaneOf('gone'), 'X')).rejects.toThrow(/a job's thread/)
+    await expect(createSheet(s, mailPaneOf(WS), 'X')).rejects.toThrow(/a job's thread/)
+    await expect(createSheet(s, 'stranger', 'X')).rejects.toThrow(/a job's thread/)
     expect(asked).toEqual([])
   })
 

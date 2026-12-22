@@ -6,6 +6,7 @@ import { addContextChip } from "./chips";
 import { mentionFailWords } from "./mentionFail";
 import { CHIP_GLYPH } from "./ComposerChips";
 import { Layers, type IconComponent } from "../../chrome/icons";
+import { layoutWords } from "../../lib/layoutWords";
 
 /**
  * The composer's `@` for Work (docs/agents/work-canvas.md "Mentions"): the
@@ -96,7 +97,7 @@ export async function askWorkMentions(env: string, sessionId: string, text: stri
     const answer = await registry.linkOf(env).request<MentionAnswer>("work.canvas.mentions", { sessionId, text, draft });
     return resultOf(answer, draft.work, Date.now(), env);
   } catch {
-    return { rows: [], lead: !!draft.work, failed: "Couldn't search Work" };
+    return { rows: [], lead: !!draft.work, failed: layoutWords().mentionsFailed };
   }
 }
 

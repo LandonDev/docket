@@ -5,6 +5,7 @@ import { Input } from "../../../components/ui/input";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import { Field, FieldRow } from "../../../chrome/DialogField";
 import { ChoiceField } from "./frame";
+import { layoutWords } from "../../../lib/layoutWords";
 
 /**
  * A computer's kind as his press names it (docs/agents/pc-setup.md "One of his own computers"): given, one of his own,
@@ -38,7 +39,7 @@ export function KindChoice({ value, onChange, jobs }: { value: KindDraft; onChan
       >
         <RadioChoice value="given" label="Given" description="Uses the accounts you give it, and nothing more" />
         <RadioChoice value="own" label="One of my own computers" description="Changes skills, rules and memory for every thread, and runs threads on your other computers" />
-        <RadioChoice value="managed" label="Managed by someone else" description="Serves one Work job" disabled={jobs.length === 0} />
+        <RadioChoice value="managed" label="Managed by someone else" description={layoutWords().managedLine} disabled={jobs.length === 0} />
       </RadioGroup>
       {value.kind === "managed" ? (
         <div className="flex flex-col gap-3 ps-6 pt-1">

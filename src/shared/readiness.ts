@@ -436,7 +436,7 @@ export function vmRows(vm: VmFacts | null, now: number): ReadyRow[] {
   if (s.blocked) rows.push(row('vm', 'needs', s.blocked))
   else if (s.error) rows.push(row('vm', 'needs', `${s.error.replace(/\.$/, '')}: Settings → Work`))
   else if (s.heldAsleep) rows.push(row('vm', 'none', 'Asleep until you wake it in Settings → Work', { word: 'Asleep' }))
-  else rows.push(row('vm', 'ready', s.state === 'awake' ? 'Awake' : s.state === 'asleep' ? 'Asleep: a Work thread wakes it' : (s.step ?? 'Changing')))
+  else rows.push(row('vm', 'ready', s.state === 'awake' ? 'Awake' : s.state === 'asleep' ? 'Asleep: a thread wakes it' : (s.step ?? 'Changing')))
   if (s.state === 'awake' && vm.door !== null) rows.push(vm.door ? row('vmDoor', 'ready', 'Answers') : row('vmDoor', 'needs', 'Did not answer: restart it in Settings → Work'))
   if (s.state === 'awake' && vm.helper !== null) rows.push(vm.helper ? row('vmHelper', 'ready', 'Answers') : row('vmHelper', 'needs', 'Did not answer: the next Office call starts it again'))
   const newest = vm.points.length ? Math.max(...vm.points) : null

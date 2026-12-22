@@ -26,7 +26,7 @@ const callerOf = (ctx: ToolCtx): Caller => ({ kind: 'model', caps: [], sessionId
 
 /** The thread's workspace; a Work Chat has none (and is listed no tool). */
 function workspaceIdOf(ctx: ToolCtx): string {
-  if (!ctx.scope.workspaceId) throw new Error('A Work Chat has no templates: they belong to a workspace.')
+  if (!ctx.scope.workspaceId) throw new Error('This chat has no templates: they belong to a job.')
   return ctx.scope.workspaceId
 }
 

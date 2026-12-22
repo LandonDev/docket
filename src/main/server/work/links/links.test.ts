@@ -68,9 +68,9 @@ describe('workspace links: the row and the rule', () => {
 
   it('refuses a link that does not start from a job, or names a job as code', async () => {
     const { ctx } = mount()
-    await expect(setLink(ctx, { workWorkspaceId: 'code', code: { host: 'box', workspaceId: 'job' }, linked: true }, him)).rejects.toThrow('Site is not a Work workspace')
+    await expect(setLink(ctx, { workWorkspaceId: 'code', code: { host: 'box', workspaceId: 'job' }, linked: true }, him)).rejects.toThrow('Site is not a job')
     const two = mount('box', [ws('job', { kind: 'work', name: 'Purdue' }), ws('job2', { kind: 'work', name: 'Cosmic' })])
-    await expect(setLink(two.ctx, { workWorkspaceId: 'job', code: { host: 'box', workspaceId: 'job2' }, linked: true }, him)).rejects.toThrow('Cosmic is a Work workspace')
+    await expect(setLink(two.ctx, { workWorkspaceId: 'job', code: { host: 'box', workspaceId: 'job2' }, linked: true }, him)).rejects.toThrow('Cosmic is a job')
   })
 
   it("on a code host, a set for a far job's links is refused with its host's name, offline or not", async () => {

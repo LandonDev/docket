@@ -164,9 +164,9 @@ describe('work.projects.link', () => {
   })
 
   it('is refused in a code workspace and in a Work workspace with no sector', async () => {
-    await expect(ask(params({ workspaceId: 'repo' }))).rejects.toThrow('not a Work workspace linked to a LifeOS sector')
-    await expect(ask(params({ workspaceId: 'side' }))).rejects.toThrow('not a Work workspace linked to a LifeOS sector')
-    await expect(ask(params({ workspaceId: 'nope' }))).rejects.toThrow('not a Work workspace linked to a LifeOS sector')
+    await expect(ask(params({ workspaceId: 'repo' }))).rejects.toThrow('not a job linked to a LifeOS sector')
+    await expect(ask(params({ workspaceId: 'side' }))).rejects.toThrow('not a job linked to a LifeOS sector')
+    await expect(ask(params({ workspaceId: 'nope' }))).rejects.toThrow('not a job linked to a LifeOS sector')
   })
 
   it("is a screen's method: a thread's own call is sent to its tool", async () => {

@@ -208,13 +208,13 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
     { kind: "item", id: "projects", label: "Review projects…", icon: Layers },
   ], tab.job?.home && !hostsHeld([tab.job.home.environmentId]) ? null : unavailable));
   if (tab.job && (tab.code.length || model.state(tab.job) !== "readonly")) {
-    rows.push({ kind: "sep" }, { kind: "label", label: "Code" });
+    rows.push({ kind: "sep" }, { kind: "label", label: "Repos" });
     for (const code of tab.code) {
       const items = nestedRows(verbs(tab, model, code, "nested", order, canCustomize, active), code);
       rows.push({ kind: "sub", label: code.label, icon: Folder, id: code.key, items, disabled: !items.length,
         reason: items.length ? undefined : "Read only" });
     }
-    if (model.state(tab.job) !== "readonly") rows.push({ kind: "item", id: "add-code", label: "Add code…", icon: Plus });
+    if (model.state(tab.job) !== "readonly") rows.push({ kind: "item", id: "add-code", label: "Add repo…", icon: Plus });
   }
   const { edit, held } = access(main);
   if (canRemove && edit && singleFolder(main)) rows.push({ kind: "sep" }, ...heldRows([

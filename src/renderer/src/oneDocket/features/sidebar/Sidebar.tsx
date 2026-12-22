@@ -47,6 +47,7 @@ import { operatesThreads, projectMenu, runWorkspaceAction, threadRows, type Inte
 import { WorkspaceDialog } from "../workspaceMenu/WorkspaceDialog";
 import type { WorkspaceGroup, WorkspaceKey } from "../../identity";
 import "./sidebar.css";
+import { ONE_WORDS } from "../../words";
 
 const PAGE_SIZE = 40;
 const NONE: ReadonlySet<Item> = new Set();
@@ -332,7 +333,7 @@ function List({
   const behind = { paused: 0, finished: 0 };
   for (const name of names) {
     const roots = groups.get(name) ?? [];
-    const home = name === "Chats" ? "chats" as const : name === "Work Chats" ? "workChats" as const : null;
+    const home = name === "Chats" ? "chats" as const : name === ONE_WORDS.chats ? "workChats" as const : null;
     // A tab of one place has no heading: nothing names the place twice, and nothing folds it.
     const headed = !!home || !!projects;
     const at = col?.places.get(name);
@@ -577,7 +578,7 @@ function List({
                 {!empty && <span className="shrink-0 text-muted-foreground">{term ? `${count} of ${total}` : count}</span>}
               </>
             ) : (
-              <span className="text-muted-foreground">{home === "workChats" ? "No Work Chats" : "No chats"}</span>
+              <span className="text-muted-foreground">{home === "workChats" ? `No ${ONE_WORDS.chatsInLine}` : "No chats"}</span>
             )}
             {(unread > 0 || work > 0) && (
               <span className="local-marks">

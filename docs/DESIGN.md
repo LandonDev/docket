@@ -4466,7 +4466,9 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   with a 12px spinner just after it until it lands; the field keeps taking words but Send waits until the move
   lands or fails. A failure says so in a toast in plain words, and the control names the old place again. A Work Chat's draft reads "Work Chats" and its menu lists the
   jobs. There is no type choice (Chat | Master | Prototype and its other types), name field, host picker or context meter.
-  **In One Docket a job's own draft and a Work Chat's have the type choice and the name field**: the code draft row
+  **In One Docket every thread's box says one set of words**: "How can I help you today?" on a draft and "Reply…"
+  after, the access names of every other thread, one hint a type.
+  **There a job's own draft and one outside every job have the type choice and the name field**: the code draft row
   (28px) under Work's row, holding Chat | Master | Prototype, the other types, a research draft's options glyph and
   the name field. It has no folder, branch or host picker: the filing control above is its place, a job has no
   branch, and a Work draft has one home. With no ghost control before it, the pill leads the row, 8px in from the
@@ -5353,7 +5355,7 @@ his hands and leaves no trace on what he was searching from.
   112px column so the names line up (a longer name is cut); never a chip. It is drawn only
   while the results can mix places (All jobs, with more than one job in
   reach, or one job and a thread of the Work Chats among its rows, which
-  reads "Work Chats"). Scoped to one job the column is gone.
+  reads "Work Chats", in One Docket "Chats across jobs"). Scoped to one job the column is gone.
 - **Four rows a kind**, then one muted row, "All mail for “budget”"
   (foreground once the highlight is on it, as any row Return will take):
   Return on it narrows the picker to that kind (thirty rows), the kind's
@@ -6847,18 +6849,18 @@ when all tabs fit and none are hidden. A thread update keeps the order.
 Tab order, visibility, colour, mascot and page stars share the workspace layout record.
 Offer edits only after the host confirms the window may write.
 Put New… at the end of More, or after the last tab when More is absent.
-The 448px New workspace dialog offers Project and Code folder. Use Name
+The 448px New workspace dialog offers Project and Folder. Use Name
 and the sector picker for a project. Keep Cancel available when the
-window lacks permission. A project tab’s Code group lists each linked
-repo by name and ends with Add code when available. Removing a link
+window lacks permission. A project tab’s Repos group lists each linked
+repo by name and ends with Add repo when available. Removing a link
 keeps the repo. Group the four moves under Move. Keep Hide tab separate.
-Offer deletion only for a single unlinked code folder. Give the thread count
+Offer deletion only for a single unlinked folder. Give the thread count
 before deletion. Keep sector names out of Rename and Customize.
 Keep computer names and glyphs out of tabs and More workspaces. Only unread counts
 add digits. Reserve the working glyph’s 14px after the unread number
 even at rest. Show one working mark for a tab with running threads.
 Use the still dot under reduced motion. Give the count in the tip.
-Chats includes Work Chats. In More workspaces, mark each running row
+Chats includes Chats across jobs. In More workspaces, mark each running row
 after its unread number. Keep all names in line with New… at rest and
 while running. Use the chevron’s space for the mark when any of those
 rows runs. In compact and minimal layouts leave that space blank at rest.
@@ -6869,7 +6871,7 @@ Closing it or widening the window preserves the desktop fold.
 Use one activity list for a job and its repos across computers. Show
 the step and model on each thread. Add a host glyph only when the list
 spans computers. Keep that choice through filters and folds. Chats and
-Work Chats use plain headings. An empty Work Chats list needs one muted
+Chats across jobs use plain headings. An empty Chats across jobs list needs one muted
 line. Leave off the zero. Start the column's head with New thread, then
 the Filter, then Thread actions; draw the top row's New thread only
 while the column's is off screen. Put **Needs you** first in every tab,

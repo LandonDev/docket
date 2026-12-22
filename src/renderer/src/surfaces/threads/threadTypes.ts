@@ -2,6 +2,7 @@ import { createElement } from "react";
 import type { MenuIcon } from "../../chrome/menuRows";
 import { GalleryHorizontal, GitFork, type IconProps, ListChecks, MapIcon, MessageSquare, Milestone, Search, Telescope, Users, Wrench } from "../../chrome/icons";
 import type { AgentType, ThreadType } from "../../lib/tcserver/types";
+import { layoutWords } from "../../lib/layoutWords";
 
 /** Every thread type's glyph, label, tint and hint, and each subagent role's glyph. */
 
@@ -127,8 +128,9 @@ const WORK_HINTS: Partial<Record<ThreadType, string>> = {
   "project-plan": "Survey the whole job, lay out its milestones",
 };
 
-/** A type's hint in a picker, in Work's words for a Work thread. */
-export const threadHintFor = (type: ThreadType, work: boolean): string => (work ? WORK_HINTS[type] : undefined) ?? THREAD_HINTS[type];
+/** A type's hint in a picker: in Classic a Work thread has its own; One Docket says one set in every thread. */
+export const threadHintFor = (type: ThreadType, work: boolean): string =>
+  layoutWords().oneSet ? (type === "chat" ? WORK_HINTS.chat! : THREAD_HINTS[type]) : ((work ? WORK_HINTS[type] : undefined) ?? THREAD_HINTS[type]);
 
 export const THREAD_HINTS: Record<ThreadType, string> = {
   chat: "Ask questions, explore the code",

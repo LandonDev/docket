@@ -337,7 +337,7 @@ function lineKeys(rows: readonly PageRow[]): string[] {
 const SAMPLE_ROWS: PageRow[] = [
   { hostId: "", id: "a", title: "Docket Philosophy", tier: "working", mark: "working", line: "Four of nine have landed and the gate runs on the merged tree.", at: 0, needs: [], subs: [] },
   { hostId: "", id: "b", title: "Update 39 Master", tier: "working", mark: "working", line: "Landing the last three lanes, then the gate.", at: 0, needs: [], subs: [] },
-  { hostId: "", id: "c", title: "Work workspaces", tier: "working", mark: "working", line: "Paused until the Mac is back.", at: 0, needs: [], subs: [] },
+  { hostId: "", id: "c", title: "Update 40 Master", tier: "working", mark: "working", line: "Paused until the Mac is back.", at: 0, needs: [], subs: [] },
 ];
 const SAMPLE_HOST: HostFacts = { name: "", down: false };
 const sampleHost = (): HostFacts => SAMPLE_HOST;

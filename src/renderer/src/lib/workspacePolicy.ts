@@ -45,16 +45,6 @@ export function registerWorkspacePolicy(next: WorkspacePolicy) {
   };
 }
 
-const CLASSIC_REPO_THREAD = { item: "Open a code thread…", title: "Open a code thread" } as const;
-const REPO_THREAD = { item: "Start a thread in a repo…", title: "Start a thread in a repo" } as const;
-/** What a task's start in a repo is called: a layout with a policy (One Docket) names no kind of thread; the classic
- *  app, which registers none, keeps its words. */
-export const repoThreadWords = () => (policy ? REPO_THREAD : CLASSIC_REPO_THREAD);
-/** The same, live. */
-export function useRepoThreadWords() {
-  return useSyncExternalStore(onWorkspacePolicy, repoThreadWords);
-}
-
 /** Whether this place takes every thread type. No layout that says so (the classic app registers none): never. */
 export const everyTypeAt = (row: Place | null | undefined): boolean => !!row && !!policy?.everyType?.(row);
 

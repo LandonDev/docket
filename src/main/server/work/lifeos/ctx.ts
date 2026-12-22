@@ -122,6 +122,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
       })
       return sectors.length ? [{ scope: w.id, sectors, label: w.name }] : []
     })
+    // The key's name in LifeOS, kept as it was minted; he reads the place as CROSS_JOB_CHATS (health.ts).
     out.push({ scope: WORK_HOME, sectors: 'all', label: 'Work Chats' })
     return out
   }

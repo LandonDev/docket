@@ -61,7 +61,7 @@ const rows = [
 ]
 const data = dataset({ version: 1, revision: 0, hosts: [box], rows }, identity, { version: 1, hosts: [], pins, changes: [] }, {}, 0, projects)
 it('groups explicit copies, separates loose homes, and counts a linked thread just once', () => {
-  expect(data.spaces.map((s) => s.name)).toEqual(['School', 'Work Chats', 'Chats'])
+  expect(data.spaces.map((s) => s.name)).toEqual(['School', 'Chats across jobs', 'Chats'])
   expect(data.items.filter((i) => i.space.key === 'job:school')).toHaveLength(5)
   expect(data.items[0].row).toBe(run)
 })

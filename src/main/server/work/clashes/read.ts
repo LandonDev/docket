@@ -74,7 +74,7 @@ export async function leaveFor(ctx: WorkCtx, eventId: string): Promise<ClashLeav
 export function sectorOfWorkspace(ctx: Pick<WorkCtx, 'db'>, workspaceId: string): SectorKey {
   const row = ctx.db.prepare('SELECT kind, sector FROM workspaces WHERE id = ?').get(workspaceId) as { kind: string | null; sector: string | null } | undefined
   if (!row) throw new Error('No such workspace on this computer.')
-  if (row.kind !== 'work' || !row.sector) throw new Error('Only a Work workspace linked to a job has drives to measure.')
+  if (row.kind !== 'work' || !row.sector) throw new Error('Only a job with a LifeOS sector has drives to measure.')
   return row.sector
 }
 

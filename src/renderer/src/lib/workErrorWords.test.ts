@@ -23,6 +23,8 @@ describe("an error as Work says it to him", () => {
     ["no such workspace: YfBTHVqGfj7M", "This workspace is no longer on the box."],
     ["no canvas item ci_83hd", "This tab is no longer open. Open the file again from Files."],
     ["There is no canvas item ci_83hd.", "This tab is no longer open. Open the file again from Files."],
+    ["no such job here: YfBTHVqGfj7M", "The thread or workspace this belongs to is gone. Open it again from Work."],
+    // What an older host says for the same.
     ["not a Work workspace: abc", "The thread or workspace this belongs to is gone. Open it again from Work."],
     ["ENOENT: no such file or directory, stat '/srv/agents/work/Purdue/Budget.xlsx'", "The file or folder was moved or removed. Refresh Files and open it from where it is now."],
     ["EACCES: permission denied, rename '/srv/a' -> '/srv/b'", "This computer could not change the file in that folder. Check that you may edit it there, or save a copy somewhere you may."],

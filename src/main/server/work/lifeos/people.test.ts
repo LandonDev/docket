@@ -123,7 +123,7 @@ describe('person_page', () => {
 
   it('never reads another sector than its own, and a Work Chat must name one', async () => {
     expect(await run({ person: 'Maya', sector: 'cosmic' })).toEqual({ text: 'This thread reads only the purdue sector.', isError: true })
-    expect(await run({ person: 'Maya' }, scope({ workspaceId: null, sector: null }))).toEqual({ text: 'Name the sector: a Work Chat reads every one.', isError: true })
+    expect(await run({ person: 'Maya' }, scope({ workspaceId: null, sector: null }))).toEqual({ text: 'Name a built-in sector: this chat reads every one.', isError: true })
     expect(await run({ person: 'Maya' }, scope({ sector: null }))).toEqual({ text: 'This workspace is linked to no LifeOS sector.', isError: true })
     expect(asked).toEqual([])
     expect((await run({ person: 'Maya', sector: 'purdue' }, scope({ workspaceId: null, sector: null }))).isError).toBe(false)

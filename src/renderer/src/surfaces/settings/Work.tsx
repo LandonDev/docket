@@ -30,6 +30,7 @@ import { SaveMark } from "./parts/SaveMark";
 import { SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
 import { useHeldLook } from "./parts/useHeldLook";
+import { layoutWords } from "../../lib/layoutWords";
 
 // The rest of the page (each job's access, what goes without asking, travel, where new jobs go) rides Work's own chunk.
 export const workPageChunk = defineChunk("work-settings", () => import("../../work/shell/WorkPage"));
@@ -39,7 +40,8 @@ export const ComputerJobs = workPageChunk.surface("JobsAccess", <PageRowsSkeleto
 
 /** "Turn Work off on the box?": what the off switch asks first (docs/agents/settings.md "Acts that ask first"). */
 export function workOffAsk(computer: string, jobs: number): ConfirmRequest {
-  const what = jobs > 0 ? `The Outbox, Work Chats and ${jobs === 1 ? "its job" : `${jobs} jobs`}` : "The Outbox and Work Chats";
+  const chats = layoutWords().chatsInLine;
+  const what = jobs > 0 ? `The Outbox, ${chats} and ${jobs === 1 ? "its job" : `${jobs} jobs`}` : `The Outbox and ${chats}`;
   return {
     title: `Turn Work off on ${computer}?`,
     body: `${what} leave the list on every device. Nothing is deleted, and turning it on brings them back.`,

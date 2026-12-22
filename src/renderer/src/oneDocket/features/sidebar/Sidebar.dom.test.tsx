@@ -141,7 +141,7 @@ it("matches each tab badge to its unread rows, even while workspaces load", () =
   expect(Object.fromEntries(counts)).toEqual({ "job:lab": 1, "job:other": 2, chats: 1, workChats: 1 });
   for (const key of [...model.tabs.map(t => t.key), "chats", "workChats"] as const) {
     const { groups } = scope(key, model, snap, undefined, {}, 0, true);
-    const rows = key === "chats" ? groups.get("Chats")! : key === "workChats" ? groups.get("Work Chats")! : [...groups.values()].flat();
+    const rows = key === "chats" ? groups.get("Chats")! : key === "workChats" ? groups.get("Chats across jobs")! : [...groups.values()].flat();
     expect(rows.filter(r => r.unread).length, key).toBe(counts.get(key) ?? 0);
   }
 });
@@ -156,9 +156,9 @@ it("keeps loose Chats before Work Chats with no native member or unfiled project
   const { container } = render(<Sidebar ports={{ ...ports, getRoute: () => ({ kind: "chats", workspaceKey: "chats", version: 2 }) }} />);
   expect(container.querySelector("[data-native-navigation]")).toBeNull();
   expect([...container.querySelectorAll(".local-title")].map(el => el.textContent)).toEqual(["Loose", "Personal"]);
-  expect(screen.getByText("Work Chats").closest("button")?.querySelector("[data-state=working]")).toBeNull();
+  expect(screen.getByText("Chats across jobs").closest("button")?.querySelector("[data-state=working]")).toBeNull();
   expect(screen.getByText("Chats").closest("button")?.querySelector("[data-state=working]")).toBeNull();
-  fireEvent.click(screen.getByText("Work Chats"));
+  fireEvent.click(screen.getByText("Chats across jobs"));
   expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "chats", workspaceKey: "workChats" });
   fireEvent.click(screen.getByText("Personal"));
   expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ kind: "thread", workspaceKey: "workChats" }));
@@ -173,8 +173,8 @@ it("only highlights the chat row and offers an empty Work home with no zero badg
   }) }} />);
   expect(container.querySelector(".local-section[aria-current]")).toBeNull();
   expect(container.querySelector(".local-thread[aria-current]")).toBeTruthy();
-  const empty = screen.getByRole("button", { name: "Open Work Chats" });
-  expect(empty.textContent).toBe("No Work Chats");
+  const empty = screen.getByRole("button", { name: "Open Chats across jobs" });
+  expect(empty.textContent).toBe("No chats across jobs");
   fireEvent.click(empty);
   expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "chats", workspaceKey: "workChats" });
 });

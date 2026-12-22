@@ -67,7 +67,7 @@ export function WorkspaceDialog({ home, start, pending, close, chooseFolder, job
     <Modal title="New workspace" size="sm" busy={pending} onClose={close}>
       <ModalBody className="pb-0">
         <ChoiceToggle label="Workspace type" value={kind} onChange={setKind} disabled={pending}
-          options={[{ value: "job", label: "Project" }, { value: "code", label: "Code folder" }]} />
+          options={[{ value: "job", label: "Project" }, { value: "code", label: "Folder" }]} />
       </ModalBody>
       {kind === "code" ? (
         <>

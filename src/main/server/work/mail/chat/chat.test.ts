@@ -127,7 +127,7 @@ describe('work.mail.chat.adopt', () => {
     await expect(adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'other', kind: 'box' })).rejects.toThrow(NOT_A_ROOT)
     await expect(adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'child', kind: 'box' })).rejects.toThrow(NOT_A_ROOT)
     await expect(adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'elsewhere', kind: 'box' })).rejects.toThrow(NOT_A_ROOT)
-    await expect(adoptChat(ctx, owner, { workspaceId: 'nope', sessionId: 'chat', kind: 'box' })).rejects.toThrow('Waiting on is for a Work workspace with a sector')
+    await expect(adoptChat(ctx, owner, { workspaceId: 'nope', sessionId: 'chat', kind: 'box' })).rejects.toThrow('Waiting on is for a job with a LifeOS sector')
   })
 
   it('refuses a thread whose move to another host has begun, so its row never misses the move', async () => {

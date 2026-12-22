@@ -878,13 +878,13 @@ export class CrossHostThreads {
         // A newer word heard since (an edit between a lost answer and this start sent again) stands (`rulesAt`).
         if (start.masterId && start.rules) this.deps.registry.masterRules?.setMirror(start.masterId, start.rules, start.rulesAt)
         const result = await this.underChildId(caller, start, (id) => this.dispatchStart(caller, start, id, ctx.from), ctx.from)
-        line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
+        line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' in its job' : ''}`)
         return result
       }
       case 'thread.spawn': {
         const spawn = ThreadSpawnArgsSchema.parse(args)
         const result = spawn.link ? await this.spawnLinked(caller, spawn, spawn.link, ctx.from) : spawn.work ? await this.spawnWork(caller, spawn, spawn.work, ctx.from) : await this.spawn(caller, spawn)
-        line(`spawned ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
+        line(`spawned ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' in its job' : ''}`)
         return result
       }
       case 'thread.send': {
@@ -1206,7 +1206,7 @@ export class CrossHostThreads {
                 : !sameJob && sessionScopeOf(meta) === 'work'
                   ? "it is a job's thread, and a master outside that job takes none"
                 : !sameJob && protectedBatchThread(meta)
-                  ? 'a master on another computer cannot adopt a protected thread'
+                  ? "a job's thread started it, or its sends wait for his press, so a master on another computer cannot take it"
                 : meta.masterId && meta.masterId !== a.masterId
                   ? `it is in the batch of ${meta.masterId}`
                   : owner && owner !== caller.environmentId
@@ -1595,7 +1595,7 @@ export class CrossHostThreads {
     if (!workEnabled(this.deps.store)) return { work: { enabled: false, home: false, why: WORK_OFF } }
     try {
       const found = await this.workHome(home, from)
-      if (!found) throw new Error(`this host has no Work workspace for ${home.sector ?? home.workspaceName ?? 'that job'}`)
+      if (!found) throw new Error(`this computer has no workspace for ${home.sector ?? home.workspaceName ?? 'that job'}`)
       const supports = this.deps.registry.projectMovePeer?.(from)?.allowed
       return { work: { enabled: true, home: true, ...(supports ? { projectMove: 1 as const } : {}) } }
     } catch (err) {
@@ -1616,7 +1616,7 @@ export class CrossHostThreads {
     const across = named && caller.workspace && named.from.host === caller.environmentId && named.from.workspaceId === caller.workspace.id
       ? { ...named, from: { host: caller.environmentId, workspaceId: caller.workspace.id, linkId: caller.workspace.linkId ?? null } } : null
     if (named && !across) throw new Error('refused: the call names another workspace')
-    if (!across && !caller.fenced) throw new Error('refused: only a fenced thread can start a Work thread on another computer.')
+    if (!across && !caller.fenced) throw new Error("refused: only a job's thread can start a thread in that job on another computer.")
     let job = across ? (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === across.jobId && workspaceKindOf(w) === 'work') : null
     // The job lives on another computer: this one finds or makes its stand-in by the sector, and the job's home still
     // confirms the calling repo's link below, so a sector named here grants nothing by itself.
@@ -1627,7 +1627,7 @@ export class CrossHostThreads {
       const found = await this.workHome(work, from)
       if (found && !found.chat) job = found.workspace
     }
-    if (across && !job) throw new Error(`this host has no Work workspace ${across.jobId}`)
+    if (across && !job) throw new Error(`this computer has no job ${across.jobId}`)
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
     // The job's own rows are this host's: the check reads them, with no host to pull from (checkLinked).
     const linked = () => checkLinked(facts, across!.from, sideOf(facts, job!), this.deps.environmentId, null, {}, { confirm: true })
@@ -1636,7 +1636,7 @@ export class CrossHostThreads {
     const home = job ? { chat: false as const, workspace: job } : await this.workHome(work, from)
     const origin = across?.from ?? work.mark
     const starter = caller.projectPress ? { projectPress: true as const, noRoutine: undefined } : work.starter
-    if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
+    if (!home) throw new Error(`this computer has no workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1672,7 +1672,7 @@ export class CrossHostThreads {
     // The row decides: a thread that is not a Work thread here is removed, never left running.
     if (sessionScopeOf(created) !== 'work') {
       await this.deps.registry.delete?.(thread.id)
-      throw new Error('this host did not make the thread a Work thread; nothing was started')
+      throw new Error('this computer did not start the thread in its job; nothing was started')
     }
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
@@ -1878,10 +1878,10 @@ export class CrossHostThreads {
    * line never started anything.
    */
   private async spawnWork(caller: CrossHostCaller, args: ThreadSpawnArgs, work: ThreadSpawnWork, from: string): Promise<ThreadStartResult> {
-    if (!caller.fenced) throw new Error('refused: only a fenced thread can start a Work thread on another computer.')
+    if (!caller.fenced) throw new Error("refused: only a job's thread can start a thread in that job on another computer.")
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     const home = await this.workHome(work, from)
-    if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
+    if (!home) throw new Error(`this computer has no workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
     const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1903,7 +1903,7 @@ export class CrossHostThreads {
     // The row decides: a child that is not a Work thread here is removed, never left running.
     if (sessionScopeOf(created) !== 'work') {
       await this.deps.registry.delete?.(child.id)
-      throw new Error('this host did not make the subagent a Work thread; nothing was started')
+      throw new Error('this computer did not start the subagent in its job; nothing was started')
     }
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, work.task)
     this.remember(caller, child.id)
@@ -2758,7 +2758,7 @@ export class CrossHostThreads {
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
     const job = linkedWorkspaceName(facts, from, 'work')
     const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === session.workspaceId)
-    if (!code) return `refused: this thread is in no code workspace of this host, so no link of ${job} names it; nothing was merged`
+    if (!code) return `refused: this thread is in no repo of this computer, so no link of ${job} names it; nothing was merged`
     // A job on another host keeps its links, and the rows here are a copy that can lag his unlink (the link to that
     // host down, its tell delayed): the job's host is asked first, and the rows read after its answer; a host that
     // cannot be asked lets nothing land. Only a marked thread pays for this, and only a pull of the link rows.

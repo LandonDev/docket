@@ -90,7 +90,7 @@ export function AddDialog(props: Props) {
   const [pending, setPending] = useState(false);
   const { from, onClose } = props;
   const body = useRef<HTMLDivElement>(null);
-  const prefix = from.kind === "job" ? "Add code to" : "Add";
+  const prefix = from.kind === "job" ? "Add repos to" : "Add";
   const suffix = from.kind === "code" ? " to a project" : "";
   // Modal takes a plain title. Keep it as the accessible name and use
   // its rich header slot so only the name can shrink.
@@ -161,7 +161,7 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
   // this one, as the Add workspace dialog does, so neither closes the other.
   const browseOn = folderPickOn(undefined, registry.primaryEnvironmentId, isWebMode());
   const [browsing, setBrowsing] = useState(false);
-  const title = `Add code to ${from.label}`;
+  const title = `Add repos to ${from.label}`;
   function took(path: string, environmentId: string) {
     const known = workspaceStore.workspaces.find(w => w.environmentId === environmentId && sameProjectPath(w.path, path));
     if (known) setPicked({ host: environmentId, workspaceId: known.id, name: known.name, made: false });
@@ -256,7 +256,7 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
         {loading && (
           <Bones label={from.kind === "job" ? "Loading repos" : "Loading projects"}>
             <RadioGroup disabled>
-              {["Workspace", "Code workspace", "Project"].map((label) => (
+              {["Workspace", "Repository", "Project"].map((label) => (
                 <RadioChoice key={label} value={label} label={label} className={row} />
               ))}
             </RadioGroup>
@@ -274,7 +274,7 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
         {canPick && (
           <Button data-new-folder="" size="sm" variant="ghost" disabled={pending}
             className="gap-2 self-start px-1 font-normal pointer-coarse:min-h-11" onClick={pick}>
-            <FolderPlus className="text-muted-foreground" />New code folder…
+            <FolderPlus className="text-muted-foreground" />Choose folder…
           </Button>
         )}
         {!choices.length && !unavailable.length && !canPick && (

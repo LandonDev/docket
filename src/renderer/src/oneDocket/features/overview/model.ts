@@ -10,6 +10,7 @@ import type { HostItem } from '../../../work/outbox/store'
 import { withHeldSends } from '../activity/heldSends'
 import { clearedReader, type ActivityHost, type ActivityRow, type ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
+import { ONE_WORDS } from '../../words'
 
 /** Overview's two views, and nothing else: what is at work, and what waits on him. It opens on the first. */
 export const views = ['Running', 'Needs you'] as const
@@ -66,7 +67,7 @@ export function dataset(
   function spaceOf(row: ActivityRow): Space | undefined {
     const key = identity && threadWorkspace(identity, row)
     if (identity && !key) return
-    if (!row.workspace) return row.scope === 'work' ? { key: 'workChats', name: 'Work Chats' } : { key: 'chats', name: 'Chats' }
+    if (!row.workspace) return row.scope === 'work' ? { key: 'workChats', name: ONE_WORDS.chats } : { key: 'chats', name: 'Chats' }
     if (key) return spaces.get(key)
     // A caller without an identity snapshot has only native members.
     const { host, workspaceId } = row.workspace

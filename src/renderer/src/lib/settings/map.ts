@@ -1,6 +1,7 @@
 import { layoutAvailable } from "../../root/choice";
 import { keyCaps } from "../keys";
 import type { StaticSettingsSectionId } from "../settings";
+import { layoutWords } from "../layoutWords";
 
 /** The Mac's command key, as the old Appshots row named it. */
 const [MAC_COMMAND] = keyCaps("mod", true);
@@ -13,7 +14,8 @@ const [MAC_COMMAND] = keyCaps("mod", true);
  * row the map lacks and the map lists no row its page does not draw (lib/settingsMapGuard.dom.test.tsx).
  *
  * A name may hold `{mac}` ("this Mac", "this PC" on Windows), `{computer}` (the other computer the row is about, as
- * it reads mid-line), `{n}` (a count) and `{version}`: `settingWords` fills them.
+ * it reads mid-line), `{n}` (a count), `{version}` and
+ * `{linked repos}` (the layout's name for them): `settingWords` fills them.
  */
 
 /** The page a row is on: a fixed page, any other computer's page, any job's or any code workspace's. */
@@ -348,7 +350,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("job.computers", "job", "Computers its threads may use", "Computers its threads may use", "workspace", "ws", ["A Work workspace › Where it runs › Computer use"], "list"),
   e("job.vm", "job", "Computers its threads may use", "Windows VM", "workspace", "ws", ["A Work workspace › Where it runs › Computer use on the Windows VM"]),
   e("job.copy", "job", "Computers its threads may use", "Copy Teams files to {computer}", "workspace", "host", ["A Work workspace › Where it runs › Copy Teams files"]),
-  e("job.code", "job", "Linked code workspaces", "Linked code workspaces", "workspace", "host", [], "list"),
+  e("job.code", "job", "{linked repos}", "{linked repos}", "workspace", "host", [], "list"),
   e("job.threads", "job", "New threads", "Model and access", "workspace", "box", ["A Work workspace › New threads", "The rail's Thread defaults dialog"], "open"),
   e("job.auto", "job", "Approvals", "Approve everything automatically", "workspace", "host", ["The Outbox's header › Approving automatically"]),
   e("job.rules", "job", "Rules", "Rules", "workspace", "host", ["A Work workspace › House rules"], "list"),
@@ -444,6 +446,7 @@ export function settingWords(text: string, vars: SettingVars = {}): string {
     .replaceAll("{mac}", vars.mac ?? "this Mac")
     .replaceAll("{computer}", vars.computer ?? "a computer")
     .replaceAll("{n}", vars.n === undefined ? "" : String(vars.n))
+    .replaceAll("{linked repos}", layoutWords().linkedRepos)
     .replaceAll("{version}", vars.version ?? "")
     .replace(/\s{2,}/g, " ")
     .trim();

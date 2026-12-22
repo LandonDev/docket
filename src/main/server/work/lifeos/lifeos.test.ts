@@ -386,7 +386,7 @@ describe('sector keys', () => {
     await until(() => fake.liveBots().some((b) => b.sectors.join() === 'life'))
   })
 
-  it("a Work workspace's sector is not relinked, a person's own lifeos row is never written over, and a workspace homed on another host is left to it", async () => {
+  it("a job's sector is not relinked, a person's own lifeos row is never written over, and a workspace homed on another host is left to it", async () => {
     workspace('ws_work', { kind: 'work', sector: 'purdue' })
     workspace('ws_mine', { sector: 'ref' })
     workspace('ws_shared', { sector: 'unify' })
@@ -394,7 +394,7 @@ describe('sector keys', () => {
     rows.set('ad_mine0000000', { id: 'ad_mine0000000', name: 'lifeos', workspaceId: 'ws_mine', spec: { transport: 'http', url: 'https://x.test/mcp', headers: [], auth: 'none' } } as unknown as AddonRow)
     await signedIn()
     await until(() => grants.size === 2)
-    await expect(call('work.lifeos.link', { workspaceId: 'ws_work', sector: 'life' })).rejects.toThrow("a Work workspace's sector is set when it is made")
+    await expect(call('work.lifeos.link', { workspaceId: 'ws_work', sector: 'life' })).rejects.toThrow("a job's sector is set when it is made")
     const keys = (await status()).keys
     expect(keys.find((k) => k.workspaceId === 'ws_mine')).toMatchObject({ state: 'failed', error: expect.stringContaining('already in this workspace') })
     expect(keys.find((k) => k.workspaceId === 'ws_shared')).toMatchObject({ state: 'elsewhere' })

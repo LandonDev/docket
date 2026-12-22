@@ -7,6 +7,7 @@ import type { EnvLink } from "./connection/link";
 import { registry } from "./connection/registry";
 import { WORK_CHATS, workspaceByPath, workspaceStore } from "./tcserver/workspaces";
 import { workSwitch } from "./workSwitch";
+import { layoutWords } from "./layoutWords";
 
 /**
  * The workspaces Away can name, and the one in front (chrome/AwayRow.tsx, the menus, Settings → Away). A
@@ -35,7 +36,7 @@ interface Places {
 
 const NOWHERE: AwayPlace = { key: null, label: "" };
 const CHATS: AwaySpace = { key: CHATS_KEY, label: "Chats" };
-const WORK_CHATS_SPACE: AwaySpace = { key: WORK_CHATS_KEY, label: "Work Chats" };
+const workChats = (): AwaySpace => ({ key: WORK_CHATS_KEY, label: layoutWords().chats });
 
 let shown: Places | null = null;
 let rail: Places = { front: NOWHERE, spaces: [] };
@@ -80,10 +81,10 @@ function read(): void {
   };
   for (const places of answered.values()) for (const place of places) add({ key: place.key, label: place.name });
   add(CHATS);
-  if (workSwitch.anyOn()) add(WORK_CHATS_SPACE);
+  if (workSwitch.anyOn()) add(workChats());
   const cwd = projectStore.getState().projectCwd;
   let front: AwayPlace;
-  if (cwd === WORK_CHATS) front = WORK_CHATS_SPACE;
+  if (cwd === WORK_CHATS) front = workChats();
   else if (cwd === "~") front = CHATS;
   else {
     const row = workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd);

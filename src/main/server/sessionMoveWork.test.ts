@@ -181,7 +181,7 @@ describe('where a Work thread may land', () => {
     workspace(box, 'ws-box', 'Purdue', { kind: 'work', sector: 'purdue' })
     const { manifest } = await MoveExport.build(mac.move, ROOT, 'm1', BOX)
     const projectLink = { linkId: 'link', workspaceLinkId: 'wl', name: 'Purdue', branch: null, mode: 'local' as const, workspacePath: '/old', cwd: '/old' }
-    await expect(new MoveImports(box.move).begin({ ...manifest, projectLink })).rejects.toThrow('cannot move by a code project link')
+    await expect(new MoveImports(box.move).begin({ ...manifest, projectLink })).rejects.toThrow('cannot move by a repo')
     expect(landedIn(box)).toEqual([])
   })
 
@@ -197,7 +197,7 @@ describe('where a Work thread may land', () => {
     workspace(box, 'ws-box', 'Purdue', { kind: 'work', sector: 'purdue' })
     const { manifest } = await MoveExport.build(mac.move, ROOT, 'm1', BOX)
     const { workHomes: _older, ...older } = manifest
-    await expect(new MoveImports(box.move).begin(older)).rejects.toThrow("the other host's build does not say which job a Work thread is from")
+    await expect(new MoveImports(box.move).begin(older)).rejects.toThrow("the other host's build does not say which job a thread is from")
     expect(landedIn(box)).toEqual([])
   })
 
@@ -243,7 +243,7 @@ describe('whether a workspace is the job a thread is from', () => {
   })
 
   it('refuses a Work Chat and a thread with no Work workspace, which would each gain a job', () => {
-    expect(workLandingRefusal({ sector: null, workspaceLinkId: null, workspaceName: null, workspacePath: null }, landing(), never)).toBe("a Work Chat would land in Purdue, a job's workspace on this host")
+    expect(workLandingRefusal({ sector: null, workspaceLinkId: null, workspaceName: null, workspacePath: null }, landing(), never)).toBe("a chat outside every job would land in Purdue, a job's workspace on this host")
     expect(workLandingRefusal(undefined, landing(), never)).toBe('the thread has no workspace for its job on the other host and would join Purdue here')
   })
 })

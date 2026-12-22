@@ -264,7 +264,7 @@ interface WorkspaceRow {
 
 export function workspaceOf(ctx: WorkCtx, workspaceId: string): WorkspaceRow {
   const row = ctx.db.prepare('SELECT path, sector, kind FROM workspaces WHERE id = ?').get(workspaceId) as WorkspaceRow | undefined
-  if (!row || row.kind !== 'work') throw new Error('no such Work workspace')
+  if (!row || row.kind !== 'work') throw new Error('no such job here')
   return row
 }
 

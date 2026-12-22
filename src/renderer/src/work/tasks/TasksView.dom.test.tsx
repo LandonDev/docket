@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { registry as linkRegistry } from "../../lib/connection/registry";
 import { IDLE_STATUS, type EnvironmentStatus } from "../../lib/connection/types";
-import { registerWorkspacePolicy, type WorkspacePolicy } from "../../lib/workspacePolicy";
+import { CLASSIC_WORDS, setLayoutWords } from "../../lib/layoutWords";
 /**
  * A Work workspace's Tasks over the shared task client (work-kit/views),
  * answered from memory: the lead and the groups, Start thread with the task
@@ -394,8 +394,8 @@ describe("the Tasks view", () => {
     expect(newestOpenThread(undefined)).toBeNull();
   });
 
-  it("names no kind of thread where a layout registers a workspace policy: the menu, the sheet's foot and the dialog say a thread in a repo", async () => {
-    const drop = registerWorkspacePolicy({} as WorkspacePolicy);
+  it("names no kind of thread where a layout brings its own words: the menu, the sheet's foot and the dialog say a thread in a repo", async () => {
+    const drop = setLayoutWords({ ...CLASSIC_WORDS, repoThreadItem: "Start a thread in a repo…", repoThread: "Start a thread in a repo" });
     try {
       render(<Tasks client={fakeTasksClient(rows)} sector="purdue" startThread={vi.fn()} />);
       fireEvent.contextMenu(screen.getByRole("button", { name: "Open Send Dana the budget" }));
