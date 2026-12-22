@@ -1,6 +1,6 @@
 import { projectsPart } from './projects/host'
 import { toolNotice } from './toolNotice'
-import { mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS } from './oneKind'
+import { mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS, oneKindOn } from './oneKind'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -326,31 +326,37 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   for (const id of broken.keys()) NARROWING_BROKEN.add(id)
   const sound = modules.filter((m) => !broken.has(m.id))
   const settings = new WorkSettingsStore(deps.store, deps.hostLive)
-  // His flip for a job, read at its home when this host holds a stand-in (home/calls.ts `withJobSettings`; a home
-  // that does not answer reads as off), else here. Asked once, at a thread's birth (sessions.ts `oneKindJob`).
-  // The flip as a stand-in last heard it from the job's home; a home row reads its own settings each time.
+  // One kind of thread for a job (oneKind.ts): on unless he turned it off, never in a withheld job. A home row reads
+  // its own settings; a stand-in asks the job's home (home/calls.ts `withJobSettings`) and keeps its last word. A home
+  // that is silent, or slower than `ONE_KIND_ASK_MS`, holds no start: it reads as its last word, else as the default, on.
   const kindHeard = new Map<string, boolean>()
+  const heard = (jobId: string, on: boolean): boolean => {
+    const before = kindHeard.get(jobId) ?? true
+    kindHeard.set(jobId, on)
+    // What a harness took at its spawn follows at its next turn (sessions.ts `kindChanged`).
+    if (before !== on) deps.registry.kindChanged?.(jobId)
+    return on
+  }
   deps.registry.oneKindAt = async (job) => {
     if (ONE_KIND_WITHHELD.includes(job.sector ?? '')) return false
-    const read = (): boolean => settings.workspace(job.id).oneKind === true
-    if (!job.home || !deps.registry.withJobSettings) return read()
-    // A slow home holds no start: past the wait it reads as off.
+    if (!job.home || !deps.registry.withJobSettings) return oneKindOn(settings.workspace(job.id))
+    const silent = (): boolean => kindHeard.get(job.id) ?? true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), ONE_KIND_ASK_MS)))
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(silent()), ONE_KIND_ASK_MS)))
+    const asked = deps.registry
+      .withJobSettings(job, (missing?: Error) => (missing ? silent() : heard(job.id, oneKindOn(settings.workspace(job.id)))))
+      .catch(silent)
     try {
-      const on = await Promise.race([deps.registry.withJobSettings(job, read).catch(() => false), late])
-      kindHeard.set(job.id, on)
-      return on
+      return await Promise.race([asked, late])
     } finally {
       clearTimeout(timer)
     }
   }
-  // His flip as it is now, without waiting (sessions.ts `kindLive`): a home row's own settings, a stand-in's last word
-  // from its home (off until one came). What a thread of the kind may do beyond the older kind asks this each time.
+  // The same without waiting (sessions.ts `kindLive`): what a thread of the kind may do beyond the older kind asks this each time.
   deps.registry.oneKindNow = (jobId) => {
     const job = deps.registry.listWorkspaces().find((w) => w.id === jobId)
     if (!job || ONE_KIND_WITHHELD.includes(job.sector ?? '')) return false
-    return job.home ? kindHeard.get(job.id) === true : settings.workspace(job.id).oneKind === true
+    return job.home ? (kindHeard.get(job.id) ?? true) : oneKindOn(settings.workspace(job.id))
   }
   const sinks = new Map<(p: WorkPush) => void, SocketPrincipal>()
   const reaches = reachesOf(deps.remoteFence)
@@ -722,6 +728,15 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   }
   const healthTool = connectionsTool(checkEverywhere)
 
+  // Every thread, not only new ones (docs/agents/workspace-links.md "One kind of thread"): the threads here from before
+  // the kind take their job's stamp now, with the links and the rows wired. A fault here never stops Work.
+  try {
+    const stamped = deps.registry.backfillOneKind?.() ?? 0
+    if (stamped) ctx.log(`work: one kind of thread: ${stamped} thread${stamped === 1 ? '' : 's'} from before took the stamp`)
+  } catch (err) {
+    ctx.log(`work: one kind of thread: the backfill failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+
   return {
     ctx,
     settings,
@@ -757,7 +772,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           if (patch.oneKind !== undefined || patch.keepThreads !== undefined) {
             // A peer socket that has not registered yet is a peer all the same (`peer: null`).
             mustPressOneKind({ ...callerOf(principal), ...(socket?.peer !== undefined ? { peer: socket.peer ?? 'unregistered' } : {}) })
-            if (patch.oneKind && ONE_KIND_WITHHELD.includes(knownWorkspace(workspaceId).sector ?? '')) throw new Error(ONE_KIND_WITHHELD_WORDS)
+            // A withheld job has no switch either way: its stored value is never read.
+            if (ONE_KIND_WITHHELD.includes(knownWorkspace(workspaceId).sector ?? '')) throw new Error(ONE_KIND_WITHHELD_WORDS)
           }
           // null clears a model back to the Work default; absent keeps what is set.
           const { model, reasoning, oneKind, keepThreads, ...rest } = patch
@@ -767,7 +783,11 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
             ...(reasoning !== undefined ? { reasoning: reasoning ?? undefined } : {})
           })
           // Past his press above: the one road that sets either.
-          if (oneKind !== undefined) settings.setOneKind(workspaceId, oneKind)
+          if (oneKind !== undefined) {
+            const before = oneKindOn(settings.workspace(workspaceId))
+            settings.setOneKind(workspaceId, oneKind)
+            if (before !== oneKind) deps.registry.kindChanged?.(workspaceId)
+          }
           if (keepThreads !== undefined) settings.setKeepThreads(workspaceId, keepThreads)
           return handled(settings.workspace(workspaceId))
         }

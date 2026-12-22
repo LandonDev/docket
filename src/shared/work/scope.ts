@@ -51,8 +51,9 @@ export interface WorkspaceWorkSettings {
    */
   windowsVm?: boolean
   /**
-   * One kind of thread (docs/agents/workspace-links.md): a thread born in this workspace while it is on is the walled
-   * kind with both tool sets, its job's Work tools and the code tools. His press alone sets it (work/ctx.ts); off when absent.
+   * One kind of thread (docs/agents/workspace-links.md): every thread of this workspace is the one kind, with its job's
+   * Work tools and the code tools, unless he turned it off here. Absent reads as on (`oneKindOn`); the stored `false`
+   * is his off, set by his press alone (work/ctx.ts).
    */
   oneKind?: boolean
   /**
@@ -61,12 +62,18 @@ export interface WorkspaceWorkSettings {
    */
   keepThreads?: boolean
 }
-/** The jobs whose threads are never born the one kind, and whose flip is refused and not offered: in Purdue only his own
- *  press makes a project thread (main work/scope.ts, the `fromJob` start), and the kind would let a thread start one. */
+/** The jobs whose threads are never the one kind, whose switch is not offered and whose stored value is never read: in
+ *  Purdue only his own press makes a project thread (main work/scope.ts, the `fromJob` start), and the kind would let a
+ *  thread start one. A rule of the university's, kept by sector. */
 export const ONE_KIND_WITHHELD: readonly string[] = ['purdue']
 /** Whether a job keeps its threads to itself: his choice, else on for a job with its own rules (Purdue) alone. */
 export const keepsThreads = (settings: Pick<WorkspaceWorkSettings, 'keepThreads'>, sector: string | null | undefined): boolean =>
   settings.keepThreads ?? ONE_KIND_WITHHELD.includes(sector ?? '')
+/** Whether one kind of thread is on in a job's settings: on unless he stored off. Settings that could not be read are the default. */
+export const oneKindOn = (settings: Pick<WorkspaceWorkSettings, 'oneKind'> | null | undefined): boolean => settings?.oneKind !== false
+/** `oneKindOn` for a job by its sector: never in a withheld one. */
+export const oneKindFor = (sector: string | null | undefined, settings: Pick<WorkspaceWorkSettings, 'oneKind'> | null | undefined): boolean =>
+  !ONE_KIND_WITHHELD.includes(sector ?? '') && oneKindOn(settings)
 export const WorkspaceWorkSettingsSchema = z.object({
   mayUseDesktop: z.array(z.string()).default([]),
   model: z.string().optional(),

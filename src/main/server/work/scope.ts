@@ -42,7 +42,7 @@ export interface ScopeFacts {
   links?(): readonly WorkspaceLink[]
   /** this host's environment id, for the links; absent: the one `setLinkSource` gave */
   host?: string
-  /** whether a thread was born the one kind (db.ts `session_one_kind`, work/oneKind.ts); absent: none was */
+  /** whether a thread is the one kind now: its job's stamp (db.ts `session_one_kind`) and his switch not off (sessions.ts `kindLive`); absent: none is */
   oneKind?(sessionId: string): boolean
 }
 
@@ -549,7 +549,7 @@ export function readRefusal(a: ReadWhy): string {
  * thread that is not marked from its own job, on this host: one of his own would lend it his servers.
  */
 export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: SessionMeta): boolean {
-  // One kind (docs/agents/workspace-links.md): a master born the one kind holds every fenced thread of its own job,
+  // One kind (docs/agents/workspace-links.md): a master of the one kind holds every fenced thread of its own job,
   // whatever its kind: Work threads, project and marked threads in any repo on the job's shelf, sub-masters. Never a
   // thread that loads his servers, never another job's.
   if (facts.oneKind?.(master.id)) {
@@ -846,7 +846,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     const home = workHomeOfSession(facts, starter)
     if (typeof home === 'string') throw new WorkRefused(`refused: ${home === 'chat' ? 'a Work Chat' : 'this Work thread'} has no job to link from, so it starts no code threads.`)
     if (!workspacesLinked(facts, sideOf(facts, home), sideOf(facts, named!))) throw new WorkRefused(notLinkedWords(named!.name, home.name))
-    // One kind (docs/agents/workspace-links.md): a thread born the one kind starts a project thread of its own job,
+    // One kind (docs/agents/workspace-links.md): a thread of the one kind starts a project thread of its own job,
     // with the job's Work tools and the code tools, behind the same fence, its sends held for his press. Only on the
     // job's live link with its sector (`linkedJob`); else the older marked thread, which has code tools alone.
     if (facts.oneKind?.(starter.id)) {

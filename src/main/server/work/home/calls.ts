@@ -52,7 +52,8 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
       ? withSettings(row.id, { mayUseDesktop: [], voice: false, windowsVm: false }, () => run(answer))
       : withSettings(row.id, answer.settings!, () => run())
   }
-  registry.withJobSettings = (row, run) => optionalSettings(row, () => run())
+  // `run` hears a missing answer too: one kind of thread reads a silent home as its last word (ctx.ts `oneKindAt`).
+  registry.withJobSettings = (row, run) => optionalSettings(row, run)
 
   // Work settings and tool calls enter here on every harness, including
   // Claude's in-process mount. The token and narrowing checks still run.
