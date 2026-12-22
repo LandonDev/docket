@@ -2,6 +2,7 @@ import { projectsPart } from './projects/host'
 import { shelfChanged } from './shelf'
 import { toolNotice } from './toolNotice'
 import { heardOff, mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_HEARD_OFF_KEY, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS, oneKindOn, PLAIN_AFTER_LINK_MS } from './oneKind'
+import { inWords } from '@shared/toolAnswer'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -1030,7 +1031,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           const key = callKey(session.id, req.params.call)
           running.set(key, abort)
           try {
-            return handled(await tools.call(session, req.params.tool, req.params.args, abort.signal))
+            // Its words say everything its data does: the bridge gives the harness the words alone (@shared/toolAnswer).
+            return handled(inWords(await tools.call(session, req.params.tool, req.params.args, abort.signal)))
           } finally {
             if (running.get(key) === abort) running.delete(key)
             socket?.signal?.removeEventListener('abort', onSocket)

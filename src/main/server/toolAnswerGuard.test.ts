@@ -57,6 +57,6 @@ it('every door to a harness is one this rule knows', () => {
 })
 
 it("the job's tools and the add-ons put what the data holds in words before they answer", () => {
-  expect(readFileSync(join(root, 'src/main/server/work/ctx.ts'), 'utf8')).toMatch(/return inWords\(maskDeep\(await inToolCall\(/)
+  expect(readFileSync(join(root, 'src/main/server/work/ctx.ts'), 'utf8')).toMatch(/return handled\(inWords\(await tools\.call\(/)
   expect(readFileSync(join(root, 'src/main/server/addons/tools.ts'), 'utf8')).toMatch(/return forModel\(await deps\.host\.call\(/)
 })

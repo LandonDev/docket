@@ -324,7 +324,7 @@ describe('a LifeOS document from a computer that does not serve them', () => {
   it('is made and written by the box, and opens beside the thread', async () => {
     const done = await call('doc_create', { title: 'Notes', markdown: '# One\n\nTwo' })
     expect(done.error, done.text).toBe(false)
-    expect(done.text).toMatch(/^Made a LifeOS document in this job and opened it in the canvas as item \S+\. Wrote 1 section\. Change it with doc_write\. \{"source":\{"at":"lifeos","table":"docs","id":"kd1"\}\}$/)
+    expect(done.text).toMatch(/^Made a LifeOS document in this job and opened it in the canvas as item \S+\. Wrote 1 section\. Change it with doc_write\.$/)
     const item = desk.ctx.canvas.get(done.item as string)!
     expect(item).toMatchObject({ sessionId: thread.id, title: 'Notes', source: { at: 'lifeos', table: 'docs', id: 'kd1' } })
     expect(box.ctx.canvas.forSession(thread.id)).toEqual([])

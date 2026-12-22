@@ -1342,8 +1342,8 @@ words, and what is not there follows them as one line of JSON: a tool that
 says it all is sent as it was, and nothing goes twice. The rule sits at the
 doors, not in the tools:
 
-- the mount's `tools.call` puts a Work tool's data in words (`inWords`), and
-  keeps the data for the app's own callers;
+- `app.workCall` (work/ctx.ts) puts a Work tool's data in words (`inWords`) for
+  the bridge, and keeps the data for the scripts that call it;
 - Claude's in-process servers are all made by claudeSdk.ts
   `createSdkMcpServer`, which gives each answer `forModel` (the words, no
   data); an add-on's tools, listed on the live server later, and `addon_call`
@@ -1351,8 +1351,8 @@ doors, not in the tools:
 - the bridge (Codex, Muse, Antigravity) takes the data off every answer
   (`shownResult`).
 
-Write a tool's words so they say what the model needs; keep the data for host
-code that reads it, and leave it out when nothing does. A yes or no in the data
+Write a tool's words so they say what the model needs; keep the data for
+host code that reads it, and leave it out when nothing does. A yes or no in the data
 is never taken as said, so it brings its whole key with it. The transcript's cards read
 the words' JSON (`mail_offer`, `outbox_request`), so those two answer in JSON.
 `toolAnswerGuard.test.ts` (in `GUARD_TESTS`) runs an answer through each door
