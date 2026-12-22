@@ -12,6 +12,7 @@ import { ROW_PRESS } from "@renderer/components/ui/press";
 import { Bones } from "@renderer/components/bones";
 import { cn } from "@renderer/lib/cn";
 import { timeAgo } from "../../lib/format";
+import { useEnvironmentStatus } from "../../lib/connection/status";
 import { gitCompare, notifyGitChanged, subscribeGitChanged, type GitDiffIndex } from "../../lib/fs";
 import type { ThreadRepo } from "../../lib/openedRepos";
 import { onFileEvent } from "../../lib/projectWatch";
@@ -244,6 +245,8 @@ export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex
   const { cwd, environmentId, target, mode } = repo ?? {};
   // The host away: its strip says why, so nothing is asked or red here, and its return asks again.
   const asks = mode === "write" && !!index && !held;
+  // A drop shorter than `held`'s grace fails an ask too: the link's return asks it again.
+  const link = useEnvironmentStatus(environmentId ?? "").transport;
   useEffect(() => {
     if (!asks || !cwd || !environmentId || !target) return;
     let live = true;
@@ -253,7 +256,7 @@ export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex
     return () => {
       live = false;
     };
-  }, [asks, index, asked, cwd, environmentId, target]);
+  }, [asks, index, asked, link, cwd, environmentId, target]);
   // A landing moves the target and leaves the index as it was: a change told of this checkout asks again.
   useEffect(() => {
     if (!asks || !cwd) return;
