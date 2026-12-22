@@ -99,10 +99,10 @@ import {
   isFilesystemTab,
   leaf,
   leafIds,
+  linkedFileTab,
   movePane,
   neighborLeafId,
   newDebugFile,
-  newFileTab,
   newTab,
   newTerminalFile,
   newTerminalWorkspaceTab,
@@ -500,11 +500,13 @@ async function openWindowFile(
   }
   rememberOpenedFile(folder, resolved);
   const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
-  const file = {
-    ...newFileTab(resolved, checkout?.cwd ?? folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, checkout?.environmentId ?? fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined)),
-    ...(options?.readOnly || checkout?.readOnly ? { readOnly: true as const } : {}),
-    ...(options?.note ? { note: options.note } : {}),
-  };
+  const at = { cwd: folder, environmentId: fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined) };
+  const file = linkedFileTab(resolved, at, checkout, {
+    review: mode === "diff",
+    editor: editor === "monaco" ? "monaco" : undefined,
+    readOnly: options?.readOnly,
+    note: options?.note,
+  });
   workspaceActions.openFile(file, mode === "beside");
   if (navigation) editors.navigateTo({ path: resolved, ...navigation });
   if (mode === "diff") rightPanel.show("changes");

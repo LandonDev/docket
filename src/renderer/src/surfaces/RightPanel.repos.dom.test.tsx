@@ -10,10 +10,12 @@ const h = vi.hoisted(() => ({
   gitCompare: vi.fn(),
   gitPrStatus: vi.fn(() => Promise.resolve(null)),
   listPath: vi.fn(() => Promise.resolve([])),
+  gitFileDiff: vi.fn(() => Promise.resolve({ original: "one\ntwo\n", current: "one\nthree\n", binary: false, tooLarge: false })),
 }));
 const away = vi.hoisted(() => ({ words: null as string | null }));
 vi.mock("../lib/connection/degraded", async (original) => ({ ...(await original<typeof import("../lib/connection/degraded")>()), useHostHeld: () => away.words }));
 vi.mock("../lib/fs", async (original) => ({ ...(await original<typeof import("../lib/fs")>()), ...h }));
+vi.mock("./editorGit", async (original) => ({ ...(await original<typeof import("./editorGit")>()), hunksOf: () => [{ from: 2, to: 2, additions: 1, deletions: 1, pos: 4 }] }));
 vi.mock("../lib/editorConfig", () => ({ useEditorConfig: () => null }));
 vi.mock("../work/outbox/results", () => ({ useResults: () => null, resultsListed: () => 0 }));
 vi.mock("../chrome/FileTree", () => ({
@@ -134,6 +136,10 @@ describe("a thread that opened a repo", () => {
     expect(await screen.findByText("a.ts")).toBeTruthy();
     expect(h.gitCompare).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Commit" })).toBeNull();
+    // A file still folds open into its hunks, with nothing on them to press.
+    fireEvent.click(screen.getByRole("button", { name: "Show hunks of a.ts" }));
+    expect(await screen.findByText("L2")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /stage/i })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     expect((await screen.findByTestId("files")).dataset.readOnly).toBe("true");
   });

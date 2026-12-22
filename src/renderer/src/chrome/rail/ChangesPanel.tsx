@@ -1048,7 +1048,7 @@ function HunkRows({ file, side, fold, busy, actions }: { file: GitChangedFile; s
   return (
     <Region loading={fold === "loading"} label="Loading hunks" snap bones={() => <HunkRow hunk={SAMPLE_HUNK} />}>
       {fold === "loading" ? null : fold.hunks.length === 0 ? (
-        <p className="flex h-7 items-center pl-8 text-xs text-muted-foreground">{staged ? "No lines to unstage" : "No lines to stage"}</p>
+        <p className="flex h-7 items-center pl-8 text-xs text-muted-foreground">{busy === READ_ONLY ? "No lines to show" : staged ? "No lines to unstage" : "No lines to stage"}</p>
       ) : (
         <div className="flex flex-col">
           {fold.hunks.map((h) => (
@@ -1056,7 +1056,7 @@ function HunkRows({ file, side, fold, busy, actions }: { file: GitChangedFile; s
               {(span) =>
                 busy === `${foldKey(side, file.relative)}#${h.from}` ? (
                   <Spinner className="size-3 text-muted-foreground" />
-                ) : (
+                ) : busy === READ_ONLY ? null : (
                   <span className={cn("flex", HUNK_REVEALS)}>
                     {staged ? (
                       <IconAction label={`Unstage lines ${span.slice(1)}`} disabled={!!busy} onClick={() => actions.unstageHunk(file, h)}>
