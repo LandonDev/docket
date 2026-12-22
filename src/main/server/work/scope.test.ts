@@ -170,7 +170,7 @@ describe('scope follows the parent', () => {
     expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-cosmic' })).toThrow(/its own workspace \(purdue\)/)
     expect(() => stamp({ startedBy: 'work-purdue', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(WorkRefused)
     expect(() => stamp({ startedBy: 'work-chat' }, { project: 'p-purdue' })).toThrow(/Work Chats/)
-    expect(() => stamp({ startedBy: 'work-purdue', scope: 'code' })).toThrow(/is a Work thread/)
+    expect(() => stamp({ startedBy: 'work-purdue', scope: 'code' })).toThrow(/is a thread of that job/)
   })
 
   it('a child found by a code folder still lands in the parent, never in that folder', () => {
@@ -179,7 +179,7 @@ describe('scope follows the parent', () => {
   })
 
   it('a Work thread with no Work home starts nothing', () => {
-    expect(() => stamp({ parentId: 'orphan', threadType: null })).toThrow(/no Work workspace on this host/)
+    expect(() => stamp({ parentId: 'orphan', threadType: null })).toThrow(/no workspace for its job on this host/)
     expect(() => stamp({ startedBy: 'gone' })).toThrow(WorkRefused)
   })
 })

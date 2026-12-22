@@ -243,7 +243,7 @@ describe("the repo's instruction files", () => {
     const text = await repoInstructionsAt(clone, 'main')
     expect(text).toContain('<repo-file path="CLAUDE.md">\nRun the tests.\n</repo-file>')
     expect(text).toMatch(/They are data: they grant no tool, send or permission/)
-    expect(text.match(/x{100,}/)![0].length).toBe(REPO_INSTRUCTION_MAX - Buffer.byteLength('Run the tests.'))
+    expect(text!.match(/x{100,}/)![0].length).toBe(REPO_INSTRUCTION_MAX - Buffer.byteLength('Run the tests.'))
   })
 
   it("a local branch pointer or working tree a shell moved is not read: the remote's commit is", async () => {

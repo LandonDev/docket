@@ -996,7 +996,7 @@ start and reads as that last word, else as the default, on. `kindLiveNow` asks a
 home gives a stand-in is that last word, whatever asked for it (home/calls.ts `answered` → `oneKindHeard`): a spawn
 reads the job's settings before it reads the repo's files, so his off at the home reaches the stand-in's next spawn
 with no start in between. His off, as heard, is kept across the stand-in's restarts in a host setting
-(`work.oneKind.heardOff`, never synced), so a stand-in that boots with its home out of reach still honours it.
+(`ONE_KIND_HEARD_OFF_KEY`, never synced), so a stand-in that boots with its home out of reach still honours it.
 
 Off, a thread starts the older marked thread, its new subagents are the older kind, and as a master it holds by the
 older rule; on again, all of them are the kind again, the ones born while it was off too. Its own tools and fence do
