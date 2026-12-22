@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
   plansRetry: vi.fn(),
   computers: [] as { id: string; name: string; platform: string; online: boolean }[],
   hostSettings: { order: [] as string[], releaseMac: null as string | null },
+  defaultOrder: undefined as string[] | undefined,
   hostsSet: vi.fn(async (_settings: unknown) => null as unknown),
 }));
 vi.mock("../../lib/settings/computerName", async (original) => {
@@ -65,7 +66,7 @@ const link = vi.hoisted(() => ({
   // The order of computers (`hosts.get`, `hosts.set`); every other call is the stores' own, mocked below.
   request: async (method: string, params: { settings?: unknown }) =>
     method === "hosts.get"
-      ? { settings: state.hostSettings, overridden: false, computers: state.computers }
+      ? { settings: state.hostSettings, overridden: false, computers: state.computers, defaultOrder: state.defaultOrder }
       : method === "hosts.set"
         ? state.hostsSet(params.settings)
         : Promise.reject(new Error(`unexpected ${method}`)),
@@ -171,6 +172,7 @@ beforeEach(() => {
   resetPageHomesForTests();
   state.plansFailed = false;
   state.may = true;
+  state.defaultOrder = undefined;
   state.globalPermission = "edits";
   state.unheard = [];
   state.waiting = [];
@@ -1257,12 +1259,54 @@ describe("Computers: the order and the release Mac", () => {
     render(<ThreadDefaultsPage />);
     const balance = await screen.findByRole("switch", { name: "Balance across my computers" });
     expect(balance.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("A batch's threads start on the first computer with room.")).toBeTruthy();
+    expect(screen.getByText("A batch's builds start on the first computer with room.")).toBeTruthy();
     await act(async () => {
       fireEvent.click(balance);
     });
     await flush();
     expect(state.hostsSet).toHaveBeenCalledWith({ order: ["env_box"], releaseMac: null, balance: false });
+    expect(screen.getByRole("switch", { name: "Balance across my computers" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("a key that may not change the set reads Balance in words, with no switch", async () => {
+    state.computers = TWO;
+    state.may = false;
+    state.hostSettings = { order: [], releaseMac: null };
+    const { unmount } = render(<ThreadDefaultsPage />);
+    const row = (await screen.findByText("Balance across my computers")).closest("[data-setting]") as HTMLElement;
+    expect(within(row).getByText("On")).toBeTruthy();
+    expect(within(row).queryByRole("switch")).toBeNull();
+    unmount();
+    state.hostSettings = { order: [], releaseMac: null, balance: false } as typeof state.hostSettings;
+    render(<ThreadDefaultsPage />);
+    const off = (await screen.findByText("Balance across my computers")).closest("[data-setting]") as HTMLElement;
+    expect(within(off).getByText("Off")).toBeTruthy();
+  });
+
+  it("with no order of his own the row shows the order the app uses, not the names' order", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: [], releaseMac: null };
+    state.defaultOrder = ["env_box", "env_mini"];
+    render(<ThreadDefaultsPage />);
+    await screen.findByRole("heading", { name: "Computers" });
+    expect(screen.getByText("The box, Mac mini, MacBook Pro")).toBeTruthy();
+  });
+
+  it("a second change made while the first still saves is laid on it: Releases run on does not turn Balance back on", async () => {
+    state.computers = TWO;
+    state.hostSettings = { order: ["env_box"], releaseMac: null };
+    render(<ThreadDefaultsPage />);
+    const balance = await screen.findByRole("switch", { name: "Balance across my computers" });
+    await act(async () => {
+      fireEvent.click(balance);
+    });
+    await pick("Releases run on", "Mac mini");
+    await flush();
+    // Balance went by its own switch alone; the release Mac's write leaves it out, so the host keeps it off.
+    expect(state.hostsSet.mock.calls.map((c) => c[0])).toEqual([
+      { order: ["env_box"], releaseMac: null, balance: false },
+      { order: ["env_box"], releaseMac: "env_mini" },
+    ]);
     expect(screen.getByRole("switch", { name: "Balance across my computers" }).getAttribute("aria-checked")).toBe("false");
   });
 

@@ -29,7 +29,8 @@ export type LiveState = "needs" | "failed" | "working" | "review" | "done";
 /** What the card reads beside the plan itself. */
 export type PlanFacts = PlanRules & {
   /** A plan thread's `computer` as a name: absent is the master's own, "any" Docket's pick. */
-  computerOf: (computer: string | undefined) => Computer;
+  /** `placed`: a build with nothing named, which the app places by load while his Balance setting is on. */
+  computerOf: (computer: string | undefined, placed?: boolean) => Computer;
   /** Where a thread the plan started stands as this window's rows have it (needing him, in review), by its session;
    *  null for one it does not hold, which then counts by the host's state. */
   stateOf?: (sessionId: string) => LiveState | null;
@@ -158,6 +159,25 @@ export function readAlone(plan: RunPlan, recipe: PlanRules["recipe"]): HostView 
   return { state: begun ? "started" : "proposed", threads, rounds, toApprove: rounds.reduce((n, round) => n + round.toApprove, 0), held: threads.filter((thread) => thread.state === "held").length };
 }
 
+/**
+ * Whether the app places this plan thread by load (apptools.ts `placeBatchStart`, read there for a start): a build
+ * with no computer and no need named and nothing only the master's computer has. The card then names no computer for
+ * it, since which one is Docket's pick at the start.
+ */
+export function placedByLoad(thread: PlanThread): boolean {
+  return (
+    thread.threadType === "implementation" &&
+    !thread.computer &&
+    !thread.needs?.length &&
+    !thread.master &&
+    thread.role !== "computer" &&
+    !thread.workspaceId &&
+    thread.linkedTask === undefined &&
+    !thread.planPath &&
+    !thread.seedThreadIds?.length
+  );
+}
+
 function threadRow(thread: PlanThread, host: HostThread | undefined, byId: ReadonlyMap<string, PlanThread>, facts: PlanFacts): ThreadRow {
   const waits = (thread.after ?? []).flatMap((id) => {
     const other = byId.get(id);
@@ -171,7 +191,7 @@ function threadRow(thread: PlanThread, host: HostThread | undefined, byId: Reado
     type: thread.threadType,
     model: host?.pick ?? null,
     review: reviewWords(host?.review ?? thread.review, facts.review),
-    computer: facts.computerOf(thread.computer),
+    computer: facts.computerOf(thread.computer, placedByLoad(thread)),
     // A start the host could not make says so after the name; its reason is the name's tip (`held`).
     notes: [...(after ? [after] : []), ...(thread.thenBuild ? ["then its build"] : []), ...(thread.held ? ["could not start"] : [])],
     minutes: thread.minutes ?? null,

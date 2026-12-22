@@ -191,10 +191,12 @@ describe('app_start_thread, placed by load', () => {
     expect(w.notices).toEqual([])
   })
 
-  it("a batch thread's start placed elsewhere is said to its master in one line", async () => {
+  it("a batch thread's start placed elsewhere is said to its master's model in one line, and adds no row to its transcript", async () => {
     const w = world()
     await appStartThread(w.reg, member, build)
-    expect(w.notices).toEqual([{ id: master.id, message: `Started "Build the mover" on ${WHY}.` }])
+    expect(w.whispers).toEqual([{ id: master.id, text: `Started "Build the mover" on ${WHY}.` }])
+    // The thread stands on the board under its computer: a transcript row would say it twice.
+    expect(w.notices).toEqual([])
   })
 
   it("the master's model hears the line too, at its next turn, and a start not yet taken is said as asked for", async () => {
@@ -204,7 +206,6 @@ describe('app_start_thread, placed by load', () => {
     const slow = world({ pending: true })
     await appStartThread(slow.reg, member, build)
     expect(slow.whispers).toEqual([{ id: master.id, text: `Asked for "Build the mover" on ${WHY}.` }])
-    expect(slow.notices[0].message).toBe(`Asked for "Build the mover" on ${WHY}.`)
   })
 
   it('`here`, or this computer\'s own id, pins the start to this computer whatever the load', async () => {
@@ -308,7 +309,7 @@ describe('app_start_thread, placed by load', () => {
     expect(await appStartThread(second.reg, member, build)).toMatchObject({ threadId: `${BOOK}:t9`, host: BOOK, placed: 'MacBook Pro: The box is at 97% memory' })
     expect(second.started.map((s) => s.host)).toEqual([BOOK])
     expect(second.created).toEqual([])
-    expect(second.notices).toEqual([{ id: master.id, message: 'Started "Build the mover" on MacBook Pro: The box is at 97% memory.' }])
+    expect(second.whispers).toEqual([{ id: master.id, text: 'Started "Build the mover" on MacBook Pro: The box is at 97% memory.' }])
     const neither = two(false)
     expect(await appStartThread(neither.reg, member, build)).toMatchObject({ threadId: 'here-1', placed: 'this computer: Mac mini and MacBook Pro did not take the start' })
     expect(neither.created).toHaveLength(1)

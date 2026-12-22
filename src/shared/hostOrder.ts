@@ -68,5 +68,8 @@ export type HostsState = {
   overridden: boolean
   computers: OrderComputer[]
   home?: { name: string; online: boolean }
+  /** The order placement by load uses while he has set none (placement.ts `defaultOrder`): environment ids, first is
+   *  first. Absent from an older Docket. */
+  defaultOrder?: string[]
 }
 

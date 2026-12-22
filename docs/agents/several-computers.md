@@ -1145,9 +1145,11 @@ build thread that names no computer and no need is placed by the app, not by the
   thread is not started again elsewhere by itself. A starter that already holds its 64 threads on other
   computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is still refused in words.
 - **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
-  the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one notice in its
-  master's transcript and the same line to the master's model at its next turn (`whisper`, which starts no turn),
-  "Asked for" in place of "Started" while its computer has not taken it. `list_hosts` gives each computer's `load.why`.
+  the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one line to the
+  master's model at its next turn (`whisper`, which starts no turn), "Asked for" in place of "Started" while its
+  computer has not taken it. No row is added to the master's transcript: the thread stands on its board under its
+  computer. The run plan card names a build the app will place "Docket picks" while the switch is on
+  (`placedByLoad`, `computerNamer`), and `here` as the master's own computer. `list_hosts` gives each computer's `load.why`.
 - **His switch.** "Balance across my computers" (Settings › New threads › Computers; `hosts.balance`, beside his
   order in the `hosts` set the box keeps and every computer follows; `balanceOn`). On unless he turns it off; off, a
   start with nothing named stays on its starter's computer, as before. A computer always says it in the set it

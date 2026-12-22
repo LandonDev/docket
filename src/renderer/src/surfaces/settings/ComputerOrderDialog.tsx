@@ -26,7 +26,7 @@ type Props = {
 export function ComputerOrderDialog(props: Props): ReactNode {
   const [pending, setPending] = useState(false);
   return (
-    <Modal onClose={props.onClose} busy={pending} title="Order of computers" description="A thread meant for a Mac starts on the first one online." size="sm">
+    <Modal onClose={props.onClose} busy={pending} title="Order of computers" description="A batch's builds go to the first with room, a Mac thread to the first Mac online." size="sm">
       <Body {...props} pending={pending} setPending={setPending} />
     </Modal>
   );
