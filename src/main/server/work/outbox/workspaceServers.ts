@@ -228,6 +228,11 @@ export class WorkspaceServers {
     return this.offFor(job).includes(row.id)
   }
 
+  /** Whether some workspace homed on this computer has a global row by his switch or his grant: its threads can call it, so its tools want his review. */
+  reached(row: AddonRow): boolean {
+    return this.deps.registry.listWorkspaces().some((w) => w.kind === 'work' && !w.home && this.granted(w, row))
+  }
+
   /** The add-ons he switched off for a workspace of this computer that is not fenced, by id: what a stand-in is told beside the list. */
   offFor(job: WorkspaceMeta): string[] {
     if (job.home || job.kind !== 'work') return []

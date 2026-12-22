@@ -7,7 +7,7 @@ import type { OutboxItem, OwnServer, ToolProposal, WorkspaceServer } from '@shar
 import { visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
 import { addLink, allLinks, dropLink, ensureLinksRows } from '../links/store'
 import { JobRepos } from '../repoOpen'
-import { outbox, NOT_A_PERSON } from './index'
+import { outbox, NOT_A_PERSON, unreviewedCount } from './index'
 import { cast, fakeSpec, LIFEOS_SPEC, makeRig, person, until, type Rig } from './rig'
 import { proposal } from './workspaceServers'
 import { outboxHostOf } from './ctx'
@@ -265,6 +265,8 @@ it('gives a workspace every add-on of his with no press, takes one away by his s
   await call(id, 'echo')
   expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
   expect(await rig.waiting()).toMatchObject([{ state: 'held', pressOnly: true }])
+  // He is told how many tools of these wait for his review: the add-ons now on by default count, as the ones marked for every job always did.
+  expect(unreviewedCount(outboxHostOf(rig.work.ctx)!)).toBeGreaterThan(0)
   // A helper the thread started reads the same list.
   rig.thread('helper', { scope: 'work', workspaceId, parentId: 't-work' })
   expect(scopeOf('helper')).toBe(workspaceId)
@@ -409,4 +411,44 @@ it('lets his switch for one workspace stand over the mark for every job, but in 
   expect(visibleAddons(rig.addons, workspaceId).map((r) => r.id)).toEqual([id])
   expect(toldOff()).toEqual([])
   await expect(revoke(id)).rejects.toThrow('cannot be granted')
+})
+
+it('gives a job’s own add-on to its project threads and the code threads it started, under the job’s rules, and to no other job’s thread', async () => {
+  await fence(workspaceId, false)
+  // the row a thread of the job added with addon_add is the job's own; a global row of its name is shadowed, as in the job's threads
+  const own = await rig.addon('notes', workspaceId)
+  await rig.addon('notes', null)
+  const db = rig.work.ctx.db
+  ensureLinksRows(db)
+  const link = { workHost: 'env_box', workWorkspaceId: workspaceId, workName: 'School', workSector: 'purdue', codeHost: 'env_box', codeWorkspaceId: 'ws-code', codeLinkId: null, codeName: 'Site' }
+  addLink(db, link)
+  rig.deps.registry.projectSites = new JobRepos(rig.work, rig.deps, {
+    repoLinks: async () => allLinks(db),
+    projectJob: async () => {
+      throw new Error('Unexpected remote job')
+    }
+  })
+  rig.thread('project', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId, by: 'thread', projectSector: 'purdue' } })
+  rig.thread('marked', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId, by: 'thread' } })
+  for (const thread of ['t-work', 'project', 'marked']) expect(visibleAddons(rig.addons, scopeOf(thread)).map((r) => r.id), thread).toEqual([own.id])
+  // the job's rule decides in each: a read he set to Runs runs, a tool nobody reviewed waits for his press
+  await rig.rpc('work.outbox.setRules', { addonId: own.id, rules: { read: 'runs' } })
+  for (const thread of ['project', 'marked']) await rig.claudeCall(thread, own.id, 'read', { key: thread })
+  expect(rig.downstream.map((d) => d.arguments.key)).toEqual(['project', 'marked'])
+  await rig.claudeCall('marked', own.id, 'echo', { text: 'draft' })
+  await rig.bridgeCall('project', 'notes__echo', { text: 'draft' })
+  expect(await rig.waiting()).toMatchObject([{ state: 'held', pressOnly: true }, { state: 'held', pressOnly: true }])
+  expect(rig.downstream).toHaveLength(2)
+  // a thread another job started in the same repo has none of it: it reads its own job, and the global row of that name
+  rig.workspace('other', { kind: 'work', sector: 'cosmic' })
+  addLink(db, { ...link, workWorkspaceId: 'other', workName: 'Game', workSector: 'cosmic' })
+  rig.thread('marked-other', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId: 'other', by: 'thread' } })
+  const others = visibleAddons(rig.addons, scopeOf('marked-other'))
+  expect(others.map((r) => [r.name, r.workspaceId])).toEqual([['notes', null]])
+  expect(await rig.claudeCall('marked-other', own.id, 'read', {})).toMatchObject({ isError: true })
+  // the link gone: the job's row goes with it, at the next call
+  dropLink(db, link)
+  expect(await rig.claudeCall('marked', own.id, 'read', {})).toMatchObject({ isError: true })
+  expect(await rig.claudeCall('project', own.id, 'read', {})).toMatchObject({ isError: true })
+  expect(rig.downstream).toHaveLength(2)
 })

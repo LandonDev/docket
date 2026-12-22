@@ -42,14 +42,14 @@ function workAddons(host: OutboxHost, q: { addonId?: string; workspaceId?: strin
   })
 }
 
-/** How many add-on tools a Work thread can reach have no rule that stands. */
+/** How many add-on tools a Work thread can reach have no rule that stands: of each workspace's own rows, and of the global rows some workspace here has (marked for every job, or on for it by his switch or grant). */
 export function unreviewedCount(host: OutboxHost): number {
   if (!host.addons) return 0
   let n = 0
   for (const row of workAddons(host)) {
     if (!row.enabled) continue
     const card = rulesCard(host.store, host.addons, row, host.mcpUrl())
-    if (row.workspaceId === null && !card.forWork) continue
+    if (row.workspaceId === null && !card.forWork && !host.servers.reached(row)) continue
     n += card.unreviewed
   }
   return n

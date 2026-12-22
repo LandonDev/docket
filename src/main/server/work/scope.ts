@@ -1254,7 +1254,13 @@ export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
     // At a call: a stand-in asks the job's home again (home/calls.ts `withJobSettings`; no answer reads fenced and held).
     settingsNow: async (job) => (job.home && deps.registry.withJobSettings ? deps.registry.withJobSettings(job, () => ctx.settings.workspace(job.id)) : ctx.settings.workspace(job.id)),
     // A started thread's mark outlives an unlink at a home elsewhere: that home is asked (home/calls.ts `confirmMarked`).
-    linkStands: async (session, job) => (job.home && markedJob(facts, session) ? ((await deps.registry.confirmMarked?.(session, job)) ?? false) : true),
+    linkStands: async (session, job) => {
+      if (!job.home) return true
+      if (markedJob(facts, session)) return (await deps.registry.confirmMarked?.(session, job)) ?? false
+      // A project thread on a stand-in is named by its stamp alone (`projectJob`): its home says whether the link stands (repoOpen.ts `confirm`).
+      if (projectThread(session)) return deps.registry.projectSites ? deps.registry.projectSites.confirm(session).then((live) => !!live, () => false) : false
+      return true
+    },
     workspacesOf: (job, session) => {
       const own = session ? workspaceOfSession(facts, session)?.id : null
       return [...new Set([job.id, ...(own ? [own] : []), ...reposOfJob(facts, job)])]

@@ -226,6 +226,16 @@ describe('a thread whose job lives on another computer, when his switches change
     linked = true
     expect(await ownServerGone(thread(), 'docs')).toBeNull()
     expect(asked.length).toBeGreaterThan(0)
+    // a project thread on a stand-in is asked the same way (scope.ts `linkStands` → repoOpen.ts `confirm`): closed once its home says unlinked
+    const project = thread({ id: 't-project', scope: 'code', workspaceId: 'ws-code', linkFrom: { host: 'env_here', workspaceId: 'ws-job', by: 'thread', projectSector: 'purdue' } } as never)
+    linked = true
+    start()
+    openServersFor('claude', project, [])
+    expect(await ownServerGone(project, 'docs')).toBeNull()
+    linked = false
+    vi.advanceTimersByTime(SETTINGS_FRESH_MS + 1)
+    expect(await ownServerGone(project, 'docs')).toMatch(/no longer available/)
+    expect(await ownServersStale('claude', project)).toBe(true)
     // a link check that fails reads as gone
     configureOpenServers(deps({ jobOf: () => standIn, settingsNow: async () => ({}), linkStands: async () => Promise.reject(new Error('home gone')) }))
     expect(await ownServerGone(marked, 'docs')).toMatch(/no longer available/)

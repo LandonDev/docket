@@ -61,8 +61,8 @@ export function configureAddonScope(next: AddonWorkScope | null): void {
 export const WORK_UNSCOPED = '~work-unscoped'
 
 /**
- * A marked code thread's scope (docs/agents/workspace-links.md): its code workspace's managed LifeOS row and the
- * global rows its job has. The key is this prefix and the workspace's id: the job's own for a project thread; for a
+ * A marked code thread's scope (docs/agents/workspace-links.md): its code workspace's managed LifeOS row, the
+ * global rows its job has, and its job's own rows. The key is this prefix and the workspace's id: the job's own for a project thread; for a
  * code thread a job's thread started, its repo's, then `LINKED_JOB` and the id of that thread's own job where this
  * computer can name it. A repo may be linked to several jobs: the thread reads its own job's rows and rules, never
  * another's. With no job named it reads the rows marked for Work alone.
@@ -127,8 +127,15 @@ export const visibleAddons = (store: ScopeStore, workspaceId: string | null): Ad
     const named = linked ? linkedScopeOf(workspaceId) : { workspace: workspaceId, job: null }
     const code = named.workspace
     const job = named.job ?? (linked && !marks.isWork(code) ? null : code)
-    return store.list().filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) ||
-      (row.workspaceId === null && marks.safe?.(row) !== false && ((marks.forWork(row.id) && !(job && marks.off?.(job, row))) || (!!job && !!marks.granted?.(job, row)))))
+    const all = store.list()
+    // A project thread, and a code thread a job's thread started, have their job's own add-ons too (a row a thread of
+    // the job added with `addon_add` is the job's): one of the job's rows shadows the global one of its name, as in
+    // the job's own threads. A folded copy's old rows stay out, and shadow nothing.
+    const mine = linked && job ? new Set(visibleRows(all, job).map((row) => row.id)) : null
+    return all.filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) ||
+      (marks.safe?.(row) !== false && (!mine || mine.has(row.id)) && (
+        (row.workspaceId === null && ((marks.forWork(row.id) && !(job && marks.off?.(job, row))) || (!!job && !!marks.granted?.(job, row)))) ||
+        (!!mine && row.workspaceId === job && !marks.lifeosRow?.(row.id)))))
   }
   const rows = visibleRows(store.list(), workspaceId)
   return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter(row =>
