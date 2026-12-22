@@ -158,8 +158,10 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     const { data } = await readWhole(row.disk, COPY_ACROSS_MAX)
     verify(ctx, row.disk)
     const holds = digestOf(row.disk, data)
-    // The home has (or holds for his press) what this copy says: nothing to send twice.
-    if (holds === row.confirmed) {
+    const card = row.held ? ctx.held.get(row.held) : null
+    // The home has (or holds for his press) what this copy says: nothing to send twice. A press that failed may never
+    // go through (the home let the proposal go), so the same words are proposed anew in that card's place.
+    if (holds === row.confirmed && card?.state !== 'failed') {
       settle()
       return stands()
     }
@@ -170,7 +172,6 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     // Named before it goes: a host that stops in the middle does not know either whether the home took it.
     row.tried = [...tried.filter(t => t !== holds), holds].slice(-TRIED_MAX)
     keepSent(ctx, row)
-    const card = row.held ? ctx.held.get(row.held) : null
     const replaces = card && card.state !== 'sent' ? (card.payload as { op?: string }).op : undefined
     const reply = await live.peer(row.home).call('files', JOB_FILES, {
       tool: 'save', path: row.path, version: row.version, data: data.toString('base64'), ...(known.length ? { tried: known } : {}), ...(replaces ? { replaces } : {})

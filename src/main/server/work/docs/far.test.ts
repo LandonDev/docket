@@ -292,7 +292,12 @@ describe("a job's document opened on another computer", () => {
     expect((await outboxHostOf(desk.ctx)!.outbox.send(card!.ref)).state).toBe('failed')
     linked.mockRestore()
     expect(atHome('Plan.tcdoc')).not.toContain('My idea.')
-    // The next save takes that card's place too, and its bytes at the home.
+    // The same words saved again are proposed anew, in the failed card's place.
+    const { path } = desk.ctx.canvas.get(item)!.source as { path: string }
+    await expect(jobDocStored(desk.ctx, fileDocName(path))).rejects.toThrow('waits for your press')
+    expect(held()).toHaveLength(1)
+    expect(held()[0]!.ref).not.toEqual(card!.ref)
+    // The next save takes a card's place too, and its bytes at the home.
     expect((await write({ item }, 'My second idea.')).text).toContain('waits for the owner’s press.')
     expect(outboxHostOf(desk.ctx)!.outbox.itemNow(card!.ref)?.state).toBe('discarded')
     expect(box.db.prepare("SELECT count(*) AS n FROM work_job_file_changes WHERE kind='edit'").get()).toEqual({ n: 1 })
