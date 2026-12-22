@@ -486,7 +486,7 @@ export function FileEditor({
       onDirtyChange={dirtyChange}
       onErrorCountChange={errorCountChange}
       onSave={save}
-      onStageGit={showDiff ? stageGit : undefined}
+      onStageGit={showDiff && !readOnly ? stageGit : undefined}
       onDocChange={markdown ? setDraft : undefined}
       onChunkNav={setChunkNav}
       stepRef={stepChunk}

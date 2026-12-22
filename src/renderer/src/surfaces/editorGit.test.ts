@@ -1,10 +1,12 @@
-import { Text } from "@codemirror/state";
+import { EditorState, Text } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { Chunk } from "@codemirror/merge";
 import {
   findChunk,
   hunksOf,
   gitThemeSpec,
+  revertChunkAt,
   revertChunkText,
   stageChunkText,
   deletedLineTexts,
@@ -43,6 +45,15 @@ describe("stageChunkText", () => {
     const current = "alpha\ngamma\n";
     const pos = Text.of(current.split("\n")).line(2).from;
     expect(stageChunkText(original, current, pos)).toBe(current);
+  });
+});
+
+describe("revertChunkAt", () => {
+  it("changes nothing in a read-only editor", () => {
+    const dispatched: unknown[] = [];
+    const view = { state: EditorState.create({ doc: "a\nB\n", extensions: EditorState.readOnly.of(true) }), dispatch: (tr: unknown) => dispatched.push(tr) } as unknown as EditorView;
+    expect(revertChunkAt(view, 2)).toBe(false);
+    expect(dispatched).toEqual([]);
   });
 });
 

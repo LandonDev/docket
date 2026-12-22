@@ -302,6 +302,7 @@ export function stateWithGitOriginal(
 }
 
 export function revertChunkAt(view: EditorView, pos: number): boolean {
+  if (view.state.readOnly) return false;
   const original = view.state.field(originalField);
   if (!original) return false;
   const changes = revertChunkChanges(
@@ -907,7 +908,8 @@ const gitHunkActions = ViewPlugin.fromClass(
 
     sync() {
       const chunk = this.view.state.field(chunksField)[this.hover];
-      if (!chunk) {
+      // A read-only copy has nothing the bar could do.
+      if (!chunk || this.view.state.readOnly) {
         this.bar.hidden = true;
         return;
       }

@@ -587,6 +587,7 @@ function sanitizeFile(raw: unknown): FilePaneTab | null {
     ...(value.review === true ? { review: true } : {}),
     ...(value.terminal === true ? { terminal: true } : {}),
     ...(value.editor === "monaco" ? { editor: "monaco" as const } : {}),
+    ...(value.readOnly === true ? { readOnly: true as const } : {}),
     ...(value.debug === true ? { debug: true as const } : {}),
   };
 }

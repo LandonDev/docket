@@ -27,6 +27,7 @@ vi.mock("../chrome/railVirtualRows", () => ({ VirtualRows: (p: { count: number; 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 
 import { checkoutNames, drawOpenedRepos, inOpenedRepo, openedCheckoutAt, showRepoHolding, threadRepos, workRepoOf } from "../lib/openedRepos";
+import { IDLE_STATUS, registry } from "../lib/connection";
 import { rightPanel } from "../lib/rightPanel";
 import { takeReviewRequest } from "../lib/reviewRequest";
 import type { Session } from "../lib/session";
@@ -77,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   off();
   cleanup();
+  away.words = null;
   vi.clearAllMocks();
 });
 
@@ -162,13 +164,30 @@ describe("a thread that opened a repo", () => {
   it("holds the comparison while the computer is away, and asks again when it returns", async () => {
     h.gitDiffIndex.mockResolvedValue(index());
     away.words = "Reconnecting";
-    const view = open({ scope: "work", openedRepos: [repo("site")] });
-    await waitFor(() => expect(h.gitDiffIndex).toHaveBeenCalled());
+    // A checkout no other test read: the index store keeps what it read last.
+    const view = open({ scope: "work", openedRepos: [repo("later", { workspaceId: "w-site" })] });
+    await waitFor(() => expect(h.gitDiffIndex).toHaveBeenCalledWith("box", "/private/link-later"));
     expect(h.gitCompare).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
     away.words = null;
     view.rerender(<RightPanel session={{ ...row({ scope: "work" }), blocks: [] } as unknown as Session} onOpenFile={() => {}} onOpenDiff={onOpenDiff} />);
     expect(await screen.findByText("landed.ts")).toBeTruthy();
+  });
+
+  it("asks a comparison again once a short drop is over", async () => {
+    const up = { ...IDLE_STATUS, transport: "open" as const };
+    const statuses = vi.spyOn(registry, "statusOf").mockReturnValue(up);
+    h.gitCompare.mockRejectedValueOnce(new Error("the link dropped"));
+    const view = open({ scope: "work", openedRepos: [repo("drop", { workspaceId: "w-site" })] });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    const again = () => view.rerender(<RightPanel session={{ ...row({ scope: "work" }), blocks: [] } as unknown as Session} onOpenFile={() => {}} onOpenDiff={onOpenDiff} />);
+    statuses.mockReturnValue({ ...IDLE_STATUS, transport: "reconnecting" });
+    again();
+    statuses.mockReturnValue(up);
+    again();
+    expect(await screen.findByText("landed.ts")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    statuses.mockRestore();
   });
 
   it("keeps the picker over a repo that cannot be read, and the keyboard on it after a pick", async () => {
