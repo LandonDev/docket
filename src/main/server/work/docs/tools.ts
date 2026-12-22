@@ -66,8 +66,9 @@ const sectorsOf = (ctx: ToolCtx): string[] => (ctx.scope.sector ? [ctx.scope.sec
  * (`privateWrite`), so a Save As link pressed meanwhile waits for its answer (docs/target.ts, the hold's race); the
  * caller ends it.
  */
-async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false): Promise<{ t: DocTarget; shared: boolean; fence: string[] | 'all'; title: string; asked: CanvasSource; gate?: ReturnType<typeof privateWrite>; touch: (effect: WorkingEffect, where?: WorkingWhere) => void }> {
+async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false): Promise<{ t: DocTarget; shared: boolean; fence: string[] | 'all'; title: string; asked: CanvasSource; gate?: ReturnType<typeof privateWrite>; where: string; touch: (effect: WorkingEffect, where?: WorkingWhere) => void }> {
   let source: CanvasSource
+  let where = ''
   let named: Omit<TouchReport, 'effect'> | null = null
   if (a.item) {
     const item = ctx.canvas.get(a.item)
@@ -86,7 +87,11 @@ async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false
     // Google is the truth for a Google Doc: an agent's change goes there as a suggestion.
     if (source.at === 'google') throw new Error(`${item.title} lives in Google: read it with google_doc_read and change it with google_doc_suggest.`)
   } else if (a.doc) source = { at: 'lifeos', table: 'docs', id: a.doc }
-  else if (a.file) source = { at: 'file', host: ctx.host, path: await (await import('../files/named')).pathNamed(ctx, a.file) }
+  else if (a.file) {
+    const got = await (await import('../files/named')).namedFile(ctx, a.file)
+    where = got.where
+    source = { at: 'file', host: ctx.host, path: got.path }
+  }
   else throw new Error('Pass `item` (a document open in the canvas), `doc` (a LifeOS document id) or `file` (a .tcdoc path).')
   const t = await targetOf(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, 'doc', source)
   if (write && t.at === 'file' && fetchedItemOfPath(ctx, t.path)) throw new Error(ATTACHMENT_READ_ONLY)
@@ -100,7 +105,7 @@ async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false
   // What the call did, said once true (work/working.ts): of the item it named, else of the document or file.
   const report = named ?? { kind: 'document' as const, source }
   const touch = (effect: WorkingEffect, where?: WorkingWhere): void => ctx.touch?.({ ...report, effect }, where)
-  return { t, shared, fence, title: titleOf(t, row), asked: source, ...(gated && !shared && t.at === 'file' ? { gate: privateWrite(t.path) } : {}), touch }
+  return { t, shared, fence, title: titleOf(t, row), asked: source, ...(gated && !shared && t.at === 'file' ? { gate: privateWrite(t.path) } : {}), where, touch }
 }
 
 function ownerSaid(ctx: ToolCtx, quote: string | undefined, about?: readonly string[]): boolean {
@@ -424,14 +429,14 @@ export const docTools: WorkTool[] = [
     run: async (args, ctx) => {
       try {
         const a = args as TargetArgs & { with?: 'styles' }
-        const { t, shared, fence, touch } = await resolve(ctx, a)
+        const { t, shared, fence, where, touch } = await resolve(ctx, a)
         const got = (await ctx.service.internal('/internal/docs/read', { ...serviceTarget(t, shared, fence), ...(a.with ? { with: a.with } : {}) })) as { markdown: string; styles?: string[]; revision: string }
         touch('read')
         const { readThreads } = await import('./threads')
         const open = (await readThreads(ctx, t)).filter((r) => !r.thread.resolved && r.thread.deletedAt === null)
         const threads = open.map((r) => `- on “${r.thread.quote ?? ''}”: ${r.comments.filter((c) => c.deletedAt === null).map((c) => plainBody(c.body)).join(' / ')}`)
         // The revision is the service's, of the very text answered here: never of a second read taken later.
-        return workText(`${shared ? 'Others share this document.\n\n' : ''}${got.markdown}${got.styles ? '\n\n' + got.styles.join('\n') : ''}${threads.length ? `\n\n---\nOpen comments:\n${threads.join('\n')}` : ''}\n\n---\nRevision ${got.revision}: pass it to doc_write as \`revision\`.`)
+        return workText(`${where}${shared ? 'Others share this document.\n\n' : ''}${got.markdown}${got.styles ? '\n\n' + got.styles.join('\n') : ''}${threads.length ? `\n\n---\nOpen comments:\n${threads.join('\n')}` : ''}\n\n---\nRevision ${got.revision}: pass it to doc_write as \`revision\`.`)
       } catch (err) {
         return fail(errorText(err))
       }

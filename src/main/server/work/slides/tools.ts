@@ -298,6 +298,7 @@ export const slidesTools: WorkTool[] = [
       if (a.ops.some((op) => op.op === 'builds' && op.replace)) return fail('A builds edit cannot take a slide\'s other animations out: leave out `replace`; the person removes them in the Animate tab.')
       try {
         const it = deckItem(ctx, a.item)
+        if (it.source.at === 'file') (await import('../files/named')).refuseOutside(ctx, it.source.path, false)
         // An imported format or a Google deck is read only here: the person makes a copy to edit.
         const readOnly = readOnlyWhy(it)
         if (readOnly) return fail(readOnly)

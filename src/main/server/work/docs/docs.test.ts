@@ -469,7 +469,7 @@ describe('an agent writing a document', () => {
     const path = join(r.dir, 'Unify', 'Plan.tcdoc')
     await r.service.collab.writeMarkdown(fileDocName(path), 'owner', md('# Plan', 'Doors at nine'), { path })
     await vi.waitFor(() => expect(existsSync(path)).toBe(true), 10_000)
-    expect((await r.tool('doc_read', { file: 'Plan.tcdoc' })).text).toMatch(/^# Plan\n\nDoors at nine/)
+    expect((await r.tool('doc_read', { file: 'Plan.tcdoc' })).text).toMatch(/^This is Plan.tcdoc in Unify on this computer\.\n\n# Plan\n\nDoors at nine/)
     expect(await r.tool('doc_write', { file: 'Plan.tcdoc', markdown: md('# Plan', 'Doors at ten'), because: 'own' })).toEqual({ text: 'Wrote 1 section.', error: false })
     expect((await r.service.collab.read(fileDocName(path), { path })).markdown).toContain('Doors at ten')
   }, 20_000)

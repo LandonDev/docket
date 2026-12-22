@@ -118,6 +118,10 @@ describe('where a thread may write by path', () => {
     expect(said(join(rig.folder, 'Run of show.tcdoc'))).toBeNull()
     expect(said(join(rig.outside, 'secret.txt'))).toBeNull()
     for (const named of [true, false]) expect(said(join(appRoot(), 'Plan.tcdoc'), named)).toBe(DOCKETS_OWN)
+    // A job whose folder holds the program's does not open it.
+    rig.db.prepare('UPDATE workspaces SET path = ? WHERE id = ?').run(join(appRoot(), '..'), WS)
+    expect(said(join(appRoot(), 'Plan.tcdoc'))).toBe(DOCKETS_OWN)
+    rig.db.prepare('UPDATE workspaces SET path = ? WHERE id = ?').run(rig.folder, WS)
     if (process.platform === 'win32') return
     symlinkSync(appRoot(), join(rig.outside, 'link'))
     expect(said(join(rig.outside, 'link', 'Plan.tcdoc'))).toBe(DOCKETS_OWN)
@@ -134,7 +138,10 @@ describe('where a thread may write by path', () => {
     expect(said(kept)).toBe(KEPT_BY_DOCKET)
     expect(said(another)).toBe(KEPT_BY_DOCKET)
     expect(said(put(rig.dataDir, 'canvas', 't1', 'i1', 'Plan.tcdoc'))).toBeNull()
-    expect(said(put(rig.dataDir, 'attachments', 't1', 'Plan.tcdoc'))).toBeNull()
+    // What was attached to a thread of this job, never to another's.
+    rig.scopes.set('t1b', { workspaceId: WS })
+    for (const id of ['t1', 't1b']) for (const root of ['attachments', 'canvas']) expect(said(put(rig.dataDir, root, id, 'Plan.tcdoc'))).toBeNull()
+    for (const id of ['t2', 'chat', 'gone']) expect(said(put(rig.dataDir, 'attachments', id, 'Plan.tcdoc'))).toBe(KEPT_BY_DOCKET)
     // He opened one beside the thread, and one in the job's Files.
     const source = (path: string) => ({ at: 'file' as const, host: rig.ctx.host, path })
     rig.canvas.open('t1', { kind: 'document', source: source(theirs), title: 'Plan' })
@@ -181,8 +188,12 @@ describe('canvas_open', () => {
     const theirs = put(rig.otherFolder, 'Plan.tcdoc')
     expect((await open('document', theirs)).text).toBe(ANOTHER_JOBS)
     expect((await open('document', theirs, 'loose word')).text).toBe(ANOTHER_JOBS)
-    // One only read stays open to it.
-    expect((await open('pdf', put(rig.otherFolder, 'Map.pdf'))).error).toBe(false)
+    // One only read stays open to it, and opens no door to a write.
+    expect((await open('pdf', theirs)).error).toBe(false)
+    expect(() => refuseOutside(as(), theirs, true)).toThrow(ANOTHER_JOBS)
+    expect((await open('document', theirs)).text).toBe(ANOTHER_JOBS)
+    // Not there yet is no way in either.
+    expect((await open('sheet', join(rig.otherFolder, 'Later.xlsx'))).text).toBe(ANOTHER_JOBS)
     rmSync(theirs)
   })
 })

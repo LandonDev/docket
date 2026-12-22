@@ -1712,7 +1712,9 @@ Docket's own program folder, which the next update takes away.
   `files_open` and lists the matches by place and path. One match is
   refused too when another may be unseen: the search stopped early, or this
   computer stands in for the job and its home holds the name or is away.
-  The Windows VM and his other computers are not looked in.
+  The Windows VM and his other computers are not looked in, so `doc_read`
+  and `sheet_read` say first which file a name was ("This is Plan.tcdoc in
+  Unify on this computer.").
 - **Nothing is read as empty**: a `.tcdoc` or `.tcsheet` with no file is an
   error for a thread, whether named by path or by an item
   (`NO_DOCUMENT_AT`, docs/target.ts), and a document source with no full
@@ -1720,8 +1722,9 @@ Docket's own program folder, which the next update takes away.
 - **Where a thread writes** (`refuseOutside`, by the real path): never in
   Docket's program folder, however it is named. By a path it names itself,
   never in another job's folder nor among what Docket keeps in its data
-  folder, attachments aside, unless that file is open beside a thread of its
-  job or in the job's Files. (A Work Chat, in no job, reaches every job's.) `canvas_open` holds a document, sheet or deck
+  folder (a thread of its own job's attachments and canvas items aside),
+  unless that file is open as a document, sheet or deck beside a thread of
+  its job or in the job's Files. (A Work Chat, in no job, reaches every job's.) `canvas_open` holds a document, sheet or deck
   to the same rule, so an item is no way round it. His other files on the
   disk are as before, and so is reading.
 

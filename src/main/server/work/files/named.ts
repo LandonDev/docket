@@ -1,10 +1,9 @@
 import { statSync } from 'node:fs'
-import { basename, isAbsolute } from 'node:path'
-import { filesPaneOf } from '@shared/work'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { filesPaneOf, type CanvasKind } from '@shared/work'
 import { jobName } from '../../jobAuthority'
 import { appRoot } from '../../appRoot'
 import type { ToolCtx } from '../modules'
-import { canvasDirOf } from '../canvas/store'
 import { driveOf, probeDrive } from '../office/files/reach'
 import { canonicalPath } from '../service/ctx'
 import { JOB_PLACE, type JobReply } from './jobFolder'
@@ -36,20 +35,27 @@ const isFile = (path: string): boolean => {
 }
 const same = (a: string, b: string): boolean => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase()
 
-/** A file of the name, as `files_open` takes it; `path` when it lies on this computer. */
+/** A file of the name, as `files_open` takes it; `path` when it lies on this computer. `name`: its place, in words. */
 interface Match {
   place: string
+  name: string
   file: string
   path?: string
 }
 
 /** The full path of the one file `words` names for this thread, or a refusal that says how to name it. */
-export async function pathNamed(ctx: ToolCtx, words: string): Promise<string> {
+export const pathNamed = async (ctx: ToolCtx, words: string): Promise<string> => (await namedFile(ctx, words)).path
+
+/**
+ * The same, with `where`: what a read answers first when it was given a name, so a thread that had the name from
+ * another computer's list sees at once which file this is. Empty for a full path.
+ */
+export async function namedFile(ctx: ToolCtx, words: string): Promise<{ path: string; where: string }> {
   if (isAbsolute(words)) {
     // A drive that is away is said so, and never looked at.
     if (!(await probeDrive(words))) throw new NotReachable(driveOf(words) ?? words)
     if (!isFile(words)) throw new Error(NO_FILE_AT(words))
-    return words
+    return { path: words, where: '' }
   }
   const workspaceId = ctx.scope.workspaceId
   if (!workspaceId) throw new Error(NAME_IN_NO_JOB(words))
@@ -64,7 +70,7 @@ export async function pathNamed(ctx: ToolCtx, words: string): Promise<string> {
   const found = exact.length ? exact : all
   const only = found.length === 1 ? found[0]! : null
   const unseen = [here.stopped ? 'the search stopped before it had seen every folder' : '', home.unseen].filter(Boolean).join(', and ')
-  if (only?.path && !unseen) return only.path
+  if (only?.path && !unseen) return { path: only.path, where: `This is ${only.file} in ${only.name} on this computer.\n\n` }
   const list = found.slice(0, 20).map(({ place, file: at }) => JSON.stringify({ place, path: at })).join('\n')
   if (!found.length) throw new Error(`No file named "${file}" in this job's places on this computer${unseen ? ` so far: ${unseen}` : ''}. ${HOW}`)
   if (found.length > 1) throw new Error(`${found.length} files are named "${file}", so none was opened:\n${list}\n${HOW}`)
@@ -85,7 +91,7 @@ async function matchesHere(ctx: ToolCtx, workspaceId: string, parts: readonly st
     try {
       const at = locate(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, workspaceId, { at: 'file', host: ctx.host, path }, 'work.files.list')
       if ((at.in !== 'folder' && at.in !== 'library') || found.has(at.path) || !isFile(at.path)) return
-      found.set(at.path, { place: place.place.id, file: wordsIn(place.place, path), path: at.path })
+      found.set(at.path, { place: place.place.id, name: place.place.name, file: wordsIn(place.place, path), path: at.path })
     } catch (err) {
       // A drive that is away may hold one; anything else is not there, or not this thread's.
       if (isNotReachable(err)) stopped = true
@@ -122,7 +128,7 @@ async function matchesHome(ctx: ToolCtx, workspaceId: string, file: string): Pro
     const got = result.structuredContent as { found?: { file?: unknown; kind?: unknown }[]; stopped?: unknown } | undefined
     if (result.isError || got?.stopped || (got?.found?.length ?? 0) >= SEARCH_HITS) return { found: [], unseen: `the search on ${jobName(ctx.db, home)} stopped early` }
     const rows = (got?.found ?? []).filter((h): h is { file: string; kind: string } => typeof h.file === 'string' && h.kind !== 'folder')
-    return { found: rows.filter((h) => same(whole ? h.file : basename(h.file), file)).map((h) => ({ place: JOB_PLACE, file: h.file })) }
+    return { found: rows.filter((h) => same(whole ? h.file : basename(h.file), file)).map((h) => ({ place: JOB_PLACE, name: 'the job folder', file: h.file })) }
   } catch {
     return { found: [], unseen: `${jobName(ctx.db, home)} is out of reach` }
   }
@@ -132,29 +138,41 @@ export const DOCKETS_OWN = 'That file is part of the Docket program, so nothing 
 export const ANOTHER_JOBS = "That file is in another job's folder, and a thread changes its own job's files. Ask the owner to open it beside this thread."
 export const KEPT_BY_DOCKET = 'That file is one Docket keeps for another thread or for itself, so this thread does not write there. Ask the owner to open it beside this thread.'
 
+/** The kinds a thread's tools write into. Only an item of one lifts the rule below, and a thread opens one only past it (canvas/tools.ts). */
+export const WRITTEN_KINDS: ReadonlySet<CanvasKind> = new Set(['document', 'sheet', 'slides'])
+
 /**
  * Refuses a write to a file on this computer outside what the thread may reach, by its real path: Docket's own
  * program folder whatever names it, and, for a path the thread names itself (`named`), another job's folder and what
- * Docket keeps in its data folder. What is open beside this job's threads or in its Files tabs is there by his hand
- * or this host's, so it stays writable. Everything else on the disk is as before: his own files, held where others
- * can open them by the tools' own rules.
+ * Docket keeps in its data folder for anyone but a thread of this job. A document, sheet or deck open beside this
+ * job's threads or in its Files tabs is there by his hand or this host's (what a thread opens as one passes here
+ * first), so it stays writable. Everything else on the disk is as before: his own files, held where others can open
+ * them by the tools' own rules.
  */
 export function refuseOutside(ctx: ToolCtx, path: string, named: boolean): void {
   const at = canonicalPath(path)
   const inside = (dir: string): boolean => within(at, canonicalPath(dir))
   const workspaceId = ctx.scope.workspaceId
   const own = workspaceId ? workspaceHere(ctx.db, workspaceId) : null
+  // Asked before the job's own folder, which may hold the program's: only a job kept inside the program (a developer's copy) is let by.
+  if ([appRoot(), process.resourcesPath].some((dir) => dir && inside(dir) && !(own && inside(own.path) && within(canonicalPath(own.path), canonicalPath(dir))))) throw new Error(DOCKETS_OWN)
   if (own && inside(own.path)) return
-  if ([appRoot(), process.resourcesPath].some((dir) => dir && inside(dir))) throw new Error(DOCKETS_OWN)
   // A chat in no job reaches every job's documents, as it reads every sector's.
   if (!named || !workspaceId) return
   const jobs = ctx.db.prepare(`SELECT path FROM workspaces WHERE kind = 'work' AND path != '' AND id != ?`).all(workspaceId) as { path: string }[]
   const theirs = jobs.some((w) => inside(w.path))
   const pane = ctx.canvas.paneOf(ctx.sessionId)
-  const mine = [canvasDirOf(ctx.dataDir, pane), canvasDirOf(ctx.dataDir, ctx.sessionId), `${ctx.dataDir}/attachments`]
-  const kept = !theirs && inside(ctx.dataDir) && !mine.some(inside)
+  const filesPane = filesPaneOf(workspaceId)
+  /** A thread's folder of attachments, or of its canvas items: this job's threads' alone. */
+  const ofThisJob = (root: string): boolean => {
+    const dir = canonicalPath(join(ctx.dataDir, root))
+    if (!within(at, dir)) return false
+    const owner = relative(dir, at).split(sep)[0]!
+    return [pane, ctx.sessionId, filesPane].includes(owner) || ctx.scopeOf(owner)?.workspaceId === workspaceId
+  }
+  const kept = !theirs && inside(ctx.dataDir) && !ofThisJob('attachments') && !ofThisJob('canvas')
   if (!theirs && !kept) return
-  const open = [...ctx.canvas.forSession(pane), ...ctx.canvas.forSession(filesPaneOf(workspaceId)), ...ctx.canvas.forWorkspace(workspaceId, { panes: true })]
-  if (open.some((i) => i.source.at === 'file' && canonicalPath(i.source.path) === at)) return
+  const open = [...ctx.canvas.forSession(pane), ...ctx.canvas.forSession(filesPane), ...ctx.canvas.forWorkspace(workspaceId, { panes: true })]
+  if (open.some((i) => WRITTEN_KINDS.has(i.kind) && i.source.at === 'file' && canonicalPath(i.source.path) === at)) return
   throw new Error(theirs ? ANOTHER_JOBS : KEPT_BY_DOCKET)
 }

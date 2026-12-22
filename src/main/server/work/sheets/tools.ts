@@ -56,6 +56,8 @@ interface Target {
   source: CanvasItem['source']
   /** others can edit it */
   shared: boolean
+  /** which file a bare name was, for a read to say first (files/named.ts) */
+  where: string
 }
 
 /**
@@ -68,6 +70,7 @@ async function targetOf(ctx: ToolCtx, a: { item?: string; file?: string }, chang
   let item: CanvasItem | null = null
   let held: Exclude<Held, { at: 'excel' | 'google' }>
   let source: CanvasItem['source']
+  let where = ''
   if (a.item) {
     item = ctx.canvas.get(a.item)
     if (!item || item.kind !== 'sheet' || item.sessionId !== ctx.canvas.paneOf(ctx.sessionId)) throw new Error(`This thread has no sheet ${a.item} in its canvas.`)
@@ -82,8 +85,9 @@ async function targetOf(ctx: ToolCtx, a: { item?: string; file?: string }, chang
     if (held.at === 'package') (await sheetsOf(ctx)).packages.hold(held.path, item.id, ctx.sessionId)
   } else {
     if (!a.file) throw new Error('Pass `item` (a sheet open in the canvas) or `file` (its full path, or its name as files_list answers it).')
-    const { pathNamed, refuseOutside } = await import('../files/named')
-    const path = await pathNamed(ctx, a.file)
+    const { namedFile, refuseOutside } = await import('../files/named')
+    const { path, where: said } = await namedFile(ctx, a.file)
+    where = said
     if (change) refuseOutside(ctx, path, true)
     held = heldOfPath(path, ctx.dataDir)
     source = { at: 'file', host: ctx.host, path }
@@ -95,7 +99,7 @@ async function targetOf(ctx: ToolCtx, a: { item?: string; file?: string }, chang
   // An .xls, .ods or .tsv is read and written through its Excel copy (formatsIn.ts); the file changes by his press alone.
   await ensureImported(ctx, held)
   const stored = held.at === 'service' ? (await host(ctx, 'open', { sheet: held.ref })).shared : false
-  return { held, item, source, shared: stored || sharedOf(ctx, source) || ctx.scope.shared(source) || guestLinkedFile(ctx.db, source) }
+  return { held, item, source, where, shared: stored || sharedOf(ctx, source) || ctx.scope.shared(source) || guestLinkedFile(ctx.db, source) }
 }
 
 /**
@@ -470,7 +474,7 @@ export const sheetTools: WorkTool[] = [
         const left = !visible ? '' : got.hidden === undefined ? '(hidden rows not known here)' : got.cells.length > kept.length ? `(${got.cells.length - kept.length === 1 ? '1 hidden row' : `${got.cells.length - kept.length} hidden rows`} left out)` : ''
         // What the sheet tools do not reach in this file, so the thread does not claim a change it could not make.
         const waits = t.held.at === 'package' ? waitsNote((await s.packages.open(t.held.path)).inspected.reach?.parts) : ''
-        return workText([...head, ...lines, left, waits && '\n' + waits].filter(Boolean).join('\n'))
+        return workText(t.where + [...head, ...lines, left, waits && '\n' + waits].filter(Boolean).join('\n'))
       } catch (err) {
         return fail(errorText(err))
       }
