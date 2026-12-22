@@ -83,17 +83,28 @@ export function numbersOf(facts: { load?: (PressureFacts & { tight: readonly str
 
 const share = (used: number, total: number): number => (total > 0 ? used / total : 0)
 
-/** What is tight on a computer by its numbers, worst news first; empty when nothing is. */
-export function pressureOf(f: PressureFacts): Pressure[] {
+/**
+ * Every measure past its line, each judged alone, in the table's order. The computer holds each over two reads
+ * (hostFacts.ts) before `said` drops the ones another already says, so a queue that gives way to a full CPU and back
+ * never leaves a tight computer unsaid.
+ */
+export function measuresOf(f: PressureFacts): Pressure[] {
   const out: Pressure[] = []
   const memory = share(f.memUsed, f.memTotal)
   if (memory >= PRESSURE.memory.tight) out.push('memory')
-  else if (memory >= PRESSURE.swap.withMemory && share(f.swapUsed ?? 0, f.swapTotal ?? 0) >= PRESSURE.swap.tight) out.push('swap')
+  if (memory >= PRESSURE.swap.withMemory && share(f.swapUsed ?? 0, f.swapTotal ?? 0) >= PRESSURE.swap.tight) out.push('swap')
   if ((f.lagMs ?? 0) >= PRESSURE.lagMs.tight) out.push('lag')
   if (f.cores > 0 && f.load1 != null && f.load1 / f.cores >= PRESSURE.load.tight) out.push('load')
-  else if (f.cores > 0 && f.cpu !== null && f.cpu / f.cores > PRESSURE.cpu.tight) out.push('cpu')
+  if (f.cores > 0 && f.cpu !== null && f.cpu / f.cores > PRESSURE.cpu.tight) out.push('cpu')
   return out
 }
+
+/** The measures as they are said: swap is not said beside memory, nor a full CPU beside a queue for it. */
+export const said = (measures: readonly Pressure[]): Pressure[] =>
+  measures.filter((m) => !(m === 'swap' && measures.includes('memory')) && !(m === 'cpu' && measures.includes('load')))
+
+/** What is tight on a computer by its numbers, worst news first; empty when nothing is. */
+export const pressureOf = (f: PressureFacts): Pressure[] => said(measuresOf(f))
 
 /** Room to take work moved off another computer: every measure under its `room` line. A number not said is no bar. */
 export function hasRoom(f: PressureFacts): boolean {

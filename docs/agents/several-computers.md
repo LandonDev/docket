@@ -1109,8 +1109,10 @@ build thread that names no computer and no need is placed by the app, not by the
 - **Which starts.** `placeBatchStart` (apptools.ts), asked by `app_start_thread` before `placeStart`: an
   `implementation` thread started by a master or a thread of its batch on this host, in a linked project, with
   nothing that only this computer has (`planPath`, a plan its starter carries and it would inherit, `seedThreadIds`,
-  `after`, `from`, `master`, `workspaceId`). `environmentId: "here"`, or this computer's own id, pins a start to
-  this computer whatever the load (`pinsHere`, read by `placeStart` for `app_start_thread` and `spawn_agent` alike). Never a job's thread, a marked or protected one, a model test's, or one a far master
+  `after`, `from`, `master`, `workspaceId`). `environmentId: "here"`, this computer's own id, or `box` on the box
+  itself pins a start to this computer whatever the load (`pinsHere`, `pinnedHere`: read once at the top of
+  `app_start_thread`, so a linked task's start and a run plan thread set to this computer keep it too, and by
+  `placeStart` for `spawn_agent`). A pin with a need this computer lacks is refused in words, never dropped. Never a job's thread, a marked or protected one, a model test's, or one a far master
   owns: those start as before. A plan, a report and a look stay with their master, which reads their file here. A
   helper (`spawn_agent` with nothing named) stays with its parent, whose worktree it reads; on a host short of
   memory the running cap holds it ("Waiting for memory").
@@ -1135,7 +1137,9 @@ build thread that names no computer and no need is placed by the app, not by the
   "Asked for" in place of "Started" while its computer has not taken it. `list_hosts` gives each computer's `load.why`.
 - **His switch.** "Balance across my computers" (Settings › New threads › Computers; `hosts.balance`, beside his
   order in the `hosts` set the box keeps and every computer follows; `balanceOn`). On unless he turns it off; off, a
-  start with nothing named stays on its starter's computer, as before.
+  start with nothing named stays on its starter's computer, as before. A computer always says it in the set it
+  answers (`getHostSettings`), so off and then on again reaches every follower; only a set from an older Docket
+  leaves it out, and that keeps what is stored.
 
 Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a need beats load, none open,
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the

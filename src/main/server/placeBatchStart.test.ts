@@ -1,10 +1,12 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { HostSettings } from '@shared/hostOrder'
 import { CATALOG } from '@shared/catalog'
 import type { RolePick } from '@shared/standingRules'
 import { appStartThread, placeBatchStart, setAppCrossHost, type StartThreadArgs } from './apptools'
-import { placeStart, setCrossHostAgents, setPeerCatalogs } from './orchestration'
+import { HOST_PARAM_DESCRIPTION, pinnedHere, placeStart, setCrossHostAgents, setPeerCatalogs } from './orchestration'
 import type { SessionRegistry } from './sessions'
 
 // Placement by load at the start itself (docs/agents/several-computers.md "Placement by load"): which starts the app
@@ -204,6 +206,33 @@ describe('app_start_thread, placed by load', () => {
     expect(placeStart(hosts as never, 's', 'here', undefined)).toEqual({ environmentId: undefined })
     expect(placeStart(hosts as never, 's', SELF, ['xcode'])).toEqual({ environmentId: undefined })
     expect(placeStart(hosts as never, 's', MINI, ['xcode'])).toEqual({ environmentId: MINI })
+  })
+
+  it('a pin never drops a need: this computer lacking one is a refusal, and `box` names the box on the box', async () => {
+    const lacks = { environmentId: SELF, isBox: false, lacksHere: (needs: readonly string[]) => (needs.includes('xcode') ? 'this computer does not have xcode' : null) }
+    expect(pinnedHere(lacks, 'here', ['xcode'])).toBe('refused: this computer does not have xcode, and the start names it: name a computer that has it, or leave environmentId out. Nothing was started.')
+    expect(pinnedHere(lacks, 'here', ['screen'])).toBe(true)
+    expect(pinnedHere(lacks, undefined, ['xcode'])).toBeNull()
+    expect(pinnedHere(lacks, 'box', undefined)).toBeNull()
+    expect(pinnedHere({ ...lacks, isBox: true }, 'box', undefined)).toBe(true)
+    expect(pinnedHere(null, 'here', undefined)).toBe(true)
+    // Through the tool: the refusal is the answer and nothing starts; with the need met the start runs here, unplaced.
+    const w = world()
+    Object.assign(w.far, { lacksHere: lacks.lacksHere })
+    expect(await appStartThread(w.reg, master, { ...build, environmentId: 'here', needs: ['xcode'] })).toMatch(/^refused: this computer does not have xcode/)
+    expect(await appStartThread(w.reg, master, { ...build, environmentId: 'here', needs: ['screen'] })).toMatchObject({ threadId: 'here-1' })
+    expect(w.far.placeBalanced).not.toHaveBeenCalled()
+    expect(w.started).toEqual([])
+    // A run plan thread he set to this computer carries the same pin.
+    expect(await placeBatchStart(w.reg, master, { ...build, here: true })).toBeNull()
+  })
+
+  it("both copies of the tool's host words say it: placed by load when omitted, `here` to keep it", () => {
+    const bridge = readFileSync(join(__dirname, '../../../scripts/app-mcp-bridge.mjs'), 'utf8')
+    for (const words of [HOST_PARAM_DESCRIPTION, bridge]) {
+      expect(words).toContain("omit for this machine (app_start_thread then places a batch's build thread by load); `here` keeps it on this machine")
+      expect(words).not.toContain('omit for this machine;')
+    }
   })
 
   it('with Balance off the same start runs here', async () => {

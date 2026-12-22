@@ -3738,6 +3738,7 @@ export async function startServer(
   let homeComputers: OrderComputer[] = []
   const crossHostAgents = new CrossHostAgents({
     environmentId,
+    headless: () => isHeadless(),
     carrier: (from) => hostLinks.via(from) === 'link' && hostLinks.offers(from, FORWARD_FEATURE),
     store,
     sessions: registry,

@@ -193,6 +193,7 @@ import {
   hostCatalogView,
   NEEDS_PARAM_DESCRIPTION,
   placeStart,
+  pinnedHere,
   hostParamDescription,
   hostServing,
   isMasterSession,
@@ -925,6 +926,8 @@ function remoteLines(rows: ThreadEventsResult['rows']): { lines: string[]; writt
 }
 
 export interface StartThreadArgs {
+  /** Pinned to this computer (`environmentId: "here"`, its own id, a run plan thread set to here): never placed by load. Set by the host, not a tool field. */
+  here?: true
   linkedTask?: LinkedTask
   threadType: ThreadType
   provider: ProviderId
@@ -1079,6 +1082,15 @@ export async function appStartThread(
     const refused = planFirstRefusal(caller)
     if (refused) return refused
   }
+  // `here`, this computer's own id, or `box` on the box: a pin. Read once, for every path a start takes (a linked
+  // task's too): the start runs on this computer and placement by load leaves it alone. A need it names that this
+  // computer lacks is a refusal, never dropped.
+  const pin = pinnedHere(crossHost, asked.environmentId, asked.needs)
+  if (typeof pin === 'string') return pin
+  if (pin) {
+    const { environmentId: _env, needs: _needs, ...rest } = asked
+    asked = { ...rest, here: true }
+  }
   if (asked.linkedTask !== undefined) return linkedTaskTool(reg, caller, asked)
   // Orchestration threads are retired: a brief or batch file that still names the type gets an implementation thread, and the result says so.
   if (asked.threadType !== 'orchestration') return startThreadAs(reg, caller, asked)
@@ -1091,6 +1103,8 @@ export async function appStartThread(
 function plannedArgs(master: SessionMeta, t: PlanThread, pick: RolePick | null, brief: string): StartThreadArgs {
   const far = t.computer && t.computer !== 'here' ? t.computer : undefined
   return {
+    // A plan thread he set to this computer is pinned to it: placement by load leaves it here.
+    ...(t.computer === 'here' ? { here: true as const } : {}),
     threadType: t.threadType,
     // No pick: no recipe row names one, so the master's own provider on its default model, as a bare call would run.
     provider: (pick?.provider ?? (pick ? 'claude' : master.provider)) as ProviderId,
@@ -1214,7 +1228,7 @@ export async function placeBatchStart(
   caller: SessionMeta,
   wanted: StartThreadArgs
 ): Promise<{ environmentId: string | undefined; placed?: string } | null> {
-  if (!crossHost?.placeBalanced || wanted.environmentId?.trim() || wanted.needs?.length) return null
+  if (!crossHost?.placeBalanced || wanted.here || wanted.environmentId?.trim() || wanted.needs?.length) return null
   if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
   if (!balanceOn(reg.getHostSettings?.())) return null
   const callerNow = reg.get(caller.id) ?? caller

@@ -5,7 +5,7 @@ import { PeerCatalogs } from '../peerCatalogs'
 import { HOST_FEATURES } from '@shared/capabilities'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
-import { balanceOn, NO_HOST_SETTINGS } from '@shared/hostOrder'
+import { balanceOn, HostSettingsSchema, NO_HOST_SETTINGS } from '@shared/hostOrder'
 import { SEED_BOOK, withDefault } from '@shared/reviewBook'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { RULES_STATUS_KEY, RulesSync, SEEDED_KEY, refusal } from './rulesSync'
@@ -383,7 +383,8 @@ describe('one copy on the box', () => {
 const plans = { ...DEFAULT_PLAN_SETTINGS, autoImplement: false }
 const review = { ...DEFAULT_REVIEW_SETTINGS, beforeMerge: true }
 // His marks ride the set: a computer's colour and symbol follow the box as the order does.
-const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac', marks: { env_mac: { color: 2, symbol: 'ghost' } } }
+// A set as a computer reads it: `balance` is always said (on unless he turned it off).
+const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac', marks: { env_mac: { color: 2, symbol: 'ghost' } }, balance: true }
 // His kinds of review and one workspace's own table, named by linkId so it is one place on every computer.
 const book = withDefault(SEED_BOOK, { scope: 'workspace', linkId: WS_LINK }, 'docs', 'screens')
 const bookTheirs = withDefault(book, { scope: 'all' }, 'plan', 'screens')
@@ -618,12 +619,41 @@ describe('the catalogs', () => {
   })
 })
 
+describe('"Balance across my computers" follows the box', () => {
+  it('off on the box turns it off on a computer that follows, and on again turns it on again there', async () => {
+    const box = host('box-balance', '/tmp/balance-box', false)
+    const mac = host('mac-balance', '/tmp/balance-mac', false)
+    try {
+      // What a follower does with the box's answer to hosts.get: parse it as the `hosts` kind does and write it.
+      const follow = (): void => mac.registry.setHostSettings(HostSettingsSchema.nullable().parse(box.registry.getHostSettings()))
+      box.registry.setHostSettings({ order: ['env_box', 'env_mac'], releaseMac: null })
+      follow()
+      expect(balanceOn(mac.registry.getHostSettings())).toBe(true)
+      box.registry.setHostSettings({ order: ['env_box', 'env_mac'], releaseMac: null, balance: false })
+      follow()
+      expect(balanceOn(mac.registry.getHostSettings())).toBe(false)
+      // On again: the box's set says so in words, so the follower does not keep its stored "off".
+      box.registry.setHostSettings({ order: ['env_box', 'env_mac'], releaseMac: null, balance: true })
+      expect(box.registry.getHostSettings()).toMatchObject({ balance: true })
+      follow()
+      expect(balanceOn(mac.registry.getHostSettings())).toBe(true)
+      // An older Docket's set, which says nothing of it, still leaves the follower as it was.
+      mac.registry.setHostSettings({ order: ['env_mac'], releaseMac: null, balance: false })
+      mac.registry.setHostSettings({ order: ['env_box'], releaseMac: null })
+      expect(balanceOn(mac.registry.getHostSettings())).toBe(false)
+    } finally {
+      box.db.close()
+      mac.db.close()
+    }
+  })
+})
+
 describe("his computers' marks in the hosts set", () => {
   it('keeps the stored marks for a set without them, clears them for an empty record, and reads a set of marks alone', () => {
     const { registry, db } = host('m', '/tmp/marks', false)
     try {
       registry.setHostSettings({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
-      expect(registry.getHostSettings()).toEqual({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
+      expect(registry.getHostSettings()).toEqual({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } }, balance: true })
       // "Balance across my computers": on while nothing is stored, kept off once he turns it off, and left as stored
       // by a set that says nothing of it (an older Docket, the order's own editor).
       expect(balanceOn(registry.getHostSettings())).toBe(true)
@@ -633,7 +663,7 @@ describe("his computers' marks in the hosts set", () => {
       expect(registry.getHostSettings()).toMatchObject({ order: ['env_box', 'env_mini'], balance: false })
       expect(balanceOn(registry.getHostSettings())).toBe(false)
       registry.setHostSettings({ order: ['env_box', 'env_mini'], releaseMac: null, balance: true })
-      expect(registry.getHostSettings()?.balance).toBeUndefined()
+      expect(registry.getHostSettings()?.balance).toBe(true)
       expect(balanceOn(registry.getHostSettings())).toBe(true)
       registry.setHostSettings({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
       // The order's editor, or an older Docket, sends no marks: his marks stay.

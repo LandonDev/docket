@@ -61,7 +61,7 @@ import { watchPhrase } from '@shared/watch'
 import type { SessionRegistry, SteerHeard } from './sessions'
 import type { CrossHostAgents } from './crossHostAgents'
 import type { HostCatalog, PeerCatalogs } from './peerCatalogs'
-import { ANY_HOST_ALIAS, encodeAgentId, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
+import { ANY_HOST_ALIAS, BOX_HOST_ALIAS, encodeAgentId, MAC_HOST_ALIAS } from '@shared/contract-crosshost'
 import { foldTodo, newTodoFold, tallyOf } from './todos'
 import { computerActivity } from '@shared/computer/words'
 import { WORK_PROVIDERS } from '@shared/work/providers'
@@ -170,9 +170,21 @@ export function needsJobPlacement(home: string | null | undefined, args: { envir
 /** The word that keeps a start on the computer its starter runs on, whatever the load (placement by load). */
 export const HERE_HOST_ALIAS = 'here'
 
-/** Whether a start names this computer: `here`, or its own environment id. */
-export const pinsHere = (environmentId: string | undefined, self: string | undefined): boolean =>
-  !!environmentId?.trim() && (environmentId.trim() === HERE_HOST_ALIAS || environmentId.trim() === self)
+/** Whether a start names this computer: `here`, its own environment id, or `box` on the box itself. */
+export const pinsHere = (environmentId: string | undefined, self: string | undefined, isBox = false): boolean =>
+  !!environmentId?.trim() && (environmentId.trim() === HERE_HOST_ALIAS || environmentId.trim() === self || (isBox && environmentId.trim() === BOX_HOST_ALIAS))
+
+/** What a start's host field and needs say of this computer: null when it does not name it, `true` when it pins the
+ *  start here, or the refusal when this computer lacks a need the start names (a pin never drops a need in silence). */
+export function pinnedHere(
+  hosts: { environmentId?: string; isBox?: boolean; lacksHere?: (needs: readonly string[]) => string | null } | null,
+  environmentId: string | undefined,
+  needs: readonly string[] | undefined
+): true | string | null {
+  if (!pinsHere(environmentId, hosts?.environmentId, hosts?.isBox)) return null
+  const lacks = needs?.length ? hosts?.lacksHere?.(needs) : null
+  return lacks ? `refused: ${lacks}, and the start names it: name a computer that has it, or leave environmentId out. Nothing was started.` : true
+}
 
 /**
  * Where a start with `mac`, `any` or `needs` goes (crossHostAgents.ts `place`),
@@ -181,14 +193,15 @@ export const pinsHere = (environmentId: string | undefined, self: string | undef
  * else passes as it came.
  */
 export function placeStart(
-  hosts: (Pick<CrossHostAgents, 'place'> & { environmentId?: string }) | null,
+  hosts: (Pick<CrossHostAgents, 'place'> & { environmentId?: string; isBox?: boolean; lacksHere?: (needs: readonly string[]) => string | null }) | null,
   sessionId: string,
   environmentId: string | undefined,
   needs: readonly string[] | undefined
 ): { environmentId: string | undefined; placed?: string } | string {
   const wanted = environmentId?.trim()
   // `here`, or this computer's own id: a pin. It starts on this computer, and placement by load leaves it alone.
-  if (pinsHere(wanted, hosts?.environmentId)) return { environmentId: undefined }
+  const pin = pinnedHere(hosts, wanted, needs)
+  if (pin) return pin === true ? { environmentId: undefined } : pin
   if (!needs?.length && wanted !== MAC_HOST_ALIAS && wanted !== ANY_HOST_ALIAS) return { environmentId }
   if (!hosts) return 'refused: threads on other hosts are not available here'
   try {
@@ -1306,8 +1319,8 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
     catch (err) { return `refused: ${err instanceof Error ? err.message : String(err)}` }
   }
   // A batch entry that names this computer (`here`, its own id) starts here, as one that names none does.
-  if (asked.agents?.some((a) => pinsHere(a.environmentId, crossHost?.environmentId)))
-    asked = { ...asked, agents: asked.agents.map((a) => (pinsHere(a.environmentId, crossHost?.environmentId) ? { ...a, environmentId: undefined } : a)) }
+  if (asked.agents?.some((a) => pinsHere(a.environmentId, crossHost?.environmentId, crossHost?.isBox)))
+    asked = { ...asked, agents: asked.agents.map((a) => (pinsHere(a.environmentId, crossHost?.environmentId, crossHost?.isBox) ? { ...a, environmentId: undefined } : a)) }
   const at = placeStart(crossHost, parentNow.id, asked.environmentId, asked.needs)
   if (typeof at === 'string') return at
   const { needs: _needs, ...rest } = asked
@@ -1851,7 +1864,7 @@ const spawnEntryShape = (parent: SessionMeta) => ({
   title: z.string().optional()
 })
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
-export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine (a batch's build thread is then placed by load; `here` pins it); `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
+export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine (app_start_thread then places a batch's build thread by load); `here` keeps it on this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
 
 /** `needs` on a single spawn and app_start_thread (placement.ts): an open list read in each computer's facts. */
 export const NEEDS_PARAM_DESCRIPTION = 'The host must meet these needs. `mac`, `xcode`, `simulator`, `signing`, `screen` default to Macs. `windows`, `linux` or `work` search all hosts.'

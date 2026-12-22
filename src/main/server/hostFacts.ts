@@ -3,7 +3,7 @@ import type { AdmissionState } from '@shared/contract-admission'
 import type { CheckoutsFact } from '@shared/checkouts'
 import type { SyncStatus } from '@shared/syncStatus'
 import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, type HasFact, type HostFacts } from '@shared/hostFacts'
-import { pressureOf, wireTight, type Pressure, type PressureFact } from '@shared/hostPressure'
+import { measuresOf, said, wireTight, type Pressure, type PressureFact } from '@shared/hostPressure'
 import { drainPart, type DrainFact } from '@shared/updateDrain'
 
 /**
@@ -71,7 +71,9 @@ export class HostFactsCollector {
   private lastCpu: CpuTotals | null = null
   /** What is tight, as said, and as the last read found it: a measure changes once two reads in a row agree on it,
    *  so a computer that sits at a line does not send it every 15 s. */
-  private tight: Pressure[] | null = null
+  private tight: Pressure[] = []
+  /** Every measure held past its line, before the ones another already says are dropped (`said`). */
+  private held: Pressure[] | null = null
   private tightRead: Pressure[] | null = null
   private work = false
   private quickReads = 0
@@ -233,17 +235,18 @@ export class HostFactsCollector {
     const numbers = { ...load, ...beside, ...seamed, ...(memUsed === undefined ? {} : { memUsed, memTotal: total ?? memTotal }) }
     // The table (shared/hostPressure.ts): what is short by this read's numbers. Each measure is said, or unsaid,
     // once two reads in a row agree on it, so memory steady at 97% is said while the loop's word comes and goes.
-    const read = pressureOf(numbers)
+    const read = measuresOf(numbers)
     const before = this.tightRead
-    const held = this.tight
-    this.tight =
+    const held = this.held
+    this.held =
       held === null || before === null
         ? read
         : PRESSURE_ORDER.filter((what) => (read.includes(what) === before.includes(what) ? read.includes(what) : held.includes(what)))
+    this.tight = said(this.held)
     this.tightRead = read
     this.set('load', { at, cores, cpu: numbers.cpu, memUsed: numbers.memUsed, memTotal: numbers.memTotal, tight: wireTight(this.tight) })
-    const said: PressureFact = { at, what: this.tight, ...beside, ...seamed }
-    this.set('pressure', said as NonNullable<HostFacts['pressure']>)
+    const part: PressureFact = { at, what: this.tight, ...beside, ...seamed }
+    this.set('pressure', part as NonNullable<HostFacts['pressure']>)
     this.set('threads', { at, running: a.running, waiting: a.queued, cap: a.cap, free: Math.max(0, a.cap - a.running) })
     const idle = this.deps.idleS?.() ?? null
     if (idle !== null) this.set('here', { at, here: !this.deps.away?.() && idle * 1000 < HERE_IDLE_MS })

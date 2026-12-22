@@ -301,6 +301,8 @@ export interface CrossHostAgentsDeps {
   link?: (envId: string) => LinkRequest | null
   /** The Mac a thread's bridge names (macTools.ts macPeerOf), if any. */
   macPeerOf: (sessionId: string) => string | null
+  /** This host runs with no window (the box): read by `isBox`. */
+  headless?: () => boolean
   /** What `mac` means here (remote/macChoice.ts); unset, every registered host is a Mac. */
   macs?: MacChoice
   /** Hosts this host knows by name, for the error text. */
@@ -397,6 +399,22 @@ export class CrossHostAgents {
   /** This computer's own environment id: a start that names it is a start here (orchestration.ts `pinsHere`). */
   get environmentId(): string {
     return this.deps.environmentId
+  }
+
+  /** This computer is the box for its own threads: headless, and linked to no other host. `box` then names it. */
+  get isBox(): boolean {
+    return !!this.deps.headless?.() && !this.deps.links.reachable().some((r) => r.via === 'link')
+  }
+
+  /** Why this computer cannot take a start pinned to it with these needs, or null: its own row read as `place` reads a named host's. */
+  lacksHere(requested: readonly string[]): string | null {
+    const needs = normalizedNeeds(requested)
+    const row = this.deps.hosts?.().hosts.find((h) => h.environmentId === this.deps.environmentId)
+    const missing = needs.filter((n) => (n === 'work' ? !hasWork(row) : row && meets(row, n) === false))
+    if (!missing.length) return null
+    const runs = missing.filter((n) => PLATFORM_NEEDS[n]).map((n) => `does not run ${PLATFORM_NEEDS[n].words}`)
+    const has = missing.filter((n) => !PLATFORM_NEEDS[n]).map((n) => (n === 'work' ? 'Work on with LifeOS connected' : n))
+    return `this computer ${[...runs, ...(has.length ? [`does not have ${has.join(', ')}`] : [])].join(' and ')}`
   }
 
   private get macs(): MacChoice {
@@ -558,14 +576,14 @@ export class CrossHostAgents {
     if (rows.length < 2) return null
     // A burst of starts: each pick since a computer last said its threads counts against its free slots, so ten
     // starts in one turn do not all read the same stale "free" and land on one computer.
+    const now = this.now()
     const counted = rows.map((h) => {
       const t = h.facts.threads
-      const since = t ? (this.picked.get(h.environmentId) ?? []).filter((at) => at > t.at).length : 0
+      const since = t ? (this.picked.get(h.environmentId) ?? []).filter((at) => at > t.at && now - at < PICKED_KEPT_MS).length : 0
       return since && t ? { ...h, facts: { ...h.facts, threads: { ...t, free: Math.max(0, t.free - since) } } } : h
     })
     const placed = pickHost({ asker: true, balance: true }, counted, table.order, self)
     if (!placed.host) return null
-    const now = this.now()
     this.picked.set(placed.host, [...(this.picked.get(placed.host) ?? []).filter((at) => now - at < PICKED_KEPT_MS), now])
     return { host: placed.host, why: placed.why, ...(placed.host === self ? { here: true as const } : {}) }
   }

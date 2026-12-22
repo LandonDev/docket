@@ -1,12 +1,12 @@
 import { DEFAULT_STANDING, type EffectiveRules } from '@shared/standingRules'
 import { NO_MERGE_PREFIX } from './landsNothing'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ServerFrame } from '@shared/contract'
 import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CROSS_HOST_OFFER, CROSS_HOST_REACH, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
-import { CHILDREN_PREFIX, CrossHostAgents, placingWords, type RemoteLanding } from './crossHostAgents'
+import { PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, placingWords, type RemoteLanding } from './crossHostAgents'
 import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, placeStart, setBatchOwnerLookup } from './orchestration'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
@@ -492,6 +492,30 @@ describe('CrossHostAgents: placement (E2)', () => {
       // The box says its threads again (a newer stamp): its own count stands, and the picks before it no longer count.
       rows[0] = { ...two, facts: { ...two.facts, threads: { at: Date.now() + 1_000, running: 7, waiting: 0, cap: 8, free: 1 } } }
       expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
+    })
+
+    it('a pick stops counting after a minute even when the computer never said its threads again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(1_000_000)
+        const one = { ...box(), facts: { ...box().facts, threads: { at: 1, running: 7, waiting: 0, cap: 8, free: 1 } } }
+        const { agents } = balanced([one, mini(), book()])
+        expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
+        expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MINI)
+        vi.setSystemTime(1_000_000 + PICKED_KEPT_MS + 1)
+        expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('reads its own row for a start pinned here, and is the box only when headless with no box of its own', () => {
+      const { agents } = balanced([box(), mini()])
+      expect(agents.lacksHere(['screen'])).toBe('this computer does not have screen')
+      expect(agents.lacksHere(['mac'])).toBe('this computer does not run macOS')
+      expect(agents.lacksHere(['linux'])).toBeNull()
+      expect(agents.environmentId).toBe(BOX)
+      expect(agents.isBox).toBe(false) // this test host says nothing of a window
     })
 
     it('check_agent says why a thread the app placed is where it is', async () => {
