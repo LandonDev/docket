@@ -9,6 +9,7 @@ import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { cancelMirrors, cappedThreadDigest } from '../mirror'
 import { SessionRegistry } from '../sessions'
+import { readFind, readThread, type SisterReadDeps } from '../sister/reads'
 import { scopeFactsOf, workspaceOfSession } from '../work/scope'
 import { markNarrowed, narrowedAbove } from '../work/narrowing'
 import { INDEX_ROWS } from './find'
@@ -159,6 +160,29 @@ describe("a code thread on one computer and the box's threads", () => {
     const home = box.store.listWorkspaces().find((w) => w.sector === 'purdue')!
     box.store.setWorkspaceWorkSettings(home.id, JSON.stringify({ keepThreads: false }))
     expect(await appReadThread(mac.reg, on(boxThreads.purdue), macThreads.code)).toMatch(new RegExp(`^${PURDUE_LINE}`))
+  })
+})
+
+describe("a master's sister and its batch's thread on another computer", () => {
+  it('reads it as the master reads it, held to the batch, and says why when that computer keeps it', async () => {
+    const child = (t: SessionMeta) => ({ sessionId: t.id, environmentId: BOX, title: t.title, status: 'done', threadType: 'implementation', provider: 'claude', model: 'm', seenAt: 1 })
+    const deps = {
+      session: (id: string) => mac.reg.get(id),
+      children: () => [],
+      subagents: () => [],
+      board: async () => ({ children: [], digests: {}, state: { landed: [], pending: [], children: [child(boxThreads.code), child(boxThreads.purdue)] }, status: null }),
+      reach: async () => 'words',
+      search: async () => ({ hits: [], truncated: false }),
+      now: () => 1,
+      // As index.ts wires it.
+      farRead: (m: SessionMeta, id: string, seq?: number) => appReadThread(mac.reg, seq === undefined ? id : `${id}@${seq}`, m)
+    } as unknown as SisterReadDeps
+    const master = macThreads.code
+    expect(await readThread(deps, master, on(boxThreads.code))).toMatch(/<thread-words from="Box build" id="[^"]+">[^]*the quarterly budget build/)
+    expect(await readThread(deps, master, on(boxThreads.purdue))).toMatch(/Not read: "Purdue budget" on its computer \(refused: [^]*Keep threads to this job/)
+    // The master may read this one; it is no thread of its batch, so she may not.
+    expect(await readThread(deps, master, on(boxThreads.hypixel))).toMatch(/not a thread of this batch/)
+    expect(await readFind(deps, master, 'box build')).toContain(`- Box build [id ${on(boxThreads.code)}]`)
   })
 })
 

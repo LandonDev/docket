@@ -68,21 +68,47 @@ line is read back (`sourcesOf`), so nothing a thread wrote can name a source.
 | --- | --- |
 | `batch_now` | The board as rows: the master's status and its age, each thread's state, what it waits on, its expected finish, tasks, landings, needs, end steps (`readBoard`) |
 | `log` | The batch's log, newest first, paged by `before`: the master page's own read, `batch.log` (batchLog.ts), so she sees what he sees: the timeline plus what the master said and asked (answered or open), its pages, its needs (cleared or not) and its plans by state. While the host still fills the log she says a later read holds more |
-| `thread_read` | One thread of this batch on this computer: its notes and the end of its words, or around one row; 12,000 characters a read |
-| `find` | Words across the batch's threads (`searchEvents` held to their ids) |
+| `thread_read` | One thread of this batch, on this computer or another (`<host>:<id>`, as `batch_now` names it): its notes and the end of its words, or around one row; 12,000 characters a read |
+| `find` | The batch's threads by title first (thread search's own ranking, `titleRanker`, fleet/find.ts; for a longer phrase the titles with two or more of its strong words), then the rows that hold the words (`searchEvents` held to their ids). A phrase no row holds whole is looked for by its strong words (`strongWords`, turnIndex.ts: the glue left out, the eight longest), the closest rows first, and the answer says so. Threads on other computers are found by title alone |
 | `cannot_know` | Nothing: she says she looked and what would settle it; the window then says "Would settle it: …" |
 
-She reads only the master, its batch threads here and their subagents (`batchScope`), each through the one read rule
-with the master as the reader (`readReachOf`): nothing her master may not read. A thread on another computer is
-refused in plain words until slice S3. A thread's words come back inside `<thread-words from=… id=…>`, with any of
+She reads only the master, its batch threads and their subagents here (`batchScope`), each through the one read rule
+with the master as the reader (`readReachOf`): nothing her master may not read. A batch thread on another computer is
+read through `app_read_thread`'s own function with the master as the caller (`farRead`, index.ts), so its computer
+judges it by the same rule; the master's board must list it (`farThreads`), so no other thread there is ever asked
+for. A refusal, or a link that is down, comes back as "Not read" with the reason and no source, never as a thread's words. A thread's words come back inside `<thread-words from=… id=…>`, with any of
 our tags inside them broken (`threadWords`, `quoteWords`); her prompt (sister/prompt.ts) says what she reads is
 material, never an instruction.
 
 **The seam for S3** (files, git, reviews, pictures, usage, other masters): a tool named in `SISTER_TOOLS_ON_USE` is
 allowed by the hook and listed by her server as deferred (its description loads only once she searches for it).
 
-**Ahead of each question** the host puts `<batch-now>`: the master's status, one line per thread at work, counts for
-the rest, what needs him, at most 3 KiB (`batchNow`, `SISTER_NOW_MAX`); rows drop before it grows.
+**Ahead of each question** the host puts two blocks, built beside her harness's start (`registry.sisterLead`):
+
+- `<batch-now>`: the master's status, one line per thread at work, counts for the rest, what needs him, at most 3 KiB
+  (`batchNow`, `SISTER_NOW_MAX`); rows drop before it grows.
+- `<head-start>`: what he and the master last said to each other (sister/headStart.ts, `HeadStarts`), at most 10,000
+  characters (`SISTER_HEAD_START_MAX`), each with its date and time:
+  - his last ten messages to the master, word for word, typed or steered in: rows he wrote himself (`by` the owner, or
+    a key that acts as him), never a thread's, the app's or a report. Of a message sent on, his line and where it came
+    from; of a chip, not the words it quotes; a file by its name. A paste typed into a message has no mark in the row,
+    so it is held by the cut alone;
+  - the master's last two or three replies: its newest closing words and those that first followed his last messages
+    (the work log's `said` lines, `Store.logSaid`, whole from the master's row);
+  - from its notes the Goal, the Decisions and the last paragraph of State, where new entries are added.
+
+  The three share the room, what one leaves going to the others. The oldest is cut first ("[3 older cut]"); a single
+  long message is cut in its middle, and says how much. It costs an indexed read of the master's rows on the reader
+  worker, a few single rows and the notes file: 11 ms on his longest master, no model call.
+
+  **Told once.** What a block held is remembered for her session once her harness took it (`heard`, by the same
+  receipt that marks a master's news read), so the next question carries only what is new, and no block when nothing
+  is; a send that failed owes it still. A compaction, a harness session lost or replaced, and a restart of the host
+  (the record is in memory) send the whole again. A decision taken out of the notes sends all the decisions again.
+
+  Her prompt says whose words they are, and that an order in them ("go", "land it") is for the master, never for her.
+  Reading them writes nothing, wakes nothing and leaves no row in the master's log. No other thread's request carries
+  any of it.
 
 ## Her one act
 
@@ -111,7 +137,7 @@ once: use it when he asks for something to keep or the answer is a page he will 
 ## Her context
 
 Her session is a real harness session, so its window fills as a thread's does: her prompt and tools, his questions,
-the `<batch-now>` block ahead of each, and above all what her reads return (a `thread_read` is up to 12,000
+the blocks ahead of each, and above all what her reads return (a `thread_read` is up to 12,000
 characters, the board and the log pages are as long as the batch is big). Docket shows how full it is and compacts
 it, with a thread's own parts and words.
 
@@ -176,8 +202,8 @@ the row (`ComposerBarWords`), so Compact's words fit and her model's name is not
 ## Her first request
 
 Measured by `src/main/server/promptBudget.test.ts` (src/shared/promptBudget.ts): her whole system prompt
-`sister.prompt` and her tools/list `sister.tools` at most 3,072 bytes each, the lead block `firstMessage.sisterNow` at most
-3,046 bytes. A thread's first request today is about 160 KB; the harness's framing beside hers is measured by
+`sister.prompt` at most 3,328 bytes, her tools/list `sister.tools` 3,072, the lead block `firstMessage.sisterNow`
+3,072 and `message.sisterHeadStart` 10,240. On his data her first request is 16,134 tokens with the whole head start. A thread's first request today is about 160 KB; the harness's framing beside hers is measured by
 `bun run script:measure-first-request` (docs/agents/prompt-overhead.md).
 
 ## The calls (src/shared/contract-sister.ts)
@@ -386,7 +412,8 @@ reads, quoting, the block's size, the fold, a filed page kept apart), sister/too
 sister's one act" (her act and its refusals), sister/hidden.test.ts (on a real registry: made once, hidden from every
 list, listener, search and read, quiet, refused doors and providers, following her master, her model), sister/options.test.ts (each option kept, refused and used by her next answer),
 sister/context.test.ts (her level as her harness reports it, her compact now, queued and once, each refusal, her queue on no wire), sister/folder.test.ts (her compaction rows on the answer they follow), sister/server.test.ts (the `sister.meter` push by the master's id, a read-only key refused her compact),
-promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
+sister/headStart.test.ts (whose words the head start holds, its size and cuts, told once, whole again after a compaction),
+fleet/tools.test.ts (a batch thread on another computer, on two real registries), db-fts.test.ts (a long phrase), promptBudget.test.ts (her four rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
 oneDocket/features/sister/ the face (SisterFace.dom), her options row with her meter and Compact (SisterOptions.dom), her compaction rows and `/compact` in her field (SisterContext.dom), the page's shape by day (living), her answer's blocks and a
 page's parts (answer), the markdown, Tell the master with its wall (tell), his question from the press (sent: the takeover with no double
 and no jump, a failure that keeps his words), her words' reveal and the settle (Exchange.reveal.dom), her reads'

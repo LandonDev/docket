@@ -439,8 +439,10 @@ whole; two masters' had reached 196 KB and 490 KB, sent whole into every window 
 Her request drops what a thread carries (docs/agents/sister.md): her own system prompt in place of the harness's
 (`sister.prompt`, 2,100 bytes), one server of five reads (`sister.tools`, 2,445 bytes) and tool search as her only
 built-in, no CLAUDE.md, memory, skills or settings (`settingSources: []`), and a lead block of at most 3,046 bytes
-(`firstMessage.sisterNow`), all held by src/main/server/promptBudget.test.ts. On the wire, on his data: 11,352 tokens
-for her first request (scripts/proof-sister.ts; .temp-code/reports/r7-sister-handoff.md).
+(`firstMessage.sisterNow`), all held by src/main/server/promptBudget.test.ts. Since 2026-12-22 her first question also
+carries `<head-start>`, at most 10,000 characters (`message.sisterHeadStart`), and a later one only what is new. On
+the wire, on his data: 11,352 tokens for her first request without it, 16,134 with it whole (scripts/proof-sister.ts
+`--head-start`). It rides her questions alone: no other thread's request moved.
 
 ## One kind of thread
 

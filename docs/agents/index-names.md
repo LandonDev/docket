@@ -474,7 +474,7 @@ Read the file a task touches before changing that subject.
 `SISTER_TOOLS_ON_USE` for S3, `sisterToolRefusal`, `sisterMethodRefusal`, `sisterProviderRefusal`, `SISTER_REFUSED`,
 `withSources`, `sourcesOf`); src/shared/contract-sister.ts (`sister.get`, `.open`, `.model`, `.stop`, `.startOver`,
 `.restore`, `.seen`, `.compact`, `.context`, the `sister` push, `sister.meter`, `SisterMeter`, `SisterCompaction`); src/main/server/sister/ (`Sisters`, `sisterClaudeOptions`, `sisterHook`, `sisterServer`,
-`batchNow`, `foldExchanges`, `sisterPickRefusal`, `onRuns`, `onMeter`, `meter`, `compact`, `compactRefusalWords`); the registry's `onSisterMeta`, `onSisterEvent`, `listRaw({ sisters })`, `sisterLead`,
+`batchNow`, `HeadStarts`, `headStartBlock`, `SISTER_HEAD_START_MAX`, `farRead`, `strongWords`, `foldExchanges`, `sisterPickRefusal`, `onRuns`, `onMeter`, `meter`, `compact`, `compactRefusalWords`); the registry's `onSisterMeta`, `onSisterEvent`, `listRaw({ sisters })`, `sisterLead`,
 `sisterReady`; the window's `LinksOutContext` and oneDocket/features/sister/ (`sisterFace`, `sisterMarkdown`,
 `tellMaster`, `SisterOptions`, `compactHer`, `Compactions`, `sisterContextCache`). Proof: `scripts/proof-sister.ts`.
 
