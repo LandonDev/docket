@@ -194,7 +194,8 @@ names the far child).
   30 seconds of a thread settling, else every 5 minutes. A line is new when neither the
   log nor `PROJECT-archive.md` has it word for word. Lines are only added: one
   he takes out by hand can come back from another computer. A journal offers
-  its newest 400 lines (96 KB) when it changed, and an older line goes in by its
+  its newest 400 dated lines (96 KB) when it changed, under whatever heading they
+  stand, and an older line goes in by its
   day. A Work job’s projects have no `linkId` and send nothing. A computer on an
   older build ignores the field. Test: `remote/journalSync.test.ts`.
 - **Checkouts on each computer** (plan two, lane L4). Checkouts are a synced

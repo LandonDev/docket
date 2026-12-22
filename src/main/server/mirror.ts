@@ -1204,6 +1204,10 @@ function entriesIn(lines: string[]): { loose: string[]; entries: string[][] } {
   return { loose, entries }
 }
 
+/** Every entry of a file, whatever heading it stands under: a thread that wrote a heading of its own below the log
+ *  took each later append with it. */
+const entriesOf = (text: string): string[] => text.split(/\n(?=#)/).flatMap((part) => entriesIn(part.split('\n')).entries).map(entryText)
+
 const entryText = (entry: string[]): string => entry.join('\n').trimEnd()
 
 /** Entries by their day, each day in the order it had; one with no day keeps the day of the one before it. */
@@ -1276,15 +1280,16 @@ export async function journalMark(cwd: string): Promise<string | null> {
 /** A journal's newest entries, oldest first, the archive's among them. The line the app opened it with is each computer's own. */
 export async function journalEntries(cwd: string): Promise<string[]> {
   const [live, archive] = await Promise.all([readFile(journalPath(cwd), 'utf8').catch(() => ''), readFile(archivePath(cwd), 'utf8').catch(() => '')])
-  const all = [...entriesIn(archive.split('\n')).entries, ...(logOf(live)?.entries ?? [])].map(entryText).filter(crosses)
+  const all = [archive, live].flatMap(entriesOf).filter(crosses)
   let bytes = 0
   let from = all.length
   while (from > 0 && all.length - from < JOURNAL_OFFER_ENTRIES && (bytes += Buffer.byteLength(all[from - 1])) <= JOURNAL_OFFER_BYTES) from--
   return all.slice(from)
 }
 
+/** A dated line, as the journal's rule has them: a list of another section stays where it is. */
 const crosses = (entry: string): boolean =>
-  entry.startsWith('- ') && entry.length <= JOURNAL_ENTRY_MAX && !/\n(- |#|\s*\n)/.test(entry) && !/^- \d{4}-\d\d-\d\d — project created \(/.test(entry)
+  dayOf(entry) !== null && entry.length <= JOURNAL_ENTRY_MAX && !/\n(- |#|\s*\n)/.test(entry) && !/^- \d{4}-\d\d-\d\d — project created \(/.test(entry)
 
 /**
  * Entries another computer's journal of this project holds and this one lacks, written into the log. Nothing here is
@@ -1299,11 +1304,11 @@ export async function takeJournalEntries(cwd: string, incoming: readonly string[
     const text = await readFile(path, 'utf8')
     const log = logOf(text)
     if (!log) return
-    const known = new Set([...entriesIn((await readFile(archivePath(cwd), 'utf8').catch(() => '')).split('\n')).entries, ...log.entries].map(entryText))
+    const known = new Set([await readFile(archivePath(cwd), 'utf8').catch(() => ''), text].flatMap(entriesOf))
     const fresh = [...new Set(incoming.map((e) => e.trimEnd()))].filter((e) => crosses(e) && !known.has(e))
     if (!fresh.length) return
     const last = dayOf(byDay(log.entries).at(-1)?.[0]) ?? ''
-    if (log.end === log.lines.length && fresh.every((e) => (dayOf(e) ?? last) >= last)) {
+    if (log.end === log.lines.length && fresh.every((e) => dayOf(e)! >= last)) {
       // An append is what a thread does too: neither loses the other's line.
       await appendFile(path, `${text.endsWith('\n') ? '' : '\n'}${fresh.join('\n')}\n`)
     } else {

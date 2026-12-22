@@ -78,6 +78,15 @@ it('keeps what is not the log as it was, and takes no line that could be anythin
   expect(read(cwd)).toMatch(/mine\n {2}with a second line\n- 2026-12-03 — good\n {2}wrapped\n\n## Notes\n\nHis own words\.\n$/)
 })
 
+it('reads the dated lines a thread left under a heading of its own, and no list of another section', async () => {
+  const mac = journal('mac', ['- 2026-12-02 — in the log'])
+  appendFileSync(journalPath(mac), '\n## 2026-12-03 — a heading a thread wrote\n\n- how it works, undated\n- 2026-12-04 — under it\n')
+  expect(await journalEntries(mac)).toEqual(['- 2026-12-02 — in the log', '- 2026-12-04 — under it'])
+  expect(await takeJournalEntries(mac, ['- 2026-12-04 — under it', '- 2026-12-05 — from the box'])).toBe(1)
+  expect(read(mac).split('under it')).toHaveLength(2)
+  expect(read(mac).indexOf('from the box')).toBeLessThan(read(mac).indexOf('## 2026-12-03'))
+})
+
 it('offers the newest lines only, and neither reads nor makes a journal where there is none or a link stands in its place', async () => {
   const cwd = journal('mac', Array.from({ length: JOURNAL_OFFER_ENTRIES + 50 }, (_, i) => `- 2026-12-02 — ${i}`))
   const sent = await journalEntries(cwd)
