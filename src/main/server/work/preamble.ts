@@ -1,4 +1,3 @@
-import { join } from 'node:path'
 import type { PreambleStamp, SessionRepo } from '@shared/events'
 import type { WorkScope } from '@shared/work'
 import type { WorkModule } from './modules'
@@ -93,7 +92,7 @@ export function repoNotice(repo: SessionRepo, work: boolean, helper = false): st
       : `Read ${repo.workspaceId} at ${repo.cwd}. This detached copy cannot land.${helper ? '' : ' Open in write mode for a separate branch.'}`,
     ...(!branch ? [] : helper ? ['The thread you help opened it and lands it. Others may work there too: commit only your own files, and never call merge_branch.']
       : [`Call merge_branch with repo "${repo.workspaceId}" to land into ${repo.target} at full access under the project's checks.`]),
-    ...(repo.projectId ? [`Its journal is ${join(repo.base, '.temp-code', 'PROJECT.md')}.${helper ? '' : ' repo_open again reads its house rules.'}`] : []),
+    ...(repo.projectId ? [`Its journal is ${repo.base}/.temp-code/PROJECT.md.${helper ? '' : ' repo_open again reads its house rules.'}`] : []),
     work ? 'From now on, every send by this thread or its children waits for the owner’s approval.' : REPO_SEND_RULE,
     PROJECT_MATERIAL_RULE
   ].join('\n')

@@ -179,6 +179,7 @@ import {
   strayWorktrees,
   switchBranch
 } from './git'
+import { sharePackages } from './worktreePackages'
 import { gitConfigMtime, githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import { stopProjectLsp } from './lsp'
 import { explicitModels, mergeSeen, parseRules, withNewRowDefaults, tidyThreadRules, type OrchestrationRules, type ThreadRules } from '@shared/rules'
@@ -4578,6 +4579,7 @@ export class SessionRegistry {
     if (mode === 'worktree') {
       if (!ws.git) throw new Error('worktree projects need a git workspace')
       const wt = await addProjectWorktree(ws.path, name, opts)
+      void sharePackages(ws.path, wt.cwd)
       cwd = wt.cwd
       branch = wt.branch
     } else if (ws.kind !== 'work') {
@@ -9724,6 +9726,7 @@ export class SessionRegistry {
         const restored = await addProjectWorktree(ws.path, project.name, {
           branch: project.branch ?? undefined
         })
+        void sharePackages(ws.path, restored.cwd)
         if (restored.cwd === meta.cwd) return
         throw new Error(
           `this project's checkout was missing; its branch is now checked out at ${restored.cwd}, not ${meta.cwd} — repoint the project or remove that checkout`

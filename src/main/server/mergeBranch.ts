@@ -632,7 +632,7 @@ const isLink = (path: string): boolean => {
  * Git names an untracked folder once and does not walk into it, so this
  * costs one listing however much the folders hold.
  */
-async function modulesIn(dir: string): Promise<string[]> {
+export async function modulesIn(dir: string): Promise<string[]> {
   const out = await git(dir, ['ls-files', '--others', '--directory', '-z'])
   return out
     .split('\0')

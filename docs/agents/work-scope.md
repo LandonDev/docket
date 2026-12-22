@@ -133,8 +133,8 @@ off; nothing new of Work is made. A code create gets `null` from
   a Work plan is the steps of the job and what each needs from him, and its
   `plan_complete` starts a Work build as a code plan's does (planFlow.ts
   passes `scope: 'work'`, so a Work Chat's plan builds in Work Chats). A
-  Work build lands no branch: a master's land step does not count it
-  (`canLand`, batch.ts; a far child by its record's `work`). A build binds
+  Work build lands no branch until it opens a repo to change ([workspace-links.md](workspace-links.md#an-opened-repo-is-the-threads-checkout)): a master's land step does not count it
+  (`canLand`, batch.ts; a far child by its record's `work` and `opensRepo`). A build binds
   only to a planner on its own side, his code, a marked thread or one Work
   workspace, by its project or its row (`plannerOf`, planFlow.ts). A Work build's `planPath` must be the file of a
   planning Work thread of its own home before it is stored or seeded (`workPlanRefusal`, run by `create` on every
