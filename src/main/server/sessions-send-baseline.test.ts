@@ -168,3 +168,17 @@ it('a send returns in under 100 ms while a 30 s ensure and a 30 s status are bot
   expect(sends.get(s.id)?.map((x) => x.text)).toEqual(['first', 'second'])
   expect(rows(s.id).filter((r) => r.type === 'user-text')).toHaveLength(2)
 })
+
+it('his Pause and his Stop of a paused turn reach the undo edges, though no event listener hears either row', async () => {
+  const edges: string[] = []
+  registry.checkpoints = { ensure: async () => {}, edge: async (_id: string, status: string) => void edges.push(status) }
+  const s = await registry.create({ cwd: root, provider: 'claude' })
+  await registry.send(s.id, 'go')
+  const heard: string[] = []
+  registry.onEvent((r) => void (r.event.type === 'status' && heard.push(r.event.status)))
+  await registry.pauseRun(s.id)
+  expect(edges).toEqual(['paused'])
+  expect(heard).not.toContain('paused')
+  await registry.interrupt(s.id)
+  expect(edges).toEqual(['paused', 'idle'])
+})

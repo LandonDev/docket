@@ -1563,7 +1563,7 @@ export class SessionRegistry {
 
   /** Undo checkpoints; armed at every harness send so the baseline is
    *  snapshotted before the provider can write. Set by the server. */
-  checkpoints: (Pick<RepoCheckpoints, 'ensure'> & Partial<Pick<RepoCheckpoints, 'opened'>>) | null = null
+  checkpoints: (Pick<RepoCheckpoints, 'ensure'> & Partial<Pick<RepoCheckpoints, 'opened' | 'edge'>>) | null = null
   /** The baseline snapshot in flight per session (armBaseline). A send
    *  never waits on it; the harness's first write does (awaitBaseline). */
   private baselines = new Map<string, Promise<void>>()
@@ -2572,6 +2572,8 @@ export class SessionRegistry {
   private appendStatus(sessionId: string, status: SessionStatus): EventRow {
     const event: AgentEvent = { type: 'status', status }
     const row = this.store.appendEvent(sessionId, event)
+    // No event listener hears this row, and a turn's edge is what tells his changes in an opened repo from the thread's.
+    void this.checkpoints?.edge?.(sessionId, status).catch(() => {})
     const waiting = this.warming.get(sessionId)
     if (waiting) {
       waiting.live.push(row)
