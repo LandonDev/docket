@@ -613,7 +613,7 @@ async function diffFiles(dir: string, from: string, to: string): Promise<FileCha
  *  target and HEAD: the panel asks on every mount, focus and branch change
  *  (36 in an hour, about 1 s and several git children each). */
 export const COMPARE_TTL_MS = 30_000
-/** `dir\0target\0HEAD` → the ask in flight or its fresh answer; a rejected ask is never kept. */
+/** `dir\0target\0(HEAD, target's commit)` → the ask in flight or its fresh answer; a rejected ask is never kept. */
 const compareCache = new Map<string, { at: number; value: Promise<CompareResult> }>()
 
 export function invalidateCompare(): void {
@@ -628,8 +628,9 @@ export async function compare(dir: string, target?: string): Promise<CompareResu
   const t = target ?? (await defaultTarget(dir))
   if (t === null) return null
   if (!(await refExists(dir, t))) throw new Error(`unknown branch: ${t}`)
-  const head = (await execFileP('git', ['-C', dir, 'rev-parse', 'HEAD']).catch(() => ({ stdout: '' }))).stdout.trim()
-  const key = `${dir}\0${t}\0${head}`
+  // Both ends: a landing moves the target up to a HEAD that stays.
+  const ends = (await execFileP('git', ['-C', dir, 'rev-parse', 'HEAD', t]).catch(() => ({ stdout: '' }))).stdout.trim()
+  const key = `${dir}\0${t}\0${ends}`
   const now = Date.now()
   const hit = compareCache.get(key)
   if (hit && now - hit.at < COMPARE_TTL_MS) return hit.value
