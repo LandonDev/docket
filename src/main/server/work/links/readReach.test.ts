@@ -167,9 +167,9 @@ describe('every thread of his reads the others', () => {
     expect(docket.id).toBeTruthy()
   })
 
-  it('search finds a thread by its title first, old or never said, and a kept one by neither', async () => {
+  it('search finds a thread by its title first, said nowhere, and a kept one by neither', async () => {
     const { reader, acmeThread, purdueThread, siteThread, master } = await setup()
-    store.updateSession(acmeThread.id, { title: 'Update 42 Master', updatedAt: 1 })
+    store.updateSession(acmeThread.id, { title: 'Update 42 Master' })
     store.updateSession(siteThread.id, { title: 'Update 42 Master, the first try' })
     store.updateSession(master.id, { title: 'Master of update 42' })
     store.updateSession(purdueThread.id, { title: 'Update 42 Master' })
