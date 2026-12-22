@@ -76,20 +76,38 @@ It keeps `merge_branch`. Its start and spawn tools offer only Work providers.
 The host checks the job again on each call, including calls from a bridge
 that still lists a revoked tool. A diff reviewer gets no Work token or job key.
 
-On the job side, `repo_open` keeps `TEMP_CODE_SCOPE=work`. Success adds
-`merge_branch` to Claude’s app server and the HTTP and stdio lists. Stdio
-also sends `notifications/tools/list_changed`. On resume the host sets
-`TEMP_CODE_REPO_OPEN=1` from the row. The host checks the stored checkout
-at dispatch. Pass the ID returned by `repo_open` as `merge_branch {repo}`.
-The host rejects read checkouts and IDs outside the thread’s own list.
-Only the reviewer may report findings.
+A thread in the job itself keeps `TEMP_CODE_SCOPE=work` after
+`repo_open`. `merge_branch`, `review_request` and `review_read` come with a
+repo opened to change, as a thread born in that repo has them, in the same
+turn on every harness:
+
+- **Claude Code** takes a changed list, so a write `repo_open` adds the
+  three to its app server (`repoTools`, `withWorkTools`).
+- **Codex, Muse and Antigravity** read a list once, at the program's
+  start, so a thread offered `repo_open` is listed the three from the
+  start (`listNow`; `TEMP_CODE_REVIEWS=repo` says this host runs reviews).
+  With no repo open to change the app answers what to open first
+  (`NO_REPO_OPEN`). A mail chat (`TEMP_CODE_NARROWED`) is listed none.
+- `TEMP_CODE_REPO_OPEN=1` comes from the row, so a thread whose link he
+  removed since still lists them.
+
+The host checks the stored checkout at dispatch. Pass the ID returned by
+`repo_open` as `merge_branch {repo}`. The host rejects read checkouts and
+IDs outside the thread’s own list. Only the reviewer may report findings.
+
+**One rule.** `withheld` says what a job's thread is not listed, and a call
+to a code tool asks that same list (`notListed`): a listed tool is never
+refused as "not a tool of a job's thread", and an unlisted one always is.
+The app's own check of each call (`workBridgeRefusal`) and Claude Code's
+list agree with it; work/apptools.test.ts holds the four together over each
+kind of thread.
 
 `listedTools` uses the flags that `bridgeMcpConfig` sets at spawn for the batch's tools (`BATCH_TOOLS`: `batch_rules`,
 `batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`, `restart_elsewhere`, `move_thread`) to a master
 (`TEMP_CODE_MASTER`) and to a chat that may pin itself by starting a
 thread (`TEMP_CODE_MAY_PIN`, sessions.ts `mayPinItself`: `chatPinsItself` and no unpin of his remembered), as Claude's `batchToolsFor`
 lists them. A job's thread is listed none of `restart_elsewhere`, and `batch_gate`, `deploy_watch` and `move_thread` only
-where he started it (`TEMP_CODE_WHOLE_MASTER`, `jobKeeps`); `review_request` and `review_read` where the app offers them (`TEMP_CODE_REVIEWS`); `needs_you` and `plan_threads` to a master alone; `report_findings`
+where he started it (`TEMP_CODE_WHOLE_MASTER`); `review_request` and `review_read` where the app offers them (`TEMP_CODE_REVIEWS`); `needs_you` and `plan_threads` to a master alone; `report_findings`
 to a reviewer (`TEMP_CODE_REVIEWER`, the row's `agentType`); `pin_look` and
 `build_look` to a prototype; `ask_user_question` to a harness with no question
 tool of its own (`TEMP_CODE_ASK`, below); `app_linked_workspaces` with a link; the Mac's,

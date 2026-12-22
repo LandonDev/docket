@@ -105,6 +105,9 @@ a hold. Each later prompt repeats the checkout paths and the sending rule.
 Losing the link stops the next open or landing.
 It leaves the files on disk.
 
+A repo opened to change brings `merge_branch`, `review_request` and
+`review_read` in the same turn on every harness, as a thread born in the
+repo has them (app-bridge.md “What a thread is listed”).
 Pass the returned `repo` ID to `merge_branch`. With no ID a job thread
 uses its first checkout and a repo-side thread keeps its original target.
 The host checks the selected branch and live link at each step, including
@@ -1125,8 +1128,8 @@ there, as it is none on what a thread at full access runs from its shell. Below 
   standing rule in the system prompt, sector keys, add-on scope, narrowing, `oneJob`, and that only he links a repo to
   a job (removing a link cuts access at the next Work call).
 - `codeToolsHidden` (src/shared/work/ids.ts). The app's code tools a Work thread lacks all need a checkout
-  (`merge_branch`, the gate); A4's `repo_open` brings `merge_branch` with one. Unhiding them would list dead tools and
-  change the bridge's Work list.
+  (`merge_branch`, the gate); A4's `repo_open` brings `merge_branch` and the reviews with one (app-bridge.md "What a
+  thread is listed"). Unhiding them for a thread that can open no repo would list dead tools.
 - Warm start. Every fenced thread spawns cold (claude.ts `warmable`): a warm `claude` reads the shared Work root at
   its spawn, which a running thread's shell can write before the next start puts it back.
 - The fence on every provider, the Outbox hold, Purdue's withholds (keyed on its sector) and A4's refusal of

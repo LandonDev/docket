@@ -420,7 +420,7 @@ work/fence.test.ts). What each type does in a job or a Work Chat:
 | Type | In a job |
 |---|---|
 | Chat, Research | As before. |
-| Master | A chat born pinned, with no project. Its batch holds the job's threads of any type. It has a batch's tools, `batch_gate` among them, and no `merge_branch` until a repo is open. |
+| Master | A chat born pinned, with no project. Its batch holds the job's threads of any type. It has a batch's tools, `batch_gate` among them, and it lands nothing until it opens a repo. |
 | Plan | Writes the job's steps. **Start build** or `plan_complete` starts a job thread that carries them out. |
 | Project plan | Writes goals and milestones to the job's folder. **Plan milestone** and **Build milestone** start job threads. Ticks and the pin need a filed project; otherwise the thread ticks on his word. |
 | Implement | A job thread with the job's files and tools. Nothing lands, and no review or merge control is drawn. It reaches a linked repo with [`repo_open`](workspace-links.md#a-job-opens-a-repo). |
