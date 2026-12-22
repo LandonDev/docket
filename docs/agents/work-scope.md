@@ -75,11 +75,11 @@ before it lands.
 | Create | Answer |
 |---|---|
 | a Work thing while the switch is off | `Work is off on this host` |
-| a Work parent or starter naming a project or workspace outside its own | `a Work thread starts threads only in its own workspace …` |
-| a Work parent or starter asking `scope: 'code'` | `a thread a Work thread starts is a Work thread` |
-| `scope: 'work'` naming a code workspace or project without `fromJob` | `… is not a Work workspace` |
-| a root Work thread of the retired orchestration type, or of none | `a Work thread is a chat, a research, a planning, a project-plan, an implementation or a prototype thread` |
-| a Work thread on a harness that is not offered | `Work threads run on Claude, Codex or Muse Code. … is not offered for Work …` (Antigravity named among them where agy is installed and signed in) |
+| a Work parent or starter naming a project or workspace outside its own | `a job's thread starts threads only in its own workspace …` |
+| a Work parent or starter asking `scope: 'code'` | `a thread a job's thread starts is a thread of that job; leave scope out.` |
+| `scope: 'work'` naming a code workspace or project without `fromJob` | `… is not a job` |
+| a root Work thread of the retired orchestration type, or of none | `a thread of a job is a chat, a research, a planning, a project-plan, an implementation or a prototype thread` |
+| a Work thread on a harness that is not offered | `a job's threads run on Claude, Codex or Muse Code. … is not offered in a job …` (Antigravity named among them where agy is installed and signed in) |
 
 Code branches on the row (`session.scope === 'work'`), never on the switch.
 A Work row made while the switch was on keeps its fence with the switch

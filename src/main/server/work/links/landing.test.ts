@@ -273,7 +273,7 @@ describe("the Work master's batch", () => {
     expect(marked(registry.get(next.id))).toBe(true)
     // His own code thread there loads his servers: the Work master holds it never, by adoption or by create.
     const mine = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'his own')
-    expect(() => registry.setBatchMembership(mine.id, master.id)).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(mine.id, master.id)).toThrow(/a job's master holds the threads of its own job/)
     const facts = scopeFactsOf(registry)
     expect(batchMayHold(facts, registry.get(master.id)!, registry.get(build.id)!)).toBe(true)
     // Nor a marked thread of another job, or of this job's id on another host.
@@ -294,8 +294,8 @@ describe("the Work master's batch", () => {
     // A master nobody here holds takes no thread marked on this host, and no Work thread.
     const starter = await registry.startWith({ threadType: 'chat', workspaceId: job.id }, 'mind the job')
     const local = await startCode(starter.id, project)
-    expect(() => registry.setBatchMembership(local.id, 'box-master')).toThrow(/a batch holds threads of one scope/)
-    expect(() => registry.setBatchMembership(starter.id, 'box-master')).toThrow(/a batch holds threads of one scope/)
+    expect(() => registry.setBatchMembership(local.id, 'box-master')).toThrow(/a job's master holds the threads of its own job/)
+    expect(() => registry.setBatchMembership(starter.id, 'box-master')).toThrow(/a job's master holds the threads of its own job/)
   })
 })
 

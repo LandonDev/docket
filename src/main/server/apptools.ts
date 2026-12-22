@@ -1419,7 +1419,7 @@ async function startThread(
     if (refused) return refused
     if (!withinFence(scopeFactsOf(reg), reg.get(caller.id) ?? caller, from!)) return `refused: master "${args.from}" ${OUTSIDE_FENCE}. Nothing was started.`
     // A successor archives the old master: a thread may follow only a master of its own kind, never one across a link.
-    if (sessionScopeOf(reg.get(caller.id) ?? caller) !== sessionScopeOf(from!)) return `refused: "${from!.title}" is ${sessionScopeOf(from!) === 'work' ? 'a Work master' : 'a code master'} and this thread is not; start its successor from its own side.`
+    if (sessionScopeOf(reg.get(caller.id) ?? caller) !== sessionScopeOf(from!)) return `refused: "${from!.title}" is ${sessionScopeOf(from!) === 'work' ? "a job's master" : "a repo's master"} and this thread is not; start its successor from its own side.`
   }
   // Across a workspace link (docs/agents/workspace-links.md): a Work thread into a linked code workspace, a code thread into a linked job.
   if (args.workspaceId) return startAcrossLink(reg, caller, args, { provider, model, reasoning }, binding)
@@ -1431,10 +1431,10 @@ async function startThread(
   const projectId = args.projectId ?? caller.projectId
   const known = args.projectId ? reg.getProject(args.projectId) : null
   const homeOf = work ? workHomeOfSession(work, reg.get(caller.id) ?? caller) : 'chat'
-  if (homeOf === 'orphan') return 'refused: this Work thread has no Work workspace on this host, so it starts no threads.'
+  if (homeOf === 'orphan') return 'refused: this thread has no workspace for its job on this host, so it starts no threads.'
   const home = homeOf === 'chat' ? null : homeOf
   if (work && args.projectId && known && known.workspaceId !== home?.id)
-    return `refused: project "${known.name}" is outside this Work thread's workspace. A Work thread starts threads only in ${home ? `its own workspace (${home.name})` : 'Work Chats'}; leave projectId out, or name one of its projects.`
+    return `refused: project "${known.name}" is outside this thread's workspace. A job's thread starts threads only in ${home ? `its own workspace (${home.name})` : 'Work Chats'}; leave projectId out, or name one of its projects.`
   if (work && args.projectId && !known) return `refused: unknown projectId "${args.projectId}".`
   // On another host an id this host does not know is no refusal: the far
   // host lands the thread in its copy of the caller's project by the link.
@@ -1480,7 +1480,7 @@ async function startThread(
     } catch (err) {
       pin?.refused()
       const why = err instanceof Error ? err.message : String(err)
-      return work ? `refused: that host did not take the thread as a Work thread (${why.replace(/\s+/g, ' ').trim().slice(0, 200)}). It runs a build from before Work, has Work off, or has no Work workspace for this job; nothing was started.` : `refused: ${why}`
+      return work ? `refused: that host did not take the thread as a thread of this job (${why.replace(/\s+/g, ' ').trim().slice(0, 200)}). It runs a build from before Work, has Work off, or has no workspace for this job; nothing was started.` : `refused: ${why}`
     }
   }
   // A successor's own seed (the old master's digest) is added at its first message (masterSuccessor.ts successorAtFirst).

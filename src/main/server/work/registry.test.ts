@@ -343,7 +343,7 @@ describe('with the Work switch on', () => {
       const parent = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id }, 'do the thing')
       const start = (over: Record<string, unknown>) => appStartThread(registry, registry.get(parent.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'carry on', ...over } as never)
       const before = registry.list().length
-      expect(await start({ projectId })).toMatch(/^refused: project "main" is outside this Work thread's workspace/)
+      expect(await start({ projectId })).toMatch(/^refused: project "main" is outside this thread's workspace/)
       expect(await start({ projectId: cosmicProject.id })).toMatch(/^refused: project "budget" is outside/)
       expect(await start({ provider: 'cursor', model: 'auto' })).toMatch(/not offered in a job/)
       expect(registry.list()).toHaveLength(before)
@@ -570,7 +570,7 @@ describe('with the Work switch on', () => {
           for (const id of ids) db.prepare(`UPDATE sessions SET moving_to = NULL, move_id = NULL WHERE id = ?`).run(id)
         }
       }
-      await expect(registry.freezeForMove(thread.id, freeze)).rejects.toThrow(`this Work thread stays here: env_mac runs a build from before Work (asked about ${thread.id})`)
+      await expect(registry.freezeForMove(thread.id, freeze)).rejects.toThrow(`this thread stays here: env_mac runs a build from before Work (asked about ${thread.id})`)
       expect(thawed).toEqual([[thread.id]])
       expect(movingTo(thread.id)).toBeNull()
       // a check that throws is a refusal too

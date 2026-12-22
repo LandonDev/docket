@@ -970,7 +970,10 @@ The stamp names the thread's job on this host and no longer says whether the kin
 Never a reviewer or a thread under one, and a thread some pillar narrows (a mail chat) is not the kind whatever its
 stamp: both read text that is not his. Never a Work Chat outside every job (it has no job and no links), a free code
 thread, or his own thread from a job (`by: 'owner'`): that one already loads his servers and keeps every power it had.
-A marked thread with no sector (a start made while the kind was off) stays marked.
+A marked thread with no sector stays marked and takes no stamp: a start made while the kind was off, a start that fell
+back (below), and, in this build, **every start into a linked repo on another computer**
+(remote/crossHostThreads.ts `startLinkedCode` writes the mark with no sector). The build beside this one,
+`r11-start-anywhere`, makes that far start carry the job's sector; the rule here then stamps it on arrival, by sector.
 
 The stamp is written three ways, each once (`INSERT OR IGNORE`):
 
@@ -980,15 +983,20 @@ The stamp is written three ways, each once (`INSERT OR IGNORE`):
    stamp (`Store.unstampedFenced`) that the rule makes the kind. A second run stamps nothing. This is how a thread
    from before round eleven became the kind without a restart by him.
 3. **On arrival** (`arrived`): a move writes its rows itself and brings no stamp (a job's row has another id on the
-   new host), so each arrived thread takes that host's stamp by the same rule. A thread a relay starts on another
-   computer goes through `create` there and is stamped as any birth.
+   new host), so each arrived thread takes that host's stamp by the same rule. A Work thread a relay starts on
+   another computer (`startWork`, `spawnWork`) goes through `create` there and is stamped as any birth; a relayed
+   start into a repo is the marked thread named above.
 
 ### The kind is read from his switch each time
 
 `kindLive` (sessions.ts): the stamp, his switch for that job not off (`oneKindNow`), and no narrowing. The harnesses
 read the same (`oneKindOf`). A home row reads its own settings. A stand-in asks the job's home (`oneKindAt`, through
 `withJobSettings`) and keeps its last word; a home that is silent, or slower than `ONE_KIND_ASK_MS` (3 s), holds no
-start and reads as that last word, else as the default, on. `kindLiveNow` asks afresh before a start.
+start and reads as that last word, else as the default, on. `kindLiveNow` asks afresh before a start. Every answer the
+home gives a stand-in is that last word, whatever asked for it (home/calls.ts `answered` → `oneKindHeard`): a spawn
+reads the job's settings before it reads the repo's files, so his off at the home reaches the stand-in's next spawn
+with no start in between. His off, as heard, is kept across the stand-in's restarts in a host setting
+(`work.oneKind.heardOff`, never synced), so a stand-in that boots with its home out of reach still honours it.
 
 Off, a thread starts the older marked thread, its new subagents are the older kind, and as a master it holds by the
 older rule; on again, all of them are the kind again, the ones born while it was off too. Its own tools and fence do
@@ -999,13 +1007,16 @@ not change either way; a project thread it already started stays a project threa
 Most of what the kind adds is decided by the host at the call (a start, a batch), so it holds from the moment of the
 stamp. One part is fixed at a harness's spawn: a Claude project thread's repo files on its system prompt. For that:
 
-- The backfill and a moved switch (`kindChanged`: his press at the home, or a stand-in hearing a new word) mark each
-  live harness of the job's threads in `pendingReboot`. It is put down when its turn settles or at its next turn
-  start, never mid-turn, and the thread resumes on its transcript. After a boot no harness is up, so the next spawn
-  reads the stamp with nothing to put down.
+- The backfill and a moved switch (`kindChanged`: his press at the home, or a stand-in hearing a new word) mark the
+  live harness of each Claude project thread of the job in `pendingReboot` (`kindRearm`): no other thread took
+  anything of the kind at its spawn, so no other is disturbed. It is put down when its turn settles or at its next
+  turn start, never mid-turn, and the thread resumes on its transcript. After a boot no harness is up, so the next
+  spawn reads the stamp with nothing to put down.
 - A project thread stamped without its text (by the backfill, or born while the switch was off) reads its repo's files
   at its next spawn, once (`kindTextDue`, in `handleFor`'s chain; `Store.setOneKindInstructions` writes only where none
-  was kept, `''` once read and found none). Boot waits on no remote.
+  was kept, `''` once read and found none). A remote that gives no answer keeps nothing (`repoInstructionsAt` answers
+  null), and a spawn at least ten minutes later asks again (`KIND_TEXT_RETRY_MS`): one bad moment never costs a thread
+  its files for good. Boot waits on no remote.
 
 ### What the kind adds
 
@@ -1033,7 +1044,8 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
    (`REPO_INSTRUCTION_MAX`). Each sits in a `repo-file` block under a line saying they are data and grant no tool,
    send or permission, with the host's tags broken inside (`sealRepoText`, `sealed` from src/shared/forward.ts), so
    the text cannot pose as his steer, a master or the app. The text is kept with the stamp, once per root; a subagent
-   reads its root's. A remote that cannot be read in 15 s gives none. The fence's setting tier stays user-only, so the
+   reads its root's, and only while it is the kind (off, the chain reads none). A remote that cannot be read in 15 s
+   gives none for that spawn. The fence's setting tier stays user-only, so the
    repo's `.claude/settings.json`, hooks, `.mcp.json` and plugins never load.
 
 **Rules, not walls.** What a landed `CLAUDE.md` says is what a code thread in that repo reads too; review before merge
@@ -1059,10 +1071,18 @@ predates this slice.
 
 ### Words
 
-A refusal a thread reads back to him says "a job's thread" or "this thread", not "a Work thread" (scope.ts
-`notWorkTypeWords`, `workProviderRefusal`, `OUTSIDE_FENCE`, `workPlanRefusal`; apptools.ts `workBridgeRefusal`,
-`WORK_ADDON_REFUSAL`, `WORK_SKILL_REFUSAL`; the bridge's copy in scripts/app-mcp-bridge.mjs). One Docket's own words
-name no kind of thread; "Work Chats" is a place.
+A refusal a thread reads back to him says "a job's thread" or "this thread", not "a Work thread", wherever this build
+owns the words: scope.ts (`notWorkTypeWords`, `workProviderRefusal`, `OUTSIDE_FENCE`, `workPlanRefusal`, and
+`scopeAtBirth`'s refusals of a start outside the thread's own workspace), apptools.ts (`workBridgeRefusal`,
+`WORK_ADDON_REFUSAL`, `WORK_SKILL_REFUSAL`, and `appStartThread`'s refusals), sessions.ts (the batch refusal, the two
+move refusals), and the bridge's copy in scripts/app-mcp-bridge.mjs. One Docket's own words name no kind of thread;
+"Work Chats" is a place.
+
+Still worded by kind, each inside a function another build is changing now: "The project thread no longer has access
+to this job" and "A project thread can start Work only in its own job" (scope.ts `scopeAtBirth`, apptools.ts
+`startAcrossLink`: `r11-start-anywhere` rewrites both); "… is not available in a Work thread" and "… this Work thread
+loads" (drivers/claude.ts `workToolRefusal`: `r11-one-toolset`); three refusals of a far start or spawn
+(crossHostAgents.ts: `r11-start-anywhere`). Classic and the phone keep their words.
 
 ### First request
 

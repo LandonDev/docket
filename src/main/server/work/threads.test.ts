@@ -150,7 +150,7 @@ describe('ctx.threads.start', () => {
   it('refuses a workspace that is not a Work workspace, and everything while Work is off', async () => {
     mkdirSync(join(root, 'repo'))
     const code = await registry.createWorkspace(join(root, 'repo'))
-    await expect(work.ctx.threads.start({ workspaceId: code.id, text: 'x' })).rejects.toThrow(/not a Work workspace/)
+    await expect(work.ctx.threads.start({ workspaceId: code.id, text: 'x' })).rejects.toThrow(/is not a job/)
     await expect(work.ctx.threads.start({ workspaceId: 'nope', text: 'x' })).rejects.toThrow(/unknown workspace/)
     work.settings.set({ enabled: false })
     await expect(work.ctx.threads.start({ workspaceId: await workWorkspace('purdue').catch(() => 'p'), text: 'x' })).rejects.toThrow('Work is off on this host')

@@ -319,7 +319,8 @@ async function oneKind(dir, threadId) {
   const here = links.find((l) => l.workWorkspaceId === job.id).workHost
   const before = (await host('work.workspace.get', { workspaceId: job.id })).oneKind
   // A scratch repo with a remote that holds a CLAUDE.md, linked to the job by the copy's owner.
-  const path = dir + '/kind-repo'
+  // A name of its own, so the proof runs again on the same pair.
+  const path = dir + '/kind-repo-' + randomBytes(4).toString('hex')
   const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=proof', '-c', 'user.email=proof@localhost', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
   mkdirSync(path + '-seed', { recursive: true })
   git(path + '-seed', 'init', '-q', '-b', 'main')
@@ -467,7 +468,8 @@ export async function control(dir, peer) {
       for await (const block of req) body += block
       const input = JSON.parse(body)
       const output = input.away ? await away(dir, input.away) : input.onekind === true ? await oneKind(dir, kindThread(input.thread)) : input.batch === true ? await batch(dir, peer) : input.plan === true ? await runPlanProof(dir, turn, resting) : input.running === true ? await running(dir) : await drive(dir, peer, input)
-      if (output.results.some((r) => r.result?.isError) || (input.running === true && output.ok === false)) res.writeHead(422)
+      // A refused start is a failure of the one-kind proof (a batch's own cases name the refusals they expect).
+      if (output.results.some((r) => r.result?.isError || (input.onekind === true && r.refused)) || (input.running === true && output.ok === false)) res.writeHead(422)
       res.end(JSON.stringify(output) + '\n')
     } catch (e) {
       res.writeHead(400)

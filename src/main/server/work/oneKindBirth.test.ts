@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -275,6 +275,10 @@ describe('the kind a thread is born with', () => {
     await flip(cosmic, false)
     const older = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     expect(oneKindInstructionsOf(older.id)).toBeNull()
+    // off, the chain that held the text reads none either: the text follows his switch, not the stamp
+    expect([root, child, grandchild].map((s) => oneKindInstructionsOf(s.id))).toEqual([null, null, null])
+    await flip(cosmic, true)
+    expect([root, child, grandchild].map((s) => oneKindInstructionsOf(s.id))).toEqual(['Run the tests.', 'Run the tests.', 'Run the tests.'])
   })
 
   it('never a Work Chat, a reviewer, a thread under a reviewer or a thread outside the fence', async () => {
@@ -332,6 +336,33 @@ describe('the kind a thread is born with', () => {
     expect(await registry.oneKindAt!(row)).toBe(false)
     registry.withJobSettings = answers()
     expect([await registry.oneKindAt!(row), registry.oneKindNow!(cosmic)]).toEqual([true, true])
+  })
+
+  it("a stand-in takes every answer of its home as its last word, a spawn's own settings read too, and keeps his off across a restart", async () => {
+    const cosmic = await job('cosmic', 'far-home')
+    const here = await job('unify')
+    const purdue = await job('purdue', 'far-home')
+    registry.checkStandIn = async () => {}
+    registry.withJobSettings = ((_row: unknown, run: (missing?: Error) => unknown) => Promise.resolve(run(new Error('the home is away')))) as typeof registry.withJobSettings
+    const s = await registry.create({ workspaceId: cosmic, threadType: 'chat', startedBy: 'on-another-computer' }, { farWork: true, farStarter: 'clean' })
+    expect(oneKindOf(s.id)).toBe(true)
+    // the home answers a settings read some spawn made (home/calls.ts): his off is heard there and then, with no start
+    registry.oneKindHeard!(cosmic, false)
+    expect([registry.oneKindNow!(cosmic), oneKindOf(s.id), live(s.id)]).toEqual([false, false, false])
+    // a home row reads its own settings, and Purdue is never on: neither takes a heard word
+    registry.oneKindHeard!(here, false)
+    registry.oneKindHeard!(purdue, true)
+    expect([registry.oneKindNow!(here), registry.oneKindNow!(purdue)]).toEqual([true, false])
+    // this computer restarts with its home still silent: his off stands
+    work.close()
+    work = startWork({ db, store, registry, environmentId: HOST, dataDir: root, log: () => {} }, [])
+    expect([registry.oneKindNow!(cosmic), oneKindOf(s.id)]).toEqual([false, false])
+    const row = registry.listWorkspaces().find((w) => w.id === cosmic)!
+    expect(await registry.oneKindAt!(row)).toBe(false)
+    // the home answers on again: heard, and no longer kept as off
+    registry.oneKindHeard!(cosmic, true)
+    expect([registry.oneKindNow!(cosmic), oneKindOf(s.id)]).toEqual([true, true])
+    expect(store.getSetting('work.oneKind.heardOff')).toBe('[]')
   })
 
   it('a home that cannot say leaves the thread on what this computer last knew: the fence is the same', async () => {
@@ -422,21 +453,45 @@ describe('every thread, not only new ones', () => {
     expect(oneKindInstructionsOf(child.id)).toContain('Run the tests.')
   })
 
-  it('his switch moving marks the live harnesses of that job alone for their next turn, and cuts none', async () => {
+  it('his switch moving marks only what took something at its spawn, a Claude repo thread of that job, for its next turn, and cuts none', async () => {
     const cosmic = await job('cosmic')
     const unify = await job('unify')
+    const { threadIn } = await linkedRepo(cosmic, 'cosmic')
+    const p = await registry.create(threadIn)
     const a = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     const b = await registry.create({ threadType: 'chat', workspaceId: unify })
-    for (const s of [a, b]) await registry.send(s.id, 'go')
-    await vi.waitFor(() => expect([...harness.started].sort()).toEqual([a.id, b.id].sort()))
+    expect(registry.get(p.id)?.provider).toBe('claude')
+    for (const s of [p, a, b]) await registry.send(s.id, 'go')
+    await vi.waitFor(() => expect([...harness.started].sort()).toEqual([p.id, a.id, b.id].sort()))
     const owed = (registry as unknown as { pendingReboot: Set<string> }).pendingReboot
     await flip(cosmic, false)
-    expect([owed.has(a.id), owed.has(b.id)]).toEqual([true, false])
+    // the job's own thread took nothing of the kind at its spawn: its kind is read at each call, so it is left alone
+    expect([owed.has(p.id), owed.has(a.id), owed.has(b.id)]).toEqual([true, false, false])
     expect(harness.disposed).toEqual([])
     // the same value again moves nothing
     owed.clear()
     await flip(cosmic, false)
     expect(owed.size).toBe(0)
+  })
+
+  it('a remote that gives no answer costs a repo thread its files only until a later spawn: nothing is kept, and it is asked again, not at once', async () => {
+    const cosmic = await job('cosmic')
+    const { threadIn } = await linkedRepo(cosmic, 'cosmic')
+    const remote = join(root, 'remote.git')
+    renameSync(remote, remote + '.away')
+    const p = await registry.create(threadIn)
+    // born the kind with its remote out of reach: stamped, no text kept, still owed
+    expect([oneKindOf(p.id), oneKindInstructionsOf(p.id), store.oneKindTextDue(p.id)]).toEqual([true, null, true])
+    const inner = registry as unknown as { kindTextDue(meta: unknown): Promise<void>; kindTextTried: Map<string, number> }
+    renameSync(remote + '.away', remote)
+    // its first spawn comes moments later: the remote is not asked a second time at once
+    await inner.kindTextDue(store.getSession(p.id))
+    expect(store.oneKindTextDue(p.id)).toBe(true)
+    // a later spawn asks again and keeps what the remote's commit holds
+    inner.kindTextTried.set(p.id, Date.now() - 11 * 60_000)
+    await inner.kindTextDue(store.getSession(p.id))
+    expect(oneKindInstructionsOf(p.id)).toContain('Run the tests.')
+    expect(store.oneKindTextDue(p.id)).toBe(false)
   })
 })
 

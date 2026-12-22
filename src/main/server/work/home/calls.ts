@@ -7,6 +7,7 @@ import type { WorkspaceMeta } from '@shared/domain'
 import { withSettings } from './settings'
 import type { Work, WorkDeps } from '../ctx'
 import { JobRepos } from '../repoOpen'
+import { oneKindOn } from '../oneKind'
 import { standIns } from './standIn'
 import { codeSideIs } from '../links/rule'
 import { jobLinkReaders } from '../links/rows'
@@ -35,8 +36,13 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     return !!thread && repos.stands(thread, asked)
   })
   registry.jobGuidance = guidance
+  // Every answer the home gives is this stand-in's last word on one kind of thread (ctx.ts `oneKindHeard`).
+  const answered = (row: WorkspaceMeta, settings: Parameters<typeof withSettings>[1]) => {
+    registry.oneKindHeard?.(row.id, oneKindOn(settings))
+    return settings
+  }
   const settings = async <T>(row: WorkspaceMeta, run: () => T) =>
-    withSettings(row.id, (await service.read(row, 'settings')).settings!, run)
+    withSettings(row.id, answered(row, (await service.read(row, 'settings')).settings!), run)
 
   registry.withJobLinks = async (row, run) => {
     const answer = await service.read(row, 'links')
@@ -50,7 +56,7 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     const answer = await service.read(row, 'settings').catch((err: Error) => err)
     return answer instanceof Error
       ? withSettings(row.id, { mayUseDesktop: [], voice: false, windowsVm: false }, () => run(answer))
-      : withSettings(row.id, answer.settings!, () => run())
+      : withSettings(row.id, answered(row, answer.settings!), () => run())
   }
   // `run` hears a missing answer too: one kind of thread reads a silent home as its last word (ctx.ts `oneKindAt`).
   registry.withJobSettings = (row, run) => optionalSettings(row, run)

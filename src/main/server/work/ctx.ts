@@ -1,6 +1,6 @@
 import { projectsPart } from './projects/host'
 import { toolNotice } from './toolNotice'
-import { mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS, oneKindOn } from './oneKind'
+import { heardOff, mustPressOneKind, ONE_KIND_ASK_MS, ONE_KIND_HEARD_OFF_KEY, ONE_KIND_WITHHELD, ONE_KIND_WITHHELD_WORDS, oneKindOn } from './oneKind'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -329,13 +329,24 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   // One kind of thread for a job (oneKind.ts): on unless he turned it off, never in a withheld job. A home row reads
   // its own settings; a stand-in asks the job's home (home/calls.ts `withJobSettings`) and keeps its last word. A home
   // that is silent, or slower than `ONE_KIND_ASK_MS`, holds no start: it reads as its last word, else as the default, on.
-  const kindHeard = new Map<string, boolean>()
+  // His off, as heard, is kept across a restart of this computer (a host setting, never synced): a stand-in that boots
+  // with its home out of reach still honours it.
+  const kindHeard = new Map<string, boolean>(heardOff(deps.store.getSetting(ONE_KIND_HEARD_OFF_KEY)).map((id) => [id, false]))
   const heard = (jobId: string, on: boolean): boolean => {
     const before = kindHeard.get(jobId) ?? true
     kindHeard.set(jobId, on)
-    // What a harness took at its spawn follows at its next turn (sessions.ts `kindChanged`).
-    if (before !== on) deps.registry.kindChanged?.(jobId)
+    if (before !== on) {
+      deps.store.setSetting(ONE_KIND_HEARD_OFF_KEY, JSON.stringify([...kindHeard].filter(([, value]) => !value).map(([id]) => id)))
+      // What a harness took at its spawn follows at its next turn (sessions.ts `kindChanged`).
+      deps.registry.kindChanged?.(jobId)
+    }
     return on
+  }
+  // Every answer a stand-in gets from its job's home is its last word, whatever asked (home/calls.ts): a spawn's own
+  // settings read hears his off without waiting for the next start.
+  deps.registry.oneKindHeard = (jobId, on) => {
+    const job = deps.registry.listWorkspaces().find((w) => w.id === jobId)
+    if (job?.home && !ONE_KIND_WITHHELD.includes(job.sector ?? '')) heard(jobId, on)
   }
   deps.registry.oneKindAt = async (job) => {
     if (ONE_KIND_WITHHELD.includes(job.sector ?? '')) return false

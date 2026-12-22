@@ -32,6 +32,18 @@ export function mustPressOneKind(by: Caller): void {
     throw new Error(NOT_A_PERSON)
 }
 
+/** The jobs a stand-in heard his off for, by their ids on this computer: a host setting, kept across its restarts. */
+export const ONE_KIND_HEARD_OFF_KEY = 'work.oneKind.heardOff'
+/** The stored list, read: anything but an array of ids is none. */
+export function heardOff(raw: string | null | undefined): string[] {
+  try {
+    const list: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200).slice(0, 1_000) : []
+  } catch {
+    return []
+  }
+}
+
 /** How long a thread's birth waits on the job's home for the switch before it reads as the home's last word, else on. */
 export const ONE_KIND_ASK_MS = 3_000
 
@@ -79,16 +91,17 @@ export function formatRepoInstructions(files: readonly { path: string; text: str
  * local branch pointer, which any thread's shell on this computer can move without a push. A file is taken only as a
  * plain blob (mode 100644): a link or a submodule standing at the name gives nothing. The fence's setting tier stays
  * user-only (drivers/claude.ts `fenceWorkOptions`): no `.claude/settings.json`, hooks, `.mcp.json` or plugins. Empty
- * when there is none, or when the remote cannot be read in time.
+ * when the commit was read and holds none; null when the remote could not be read (no answer in time, no such
+ * branch there yet), so the caller keeps nothing and a later spawn asks again.
  */
-export async function repoInstructionsAt(cwd: string, branch: string | null): Promise<string> {
+export async function repoInstructionsAt(cwd: string, branch: string | null): Promise<string | null> {
   const git = (args: string[], maxBuffer = 1 << 20) =>
     execFileP('git', ['-C', cwd, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: REPO_INSTRUCTION_ASK_MS, maxBuffer, encoding: 'utf8' })
   try {
     const ref = branch ? `refs/heads/${branch}` : 'HEAD'
     const { stdout: listed } = await git(['ls-remote', '--exit-code', 'origin', ref])
     const sha = /^([0-9a-f]{40,64})\s/m.exec(listed)?.[1]
-    if (!sha) return ''
+    if (!sha) return null
     await git(['fetch', '--no-tags', '--no-write-fetch-head', 'origin', sha])
     const { stdout: tree } = await git(['ls-tree', '-z', sha, '--', ...REPO_INSTRUCTION_FILES])
     const files: { path: string; text: string }[] = []
@@ -100,6 +113,6 @@ export async function repoInstructionsAt(cwd: string, branch: string | null): Pr
     }
     return formatRepoInstructions(files)
   } catch {
-    return ''
+    return null
   }
 }

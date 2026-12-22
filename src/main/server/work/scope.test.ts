@@ -82,7 +82,7 @@ describe('what makes a thread a Work thread', () => {
     expect(stamp({ scope: 'work' }, { project: 'p-purdue' })).toMatchObject({ scope: 'work', workspace: purdue })
     // found by its folder, the create naming no workspace
     expect(stamp({}, { workspace: 'purdue' })).toMatchObject({ scope: 'work', workspace: purdue })
-    expect(() => stamp({ workspaceId: 'purdue', scope: 'code' }, { workspace: 'purdue' })).toThrow(/its threads are Work threads/)
+    expect(() => stamp({ workspaceId: 'purdue', scope: 'code' }, { workspace: 'purdue' })).toThrow(/a thread started in it is the job's own/)
   })
 
   it('a Work Chat is a Work thread with no workspace', () => {
@@ -92,7 +92,7 @@ describe('what makes a thread a Work thread', () => {
   })
 
   it('asking for Work inside a code workspace or project is refused', () => {
-    expect(() => stamp({ scope: 'work', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(/not a Work workspace/)
+    expect(() => stamp({ scope: 'work', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(/is not a job/)
     expect(() => stamp({ scope: 'work' }, { project: 'p-repo' })).toThrow(WorkRefused)
   })
 

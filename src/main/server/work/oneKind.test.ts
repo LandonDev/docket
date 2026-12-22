@@ -11,7 +11,7 @@ import { codeToolsHidden, fencedSession, oneKindFor, oneKindOn, parseWorkspaceWo
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { NOT_A_PERSON } from '../ownerAccess'
 import { fenceWorkOptions, withRepoInstructions } from '../drivers/claude'
-import { formatRepoInstructions, mustPressOneKind, ONE_KIND_WITHHELD, REPO_INSTRUCTION_MAX, repoInstructionsAt, setOneKindSource } from './oneKind'
+import { formatRepoInstructions, heardOff, mustPressOneKind, ONE_KIND_WITHHELD, REPO_INSTRUCTION_MAX, repoInstructionsAt, setOneKindSource } from './oneKind'
 import { batchMayHold, fencedJobOf, stampScope, UNATTENDED_WITHHELD, workAddonScope, workScopeOf, WorkRefused, type ScopeFacts } from './scope'
 import { linkPreambleHead, WORK_STANDING_RULE } from './preamble'
 import type { Caller } from './modules'
@@ -65,6 +65,15 @@ const facts: ScopeFacts = {
 const by = (id: string): SessionMeta => facts.session(id)!
 const start = (startedBy: string, projectId: string) =>
   stampScope(facts, { asked: { threadType: 'implementation', startedBy }, project: facts.project(projectId), workspace: null, enabled: true })
+
+describe("a stand-in's kept word", () => {
+  it('reads the stored list of jobs heard off, and anything else as none', () => {
+    expect(heardOff(null)).toEqual([])
+    expect(heardOff('["a","b"]')).toEqual(['a', 'b'])
+    for (const raw of ['not json', '{"a":true}', '"a"', '7']) expect(heardOff(raw)).toEqual([])
+    expect(heardOff(JSON.stringify(['a', 7, '', null, 'x'.repeat(201), 'b']))).toEqual(['a', 'b'])
+  })
+})
 
 describe('the switch is his setting, on by default', () => {
   it('reads on when absent, off only where he stored off, never in a withheld job; keeps what he set, and rides the patch and the wire', () => {
@@ -250,7 +259,9 @@ describe("the repo's instruction files", () => {
   it('a link committed at the name gives nothing: it could name his keys', async () => {
     const { clone } = repoWith({}, '/etc/hosts')
     expect(await repoInstructionsAt(clone, 'main')).toBe('')
-    expect(await repoInstructionsAt(join(dir, 'nowhere'), 'main')).toBe('')
+    // a remote that cannot be read is no answer, never "none there": the caller keeps nothing and asks again later
+    expect(await repoInstructionsAt(join(dir, 'nowhere'), 'main')).toBeNull()
+    expect(await repoInstructionsAt(clone, 'no-such-branch')).toBeNull()
   })
 
   it("cannot pose as the host: its tags are broken, its own block's close too", () => {
