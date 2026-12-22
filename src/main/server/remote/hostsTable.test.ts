@@ -167,6 +167,34 @@ describe('HostsTable.orderMoved', () => {
   })
 })
 
+describe('HostsTable.orderMoved, his Balance switch', () => {
+  it('says the set again when "Balance across my computers" moved, in the same shape, and nothing when it did not', () => {
+    const orders: string[][] = []
+    let balance: string | null = null
+    const t = new HostsTable({
+      rows: () => [row('mac')],
+      self: () => row('box', { platform: 'linux' }),
+      selfFacts: () => threads(1, 2),
+      order: () => '["box","mac"]',
+      marks: () => null,
+      balance: () => balance,
+      push: (p) => {
+        if (p.push === 'hosts-order') orders.push(p.order)
+      }
+    })
+    t.answer()
+    t.orderMoved()
+    expect(orders).toEqual([])
+    balance = 'off'
+    t.orderMoved()
+    t.orderMoved()
+    expect(orders).toEqual([['box', 'mac']])
+    balance = null
+    t.orderMoved()
+    expect(orders).toEqual([['box', 'mac'], ['box', 'mac']])
+  })
+})
+
 describe('parseOrder', () => {
   it('reads a list of ids and nothing else', () => {
     expect(parseOrder('["a","b",3]')).toEqual(['a', 'b'])

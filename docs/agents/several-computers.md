@@ -1148,8 +1148,11 @@ build thread that names no computer and no need is placed by the app, not by the
   the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one line to the
   master's model at its next turn (`whisper`, which starts no turn), "Asked for" in place of "Started" while its
   computer has not taken it. No row is added to the master's transcript: the thread stands on its board under its
-  computer. The run plan card names a build the app will place "Docket picks" while the switch is on
-  (`placedByLoad`, `computerNamer`), and `here` as the master's own computer. `list_hosts` gives each computer's `load.why`.
+  computer. The run plan card names a build the app will place "Docket picks" until it starts
+  (`placedByLoad`, `computerNamer`), only where the app places that master's builds at all (`placesBuilds`: his
+  switch on, two computers or more, a master with no plan of its own, not a job's or a marked one), and then the
+  computer it runs on, this window's own included; `here` is the master's own computer. The card reads his set
+  again when it moves: the box says `hosts-order` again when the switch is flipped (hostsTable.ts). `list_hosts` gives each computer's `load.why`.
 - **His switch.** "Balance across my computers" (Settings › New threads › Computers; `hosts.balance`, beside his
   order in the `hosts` set the box keeps and every computer follows; `balanceOn`). On unless he turns it off; off, a
   start with nothing named stays on its starter's computer, as before. A computer always says it in the set it

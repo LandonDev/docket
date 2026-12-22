@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computerNamer } from "./MasterPlan";
+import { computerNamer, placesBuilds } from "./MasterPlan";
 import { changedWords, placedByLoad, planView } from "./planModel";
 import { inSentence } from "./planWords";
 
@@ -78,6 +78,21 @@ describe("computerNamer", () => {
     expect(changedWords(moved as never, facts as never)).toEqual([`computer was ${inSentence("Docket picks")}`]);
     // One he approved on a named computer is named as that computer.
     expect(changedWords({ ...moved, changed: { ...moved.changed, was: { computer: "env_box" } } } as never, facts as never)).toEqual([`computer was ${inSentence("tempcode-box")}`]);
+  });
+
+  it("counts a master's builds as placed only with the switch on, two computers, and a master whose builds are placed at all", () => {
+    const two = [{ id: "a", name: "A", platform: "linux", online: true }, { id: "b", name: "B", platform: "darwin", online: true }];
+    const set = (balance?: boolean) => ({ settings: { order: [], releaseMac: null, ...(balance === undefined ? {} : { balance }) }, overridden: false, computers: two });
+    const master = { id: "m", isMaster: true } as never;
+    expect(placesBuilds(master, set())).toBe(true);
+    expect(placesBuilds(master, set(false))).toBe(false);
+    expect(placesBuilds(master, undefined)).toBe(false);
+    expect(placesBuilds(null, set())).toBe(false);
+    expect(placesBuilds(master, { ...set(), computers: two.slice(0, 1) })).toBe(false);
+    // A master that carries a plan, a job's master and a marked one: their builds stay, so the card names their computer.
+    expect(placesBuilds({ id: "m", planPath: "plan.md" } as never, set())).toBe(false);
+    expect(placesBuilds({ id: "m", scope: "work" } as never, set())).toBe(false);
+    expect(placesBuilds({ id: "m", linkFrom: { host: "h", workspaceId: "w", by: "thread" } } as never, set())).toBe(false);
   });
 
   it("keeps its other words", () => {

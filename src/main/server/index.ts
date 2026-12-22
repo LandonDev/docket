@@ -509,7 +509,7 @@ import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
 import { hostComputers } from './remote/hostComputers'
-import { HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
+import { HOSTS_BALANCE_KEY, HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
 import { ReleaseAnnouncer } from './releaseAnnounce'
 import { CodeOffers } from './codeOffer'
 import { CodeUpdates } from './codeUpdates'
@@ -2238,6 +2238,7 @@ export async function startServer(
     selfFacts: () => hostFacts.snapshot(),
     order: () => store.getSetting(HOSTS_ORDER_KEY),
     marks: () => store.getSetting(HOSTS_MARKS_KEY),
+    balance: () => store.getSetting(HOSTS_BALANCE_KEY),
     push: (push) => {
       for (const sink of hostsSinks) sink(push)
     }

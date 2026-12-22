@@ -1,7 +1,8 @@
-import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { threadStateOf } from "../../../../components/ui/status";
 import type { BatchStepSpec } from "@server/shared/contract-batch";
 import { balanceOn, type HostsState } from "@shared/hostOrder";
+import { fencedSession, protectedBatchThread } from "@shared/work/ids";
 import { registry } from "../../../../lib/connection";
 import { useHostRead } from "../../../../lib/connection/hostRead";
 import { useEnvironments } from "../../../../lib/connection/status";
@@ -44,6 +45,17 @@ export function computerNamer(
   };
 }
 
+/**
+ * Whether the app places this master's unnamed builds by load, as far as the window can know (apptools.ts
+ * `placeBatchStart` decides at the start): his switch on, more than one computer to pick between (Settings shows no
+ * switch with one), and a master whose builds are placed at all: not one that carries a plan its builds inherit, a
+ * job's or a marked one. Unknown until the set is read: then the master's own computer is named, as before.
+ */
+export function placesBuilds(master: SessionMeta | null, hosts: HostsState | undefined): boolean {
+  if (!master || !hosts || hosts.computers.length < 2 || !balanceOn(hosts.settings)) return false;
+  return !master.planPath && !fencedSession(master) && !protectedBatchThread(master);
+}
+
 /** `expected`: the host has said a plan is there (its `plan` need, a `run-plan` push, or a plan this window read): the first read draws bones and a failed one says so. Planned rows alone never say it. */
 export function MasterPlan({ master, masterHost, steps, held, expected }: { master: SessionMeta | null; masterHost: string; steps: readonly BatchStepSpec[]; held: string | null; expected?: boolean }) {
   const masterId = master?.id ?? "";
@@ -53,8 +65,16 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
   // Until it is read the card names the master's computer, as it did.
   const link = masterHost ? registry.link(masterHost) : null;
   const hosts = useHostRead(link, () => link!.request<HostsState>("hosts.get", {}), masterHost);
-  // With one computer there is nothing to pick between, and Settings shows no switch: the master's own is named.
-  const balance = !!hosts.value && hosts.value.computers.length > 1 && balanceOn(hosts.value.settings);
+  // His hosts set moved on the master's computer (the switch, his order): read again, keeping what is drawn meanwhile.
+  const setHosts = hosts.set;
+  useEffect(() => {
+    if (!link) return;
+    return link.onPush((push) => {
+      if (push.push !== "hosts-order") return;
+      void link.request<HostsState>("hosts.get", {}).then(setHosts, () => undefined);
+    });
+  }, [link, setHosts]);
+  const balance = placesBuilds(master, hosts.value);
   // The plan's started threads as this window's rows have them: a thread that failed counts as failed, one that asks
   // as needing him, though the host's word for both is that they are not at rest. Redrawn when one of them moves.
   const sessions = useMemo(() => (store.answer?.plan?.threads ?? []).flatMap((t) => t.runs.slice(-1).map((run) => run.sessionId)), [store.answer]);
