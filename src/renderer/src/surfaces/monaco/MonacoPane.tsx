@@ -240,7 +240,7 @@ export default function MonacoPane(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remount per path; the parent keys us
   }, [path, cwd, showDiff, readOnly]);
 
-  if (showDiff) return <DiffSurface path={path} cwd={cwd} base={diffBase} onDirtyChange={onDirtyChange} />;
+  if (showDiff) return <DiffSurface path={path} cwd={cwd} base={diffBase} readOnly={readOnly} onDirtyChange={onDirtyChange} />;
 
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col">

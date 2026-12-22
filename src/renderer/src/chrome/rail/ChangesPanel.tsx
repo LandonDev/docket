@@ -618,18 +618,14 @@ export function ChangesView({
     <div className="flex min-h-0 flex-1 flex-col" data-slot="changes-section">
       {/* Bones only while the index loads: a failed read with nothing cached is the red line alone. The rows' bones
           say the wait, so this region says nothing. */}
-      {/* A checkout of its own has a branch to switch, sync and open a request from: the repo's name takes a row over it. */}
-      {place && !local ? (
+      {place ? (
+        // The repo's name is known before any read, and its menu is the way out of a repo that cannot be read. On the
+        // thread's own checkout it is a row over the branch's, which has a branch to switch, sync and open a request from.
         <TooltipProvider>
-          <TopRow index={null} pr={null} rules={rules} busy={busy} actions={actions} place={place} />
+          <RepoRow place={place}>{local && index && index.files.length > 0 && busy !== READ_ONLY ? <GitMenu index={index} busy={busy} actions={actions} local /> : null}</RepoRow>
         </TooltipProvider>
       ) : null}
-      {place && local ? (
-        // The repo's name is known before any read, and its menu is the way out of a repo that cannot be read.
-        <TooltipProvider>
-          <TopRow index={index} pr={pr} rules={rules} busy={busy} actions={actions} place={place} local />
-        </TooltipProvider>
-      ) : (
+      {local ? null : (
         <Region loading={!index && !failed} label="" className="shrink-0" bones={TopRowBones}>
           {index ? (
             <TooltipProvider>
@@ -746,6 +742,17 @@ export function trackingWords(index: GitDiffIndex): string {
   return index.upstream ? `Tracks ${index.upstream}` : index.remote ? "Not published" : "No remote";
 }
 
+/** A repo's row: its name first and mounted throughout, since its menu is open or holds the keyboard as a read lands. */
+function RepoRow({ place, children }: { place: ReactNode; children?: ReactNode }) {
+  return (
+    <div data-slot="section-top" className="flex h-9 shrink-0 items-center gap-1 pr-3 pl-1.5">
+      {place}
+      <span className="flex-1" />
+      {children}
+    </div>
+  );
+}
+
 function TopRow({
   index,
   pr,
@@ -753,40 +760,26 @@ function TopRow({
   busy,
   actions,
   branchPicker,
-  place,
-  local,
 }: {
-  /** Null while it loads or cannot be read: the row is the repo's name alone (`place`). */
-  index: GitDiffIndex | null;
+  index: GitDiffIndex;
   pr: GitPr | null;
   rules: ChangesRules;
   busy: string | null;
   actions: ChangesActions;
   branchPicker?: ReactNode;
-  place?: ReactNode;
-  local?: boolean;
 }) {
-  if (!index) return <div data-slot="section-top" className="flex h-9 shrink-0 items-center pr-3 pl-1.5">{place}</div>;
-  const files = index.files;
-  const hasUnstaged = files.some((f) => f.unstaged);
-  const hasStaged = files.some((f) => f.staged);
   const branch = index.branch ?? "Detached HEAD";
   // A key that may only read: the branch and an open PR stay, nothing that writes is drawn.
   const writes = busy !== READ_ONLY;
   return (
-    <div data-slot="section-top" className={cn("flex h-9 shrink-0 items-center gap-1 pr-3", branchPicker || local ? "pl-1.5" : "pl-3")}>
-      {local ? (
-        <>
-          {place}
-          <span className="flex-1" />
-        </>
-      ) : branchPicker ?? (
+    <div data-slot="section-top" className={cn("flex h-9 shrink-0 items-center gap-1 pr-3", branchPicker ? "pl-1.5" : "pl-3")}>
+      {branchPicker ?? (
         <Tooltip>
           <TooltipTrigger render={<span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground" />}>{branch}</TooltipTrigger>
           <TooltipContent>{trackingWords(index)}</TooltipContent>
         </Tooltip>
       )}
-      {!writes || local ? null : rules.canPublish ? (
+      {!writes ? null : rules.canPublish ? (
         <Button variant="ghost" size="sm" disabled={!!busy} onClick={actions.sync}>
           <BusyLabel busy={busy === "sync"} label="Publish" />
         </Button>
@@ -803,7 +796,7 @@ function TopRow({
           <TooltipContent>Pull, then push {index.upstream}</TooltipContent>
         </Tooltip>
       ) : null}
-      {local ? null : rules.canViewPr && pr ? (
+      {rules.canViewPr && pr ? (
         <Button variant="ghost" size="sm" onClick={actions.viewPr}>
           PR #{pr.number}
         </Button>
@@ -815,7 +808,17 @@ function TopRow({
           <TooltipContent>{index.defaultBranch ? `Into ${index.defaultBranch}` : "Open a pull request"}</TooltipContent>
         </Tooltip>
       ) : null}
-      {writes && !(local && files.length === 0) ? (
+      {writes ? <GitMenu index={index} busy={busy} actions={actions} /> : null}
+    </div>
+  );
+}
+
+/** The row's ⋯: what moves the branch (none on a private checkout, `local`), then the index whole. */
+function GitMenu({ index, busy, actions, local }: { index: GitDiffIndex; busy: string | null; actions: ChangesActions; local?: boolean }) {
+  const files = index.files;
+  const hasUnstaged = files.some((f) => f.unstaged);
+  const hasStaged = files.some((f) => f.staged);
+  return (
       <DropdownMenu>
         <Tooltip>
           <TooltipTrigger
@@ -857,8 +860,6 @@ function TopRow({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      ) : null}
-    </div>
   );
 }
 

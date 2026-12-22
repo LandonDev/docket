@@ -133,7 +133,7 @@ export const repoPreviewCases = {
     rules: { ...changesRules({ ...unstaged, ahead: 2, behind: 1 }, null, "", false), canViewPr: true },
     branchPicker: <BranchPicker variant="head" cwd="/p" branch={unstaged.branch ?? undefined} enabled={false} />,
   }),
-  unread: base(null, "", { local: true, failed: true, actions: { ...actions, retry: noop } }),
+  unread: base(null, "", { local: true, against: { ...repoAgainst, compare: undefined }, failed: true, actions: { ...actions, retry: noop } }),
   uncompared: base(index({ upstream: null }), "", { local: true, against: against({ fixed: true, target: "release/2026-12-long-running-integration-branch", locals: [], remotes: [], branchesKnown: false, compare: undefined, error: "Couldn't compare the branches", onRetry: noop }) }),
   read: base(index({ branch: null }), "", { local: true, busy: READ_ONLY }),
 };

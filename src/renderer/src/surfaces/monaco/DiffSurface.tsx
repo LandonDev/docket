@@ -57,11 +57,14 @@ export function DiffSurface({
   path,
   cwd,
   base,
+  readOnly = false,
   onDirtyChange,
 }: {
   path: string;
   cwd: string;
   base?: string;
+  /** A copy opened to read: the diff alone, with no Revert or Stage. */
+  readOnly?: boolean;
   onDirtyChange?: (path: string, dirty: boolean) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -72,7 +75,7 @@ export function DiffSurface({
   const [busy, setBusy] = useState(false);
   // Stage is offered against HEAD only, for a path inside the checkout.
   const relative = displayPath(path, cwd);
-  const stageable = reviewStageable(base, path, relative);
+  const stageable = !readOnly && reviewStageable(base, path, relative);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [fileState, setFileState] = useState<FileState>({ pending: false, conflict: null });
   const [changes, setChanges] = useState<monaco.editor.ILineChange[]>([]);
@@ -121,6 +124,7 @@ export function DiffSurface({
           renderSideBySide: true,
           useInlineViewWhenSpaceIsLimited: true,
           originalEditable: false,
+          readOnly,
           renderOverviewRuler: false,
           diffAlgorithm: "advanced",
         });
@@ -189,7 +193,7 @@ export function DiffSurface({
       setChanges([]);
       setChangeIndex(0);
     };
-  }, [path, cwd, base]);
+  }, [path, cwd, base, readOnly]);
 
   useEffect(() => {
     if (!stageable) return;
@@ -314,7 +318,7 @@ export function DiffSurface({
           total: changes.length,
           onPrev: () => stepToChange(-1),
           onNext: () => stepToChange(1),
-          ...(phase === "ready" ? { onRevert: () => void revert(), ...(stageable ? { onStage: () => void stage() } : {}) } : {}),
+          ...(phase === "ready" && !readOnly ? { onRevert: () => void revert(), ...(stageable ? { onStage: () => void stage() } : {}) } : {}),
           staged: staged || (stageable && index === null),
           busy,
         }}

@@ -235,7 +235,8 @@ export function useAgainst(projectId: string | null, onOpenDiff: (path: string) 
 }
 
 /** The group for a repo a thread opened to change: its private branch against the branch it lands on, read again with
- *  every new index (a commit, an edit). Null for a read copy, and while its host cannot say (an older Docket). */
+ *  every new index (a commit, an edit) and every change told of the checkout (a landing). Null for a read copy. A host
+ *  that cannot say, an older Docket among them, is the red line. */
 export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex | null, onOpenDiff: (path: string) => void): AgainstModel | null {
   const [read, setRead] = useState<{ cwd: string; compare?: CompareResult; failed: boolean } | null>(null);
   const [asked, ask] = useReducer((n: number) => n + 1, 0);

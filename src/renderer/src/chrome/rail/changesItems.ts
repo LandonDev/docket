@@ -68,7 +68,8 @@ export function changesItems(index: GitDiffIndex | null, against?: { compare: Co
       ]);
     }
   }
-  if (against && (landing || !against.fixed)) {
+  // A private branch is compared once its index is read: with none, the loading rows or the red line say it all.
+  if (against && (against.fixed ? landing && index : true)) {
     const compare = against.compare;
     group([
       { kind: "against", key: "against" },
