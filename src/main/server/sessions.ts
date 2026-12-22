@@ -542,8 +542,9 @@ const KIND_TEXT_RETRY_MS = 10 * 60_000
 /** How long a running thread may stand with no harness behind it before it reads stopped. */
 export const HARNESS_GONE_GRACE_MS = 20_000
 const HARNESS_GONE_SWEEP_MS = 5_000
-/** A resume its job's home did not answer is tried again after this. */
+/** A resume its job's home did not answer is tried again after this, twice as long after each miss, up to the most. */
 const JOB_AGAIN_MS = 30_000
+const JOB_AGAIN_MOST_MS = 5 * 60_000
 
 /** What an event says the thread is doing, for the tab strip — text plus
  *  the kind that tints the spinner (investigate/edit/think).
@@ -2084,7 +2085,7 @@ export class SessionRegistry {
     this.resumePending.delete(sessionId)
     const meta = this.store.getSession(sessionId)
     if (!meta || meta.archived || meta.status === 'paused') return
-    this.store.putOwedStart(sessionId, { kind: 'boot', input: { restartedAt }, state: 'waiting' })
+    this.store.putOwedStart(sessionId, { kind: 'boot', input: { restartedAt, ...(this.revived.has(sessionId) ? { revived: true } : {}) }, state: 'waiting' })
     this.scheduler.noteQueued(sessionId)
     this.append(sessionId, { type: 'status', status: 'queued' })
     this.scheduler.schedule()
@@ -2142,6 +2143,7 @@ export class SessionRegistry {
       this.haltsOf(sessionId) === asked ? null : this.haltsOf(sessionId) - asked > this.pausesOf(sessionId) - pausedAt ? 'stop' : 'pause'
     try {
       if (owed.kind === 'boot') {
+        if (owed.input.revived) this.revived.add(sessionId)
         let went = false
         try {
           went = await this.resumeStopped(sessionId, { restartedAt: owed.input.restartedAt, still })
@@ -2913,7 +2915,8 @@ export class SessionRegistry {
       if ((error instanceof SendRefused || error instanceof JobNotReady) && !still()) return false
       if (error instanceof JobNotReady) {
         // It dropped after the look above, or the home is a computer that is not up: back in line, asked again in a while.
-        this.jobHolds.set(sessionId, { until: Date.now() + JOB_AGAIN_MS, wait: error })
+        const misses = this.jobHolds.get(sessionId)?.misses ?? 0
+        this.jobHolds.set(sessionId, { until: Date.now() + Math.min(JOB_AGAIN_MS * 2 ** misses, JOB_AGAIN_MOST_MS), wait: error, misses: misses + 1 })
         this.queueResume(sessionId, opts.restartedAt)
         return false
       }
@@ -2931,6 +2934,7 @@ export class SessionRegistry {
       detail: parked && !lost ? (opts.calledOff ? 'Resumed: the update was called off' : 'Resumed after the update') : when ? `Resumed after the host restarted at ${when}` : 'Resumed on a fresh harness'
     })
     this.lastActivity.set(sessionId, Date.now())
+    this.jobHolds.delete(sessionId)
     if (this.revived.delete(sessionId)) this.saidRevived(sessionId)
     return true
   }
@@ -2938,7 +2942,7 @@ export class SessionRegistry {
   /** Set by Work (work/home/calls.ts): what this computer waits for before a job's home can be asked, null for nothing. */
   jobWaits?: () => JobNotReady | null
   /** Threads whose job's home did not answer their last resume, until they are tried again. */
-  private readonly jobHolds = new Map<string, { until: number; wait: JobNotReady }>()
+  private readonly jobHolds = new Map<string, { until: number; wait: JobNotReady; misses: number }>()
   /** Boots of `resumeStopped`: one its job's home cannot answer goes back in line, with no error row. */
   private readonly resuming = new Set<string>()
 
@@ -2952,11 +2956,10 @@ export class SessionRegistry {
     if (!meta || !projectThread(meta)) return null
     const held = this.jobHolds.get(sessionId)
     if (held && held.until > Date.now()) return held.wait
-    this.jobHolds.delete(sessionId)
     return this.jobWaits?.() ?? null
   }
 
-  /** Threads `reviveBootFailures` put back, until their turn goes on. */
+  /** Threads `reviveBootFailures` put back, until their turn goes on; kept with the start they are owed (`OwedStart`). */
   private readonly revived = new Set<string>()
 
   /**
@@ -2966,10 +2969,9 @@ export class SessionRegistry {
    * Stop, another error or a turn someone's message opened leaves it alone.
    */
   reviveBootFailures(): string[] {
-    const owed = new Set(this.store.listResumeAfterBoot().map((r) => r.sessionId))
     const rows: ResumeAfterBootRow[] = []
     for (const s of this.store.listSessions({ archived: false })) {
-      if (s.status !== 'error' || owed.has(s.id) || !projectThread(s) || this.stopMarked(s.id)) continue
+      if (s.status !== 'error' || !projectThread(s) || this.stopMarked(s.id)) continue
       const tail = this.store.lastEvents(s.id, 5)
       const settled = (r?: EventRow): boolean => r?.event.type === 'status' && r.event.status === 'error'
       if (!settled(tail.at(-1))) continue
@@ -3554,6 +3556,8 @@ export class SessionRegistry {
     const id = meta.id
     if (meta.archived || (meta.status !== 'idle' && meta.status !== 'done')) return false
     if (this.handles.has(id) || this.starting.has(id) || this.store.movingTo(id)) return false
+    // Its job's home cannot be asked yet: a boot nobody asked for never writes that on the thread.
+    if (this.jobWait(id)) return false
     const now = Date.now()
     const last = this.focusBoots.get(id)
     if (last !== undefined && now - last < FOCUS_BOOT_EVERY_MS) return false
@@ -4317,6 +4321,8 @@ export class SessionRegistry {
           atRest:
             (meta.status === 'idle' || meta.status === 'error' || meta.status === 'watching' || meta.status === 'stopped') &&
             this.canContinueError(meta) &&
+            // Its job's home cannot be asked yet: a try now would only be spent.
+            !this.jobWait(id) &&
             !this.starting.has(id) &&
             !this.limited.has(id) &&
             // The boot resumer has not passed it over yet.
@@ -9229,6 +9235,8 @@ export class SessionRegistry {
       this.toolHolds.delete(id)
       this.forgetRuns(id)
       this.notices.delete(id)
+      this.jobHolds.delete(id)
+      this.revived.delete(id)
       this.floorNotes.delete(id)
       this.kindNotes.delete(id)
       this.kindTextTried.delete(id)
@@ -9792,6 +9800,11 @@ export class SessionRegistry {
     if (this.closed || (still && !still(sessionId))) return false
     const switched = run ? await this.applyRunSettings(sessionId, meta, run) : { handoff: '' }
     if (this.closed) return false
+    // Its job's home cannot be asked yet: the continue waits in line and goes by itself, unless he stopped it meanwhile.
+    if (this.jobWait(sessionId)) {
+      if (!model && (!still || still(sessionId))) this.queueResume(sessionId)
+      return false
+    }
     const handoff = switched.handoff || this.lostNativeHandoff(this.store.getSession(sessionId) ?? meta)
     // A harness of another model up or booting already (he opened the thread): the nudge yields to it before it lends its
     // model to anyone.

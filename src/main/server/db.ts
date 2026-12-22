@@ -41,7 +41,7 @@ export type OwedStartState = 'waiting' | 'picked' | 'stopped' | 'cancelled' | 'd
  *  (`saved_queues`), so no write of the record drops them. */
 export type OwedStart = {
   kind: 'brief' | 'boot'
-  input: { text?: string; opts?: Record<string, unknown>; restartedAt?: number; teardown?: boolean }
+  input: { text?: string; opts?: Record<string, unknown>; restartedAt?: number; teardown?: boolean; /** a thread `reviveBootFailures` put back: its line is still to be said */ revived?: boolean }
   state: OwedStartState
 }
 

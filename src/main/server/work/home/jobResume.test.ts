@@ -178,6 +178,19 @@ it('a message sent while LifeOS connects waits and goes by itself; a start into 
   await expect(thread()).rejects.toThrow(JOB_SIGN_IN)
 }, 15_000)
 
+it('a look at an idle thread writes nothing on it, and his Continue waits in line, while LifeOS is away', async () => {
+  const t = await thread()
+  lifeos = 'connecting'
+  expect(host.registry.focusBoot(store.getSession(t.id)!)).toBe(false)
+  host.registry.append(t.id, { type: 'error', message: 'LifeOS is not connected on this computer yet.' })
+  host.registry.append(t.id, { type: 'status', status: 'error' })
+  await host.registry.continueRun(t.id)
+  expect(status(t.id)).toBe('queued')
+  lifeos = 'connected'
+  await vi.waitFor(() => expect(status(t.id)).toBe('running'), 6_000)
+  expect(errors(t.id)).toHaveLength(1)
+}, 15_000)
+
 it('an outage is waited out once, never by every ask', async () => {
   const service = standIns(host.work.ctx)
   const row = store.listWorkspaces().find((w) => w.id === jobId)!
@@ -186,6 +199,15 @@ it('an outage is waited out once, never by every ask', async () => {
   const now = Date.now()
   vi.spyOn(Date, 'now').mockReturnValue(now + JOB_WAIT_MS + 1_000)
   await expect(service.repoLinks(row)).rejects.toThrow('not connected on this computer yet')
+  // A Mac with the box offline: a check that leaves the box out never starts the wait over.
+  lifeos = 'connected'
+  const mac = service as unknown as { route: { box: boolean }; up(): Promise<void>; waits(box?: boolean): unknown }
+  service.waits()
+  vi.spyOn(mac as never, 'route', 'get').mockReturnValue({ box: false, ownHost: () => true } as never)
+  service.waits()
+  expect(service.waits(false)).toBeNull()
+  vi.spyOn(Date, 'now').mockReturnValue(now + 2 * JOB_WAIT_MS + 2_000)
+  await mac.up()
 })
 
 it('names the failure for what it is, and one LifeOS ends by itself is a kind the host resumes', () => {
@@ -222,9 +244,16 @@ it('revives the threads an earlier boot failed this way, tells their master, and
     await ended([...failed(), user]),
     await ended([...failed().slice(0, 2), { type: 'error', message: 'turn ended: interrupted', stopped: true }, { type: 'status', status: 'error' }])
   ]
-  const registry = await restart()
+  let registry = await restart()
   expect(registry.reviveBootFailures().sort()).toEqual([master, child].sort())
-  expect((await resume()).resumed.sort()).toEqual([master, child].sort())
+  // A second restart before LifeOS is up still owes each its line.
+  lifeos = 'connecting'
+  expect((await resume()).queued.sort()).toEqual([master, child].sort())
+  await restart()
+  expect(host.registry.reviveBootFailures()).toEqual([])
+  await resume()
+  lifeos = 'connected'
+  await vi.waitFor(() => expect([status(master), status(child)]).toEqual(['running', 'running']), 6_000)
   for (const id of [master, child]) {
     expect(status(id)).toBe('running')
     expect(events(id)).toContainEqual({ type: 'notice', kind: 'harness', message: 'Docket restarted while this thread worked; it carries on now' })
@@ -233,6 +262,7 @@ it('revives the threads an earlier boot failed this way, tells their master, and
     expect(status(id)).toBe('error')
     expect(sends.get(id)).toBeUndefined()
   }
+  registry = host.registry
   // The master hears of its thread once, in its own resume or at its next message.
   registry.append(master, { type: 'status', status: 'idle' })
   await registry.send(master, 'How is it?')

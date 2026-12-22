@@ -582,7 +582,9 @@
   `pairing`, `refused`) holds the same way with "Sign in to LifeOS on this
   computer to run this job."; a removed link or another account's job still
   fails. A home that does not answer as the harness boots puts the resume back
-  in line for 30 s. An ask with no thread to queue yet (a birth, a start into a
+  in line for 30 s, twice as long after each miss, up to 5 min. A Continue
+  waits in the same line, the host's own resume of a cut turn spends no try
+  meanwhile, and a look at an idle thread boots nothing. An ask with no thread to queue yet (a birth, a start into a
   linked repo, a tool call) waits up to 45 s, once per outage (`StandIns.up`).
   New code that needs a job's home throws `JobNotReady`, never a plain error.
   Until 2026-12-22 these threads ended in an error instead;

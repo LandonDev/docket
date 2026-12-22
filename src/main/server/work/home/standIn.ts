@@ -149,7 +149,9 @@ export class StandIns {
   waits(box = true): JobNotReady | null {
     const wait = !this.route.ownHost?.() || !this.ctx.enabled() ? null
       : lifeosWait(this.ctx.lifeos) ?? (!box || this.route.box || this.route.link?.()?.connected ? null : new JobNotReady(BOX_OFFLINE, 'Waiting for the box'))
-    this.downAt = wait ? this.downAt ?? Date.now() : null
+    // Only the whole question ends an outage: one that leaves the box out says nothing of the box.
+    if (wait) this.downAt ??= Date.now()
+    else if (box) this.downAt = null
     return wait
   }
 
