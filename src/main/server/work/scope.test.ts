@@ -238,14 +238,14 @@ describe('the harnesses offered for Work', () => {
   it('Claude Code, Codex, Muse Code and Antigravity, each fenced at the harness and bound to its own thread on the app side; no other', () => {
     expect([...WORK_PROVIDERS]).toEqual(['claude', 'codex', 'muse', 'antigravity'])
     for (const provider of ['claude', 'codex', 'muse'] as const) expect(workProviderRefusal(provider)).toBeNull()
-    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: Work threads run on Claude, Codex or Muse Code\. .+ is not offered for Work: it cannot yet be kept inside a Work thread's fence\.$/)
+    for (const provider of ['cursor', 'grok', 'opencode', 'pi', 'omp', 'fx'] as const) expect(workProviderRefusal(provider)).toMatch(/^refused: a job's threads run on Claude, Codex or Muse Code\. .+ is not offered in a job: it cannot yet be kept inside the fence of a job's thread\.$/)
   })
   it('Antigravity only where agy is installed and signed in', () => {
-    expect(workProviderRefusal('antigravity')).toBe('refused: Work threads run on Claude, Codex or Muse Code. Antigravity is not offered for Work: agy is not installed and signed in on this computer.')
+    expect(workProviderRefusal('antigravity')).toBe("refused: a job's threads run on Claude, Codex or Muse Code. Antigravity is not offered in a job: agy is not installed and signed in on this computer.")
     setAntigravityHost({ installed: true, signedIn: true })
     try {
       expect(workProviderRefusal('antigravity')).toBeNull()
-      expect(workProviderRefusal('cursor')).toMatch(/^refused: Work threads run on Claude, Codex, Muse Code or Antigravity\. /)
+      expect(workProviderRefusal('cursor')).toMatch(/^refused: a job's threads run on Claude, Codex, Muse Code or Antigravity\. /)
     } finally {
       setAntigravityHost({ installed: false, signedIn: false })
     }

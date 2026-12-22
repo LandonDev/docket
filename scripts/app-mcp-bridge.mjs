@@ -1739,7 +1739,7 @@ export function bridgeFor(env, send, notify) {
 
   async function callTool(name, args, id) {
     if (list.seat && name !== 'report_review') return { content: [{ type: 'text', text: `refused: ${name} is not available to a reviewer` }], isError: true }
-    const refused = (list.work && workHides(name, list) ? `refused: ${name} is not a Work thread's tool` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
+    const refused = (list.work && workHides(name, list) ? `refused: ${name} is not a tool of a job's thread` : null) ?? argumentRefusal(name, args, name === 'app_start_thread' ? listFor(list) : ALL_LISTED)
     if (refused) return { content: [{ type: 'text', text: refused }], isError: true }
     if (name === 'update_plan') return { content: [{ type: 'text', text: 'task list updated' }] }
     // A question holds until he answers (no client deadline); a cancelled call withdraws its card (app.askCancel).

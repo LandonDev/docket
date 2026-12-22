@@ -486,7 +486,7 @@ export function workBridgeRefusal(method: string, params: unknown, get: (session
   if (caller && (method === 'app.batchGate' || method === 'app.deployWatch' || method === 'app.moveThread') && fencedSession(caller) && !codeToolsHidden(caller)) return `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done`
   if (!caller || !codeToolsHidden(caller, method)) return null
   if (method === 'app.batchRules' && caller.isMaster && !caller.parentId) return null
-  return `refused: ${method} is not a Work thread's tool`
+  return `refused: ${method} is not a tool of a job's thread`
 }
 
 /**
@@ -2035,11 +2035,11 @@ export function workAddonArgs<A extends { scope?: 'workspace' | 'global'; moveTo
   return args.scope === 'global' || args.moveTo === 'global' ? WORK_ADDON_REFUSAL : { ...args, scope: 'workspace' }
 }
 
-export const WORK_ADDON_REFUSAL = 'refused: a Work thread adds and removes add-ons for its own workspace only, never for every workspace.'
+export const WORK_ADDON_REFUSAL = "refused: a job's thread adds and removes add-ons for its own workspace only, never for every workspace."
 /** A marked code thread (docs/agents/workspace-links.md) changes no add-on and no skill: either would reach his own threads. */
 export const MARKED_ADDON_REFUSAL = "refused: a thread a job's thread started adds and removes no add-ons; he does that in Settings."
 export const MARKED_SKILL_REFUSAL = "refused: a thread a job's thread started writes and removes no skills; a skill is read by his own threads."
-export const WORK_SKILL_REFUSAL = 'refused: a Work thread writes and removes skills for its own workspace only, never for every workspace: a skill there is read by code threads too.'
+export const WORK_SKILL_REFUSAL = "refused: a job's thread writes and removes skills for its own workspace only, never for every workspace: a skill there is read by threads outside the job too."
 
 /**
  * A skill is instructions other threads read. One a Work thread wrote for

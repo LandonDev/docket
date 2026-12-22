@@ -5501,12 +5501,18 @@ export class SessionRegistry {
    * already up is put down at its next turn start, never mid-turn. Answers how many it stamped.
    */
   backfillOneKind(): number {
+    return this.stampFromBefore(this.store.unstampedFenced())
+  }
+
+  /** The stamp for threads whose rows came some other way than `create` (from before the kind, or moved here from
+   *  another computer, sessionMove.ts): each by the birth rule, once. */
+  private stampFromBefore(ids: readonly string[]): number {
     if (!this.oneKindAt) return 0
     const facts = this.scopeFacts()
     let stamped = 0
-    for (const id of this.store.unstampedFenced()) {
+    for (const id of ids) {
       const meta = this.store.getSession(id)
-      if (!meta) continue
+      if (!meta || this.store.isOneKind(id)) continue
       const home = sessionScopeOf(meta) === 'work' ? workHomeOfSession(facts, meta) : null
       const job = this.kindJobOf(meta, typeof home === 'string' ? null : home)
       if (!job) continue
@@ -8962,6 +8968,13 @@ export class SessionRegistry {
   arrived(ids: string[]): void {
     // A stop that came with it is on the books here, his (limitMove.ts lands it so).
     this.resumer.reload(ids)
+    // One kind of thread: the stamp does not travel (a job's row has another id here), so each takes this host's, by
+    // the birth rule. A fault leaves it the older walled kind until the next boot's backfill.
+    try {
+      this.stampFromBefore(ids)
+    } catch (err) {
+      console.error(`[sessions] one kind of thread: stamping arrived threads failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
     for (const id of ids) {
       const fold = this.store.getFold(id)
       if (fold) this.folds.set(id, fold)

@@ -123,8 +123,8 @@ describe('the tools a Work thread is listed', () => {
   it("the app refuses a Work thread's code-tool calls whichever harness asks, and a code thread's pass on", () => {
     const get = (id: string): SessionMeta | null => registry.get(id)
     for (const method of ['app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.batchRules']) {
-      expect(workBridgeRefusal(method, { sessionId: work.id }, get)).toBe(`refused: ${method} is not a Work thread's tool`)
-      expect(workBridgeRefusal(method, { sessionId: chat.id }, get)).toBe(`refused: ${method} is not a Work thread's tool`)
+      expect(workBridgeRefusal(method, { sessionId: work.id }, get)).toBe(`refused: ${method} is not a tool of a job's thread`)
+      expect(workBridgeRefusal(method, { sessionId: chat.id }, get)).toBe(`refused: ${method} is not a tool of a job's thread`)
       expect(workBridgeRefusal(method, { sessionId: code.id }, get)).toBeNull()
     }
     // the rest of a Work thread's tools, plan_complete among them (a Work plan starts its build), and an unknown caller (refused later by its handler), pass on

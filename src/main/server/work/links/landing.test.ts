@@ -193,7 +193,7 @@ describe('what a marked code thread keeps', () => {
     expect(toolNames(registry.get(plain.id)!)).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
     const build = await registry.startWith({ threadType: 'implementation', workspaceId: job.id }, 'tidy the job')
     for (const name of ['merge_branch', 'plan_complete', 'batch_rules', 'batch_gate', 'adopt_thread', 'archive_threads']) expect(toolNames(registry.get(build.id)!)).not.toContain(name)
-    for (const method of WORK_REFUSED) expect(workBridgeRefusal(method, { sessionId: plain.id }, (id) => registry.get(id))).toBe(`refused: ${method} is not a Work thread's tool`)
+    for (const method of WORK_REFUSED) expect(workBridgeRefusal(method, { sessionId: plain.id }, (id) => registry.get(id))).toBe(`refused: ${method} is not a tool of a job's thread`)
     const workPlan = await registry.startWith({ threadType: 'planning', workspaceId: job.id }, 'plan the tidy')
     const planTools = toolNames(registry.get(workPlan.id)!)
     expect(planTools).toContain('plan_complete')
@@ -203,7 +203,7 @@ describe('what a marked code thread keeps', () => {
     expect(tools).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
     for (const name of ['merge_branch', 'plan_complete', 'batch_gate']) expect(tools).not.toContain(name)
     for (const method of WORK_REFUSED)
-      expect(workBridgeRefusal(method, { sessionId: master.id }, (id) => registry.get(id))).toBe(method === 'app.batchRules' ? null : `refused: ${method} is not a Work thread's tool`)
+      expect(workBridgeRefusal(method, { sessionId: master.id }, (id) => registry.get(id))).toBe(method === 'app.batchRules' ? null : `refused: ${method} is not a tool of a job's thread`)
     // Its bridge hears the scope here and the pin beside it (TEMP_CODE_MASTER, bridgeMcpConfig): the two list it batch_rules.
     expect(workScopeEnv(registry.get(master.id))).toEqual({ TEMP_CODE_SCOPE: 'work' })
   })

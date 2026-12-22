@@ -213,7 +213,7 @@ describe('a Work chat pins itself', () => {
   it('a Work chat that has not pinned is listed the batch tools and each one refuses: the list is no grant', async () => {
     const { chat } = await world()
     expect(registry.isMaster(chat)).toBe(false)
-    expect(workBridgeRefusal('app.batchRules', { sessionId: chat }, (id) => registry.get(id))).toBe("refused: app.batchRules is not a Work thread's tool")
+    expect(workBridgeRefusal('app.batchRules', { sessionId: chat }, (id) => registry.get(id))).toBe("refused: app.batchRules is not a tool of a job's thread")
     expect(batches.rulesTool(get(chat))).toMatch(/^refused: /)
     await expect(batches.adoptTool(get(chat), { threadId: 'x' })).resolves.toMatch(/^refused: /)
     await expect(batches.archiveTool(get(chat), { which: 'done' })).resolves.toMatch(/^refused: /)

@@ -238,7 +238,7 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     expect(names).toContain('plan_complete')
     for (const name of hidden) {
       const refused = await work.request(`call-${name}`, 'tools/call', { name, arguments: {} })
-      expect(refused.result).toEqual({ content: [{ type: 'text', text: `refused: ${name} is not a Work thread's tool` }], isError: true })
+      expect(refused.result).toEqual({ content: [{ type: 'text', text: `refused: ${name} is not a tool of a job's thread` }], isError: true })
     }
     expect(work.requests).toEqual([])
     const code = await startBridge((request, ws) => reply(ws, request, 'ok'), { TEMP_CODE_MASTER: '1', TEMP_CODE_REVIEWER: '1' })
