@@ -122,6 +122,14 @@ export const changesPreviewCases = [
   { name: "Failed index read over the last good rows", props: base(mixed, "", { failed: true, actions: { ...actions, retry: noop } }) },
 ];
 
+const repoAgainst = against({ fixed: true, target: "main", locals: [], remotes: [] });
+/** A repo a thread opened (RightPanel.preview.tsx `RepoPanelPreview`): its private branch goes nowhere by hand. */
+export const repoPreviewCases = {
+  working: base(unstaged, "", { local: true, against: repoAgainst }),
+  committed: base(index({ upstream: null }), "", { local: true, against: repoAgainst }),
+  read: base(index({ branch: null }), "", { local: true, busy: READ_ONLY }),
+};
+
 export default [
   ...changesPreviewCases,
   { name: "Committing", props: base(mixed, "Update panel", { busy: "commit", rules: changesRules(mixed, null, "Update panel", true) }) },

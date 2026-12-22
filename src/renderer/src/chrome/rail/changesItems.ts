@@ -36,19 +36,23 @@ export type ChangesItem = (
 type Bare<T> = T extends unknown ? Omit<T, "gap"> : never;
 
 /** `against` is the Against group's comparison when the checkout is a
- *  project's (undefined while it loads), absent outside one. */
-export function changesItems(index: GitDiffIndex | null, against?: { compare: CompareResult | null | undefined }, failed = false): ChangesItem[] {
+ *  project's (undefined while it loads), absent outside one. `fixed`: a
+ *  private branch against the one it lands on, whose files are the changes
+ *  too: "No changes" is said only where neither group has any. */
+export function changesItems(index: GitDiffIndex | null, against?: { compare: CompareResult | null | undefined; fixed?: boolean }, failed = false): ChangesItem[] {
   const out: ChangesItem[] = [];
   const group = (items: Bare<ChangesItem>[]) => {
     items.forEach((item, i) => out.push({ ...item, gap: i === 0 && out.length > 0 } as ChangesItem));
   };
   const files = index?.files ?? [];
+  const landing = against?.fixed ? (against.compare ? against.compare.files.length + against.compare.ahead + against.compare.behind > 0 : true) : false;
   // A failed read is said once, over the last good rows; with none it stands alone, never the loading bones.
   if (failed) out.push({ kind: "failed", key: "failed", gap: false });
   if (!index) {
     if (!failed) group([{ kind: "loading", key: "loading" }]);
-  } else if (files.length === 0) group([{ kind: "empty", key: "empty" }]);
-  else {
+  } else if (files.length === 0) {
+    if (!landing) group([{ kind: "empty", key: "empty" }]);
+  } else {
     const staged = files.filter((f) => f.staged);
     const unstaged = files.filter((f) => f.unstaged);
     // A group's heading shows only where two groups meet.
@@ -64,7 +68,7 @@ export function changesItems(index: GitDiffIndex | null, against?: { compare: Co
       ]);
     }
   }
-  if (against) {
+  if (against && (landing || !against.fixed)) {
     const compare = against.compare;
     group([
       { kind: "against", key: "against" },

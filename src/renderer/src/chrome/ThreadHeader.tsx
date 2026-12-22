@@ -22,6 +22,7 @@ import { useThreadMenu } from "./useThreadMenu";
 import { workHeadChunk } from "../surfaces/chunks";
 import { useMasterIds } from "../lib/masterThread";
 import { useOwnNeed } from "../lib/threads/agents";
+import { useTerminalRepo } from "../lib/openedRepos";
 import { useWorkSessionId } from "../lib/workRow";
 import { useWorkView } from "../lib/workSwitch";
 import { shell, useShell } from "../stores/shell";
@@ -144,6 +145,7 @@ export function ThreadHeader({
   // A Work thread in front: no terminal and no project plan, both a code project's.
   const shownId = model.activeId ?? onScreenId;
   const work = useWorkSessionId(shownId);
+  const repo = useTerminalRepo(shownId);
   const { job, step: currentStep, project } = useProjectHeading(shownId);
   const place = job && { workspaceId: job.id, environmentId: job.environmentId };
   const masterIds = useMasterIds();
@@ -223,7 +225,7 @@ export function ThreadHeader({
                 onOpen={() => menu.onOpenChange(model.activeId, true)}
                 running={running}
                 onPauseAll={onPauseAll}
-                terminal={work ? { active: false } : { onShow: onShowTerminal, onNew: onNewTerminal, active: projectTerminalActive }}
+                terminal={work && !repo ? { active: false } : { onShow: onShowTerminal, onNew: onNewTerminal, active: projectTerminalActive }}
                 recent={model.dormant}
                 onOpenRecent={onSelect}
                 archived={archived}

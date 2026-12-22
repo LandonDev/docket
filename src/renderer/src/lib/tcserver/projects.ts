@@ -178,8 +178,12 @@ export function listBranches(workspaceId: string): Promise<BranchList> {
 
 /** The environment whose project or workspace holds `cwd`, if the catalog knows one. */
 export function environmentOfCwd(cwd: string): string | undefined {
-  return projectForCwd(cwd)?.environmentId ?? workspaceByPath(workspaceStore.workspaces, cwd)?.environmentId;
+  return projectForCwd(cwd)?.environmentId ?? workspaceByPath(workspaceStore.workspaces, cwd)?.environmentId ?? checkoutOwner?.(cwd);
 }
+
+let checkoutOwner: ((path: string) => string | undefined) | null = null;
+/** Who knows the host of a private checkout, which no catalog lists (lib/openedRepos.ts). */
+export const setCheckoutOwner = (owner: typeof checkoutOwner): void => void (checkoutOwner = owner);
 
 /** The host a path lives on when only the path is known: the catalog's
  *  owner of it, else this machine (a folder no host has told us about is

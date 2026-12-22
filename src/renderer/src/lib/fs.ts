@@ -1,4 +1,5 @@
 import type { FsFileDigest, FsMedia, GitFileMedia, MediaRange } from "@server/shared/contract-fsgit";
+import type { CompareResult } from "@server/shared/domain";
 import { invoke, invokeOn, open } from "./native";
 
 export type FsEntry = {
@@ -74,12 +75,17 @@ export type GitFileDiff = {
   tooLarge: boolean;
 };
 
-/** `base` picks the left side: the index (default) or HEAD. */
+/** `base` picks the left side: the index (default), HEAD or any ref. */
 export function gitFileDiff(environmentId: string, cwd: string,
   relative: string,
-  base?: "index" | "HEAD",
+  base?: string,
 ): Promise<GitFileDiff> {
   return invokeOn<GitFileDiff>(environmentId, "git_file_diff", { cwd, relative, base });
+}
+
+/** This checkout's branch against `target`: a checkout no project owns (a project's own is `project.compare`). */
+export function gitCompare(environmentId: string, cwd: string, target: string): Promise<CompareResult | null> {
+  return invokeOn<CompareResult | null>(environmentId, "git_compare", { cwd, target });
 }
 
 export type GitLogEntry = {

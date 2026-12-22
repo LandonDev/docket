@@ -32,7 +32,7 @@ async function baseText(path: string, cwd: string, base?: string): Promise<strin
       .catch(() => null);
     return text ?? "";
   }
-  const diff = await gitFileDiff(hostOfCwd(path), cwd, relative).catch(() => null);
+  const diff = await gitFileDiff(hostOfCwd(path), cwd, relative, base).catch(() => null);
   return diff && !diff.binary && !diff.tooLarge ? diff.original : "";
 }
 

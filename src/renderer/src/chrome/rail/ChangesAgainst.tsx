@@ -12,7 +12,8 @@ import { ROW_PRESS } from "@renderer/components/ui/press";
 import { Bones } from "@renderer/components/bones";
 import { cn } from "@renderer/lib/cn";
 import { timeAgo } from "../../lib/format";
-import { notifyGitChanged } from "../../lib/fs";
+import { gitCompare, notifyGitChanged, type GitDiffIndex } from "../../lib/fs";
+import type { ThreadRepo } from "../../lib/openedRepos";
 import { onFileEvent } from "../../lib/projectWatch";
 import {
   fetchBranches,
@@ -72,6 +73,8 @@ export interface AgainstModel {
   onCommitsOpen: (open: boolean) => void;
   onPick: (target: string) => void;
   onMove: (kind: AgainstMove) => void;
+  /** The target is the thread's to land on: named, with nothing to pick or move (`useRepoAgainst`). */
+  fixed?: boolean;
   /** opens a file's diff against the merge base */
   onOpen: (path: string) => void;
 }
@@ -229,6 +232,50 @@ export function useAgainst(projectId: string | null, onOpenDiff: (path: string) 
   };
 }
 
+/** The group for a repo a thread opened to change: its private branch against the branch it lands on, read again with
+ *  every new index (a commit, an edit). Null for a read copy, and while its host cannot say (an older Docket). */
+export function useRepoAgainst(repo: ThreadRepo | undefined, index: GitDiffIndex | null, onOpenDiff: (path: string) => void): AgainstModel | null {
+  const [read, setRead] = useState<{ cwd: string; compare: CompareResult | null } | null>(null);
+  const [commitsOpen, setCommitsOpen] = useState(false);
+  const { cwd, environmentId, target, mode } = repo ?? {};
+  const asks = mode === "write" && !!index;
+  useEffect(() => {
+    if (!asks || !cwd || !environmentId || !target) return;
+    let live = true;
+    const take = (compare: CompareResult | null): void => void (live && setRead({ cwd, compare }));
+    gitCompare(environmentId, cwd, target).then(take, () => take(null));
+    return () => {
+      live = false;
+    };
+  }, [asks, index, cwd, environmentId, target]);
+  if (!cwd || !target || mode !== "write") return null;
+  const compare = read?.cwd === cwd ? read.compare : undefined;
+  if (compare === null) return null;
+  return {
+    fixed: true,
+    current: repo?.branch ?? null,
+    target,
+    locals: [],
+    remotes: [],
+    compare,
+    branchesKnown: false,
+    moving: null,
+    blocked: false,
+    conflicts: null,
+    error: null,
+    commitsOpen,
+    onCommitsOpen: setCommitsOpen,
+    onPick: noop,
+    onMove: noop,
+    onOpen: (path) => {
+      if (!compare) return;
+      const abs = `${dirPrefix(cwd)}${path}`;
+      requestReview(abs, compare.mergeBase);
+      onOpenDiff(abs);
+    },
+  };
+}
+
 /** The group's head: its name, the target picker and the moves, then a
  *  move's error or conflicts and the comparison's loading or "No file differs". */
 export function AgainstHead({ model }: { model: AgainstModel }) {
@@ -245,6 +292,9 @@ export function AgainstHead({ model }: { model: AgainstModel }) {
 
   return (
     <section aria-label="Against" className="flex flex-col">
+      {model.fixed ? (
+        <h3 className="flex h-8 items-center truncate px-2 text-xs font-medium text-muted-foreground">Against {target}</h3>
+      ) : (
       <div className="flex h-8 items-center gap-2 pr-1 pl-2">
         <h3 className="shrink-0 text-xs font-medium text-muted-foreground">Against</h3>
         <Select
@@ -304,6 +354,7 @@ export function AgainstHead({ model }: { model: AgainstModel }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      )}
 
       {shownError ? <p className="px-2 pb-1 text-xs break-words text-destructive">{shownError}</p> : null}
       {conflicts ? (

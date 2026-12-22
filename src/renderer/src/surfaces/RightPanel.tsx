@@ -40,6 +40,8 @@ import { ActivitySection } from "./threads/ActivitySection";
 import { computerChunk, workOutboxChunk } from "./chunks";
 import { resultsListed, useResults } from "../work/outbox/results";
 import { isJobThread, useWorkSession } from "../lib/workRow";
+import { useShownRepo, useThreadRepos, type ThreadRepo } from "../lib/openedRepos";
+import { OWN_CHECKOUT, RepoHead } from "../chrome/rail/RepoHead";
 import { FleetList } from "./threads/fleet/FleetPanel";
 import { NotesBody } from "./threads/NotesPanel";
 import { SessionActionsContext } from "./threadChat";
@@ -258,7 +260,7 @@ export function RightPanel(props: RightPanelProps) {
       dragging={dragging}
       onPointerDown={onPointerDown}
     >
-      <SectionBody section={section} project={facts.project} workspace={facts.workspace} {...props} />
+      <SectionBody section={section} project={facts.project} workspace={facts.workspace} repos={facts.repos} ownCheckout={facts.facts.checkout && !facts.facts.work} {...props} />
     </RightPanelFrame>
   );
 }
@@ -319,7 +321,7 @@ export function RightPanelFrame({
   );
 }
 
-type PanelPlace = { facts: PanelFacts; project: ProjectMeta | undefined; workspace: WorkspaceMeta | undefined };
+type PanelPlace = { facts: PanelFacts; project: ProjectMeta | undefined; workspace: WorkspaceMeta | undefined; repos: readonly ThreadRepo[] };
 
 /** The thread's state as the facts `sectionsFor` reads, and the project (or a loose chat's git workspace) the sections key by. `inPane`: another tab's pane shows the thread, so a subagent has a panel there. */
 function usePanelFacts(session: Session, state: PanelState, inPane: boolean): PanelPlace {
@@ -336,6 +338,9 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
   // Listed while there is a row, and while the read failed, so its red line and Retry have a place to show.
   // A draft in a Work workspace is Work before the host stamps it.
   const work = useWorkSession(session);
+  // The repos it opened (One Docket): Changes and Files show them, a Work thread's too.
+  const repos = useThreadRepos(session.id);
+  const opened = repos.length > 0;
   const job = useSessionMetaValue(session.id, isJobThread) === true;
   const results = resultsListed(useResults(session.environmentId, session.id, (work || job) && !session.parentId));
   // A layout that binds no reviews (the old app) never lists the section.
@@ -362,12 +367,13 @@ function usePanelFacts(session: Session, state: PanelState, inPane: boolean): Pa
       results,
       debug: DEBUG_SECTION || state.debug,
       work,
+      opened,
       review,
       running: runningPort.parts !== null,
     }),
-    [session, work, project, workspace, agents.length, activityShown, activityHeld, computer.exists, computer.loading, computer.live, results, state.section, state.debug, inPane, review],
+    [session, work, opened, project, workspace, agents.length, activityShown, activityHeld, computer.exists, computer.loading, computer.live, results, state.section, state.debug, inPane, review],
   );
-  return { facts, project, workspace };
+  return { facts, project, workspace, repos };
 }
 
 /** A loose chat's workspace when its folder is a git repository: by the thread's workspace id on its host, else by its cwd. */
@@ -383,13 +389,25 @@ function SectionBody({
   section,
   project,
   workspace,
+  repos,
+  ownCheckout,
   session,
   onOpenFile,
   onOpenDiff,
   onOpenSession,
   selectedPath,
-}: RightPanelProps & { section: Section; project: ProjectMeta | undefined; workspace: WorkspaceMeta | undefined }) {
-  const cwd = project?.cwd ?? workspace?.path ?? session.cwd;
+}: RightPanelProps & { section: Section; project: ProjectMeta | undefined; workspace: WorkspaceMeta | undefined; repos: readonly ThreadRepo[]; ownCheckout: boolean }) {
+  const repo = useShownRepo(session.id, repos, ownCheckout) ?? undefined;
+  const cwd = repo?.cwd ?? project?.cwd ?? workspace?.path ?? session.cwd;
+  const ownRepo = useWorkspaces().find((w) => w.id === project?.workspaceId && w.environmentId === project?.environmentId) ?? workspace;
+  const place = repos.length ? (
+    <RepoHead
+      choices={[...(ownCheckout ? [{ id: OWN_CHECKOUT, name: ownRepo?.name ?? project?.name ?? "" }] : []), ...repos.map((r) => ({ id: r.linkId, name: r.name }))]}
+      value={repo?.linkId ?? OWN_CHECKOUT}
+      tip={!repo ? undefined : repo.mode === "read" ? "Read only" : `Lands on ${repo.target}`}
+      onPick={(id) => rightPanel.set(session.id, { repo: id === OWN_CHECKOUT ? "" : id })}
+    />
+  ) : undefined;
   const gitStatuses = useGitFileStatuses(cwd, section === "files");
   const actions = useContext(SessionActionsContext);
   switch (section) {
@@ -422,7 +440,7 @@ function SectionBody({
     case "notes":
       return <NotesBody session={session} />;
     case "changes":
-      return <ChangesPanel cwd={cwd} sessionId={session.id} busy={!!session.busy} selectedPath={selectedPath} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} />;
+      return <ChangesPanel key={cwd} cwd={cwd} repo={repo} place={place} sessionId={session.id} busy={!!session.busy} selectedPath={selectedPath} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} />;
     case "files":
       return (
         <FileTree
@@ -432,6 +450,8 @@ function SectionBody({
           onFileMoved={actions?.onFileMoved}
           onFileDeleted={actions?.onFileDeleted}
           gitStatuses={gitStatuses}
+          place={place}
+          readOnly={repo?.mode === "read"}
         />
       );
     case "build":

@@ -75,6 +75,8 @@ export type ThreadMenuFacts = {
   draft?: boolean;
   /** A Work thread of a workspace, with Work on: Save as a play… (docs/agents/work-plays.md). */
   play?: boolean;
+  /** It works in a repo it opened (lib/openedRepos.ts): Dev server serves that repo, a Work thread's too. */
+  repo?: boolean;
   /** A Work thread or draft (lib/workRow.ts): Work's two types, no Dev server, Resources… only when it has some. */
   work?: boolean;
   /** A job's own thread where it takes every type (lib/workspacePolicy.ts): the Type submenu lists them all. */
@@ -240,7 +242,7 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
     });
     if (on) rows.push({ kind: "item", id: "mac-bridge-rules", label: "Mac approvals…", icon: Lock });
   }
-  if (facts.dev && !facts.work) rows.push({ kind: "item", id: "dev", label: "Dev server", icon: Globe, checked: facts.dev.open });
+  if (facts.dev && (!facts.work || facts.repo)) rows.push({ kind: "item", id: "dev", label: "Dev server", icon: Globe, checked: facts.dev.open });
   // A prototype's way to the page that lists every prototype of its project (docs/LAYOUT.md "Prototypes").
   if (type === "prototype" && facts.projectId && !facts.parentId && !facts.work) rows.push({ kind: "item", id: "prototypes", label: "Prototypes", icon: GalleryHorizontal });
   if (facts.play && !facts.draft) rows.push({ kind: "item", id: "save-play", label: "Save as a play…", icon: ListPlus });

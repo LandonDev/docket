@@ -64,6 +64,7 @@ import { askOnGesture } from "../lib/preconnect";
 import { useKept } from "../lib/keptValue";
 import { macBridgeChunk, messageQueueChunk, sessionReviewChunk } from "./chunks";
 import { useWorkSession } from "../lib/workRow";
+import { useWorkRepo } from "../lib/openedRepos";
 import { useEveryType } from "../lib/workspacePolicy";
 import { hasPendingQuestion } from "../lib/threadStripModel";
 import type { SessionMeta } from "../lib/tcserver/types";
@@ -193,6 +194,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   const workCwd = sessionWorkCwd(session);
   const access = useShownAccess(session);
   const work = useWorkSession(session);
+  const repo = useWorkRepo(session.id);
   // A job's own draft takes every thread type where the layout says so (lib/workspacePolicy.ts); Work Chats keep their two.
   const everyType = useEveryType(session) && work;
   const block = useEnvironmentBlock(session.environmentId);
@@ -294,8 +296,8 @@ export const ThreadComposer = memo(function ThreadComposer({
         ) : undefined
       }
     >
-      {/* A Work thread's files go back through their History, never a turn's diff. */}
-      {work ? null : <SessionReview sessionId={id} cwd={workCwd} enabled={visible} busy={!!session.busy} onOpenDiff={onOpenDiff} />}
+      {/* A job's files go back through their History, never a turn's diff; those of a repo its thread opened go back here. */}
+      {work && !repo ? null : <SessionReview sessionId={id} cwd={repo?.cwd ?? workCwd} enabled={visible} busy={!!session.busy} onOpenDiff={onOpenDiff} />}
     </Composer>
   );
 });

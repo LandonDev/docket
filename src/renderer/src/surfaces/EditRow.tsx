@@ -11,6 +11,7 @@ import type { OpenFileFn } from '../lib/search'
 import type { Block } from '../lib/session'
 import { sessionStore, useLiveEdits } from '../lib/tcserver/store'
 import { isWorkThread } from '../lib/workRow'
+import { inOpenedRepo } from '../lib/openedRepos'
 import { diffChunk } from './chunks'
 import { SurfaceSkeleton } from './SurfaceSkeleton'
 
@@ -164,7 +165,9 @@ export function EditRow({
   const sessionId = useTranscriptSession()
   const environmentId = (sessionId ? sessionStore.environmentOf(sessionId) : undefined) ?? hostOfCwd(filePath ?? cwd ?? '')
   // A Work thread's row: the file and what happened lead; the line totals wait behind Show changes, and no code editor opens here.
-  const work = !!sessionId && isWorkThread(sessionStore.metaOf(sessionId))
+  // A file of a repo the thread opened is code: its row reads and edits as a code thread's, in that checkout.
+  const checkout = inOpenedRepo(sessionId, filePath)
+  const work = !!sessionId && !checkout && isWorkThread(sessionStore.metaOf(sessionId))
 
   // Editing in place: which line the editor opens at, and a bump after a
   // save so the diff re-locates in the file as it is now.
@@ -269,7 +272,7 @@ export function EditRow({
                   >
                     <InlineEditor
                       path={filePath}
-                      cwd={cwd}
+                      cwd={checkout ?? cwd}
                       line={editLine}
                       highlight={addRanges(rows)}
                       onSave={() => {

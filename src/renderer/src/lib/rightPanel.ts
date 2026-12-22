@@ -109,6 +109,8 @@ export type PanelFacts = {
   debug: boolean;
   /** A Work thread (lib/workRow.ts): only `WORK_SECTIONS` are listed, even in a folder inside a repo. */
   work: boolean;
+  /** It opened a repo (lib/openedRepos.ts, One Docket alone): Changes and Files show that checkout, a Work thread's too. */
+  opened?: boolean;
   /** The thread has a review the layout can show (lib/threads/reviewPort.ts): One Docket alone lists Review. */
   review?: boolean;
   /** The layout draws a Running section (lib/runningPort.ts): it is listed for every thread with a panel, in
@@ -122,8 +124,9 @@ export type PanelSections = { sections: Section[]; defaultSection: Section | nul
 export function sectionsFor(facts: PanelFacts): PanelSections {
   if (!facts.root) return { sections: [], defaultSection: null };
   const activity = facts.activity > 0;
-  // A Work thread is a job, not a checkout: no changes, repo tree, build or debugger, even in a repo's folder.
-  const checkout = facts.checkout && !facts.work;
+  // A Work thread is a job, not a checkout: no changes, repo tree, build or debugger, even in a repo's folder. A repo
+  // it opened is one, and brings the two sections that read it.
+  const checkout = (facts.checkout && !facts.work) || !!facts.opened;
   const project = facts.project && !facts.work;
   // One line per section, in the header's order; an area that retires a section deletes its line.
   const sections: Section[] = [];
@@ -174,12 +177,12 @@ export function shownSection(asked: Section | null, available: PanelSections): S
   return available.defaultSection;
 }
 
-export type PanelState = { open: boolean; section: Section | null; width: number; /** "Debug this file" asked for the Debug section on this thread. */ debug: boolean };
+export type PanelState = { open: boolean; section: Section | null; width: number; /** The opened repo Changes and Files show, by its link; unset: the first (lib/openedRepos.ts). */ repo?: string; /** "Debug this file" asked for the Debug section on this thread. */ debug: boolean };
 
 const KEY = "docket.rightPanel";
 const MAX_THREADS = 200;
 
-type Persisted = { width: number; threads: Record<string, { open: boolean; section: Section | null; width?: number; debug?: boolean }> };
+type Persisted = { width: number; threads: Record<string, { open: boolean; section: Section | null; width?: number; repo?: string; debug?: boolean }> };
 
 function clampWidth(width: number): number {
   return Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(width)));
@@ -254,19 +257,20 @@ function paneState(pane: string): PanelState {
   const theirs = stateOf(thread);
   const hit = merged.get(pane);
   if (hit && hit.pane === own && hit.thread === theirs) return hit.state;
-  const state: PanelState = { open: own.open, width: own.width, section: theirs.section, debug: theirs.debug };
+  const state: PanelState = { open: own.open, width: own.width, section: theirs.section, ...(theirs.repo ? { repo: theirs.repo } : {}), debug: theirs.debug };
   merged.set(pane, { pane: own, thread: theirs, state });
   return state;
 }
 
-/** A write through a pane: open and width to the pane, section and debug to the thread it shows. */
+/** A write through a pane: open and width to the pane, section, repo and debug to the thread it shows. */
 function writePane(id: string, patch: Partial<PanelState>): void {
   const pane = paneOf(id);
   const thread = threadOf(pane);
   if (thread === pane) return write(pane, patch);
-  const { section, debug, ...rest } = patch;
+  const { section, repo, debug, ...rest } = patch;
   const memory: Partial<PanelState> = {};
   if (section !== undefined) memory.section = section;
+  if (repo !== undefined) memory.repo = repo;
   if (debug !== undefined) memory.debug = debug;
   if (Object.keys(memory).length) write(thread, memory);
   if (Object.keys(rest).length) write(pane, rest);
@@ -303,6 +307,7 @@ function stateOf(id: string): PanelState {
     open: row?.open ?? false,
     section: row?.section ?? null,
     width: clampWidth(row?.width ?? data.width),
+    ...(row?.repo ? { repo: row.repo } : {}),
     debug: row?.debug ?? false,
   };
   cache.set(id, state);
@@ -313,9 +318,9 @@ function write(id: string, patch: Partial<PanelState>): void {
   const prev = stateOf(id);
   const next: PanelState = { ...prev, ...patch };
   if (patch.width !== undefined) next.width = clampWidth(patch.width);
-  if (next.open === prev.open && next.section === prev.section && next.width === prev.width && next.debug === prev.debug) return;
+  if (next.open === prev.open && next.section === prev.section && next.width === prev.width && next.repo === prev.repo && next.debug === prev.debug) return;
   cache.set(id, next);
-  data.threads[id] = { open: next.open, section: next.section, width: next.width, ...(next.debug ? { debug: true } : {}) };
+  data.threads[id] = { open: next.open, section: next.section, width: next.width, ...(next.repo ? { repo: next.repo } : {}), ...(next.debug ? { debug: true } : {}) };
   if (patch.width !== undefined) data.width = next.width;
   save();
   emit();

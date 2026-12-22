@@ -13,6 +13,7 @@ import { threadsToMarkRead } from "./markRead";
 import { messageListFold } from "./messageListFold";
 import { menuStateSender } from "./native";
 import { menuBarPlace } from "../chrome/MenuBar";
+import { hasOpenedRepo } from "./openedRepos";
 import { rightPanel } from "./rightPanel";
 import { loadLastSeen, seenFloor, subscribeLastSeen } from "./sessionSeen";
 import { sessionStore } from "./tcserver/store";
@@ -74,10 +75,10 @@ export type MenuFacts = {
  */
 export const CODE_ONLY_IDS = ["new_terminal", "toggle_terminal", "go_to_symbol", "show_hierarchy"] as const;
 
-/** The focused thread is a Work thread (lib/workRow.ts), by its row. */
+/** The focused thread is a Work thread (lib/workRow.ts), by its row, and has opened no repo: it has no code to act on. */
 export function workThreadInFront(): boolean {
   const focusedId = rightPanel.focused();
-  return !!focusedId && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), workspaceStore.getSnapshot().workspaces);
+  return !!focusedId && !hasOpenedRepo(focusedId) && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), workspaceStore.getSnapshot().workspaces);
 }
 
 /**
@@ -179,7 +180,7 @@ function readFacts(dock: { dockOpen: boolean; dockUsable: boolean }, caret?: Eve
     editing: caret !== undefined ? editorHeld(caret) : typeof document === "undefined" ? [] : editorHeld(document.activeElement),
     live: liveFocused(caret !== undefined ? caret : typeof document === "undefined" ? null : document.activeElement) || pageFocused(),
     fullScreen: fullWindowTarget() ? "open" : canFullScreen() ? "ready" : undefined,
-    workThread: !!focusedId && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), catalog.workspaces),
+    workThread: !!focusedId && !hasOpenedRepo(focusedId) && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), catalog.workspaces),
   };
 }
 

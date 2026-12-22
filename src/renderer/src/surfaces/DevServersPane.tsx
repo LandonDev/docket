@@ -10,6 +10,7 @@ import { devPane, useDevPane } from "../lib/devPane";
 import { serverGroups, shownServer, useDevTab, useDockProject, useLiveDevServers, type LiveServer } from "../lib/devServers";
 import { findProjectTerminal, selectDockTerminal, withDockOpen, withDockSize } from "../lib/projectTerminal";
 import { useProjects } from "../lib/tcserver/workspaces";
+import { useWorkRepo } from "../lib/openedRepos";
 import { dockCwdOf, useActivePane, useProject } from "../stores/project";
 import { terminals, useTerminals } from "../stores/terminals";
 import { DevConsole } from "./DevConsole";
@@ -40,9 +41,14 @@ export function DevServersPane({
   const shown = shownServer(servers, picked);
   const { cwd, dock } = useCurrentDock();
   const dev = useDevTab(cwd);
-  const project = useDockProject(cwd);
+  const active = useActivePane().active;
+  // A job's thread works in the repo it opened: that repo's servers, not its job folder's (none).
+  const repo = useWorkRepo(active?.id);
+  const docked = useDockProject(cwd);
+  const projects = useProjects();
+  const project = repo ? projects.find((p) => p.id === repo.projectId && p.environmentId === repo.environmentId) : docked;
   const starter = useDevStarter(project?.id ?? null);
-  const activeCwd = useActivePane().active?.cwd;
+  const activeCwd = active?.cwd;
 
   // One height for the dock: the pane takes the terminals' before paint.
   useLayoutEffect(() => {
