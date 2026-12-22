@@ -274,9 +274,9 @@ describe("a plan that begins once the batch above it has", () => {
     const plan = { ...smallPlan(), itself: true as const };
     const above = view(answerOf(plan, { begins: "starter" }), fixtureFacts());
     expect(above).toMatchObject({ above: true, press: null, roundOnly: null, started: false });
-    expect(above.rounds.map((round) => round.starts)).toEqual(["When the batch above begins", "On your word"]);
+    expect(above.rounds.map((round) => round.starts)).toEqual(["After the batch above", "On your word"]);
     expect(view(answerOf(plan, { begins: "ask" }), fixtureFacts())).toMatchObject({ above: false, press: { label: "Start" } });
     // One round draws no heading, so its facts say it.
-    expect(view(answerOf({ ...oneRoundPlan(), itself: true as const }, { begins: "starter" }), fixtureFacts()).facts.at(-1)).toBe("starts when the batch above begins");
+    expect(view(answerOf({ ...oneRoundPlan(), itself: true as const }, { begins: "starter" }), fixtureFacts()).facts.at(-1)).toBe("starts after the batch above");
   });
 });

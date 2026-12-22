@@ -2496,8 +2496,7 @@ press that starts it where it waits for him. The host keeps the plan and decides
   master's standing rules (`effectiveOf`), the end steps, the computers'
   names (planModel.ts, pure, under test).
 - **A plan that begins by itself** (run-plan.md "Beginning") arrives started and folded; Start is drawn only where
-  it waits for him. One that waits for the batch above its master stands folded too: round one reads "When the batch
-  above begins" (the answer's `begins`).
+  it waits for him. One that waits for the batch above its master stands folded too: round one reads "After the batch above" (the answer's `begins`).
 - **How it reads.** Columns Thread, Model, Review, Computer. A heading per
   round, with its count and when it starts: With Start, When round N is
   done, On your word; a plan of one round has no heading. A round of more

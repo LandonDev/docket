@@ -40,7 +40,7 @@ export const roundWord = (index: number): string => `Round ${index + 1}`;
  * batch above its master has.
  */
 export function startsWords(begins: RoundBegins, index: number, above = false): string {
-  if (index === 0) return above ? "When the batch above begins" : "With Start";
+  if (index === 0) return above ? "After the batch above" : "With Start";
   return begins === "press" ? "On your word" : `When round ${index} is done`;
 }
 
