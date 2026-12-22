@@ -95,18 +95,87 @@ describe('listReviews', () => {
   it('watchReviews says each change at once to `moved`, before the wait, and not a tick that moves nothing', () => {
     const db = new DatabaseSync(':memory:')
     let onMetaCb!: (m: SessionMeta) => void
-    let onNotesCb!: () => void
-    let moved = 0
+    let onNotesCb!: (archived?: boolean) => void
+    const moved: boolean[] = []
     let sent = 0
-    const off = watchReviews(db, { onMeta: (cb) => ((onMetaCb = cb), () => {}), onNotes: (cb) => ((onNotesCb = cb), () => {}) }, () => void sent++, 60_000, () => void moved++)
+    const off = watchReviews(db, { onMeta: (cb) => ((onMetaCb = cb), () => {}), onNotes: (cb) => ((onNotesCb = cb), () => {}) }, () => void sent++, 60_000, (wide) => void moved.push(wide))
     const base = { id: 's1', status: 'running', archived: false, treeHasLiveWork: false } as SessionMeta
     onMetaCb(base)
     onMetaCb({ ...base, activity: 'Step 2' })
-    expect(moved).toBe(1)
+    expect(moved).toHaveLength(1)
     onNotesCb()
     onMetaCb({ ...base, status: 'idle' })
-    expect(moved).toBe(3)
+    // An unarchived thread's first word, its notes and its status are the noise a watcher's own read decides.
+    expect(moved).toEqual([false, false, false])
     expect(sent).toBe(0)
+    off()
+  })
+
+  /** The watch over a real rounds table, with each source's hook in hand. */
+  function watching() {
+    const db = new DatabaseSync(':memory:')
+    const rounds = roundsFor(db)
+    const hooks = { meta: (_: SessionMeta): void => {}, notes: (_?: boolean): void => {}, removed: (_: string[]): void => {} }
+    const moved: boolean[] = []
+    const off = watchReviews(
+      db,
+      { onMeta: (cb) => ((hooks.meta = cb), () => {}), onNotes: (cb) => ((hooks.notes = cb), () => {}), onRemoved: (cb) => ((hooks.removed = cb), () => {}) },
+      () => {},
+      60_000,
+      (wide) => void moved.push(wide)
+    )
+    const thread = (extra: Partial<SessionMeta> = {}) => ({ id: 'child', status: 'running', archived: false, treeHasLiveWork: false, masterId: 'm', createdAt: 1, ...extra }) as SessionMeta
+    return { rounds, hooks, moved, off, thread }
+  }
+
+  it('a master’s reader out on a child that is then archived is a wide change at each step', () => {
+    const { rounds, hooks, moved, off, thread } = watching()
+    hooks.meta(thread())
+    moved.length = 0
+    // The master's readers go out on the child (rounds.ts tells `onReading`).
+    let readings = 0
+    rounds.onReading(() => void readings++)
+    ;(rounds as unknown as { readingListeners: Set<(ids: string[]) => void> }).readingListeners.forEach((listener) => listener(['child']))
+    expect(readings).toBe(1)
+    expect(moved).toEqual([true])
+    // The child is archived: the list of unarchived threads loses it, and the Reviews page still shows it.
+    hooks.meta(thread({ archived: true }))
+    expect(moved).toEqual([true, true])
+    // Put back: wide too.
+    hooks.meta(thread({ archived: false }))
+    expect(moved).toEqual([true, true, true])
+    off()
+  })
+
+  it('a round written for an archived thread (a job closed on archive) is a wide change', () => {
+    const { rounds, moved, off, thread } = watching()
+    // The engine's kept round goes through the same `save` a master's round does on a job's close.
+    rounds.kept(thread({ archived: true }), { review_id: 'r1', by: 'master', how: 'reviewer', began_at: 10, ended_at: 20, fixed_at: null, scores: [], low: null, passed: null } as never)
+    expect(moved).toEqual([true])
+    off()
+  })
+
+  it('an archived thread’s status that settles to idle, and its notes, are wide changes; an unarchived one’s are not', () => {
+    const { hooks, moved, off, thread } = watching()
+    hooks.meta(thread({ archived: true, status: 'running' }))
+    hooks.meta(thread({ archived: true, status: 'idle' }))
+    hooks.notes(true)
+    expect(moved).toEqual([true, true, true])
+    hooks.meta(thread({ id: 'other', status: 'running' }))
+    hooks.meta(thread({ id: 'other', status: 'idle' }))
+    hooks.notes(false)
+    expect(moved).toEqual([true, true, true, false, false, false])
+    off()
+  })
+
+  it('a thread deleted or moved away is a wide change, and one that comes back says its first word again', () => {
+    const { hooks, moved, off, thread } = watching()
+    hooks.meta(thread({ status: 'idle' }))
+    hooks.removed(['child'])
+    expect(moved).toEqual([false, true])
+    // Landed here again with the status it left with: without the removal that word was the one last seen, and silent.
+    hooks.meta(thread({ status: 'idle' }))
+    expect(moved).toEqual([false, true, false])
     off()
   })
 })

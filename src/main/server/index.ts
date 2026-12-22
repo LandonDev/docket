@@ -4664,7 +4664,19 @@ export async function startServer(
   const reviewsLists: ReviewsLists = new ReviewsLists({
     read: (params) => joinRounds(reviewsDeps, reviewsEngine.list(params), params),
     // A review read from the recorded rounds moves with a round, a master's read or a thread's status.
-    listen: (moved, tell) => watchReviews(db, { onMeta: (listener) => registry.onMeta(listener), onNotes: (listener) => registry.notes.onChange(() => listener()) }, tell, 1_000, moved)
+    // A thread deleted or moved away takes its rows with it by plain SQL and sends no meta: `onRemoved` says so.
+    listen: (moved, tell) =>
+      watchReviews(
+        db,
+        {
+          onMeta: (listener) => registry.onMeta(listener),
+          onNotes: (listener) => registry.notes.onChange((id) => listener(!!registry.rowOf(id)?.archived)),
+          onRemoved: (listener) => registry.onRemoved(listener)
+        },
+        tell,
+        1_000,
+        moved
+      )
   })
   const reviewStore = tellingWrites(createReviewStore(db), () => reviewsLists.wrote())
   // While the engine reviews a thread, the forecast's guesser stands down for it (eta/rounds.ts, reviews/seats.ts).
@@ -7134,7 +7146,11 @@ export async function startServer(
             break
           case 'reviews.history': {
             const kept = reviewStore.list({ scope: 'workspace', id: req.params.workspaceId, limit: req.params.limit ?? REVIEW_HISTORY_LIMIT })
-            sendFrame({ id: req.id, ok: true, result: reviewHistory(reviewsDeps, kept, req.params) })
+            const history = reviewHistory(reviewsDeps, kept, req.params)
+            // The Reviews page reads this again on `reviews-changed`, and the host holds no copy to compare: this
+            // socket is told of the next burst whatever its list says (reviews/listCache.ts).
+            reviewsLists.readWide(reviewsWatcher)
+            sendFrame({ id: req.id, ok: true, result: history })
             break
           }
           case 'reviews.view': {

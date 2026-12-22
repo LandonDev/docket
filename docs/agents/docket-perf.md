@@ -209,8 +209,9 @@ What a host does with no one asking: syncs, pushes, git polls and the answers a 
   `liveIdsOf`, on each scheduler pass and each facts snapshot) reads the index's rows (`listRaw`), never `list`,
   which decorates every thread (about 50 ms on the box).
 - **Reads the windows and the other computers repeat** (2026-12-22, from the box's stall log of 2026-12-21).
-  `reviews.list`: one held answer for every window between two changes and a push only to a socket whose answer
-  moved (docs/agents/reviews.md "What a read costs"); before, each window read once a second while threads worked,
+  `reviews.list`: one held answer for every window between two changes; the status noise of unarchived threads
+  pushes only to a socket whose own read moved, and every other change to all (docs/agents/reviews.md "What a read
+  costs"); before, each window read once a second while threads worked,
   17.7 ms a read on the seeded store before the forecast's part. `resources.listAll`: answered from the ledger's
   held rows in the normal lane (docs/agents/interactive-lane.md); the table read was 0.47 ms and its wait in the
   bulk lane up to 20 s. `harness.manifest` and `harness.commit`: a link-up or nudge with nothing changed only

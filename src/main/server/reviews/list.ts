@@ -183,19 +183,33 @@ export function reviewView(deps: ReviewsDeps, sessionId: string, kept?: { newest
 }
 
 /**
- * Tell `send` when some thread's review may have moved: a round written, a master's read, a thread's status.
- * `moved` hears each such change at once, before the wait: a held answer is dropped there (listCache.ts).
+ * Tell `send` when some thread's review may have moved: a round written, a master's read, a note, a thread's status,
+ * a thread deleted or moved away. `moved` hears each such change at once, before the wait, so a held answer is
+ * dropped there (listCache.ts). It also hears whether the change is `wide`:
+ *
+ *  - wide: a round, a master's read, a thread gone, a thread archived or put back, and any change to an archived
+ *    thread or its notes. These move reads the host does not hold (the Reviews page reads archived threads over 90
+ *    days, `reviews.history`), so every watcher is told.
+ *  - not wide: the status, tree work or notes of an unarchived thread, and a thread's first word (a new thread, or
+ *    one landed from another computer with its rows). With 50 threads at work that is one a second, and most move
+ *    no review: a watcher is told only when a read of its own moved.
  */
 export function watchReviews(
   db: DatabaseSync,
-  sources: { onMeta: (listener: (meta: SessionMeta) => void) => () => void; onNotes: (listener: () => void) => () => void },
+  sources: {
+    onMeta: (listener: (meta: SessionMeta) => void) => () => void
+    /** A thread's notes changed; `archived` when the thread is. */
+    onNotes: (listener: (archived?: boolean) => void) => () => void
+    /** Threads deleted or moved to another computer: their rows go with no meta and by plain SQL (sessionMove.ts). */
+    onRemoved?: (listener: (ids: string[]) => void) => () => void
+  },
   send: () => void,
   wait = 1_000,
-  moved?: () => void
+  moved?: (wide: boolean) => void
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
-  const soon = () => {
-    moved?.()
+  const soon = (wide: boolean) => {
+    moved?.(wide)
     timer ??= setTimeout(() => {
       timer = null
       send()
@@ -204,15 +218,27 @@ export function watchReviews(
   const seenMeta = new Map<string, string>()
   const onMeta = (meta: SessionMeta) => {
     // Only status, archive, or tree-work transitions can move a review's state; ignore streaming activity/text ticks.
-    const sig = `${meta.status}|${meta.archived ? 1 : 0}|${meta.treeHasLiveWork ? 1 : 0}`
-    if (seenMeta.get(meta.id) === sig) return
+    const archived = meta.archived ? 1 : 0
+    const sig = `${archived}|${meta.status}|${meta.treeHasLiveWork ? 1 : 0}`
+    const before = seenMeta.get(meta.id)
+    if (before === sig) return
     seenMeta.set(meta.id, sig)
-    soon()
+    soon(archived === 1 || (before !== undefined && !before.startsWith(`${archived}|`)))
   }
   const rounds = roundsFor(db)
-  const offs = [rounds.onRound(soon), rounds.onReading(soon), sources.onNotes(soon), sources.onMeta(onMeta)]
+  const offs = [
+    rounds.onRound(() => soon(true)),
+    rounds.onReading(() => soon(true)),
+    sources.onNotes((archived) => soon(archived === true)),
+    sources.onMeta(onMeta),
+    sources.onRemoved?.((ids) => {
+      // One that comes back (a move here again) says its first word again, though its status is the one it left with.
+      for (const id of ids) seenMeta.delete(id)
+      soon(true)
+    })
+  ]
   return () => {
     if (timer) clearTimeout(timer)
-    for (const off of offs) off()
+    for (const off of offs) off?.()
   }
 }

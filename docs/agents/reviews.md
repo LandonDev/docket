@@ -80,7 +80,8 @@ each thread's newest review read from its rounds where none is kept, live first:
 scope's over 7 (`all` is the whole host, `open` the live ones). `reviews.view {sessionId}` (src/shared/contract-reviewView.ts)
 answers one thread's review with its rounds for its panel: a kept review mapped by `viewOf`, else its rounds. `watch` pushes `reviews-changed`
 (no payload) at most once a second when a round is written, a master's readers move, a status line or a thread's
-state changes, and only to a socket whose own answer moved. The host feature words are `reviews` and `reviews.view`;
+state changes; for the status noise of unarchived threads, only to a socket whose own read moved ("Who reads the
+push, and who is told" below). The host feature words are `reviews` and `reviews.view`;
 the relay passes both reads as `link`.
 
 **What a read costs** (src/main/server/reviews/listCache.ts, `ReviewsLists`). A window watches
@@ -88,15 +89,42 @@ the relay passes both reads as `link`.
 every watching socket, so with 50 threads at work each window asked once a second and got the same answer nearly
 every time: 566 asks of 500 to 750 ms in the stall log's two hours of 2026-12-21. Now the host holds one answer for
 each set of params (scope, id, open, limit) until something that can move it happens: a round, a master's read, a
-note, a thread's status, archive or tree work (`watchReviews`' `moved`), or a write to a kept review (`tellingWrites`
-wraps every write of the store, `REVIEW_WRITES`; the engine's `changed` too). Every window that asks between two
-changes shares one read. After a burst the host reads each watcher's answer once, compares it as text with the one
-that socket last got, and tells only the sockets whose answer differs; what a socket "got" moves only when it asks,
-so a window whose read failed is told again at the next burst. A read that throws holds nothing. An answer is held
-60 s at most (`REVIEWS_HOLD_MS`): a list of many threads reads the last seven days, so a review leaves it as the
-clock passes with no write to say so. On a seeded store (23,000 threads, 600 with rounds in the week) a read is
-17.7 ms without the forecast's part, and a held ask is under a microsecond. The window still reads on a push and on
-`resync`; it has no poll.
+note, a thread's status, archive or tree work, a thread deleted or moved to another computer (`registry.onRemoved`:
+a move drops its review rows with plain SQL and sends no meta), all heard by `watchReviews`' `moved`; and a write
+to a kept review through the store (`tellingWrites` wraps every write method, `REVIEW_WRITES`; the engine's
+`changed` too). A thread that lands here from another computer brings its rows by plain SQL too and then says its
+first word (`registry.arrived`), which drops the held answer as any thread's does. Every window that asks between
+two changes shares one read. A read that throws holds nothing. An answer is held 60 s at most (`REVIEWS_HOLD_MS`):
+a list of many threads reads the last seven days, so a review leaves it as the clock passes with no write to say so.
+On a seeded store (23,000 threads, 600 with rounds in the week) a read is 17.7 ms without the forecast's part, and
+a held ask is under a microsecond.
+
+**Who reads the push, and who is told.** `reviews-changed` has two readers, both in One Docket, both on the socket
+whose reviews store asked `watch`; neither has a poll:
+
+- the reviews store (oneDocket/features/reviews/store.ts) reads `reviews.list {scope: 'all'}` again: unarchived
+  threads, seven days, 200 at most. A thread's panel reads `reviews.view` again when its summary in that store
+  moves.
+- the Reviews page (workspaceReviews.ts `follow`) reads `reviews.history` again: archived threads too, 90 days,
+  500 at most, every round. The host holds no copy of that answer.
+
+So a change can move the page's read and not the list. After a burst (at most once a second) the host tells:
+
+- **every watcher**, when the burst held a wide change (`watchReviews`): a round written, a master's read, a thread
+  deleted or moved away, a thread archived or put back, any status or note of an archived thread, and the engine's
+  own change at once;
+- else, for the status, tree work and notes of unarchived threads (one a second with 50 threads at work, and most
+  move no review): **a watcher whose list differs** from the one it last got, read once for all of them and
+  compared as text; what a socket "got" moves only when it asks, so a window whose read failed is told again at
+  the next burst;
+- and **a socket that read `reviews.history`** (`readWide`), whatever its list says: at the next burst however
+  long after, then at every burst for five minutes (`REVIEWS_WIDE_MS`), so a page whose next read failed is told
+  again; an open page reads again on each push and so is always told. A page since closed costs its window five
+  minutes of pushes. A page whose reads fail for five minutes on a live socket shows that computer as not answering,
+  with Retry.
+
+A new reader of the push that reads anything but `reviews.list` must say so to the host as `reviews.history` does,
+or it will miss the noise class. The window still reads on a push and on `resync`; it has no poll.
 
 ### The words
 
