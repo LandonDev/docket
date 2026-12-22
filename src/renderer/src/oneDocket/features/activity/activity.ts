@@ -34,7 +34,7 @@ export const threadKey = ({ host, sessionId }: ThreadRef): string =>
     : `["thread","${host}","${sessionId}"]`
 /** What a press of Clear puts away on a thread's host: its own need at the status it holds, its held sends by id
  *  (one record, `session.clearNeed`), and on a master the items it raised (`batch.clearNeed`, one call each).
- *  `kept` is why the mark stands for something Clear does not put away: a failure his look at the board puts away, a sign-in card, or
+ *  `kept` is why the mark stands for something Clear does not put away: a failure told on its board (its seen mark is not Clear's), a sign-in card, or
  *  a thread of its batch this window has no row for. */
 export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[]; items?: readonly RaisedItem[]; kept?: 'failed' | 'signIn' | 'far' }
 

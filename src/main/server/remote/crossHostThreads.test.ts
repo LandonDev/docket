@@ -1433,9 +1433,10 @@ describe('CrossHostThreads: a batch thread here landing', () => {
     expect(cut[0]!.length).toBeLessThanOrEqual(500)
     expect(cut[0]).toMatch(/^word word .* word…$/)
     expect(cut[1]).toBe('short')
-    report(Array.from({ length: 230 }, (_, at) => `commit ${at}`))
+    // newest first, as git log lists them
+    report(Array.from({ length: 230 }, (_, at) => `commit ${230 - at}`))
     expect(lastLanding().subjects).toHaveLength(200)
-    expect(lastLanding().subjects.at(-1)).toBe('commit 229')
+    expect(lastLanding().subjects[0]).toBe('commit 230')
     // The receipt kept for a read after a lost report says where it landed too.
     svc.keepLanded(session, { sha: 'abd', branch: 'free', target: 'master', subjects: [] })
     expect(await svc.handle('thread.check', { caller: owner, args: { sessionId } }, ctx)).toMatchObject({ landed: { sha: 'abd', repo: 'LandonDev/docket' } })
