@@ -212,7 +212,10 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
           specDigest(current.spec) !== specDigest(addon.spec) || !visibleAddons(deps.addons, scope).some(r => r.id === addon.id) ||
           (granted && !job))
         throw new Error('This workspace cannot use that server.')
-      return { work: true, workspaceGrant: granted, homeRule }
+      // A job's own row called across the link (a project thread, a code thread the job started) waits for his press
+      // alone when held, as a granted global row does: no earned grant or automatic approval releases it there.
+      const across = !!named && addon.workspaceId !== null && addons.workMarks(addon.id)?.role !== 'lifeos'
+      return { work: true, workspaceGrant: granted || across, homeRule }
     }
     const door = deps.addonHost.setGate({ ...gate, async decide(call) {
       if (!call.sessionId) return gate.decide(call)

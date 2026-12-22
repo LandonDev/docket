@@ -331,6 +331,16 @@ once it is not: a call of his server is refused and the next turn restarts
 the CLI once, on the fence its start then records. A stand-in reads these from the job's home at
 each start; a home that does not answer reads as fenced.
 
+An add-on a job owns (a row a thread of the job added with `addon_add`, or
+he added for that workspace) reaches every thread that carries the job:
+its own threads, its project threads and the code threads it started
+(addons/scope.ts, the linked scope), under the job's tool rules, and it
+shadows a global row of its name there as in the job's own threads. It
+goes when the link does. It does not reach a thread that carries no job: a
+plain repo thread's add-on calls run with no hold, so the job's rules
+would be skipped. With one kind of thread on, a thread started in a linked
+repo carries its job.
+
 A global add-on he marked for every job (`addons.for_work`) has the same
 switch: off for one workspace stands over the mark while that workspace is
 not fenced. Fenced, the mark alone decides and the row has no switch. The
