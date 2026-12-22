@@ -72,6 +72,8 @@ describe("a prototype's looks on its board row", () => {
   it('a look pinned and a pick each push the row once', async () => {
     const w = world()
     await w.digests.board('m', () => ({}) as never)
+    // The first board now returns before its child tail reads. Drain the stubbed reads.
+    await new Promise<void>((resolve) => setImmediate(resolve))
     w.set({ sessionId: 'p', looks: [look('a')], picks: [] })
     await Promise.resolve()
     w.digests.flush()

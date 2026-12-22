@@ -11,6 +11,23 @@ import { BoxVideo, PASTE_CLEAR_MS, VIEWER_USE_MS, boxTag, type BoxVideoDeps } fr
 
 afterEach(() => vi.useRealTimers())
 
+// The test owns the engine too. A real socket to a made-up port can close
+// the second viewer while the first viewer's engine is still closing.
+vi.mock('ws', () => ({
+  WebSocket: class extends EventTarget {
+    readyState = 1
+    once() {}
+    send() {}
+    close() {
+      this.readyState = 2
+      queueMicrotask(() => {
+        this.readyState = 3
+        this.dispatchEvent(new Event('close'))
+      })
+    }
+  }
+}))
+
 class FakeSocket implements ViewerSocket {
   bufferedAmount = 0
   closed: { code: number; reason: string } | null = null
@@ -269,10 +286,10 @@ describe('the box browser as a source of video', () => {
     await r.ask('sub')
     const second = r.join()
     socket.close(1000, '')
-    expect(r.leases[0].released).toBe(1)
+    await expect.poll(() => r.leases[0].released).toBe(1)
     expect(r.stage.watching).toBe('A')
     second.close(1000, '')
-    expect(r.leases[1].released).toBe(1)
+    await expect.poll(() => r.leases[1].released).toBe(1)
     expect(r.stage.watching).toBeNull()
   })
 

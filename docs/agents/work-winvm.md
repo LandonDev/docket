@@ -361,7 +361,8 @@ set up, or Work off. On a machine not awake the call answers at once: he holds t
 press, the wake runs on, and his streams take his input once it is awake (a Hand back meanwhile lets it go; a failed
 wake frees both and says its cause in the state). A wake outlasts a caller's deadline: the owner's took 42 s under a
 load of 20 on 1.0.382, past the window's 30 s, and Take over failed with a bare timeout. The window's
-`work.winvm.wake` waits on the keeper's own bound (660 s, transport.ts `LONG_WRITES`), never the read's 30 s. Take over: the lease is his (`ownerDrives`: every thread's call refused, the turned-away threads
+`work.winvm.wake` waits on the keeper's own bound (660 s, transport.ts `LONG_WRITES`). Take over uses that same
+deadline for waking Windows. Its 12 s control check starts once Windows answers. The lease is his (`ownerDrives`: every thread's call refused, the turned-away threads
 noted, and the thread that held the machine noted with them, since its session is about to be stopped), the keeper
 holds the machine awake (`setDriving`), his streams take his input, then every thread's session on the VM is
 stopped. Hand back: his keys let go, the guest's clipboard put back (B9), the keeper and the lease freed, and the

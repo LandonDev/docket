@@ -47,6 +47,8 @@ describe("a board row's subagents' times", () => {
     const w = world()
     // A board is open: its rows have been read once.
     await w.digests.board('m', () => ({}) as never)
+    // The first board now returns before its child tail reads. Drain the stubbed reads.
+    await new Promise<void>((resolve) => setImmediate(resolve))
     w.times.set('a', { kid: { at: 9_000_000, asOf: 1_000_000 } })
     // The estimator names the subagent and every thread above it: the subagent is no row, its thread is.
     w.digests.waitsMoved(['kid', 'a'])

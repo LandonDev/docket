@@ -5,6 +5,7 @@ import { screenDriveLine } from "@server/shared/video/screen";
 import { computerSessionsStore } from "./computerSessions";
 import { isConnectionFailure } from "./connection/link";
 import { registry } from "./connection/registry";
+import { requestTimeoutMs } from "./connection/transport";
 import { awaitHandBack, cancelHandBack, trackHandBack } from "./driveHold";
 import { SCREEN_REFUSED_MS, setScreenDriving, setScreenRefused } from "./screens";
 import type { ComputerTile } from "./computers";
@@ -22,7 +23,7 @@ import type { ComputerTile } from "./computers";
 /** Stated deadline for a Take over press (excluding waking a resting VM). */
 export const TAKE_OVER_TIMEOUT_MS = 12_000;
 /** Maximum time allowed to wake a resting Windows VM before the Take over handshake starts. */
-export const VM_WAKE_TIMEOUT_MS = 30_000;
+export const VM_WAKE_TIMEOUT_MS = requestTimeoutMs("work.winvm.wake");
 /** Backoff delays between internal retries of transient `computer.drive` failures. */
 export const TAKE_OVER_RETRY_MS: readonly number[] = [300, 800];
 /** If the host's `computer` push hasn't confirmed `driver: 'owner'` in this time, read `computer.sessions` once. */

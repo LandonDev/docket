@@ -6,7 +6,24 @@ import type { HostState } from "@server/shared/hostState";
 import { restingVm, restingVmTiles, type VmState } from "./winvmWake";
 import { registry } from "./connection/registry";
 import { Transport, type SocketLike } from "./connection/transport";
-import { BOX_BROWSER_BUNDLE } from "./computerSessions";
+import { BOX_BROWSER_BUNDLE, computerSessionsStore } from "./computerSessions";
+import { resetTakeOver } from "./takeOver";
+
+// These tests use the real takeover sequence. Supply the viewer that confirms
+// a live drive feed and publish the host's session update when it grants control.
+vi.mock("./video/streams", () => ({
+  videoStreams: { prepareDrive: vi.fn(), waitForDrive: async () => ({ ok: true }) },
+}));
+
+function confirmDrive(session: ComputerSessionRow) {
+  computerSessionsStore.setState({ byHost: { box: [{ ...session, driver: "owner" }] } });
+}
+
+afterEach(() => {
+  resetTakeOver();
+  computerSessionsStore.setState({ byHost: {} });
+  vi.restoreAllMocks();
+});
 
 const row = (over: Partial<ComputerSessionRow> & { threadId: string }): ComputerSessionRow => ({
   since: 1,
@@ -114,7 +131,12 @@ describe("every computer being driven now", () => {
 
   it("takes over and hands back in one call each, naming the pane's page: the host stops what drove it", async () => {
     const calls: unknown[] = [];
-    const spy = vi.spyOn(registry, "link").mockImplementation(() => ({ request: async (method: string, params: unknown) => void calls.push([method, params]) }) as never);
+    vi.spyOn(registry, "link").mockImplementation(() => ({
+      request: async (method: string, params: { driver: string }) => {
+        calls.push([method, params]);
+        if (params.driver === "owner") confirmDrive(row({ threadId: "root", apps: chromium }));
+      },
+    }) as never);
     const paneOf = (id: string): string => (id === "sub" ? "root" : id);
     const tiles = computerTiles({ box: [row({ threadId: "sub", apps: chromium }), row({ threadId: "b2", apps: chromium })] }, titleOf, nameOf, mac, paneOf);
     const tile = tiles.find((t) => t.pane === "root")!;
@@ -125,7 +147,6 @@ describe("every computer being driven now", () => {
       ["computer.drive", { computer: "browser:root", driver: "owner" }],
       ["computer.drive", { computer: "browser:root", driver: "agent" }],
     ]);
-    spy.mockRestore();
   });
 
   it("names each tile's computer, and says when nothing drives it", () => {
@@ -216,7 +237,12 @@ describe("the Windows VM", () => {
 
   it("is woken by Take over before the wheel is asked for, so one press takes over whatever its state", async () => {
     const calls: string[] = [];
-    vi.spyOn(registry, "link").mockReturnValue({ request: async (method: string) => void calls.push(method) } as never);
+    vi.spyOn(registry, "link").mockReturnValue({
+      request: async (method: string) => {
+        calls.push(method);
+        if (method === "computer.drive") confirmDrive(vm());
+      },
+    } as never);
     await takeOver(restingVmTiles({ box: at("asleep") }, [], nameOf)[0]);
     expect(calls).toEqual(["work.winvm.wake", "computer.drive"]);
     vi.restoreAllMocks();
@@ -233,7 +259,7 @@ describe("the Windows VM", () => {
       const open = t.open();
       socket.onmessage?.({ data: JSON.stringify({ push: "hello", environmentId: "box", contract: 3, caps: [] }) });
       await open;
-      vi.spyOn(registry, "link").mockReturnValue({ request: (m: string, p: unknown) => t.request(m, p) } as never);
+      vi.spyOn(registry, "link").mockReturnValue({ request: (m: string, p: unknown, options?: { timeoutMs?: number }) => t.request(m, p, options) } as never);
       const answer = (method: string, frame: { ok: true; result: unknown } | { ok: false; error: string }) =>
         socket.onmessage?.({ data: JSON.stringify({ id: sent.find((s) => s.method === method)!.id, ...frame }) });
       return { sent: () => sent.map((s) => s.method), answer };
@@ -252,7 +278,9 @@ describe("the Windows VM", () => {
       expect(box.sent()).toEqual(["work.winvm.wake"]);
       box.answer("work.winvm.wake", { ok: true, result: { state: "awake" } });
       await vi.advanceTimersByTimeAsync(0);
+      await vi.dynamicImportSettled();
       expect(box.sent()).toEqual(["work.winvm.wake", "computer.drive"]);
+      confirmDrive(vm());
       box.answer("computer.drive", { ok: true, result: { computer: "vm:windows", driver: "owner" } });
       await press;
       expect(done).toBe(true);
@@ -263,7 +291,7 @@ describe("the Windows VM", () => {
       const press = takeOver(restingVmTiles({ box: at("asleep") }, [], nameOf)[0]).catch((err: Error) => err.message);
       await vi.advanceTimersByTimeAsync(50_000);
       box.answer("work.winvm.wake", { ok: false, error: "The service in the Windows VM did not answer." });
-      expect(await press).toBe("The service in the Windows VM did not answer.");
+      expect(await press).toBe("The service in the Windows VM did not answer");
       expect(box.sent()).toEqual(["work.winvm.wake"]);
     });
   });
