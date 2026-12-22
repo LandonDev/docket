@@ -776,7 +776,8 @@ own window, and a key whose roots hold it, admin or not.
   next free id is used. The answer names the ids.
 - `slides_new { title, slides, theme?, save? }`: a new deck on pptxgenjs
   (`newDeck.ts`). With `save`, an absolute path to a new .pptx (never an
-  existing file), it is a file there; else it is the thread's own
+  existing file, nor where a thread may not write: work-files.md "A file
+  named to another tool"), it is a file there; else it is the thread's own
   `deck.pptx`. It opens in the canvas and renders while the answer goes back.
 
 ### The outline

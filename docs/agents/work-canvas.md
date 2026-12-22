@@ -851,7 +851,7 @@ A module's `handle` gets the context and nothing else, but the store needs the s
 
 Both act on the calling thread's pane, which for a subagent is its root thread's (`CanvasStore.paneOf`): a subagent has no pane the person looks at, so what it opens shows beside the thread he reads.
 
-- `canvas_open {kind?, title?, source?, item?}`: opens a new item (all of `kind`, `title` and `source`) or one of the thread's items again (`item`). It answers one line naming the item and its id, then the open items as `id  kind  title` lines, with `structuredContent: { item, items }`.
+- `canvas_open {kind?, title?, source?, item?}`: opens a new item (all of `kind`, `title` and `source`) or one of the thread's items again (`item`). It answers one line naming the item and its id, then the open items as `id  kind  title` lines, with `structuredContent: { item, items }`. A file named without its full path is looked up in the job's places, a `.tcdoc` or `.tcsheet` with no file is refused, and so is a document, sheet or deck the thread may not write (work-files.md "A file named to another tool").
 - `canvas_close {item}`: closes one of the thread's own items.
 
 A bad set of arguments, another thread's item or a refusal from the store comes back as `isError: true` with a sentence, never a throw.
