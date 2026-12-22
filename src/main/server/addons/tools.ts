@@ -1,3 +1,4 @@
+import { forModel } from '@shared/toolAnswer'
 import { fencedSession } from '@shared/work/ids'
 import {
   ADDON_LIST_BRIDGE_TAIL,
@@ -352,7 +353,7 @@ export async function appAddonCall(
   if (asks && !(await deps.sessions.requestApproval(caller.id, { toolName: hit.tool.exposed, title: `Use ${hit.tool.name} from ${hit.row.name}`, input })))
     return errorResult('The person did not allow it')
   try {
-    return await deps.host.call(hit.row.id, hit.tool.name, input, { signal, ...by })
+    return forModel(await deps.host.call(hit.row.id, hit.tool.name, input, { signal, ...by }))
   } catch (error) {
     return errorResult((error as Error).message)
   }

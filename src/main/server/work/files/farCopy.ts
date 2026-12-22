@@ -269,16 +269,14 @@ export async function jobCopyAnswer(ctx: WorkCtx, path: string): Promise<{ text:
   }
 }
 
-/** A tool's answer with what the job's own files hold of what it wrote to their working copies. Claude reads the data of an answer that has any and not its words, so it is said in both. */
+/** A tool's answer with what the job's own files hold of what it wrote to their working copies. */
 export async function homeToo(ctx: WorkCtx, result: WorkToolResult, wrote: ReadonlySet<string>): Promise<WorkToolResult> {
   for (const path of wrote) {
     const home = await jobCopyAnswer(ctx, path)
     if (!home) continue
-    const data = result.structuredContent
     result = {
       ...result,
       content: [...result.content, { type: 'text', text: home.text }],
-      ...(data ? { structuredContent: { ...data, job: [data.job, home.text].filter(Boolean).join(' ') } } : {}),
       ...(home.failed ? { isError: true } : {})
     }
   }

@@ -1482,13 +1482,18 @@ export function workListing(tool) {
   }
 }
 
-/** A Work tool's answer is MCP's own result shape: passed through whole. */
-export function workResult(result) {
-  return {
-    content: Array.isArray(result?.content) ? result.content : [],
-    ...(result?.isError ? { isError: true } : {}),
-    ...(result?.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {})
-  }
+/** A Work tool's or an add-on's answer is MCP's own result shape: its words, pictures and error. */
+export function mcpResult(result) {
+  return { content: Array.isArray(result?.content) ? result.content : [], ...(result?.isError ? { isError: true } : {}) }
+}
+
+/**
+ * Any tool's answer as the harness is given it: never with `structuredContent`. Codex shows the model that in place of
+ * the words and the pictures, and Muse and Antigravity never show it, so the app has already made the words say
+ * everything it holds (src/shared/toolAnswer.ts).
+ */
+export function shownResult({ structuredContent: _data, ...result }) {
+  return result
 }
 
 export const METHOD_FOR = {
@@ -1551,14 +1556,10 @@ export const METHOD_FOR = {
   addon_call: 'app.addonCall'
 }
 
-/** A tool call's MCP result: addon_call passes the downstream result whole; computer calls keep isError beside their content. */
+/** A tool call's MCP result: addon_call passes the downstream result's words; computer calls keep isError beside their content. */
 export function toolResult(name, result) {
   if (name === 'addon_call' && result && typeof result === 'object' && Array.isArray(result.content)) {
-    return {
-      content: result.content,
-      ...(result.isError ? { isError: true } : {}),
-      ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {})
-    }
+    return mcpResult(result)
   }
   if (name.startsWith('computer_')) {
     return { content: toolContent(name, result), isError: result.isError }
@@ -1796,8 +1797,8 @@ export function bridgeFor(env, send, notify) {
     if (workToken && (await workTools()).some((t) => t.name === name)) {
       workCalls.add(id)
       try {
-        const result = workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
-        if (name === 'repo_open' && !result.isError && result.structuredContent?.cwd && !list.opened) {
+        const result = mcpResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
+        if (name === 'repo_open' && !result.isError && !list.opened) {
           list.opened = true
           notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
         }
@@ -1821,7 +1822,7 @@ export function bridgeFor(env, send, notify) {
     }
     const method = METHOD_FOR[name]
     // A Work thread's slip goes to the app, which answers it in words with the nearest of the thread's own tools.
-    if (!method && workToken) return workResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
+    if (!method && workToken) return mcpResult(await appRequest('app.workCall', { call: id, tool: name, args: args ?? {}, token: workToken }, 0))
     if (!method) throw new Error(`unknown tool: ${name}`)
     // wait_for_agent sleeps until the agent settles (0 = no deadline); an
     // explicit timeoutSeconds gets a small buffer on top.
@@ -1862,7 +1863,7 @@ export function bridgeFor(env, send, notify) {
         const browser = box.length ? box : (await browserTools()).filter((t) => !work.some((w) => w.name === t.name))
         return answer({ result: { tools: [...listFor(list), ...(await computerTools()), ...browser, ...work] } })
       }
-      if (method === 'tools/call') return answer({ result: await callTool(params?.name, params?.arguments, id) })
+      if (method === 'tools/call') return answer({ result: shownResult(await callTool(params?.name, params?.arguments, id)) })
       return answer({ error: { code: -32601, message: `method not found: ${method}` } })
     } catch (err) {
       // Tool failures surface as tool results, not protocol errors — the

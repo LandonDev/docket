@@ -1,4 +1,5 @@
 import type * as Sdk from '@anthropic-ai/claude-agent-sdk'
+import { forModel } from '@shared/toolAnswer'
 
 /**
  * The Claude Agent SDK, loaded at its first use and never at boot: sdk.mjs is 1.6 MB that main parsed in about 100 ms
@@ -30,8 +31,16 @@ export function claudeSdk(): ClaudeSdk {
   return loaded
 }
 
-/** An in-process MCP server; the SDK must be loaded (`loadClaudeSdk`). */
-export const createSdkMcpServer: ClaudeSdk['createSdkMcpServer'] = (options) => claudeSdk().createSdkMcpServer(options)
+/**
+ * An in-process MCP server; the SDK must be loaded (`loadClaudeSdk`). Every tool's answer goes out as words that say
+ * everything (@shared/toolAnswer): Claude Code shows the model an answer's data in place of its words. A tool
+ * registered later on a live server wraps its own (addons/exposure.ts).
+ */
+export const createSdkMcpServer: ClaudeSdk['createSdkMcpServer'] = (options) =>
+  claudeSdk().createSdkMcpServer({
+    ...options,
+    ...(options.tools ? { tools: options.tools.map((t) => ({ ...t, handler: async (args: never, extra: unknown) => forModel(await t.handler(args, extra)) })) } : {})
+  })
 
 /** The SDK's `tool`, which builds a plain definition and loads nothing (claudeSdk.test.ts holds it to the SDK's own). */
 export const tool: ClaudeSdk['tool'] = (name, description, inputSchema, handler, extras) => {

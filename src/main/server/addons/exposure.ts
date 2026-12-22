@@ -1,3 +1,4 @@
+import { forModel } from '@shared/toolAnswer'
 import { fencedSession, projectThread } from '@shared/work/ids'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -136,7 +137,7 @@ export class AddonExposure {
                 // An unlink can revoke a Claude tool without changing the add-on itself.
                 if (a.project && (a.released || !visibleTools(this.deps.store, this.deps.workspaceOf(a.sessionId))
                   .some(t => t.row.id === addonId && t.tool.name === tool.name))) throw new Error('This project no longer has access to that tool.')
-                return await this.deps.call(addonId, tool.name, args, { signal: extra.signal, sessionId: a.sessionId, work: a.work })
+                return forModel(await this.deps.call(addonId, tool.name, args, { signal: extra.signal, sessionId: a.sessionId, work: a.work }))
               } catch (error) {
                 return { content: [{ type: 'text', text: (error as Error).message }], isError: true }
               }

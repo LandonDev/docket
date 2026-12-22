@@ -230,10 +230,10 @@ export class OutboxRequests {
       const state = item.kind === 'share.guestLink' ? GUEST_SUPERSEDED : item.state === 'stale' ? 'out of date' : item.state === 'failed' && item.outcomeUnknown ? 'may or may not have gone' : item.state
       // Why its own item ended as it did, as his Outbox says it: another thread's reason can quote its file, so it stays his.
       const why = own ? whyOf(item) : null
-      return { ref: toolRef(item), act: words, state, thread: own ? 'this thread' : 'another thread', ...(why ? { why } : {}), ...(LATER[item.kind] ? { later: true } : {}) }
+      return { ref: toolRef(item), act: words, state, thread: own ? 'this thread' : 'another thread', ...(why ? { why } : {}), ...(LATER[item.kind] && item.state === 'held' ? { later: true } : {}) }
     })
     if (!rows.length) return workText('Nothing waits in the Outbox for this thread.')
-    return { ...workText(rows.map((r) => [r.ref, r.act, r.state, r.thread, ...(r.why ? [r.why] : [])].join(' · ')).join('\n')), structuredContent: { items: rows } }
+    return workText(rows.map((r) => [r.ref, r.act, r.state, r.thread, ...(r.why ? [r.why] : []), ...(r.later ? ['can be sent later'] : [])].join(' · ')).join('\n'))
   }
 
   /**

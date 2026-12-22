@@ -254,7 +254,7 @@ it('refreshes the bridge after repo_open, keeps it on resume and gives only the 
   let approved = false
   const send = vi.fn(async (method: string) => {
     if (method === 'app.workTools') return { tools: [{ name: 'repo_open', inputSchema: { type: 'object' } }] }
-    if (method === 'app.workCall') return approved ? { content: [], structuredContent: { cwd: '/private' } } : { content: [], isError: true }
+    if (method === 'app.workCall') return approved ? { content: [{ type: 'text', text: 'Opened.' }] } : { content: [], isError: true }
     if (method === 'app.mergeBranch') return 'HELD'
     throw Error(method)
   })

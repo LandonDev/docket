@@ -302,7 +302,7 @@ describe('filling', () => {
     expect(text).toContain(`${NAME}  text  "f1_01"  p. 1 [0.096, 0.149, 0.941, 0.167]  empty`)
     // This host has no pdf-tools and no linked host: the list still comes, with why the labels are short.
     expect(text).toContain('(The labels could not be read off the page:')
-    expect((r.structuredContent as { fields: unknown[] }).fields).toHaveLength(23)
+    expect(text.split('\n').filter((l) => / p\. \d+ \[/.test(l))).toHaveLength(23)
   })
 
   it('a thread acts only on its own pane\'s items', async () => {

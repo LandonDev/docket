@@ -271,15 +271,15 @@ describe('through the mount', () => {
       expect(ids('t1')).toEqual([])
       const opened = await work.tools.call(session, 'canvas_open', { kind: 'pdf', title: 'Draft', source: file('/d.pdf') }, signal)
       expect(opened.isError).toBeUndefined()
-      const item = (opened.structuredContent as { item: { id: string } }).item
-      expect(opened.content[0]).toEqual({ type: 'text', text: `Opened Draft (${item.id}).\nOpen items:\n${item.id}  pdf  Draft` })
+      const item = store().get(ids('t1')[0]!)!
+      expect(opened.content[0]).toEqual({ type: 'text', text: `Opened Draft (${item.id}).\nOpen items:\n${item.id}  pdf  Draft  /d.pdf` })
       expect(pushes.at(-1)).toMatchObject({ opened: item.id })
       expect(await work.tools.call(session, 'canvas_open', { kind: 'document' }, signal)).toMatchObject({ isError: true })
       // Another thread's item is not this thread's to close.
       const other = thread('t2')
       expect(await work.tools.call(other, 'canvas_close', { item: item.id }, signal)).toMatchObject({ isError: true })
       const closed = await work.tools.call(session, 'canvas_close', { item: item.id }, signal)
-      expect(closed).toMatchObject({ structuredContent: { items: [] } })
+      expect(closed.content).toEqual([{ type: 'text', text: `Closed Draft (${item.id}).\nOpen items:\n(no items open)` }])
       expect(store().get(item.id)?.state).toBe('closed')
       expect(work.tools.listing({ id: 'c1', scope: 'code' })).toEqual([])
     })
@@ -289,7 +289,8 @@ describe('through the mount', () => {
       const grandchild = thread('t1-grandchild', 'work', { parentId: 't1-child' })
       const signal = new AbortController().signal
       const opened = await work.tools.call(grandchild, 'canvas_open', { kind: 'pdf', title: 'Contract', source: file('/c.pdf') }, signal)
-      const item = (opened.structuredContent as { item: { id: string; sessionId: string } }).item
+      expect(opened.isError).toBeUndefined()
+      const item = store().get(ids('t1')[0]!)!
       expect(item.sessionId).toBe('t1')
       expect(ids('t1')).toEqual([item.id])
       expect(ids('t1-grandchild')).toEqual([])
@@ -298,7 +299,7 @@ describe('through the mount', () => {
       expect(working?.things).toMatchObject([{ item: item.id, effect: 'open' }])
       // Any thread of the tree may close it; a thread of another tree may not.
       expect(await work.tools.call(thread('t2'), 'canvas_close', { item: item.id }, signal)).toMatchObject({ isError: true })
-      expect(await work.tools.call(child, 'canvas_close', { item: item.id }, signal)).toMatchObject({ structuredContent: { items: [] } })
+      expect(await work.tools.call(child, 'canvas_close', { item: item.id }, signal)).toMatchObject({ content: [{ text: expect.stringContaining('(no items open)') }] })
     })
   })
 })

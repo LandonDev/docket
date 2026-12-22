@@ -891,8 +891,7 @@ describe('app-mcp-bridge add-on tools', () => {
     const image = { type: 'image', data: 'AAAA', mimeType: 'image/png' }
     expect(addonBridge.toolResult('addon_call', { content: [image], isError: true, structuredContent: { ok: false } })).toEqual({
       content: [image],
-      isError: true,
-      structuredContent: { ok: false }
+      isError: true
     })
     expect(addonBridge.toolResult('addon_call', { content: [{ type: 'text', text: 'x' }] })).toEqual({ content: [{ type: 'text', text: 'x' }] })
     expect(addonBridge.toolResult('addon_list', '[]\nnote')).toEqual({ content: [{ type: 'text', text: '[]\nnote' }] })

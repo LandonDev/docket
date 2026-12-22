@@ -49,9 +49,14 @@ describe('template_list', () => {
       '- Mileage (document; all jobs)',
       '- Meeting notes (document; starter, all jobs): asks for Meeting'
     ])
-    expect((said.structuredContent as { templates: unknown[] }).templates).toHaveLength(5)
     // Another workspace, with no sector: the ones for all jobs alone, and none of this job's.
     expect(text(await tool('template_list').run({}, ctx(OTHER)))).toBe('- Mileage (document; all jobs)\n- Meeting notes (document; starter, all jobs): asks for Meeting')
+    // Two of one name are told apart by the id template_make takes.
+    rig.put(join(sharedDir(rig.ctx), 'Assignor letter.docx'), docx('for all'))
+    expect(text(await tool('template_list').run({}, ctx())).split('\n').filter((l) => l.includes('Assignor letter'))).toEqual([
+      '- Assignor letter (document; this job): asks for To [id job:Assignor letter.docx]',
+      '- Assignor letter (document; all jobs) [id all:Assignor letter.docx]'
+    ])
   })
 
   it('answers a Work Chat in words', async () => {

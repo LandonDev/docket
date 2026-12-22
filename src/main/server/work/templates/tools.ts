@@ -55,8 +55,8 @@ export const templateTools: WorkTool[] = [
         const { templates } = listTemplates(ctx, workspaceIdOf(ctx))
         if (!templates.length) return workText('This workspace has no templates.')
         const group = (where: string, id: string): string => (where === 'job' ? 'this job' : where === 'all' ? 'all jobs' : starterSector(id) === 'any' ? 'starter, all jobs' : 'starter')
-        const lines = templates.map((t) => `- ${t.name} (${t.kind}; ${group(t.where, t.id)})${t.fields.length ? `: asks for ${fieldList(t.fields)}` : ''}`)
-        return { ...workText(lines.join('\n')), structuredContent: { templates: templates.map((t) => ({ id: t.id, name: t.name, kind: t.kind, where: t.where, fields: t.fields })) } }
+        const lines = templates.map((t) => `- ${t.name} (${t.kind}; ${group(t.where, t.id)})${t.fields.length ? `: asks for ${fieldList(t.fields)}` : ''}${templates.some((o) => o !== t && o.name === t.name) ? ` [id ${t.id}]` : ''}`)
+        return workText(lines.join('\n'))
       } catch (err) {
         return fail(errorText(err))
       }

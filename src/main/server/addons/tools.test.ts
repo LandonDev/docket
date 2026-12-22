@@ -141,7 +141,7 @@ describe('while the person is away', () => {
   it('addon_add, addon_remove over a person\'s add-on and addon_call in safe mode go through with no card', async () => {
     const s = setup({ away: true, permission: 'safe', onSet: (store, id) => ((store.setTools(id, [tool('fake', 'echo', 'Echo')]), store.setStatus(id, { state: 'ready', tools: 1, at: 1 }))) })
     expect(JSON.parse(await appAddonAdd(s.deps, s.root, { name: 'fake', transport: 'stdio', command: 'npx', args: ['-y', 'fake'] }, 'claude'))).toMatchObject({ name: 'fake', state: 'ready' })
-    expect(await appAddonCall(s.deps, s.root, { tool: 'fake__echo', arguments: { text: 'hi' } })).toEqual({ content: [{ type: 'text', text: 'done' }], structuredContent: { ok: true } })
+    expect(await appAddonCall(s.deps, s.root, { tool: 'fake__echo', arguments: { text: 'hi' } })).toEqual({ content: [{ type: 'text', text: 'done' }, { type: 'text', text: '{"ok":true}' }] })
     s.store.set({ name: 'theirs', workspaceId: null, spec: stdio }, person)
     expect(JSON.parse(await appAddonRemove(s.deps, s.root, { name: 'theirs' }))).toEqual({ removed: 'theirs', where: 'Every workspace' })
     expect(s.cards).toEqual([])
@@ -214,7 +214,7 @@ describe('addon_call', () => {
     expect((await run('edits', false)).cards).toEqual([{ toolName: 'fake__echo', title: 'Use echo from fake', input: { text: 'hi' } }])
     const safe = await run('safe', true)
     expect(safe.cards).toHaveLength(1)
-    expect(safe.result).toEqual({ content: [{ type: 'text', text: 'done' }], structuredContent: { ok: true } })
+    expect(safe.result).toEqual({ content: [{ type: 'text', text: 'done' }, { type: 'text', text: '{"ok":true}' }] })
     expect(safe.hostCalls).toEqual([{ addonId: expect.any(String), tool: 'echo', args: { text: 'hi' } }])
   })
 

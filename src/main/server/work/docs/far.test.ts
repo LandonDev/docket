@@ -195,9 +195,8 @@ describe("a job's document opened on another computer", () => {
     link = 'up'
     sendWaitingCopies(desk.ctx)
     await vi.waitFor(() => expect(atHome('Plan.tcdoc')).toContain('Kept until then.'))
-    // An answer with data says it there too: Claude reads the data and not the words.
     const told = await homeToo(desk.ctx, { content: [], structuredContent: { slide: 2 } }, new Set([path]))
-    expect(told.structuredContent).toEqual({ slide: 2, job: 'The job’s file on Copy box has it.' })
+    expect(told).toEqual({ content: [{ type: 'text', text: 'The job’s file on Copy box has it.' }], structuredContent: { slide: 2 } })
     // The item stayed open, and is followed again: its next write goes home too.
     expect((await write({ item }, 'And on.')).text).toContain('Copy box has it.')
     expect(atHome('Plan.tcdoc')).toContain('And on.')
@@ -325,7 +324,7 @@ describe('a LifeOS document from a computer that does not serve them', () => {
   it('is made and written by the box, and opens beside the thread', async () => {
     const done = await call('doc_create', { title: 'Notes', markdown: '# One\n\nTwo' })
     expect(done.error, done.text).toBe(false)
-    expect(done.text).toMatch(/^Made a LifeOS document in this job and opened it in the canvas as item \S+\. Wrote 1 section\. Change it with doc_write\.$/)
+    expect(done.text).toMatch(/^Made a LifeOS document in this job and opened it in the canvas as item \S+\. Wrote 1 section\. Change it with doc_write\. \{"source":\{"at":"lifeos","table":"docs","id":"kd1"\}\}$/)
     const item = desk.ctx.canvas.get(done.item as string)!
     expect(item).toMatchObject({ sessionId: thread.id, title: 'Notes', source: { at: 'lifeos', table: 'docs', id: 'kd1' } })
     expect(box.ctx.canvas.forSession(thread.id)).toEqual([])

@@ -74,7 +74,7 @@ const threeAsked = async (): Promise<{ id: string; items: OutboxItem[] }> => {
 describe('a thread asks', () => {
   it('lists what it may ask about, and asks: one card, nothing sent, one notice', async () => {
     const { id } = await threeAsked()
-    expect(text(await call('outbox_list', {})).split('\n')[0]).toBe('#1 · Post in Staff · held · this thread')
+    expect(text(await call('outbox_list', {})).split('\n')[0]).toBe('#1 · Post in Staff · held · this thread · can be sent later')
     expect(sent).toEqual([])
     const r = await card(id)
     expect(r).toMatchObject({ state: 'open', n: 1, head: 'Post 3 messages', quote: '' })
@@ -319,7 +319,7 @@ describe('the review\'s cases', () => {
     const a = post('Staff')
     post('Coaches')
     await rig.rpc('work.outbox.decide', { items: [{ ref: a.ref, do: 'later', at: Date.now() + 3_600_000 }] })
-    expect(text(await call('outbox_list', {}))).toBe('#2 · Post in Coaches · held · this thread')
+    expect(text(await call('outbox_list', {}))).toBe('#2 · Post in Coaches · held · this thread · can be sent later')
   })
 })
 

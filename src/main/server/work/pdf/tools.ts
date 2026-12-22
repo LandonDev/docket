@@ -55,7 +55,10 @@ export const labelOf = (text: string): string => (text.length > 120 ? `${text.sl
 const describeField = (f: PdfField): string => {
   const shown = f.state === 'proposed' ? `proposed ${JSON.stringify(f.proposed)}` : f.value === null || f.value === '' ? 'empty' : JSON.stringify(f.value)
   const where = `p. ${f.page} [${f.bbox.map((n) => n.toFixed(3)).join(', ')}]`
-  return `${f.key}  ${f.type}  ${JSON.stringify(f.label)}  ${where}  ${shown}${f.state === 'needs-owner' ? '  (the owner\'s)' : ''}${f.options ? `  options: ${f.options.join(' | ')}` : ''}`
+  // Who put a value there: the person, or an agent from the source it named.
+  const from = f.provenance[0]
+  const taken = f.state === 'accepted' ? '  (accepted)' : ''
+  return `${f.key}  ${f.type}  ${JSON.stringify(f.label)}  ${where}  ${shown}${taken}${from ? `  from ${from.label}` : ''}${f.origin === 'overlay' ? '  (a box placed on the page)' : ''}${f.state === 'needs-owner' ? '  (the owner\'s)' : ''}${f.options ? `  options: ${f.options.join(' | ')}` : ''}`
 }
 
 const FillSchema = z.object({
@@ -156,7 +159,7 @@ export const pdfTools: WorkTool[] = [
         if (!form.xfaOnly) ctx.touch?.(itemTouch(item, 'read'))
         if (form.xfaOnly) return fail('This form is XFA only: it has no fields that can be filled here. It opens in Adobe Reader.')
         if (fields.length === 0) return workText('This PDF has no form fields. To fill a flat form, place boxes on its lines with `pdf_fill` (`place`).')
-        return { ...workText(`name  kind  label  place  value\n${fields.map(describeField).join('\n')}${note}`), structuredContent: { fields } }
+        return workText(`name  kind  label  place  value\n${fields.map(describeField).join('\n')}${note}`)
       } catch (err) {
         return fail(errorText(err))
       }

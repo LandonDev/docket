@@ -198,11 +198,14 @@ describe('canvas_open', () => {
   const tool = canvasTools.find((t) => t.name === 'canvas_open')!
   const open = async (kind: string, path: string, host = rig.ctx.host) => {
     const got = await tool.run(tool.input.parse({ kind, title: 'It', source: { at: 'file', host, path } }), as())
-    return { text: (got.content[0] as { text: string }).text, error: got.isError === true, item: (got.structuredContent as { item?: { source: unknown } } | undefined)?.item }
+    return { text: (got.content[0] as { text: string }).text, error: got.isError === true }
   }
 
   it('opens a name as the file it is, by its full path on this computer', async () => {
-    for (const host of [rig.ctx.host, 'this computer']) expect((await open('document', 'Run of show.tcdoc', host)).item?.source).toEqual({ at: 'file', host: rig.ctx.host, path: join(rig.folder, 'Run of show.tcdoc') })
+    for (const host of [rig.ctx.host, 'this computer']) {
+      expect((await open('document', 'Run of show.tcdoc', host)).text).toContain(join(rig.folder, 'Run of show.tcdoc'))
+      expect(rig.ctx.canvas.forSession(as().sessionId).at(-1)?.source).toEqual({ at: 'file', host: rig.ctx.host, path: join(rig.folder, 'Run of show.tcdoc') })
+    }
     expect((await open('document', 'Never made.tcdoc')).text).toMatch(/^No file named/)
     expect((await open('document', 'Plan.tcdoc', 'env_mac')).text).toContain('files_open')
   })

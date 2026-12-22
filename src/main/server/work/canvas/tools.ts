@@ -9,11 +9,10 @@ import { canvasStoreOf } from './store'
 /** The canvas tools: a thread opens and closes items in its own pane only, which for a subagent is its root thread's (`CanvasStore.paneOf`). */
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
-const lines = (items: CanvasItem[]): string => (items.length ? items.map((i) => `${i.id}  ${i.kind}  ${i.title}`).join('\n') : '(no items open)')
-const answer = (head: string, items: CanvasItem[], extra: Record<string, unknown>): WorkToolResult => ({
-  ...workText(`${head}\nOpen items:\n${lines(items)}`),
-  structuredContent: { ...extra, items }
-})
+/** Where an item's truth lies, as the thread names it: a file's path, another source whole, nothing for one made here. */
+const where = ({ source }: CanvasItem): string => (source.at === 'thread' ? '' : `  ${canvasSourcePath(source) ?? JSON.stringify(source)}`)
+const lines = (items: CanvasItem[]): string => (items.length ? items.map((i) => `${i.id}  ${i.kind}  ${i.title}${where(i)}`).join('\n') : '(no items open)')
+const answer = (head: string, items: CanvasItem[]): WorkToolResult => workText(`${head}\nOpen items:\n${lines(items)}`)
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /**
@@ -73,7 +72,7 @@ export const canvasTools: WorkTool[] = [
         const source = a.item || !a.source ? a.source : await sourceNamed(ctx, a.kind!, a.source)
         const item = store.open(pane, a.item ? { itemId: a.item } : { kind: a.kind, title: a.title, source })
         ctx.touch?.(itemTouch(item, 'open'))
-        return answer(`Opened ${item.title} (${item.id}).`, store.list(pane), { item })
+        return answer(`Opened ${item.title} (${item.id}).`, store.list(pane))
       } catch (err) {
         return fail(message(err))
       }
@@ -95,7 +94,7 @@ export const canvasTools: WorkTool[] = [
       } catch (err) {
         return fail(message(err))
       }
-      return answer(`Closed ${item.title} (${item.id}).`, store.list(pane), {})
+      return answer(`Closed ${item.title} (${item.id}).`, store.list(pane))
     }
   }
 ]
