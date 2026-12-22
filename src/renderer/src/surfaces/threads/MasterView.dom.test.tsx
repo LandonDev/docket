@@ -12,6 +12,7 @@ import type { AgentEvent, EventRow } from "@server/shared/events";
 import type { Session } from "../../lib/session";
 import { resetWorkLog, setWorkLogShown, WORK_LOG_KEY } from "../../lib/threads/workLog";
 import { masterFacesPort, type MasterPageProps } from "../../lib/threads/masterFacesPort";
+import { needLinePort } from "../../lib/threads/needLinePort";
 import type { Link } from "../../lib/tcserver/store";
 import type { SessionMeta, ServerPush } from "../../lib/tcserver/types";
 import { resetPlanCache } from "./master/runPlan/usePlan";
@@ -4432,6 +4433,30 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     expect(need()).toBeNull();
     expect(screen.getByRole("button", { name: /Live Activity/ })).toBeTruthy();
+  });
+
+  it("in a layout that puts items away itself, Dismiss hands it the item by the master's id, and the row follows its word: gone at the press, back on a refusal", async () => {
+    seed([meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 })]);
+    const item = { id: "n1", title: "Enter the code Apple sent", at: Date.now() - 60_000 };
+    (batch as { needs?: unknown }).needs = [item];
+    let gone: ReadonlySet<string> = new Set();
+    const heard = new Set<() => void>();
+    const say = (next: string[]) => act(() => ((gone = new Set(next)), heard.forEach((fn) => fn())));
+    const clear = vi.fn();
+    needLinePort.adds = {
+      raised: { subscribe: (fn: () => void) => (heard.add(fn), () => void heard.delete(fn)), gone: () => gone, has: (set: ReadonlySet<string>, masterId: string, { id }: { id: string }) => set.has(`${masterId}:${id}`), clear },
+    } as unknown as typeof needLinePort.adds;
+    onTestFinished(() => void (needLinePort.adds = null));
+    renderWithComposer();
+    await flush();
+    const need = () => document.querySelector<HTMLElement>("[data-need='n1']");
+    fireEvent.click(within(need()!).getByRole("button", { name: "Dismiss" }));
+    expect(clear).toHaveBeenCalledWith("m", item);
+    expect(link.calls.filter((c) => c.method === "batch.clearNeed")).toEqual([]);
+    say(["m:n1"]);
+    expect(need()).toBeNull();
+    say([]);
+    expect(need()).not.toBeNull();
   });
 
   it("a needs-you item brings the board to a batch with no rows, and one past its expiry is hidden at once", async () => {

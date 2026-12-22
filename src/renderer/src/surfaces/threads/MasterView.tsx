@@ -10,6 +10,7 @@ import { HeldTip } from "../../components/heldTip";
 import { useThreadMenu } from "../../chrome/useThreadMenu";
 import { News, MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
 import { masterFacesPort, TO_THE_MASTER } from "../../lib/threads/masterFacesPort";
+import { needLinePort } from "../../lib/threads/needLinePort";
 import { openHtmlRenderOverlay } from "../htmlRenderOverlayStore";
 import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
 import { Button } from "../../components/ui/button";
@@ -187,6 +188,10 @@ const BoardRow = memo(function BoardRow({
     </RowBoundary>
   );
 });
+
+const NOTHING: ReadonlySet<string> = new Set();
+const NOTHING_GONE = () => NOTHING;
+const NO_SUBSCRIBE = () => () => undefined;
 
 /** What the rows that are not threads ask of the batch: each goes to the master's host; one a key may not use is absent. */
 type BatchPresses = {
@@ -844,10 +849,14 @@ function MasterBoardView(props: ThreadViewProps) {
     const timer = window.setTimeout(() => setExpired((n) => n + 1), next - now + 50);
     return () => window.clearTimeout(timer);
   }, [view.needs, expired]);
+  // In a layout that binds it, an item he put away goes at his press, here and on every row (`needLinePort.adds.raised`).
+  const raised = needLinePort.adds?.raised;
+  const putAway = useSyncExternalStore(raised?.subscribe ?? NO_SUBSCRIBE, raised?.gone ?? NOTHING_GONE);
   const needs = useMemo(() => {
     void expired;
-    return openNeeds(view.needs, Date.now());
-  }, [view.needs, expired]);
+    const open = openNeeds(view.needs, Date.now());
+    return raised && putAway.size > 0 ? open.filter((n) => !raised.has(putAway, session.id, n)) : open;
+  }, [view.needs, expired, raised, putAway, session.id]);
   const needsById = useMemo(() => new Map(needs.map((n) => [n.id, n])), [needs]);
   // The board comes with the batch: a row, a running step, or something still open that the master raised. Once it
   // has a past (a landing, a step that ran, an end) or he has looked at it, it stays while the master has a status, so
@@ -1432,7 +1441,13 @@ function MasterBoardView(props: ThreadViewProps) {
             );
           }
         : undefined,
-      dismiss: mayClearNeed ? (id) => void ask("batch.clearNeed", { id }).catch((err: unknown) => actionFailed("dismiss it", batchTitle, err)) : undefined,
+      dismiss: mayClearNeed
+        ? (id) => {
+            const item = raised && batch.get().needs?.find((n) => n.id === id);
+            if (item) return raised.clear(masterId, item);
+            void ask("batch.clearNeed", { id }).catch((err: unknown) => actionFailed("dismiss it", batchTitle, err));
+          }
+        : undefined,
       // The answer to what the master asked goes in its chat: open it and land in the composer.
       reply: () => {
         setChatOpen(true);
@@ -1455,7 +1470,7 @@ function MasterBoardView(props: ThreadViewProps) {
         if (failed) actionFailed(what, limit.title, failed.reason);
       },
     };
-  }, [masterEnv, masterId, batchTitle, hostHeld, mayStopStep, maySend, mayClearNeed, batch, setChatOpen]);
+  }, [masterEnv, masterId, batchTitle, hostHeld, mayStopStep, maySend, mayClearNeed, raised, batch, setChatOpen]);
   // Every press that only sends the master his message opens the chat where it lands (R1-O4): what the press did is
   // there to see, and a second press is not sent for want of an answer.
   // Ask for a status is an order too: never a question card's answer (R4-S1).

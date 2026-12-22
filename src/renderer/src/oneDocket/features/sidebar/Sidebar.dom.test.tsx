@@ -689,10 +689,10 @@ it("draws a read thread at rest as one quiet line and keeps the card of every ot
   saveFinished("sidebar", "code:box:w", true);
   render(<Sidebar ports={ports} />);
   const card = (title: string) => screen.getByText(title).closest(".local-entry")!;
-  for (const title of ["Build", "Ask", "News", "Later"]) {
-    expect(card(title).hasAttribute("data-dormant"), title).toBe(false);
-    expect(card(title).textContent, title).toMatch(/Astra/);
-  }
+  for (const title of ["Build", "Ask", "News", "Later"]) expect(card(title).hasAttribute("data-dormant"), title).toBe(false);
+  // Clear has the model's place on the row that needs him.
+  for (const title of ["Build", "News", "Later"]) expect(card(title).textContent, title).toMatch(/Astra/);
+  expect(card("Ask").textContent).not.toMatch(/Astra/);
   expect(card("Build").textContent).toContain("Run checks");
   // Its checklist is words on its progress line. With no estimate there is no bar to read another number.
   expect(screen.getByText("3/5 tasks").closest(".local-meter")?.querySelector(".local-progress")).toBeNull();
@@ -1073,25 +1073,28 @@ it("offers Clear on a row that needs him, sends that need alone and never opens 
   expect(openThread).not.toHaveBeenCalled();
 });
 
-it("holds Clear, never hides it, for a need on a computer this window does not link to, and draws none where there is nothing he may put away", () => {
+it("holds Clear, never hides it, for a need on a computer this window does not link to, and for a mark that stands for nothing he may put away", () => {
   const holds = vi.spyOn(registry, "holds").mockReturnValue(false);
   vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
   const ask = row("Ask", { status: "waiting", needsYou: true });
   ask.clear = [{ ref: ask.ref, own: "waiting" }];
-  // A master's raised item marks the row and is the board's to dismiss.
-  const raised = row("Raised", { needsYou: true, isMaster: true });
-  const { ports } = setup([ask, raised]);
+  // A master's failed step marks the row and is seen on its board. Its batch's own needs are not what that mark says.
+  const failed = row("Failed step", { needsYou: true, isMaster: true });
+  const child = row("Halted", { master: failed.ref, housed: true, status: "stopped", needsYou: true });
+  child.clear = [{ ref: child.ref, own: "stopped" }];
+  const { ports } = setup([ask, failed, child]);
+  const nothing = () => screen.getByRole("button", { name: "Clear Needs you for Failed step" }).getAttribute("aria-description");
   const view = render(<Sidebar ports={ports} />);
   const clear = () => screen.getByRole<HTMLButtonElement>("button", { name: "Clear Needs you for Ask" });
   expect(clear().getAttribute("aria-disabled")).toBe("true");
   expect(clear().getAttribute("aria-description")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
+  expect(nothing()).toBe("Nothing here to clear");
   // The control hears the registry itself; a mock moves without a word, so the column is drawn again.
   view.unmount();
   holds.mockReturnValue(true);
   render(<Sidebar ports={ports} />);
   expect(clear().hasAttribute("aria-disabled")).toBe(false);
-  expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
+  expect(nothing()).toBe("Nothing here to clear");
 });
 
 it("clears a batch thread's need from its own row in the group, and offers none on its master", async () => {

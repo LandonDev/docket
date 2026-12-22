@@ -200,7 +200,6 @@ export const Batch = memo(function Batch({
   const status = said || [line, posted].find((words) => words && words !== title) || undefined
   const { shown } = batchThreads(item)
   const there = reachable(item)
-  const needs = own ? clearTargets(item, false) : []
   const percent = passPercent(estimatedPercent(row, there), item.pass)
   const finish = finishOf(row, there, now)
   // The one word for a computer out of reach or a run gone quiet stands where the time would.
@@ -237,7 +236,7 @@ export const Batch = memo(function Batch({
           </div>
         </div>
         <div className="ov-acts">
-          {needs.length > 0 && <ClearNeed targets={needs} title={title} />}
+          {own && <ClearNeed targets={clearTargets(item, false)} title={title} />}
           <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + title} onClick={() => inspect(row.ref)}>
             <PanelRight />
           </Button>

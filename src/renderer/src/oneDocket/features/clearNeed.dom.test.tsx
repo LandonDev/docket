@@ -170,9 +170,15 @@ it("says in the toast what stayed and where: one computer by name, several as ot
 });
 
 it("names what a press clears on the cross, so it reads as neither Close nor Archive, and counts the threads a mark stands for", async () => {
-  expect(clearWords(1, 1)).toBe(CLEAR_NEED);
-  expect(clearWords(2, 2)).toBe("Clear Needs you on 2 threads");
-  expect(clearWords(1, 2)).toBe("Clear Needs you on 1 of 2 threads");
+  const two = clearTargets(family, true);
+  expect(clearWords([own], [own])).toBe(CLEAR_NEED);
+  expect(clearWords(two, two)).toBe("Clear Needs you on 2 threads");
+  expect(clearWords(two, [two[1]!])).toBe("Clear Needs you on 1 of 2 threads");
+  // Items a master raised are counted one by one, since each goes for good; beside a thread's own need, all are needs.
+  const items = [{ id: "n1", at: 1 }, { id: "n2", at: 2 }];
+  expect(clearWords([{ ref: ref("a"), items: [items[0]!] }], [])).toBe(CLEAR_NEED);
+  expect(clearWords([{ ref: ref("a"), items }], [{ ref: ref("a"), items }])).toBe("Clear Needs you on 2 items");
+  expect(clearWords([{ ...own, items }], [{ ref: ref("a"), items }])).toBe("Clear Needs you on 2 of 3 needs");
   draw(<Row />);
   expect(button()!.getAttribute("aria-label")).toBe("Clear Needs you on 2 threads for Report");
   fireEvent.focus(button()!);
@@ -184,6 +190,28 @@ it("names what a press clears on the cross, so it reads as neither Close nor Arc
   cleanup();
   draw(<ClearNeed targets={[own]} title="Report" />);
   expect(button()!.getAttribute("aria-label")).toBe("Clear Needs you for Report");
+});
+
+it("clears what this window's key may: an operating key puts away the items and leaves the thread's own need", async () => {
+  const both: NeedTarget = { ...own, items: [{ id: "n1", at: 1 }] };
+  const operates = (_id: string, method: string) => method === "batch.clearNeed";
+  expect(clearable([both], operates)).toEqual([{ ref: ref("a"), items: [{ id: "n1", at: 1 }] }]);
+  expect(clearable([both], (_id, method) => method === "session.clearNeed")).toEqual([own]);
+  expect(clearable([both], () => true)).toEqual([both]);
+  expect(clearable([both], () => false)).toBeNull();
+  expect(clearedWords([both], clearable([both], operates)!)).toBe("Needs you cleared, but 1 on Box stays");
+  // An item alone writes no thread's record.
+  expect(placeTargets([{ ref: ref("a"), items: [{ id: "n1", at: 1 }] }]).size).toBe(0);
+  // A target that names nothing is no target: nothing is sent for it.
+  expect(clearTargets({ row: { clear: [{ ref: ref("a") }] }, children: [] }, false)).toEqual([]);
+});
+
+it("a press on an off Clear says why, since the press itself closes the tooltip", async () => {
+  h.held = "Box is offline.";
+  draw(<Row />);
+  fireEvent.click(button()!);
+  await waitFor(() => expect(h.toast).toHaveBeenCalledWith("Box is offline.", { id: "clear-need" }));
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("follows the session store: Clear turns on when the thread's computer becomes known", () => {
@@ -251,10 +279,10 @@ it("a press sends the needs to their computers and stops at the control, and Und
 });
 
 it("says it could not clear when a computer refuses, and offers no Undo", async () => {
-  request.mockImplementation((id: string) => (id === "env_mac" ? Promise.reject(new Error("refused")) : Promise.resolve({})));
+  request.mockImplementation((id: string) => (id === "env_mac" ? Promise.reject(new Error("the thread is closed")) : Promise.resolve({})));
   draw(<Row />);
   fireEvent.click(button()!);
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Could not clear Needs you"));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Could not clear Needs you", { id: "clear-need", description: "The thread is closed" }));
   expect(h.toast).not.toHaveBeenCalled();
 });
 

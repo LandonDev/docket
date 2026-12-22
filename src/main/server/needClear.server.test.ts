@@ -1,10 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { WebSocketServer } from 'ws'
 import { configure } from 'aliax-core'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { localUrl, openClient, remoteSocketUrl, type ProbeClient } from '../../../scripts/lib/connectProbe'
-import type { Capability } from '@shared/capabilities'
+import type { Capability, Principal } from '@shared/capabilities'
+import type { BatchState, MasterBriefs } from '@shared/contract-batch'
 import type { SessionMeta } from '@shared/events'
 import type { RunningServer } from './index'
 import { NEED_CLEAR_NOT_HIM } from './needClear'
@@ -32,6 +35,9 @@ beforeAll(async () => {
   })
   mkdirSync(join(root, 'out', 'renderer'), { recursive: true })
   writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html>')
+  // The bridge's script is where the host looks for it, so a thread's own tools (`needs_you`) are on.
+  mkdirSync(join(root, 'scripts'))
+  writeFileSync(join(root, 'scripts', 'app-mcp-bridge.mjs'), '')
   const { startServer } = await import('./index')
   // His desktop, and Work never loaded: the call is the code host's own.
   server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, desktop: true, windowSecret: SECRET, workAfter: new Promise<void>(() => {}) })
@@ -161,5 +167,49 @@ it('takes the local socket for his window only once it says this boot secret', a
     expect(await clear(again)).toMatchObject({ ok: true })
   } finally {
     for (const c of clients) c.close()
+  }
+}, 30_000)
+
+// His case of 2026-12-22: a master he started in a repo of a job raises an item, and a window on another computer clears it.
+it("drops a job master's raised item at his press, from a paired key and over a relayed lane, and it stays gone", async () => {
+  const { bridgeMcpConfig } = await import('./apptools')
+  const linkFrom = { host: 'env_mac', workspaceId: 'job', by: 'thread', projectSector: 'lab' } as const
+  // The row as his box holds it: the repo and job it was started from are another computer's to say.
+  const plain = await server.registry.create({ cwd: root }, { eager: false })
+  const master = { ...plain, id: 'job-master', isMaster: true, linkFrom }
+  server.store.insertSession(master)
+  expect(server.registry.get(master.id)).toMatchObject({ isMaster: true, linkFrom })
+  const appToken = (bridgeMcpConfig(master.id) as { env: Record<string, string> }).env.TEMP_CODE_APP_TOKEN
+  const clients: ProbeClient[] = []
+  const caps: Capability[] = ['read', 'operate', 'approve']
+  // The lane as this host sees one: the carrier's socket, his key's caps on it, its method checked here again.
+  const lane = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+  const relayed: Principal = { kind: 'remote', keyId: 'k-relayed', name: 'his MacBook', audience: 'client', caps, via: 'env_carrier', farCaller: 'giver' }
+  lane.on('connection', (socket) => server.attach(socket as never, relayed))
+  try {
+    await new Promise<void>((resolve) => (lane.address() ? resolve() : lane.once('listening', () => resolve())))
+    const window = await openClient(localUrl(server), 10000, { hello: true })
+    window.say(windowText(SECRET))
+    const { token } = await server.remoteAuth.createKey({ name: 'his MacBook', audience: 'client', caps, createdBy: 'local' })
+    const direct = await openClient(await remoteSocketUrl(`http://127.0.0.1:${server.remote!.port}`, token), 10000, { hello: true })
+    const far = await openClient(`ws://127.0.0.1:${(lane.address() as AddressInfo).port}`, 10000, { hello: true })
+    clients.push(window, direct, far)
+    const open = async (): Promise<string[]> => {
+      const { frame } = await window.request('batch.get', { masterId: master.id }, 5000)
+      return ((frame as unknown as { result: BatchState }).result.needs ?? []).map((need) => need.id)
+    }
+    for (const c of [direct, far]) {
+      const said = (await window.request('app.needsYou', { sessionId: master.id, appToken, title: 'Add the add-on to this workspace', detail: 'In Settings' }, 5000)).frame as unknown as { result: string }
+      expect(said.result).toMatch(/^raised n/)
+      const [id] = await open()
+      expect((await c.request('batch.clearNeed', { masterId: master.id, id }, 5000)).frame).toMatchObject({ ok: true })
+      expect(await open()).toEqual([])
+      // Every window's rows read the brief: it has let go of the item too.
+      const { result } = (await c.request('batch.masters', {}, 5000)).frame as unknown as { result: MasterBriefs }
+      expect(result.masters.find((brief) => brief.id === master.id)?.needs ?? []).toEqual([])
+    }
+  } finally {
+    for (const c of clients) c.close()
+    lane.close()
   }
 }, 30_000)

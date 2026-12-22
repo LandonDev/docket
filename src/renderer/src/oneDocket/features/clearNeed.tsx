@@ -12,17 +12,22 @@ import { cn } from "../../lib/cn";
 import { hostFactsStore } from "../../lib/hostFacts";
 import { nameInLine } from "../../lib/hostWords";
 import { linkMay, useLinksMay } from "../../lib/linkMayCore";
+import { failureReason } from "../../lib/threadActionFailure";
 import { needLinePort, type LineNeed } from "../../lib/threads/needLinePort";
 import { sessionStore } from "../../lib/tcserver/store";
 import { lineNeedOf, threadKey, type NeedTarget } from "./activity/activity";
 import { NeedTop } from "./needTop";
+import { raised, raisedKey } from "./raised";
 
 /**
  * Clearing a Needs you by hand (docs/agents/one-docket.md "Clearing a Needs you").
  * A press puts the need away and performs nothing: a held send stays in the
  * Outbox, a question stays answerable in its thread. The record is the host's
  * (`session.clearNeed`, the rule in src/shared/needEnds.ts), so it holds on
- * every computer of his; a new need on the same thread shows again.
+ * every computer of his; a new need on the same thread shows again. An item a
+ * master raised (`needs_you`) is its batch's: `batch.clearNeed` drops it on the
+ * master's computer, by the master's id and the item's, and the item leaves
+ * this window at the press (raised.ts), back with the host's words if refused.
  *
  * Clear stands where the amber mark stands and puts away what that mark
  * stands for: a row's own need, or its whole family where the row speaks for
@@ -33,13 +38,20 @@ export const CLEAR_NEED = "Clear Needs you";
 /** The menu row's id. */
 export const CLEAR_ROW = "clear-need";
 const METHOD = "session.clearNeed";
+const ITEM_METHOD = "batch.clearNeed";
 /** The contract's caps: items in one call, sends on one item. */
 const CALL_MAX = 500;
 const SENDS_MAX = 200;
 
 type Family = { row: { clear?: readonly NeedTarget[] }; children: readonly Family[] };
 type Call = { sessionId: string; own?: SessionStatus; sends?: string[] };
-type May = (environmentId: string, method: typeof METHOD) => boolean;
+type May = (environmentId: string, method: typeof METHOD | typeof ITEM_METHOD) => boolean;
+
+/** The thread's own record is part of the target: its status, its held sends. */
+const ofThread = ({ own, sends }: NeedTarget): boolean => own !== undefined || !!sends?.length;
+/** How many needs a target holds: the thread's own record is one, each raised item one. */
+const sizeOf = (target: NeedTarget): number => (ofThread(target) ? 1 : 0) + (target.items?.length ?? 0);
+const total = (targets: readonly NeedTarget[]): number => targets.reduce((sum, target) => sum + sizeOf(target), 0);
 
 /** What a press on `item` puts away, one record a thread: its own row's needs, and with `deep` those under it. */
 export function clearTargets(item: Family, deep: boolean): NeedTarget[] {
@@ -50,60 +62,74 @@ export function clearTargets(item: Family, deep: boolean): NeedTarget[] {
       const had = byThread.get(key);
       const own = had?.own ?? target.own;
       const sends = [...new Set([...(had?.sends ?? []), ...(target.sends ?? [])])];
-      byThread.set(key, { ref: target.ref, ...(own !== undefined ? { own } : {}), ...(sends.length > 0 ? { sends } : {}) });
+      const items = [...new Map([...(had?.items ?? []), ...(target.items ?? [])].map((item) => [item.id, item])).values()];
+      byThread.set(key, { ref: target.ref, ...(own !== undefined ? { own } : {}), ...(sends.length > 0 ? { sends } : {}), ...(items.length > 0 ? { items } : {}) });
     }
     if (deep) at.children.forEach(walk);
   };
   walk(item);
-  return [...byThread.values()];
+  return [...byThread.values()].filter((target) => sizeOf(target) > 0);
 }
 
 /** The computer that holds a thread's record: the session's own, never the row's host name. */
 const environmentOf = (sessionId: string): string | undefined =>
   sessionStore.environmentOf(sessionId) ?? sessionStore.metaOf(sessionId)?.environmentId;
 
-/** The calls a press makes, by computer. A thread this window knows no computer for is left out. */
+/** The threads' records a press writes, by computer. A thread this window knows no computer for is left out. */
 export function placeTargets(targets: readonly NeedTarget[], where: (sessionId: string) => string | undefined = environmentOf): Map<string, Call[]> {
   const placed = new Map<string, Call[]>();
-  for (const { ref, own, sends } of targets) {
+  for (const target of targets) {
+    const { ref, own, sends } = target;
     const environmentId = where(ref.sessionId);
-    if (!environmentId) continue;
+    if (!environmentId || !ofThread(target)) continue;
     const call: Call = { sessionId: ref.sessionId, ...(own !== undefined ? { own } : {}), ...(sends?.length ? { sends: sends.slice(-SENDS_MAX) } : {}) };
     placed.set(environmentId, [...(placed.get(environmentId) ?? []), call]);
   }
   return placed;
 }
 
-/** The targets he may clear from this window: on a computer it links to, with a key that may approve. Null when none. */
+/** What he may clear of the targets from this window: on a computer it links to, with a key that may approve (a
+ *  thread's own record) or operate (a raised item). Null when nothing. */
 export function clearable(targets: readonly NeedTarget[], may: May = linkMay): NeedTarget[] | null {
-  const mine = targets.filter(({ ref }) => {
-    const environmentId = environmentOf(ref.sessionId);
-    return !!environmentId && registry.holds(environmentId) && may(environmentId, METHOD);
+  const mine = targets.flatMap((target): NeedTarget[] => {
+    const environmentId = environmentOf(target.ref.sessionId);
+    if (!environmentId || !registry.holds(environmentId)) return [];
+    const thread = ofThread(target) && may(environmentId, METHOD);
+    const items = !!target.items?.length && may(environmentId, ITEM_METHOD);
+    if (thread === ofThread(target) && items === !!target.items?.length) return [target];
+    const { ref, items: raisedItems, ...own } = target;
+    return thread ? [{ ref, ...own }] : items ? [{ ref, items: raisedItems }] : [];
   });
-  return mine.length > 0 ? mine : null;
+  return total(mine) > 0 ? mine : null;
 }
 
+/** The computers that hold the targets, each once: those this window knows. */
+const computersOf = (targets: readonly NeedTarget[]): string[] => [...new Set(targets.flatMap(({ ref }) => environmentOf(ref.sessionId) ?? []))];
+
+/** Said where a mark stands for nothing Clear puts away: a failed step, a sign-in card, or a cause not foreseen. */
+export const CLEAR_NOTHING = "Nothing here to clear";
 /** Said where this window links to none of the needs' computers. */
 export const CLEAR_NO_REACH = "This window does not reach that thread's computer";
 /** Said where this window's key may not clear on `host`: who can, by the act (lib/linkMayCore.ts). */
 export const clearElsewhere = (host: string): string => `Clear it from a computer that manages ${nameInLine(host)}`;
 
 /**
- * Why a press would clear none of `targets`, or null when it would clear some: no computer of theirs this
- * window links to, a key that may not approve there, or every such computer unable to take the call.
+ * Why a press would clear none of `targets`, or null when it would clear some: no target at all, no computer of
+ * theirs this window links to, a key that may not approve there, or every such computer unable to take the call.
  * Clear is drawn wherever a need is and is off with these words: never hidden (docs/agents/one-docket.md).
  */
 export function clearBlock(targets: readonly NeedTarget[], may: May = linkMay): string | null {
+  if (total(targets) === 0) return CLEAR_NOTHING;
   const mine = clearable(targets, may);
-  if (mine) return hostsHeld([...placeTargets(mine).keys()]);
-  const linked = [...placeTargets(targets).keys()].find((environmentId) => registry.holds(environmentId));
+  if (mine) return hostsHeld(computersOf(mine));
+  const linked = computersOf(targets).find((environmentId) => registry.holds(environmentId));
   return linked ? clearElsewhere(registry.environment(linked)?.name ?? linked) : CLEAR_NO_REACH;
 }
 
-/** The needs a row's mark stands for: its family's (Overview's rows and tiles, a peek), null when the row reads none. */
+/** The needs a row's mark stands for: its family's (Overview's tiles, a peek). Null on a row with no mark; empty
+ *  where the mark stands for nothing Clear puts away, and the control is off with the words. */
 export function useClear(item: Family, on: boolean): NeedTarget[] | null {
-  const targets = on ? clearTargets(item, true) : [];
-  return targets.length > 0 ? targets : null;
+  return on ? clearTargets(item, true) : null;
 }
 
 /** What `clearBlock` reads: the links, each computer's state, and which computer holds a thread. */
@@ -118,49 +144,90 @@ const subscribeHosts = (fn: () => void): (() => void) => {
   };
 };
 
-/** What a press puts away, for the control's tooltip and name: Needs you, counted where the mark stands for more than one thread. */
-export function clearWords(mine: number, all: number): string {
+/** What a press puts away, for the control's tooltip and name: Needs you, counted where the mark stands for more
+ *  than one need, in the plainest word that is true of them all. */
+export function clearWords(targets: readonly NeedTarget[], mine: readonly NeedTarget[]): string {
+  const all = total(targets);
   if (all < 2) return CLEAR_NEED;
-  return mine < all ? `${CLEAR_NEED} on ${mine} of ${all} threads` : `${CLEAR_NEED} on ${all} threads`;
+  const some = total(mine);
+  const what = targets.every((target) => !target.items?.length) ? "threads" : targets.some(ofThread) ? "needs" : "items";
+  return some < all ? `${CLEAR_NEED} on ${some} of ${all} ${what}` : `${CLEAR_NEED} on ${all} ${what}`;
 }
 
 /** The toast after a press. Where this window could clear only part, it says how many stay and on which computer. */
 export function clearedWords(targets: readonly NeedTarget[], mine: readonly NeedTarget[]): string {
-  const stay = targets.filter((target) => !mine.includes(target));
+  const cleared = new Map(mine.map((target) => [threadKey(target.ref), sizeOf(target)]));
+  const stay = targets.map((target) => ({ ref: target.ref, left: sizeOf(target) - (cleared.get(threadKey(target.ref)) ?? 0) })).filter(({ left }) => left > 0);
   if (stay.length === 0) return "Needs you cleared";
+  const left = stay.reduce((sum, each) => sum + each.left, 0);
   const hosts = [...new Set(stay.map(({ ref }) => environmentOf(ref.sessionId)))];
   const name = hosts.length === 1 && hosts[0] ? registry.environment(hosts[0])?.name : undefined;
   const where = name ? nameInLine(name) : hosts.length > 1 ? "other computers" : "another computer";
-  return `Needs you cleared, but ${stay.length} on ${where} ${stay.length === 1 ? "stays" : "stay"}`;
+  return `Needs you cleared, but ${left} on ${where} ${left === 1 ? "stays" : "stay"}`;
 }
 
+const ask = (environmentId: string | undefined, method: string, params: unknown): Promise<unknown> => {
+  const link = environmentId && registry.link(environmentId);
+  return link ? link.request(method, params, { retry: false }) : Promise.reject(new Error("not connected"));
+};
+
+/** The threads' records, cleared or brought back. */
 async function send(targets: readonly NeedTarget[], undo: boolean): Promise<void> {
   const calls: Promise<unknown>[] = [];
-  for (const [environmentId, items] of placeTargets(targets)) {
-    const link = registry.link(environmentId);
-    for (let at = 0; at < items.length; at += CALL_MAX) {
-      const params = { items: items.slice(at, at + CALL_MAX), ...(undo ? { undo: true } : {}) };
-      calls.push(link ? link.request(METHOD, params, { retry: false }) : Promise.reject(new Error("offline")));
-    }
-  }
-  const results = await Promise.allSettled(calls);
-  if (results.length === 0 || results.some((result) => result.status === "rejected")) throw new Error("refused");
+  for (const [environmentId, items] of placeTargets(targets))
+    for (let at = 0; at < items.length; at += CALL_MAX)
+      calls.push(ask(environmentId, METHOD, { items: items.slice(at, at + CALL_MAX), ...(undo ? { undo: true } : {}) }));
+  await settle(calls);
 }
 
-/** One press: the needs he may clear put away on their computers, then a toast that says what stayed and whose Undo brings the same ones back. */
-export function clearNeeds(targets: readonly NeedTarget[]): void {
-  const mine = clearable(targets) ?? [];
-  void loadToast().then((toast) =>
-    send(mine, false).then(
-      () =>
-        toast(clearedWords(targets, mine), {
-          action: {
-            label: "Undo",
-            onClick: () => void send(mine, true).catch(() => toast.error("Could not bring Needs you back")),
-          },
-        }),
-      () => toast.error("Could not clear Needs you"),
+/** The raised items, each on its master's computer: gone from this window now, and back if that computer refuses. */
+async function sendItems(targets: readonly NeedTarget[]): Promise<void> {
+  const items = targets.flatMap(({ ref, items }) => (items ?? []).map((item) => ({ masterId: ref.sessionId, id: item.id, key: raisedKey(ref.sessionId, item) })));
+  raised.hide(items.map((item) => item.key));
+  await settle(
+    items.map(({ masterId, id, key }) =>
+      ask(environmentOf(masterId), ITEM_METHOD, { masterId, id }).catch((error: unknown) => {
+        raised.restore([key]);
+        throw error;
+      }),
     ),
+  );
+}
+
+/** Every call answered, then the first refusal, if one was. */
+async function settle(calls: readonly Promise<unknown>[]): Promise<void> {
+  const refused = (await Promise.allSettled(calls)).find((result) => result.status === "rejected");
+  if (refused) throw refused.reason;
+}
+
+/** One toast of Clear at a time: a second press takes the first one's place. */
+const TOAST = { id: "clear-need" } as const;
+
+/**
+ * One press: the needs he may clear put away on their computers. The toast says what stayed, and its Undo brings
+ * the threads' own needs back; an item a master raised is dropped by its host, so a press that cleared one has no
+ * Undo. No press is silent: one that would clear nothing says why, and a refused one says the host's words. Where
+ * the row's going is answer enough (the board's own Dismiss), `quiet` leaves out the toast of a press that worked.
+ */
+export function clearNeeds(targets: readonly NeedTarget[], quiet = false): void {
+  const block = clearBlock(targets);
+  if (block) return void loadToast().then((toast) => toast(block, TOAST));
+  const mine = clearable(targets) ?? [];
+  const cleared = Promise.allSettled([send(mine, false), sendItems(mine)]).then((parts) => {
+    const refused = parts.find((part) => part.status === "rejected");
+    if (refused) throw refused.reason;
+  });
+  void cleared.then(
+    async () => {
+      if (quiet) return;
+      const toast = await loadToast();
+      const undo = {
+        label: "Undo",
+        onClick: () => void send(mine, true).catch((error: unknown) => toast.error("Could not bring Needs you back", { description: failureReason(error) })),
+      };
+      toast(clearedWords(targets, mine), { ...TOAST, ...(mine.some((target) => target.items?.length) ? {} : { action: undo }) });
+    },
+    async (error: unknown) => (await loadToast()).error("Could not clear Needs you", { ...TOAST, description: failureReason(error) }),
   );
 }
 
@@ -176,15 +243,15 @@ export function clearRow(targets: readonly NeedTarget[]): MenuRow {
  * button and gives it every target the mark stands for: the control asks what this window may clear
  * (`clearable`). The cross's tooltip and name say what a press clears (`clearWords`), so it reads as neither
  * Close nor Archive. Where a press would clear nothing it is off with the reason (`clearBlock`) as its tooltip
- * and description; it still takes keyboard focus, so the reason can be read without a pointer. A press never
+ * and description; it still takes keyboard focus, so the reason can be read without a pointer, and a press on it
+ * says the reason in a toast, since a press closes the tooltip. A press never
  * reaches the row beneath. With `words` it says what it does in place of the glyph, where a bare cross would
  * read as Close (the peek's head); with `line` it says Clear, after a line that has said Needs you.
  */
 export function ClearNeed({ targets, title, words, line }: { targets: readonly NeedTarget[]; title: string; words?: boolean; line?: boolean }) {
   const may = useLinksMay();
   const block = useSyncExternalStore(subscribeHosts, () => clearBlock(targets, may));
-  const mine = useSyncExternalStore(subscribeHosts, () => clearable(targets, may)?.length ?? 0);
-  const what = clearWords(block ? targets.length : mine, targets.length);
+  const what = useSyncExternalStore(subscribeHosts, () => clearWords(targets, block ? targets : (clearable(targets, may) ?? [])));
   const button = (
     <Button
       variant="ghost"
@@ -196,7 +263,7 @@ export function ClearNeed({ targets, title, words, line }: { targets: readonly N
       {...(block ? {} : { "data-clear-need": "" })}
       onClick={(event) => {
         event.stopPropagation();
-        if (!block) clearNeeds(targets);
+        clearNeeds(targets);
       }}
     >
       {line ? "Clear" : words ? CLEAR_NEED : <X />}
@@ -235,6 +302,12 @@ export function bindNeedLine(): () => void {
     sendQuiet: (writerId, sendId) => needCleared.send(sessionStore.metaOf(writerId)?.clearedNeed, sendId),
     Clear: LineClear,
     Top: NeedTop,
+    raised: {
+      subscribe: raised.subscribe,
+      gone: raised.gone,
+      has: (gone, masterId, item) => gone.has(raisedKey(masterId, item)),
+      clear: (masterId, item) => clearNeeds([{ ref: { host: sessionStore.hostIdOf(environmentOf(masterId) ?? ""), sessionId: masterId }, items: [item] }], true),
+    },
   };
   return () => void (needLinePort.adds = null);
 }

@@ -7,6 +7,7 @@ import { clockTime } from '../../../lib/duration'
 import { STATUS_WORD, threadStateOf } from '../../../components/ui/status'
 import { masterFeed } from '../../../lib/masters'
 import { causeWords } from '../../../surfaces/threads/master/boardModel'
+import { clearedReader } from '../activity/activity'
 import { needMark } from '../needMark'
 import { liveForecast, section, type Item } from './model'
 
@@ -43,8 +44,7 @@ export function useMasterNeed(item: Item, now: number, visible: boolean) {
     if (!enabled) return
     const { host, sessionId } = item.row.ref
     const brief = masterFeed.getSnapshot().masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
-    const cleared = item.row.clearedOfMaster
-    const need = brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id), failure: cleared.failure })[0]
+    const need = brief && needsOf(brief, now, clearedReader(item.row.clearedOfMaster))[0]
     return need && needWords(need)
   })
 }

@@ -8,7 +8,7 @@ import { threadWorkspace, type CodeGroup, type WorkspaceIdentity, type Workspace
 import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import { withHeldSends } from '../activity/heldSends'
-import type { ActivityHost, ActivityRow, ActivitySnapshot } from '../activity/activity'
+import { clearedReader, type ActivityHost, type ActivityRow, type ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 
 /** Overview's two views, and nothing else: what is at work, and what waits on him. It opens on the first. */
@@ -284,7 +284,8 @@ export function needing(
   function walk(item: Item): boolean {
     let below = false
     for (const child of item.children) below = walk(child) || below
-    const own = (item.row.clear?.length ?? 0) > 0 || !!item.held
+    // An item a master raised is said in its own words (`raised`), though Clear puts it away with the rest.
+    const own = !!item.held || !!item.row.clear?.some((target) => target.own !== undefined || !!target.sends?.length)
     const raised = needsOf(item)?.find((n) => n.kind !== 'thread' || !listed.has(n.id))
     const queued = item.pending.some((child) => child.status === 'waiting')
     // The side column's own rule for a family that needs him: one that says so and names no thread under it is listed itself.
@@ -309,8 +310,7 @@ export function masterNeeds(feed: Briefs | undefined, now: number) {
     if (!item.row.isMaster) return
     const { host, sessionId } = item.row.ref
     const brief = feed?.masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
-    const cleared = item.row.clearedOfMaster
-    return brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id), failure: cleared.failure })
+    return brief && needsOf(brief, now, clearedReader(item.row.clearedOfMaster))
   }
 }
 

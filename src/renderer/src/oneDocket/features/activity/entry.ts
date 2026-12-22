@@ -22,6 +22,7 @@ import {
   type ActivitySnapshot,
   type ThreadRef
 } from './activity'
+import { raised } from '../raised'
 import { Forecasts } from './forecasts'
 
 export { selectActivity } from './activity'
@@ -202,6 +203,7 @@ export function createActivityStore(): ActivityStore {
         summaries,
         digests,
         signIns: signInNeed.ids(),
+        gone: raised.gone(),
         metas,
         projects: workspaceStore.getSnapshot().projects
       },
@@ -283,7 +285,9 @@ export function createActivityStore(): ActivityStore {
     }),
     workspaceStore.subscribe(schedule),
     masterFeed.subscribe(schedule),
-    signInNeed.subscribe(schedule)
+    signInNeed.subscribe(schedule),
+    // A press on Clear: his row goes at once, ahead of the burst's wait.
+    raised.subscribe(() => refresh())
   ]
   refresh()
   return {
