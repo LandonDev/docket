@@ -474,7 +474,7 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
+import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, farFacts, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
 import { WindowsHalf } from './publishWin'
 import { ReleaseTrees } from './releaseTree'
 import { releaseState } from '@shared/releaseFeed'
@@ -4100,7 +4100,7 @@ export async function startServer(
     mergeOwed: (masterId) => batchRuns.mergeOwed(masterId),
     reviewRule: (meta) => registry.masterRules.rulesFor(meta)?.review ?? null,
     branchState: (thread) => batchRuns.branchState(thread),
-    landable: (thread) => canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] }),
+    landable: canLand,
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
     ask: (sessionId, line) => registry.whisperLive(sessionId, line, true),
@@ -4118,7 +4118,7 @@ export async function startServer(
     farKnown: (masterId) =>
       crossHostAgents.batchChildren(masterId).map((r) => {
         const id = `${r.environmentId}:${r.sessionId}`
-        return { id, title: r.title, status: r.status, ...(peers.get(r.environmentId)?.connected ? {} : { down: true }), lander: canLand({ threadType: (r.threadType ?? null) as SessionMeta['threadType'], scope: r.work ? 'work' : undefined }), landed: batchRuns.owesChecks(masterId, { id, threadType: r.threadType, scope: r.work ? 'work' : null }) }
+        return { id, title: r.title, status: r.status, ...(peers.get(r.environmentId)?.connected ? {} : { down: true }), lander: canLand(farFacts(r)), landed: batchRuns.owesChecks(masterId, { id, ...farFacts(r) }) }
       }),
     farTimes: async (masterId) => {
       /** How long a host has to say where its threads stand before a read goes on without it. */
@@ -4172,7 +4172,7 @@ export async function startServer(
       // A thread of this host with no row is deleted: gone. One started on another computer with no record here is
       // not known gone (this host's record may lag a boot or a prune): it never frees a wait.
       if (!far) return run.host === 'here' ? { at: 'gone' } : undefined
-      const lands = canLand({ threadType: (far.threadType ?? null) as SessionMeta['threadType'], scope: far.work ? 'work' : undefined })
+      const lands = canLand(farFacts(far))
       const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
       const stale = !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)
       return { at: far.pending || far.placing || far.status === 'queued' ? 'queued' : rest ? 'rest' : 'running', lands, landed: !!far.landedSha, ...(stale ? { stale } : {}) }

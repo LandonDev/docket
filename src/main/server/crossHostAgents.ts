@@ -143,6 +143,8 @@ export interface RemoteChildRecord {
    *  planner's build): it lands no branch; false a code thread; absent not known (a child an older host registered),
    *  and its words reach no master that loads his own servers until its host's read says (`touch`). Never coerced. */
   work?: boolean
+  /** A job's thread that opened a repo to change (shared/openedRepos.ts): it lands a branch after all. Set and cleared by every full read. */
+  opensRepo?: boolean
   /** Whether it runs inside the Work fence (Work scope, or marked): its words reach a master outside the fence as its
    *  state alone (`wordsReach`). Known from the start, the spawn, its registration or a full read (`fenced`); absent
    *  not known, and then state alone too. A record that knows only its scope does not know its fence. */
@@ -582,7 +584,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'fenced' | 'projectPress'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'opensRepo' | 'fenced' | 'projectPress'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -630,6 +632,7 @@ export class CrossHostAgents {
       ...(state.at !== undefined ? { hostAt: state.at } : {}),
       // Its scope as its host says it on a full read: a record that held none (an older host's registration) is confirmed.
       ...(full && state.scope ? { work: state.scope === 'work' } : {}),
+      ...(full ? { opensRepo: !!state.opensRepo } : {}),
       // Its fence as its host says it on a full read; an older host's scope alone confirms only a Work thread's.
       ...(full && state.fenced !== undefined ? { fenced: state.fenced } : full && state.scope === 'work' ? { fenced: true } : {}),
       // A partial report never clears protection. An older full read cannot vouch for a clean thread.
@@ -1074,6 +1077,7 @@ export class CrossHostAgents {
           masterId: master.id,
           // A host adopts no Work thread into a batch on another (thread.adopt): code, as its answer says when it says.
           work: r.scope === 'work',
+          ...(r.opensRepo ? { opensRepo: true } : {}),
           ...(r.fenced !== undefined ? { fenced: r.fenced } : {}),
           projectPress: r.projectPress,
           seenAt: this.now(),

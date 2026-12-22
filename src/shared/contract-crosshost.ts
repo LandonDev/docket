@@ -775,6 +775,8 @@ export interface CrossHostThreadState {
   /** Its scope as this host stamped it: its owner's record takes it from a read, which confirms a child registered with
    *  none. Absent from an older host, which says nothing either way. */
   scope?: 'code' | 'work'
+  /** A job's thread that opened a repo to change: its owner's batch waits for its landing. Absent when it did not, and from an older host. */
+  opensRepo?: true
   /** Whether it runs inside the Work fence as this host stamped it (Work scope, or marked): its owner's record takes it
    *  from a read. Absent from an older host, which says nothing either way. */
   fenced?: boolean

@@ -77,6 +77,20 @@ it('stores a continuation once, keeps a held result through restart and calls li
   db.close()
 })
 
+it('ends a job build at its landing once it opened a repo to change, not at rest', () => {
+  const db = new DatabaseSync(':memory:')
+  const store = jobsFor(db)
+  const meta = { id: 's', masterId: 'm', threadType: 'implementation', scope: 'work' }
+  const at = Date.now()
+  store.runEnded(meta, { startedAt: at + 10, at: at + 20, took: 10, turned: true })
+  expect(store.open('s')).toMatchObject({ scope: 'batch', end: 'accepted' })
+  store.runEnded({ ...meta, opensRepo: true }, { startedAt: at + 30, at: at + 40, took: 10, turned: true })
+  expect(store.open('s')).toMatchObject({ scope: 'lands', end: null, ended_at: null, runs: 2 })
+  store.landed('s', at + 50)
+  expect(store.jobAt('s', at + 45)).toMatchObject({ end: 'landed', ended_at: at + 50 })
+  db.close()
+})
+
 it('keeps first, half, last and silence, and settles a planner on read or when its build starts', () => {
   const db = new DatabaseSync(':memory:')
   let now = 30

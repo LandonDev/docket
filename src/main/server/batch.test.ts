@@ -9,7 +9,7 @@ import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { MacCannotSign, PublishWaits, MacWentOffline } from '@shared/contract-publish'
 import type { ReleaseState } from '@shared/releaseFeed'
-import { Batches, RELEASE_NOTES_MAX, batchTally, withPointer, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
+import { Batches, RELEASE_NOTES_MAX, batchTally, canLand, farFacts, withPointer, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
 import { FocusSet } from './focus'
@@ -906,6 +906,26 @@ describe('Batches: the end of the batch', () => {
     b.landed(w.landed('code'))
     await b.review('m')
     expect(steps(b.get('m'))).toEqual({ land: ['passed', '1 of 1 landed'] })
+  })
+
+  it("a job's build that opened a repo to change is a lander, here and on another host; one that only read a repo is not", async () => {
+    const repo = { linkId: 'l', workspaceId: 'r', projectId: null, sector: 'job', base: '/r', target: 'main', cwd: '/own', mode: 'write' as const, branch: 'tc/link-job-l' }
+    const w = world({
+      children: [
+        meta('m', { scope: 'work' }),
+        meta('job', { masterId: 'm', createdAt: 2, status: 'done', scope: 'work', openedRepos: [repo] }),
+        meta('reads', { masterId: 'm', createdAt: 3, status: 'done', scope: 'work', openedRepos: [{ ...repo, mode: 'read', branch: null }] })
+      ]
+    })
+    const b = w.make()
+    b.setRules('m', { steps: [S.land] })
+    await b.review('m')
+    // Before, it read "nothing landed" and the batch ended with the thread's commits unsaid.
+    expect(steps(b.get('m'))).toEqual({ land: ['passed', '0 of 1 landed, 1 left out'] })
+    const far = { threadType: 'implementation', work: true } as const
+    expect(canLand(farFacts(far))).toBe(false)
+    expect(canLand(farFacts({ ...far, opensRepo: true }))).toBe(true)
+    expect(canLand(farFacts({ ...far, work: false }))).toBe(true)
   })
 
   it("a planning child whose plan is complete holds the batch open until its build exists; the build then counts as a child", async () => {
@@ -2914,6 +2934,7 @@ describe('Batches: shell steps', () => {
     expect(b.owesChecks('m', { id: 'a', threadType: 'implementation' })).toBe(0)
     expect(b.owesChecks('m', { id: 'x', threadType: 'chat' })).toBeNull()
     expect(b.owesChecks('m', { id: 'x', threadType: 'implementation', scope: 'work' })).toBeNull()
+    expect(b.owesChecks('m', { id: 'x', threadType: 'implementation', scope: 'work', opensRepo: true })).toBe(0)
     expect(b.owesChecks('none', { id: 'a', threadType: 'implementation' })).toBeNull()
     // Whoever follows the line hears each time it moves, with what is left then.
     const line: number[] = []
