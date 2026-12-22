@@ -718,8 +718,13 @@ describe("the Outbox", () => {
 
   it("makes a grant only from an item's Send menu, lists it, and removes it", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "More ways to send" }));
-    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Mail to Dana Lee" })));
+    // The payload can paint before its Send menu is ready. Let the menu
+    // mount before batching the click that grants access.
+    const more = () => screen.getByRole("button", { name: "More ways to send" }) as HTMLButtonElement;
+    await waitFor(() => expect(more().disabled).toBe(false), { timeout: 5000 });
+    fireEvent.click(more());
+    const grant = await screen.findByRole("menuitem", { name: "Mail to Dana Lee" }, { timeout: 5000 });
+    await act(async () => fireEvent.click(grant));
     expect(world.calls.find((c) => c.method === "work.outbox.grant")!.params).toEqual({ from: { at: "lifeos", table: "outbox", id: "o1" }, matcher: { accountId: "acc", recipients: ["dana@purdue.edu"] }, label: "Mail to Dana Lee" });
     expect(sends()).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Grants" }));
