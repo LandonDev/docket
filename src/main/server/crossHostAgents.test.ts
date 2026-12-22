@@ -212,7 +212,11 @@ describe('CrossHostAgents: a Work start carries its starter\'s link mark (A R6-S
       })
       return (seen.find(c => c.method === 'thread.start')!.params.args as { work: { starter?: unknown } }).work.starter
     }
-    expect(await start({ scope: 'code' })).toEqual({ projectPress: false, noRoutine: true })
+    // A caller in a repo carries the press: what the thread it starts there holds goes by his press alone, as a
+    // start on this computer does (work/scope.ts `pressOnlyLine`).
+    expect(await start({ scope: 'code' })).toEqual({ projectPress: true })
+    // A Work caller with no repo thread up its line is clean, as before.
+    expect(await start({})).toEqual({ projectPress: false, noRoutine: true })
     expect(await start({ scope: 'code', linkFrom: { ...mark, projectSector: 'purdue' } })).toEqual({ projectPress: true })
     expect(await start({ linkFrom: { ...mark, projectPress: true }, startedBy: 'gone' })).toEqual({ projectPress: true })
     expect(await start({ startedBy: 'gone' })).toBeUndefined()

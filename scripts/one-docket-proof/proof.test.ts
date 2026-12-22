@@ -10,7 +10,7 @@ import { belongs, readOnly, skipSetup } from './window.mjs'
 import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
-import { awaySteps, kind, KIND_COUNTS, KIND_ROW, KINDS, kindThread, PLAIN_COUNTS, PLAIN_ROW, steps } from './drive.mjs'
+import { awaySteps, kind, KIND_COUNTS, KIND_ROW, KINDS, kindThread, PLAIN_COUNTS, PLAIN_ROW, PLAIN_TURN, plainTools, steps } from './drive.mjs'
 import { awaySaid, blocksSaid, invoke, scriptId } from './scripted.mjs'
 
 it('enables the layout switch only in the read-only window launch environment', () => {
@@ -364,6 +364,13 @@ describe('a second computer in the copy network', () => {
     for (const id of ["x' OR 1=1", '../data', 'a b', 'x'.repeat(65), 7, {}, ['x']]) expect(() => kindThread(id as never)).toThrow('Unsupported thread id')
     // What the report reads of his rows: counts and flags, never a title, a cwd or the kept text.
     for (const sql of [KIND_ROW, KIND_COUNTS, PLAIN_ROW, PLAIN_COUNTS]) expect(sql).not.toMatch(/title|cwd|name\b|k\.instructions(?! IS NOT NULL)(?!\))/)
+  })
+
+  it("reports a plain thread's tools as counts and flags, and its proof turn sends nothing", () => {
+    expect(plainTools(['files_make', 'doc_write', 'outbox_request', 'mail_offer', 'files_list'])).toEqual({ count: 5, files_make: true, doc_write: true, outbox_request: true, mail_offer: true, screens: 0 })
+    expect(plainTools(['files_list', 'windows_apps', 'browser_open', 'box_browser_act', 'teams_reply'])).toMatchObject({ count: 5, files_make: false, screens: 3 })
+    // the turn makes one document in the job's own folder and reads: no send, post, share or booking is in it
+    expect(PLAIN_TURN.map((s) => s.tool)).toEqual(['files_places', 'files_make', 'files_list', 'outbox_list'])
   })
 
   it('lets Away cross as a read or one flip, on the copy or its paired computer, and nothing else of the host', () => {

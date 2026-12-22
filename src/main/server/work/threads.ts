@@ -5,7 +5,7 @@ import { accessCeiling, type Capability } from '@shared/capabilities'
 import { projectThread, sessionScopeOf, WORK_HOME } from '@shared/work'
 import { OWNER_PREFIX } from '../remote/crossHostThreads'
 import type { CtxPart } from './ctx'
-import { WORK_MODULES, type WorkCtx } from './modules'
+import { WORK_MODULES, type WorkCtx, plainModules } from './modules'
 import { fileUnder } from './projects/mirrors'
 import { modulePreambles } from './preamble'
 import { askedUp, confirmJob } from './scope'
@@ -206,7 +206,10 @@ export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
   registry.turnRefusalOf = (sessionId) => unloadedRefusal(sessionId)
   registry.workPreambleParts = (session) => {
     const scope = ctx.scopeOf(session.id)
-    return scope ? modulePreambles(scope, WORK_MODULES, ctx.log) : []
+    // His own plain thread in a repo is told nothing of a module it has no tools of (work/modules.ts `plainModules`;
+    // its tools: work/ctx.ts `moduleTools`).
+    const plain = sessionScopeOf(session) !== 'work' && !projectThread(session)
+    return scope ? modulePreambles(scope, plain ? plainModules(WORK_MODULES) : WORK_MODULES, ctx.log) : []
   }
   const words: OwnerWords = {
     get: (id) => registry.get(id),

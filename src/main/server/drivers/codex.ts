@@ -29,7 +29,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import { homedir } from 'node:os'
 import { fencedSession } from '@shared/work/ids'
 import { harnessRoot } from '../skills/claudeRoots'
-import { WORK_STANDING_RULE } from '../work/preamble'
+import { plainJobStandingRule, WORK_STANDING_RULE } from '../work/preamble'
+import { plainJobNameOf } from '../work/oneKind'
 import { harnessDeniedOf } from '../work/narrowing'
 import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
@@ -194,6 +195,16 @@ export function reviewSeatCodexHome(seatId: string, root: string | null = harnes
 
 /** The person's own Codex home, whose sign-in a Work home links. */
 const personCodexHome = (): string => process.env.CODEX_HOME || join(homedir(), '.codex')
+/** Whether his own Codex config sets `developer_instructions` at its top level (before any table): a start that sends its own would replace his. */
+export function hisDeveloperInstructions(home = personCodexHome()): boolean {
+  try {
+    const text = readFileSync(join(home, 'config.toml'), 'utf8')
+    const top = text.split(/^\s*\[/m)[0] ?? ''
+    return /^\s*developer_instructions\s*=/m.test(top)
+  } catch {
+    return false
+  }
+}
 
 /** The most of his AGENTS.md a job's thread is handed: Codex's own cap on a project's instruction files (`project_doc_max_bytes`). */
 export const CODEX_AGENTS_MAX = 32 * 1024
@@ -1737,6 +1748,9 @@ export const codexDriver: HarnessDriver = {
         // The Work home again, right before the thread starts: a warm process was spawned earlier, and codex reads config.toml at thread/start.
         if (workHome) ensureCodexWorkHome(workHome)
         const workConfig = work ? codexWorkThreadConfig(session.cwd) : null
+        // Not where his own config.toml sets `developer_instructions`: the start's parameter would take its place,
+        // and a plain thread loses nothing it had. Its first message still says whose word counts.
+        const plainJob = work || hisDeveloperInstructions() ? null : plainJobNameOf(session.id)
         // Read at every start, warm process or cold: thread params are this thread's own.
         // A review seat reads: the read-only sandbox, which has no network, no escalation, no web search.
         const narrow = seat ? REVIEW_SEAT_NARROWING : work ? codexNarrowing(harnessDeniedOf(session.id)) : null
@@ -1752,7 +1766,8 @@ export const codexDriver: HarnessDriver = {
           sandbox: trial ? 'workspace-write' : (narrow?.sandbox ?? SANDBOX[session.permission]),
           // A Work thread's standing rule, where a compaction does not reach (work/preamble.ts).
           // A job's thread has his own AGENTS.md text with it (`personCodexAgents`); a narrowed thread the rule alone.
-          ...(work ? { developerInstructions: codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' ? null : personCodexAgents()) } : {}),
+          // His own plain thread in a repo that has a job's things holds its own, shorter rule (`plainJobStandingRule`).
+          ...(work ? { developerInstructions: codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' ? null : personCodexAgents()) } : plainJob && !seat && !trial ? { developerInstructions: plainJobStandingRule(plainJob) } : {}),
           config: {
             // The structured-question tool (request_user_input) is
             // feature-gated off by default — without it the model dumps

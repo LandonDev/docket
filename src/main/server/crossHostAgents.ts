@@ -68,7 +68,7 @@ import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, placeable, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
 import { numbersOf, pressureWords } from '@shared/hostPressure'
-import { projectPressUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
+import { projectPressUp, repoTextUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
 
 /**
  * The asking side of threads on another host (docs/box.md "Threads across
@@ -1727,7 +1727,9 @@ export class CrossHostAgents {
     // parent's (work/scope.ts stampScope): that host's reach rule then asks the link at every read (A R6-S2).
     if (rest.work?.kind === 'start') {
       const get = (id: string) => this.deps.sessions.get(id)
-      const projectPress = projectPressUp(get, session.id)
+      // A starter in a repo, or with one up its line, carries the press as a project line does: what the thread it
+      // starts there holds goes by his press alone (work/scope.ts `pressOnlyLine`).
+      const projectPress = repoTextUp(get, session.id) ? true : projectPressUp(get, session.id)
       const from = sessionScopeOf(session) === 'work' && session.linkFrom?.by === 'thread' ? session.linkFrom : null
       // Replace any supplied answer with our own, including when we cannot trace the caller.
       rest.work = {

@@ -291,6 +291,18 @@ export const PLAIN_ROW = `SELECT s.scope, s.link_from IS NOT NULL marked, j.sess
   (SELECT sector FROM workspaces w WHERE w.id = j.workspace_id) sector,
   (SELECT count(*) FROM session_one_kind k WHERE k.session_id = s.id) stamped
   FROM sessions s LEFT JOIN session_job j ON j.session_id = s.id WHERE s.id = ?`
+/** What a plain thread of a linked repo does in the proof with its job's tools: a document made in the job's folder, the folder listed, the Outbox read. */
+export const PLAIN_TURN = [
+  { tool: 'files_places', args: {} },
+  { tool: 'files_make', args: { place: 'folder', kind: 'document', name: 'Proof note' } },
+  { tool: 'files_list', args: { place: 'folder' } },
+  { tool: 'outbox_list', args: {} }
+]
+/** The tools a plain thread was offered, as counts and flags: how many, a write tool of each family, and none that drives the job's screens. */
+export function plainTools(tools) {
+  const has = (name) => tools.includes(name)
+  return { count: tools.length, files_make: has('files_make'), doc_write: has('doc_write'), outbox_request: has('outbox_request'), mail_offer: has('mail_offer'), screens: tools.filter((t) => /^(windows_|browser_|box_browser_)/.test(t)).length }
+}
 /** The records on the copy, counted: all of them, Purdue's (never one), any on a thread that carries its job another
  *  way (never one), the jobs they name, and the unfenced repo threads left without one. */
 export const PLAIN_COUNTS = `SELECT
@@ -370,6 +382,14 @@ async function oneKind(dir, threadId) {
     // the host records the repo's job for it.
     const mine = await host('session.create', { ...base, permission: 'auto', title: 'Proof thread: his own, in the linked repo', workspaceId: code.id })
     plain = kindRead(dir, PLAIN_ROW, mine.id)
+    // And it has the job's things ("A plain thread has its job's things"): one turn of it, through its own bridge,
+    // makes a document in the job's folder and reads the job's Outbox. Nothing here leaves the copy.
+    const work = turn(dir, PLAIN_TURN)
+    await host('session.send', { sessionId: mine.id, text: work.text })
+    const did = await work.result()
+    plain.tools = plainTools(did.tools)
+    plain.calls = did.results.map((r, i) => ({ tool: PLAIN_TURN[i].tool, refused: r.result?.isError === true, ...(PLAIN_TURN[i].tool.startsWith('files_') ? { said: (r.result?.content?.map((c) => c.text).join(' ') ?? '').slice(0, 300) } : {}) }))
+    plain.after = kindRead(dir, PLAIN_ROW, mine.id)
     results.push(await pass('as the job stands'))
     await host('work.workspace.set', { workspaceId: job.id, patch: { oneKind: false } })
     results.push(await pass('his limit on'))

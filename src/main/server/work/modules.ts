@@ -453,6 +453,20 @@ export { inputShapeOf } from './toolInput'
  */
 export const WORK_MODULES: WorkModule[] = []
 
+/**
+ * The modules whose things his own plain repo thread is not given (docs/agents/workspace-links.md "A plain thread has
+ * its job's things"): the ones that drive a screen signed in for the job. Their sends are held by the host's read of
+ * the screen (computer/run.ts), which asks the fence, and a plain thread has none. Until that hold asks the job, they
+ * stay out, tools and first-message lines alike: the job's Windows PC (`winvm`: `windows_*`) and the job's browser
+ * (`browser`: `browser_*`, `box_browser_*`). Every other module holds its own acts inside the tool
+ * (`ctx.held.create`), whoever calls.
+ */
+export const PLAIN_WITHHELD_MODULES: readonly PillarId[] = ['winvm', 'browser']
+/** One tool of a withheld module that is not a screen: a Teams reply is held inside the tool, as mail is. */
+export const PLAIN_KEPT_TOOLS: readonly string[] = ['teams_reply']
+/** The modules a plain repo thread's first-message lines come from (its tools: work/ctx.ts `moduleTools`). */
+export const plainModules = <M extends { id: PillarId }>(modules: readonly M[]): M[] => modules.filter((m) => !PLAIN_WITHHELD_MODULES.includes(m.id))
+
 /** Why a pillar is not in `WORK_MODULES`: it could not be loaded. `startWork` answers its methods with this. */
 export const WORK_LOAD_FAULTS = new Map<PillarId, string>()
 

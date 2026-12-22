@@ -1,5 +1,5 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
-import { projectPressUp, ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
+import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import type { AddonRow } from '@shared/contract-addons'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
@@ -12,7 +12,7 @@ import type { ComputerToolOutcome } from '../../computer/result'
 import type { CtxPart } from '../ctx'
 import { lifeosAddress, lifeosSeamsFor } from '../lifeos/ctx'
 import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
-import { jobById, scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
+import { jobById, pressOnlyLine, scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
 import { rowOf } from '../sessionRow'
 import { addonCallKind, makeAddonGate, sealAddonMatcher } from './catch'
 import { registerHeldKinds } from './move'
@@ -126,7 +126,11 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     ctx,
     store,
     kinds,
-    needsProjectPress: id => projectPressUp(key => rowOf(deps.registry, key), id) !== false,
+    // And every thread that is not a Work thread, with whatever it made or started: a thread in a repo reads the
+    // repo's text, so what it holds goes by his own press on the item alone, never by a grant or by "Approve
+    // everything automatically". That covers his own plain thread that has its job's things (work/scope.ts
+    // `plainJobNow`) without asking which kind it is, and a Work thread such a thread starts in the job.
+    needsProjectPress: id => pressOnlyLine(key => rowOf(deps.registry, key), id),
     scopeKeyOf(sessionId) {
       const session = deps.registry.get(sessionId)
       const key = session ? workAddonScope(facts, session) : null

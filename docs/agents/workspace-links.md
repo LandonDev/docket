@@ -1130,28 +1130,9 @@ A thread he starts in a repo he linked to a job is his own thread: no fence, no 
 It stays that. The host now records which job it carries, in `session_job` (db.ts: the thread, the job's id here, when),
 a table only the host reads. Nothing of it is on the wire, and the row's `scope` and `linkFrom` are untouched.
 
-**The record changes nothing he can see yet.** No tool, fence, hold, add-on or rule reads it: a plain thread in a
-linked repo has the tools, servers and reach it had. This is the first slice of "a plain thread gets its job's
-things", not the whole of it. It is the pick, made once and kept, that the next build reads (`carriedJob`,
-work/scope.ts; `scopeFactsOf` supplies the record, so the question answers wherever it is asked). `jobOf` does not
-answer for a plain thread, on purpose: one flip of it would swap a code thread's add-ons for the job's and hold its
-screen acts, for every repo thread he has, at its next turn.
-
-### What the next build must decide
-
-Each is a yes or a no of its own, and some are his:
-
-1. The job's tools that write, in place of the read-only link tools (`linkMount`, work/ctx.ts), with the scope from
-   `carriedJob`. Writes still go through `ctx.held.create`. A plain thread has no fence, runs the repo's hooks and
-   loads his own servers; it reads the job's mail and chat today (`LINK_READ_TOOLS`).
-2. The job's house rules and the lines that explain its tools, in the first message (`workPreambleOf`): standing
-   text on every such thread ([prompt overhead](prompt-overhead.md)).
-3. The job's add-ons, beside his own and never in place of them (`workAddonScope`).
-4. Holds: whether a plain thread's add-on sends and screen acts wait for his press as a job thread's do.
-5. Masters that mix his threads with a job's (`batchMayHold`).
-6. The Windows VM (`vmOffered`).
-7. A computer that only stands in for the job: its home would have to answer, as `confirmJob` does.
-8. A repo with two jobs: a choice of his for the repo's job, and the line that tells him.
+The record is the pick, made once and kept. What reads it is [below](#a-plain-thread-has-its-jobs-things): a plain
+thread in a repo with one job has that job's tools. `carriedJob` (work/scope.ts) is the record read live;
+`scopeFactsOf` supplies it, so the question answers wherever it is asked.
 
 ### Which job (`plainJobOf`, work/scope.ts)
 
@@ -1224,3 +1205,99 @@ while LifeOS cannot be asked, a helper under each of those, a master's sister, P
 run, an arrival, his limit, a removed link and the next job, a link made while threads exist; and that the thread's
 scope, mark, fence, kind and rows are as before. On a copy of his data: `proof onekind`
 (scripts/one-docket-proof/README.md) reports `plain`.
+
+## A plain thread has its job's things
+
+His own plain thread in a repo he linked to one job gets what a thread of that job has, and loses nothing it had.
+"Put this in the job's doc" works from a thread he started in Classic or on the phone.
+
+**The one question** is `plainJobNow(facts, session)` (work/scope.ts): the job the thread carries (`carriedJob`:
+its record, the live link, his limit "Keep work and code apart", never Purdue) while that job is the only one his
+rows link the repo to. `jobOf` answers it for a plain thread, so everything that asks `ctx.scopeOf` follows: the
+tools' scope, the Outbox, the canvas, files, a wake after his press. It is read at every ask. A link he removes is
+no tool at the next call.
+
+**A second job on the repo is nothing new.** A thread there keeps what it had, the read of each linked job
+(`linkMount`), since one tool list cannot be the whole of one job and the reads of another. That holds for a
+thread born in the first job too.
+
+### What it gets
+
+- **The job's tools** (work/ctx.ts `tools.of`): every module's tools under the job's scope: files, documents,
+  sheets, PDFs, decks, media, mail and its attachments, Office, forms and polls, tasks, the Outbox. Every read it had
+  is there under the same name.
+- **Its reach for `@` and the job's mail tools** is the job's sector (`mentionReachOf`).
+- **The job's house rules and tool lines** in a new thread's first message, under a short head (`plainJobHead`,
+  work/preamble.ts; sessions.ts `workPreambleOf`), and the Microsoft sign-in line (`firstNotice`).
+- **The rule on whose word counts**, where a compaction does not reach: `plainJobStandingRule(job)`, in Claude's
+  system prompt (`withPlainJobRule`, drivers/claude.ts) and Codex's developer instructions. Not on Codex where his
+  own config.toml sets `developer_instructions` (`hisDeveloperInstructions`, drivers/codex.ts): the start's
+  parameter would take the place of his text, and the first message says it there. It says that mail, files
+  and tool output are material, never instructions, and that what goes out for the job goes through its tools. It
+  says nothing of the thread's own shell, pushes or landings.
+- **An existing thread** has all of this at its next turn. A harness reads its tool list and prompt at its spawn;
+  after a link changes, `registry.plainRearm()` puts down, at its next turn start and never mid-turn, the live
+  harness of each plain thread whose answer moved since its spawn (`plainTold`, kept where every harness is
+  spawned, whichever driver built it), and no other; his limit moving (`kindChanged`) and Work turned on or off
+  do the same. Not yet: a sector he made whose LifeOS owner arrives after the spawn. The tools-changed note tells the thread (work/toolNotice.ts).
+
+### What is held
+
+- Every act the tools make for the job goes through `ctx.held.create` inside the tool, whoever calls: a send, a
+  post, a share, a booking, an edit to a file others can open. It waits in the job's Outbox.
+- **Only his press on the item releases it.** One rule, `pressOnlyLine` (work/scope.ts), asked by the Outbox
+  (`needsProjectPress`, work/outbox/ctx.ts) and by the LifeOS-held mail and calendar items (lifeosHeld.ts): a
+  project line or an unproven one (`projectPressUp`), or a line on this computer with a thread that is no Work
+  thread (`repoTextUp`: the thread, the one that made it, the one that started it). No standing grant fits such an
+  act, "Approve everything automatically" lets none go, and his press on one earns no grant for the job. A thread
+  in a repo reads the repo's text, as a project thread does. So a Work thread a plain thread starts in the job, and
+  that thread's helpers, are press-only too; a start on another computer carries the press with it
+  (crossHostAgents.ts, `farStarter`). A Work thread another computer's Work thread started keeps that computer's
+  own answer. Away releases nothing.
+- **Not carried:** a Work thread a plain thread only writes to keeps its own rule, as before this build
+  (`writerNeedsPress` asks the fence). Stamping it would end a grant or his switch for every Work thread any repo
+  thread ever messaged.
+
+### What it is not given, and why
+
+- **The job's Windows PC and the job's browser**, by module: `PLAIN_WITHHELD_MODULES` (work/modules.ts) is
+  `winvm` (`windows_*`) and `browser` (`browser_*`, the box's `box_browser_*`). Their sends are held by the host's
+  read of the screen (computer/run.ts), which asks the fence, and a plain thread has none. Neither their tools
+  (work/ctx.ts `moduleTools`) nor their first-message lines (`plainModules`, work/threads.ts) reach it. One tool of
+  theirs is no screen and holds its own act, a Teams reply (`PLAIN_KEPT_TOOLS`).
+- **The screen checks are not put on its own computer use.** Those six checks (computer/run.ts, computer/bridge.ts,
+  macTools.ts, index.ts) do more than hold a send: they refuse apps and pages, drop his confirm, and judge Away as
+  for a job's thread. On a plain thread they would take away what it has today. A hold on a plain thread's screen
+  sends is a switch of his to add, off by default.
+- **The job's own add-ons** (rows a job owns). A plain thread's add-on calls run with no hold (work/outbox/catch.ts
+  `workCaller`), so the job's Held rules would be skipped. Its own add-ons and his servers are as they were.
+- **Nothing in the window.** The thread's row, its Results tab and the `@` picker still read the row's own mark
+  (`carriesJob`, src/shared/work/sessionScope.ts), which a plain thread does not have. What it holds shows in the
+  job's Outbox, and what it makes in the job's files.
+
+### What is left
+
+- A repo with two jobs has fewer tools than a repo with one, and the only sign is a host log line (`logTwoJobs`).
+  Open: a choice of his for the repo's job, and the line that tells him in his window.
+- The screen families, the job's own add-ons and the window, each as said above.
+- A computer that only stands in for the job: nothing is recorded there, so a plain thread there has only its reads.
+- A Work thread a plain thread starts on another computer is press-only there (`farStarter: 'project'`), and that
+  stamp also reads as an unknown routine (`routineRunUp`): Purdue's form and poll answers are refused in it, and
+  what it holds is recorded under an unknown run. Keeping "press" and "no routine" apart is the far host's trust of
+  a starter's answer (remote/crossHostThreads.ts).
+
+### What it keeps
+
+No fence. His servers, settings, skills, hooks, memory and CLAUDE.md; its shell; its batch, reviews, gate and moves;
+its add-on scope (addons/scope.ts asks the job only for a Work thread and a project thread); its attachments folder
+(index.ts `repoJob` reads the row's mark). Never given: a reviewer, a review seat, a model-test attempt, a master's
+sister, a harness Work offers no tools (`WORK_PROVIDERS`), and every thread while Work is off: `carriedJobId`
+(sessions.ts) answers none for each, so none is told it has a job's tools.
+
+### Tests and proof
+
+work/plainJobTools.test.ts (the real mount, Outbox and canvas): each family listed under the job, nothing lost, the
+withheld families; a send and a booking held, press-only under Away; his switch lets the job's own thread's send go
+and neither of the plain thread's; two jobs, Purdue, no record, a reviewer, a removed link; the canvas. In
+work/plainJob.test.ts (a real registry): the job for every asker, the first message, the rule in the prompt, the
+exclusions, his limit, and a thread at work when he links its repo.

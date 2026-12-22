@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,21 +9,32 @@ import { WORK_SETTING_KEY, fencedSession } from '@shared/work'
 import { cancelMirrors } from '../mirror'
 import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
+import { withPlainJobRule } from '../drivers/claude'
+import { hisDeveloperInstructions } from '../drivers/codex'
+import { markTrial, unmarkTrial } from '../modelTests/fence'
+import { setSeatCheck } from '../reviews/seats'
 import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
-import { oneKindOf, PLAIN_AFTER_LINK_MS } from './oneKind'
-import { carriedJob, plainJobOf, scopeFactsOf, type ScopeFacts } from './scope'
+import { oneKindOf, PLAIN_AFTER_LINK_MS, plainJobNameOf } from './oneKind'
+import { plainJobStandingRule } from './preamble'
+import { carriedJob, jobOf, plainJobOf, scopeFactsOf, type ScopeFacts } from './scope'
 
 /**
  * A plain thread carries its job (docs/agents/workspace-links.md): his own unfenced thread in a repo he linked to a
  * job is recorded with that job, on a real registry and database. The record changes nothing of the thread.
  */
 
+// The fake harnesses say when one was started and put down, and let a test end a turn.
+const harness = vi.hoisted(() => ({ started: [] as string[], disposed: [] as string[], emit: new Map<string, (event: unknown) => void>() }))
 vi.mock('../drivers', () => {
   const fake = (id: string) => ({
     id,
-    start: async (_ctx: DriverCtx): Promise<DriverHandle> => ({ confirmsSteers: true, send: async () => {}, interrupt: () => {}, alive: () => true, dispose: async () => {} })
+    start: async (ctx: DriverCtx): Promise<DriverHandle> => {
+      harness.started.push(ctx.session.id)
+      harness.emit.set(ctx.session.id, ctx.emit as (event: unknown) => void)
+      return { confirmsSteers: true, send: async () => {}, interrupt: () => {}, alive: () => true, dispose: async () => void harness.disposed.push(ctx.session.id) }
+    }
   })
   return { BUILT_IN_DRIVERS: { claude: fake('claude'), codex: fake('codex'), cursor: fake('cursor') } }
 })
@@ -37,6 +48,9 @@ let work: Work
 const mount = (): Work => startWork({ db, store, registry, environmentId: HOST, dataDir: root, log: () => {} }, [])
 
 beforeEach(() => {
+  harness.started.length = 0
+  harness.disposed.length = 0
+  harness.emit.clear()
   root = mkdtempSync(join(tmpdir(), 'tc-plain-job-'))
   vi.stubEnv('HOME', root)
   db = openDb(join(root, 'test.db'))
@@ -89,7 +103,8 @@ describe('a plain thread carries its job', () => {
     const helper = await registry.create({ parentId: mine.id, cwd: mine.cwd })
     const onCursor = await registry.create({ threadType: 'chat', projectId: site.projectId, provider: 'cursor', model: 'composer-2.5' })
     for (const s of [mine, byWorkspace, started, helper, onCursor]) {
-      expect([store.jobOfSession(s.id), carried(s.id)], s.id).toEqual([cosmic, cosmic])
+      // (a harness Work offers no tools is recorded like any thread, and carries nothing while it is on that harness)
+      expect([store.jobOfSession(s.id), carried(s.id)], s.id).toEqual([cosmic, s === onCursor ? null : cosmic])
       // and nothing of the thread changed: its scope, its mark, its fence, its kind
       const row = registry.get(s.id)!
       expect([row.scope ?? 'code', row.linkFrom ?? null, fencedSession(row), oneKindOf(s.id), store.isOneKind(s.id)], s.id).toEqual(['code', null, false, false, false])
@@ -398,5 +413,208 @@ describe('the threads from before, and the ones that arrive', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe("a plain thread has its job's things", () => {
+  const preamble = (id: string): string | null => (registry as unknown as { workPreambleOf(meta: unknown): string | null }).workPreambleOf(registry.get(id))
+  const rule = (id: string): string | undefined => (withPlainJobRule({}, registry.get(id)!).systemPrompt as { append?: string } | undefined)?.append
+
+  it('it carries the job for every part of the host that asks, is told so in its first message, and holds the rule in its prompt', async () => {
+    const cosmic = await job('cosmic')
+    const site = await repo('site')
+    link(cosmic, 'cosmic', site.id)
+    const s = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    const helper = await registry.create({ parentId: s.id, cwd: s.cwd })
+    for (const t of [s, helper]) {
+      const row = registry.get(t.id)!
+      expect((jobOf(scopeFactsOf(registry), row) as { id?: string } | null)?.id).toBe(cosmic)
+      expect(work.ctx.scopeOf(t.id)).toMatchObject({ sessionId: t.id, workspaceId: cosmic, sector: 'cosmic' })
+      expect(plainJobNameOf(t.id)).toBe('cosmic')
+      // the rule says whose word counts and where the job's sends go, and nothing of the thread's own shell or pushes
+      expect(rule(t.id)).toBe(plainJobStandingRule('cosmic'))
+      expect(rule(t.id)).toMatch(/has the tools of cosmic/)
+      expect(rule(t.id)).not.toMatch(/Work thread|project thread|code thread|push/)
+      // no fence came with it
+      expect([row.scope ?? 'code', row.linkFrom ?? null, fencedSession(row)]).toEqual(['code', null, false])
+    }
+    expect(preamble(s.id)).toMatch(/^This thread has the tools of cosmic beside everything a thread in this repo has/)
+    expect(preamble(s.id)).toMatch(/Held acts wait in the Outbox/)
+    // an options object that already appends keeps what it had
+    expect((withPlainJobRule({ systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Mine.' } }, registry.get(s.id)!).systemPrompt as { append: string }).append).toBe(`Mine.\n\n${plainJobStandingRule('cosmic')}`)
+  })
+
+  it('none of it where the rule says none: two jobs, Purdue, an unlinked repo, his limit, a removed link', async () => {
+    const cosmic = await job('cosmic')
+    const unify = await job('unify')
+    const purdue = await job('purdue')
+    const site = await repo('site')
+    const shared = await repo('shared')
+    const school = await repo('school')
+    const loose = await repo('loose')
+    link(cosmic, 'cosmic', site.id)
+    link(cosmic, 'cosmic', shared.id)
+    link(purdue, 'purdue', school.id)
+    const has = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    const born = await registry.create({ threadType: 'chat', projectId: shared.projectId })
+    link(unify, 'unify', shared.id)
+    const none = [born, await registry.create({ threadType: 'chat', projectId: shared.projectId }), await registry.create({ threadType: 'chat', projectId: school.projectId }), await registry.create({ threadType: 'chat', projectId: loose.projectId })]
+    const nothing = (id: string): void => {
+      expect([plainJobNameOf(id), work.ctx.scopeOf(id), preamble(id), rule(id), jobOf(scopeFactsOf(registry), registry.get(id)!)], id).toEqual([null, null, null, undefined, null])
+    }
+    // (the thread born in Cosmic still carries it by its record, and has nothing new while the repo has two jobs)
+    expect(carried(born.id)).toBe(cosmic)
+    for (const t of none) nothing(t.id)
+    expect(plainJobNameOf(has.id)).toBe('cosmic')
+    // his limit for the job
+    await work.handle({ id: '1', method: 'work.workspace.set', params: { workspaceId: cosmic, patch: { oneKind: false } } } as ClientRequest, LOCAL_PRINCIPAL)
+    nothing(has.id)
+    await work.handle({ id: '2', method: 'work.workspace.set', params: { workspaceId: cosmic, patch: { oneKind: true } } } as ClientRequest, LOCAL_PRINCIPAL)
+    expect(plainJobNameOf(has.id)).toBe('cosmic')
+    // a removed link: at the next ask
+    dropLink(db, allLinks(db).find((l) => l.workWorkspaceId === cosmic && l.codeWorkspaceId === site.id)!)
+    nothing(has.id)
+  })
+
+  it('a thread with no job tools is never told it has them: a harness Work does not offer, and every thread while Work is off', async () => {
+    const cosmic = await job('cosmic')
+    const site = await repo('site')
+    link(cosmic, 'cosmic', site.id)
+    const onCursor = await registry.create({ threadType: 'chat', projectId: site.projectId, provider: 'cursor', model: 'composer-2.5' })
+    const onCodex = await registry.create({ threadType: 'chat', projectId: site.projectId, provider: 'codex', model: 'gpt-6.3-astra' })
+    const nothing = (id: string): void => {
+      expect([registry.carriedJobId(id), plainJobNameOf(id), work.ctx.scopeOf(id), preamble(id), rule(id), jobOf(scopeFactsOf(registry), registry.get(id)!)], id).toEqual([null, null, null, null, undefined, null])
+    }
+    nothing(onCursor.id)
+    expect(plainJobNameOf(onCodex.id)).toBe('cosmic')
+    store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: false }))
+    nothing(onCodex.id)
+    store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
+    expect([plainJobNameOf(onCodex.id), rule(onCodex.id)]).toEqual(['cosmic', plainJobStandingRule('cosmic')])
+  })
+
+  it('his limit moving reaches a thread at work at its next turn, each way: its harness took the tool list and the rule at its spawn', async () => {
+    const cosmic = await job('cosmic')
+    const site = await repo('site')
+    link(cosmic, 'cosmic', site.id)
+    const s = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    const flip = (oneKind: boolean) => work.handle({ id: '1', method: 'work.workspace.set', params: { workspaceId: cosmic, patch: { oneKind } } } as ClientRequest, LOCAL_PRINCIPAL)
+    const owed = (): boolean => (registry as unknown as { kindReboot: Set<string> }).kindReboot.has(s.id)
+    await registry.send(s.id, 'first')
+    await vi.waitFor(() => expect(harness.started).toEqual([s.id]))
+    expect(owed()).toBe(false)
+    await flip(false)
+    expect([plainJobNameOf(s.id), owed(), harness.disposed]).toEqual([null, true, []])
+    harness.emit.get(s.id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(harness.disposed).toEqual([s.id]))
+    await registry.send(s.id, 'second')
+    await vi.waitFor(() => expect(harness.started).toEqual([s.id, s.id]))
+    expect(owed()).toBe(false)
+    await flip(true)
+    expect([plainJobNameOf(s.id), owed()]).toEqual(['cosmic', true])
+  })
+
+  it('a link made for one repo leaves the threads of every other repo alone: only a thread whose job moved starts afresh', async () => {
+    const cosmic = await job('cosmic')
+    const site = await repo('site')
+    const other = await repo('other')
+    const loose = await repo('loose')
+    link(cosmic, 'cosmic', site.id)
+    const has = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    const none = await registry.create({ threadType: 'chat', projectId: loose.projectId })
+    const gains = await registry.create({ threadType: 'chat', projectId: other.projectId })
+    for (const t of [has, none, gains]) await registry.send(t.id, 'first')
+    await vi.waitFor(() => expect([...harness.started].sort()).toEqual([has.id, none.id, gains.id].sort()))
+    // (what each harness was given is kept at its spawn, whichever driver built it: no driver has to ask)
+    expect([has, none, gains].map((t) => plainJobNameOf(t.id))).toEqual(['cosmic', null, null])
+    const owed = (): string[] => [has, none, gains].filter((t) => (registry as unknown as { kindReboot: Set<string> }).kindReboot.has(t.id)).map((t) => t.id)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      link(cosmic, 'cosmic', other.id)
+      vi.advanceTimersByTime(PLAIN_AFTER_LINK_MS + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(owed()).toEqual([gains.id])
+    // and a link he removes owes it to that repo's thread alone
+    harness.emit.get(gains.id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(harness.disposed).toEqual([gains.id]))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      dropLink(db, allLinks(db).find((l) => l.codeWorkspaceId === site.id)!)
+      vi.advanceTimersByTime(PLAIN_AFTER_LINK_MS + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(owed()).toEqual([has.id])
+  })
+
+  it('Work turned off and on reaches a thread at work at its next turn, and leaves a thread with no job alone', async () => {
+    const cosmic = await job('cosmic')
+    const site = await repo('site')
+    const loose = await repo('loose')
+    link(cosmic, 'cosmic', site.id)
+    const has = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    const none = await registry.create({ threadType: 'chat', projectId: loose.projectId })
+    for (const t of [has, none]) await registry.send(t.id, 'first')
+    await vi.waitFor(() => expect([...harness.started].sort()).toEqual([has.id, none.id].sort()))
+    const reboot = (registry as unknown as { kindReboot: Set<string> }).kindReboot
+    const owed = (): string[] => [has, none].filter((t) => reboot.has(t.id)).map((t) => t.id)
+    work.settings.set({ enabled: false })
+    expect([plainJobNameOf(has.id), owed(), harness.disposed]).toEqual([null, [has.id], []])
+    reboot.clear()
+    work.settings.set({ enabled: true })
+    expect([plainJobNameOf(has.id), owed()]).toEqual(['cosmic', [has.id]])
+  })
+
+  it('Codex keeps his own developer instructions: the rule is not sent where his config sets them', () => {
+    const home = join(root, 'codex-home')
+    mkdirSync(home, { recursive: true })
+    expect(hisDeveloperInstructions(home)).toBe(false)
+    writeFileSync(join(home, 'config.toml'), 'model = "gpt-6.3-astra"\n\n[mcp_servers.mine]\ncommand = "x"\ndeveloper_instructions = "a table key of that name is not his"\n')
+    expect(hisDeveloperInstructions(home)).toBe(false)
+    writeFileSync(join(home, 'config.toml'), 'model = "gpt-6.3-astra"\ndeveloper_instructions = """\nAnswer in short lines.\n"""\n\n[mcp_servers.mine]\ncommand = "x"\n')
+    expect(hisDeveloperInstructions(home)).toBe(true)
+  })
+
+  it('never a review seat, a model-test attempt or a sister, whatever a backfill recorded for it', async () => {
+    const cosmic = await job('cosmic')
+    const site = await repo('site')
+    link(cosmic, 'cosmic', site.id)
+    const seat = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    const attempt = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    expect([plainJobNameOf(seat.id), plainJobNameOf(attempt.id)]).toEqual(['cosmic', 'cosmic'])
+    setSeatCheck((id) => id === seat.id)
+    markTrial(attempt.id, 'a1')
+    try {
+      for (const id of [seat.id, attempt.id]) {
+        expect([store.jobOfSession(id), registry.carriedJobId(id), plainJobNameOf(id), work.ctx.scopeOf(id)], id).toEqual([cosmic, null, null, null])
+      }
+    } finally {
+      setSeatCheck(null)
+      unmarkTrial(attempt.id)
+    }
+  })
+
+  it('a thread at work when he links its repo gets the tools at its next turn: the turn in flight is not cut', async () => {
+    const cosmic = await job('cosmic')
+    const site = await repo('site')
+    const s = await registry.create({ threadType: 'chat', projectId: site.projectId })
+    await registry.send(s.id, 'first')
+    await vi.waitFor(() => expect(harness.started).toEqual([s.id]))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      link(cosmic, 'cosmic', site.id)
+      vi.advanceTimersByTime(PLAIN_AFTER_LINK_MS + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(plainJobNameOf(s.id)).toBe('cosmic')
+    // the harness that took the old tool list is not put down under the turn
+    expect(harness.disposed).toEqual([])
+    harness.emit.get(s.id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(harness.disposed).toEqual([s.id]))
+    await registry.send(s.id, 'second')
+    await vi.waitFor(() => expect(harness.started).toEqual([s.id, s.id]))
   })
 })

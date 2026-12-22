@@ -411,6 +411,7 @@ import {
   setPeerCatalogs,
   farWorkHomeOf,
   readsNow,
+  jobOf,
   jobOfThread,
   narrowedAbove,
   confirmFarDesktop,
@@ -5472,7 +5473,8 @@ export async function startServer(
   // The first message of a thread that carries a job names the Microsoft sign-ins that need him, so the job asks once, at the start (H6).
   registry.setFirstNotice(async (id) => {
     const session = registry.get(id)
-    if (!session || !carriesJob(session)) return null
+    // (a thread of a job, a job's thread in a repo, or his own plain thread there that has the job's things: `jobOf`)
+    if (!session || !(carriesJob(session) || jobOf(scopeFactsOf(registry), session))) return null
     const mounted = work ?? (await workUp)
     return mounted.tools.firstNotice ? mounted.tools.firstNotice(session) : null
   })

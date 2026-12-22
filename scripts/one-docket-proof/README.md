@@ -321,8 +321,18 @@ carries its job another way, both of which must be 0, the jobs they name, and
 the unfenced repo threads without one), and `plain.born` is the row of a
 thread started in the linked scratch repo with no job named.
 
+That thread then runs one turn with its job's tools ("A plain thread has its
+job's things"): it makes a document in the job's folder, lists the folder and
+reads the job's Outbox. `plain.born.tools` says what it was offered (a count,
+a write tool of each family, and how many that drive the job's screens, which
+must be 0), `plain.born.calls` what each call answered, and `plain.born.after`
+its row once more: still `code`, unmarked, unstamped.
+
 ```bash
 "$P" onekind "$NAME" "$THREAD" > "$E/onekind.json"
+jq -e '.plain.born.tools.files_make and .plain.born.tools.outbox_request and .plain.born.tools.screens == 0' "$E/onekind.json"
+jq -e '[.plain.born.calls[] | select(.refused)] | length == 0' "$E/onekind.json"
+jq -e '.plain.born.after.scope == "code" and .plain.born.after.marked == 0 and .plain.born.after.stamped == 0' "$E/onekind.json"
 jq -e '.plain.born.recorded == 1 and .plain.born.stamped == 0 and .plain.born.scope == "code" and .plain.born.marked == 0' "$E/onekind.json"
 jq -e '.plain.purdue == 0 and .plain.notPlain == 0 and .plain.alsoStamped == 0' "$E/onekind.json"
 jq -e '.stamps.purdue == 0 and .thread.stamped == 1' "$E/onekind.json"

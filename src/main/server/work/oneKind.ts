@@ -52,13 +52,17 @@ export function heardOff(raw: string | null | undefined): string[] {
 /** How long a thread's birth waits on the job's home for the switch before it reads as the home's last word, else on. */
 export const ONE_KIND_ASK_MS = 3_000
 
-let source: { kind(sessionId: string): boolean; instructions(sessionId: string): string | null } = { kind: () => false, instructions: () => null }
+let source: { kind(sessionId: string): boolean; instructions(sessionId: string): string | null; plainJob?(sessionId: string): string | null } = { kind: () => false, instructions: () => null }
 
 /** The registry's read of the kind as it is now (sessions.ts `kindLive`). A host with no registry knows no thread of the one kind. */
 export const setOneKindSource = (next: typeof source): void => void (source = next)
 
 /** Whether the thread is the one kind now. */
 export const oneKindOf = (sessionId: string | null | undefined): boolean => !!sessionId && source.kind(sessionId)
+
+/** The name of the job whose things a plain repo thread has now (work/scope.ts `plainJobNow`), or null: what its
+ *  harness reads at a spawn to hold the rule on whose word counts (work/preamble.ts `plainJobStandingRule`). */
+export const plainJobNameOf = (sessionId: string | null | undefined): string | null => (sessionId ? (source.plainJob?.(sessionId) ?? null) : null)
 
 /** The repo instructions kept with the thread's stamp, its root's for a subagent (`repoInstructionsAt`), or null. */
 export const oneKindInstructionsOf = (sessionId: string | null | undefined): string | null => (sessionId ? source.instructions(sessionId) : null)

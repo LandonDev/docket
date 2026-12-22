@@ -56,7 +56,7 @@ import { convertPart } from './formats/jobs'
 import { lifeosPart } from './lifeos/ctx'
 import { callRefusalOf, ensureNarrowMarks, NARROWING_BROKEN } from './narrowing'
 import { deviceOf, ensureScreenUse, recordScreenUse, screenUseCounts } from './screenUse'
-import { WORK_LOAD_FAULTS, WORK_MODULES, workModulesAsked, type Caller, type PushTo, type ToolCtx, type WorkCtx, type WorkModule, type WorkSend, type WorkTool } from './modules'
+import { WORK_LOAD_FAULTS, WORK_MODULES, workModulesAsked, type Caller, type PushTo, type ToolCtx, type WorkCtx, type WorkModule, type WorkSend, type WorkTool, PLAIN_KEPT_TOOLS, PLAIN_WITHHELD_MODULES } from './modules'
 import type { HealthReport, WorkDesktop } from '@shared/work'
 import { checkHost, connectionsTool, HEALTH_KEEP_MS, lapsesOf, rowsReadyBy, signInAsk, type HostHealth } from './health'
 import { heldPart, outboxHostOf } from './outbox/ctx'
@@ -65,7 +65,7 @@ import { resultsPart } from './outbox/results'
 import { peerPart } from './peer'
 import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
-import { jobOf, knownDesktops, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
+import { jobOf, knownDesktops, plainJobNow, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
 import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
 import { allLinks, onLinksChange } from './links/store'
 import { setLinkRunner } from './links/host'
@@ -450,6 +450,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     if (next.enabled) startModules()
     else stopModules()
     broadcast({ push: 'work', settings: next })
+    // A plain repo thread has a job's things only while Work is on: a live harness whose answer moved starts afresh
+    // at its next turn (sessions.ts `plainRearm`).
+    deps.registry.plainRearm?.()
   })
 
   // ── what a deleted thread or workspace left behind ──────────────────
@@ -479,11 +482,14 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     return (text: string): string => (text.includes('{') ? text.replaceAll(HIS_ZONE, his).replaceAll(HOST_ZONE, host) : text)
   }
   /** Every module's tools for a scope, each named once and with an object input. */
-  const moduleTools = (scope: WorkScope): { tools: WorkTool[]; seen: Set<string> } => {
+  const moduleTools = (scope: WorkScope, plain = false): { tools: WorkTool[]; seen: Set<string> } => {
     const seen = new Set<string>()
     const list: WorkTool[] = []
     for (const module of sound) {
+      // a plain repo thread takes nothing of a module that drives the job's screens, but a tool of it that is none
+      const withheld = plain && PLAIN_WITHHELD_MODULES.includes(module.id)
       for (const tool of module.tools?.(scope) ?? []) {
+        if (withheld && !PLAIN_KEPT_TOOLS.includes(tool.name)) continue
         const problem = workToolNameProblem(tool.name) ?? (seen.has(tool.name) ? `${tool.name}: registered twice` : null) ?? (inputShapeOf(tool.input) ? null : `${tool.name}: its input is not a z.object`)
         if (problem) {
           console.error(`[work] ${module.id} tool refused: ${problem}`)
@@ -544,13 +550,20 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       // Always read the stored mark. After unlink, never fall back to reads of the repo's other jobs.
       const row = rowOf(deps.registry, session.id)
       if (row?.agentType === 'reviewer') return null
+      // His own plain thread in a repo he linked to one job has that job's things (work/scope.ts `plainJobNow`), read
+      // at every ask: a link he removed, a second job, his limit or Purdue leave it the reads it had (`linkMount`).
+      let plain = false
       if (session.scope !== 'work') {
         if (!row || !WORK_PROVIDERS.includes(row.provider)) return null
-        if (!projectThread(row)) return linkMount(row)
+        if (!projectThread(row)) {
+          plain = plainJobNow(scopeFactsOf(deps.registry), row) !== null
+          if (!plain) return linkMount(row)
+        }
       }
       const scope = ctx.scopeOf(session.id)
-      if (!scope || (session.scope !== 'work' && !scope.sector)) return null
-      const { tools: list, seen } = moduleTools(scope)
+      // (a sector he made whose owner LifeOS cannot name now gives no job's tools; a plain thread keeps its reads)
+      if (!scope || (session.scope !== 'work' && !scope.sector)) return plain && row ? linkMount(row) : null
+      const { tools: list, seen } = moduleTools(scope, plain)
       // The frame's own: every Work thread may read Connections.
       if (!seen.has(healthTool.name)) list.push(healthTool)
       return { scope, tools: list }
@@ -602,7 +615,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     async firstNotice(session) {
       const mounted = tools.of(session)
       const row = rowOf(deps.registry, session.id)
-      if (!mounted || !row || !carriesJob(row)) return null
+      if (!mounted || !row || !(carriesJob(row) || plainJobNow(scopeFactsOf(deps.registry), row))) return null
       // Only the pillars that hold a carrier's sign-in are asked, so the line comes in well under the first message's wait.
       // What is ready by SIGN_IN_WAIT_MS goes: a slow pillar's check never drops a fast one's answer.
       const rows = healthKept && Date.now() - healthKept.at < HEALTH_KEEP_MS ? healthKept.report.rows : await rowsReadyBy(ctx, sound.filter((m) => SIGN_IN_PILLARS.has(m.id)), period.signal)
@@ -768,6 +781,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     plainSoon = setTimeout(() => {
       plainSoon = null
       recordPlain()
+      // and a live harness of a plain repo thread takes its new tool list and rule at its next turn start
+      deps.registry.plainRearm?.()
     }, PLAIN_AFTER_LINK_MS)
     plainSoon.unref?.()
   })

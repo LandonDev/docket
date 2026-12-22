@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import type { SessionMeta } from '@shared/events'
-import { projectPressUp } from '../provenance'
+import { pressOnlyLine } from '../scope'
 import { errorText, NotBuilt, type HeldRef } from '@shared/work'
 import type { ActKindDef, WorkCtx } from '../modules'
 import { outgoingHtml } from '../mail/outgoing'
@@ -242,7 +242,8 @@ export interface LifeosHeldDeps {
   ctx: WorkCtx
   outbox: Outbox
   /** the thread a LifeOS origin names, when this host still has it */
-  session(id: string): Pick<SessionMeta, 'id' | 'linkFrom' | 'parentId' | 'startedBy' | 'farStarter' | 'projectPress' | 'openedRepo'> | null
+  /** (`scope` with the rest: `pressOnlyLine` reads a row without one as a thread in a repo) */
+  session(id: string): Pick<SessionMeta, 'id' | 'scope' | 'linkFrom' | 'parentId' | 'startedBy' | 'farStarter' | 'projectPress' | 'openedRepo'> | null
 }
 
 export class LifeosHeldItems implements LifeosHeld {
@@ -573,7 +574,7 @@ export class LifeosHeldItems implements LifeosHeld {
       kind: 'mail.send',
       workspaceId: scope?.workspaceId ?? row.origin?.workspaceId ?? null,
       // A moved or deleted origin no longer proves that a job's automatic approval applies.
-      ...(row.origin?.threadId && projectPressUp(this.deps.session, row.origin.threadId) !== false ? { pressOnly: true as const } : {}),
+      ...(row.origin?.threadId && pressOnlyLine(this.deps.session, row.origin.threadId) ? { pressOnly: true as const } : {}),
       sessionId: session?.id ?? null,
       sector: row.sector ?? scope?.sector ?? null,
       summary: words.summary,
@@ -619,7 +620,7 @@ export class LifeosHeldItems implements LifeosHeld {
       ref: { at: 'lifeos', table: 'calendarOps', id },
       kind: 'calendar.op',
       workspaceId: scope?.workspaceId ?? origin.workspaceId ?? null,
-      ...(origin.threadId && projectPressUp(this.deps.session, origin.threadId) !== false ? { pressOnly: true as const } : {}),
+      ...(origin.threadId && pressOnlyLine(this.deps.session, origin.threadId) ? { pressOnly: true as const } : {}),
       sessionId: session?.id ?? null,
       sector: text('sector') ?? scope?.sector ?? null,
       summary: calendarWords(payload).summary,

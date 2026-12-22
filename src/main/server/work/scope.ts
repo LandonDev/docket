@@ -670,15 +670,28 @@ export function workHomeOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 
 
 /**
  * Which job a thread carries, read now: a Work thread's home (`chat` for a Work Chat, `orphan` for one whose
- * workspace is no job), or the job of a project thread while his link to its repo stands. Null for a thread that
- * carries none and for a reviewer, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules,
+ * workspace is no job), the job of a project thread while his link to its repo stands, or the job of his own plain
+ * thread in a repo he linked to that one job (`plainJobNow`). Null for a thread that carries none and for a
+ * reviewer, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules,
  * search and Results ask this, never the scope alone. A stand-in of another computer's job keeps no links: what hands
  * the job to a thread there asks its home as well (`confirmJob`). Who reads a thread's words is another question, with
  * or without a link: `jobOfThread`.
  */
 export function jobOf(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | 'chat' | 'orphan' | null {
   if (session.agentType === 'reviewer') return null
-  return sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : projectJob(facts, session)
+  return sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : (projectJob(facts, session) ?? plainJobNow(facts, session))
+}
+
+/**
+ * The job whose things a plain repo thread has now (docs/agents/workspace-links.md "A plain thread has its job's
+ * things"): the job it carries (`carriedJob`: its record, the live link, his limit) while that job is the only one
+ * his rows link its repo to. Where the repo has a second job the thread keeps what it had, the read of each linked
+ * job (`linkMount`), and gains nothing: one tool list cannot be the whole of one job and the reads of another.
+ */
+export function plainJobNow(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
+  const job = carriedJob(facts, session)
+  const code = job ? plainRepoOf(facts, session) : null
+  return job && code && jobRowsOfRepo(facts, code).length === 1 ? job : null
 }
 
 /**
@@ -719,6 +732,9 @@ export function mentionReachOf(facts: ScopeFacts, session: SessionMeta | null, d
     const job = projectJob(facts, session)
     return job?.sector ? { work: true, workspaceId: job.id, sectors: [job.sector], sessionId } : null
   }
+  // His own plain thread in a repo that has its job's things reaches what a thread of that job does (`plainJobNow`).
+  const plain = session && !work ? plainJobNow(facts, session) : null
+  if (plain?.sector) return { work: true, workspaceId: plain.id, sectors: [plain.sector], sessionId }
   if (!work) {
     // A linked code workspace's sectors are its jobs' (links/rule.ts keySectorsOf), as its LifeOS key's are.
     const sectors = workspace ? keySectorsOf({ ...workspace, work: false }, linksOf(facts), hostOf(facts)) : []
@@ -874,8 +890,8 @@ export function recordedJobStands(facts: ScopeFacts, session: SessionMeta, recor
  * (`ScopeFacts.carried`, db.ts `session_job`; none while he keeps that job's work and code apart) while that job's
  * link to its repo stands and is live (`linkedJob`: for a sector he made, its LifeOS owner asked now, so none while
  * LifeOS cannot say). The record is the job the thread was born in: a second job he links to the repo later changes
- * nothing for it. Nothing reads this for a wall yet: it changes no tool, fence or hold
- * (docs/agents/workspace-links.md "What the next build must decide"). `scopeFactsOf` supplies the record.
+ * nothing for it. `plainJobNow` reads it to give the thread its job's things (docs/agents/workspace-links.md "A plain
+ * thread has its job's things"). `scopeFactsOf` supplies the record.
  */
 export function carriedJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
   const recorded = facts.carried?.(session.id)
@@ -1476,6 +1492,38 @@ export const ROUTINE_UNKNOWN = 'unknown-run'
 
 type ProvenanceRow = Partial<Pick<SessionMeta, 'routineRunId' | 'parentId' | 'startedBy' | 'farStarter'>>
 
+/**
+ * Whether a thread, or any thread up its line on this computer (the one that made it, the one that started it), is
+ * no Work thread: a thread in a repo, which reads the repo's text. A starter on another computer is not looked up
+ * here: its id belongs to its host, and that host's own answer came with the start (`farStarter`, read by
+ * `projectPressUp`). A row this computer does not hold is `projectPressUp`'s to judge too (an unproven line).
+ */
+export function repoTextUp(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'scope'>) | null | undefined, sessionId: string): boolean {
+  const pending = [sessionId]
+  const seen = new Set<string>()
+  for (let hops = 0; pending.length && hops <= 64; hops++) {
+    const id = pending.pop()!
+    if (seen.has(id)) continue
+    seen.add(id)
+    const row = get(id)
+    if (!row) continue
+    if (row.scope !== 'work') return true
+    if (row.parentId) pending.push(row.parentId)
+    if (!row.farStarter && row.startedBy) pending.push(row.startedBy)
+  }
+  return false
+}
+
+/**
+ * Whether what a thread holds goes by his own press on the item alone: no standing grant, no "Approve everything
+ * automatically", no earned run. The one rule the Outbox and the LifeOS-held items ask (work/outbox/ctx.ts,
+ * lifeosHeld.ts): a project line or an unproven one (`projectPressUp`), or a line with a thread in a repo
+ * (`repoTextUp`), which covers his own plain thread that has its job's things and a Work thread it starts.
+ */
+export function pressOnlyLine(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'scope' | 'linkFrom' | 'projectPress' | 'openedRepo'>) | null | undefined, sessionId: string): boolean {
+  return projectPressUp(get, sessionId) !== false || repoTextUp(get, sessionId)
+}
+
 /** Follow both parent and starter for older rows that predate the birth stamp.
  * Null means the host cannot prove a complete line. A missing row or a cycle cannot earn automatic release. */
 export function projectPressUp(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'linkFrom' | 'projectPress' | 'openedRepo'>) | null | undefined, sessionId: string): boolean | null {
@@ -1500,7 +1548,9 @@ export function projectPressUp(get: (id: string) => (ProvenanceRow & Pick<Sessio
 
 /** A protected writer passes the rule on every app write. An unverified
  * Work line already needs a press. Ordinary code on another computer may
- * also have a missing local starter, but has no job or automatic approval. */
+ * also have a missing local starter. A plain repo thread is no protected writer: a Work thread it writes to keeps its
+ * own rule, as before it had a job's tools; what it holds itself, and what a Work thread it starts holds, go by his
+ * press alone (`repoTextUp`). */
 export function writerNeedsPress(get: (id: string) => SessionMeta | null | undefined, id: string): boolean {
   const answer = projectPressUp(get, id)
   if (answer !== null) return answer

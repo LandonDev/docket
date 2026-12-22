@@ -525,6 +525,11 @@ SplitShell `chatToggle={false}`.
   surfaces/threads/master/StepList.tsx; WorkspacePolicy `projectName`, `subscribePlace`; WorkCrumb `project`.
 - drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
   `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
+- A plain thread has its job's things (workspace-links.md): work/scope.ts `plainJobNow`, `jobOf`, `mentionReachOf`;
+  work/ctx.ts `tools.of`, `moduleTools`, `firstNotice`; work/modules.ts `PLAIN_WITHHELD_MODULES`, `PLAIN_KEPT_TOOLS`,
+  `plainModules`; work/scope.ts `pressOnlyLine`, `repoTextUp`; work/outbox/ctx.ts `needsProjectPress`; work/preamble.ts
+  `plainJobStandingRule`, `plainJobHead`; drivers/claude.ts `withPlainJobRule`; drivers/codex.ts `hisDeveloperInstructions`; work/oneKind.ts `plainJobNameOf`;
+  sessions.ts `plainRearm`, `plainTold`, `plainNameOf`, `carriedJobId`, `workPreambleOf`; work/canvas/ctx.ts `repoJob`.
 - A plain thread carries its job (workspace-links.md): `session_job` (db.ts `markJobs`, `jobOfSession`,
   `plainThreads`); work/scope.ts `plainJobOf`,
   `repoJobOf`, `plainRepoOf`, `jobRowsOfRepo`, `standingJobsOf`, `recordedJobStands`, `carriedJob`, `ScopeFacts.carried`;

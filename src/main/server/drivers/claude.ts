@@ -55,8 +55,8 @@ import { macToolsHooks, withMacTools } from '../macTools'
 import { computerHooks } from '../computer/mcp'
 import { confirmFarDesktop, mayUseFarDesktop } from '../work/scope'
 import { fencedSession, projectThread } from '@shared/work/ids'
-import { oneKindInstructionsOf, oneKindOf } from '../work/oneKind'
-import { WORK_STANDING_RULE } from '../work/preamble'
+import { oneKindInstructionsOf, oneKindOf, plainJobNameOf } from '../work/oneKind'
+import { plainJobStandingRule, WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { isReviewSeat } from '../reviews/seats'
 import { expandSlashRefs } from '../slash'
@@ -763,6 +763,20 @@ export function workToolRefusal(toolName: string, servers: Readonly<Record<strin
     if (!listed || listed.has(toolName.slice(prefix.length))) return null
   }
   return `${toolName} is not a tool of a server this thread loads. Use the tools of ${Object.keys(servers).map((s) => `mcp__${s}__`).join(', ')} only.`
+}
+
+/**
+ * The rule a plain repo thread holds once it has a job's things (work/scope.ts `plainJobNow`), in the system prompt,
+ * where a compaction does not reach: whose word counts, and that what goes out for the job goes through its tools.
+ * Nothing else of its options changes: no fence, his servers, settings and hooks as they were.
+ */
+export function withPlainJobRule(options: Options, session: { id: string; scope?: 'code' | 'work'; linkFrom?: { by: string } }, job: string | null = plainJobNameOf(session.id)): Options {
+  if (!job || fencedSession(session)) return options
+  const rule = plainJobStandingRule(job)
+  const prompt = options.systemPrompt
+  if (prompt && typeof prompt === 'object' && !Array.isArray(prompt) && 'preset' in prompt) options.systemPrompt = { ...prompt, append: prompt.append ? `${prompt.append}\n\n${rule}` : rule }
+  else if (prompt === undefined) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: rule }
+  return options
 }
 
 /**
@@ -2518,6 +2532,8 @@ export const claudeDriver: HarnessDriver = {
         }
       }
     }
+    // His own plain thread in a repo that has a job's things holds the rule on whose word counts (work/preamble.ts).
+    withPlainJobRule(options, session)
     // His own servers a job's thread is handed (openServers.ts), under his switches for the job: none for a
     // narrowed thread, a model-test attempt, a reviewer or the sister, and never under a name one of the app's own bears.
     const mayOpen = fencedSession(session) && !isFenced(session.id) && !isReviewSeat(session.id) && !sisterHooks.current?.masterOf(session.id)

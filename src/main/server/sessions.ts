@@ -3,6 +3,7 @@ import { isReviewSeat } from './reviews/seats'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
 import { heardOff, ONE_KIND_WITHHELD, PLAIN_TWO_JOBS_SAID_KEY, repoInstructionsAt, setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
+import { WORK_PROVIDERS } from '@shared/work/providers'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
 import { nanoid } from 'nanoid'
@@ -269,8 +270,8 @@ import { carriesJob, fencedSession, projectPressRequired, projectThread, session
 import { LOST_JOB, notLinkedWords, unaskedWords } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
-import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, plainJobNow, plainJobOf, plainRepoOf, recordedJobStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { composeWorkPreambled, repoNotice, linkPreambleHead, plainJobHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
   newWorkspaceLinkId,
@@ -1676,6 +1677,8 @@ export class SessionRegistry {
     // The kind as it is now, for the harnesses (work/oneKind.ts): this host's rows and his switch.
     setOneKindSource({
       kind: (id) => this.kindLive(id),
+      // his own plain thread in a repo that has its job's things now (work/scope.ts `plainJobNow`): the job's name
+      plainJob: (id) => this.plainNameOf(store.getSession(id)),
       // A subagent reads its root's text: walk up through threads that are the kind now (none while his switch is off).
       instructions: (id) => {
         for (let at: string | null | undefined = id, hops = 0; at && hops < 32 && this.kindLive(at); at = store.getSession(at)?.parentId, hops++) {
@@ -5693,8 +5696,8 @@ export class SessionRegistry {
   /**
    * A plain repo thread carries its job (docs/agents/workspace-links.md "A plain thread carries its job"): his own
    * unfenced thread in a repo he linked to a job is recorded with that job (work/scope.ts `plainJobOf`), at its birth,
-   * by the backfill and on arrival. The record is the host's alone and changes nothing of the thread: its scope,
-   * mark, fence, tools and holds are as before. A record that stands is kept (the job the thread was born in); one
+   * by the backfill and on arrival. The record is the host's alone and changes nothing of the thread's row: its scope,
+   * mark and fence are as before. What reads it gives the thread its job's things (work/scope.ts `plainJobNow`). A record that stands is kept (the job the thread was born in); one
    * whose link he removed gives way to the repo's job now. Never a thread under a reviewer (it reads text that is
    * not his) or a master's sister (a side session, not a thread of his in the repo). Where the repo has two jobs
    * the thread carries neither.
@@ -5727,7 +5730,7 @@ export class SessionRegistry {
     let pick: PlainPick
     if (meta.agentType === 'reviewer' || parent?.agentType === 'reviewer') pick = 'reviewed'
     else {
-      const up = parent ? this.plainJobNow(parent, facts, memo, hops + 1) : null
+      const up = parent ? this.plainPickNow(parent, facts, memo, hops + 1) : null
       const repo = plainRepoOf(facts, meta)
       if (up === 'reviewed') pick = 'reviewed'
       else if (parent && repo && plainRepoOf(facts, parent)?.id === repo.id) pick = up && up !== 'two' ? recordedJobStands(facts, meta, up.id) : up
@@ -5738,14 +5741,14 @@ export class SessionRegistry {
   }
 
   /** The job a thread carries by its record while that stands, else what it would be recorded with. */
-  private plainJobNow(meta: SessionMeta, facts: ScopeFacts, memo: Map<string, PlainPick>, hops: number): PlainPick {
+  private plainPickNow(meta: SessionMeta, facts: ScopeFacts, memo: Map<string, PlainPick>, hops: number): PlainPick {
     const recorded = this.store.jobOfSession(meta.id)
     return (recorded ? recordedJobStands(facts, meta, recorded) : null) ?? this.plainJobFor(meta, facts, memo, hops)
   }
 
-  /** Said once for a repo, in the host's log: he linked it to two jobs or more, so its plain threads carry none. No
-   *  line in a thread: nothing is lost there yet (a plain thread reads each linked job as before), and the build
-   *  that hands a job's things to a plain thread is the one to tell him in his window. */
+  /** Said once for a repo, in the host's log: he linked it to two jobs or more, so its plain threads carry none and
+   *  have no job's tools, only their reads of each linked job. No line in a thread yet: a choice of his for the
+   *  repo's job, and the line that tells him, are open (docs/agents/workspace-links.md "What is left"). */
   private logTwoJobs(code: WorkspaceMeta | null): void {
     if (!code) return
     const said = heardOff(this.store.getSetting(PLAIN_TWO_JOBS_SAID_KEY))
@@ -5802,11 +5805,47 @@ export class SessionRegistry {
     return rows.length
   }
 
+  /** The job's name each live plain repo thread's harness was given at its spawn, or null for none (`plainRearm`):
+   *  written where every harness is spawned, whichever driver builds it, beside `spawnedWith`. */
+  private plainTold = new Map<string, string | null>()
+
+  /** The name of the job whose things a plain repo thread has now (work/scope.ts `plainJobNow`), or null. */
+  private plainNameOf(row: SessionMeta | null | undefined): string | null {
+    return (row && sessionScopeOf(row) !== 'work' ? plainJobNow(this.scopeFacts(), row)?.name : null) ?? null
+  }
+
+  /**
+   * A link changed here: what a plain repo thread's harness took at its spawn (the job's tool list, the rule in its
+   * prompt) may no longer be what it has. Only a live harness whose answer moved (a job where it had none, none
+   * where it had one, another job) is put down at its next turn start, never mid-turn (`kindReboot`): a link made
+   * for one repo leaves the threads of every other repo, and what they watch in the background, alone. The tools
+   * themselves are read at every call, so a removed link is no tool at once; this brings the list and the prompt
+   * in line.
+   */
+  plainRearm(): void {
+    const live = new Set([...this.handles.keys(), ...this.starting.keys()])
+    for (const id of [...this.plainTold.keys()]) if (!live.has(id)) this.plainTold.delete(id)
+    for (const id of live) {
+      const row = this.store.getSession(id)
+      if (!row || sessionScopeOf(row) === 'work' || fencedSession(row)) continue
+      const now = this.plainNameOf(row)
+      if ((this.plainTold.get(id) ?? null) !== now) this.kindReboot.add(id)
+      this.plainTold.set(id, now)
+    }
+  }
+
   /** The job recorded for a plain repo thread, for `scopeFactsOf` and so for `carriedJob` wherever it is asked: none
    *  while he keeps that job's work and code apart ("Keep work and code apart" is read each time). */
   carriedJobId(sessionId: string): string | null {
+    // Never a review seat or a model-test attempt: they keep their short lists, whatever a backfill recorded.
+    if (isReviewSeat(sessionId) || isTrial(sessionId) || this.store.sisterOf(sessionId)) return null
     const job = this.store.jobOfSession(sessionId)
-    return job && this.oneKindNow?.(job) ? job : null
+    if (!job || !this.oneKindNow?.(job)) return null
+    // Nor with Work off, nor on a harness Work offers no tools (Cursor, Grok and the rest): such a thread has none of
+    // the job's things, so it must not be told it has (its first message, the rule in its prompt), nor carry the job.
+    if (!workEnabled(this.store)) return null
+    const provider = this.store.getSession(sessionId)?.provider
+    return provider && (WORK_PROVIDERS as readonly string[]).includes(provider) ? job : null
   }
 
   /** His switch for a job moved (his press at its home, or a stand-in hearing a new word): what a live harness of its
@@ -5816,6 +5855,9 @@ export class SessionRegistry {
       const meta = this.store.oneKindJobOf(id) === jobId ? this.store.getSession(id) : null
       if (meta) this.kindRearm(meta)
     }
+    // His own plain threads took the job's tool list and its rule at their spawn, or none while he kept the job
+    // apart: each whose answer moved starts afresh at its next turn, and no other (`plainRearm`).
+    this.plainRearm()
   }
 
   /** Only a Claude project thread took anything of the kind at its spawn (its repo's files on the system prompt): it
@@ -7421,7 +7463,12 @@ export class SessionRegistry {
       // The job's house rules and the lines about its tools, for the thread that holds those tools (none once its link is gone).
       return [head, ...(projectThread(meta) ? this.workPartsOf(meta) : [])].join('\n\n')
     }
-    if (sessionScopeOf(meta) !== 'work') return null
+    if (sessionScopeOf(meta) !== 'work') {
+      // His own plain thread in a repo he linked to one job has that job's things (work/scope.ts `plainJobNow`): it is
+      // told so, whose word counts, and the job's house rules and tool lines, as a thread of the job is.
+      const job = plainJobNow(this.scopeFacts(), meta)
+      return job ? [plainJobHead({ job: job.name, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) }), ...this.workPartsOf(meta)].join('\n\n') : null
+    }
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.
     const home = workHomeOfSession(this.scopeFacts(), meta)
     const workspace = typeof home === 'string' ? null : home
@@ -10368,6 +10415,8 @@ export class SessionRegistry {
     const { route, current, vanished } = this.limits?.routeFor(meta, pin, { fresh: true, ...(avoid?.length ? { avoid } : {}) }) ?? { route: null, current: null }
     if (vanished) this.accountGone(meta, pin, vanished)
     this.spawnedWith.set(sessionId, { model: meta.model ?? null, reasoning: meta.reasoning ?? null, pin: vanished?.pin ? null : (pin?.name ?? null), narrowed: this.narrowedKey(sessionId) })
+    // What this harness takes of a job at its spawn: its tool list and, on Claude and Codex, the rule in its prompt.
+    this.plainTold.set(sessionId, this.plainNameOf(meta))
     this.setAccount(sessionId, current)
     // A Meta model with no Meta key on this host never goes out unscoped to
     // Anthropic or OpenAI: the send fails here with the host's one line
