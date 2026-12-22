@@ -284,6 +284,13 @@ describe("openEditorTab", () => {
     expect(plain.editorPanes[0].files[0].readOnly).toBeUndefined();
   });
 
+  it("keeps a read-only file read-only when its row is opened again", () => {
+    const read = () => ({ ...newFileTab("/own/a.ts", "/own"), readOnly: true as const });
+    const again = openEditorTab(openEditorTab(newTab("session-a"), read()), read());
+    expect(again.editorPanes[0].files).toHaveLength(1);
+    expect(again.editorPanes[0].files[0].readOnly).toBe(true);
+  });
+
   it("does not open files into a terminal pane", () => {
     const terminal = openTerminalTab(
       newTab("session-a"),

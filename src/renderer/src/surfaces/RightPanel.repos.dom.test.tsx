@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   gitPrStatus: vi.fn(() => Promise.resolve(null)),
   listPath: vi.fn(() => Promise.resolve([])),
 }));
+const away = vi.hoisted(() => ({ words: null as string | null }));
+vi.mock("../lib/connection/degraded", async (original) => ({ ...(await original<typeof import("../lib/connection/degraded")>()), useHostHeld: () => away.words }));
 vi.mock("../lib/fs", async (original) => ({ ...(await original<typeof import("../lib/fs")>()), ...h }));
 vi.mock("../lib/editorConfig", () => ({ useEditorConfig: () => null }));
 vi.mock("../work/outbox/results", () => ({ useResults: () => null, resultsListed: () => 0 }));
@@ -157,6 +159,18 @@ describe("a thread that opened a repo", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("holds the comparison while the computer is away, and asks again when it returns", async () => {
+    h.gitDiffIndex.mockResolvedValue(index());
+    away.words = "Reconnecting";
+    const view = open({ scope: "work", openedRepos: [repo("site")] });
+    await waitFor(() => expect(h.gitDiffIndex).toHaveBeenCalled());
+    expect(h.gitCompare).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    away.words = null;
+    view.rerender(<RightPanel session={{ ...row({ scope: "work" }), blocks: [] } as unknown as Session} onOpenFile={() => {}} onOpenDiff={onOpenDiff} />);
+    expect(await screen.findByText("landed.ts")).toBeTruthy();
+  });
+
   it("keeps the picker over a repo that cannot be read, and the keyboard on it after a pick", async () => {
     h.gitDiffIndex.mockImplementation((_env: string, cwd: string) => (cwd === "/private/link-gone" ? Promise.reject(new Error("no such folder")) : Promise.resolve(index())));
     open({ scope: "work", openedRepos: [repo("gone", { workspaceId: "w-site" }), repo("api")] });
@@ -198,6 +212,8 @@ describe("a thread that opened a repo", () => {
     expect(inOpenedRepo("t", "/private/link-site/src/a.ts")?.cwd).toBe("/private/link-site");
     expect(inOpenedRepo("t", "/private/link-site-2/a.ts")).toBeUndefined();
     expect(inOpenedRepo("t", "/jobs/job/plan.docx")).toBeUndefined();
+    act(() => sessionStore.adopt(row({ scope: "work", updatedAt: 2, openedRepos: [repo("site", { mode: "read", branch: null })] })));
+    expect(openedCheckoutAt("/private/link-site/src/a.ts")?.readOnly).toBe(true);
   });
 
   it("leaves the old app as it was: with nothing bound, a job's thread lists no code section", async () => {
