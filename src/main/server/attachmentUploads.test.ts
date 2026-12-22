@@ -388,6 +388,13 @@ describe('attachmentDir', () => {
     expect(workspaceFolderOf('p1', ctx())).toBeNull()
     expect(workspaceFolderOf('draft', ctx())).toBeNull()
   })
+  it("names the job's folder for its thread in a repo, never the repo's, and refuses once its link is gone", () => {
+    const at = (job: string | null | undefined): AttachmentDirContext => ({ ...ctx(), workspacePath: (id) => join(dir, id), repoJob: (id) => (id === 'w1' ? job : undefined) })
+    expect(workspaceFolderOf('w1', at('job'))).toBe(join(dir, 'job'))
+    expect(() => workspaceFolderOf('w1', at(null))).toThrow(/carries no job/)
+    expect(workspaceFolderOf('w1', at(undefined))).toBe(join(dir, 'ws'))
+    expect(workspaceFolderOf(filesPaneOf('ws'), at('job'))).toBe(join(dir, 'ws'))
+  })
   it("names a pane owner's workspace folder: a Files tab's or the Mail view's upload lands there", () => {
     expect(() => assertSessionId(filesPaneOf('ws'))).not.toThrow()
     expect(workspaceFolderOf(filesPaneOf('ws'), ctx())).toBe(join(dir, 'ws'))

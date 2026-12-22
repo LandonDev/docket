@@ -131,6 +131,7 @@ export function makeRig(): Rig {
       return rig.convert(job)
     },
     canvas: {
+      check: () => {},
       open: (sessionId: string, kind: CanvasKind, source: CanvasSource, title: string): CanvasItem => {
         const item = { id: `item_${++n}`, sessionId, kind, source, title } as unknown as CanvasItem
         rig.items.push(item)

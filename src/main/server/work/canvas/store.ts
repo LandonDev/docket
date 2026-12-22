@@ -60,7 +60,7 @@ export interface CanvasStoreDeps {
   db: DatabaseSync
   dataDir: string
   /** The thread's row (the session registry's `get`). */
-  session(id: string): Pick<SessionMeta, 'id' | 'workspaceId' | 'scope' | 'parentId' | 'linkFrom'> | null
+  session(id: string): Pick<SessionMeta, 'id' | 'workspaceId' | 'scope' | 'parentId' | 'linkFrom'> & Partial<Pick<SessionMeta, 'agentType'>> | null
   /** The job a thread in a repo carries now, by its workspace's id (work/scope.ts `jobOf`); absent, none does. */
   repoJob?(id: string): string | null
   /** Whether this host has a Work workspace by this id: a pane owner (the Mail view's `mailPaneOf`, the Files place's `filesPaneOf`) owns items only for one. */
@@ -211,7 +211,7 @@ export class CanvasStore {
     }
     const session = this.deps.session(sessionId)
     if (!session) throw new Error(`unknown thread: ${sessionId}`)
-    if (sessionScopeOf(session) === 'work') return session
+    if (sessionScopeOf(session) === 'work' && session.agentType !== 'reviewer') return session
     const job = this.deps.repoJob?.(sessionId)
     if (!job) throw new Error(`this thread carries no job: ${sessionId}`)
     return { id: sessionId, workspaceId: job }

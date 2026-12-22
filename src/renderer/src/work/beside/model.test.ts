@@ -57,6 +57,13 @@ describe("Open beside a chat…'s list", () => {
     expect(chatRows(metas, { jobIds: ["w1", "w1-mac"], ...catalog, holder: "held", text: "" }).map((c) => [c.sessionId, c.holds])).toEqual([["held", true], ["new", false], ["mac", false], ["old", false]]);
   });
 
+  it("lists the job's thread in a repo under the job its mark names, and never under another", () => {
+    const repo = { ...meta("repo", { workspaceId: "code1" }), scope: "code", linkFrom: { host: "h", workspaceId: "w1", by: "thread" as const, projectSector: "purdue" } };
+    const list = (jobIds: string[]) => chatRows([repo], { jobIds, ...catalog, holder: null, text: "" }).map((c) => c.sessionId);
+    expect(list(["w1"])).toEqual(["repo"]);
+    expect(list(["w2", "code1"])).toEqual([]);
+  });
+
   it("lists a thread filed under one of the job's projects, newest first, and none of another job's project", () => {
     const filed = [meta("loose", { updatedAt: 3 }), meta("survey", { workspaceId: null, projectId: "survey", updatedAt: 9 }), meta("theirs", { workspaceId: null, projectId: "theirs", updatedAt: 99 })];
     expect(chatRows(filed, { jobIds: ["w1"], ...catalog, holder: null, text: "" }).map((c) => c.sessionId)).toEqual(["survey", "loose"]);

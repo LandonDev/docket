@@ -12,6 +12,7 @@ import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { filesPaneOf } from "@shared/work";
 import { workViewNow } from "../../lib/workSwitch";
 import { openInFiles } from "../files/openFrom";
+import { jobOf } from "../mail/threadJob";
 import { setOpening } from "./fileDrop";
 import { landFile, openFiles, sortFiles, type OutsideFile } from "./fileOpen";
 
@@ -51,7 +52,9 @@ async function threadOf(id: string): Promise<{ env: string; folder: string | nul
   const session = sessionStore.get(id);
   const meta = sessionStore.metaOf(id) ?? (session ? await ensureCreated(session) : null);
   if (!meta) throw new Error("That thread is gone");
-  const folder = meta.workspaceId ? (workspaceStore.getSnapshot().workspaces.find((w) => w.id === meta.workspaceId)?.path ?? null) : null;
+  const { projects, workspaces } = workspaceStore.getSnapshot();
+  // The job's folder for its thread in a repo, as the host lands it (attachmentDir.ts `workspaceFolderOf`).
+  const folder = jobOf(meta, projects, workspaces)?.path ?? null;
   return { env: meta.environmentId, folder };
 }
 

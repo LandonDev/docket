@@ -411,6 +411,7 @@ import {
   jobOfThread,
   narrowedAbove,
   confirmFarDesktop,
+  projectJob,
   scopeFactsOf,
   workHomeOfSession,
   workspaceOfSession,
@@ -1034,6 +1035,10 @@ export async function startServer(
     session: (id) => store.getSession(id),
     projectCwd: (id) => store.getProject(id)?.cwd,
     workspacePath: (id) => registry.listWorkspaces().find((w) => w.id === id)?.path,
+    repoJob: (id) => {
+      const row = store.getSession(id)
+      return row && row.scope !== 'work' && carriesJob(row) ? (projectJob(scopeFactsOf(registry), row)?.id ?? null) : undefined
+    },
     dataDir: options.dataDir ?? dirname(dbPath)
   })
   // TEMP_CODE_ATTACHMENT_TTL_MS: a proof's short expiry (scripts/e2e-attachments.ts); the sweep then runs at a tenth of it.

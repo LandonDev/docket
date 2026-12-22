@@ -1,15 +1,19 @@
 import { useSessionMeta } from "../../lib/tcserver/store";
 import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "../../lib/tcserver/types";
-import { useProjects, useWorkspaces } from "../../lib/tcserver/workspaces";
+import { useProjects, workspaceIdOf, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { isJobThread, isWorkThread } from "../../lib/workRow";
 
-type Row = Pick<SessionMeta, "environmentId" | "projectId" | "workspaceId"> & Partial<Pick<SessionMeta, "scope" | "linkFrom">>;
+type Row = { environmentId: string; projectId?: string | null; workspaceId: string | null; scope?: string; linkFrom?: SessionMeta["linkFrom"] };
 
 /** The workspace whose files, mail and people a thread's items are: the job a repo thread's mark names, else where the thread is filed. */
 export const jobWorkspaceIdOf = (meta: Row, projects: readonly ProjectMeta[]): string | null =>
   !isWorkThread(meta) && isJobThread(meta)
     ? meta.linkFrom!.workspaceId
     : ((meta.projectId ? projects.find((p) => p.id === meta.projectId && p.environmentId === meta.environmentId)?.workspaceId : null) ?? meta.workspaceId ?? null);
+
+/** The workspace a thread is listed with where a job's threads are: its job for one in a repo, else where the rail puts it. */
+export const jobPlaceIdOf = (meta: Row & { cwd: string }, projects: readonly ProjectMeta[], workspaces: readonly WorkspaceMeta[]): string | null =>
+  !isWorkThread(meta) && isJobThread(meta) ? jobWorkspaceIdOf(meta, projects) : workspaceIdOf(meta, projects, workspaces);
 
 /**
  * The job a thread works in: the workspace its project is filed under, else its own; the job itself for its thread in a repo. A thread of one of the job's

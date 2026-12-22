@@ -28,6 +28,8 @@ export interface AttachmentDirContext {
   workspacePath(workspaceId: string): string | null | undefined
   /** `<userData>`: the fallback root lives at `<userData>/attachments`. */
   dataDir: string
+  /** For a job's thread in a repo, the workspace of the job it carries now, or null once its link is gone; undefined for any other. */
+  repoJob?(id: string): string | null | undefined
 }
 
 let current: AttachmentDirContext | null = null
@@ -81,14 +83,18 @@ export function attachmentDir(session: AttachmentSession | string, ctx: Attachme
 }
 
 /** The folder of the workspace a thread hangs off, where a file kept for the
- *  person lands (`attachment.begin` with `into: 'workspace'`); for a pane
+ *  person lands (`attachment.begin` with `into: 'workspace'`): the job's own
+ *  for its thread in a repo, never the repo's checkout; for a pane
  *  owner (the Mail view's, a Files tab's), its workspace's folder; null for a
  *  thread with no workspace, or one the server has not seen. */
 export function workspaceFolderOf(session: AttachmentSession | string, ctx: AttachmentDirContext | null = current): string | null {
   const c = needContext(ctx)
   const s = resolveSession(session, c)
   assertSessionId(s.id)
-  const workspaceId = paneWorkspace(s.id) ?? s.workspaceId
+  const pane = paneWorkspace(s.id)
+  const job = pane ? undefined : c.repoJob?.(s.id)
+  if (job === null) throw new Error('This thread carries no job now, so its file has no folder to land in.')
+  const workspaceId = pane ?? job ?? s.workspaceId
   return (workspaceId ? c.workspacePath(workspaceId) : null) || null
 }
 
