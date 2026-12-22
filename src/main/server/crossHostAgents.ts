@@ -137,6 +137,8 @@ export interface RemoteChildRecord {
   threadType?: string | null
   /** The master (here) whose batch the thread belongs to. */
   masterId?: string
+  /** Where placement by load put it and why ("Mac mini: The box is at 97% memory"), for a start the app placed. */
+  placed?: string
   /** A code thread a Work thread here started across a workspace link: its reply reaches that thread as material. */
   linkCode?: boolean
   linkedTask?: TaskBinding
@@ -616,6 +618,16 @@ export class CrossHostAgents {
 
   private saveChildren(sessionId: string, list: RemoteChildRecord[]): void {
     this.deps.store.setSetting(`${CHILDREN_PREFIX}${sessionId}`, list.length ? JSON.stringify(list.slice(-CROSS_HOST_MAX_PER_THREAD)) : null)
+  }
+
+  /** A start the app placed by load: why it is where it is, kept on its record for `check_agent`. */
+  notePlaced(parentId: string, agentId: string, why: string): void {
+    const at = decodeAgentId(agentId)
+    const list = this.children(parentId)
+    const rec = at && list.find((r) => r.environmentId === at.environmentId && r.sessionId === at.sessionId)
+    if (!rec) return
+    rec.placed = why.slice(0, 400)
+    this.saveChildren(parentId, list)
   }
 
   private record(parentId: string, rec: RemoteChildRecord): void {
@@ -1721,6 +1733,7 @@ export class CrossHostAgents {
         ...(words ? {} : { note: REACH_UNSAID }),
         tasks: r.tasks,
         cwd: r.cwd,
+        ...(rec.placed ? { placed: rec.placed } : {}),
         ...(r.placing ? { note: this.keptWords(rec.environmentId, r.placingNote) } : {})
       })
     } catch (err) {

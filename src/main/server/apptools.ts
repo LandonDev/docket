@@ -1172,7 +1172,10 @@ async function startThreadAs(
     if (typeof started === 'string' || !at.placed) return started
     // The master hears of a start its batch's thread made that the app placed elsewhere: one line (its own start
     // says the same in its answer).
-    if (balanced?.environmentId) toldPlaced(reg, caller, started, at.placed)
+    if (balanced?.environmentId) {
+      crossHost?.notePlaced?.(caller.id, started.threadId, at.placed)
+      toldPlaced(reg, caller, started, at.placed)
+    }
     return { ...started, placed: at.placed }
   }
   // A subagent another host spawned: whether its parent is in a batch, and whose, is that host's to know. It starts no
@@ -1213,12 +1216,12 @@ export async function placeBatchStart(
 ): Promise<{ environmentId: string | undefined; placed?: string } | null> {
   if (!crossHost?.placeBalanced || wanted.environmentId?.trim() || wanted.needs?.length) return null
   if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
-  if (!balanceOn(reg.getHostSettings())) return null
+  if (!balanceOn(reg.getHostSettings?.())) return null
   const callerNow = reg.get(caller.id) ?? caller
   // A planning thread's build reads its plan file, which is here.
   if (callerNow.threadType === 'planning' && callerNow.planPath) return null
   if (isTrial(callerNow.id) || sessionScopeOf(callerNow) === 'work' || fencedSession(callerNow) || protectedBatchThread(callerNow)) return null
-  const membership = batchMembershipFrom(callerNow)
+  const membership = batchMembershipFrom(callerNow, (id) => reg.get(id) ?? null)
   // A far master's batch starts threads only on the computer its starter runs on.
   if (!membership || membership.owner) return null
   const project = (wanted.projectId ? reg.getProject(wanted.projectId) : callerNow.projectId ? reg.getProject(callerNow.projectId) : null) ?? null
@@ -1236,7 +1239,7 @@ export async function placeBatchStart(
 
 /** One line to the master when a thread of its batch started one the app placed on another computer for load. */
 function toldPlaced(reg: SessionRegistry, caller: SessionMeta, started: StartedThread, why: string): void {
-  const membership = batchMembershipFrom(reg.get(caller.id) ?? caller)
+  const membership = batchMembershipFrom(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)
   if (!membership || membership.masterId === caller.id) return
   reg.append(membership.masterId, { type: 'notice', kind: 'batch', message: `Started "${started.title}" on ${why}.` })
 }
