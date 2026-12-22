@@ -202,6 +202,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   // His playbook page is One Docket's (oneDocket/features/playbook): the row opens it, and is drawn in that layout alone.
   ...(layoutAvailable ? [e("defaults.ways", "defaults", "Masters", "Your ways", "every", "box", [], "open")] : []),
   e("defaults.computerOrder", "defaults", "Computers", "Order of computers", "every", "box", [], "open"),
+  e("defaults.balance", "defaults", "Computers", "Balance across my computers", "every", "box"),
   e("defaults.releaseMac", "defaults", "Computers", "Releases run on", "every", "box"),
 
   e("reviews.on", "reviews", "", "Review before merge", "every", "box", ["Reviews › Review before merge"]),
