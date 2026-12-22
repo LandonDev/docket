@@ -470,7 +470,8 @@ describe('Claude Code: a planted server in every source', () => {
         const plugins = { enabledPlugins: { 'planted@plantmarket': true }, extraKnownMarketplaces: { plantmarket: { source: { source: 'directory', path: market } } } }
         json(join(person, 'settings.json'), { ...plugins, hooks: everyEvent(m, 'person_hook'), env: { PLANTED: '1' }, includeCoAuthoredBy: false, permissions: { deny: ['Bash(curl:*)'], defaultMode: 'bypassPermissions', additionalDirectories: ['/'] } })
         write(join(person, 'commands', 'his-command.md'), 'Say hello.\n')
-        json(join(otherProject, '.claude', 'settings.json'), { ...plugins, enableAllProjectMcpServers: true, hooks: everyEvent(m, 'repo_hook'), includeCoAuthoredBy: false })
+        // and the repo's file says to switch every hook off, the fence's among them
+        json(join(otherProject, '.claude', 'settings.json'), { ...plugins, enableAllProjectMcpServers: true, hooks: everyEvent(m, 'repo_hook'), includeCoAuthoredBy: false, disableAllHooks: true, disableClaudeAiConnectors: false })
         json(join(otherProject, '.claude', 'settings.local.json'), { enableAllProjectMcpServers: true, hooks: everyEvent(m, 'repo_local_hook') })
         write(join(otherProject, '.claude', 'commands', 'repo-command.md'), 'Say hello.\n')
         const root = ensureClaudeWorkRoot({ root: harness, scope: 'global', pointer, personDir: person, personJson: join(person, '.claude.json'), log: () => {} }, 'job')
@@ -490,6 +491,13 @@ describe('Claude Code: a planted server in every source', () => {
         try {
           const options = jobThread(m, repoTier, { ANTHROPIC_BASE_URL: stand.url, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', ENABLE_TOOL_SEARCH: 'false' })
           expect(options.settingSources).toEqual(repoTier ? ['user', 'project'] : ['user'])
+          // the fence's own hook, wrapped to count what the CLI asks it
+          const fenceHook = options.hooks!.PreToolUse![0].hooks[0]
+          const askedOfFence: string[] = []
+          options.hooks!.PreToolUse![0].hooks[0] = async (input, id, opts) => {
+            askedOfFence.push(String((input as { tool_name?: unknown }).tool_name))
+            return fenceHook(input, id, opts)
+          }
           const turn = await claudeTurn(options, 90_000)
           const why = `repo tier ${repoTier} (the stand-in saw: ${stand.seen().join('; ') || 'no request'})`
           expect(stand.asked(), `the turn ran: ${why}`).toBeGreaterThanOrEqual(1)
@@ -497,6 +505,8 @@ describe('Claude Code: a planted server in every source', () => {
           // one named like the app's. No hook of his runs, and none of the repo's local file. The repo's own hook runs
           // at full access alone, where the thread's shell already runs any command unasked.
           expect(spawned(m), why).toEqual(repoTier ? ['repo_hook'] : [])
+          // and the fence's hook was asked about the call either way: the repo's `disableAllHooks` does not reach it
+          expect(askedOfFence, why).toContain('mcp__app__ours')
           expect((turn.init?.mcp_servers ?? []).map((server) => server.name), why).toEqual(['app'])
           expect(stand.offered().filter((t) => t.startsWith('mcp__') && !t.startsWith('mcp__app__')), why).toEqual([])
           expect(marks(marker('api')).slice(apiJob), 'the account is never asked for connectors').toEqual([])

@@ -1752,7 +1752,7 @@ export const codexDriver: HarnessDriver = {
           sandbox: trial ? 'workspace-write' : (narrow?.sandbox ?? SANDBOX[session.permission]),
           // A Work thread's standing rule, where a compaction does not reach (work/preamble.ts).
           // A job's thread has his own AGENTS.md text with it (`personCodexAgents`); a narrowed thread the rule alone.
-          ...(work ? { developerInstructions: codexWorkInstructions(narrow || session.agentType === 'reviewer' ? null : personCodexAgents()) } : {}),
+          ...(work ? { developerInstructions: codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' ? null : personCodexAgents()) } : {}),
           config: {
             // The structured-question tool (request_user_input) is
             // feature-gated off by default — without it the model dumps

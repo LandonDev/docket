@@ -115,8 +115,9 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   // git repo as the primary root and cwd, its folder an extra root. The dirs are put back before every `muse serve`.
   // A marked code thread runs inside the same fence (fencedSession, docs/agents/workspace-links.md).
   const work = fencedSession(session)
-  /** A compaction ended since the rule was last said: the next message carries it (see `onItem`). */
-  let ruleOwed = false
+  /** The rule is owed: a compaction ended since it was last said (see `onItem`), or this start resumes a thread that may
+   *  have compacted before it. The next message that Muse takes carries it. */
+  let ruleOwed = work && !!session.nativeId
   const workRefusal = work ? museWorkRefusal() : null
   if (workRefusal) throw new Error(workRefusal)
   const narrowRefusal = work ? museNarrowRefusal(harnessDeniedOf(session.id)) : null
@@ -558,9 +559,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
     async send(text: string, attachments: Attachment[] = [], opts: SendOpts = {}): Promise<void> {
       if (disposed || !host?.alive()) throw new Error('muse serve is gone')
       // A /skill in the message is a pointer to the skill Muse lists itself (slash.ts).
-      // The standing rule, owed since a compaction (`ruleOwed`): ahead of this message, once.
+      // The standing rule, owed since a compaction or a resume (`ruleOwed`): ahead of this message, and paid once Muse took it.
       const owed = ruleOwed
-      ruleOwed = false
       const said = opts.literal ? text : await expandSlashRefs('muse', session.cwd, text)
       const input = await turnInput(owed ? museWithStandingRule(said) : said, attachments)
       // A host send asks once more at the point of handing off: his Stop during the skill lookup wins, and nothing is opened.
@@ -571,6 +571,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
         steers.set(commandId, opts.steerId)
         try {
           await command('turn/steer', { sessionId: nativeId, expectedTurnId: currentTurnId, input, ...(effort ? { reasoningEffort: effort } : {}) }, commandId)
+          if (owed) ruleOwed = false
         } catch (err) {
           steers.delete(commandId)
           // A board order is handed over again only on Muse's own refusal (an MSP error): a connection that closed under
@@ -590,6 +591,7 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
       try {
         const ack = (await command('turn/start', { sessionId: nativeId, input, ifBusy: 'queue', ...(effort ? { reasoningEffort: effort } : {}) })) as unknown as TurnStartResult
         currentTurnId = ack.turnId
+        if (owed) ruleOwed = false
         ctx.mark?.('delivered')
       } catch (err) {
         settle()

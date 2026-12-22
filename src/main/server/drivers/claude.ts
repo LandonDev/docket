@@ -659,7 +659,9 @@ export function claudeExtraArgs(
       autoCompactWindow: AUTO_COMPACT_WINDOW_OVERRIDE ? clampCompactWindow(AUTO_COMPACT_WINDOW_OVERRIDE) : claudeCompactWindow(claudeWindow(session)),
       skillListingMaxDescChars: SKILL_LISTING_DESC_CHARS,
       // A Work thread never mounts the account's claude.ai connectors (fenceWorkOptions).
-      ...(session.scope === 'work' || session.linkFrom?.by === 'thread' ? { disableClaudeAiConnectors: true } : {}),
+      // And no settings file it reads may switch hooks off: the fence and his hold on sends are hooks, and a job's thread
+      // at full access reads its repo's settings (`JobThread`). The flag settings outrank that file.
+      ...(session.scope === 'work' || session.linkFrom?.by === 'thread' ? { disableClaudeAiConnectors: true, disableAllHooks: false } : {}),
       ...(held.length ? { deniedMcpServers: held.map((serverName) => ({ serverName })) } : {})
     })
   }

@@ -358,7 +358,7 @@ describe('the muse driver over the fake host', () => {
     expect(of(t.events, 'compaction').map((c) => c.phase)).toEqual(['start', 'done'])
   })
 
-  it.skipIf(process.platform !== 'linux')('tells a thread inside the fence its standing rule again with the first message after a compaction, once, and a code thread never', async () => {
+  it.skipIf(process.platform !== 'linux')('tells a thread inside the fence its standing rule again with the first message after a compaction or a resume, once, and a code thread never', async () => {
     const { WORK_STANDING_RULE } = await import('../work/preamble')
     const { museWithStandingRule } = await import('./muse')
     const base = mkdtempSync(join(tmpdir(), 'muse-rule-'))
@@ -386,6 +386,15 @@ describe('the muse driver over the fake host', () => {
       expect(heard).toContain(`echo: ${WORK_STANDING_RULE}`)
       expect(heard.split(WORK_STANDING_RULE)).toHaveLength(2)
       expect(heard).toContain('echo: later')
+      // a start that resumes a thread says it with the first message too: a compaction may have come before the restart
+      const back = ctxFor({ id: 'w-back', cwd: folder, scope: 'work', nativeId: 'sess-kept' } as Partial<SessionMeta>)
+      const b = await museDriver.start(back.ctx)
+      handles.push(b)
+      await b.send('resumed')
+      await waitFor(() => settled(back.events) === 1, 'the resumed turn')
+      await b.send('again')
+      await waitFor(() => settled(back.events) === 2, 'the turn after it')
+      expect(said(back).join('\n').split(WORK_STANDING_RULE)).toHaveLength(2)
       // a code thread is told no such rule
       const code = ctxFor({ id: 'c-rule', cwd: folder } as Partial<SessionMeta>)
       const c = await museDriver.start(code.ctx)
