@@ -805,9 +805,9 @@ does, so it draws what it always drew.
   it. A copy opened to read draws no control that writes.
 - **Undo and Keep** stand over the composer for the repos’ files. The host
   keeps one checkpoint per opened repo (`checkpointRepos.ts`), a helper’s edits
-  in it too. Nothing watches those folders live, so a message into a running
-  turn first claims what stands there as the thread’s. Between turns, what he
-  changes there stays his. The window asks for them with `repos`; without it the host
+  in it too. Nothing watches those folders live. What is dirty as a turn
+  begins, with nobody at work there, is his, and what a turn leaves as it ends
+  is the thread’s. A turn a restart cut claims its own as the host starts. The window asks for them with `repos`; without it the host
   answers for the thread’s own checkout alone, as before. A job’s own files
   still go back through their History.
 - **An edit’s row** opens the editor in place for a repo’s file. A job’s file

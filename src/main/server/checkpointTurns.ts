@@ -167,6 +167,16 @@ export class CheckpointTurns {
     return this.act(sessionId, relative, (cwd) => this.deps.store.keep(sessionId, cwd, relative))
   }
 
+  /** What is dirty in the checkout now and nobody's yet is the session's: the look a checkout no live watcher reads
+   *  gets as a turn there ends (checkpointRepos.ts). */
+  claim(sessionId: string): Promise<void> {
+    const cwd = checkpointCwd(this.deps.session(sessionId))
+    if (!cwd) return Promise.resolve()
+    return this.queue(sessionId, async () => {
+      if (await withBudget(statusBudget, () => this.deps.store.record(sessionId, cwd, [], { sync: true }))) this.changed(sessionId)
+    })
+  }
+
   /** Resolves once the session's queued writes are done. */
   written(sessionId: string): Promise<void> {
     return this.chains.get(sessionId) ?? Promise.resolve()
