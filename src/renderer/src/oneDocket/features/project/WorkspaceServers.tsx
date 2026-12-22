@@ -7,23 +7,23 @@ import { useSaved } from "../../../surfaces/settings/parts/useSaved";
 import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
 import { ListFilter, useListFilter } from "../../../surfaces/settings/parts/ListFilter";
 import { ModalBody, ModalPanel, useClosingDialog } from "../../../chrome/Modal";
-import { PageRow } from "../../../components/page";
+import { PageRow, PageRowsSkeleton } from "../../../components/page";
 import { Dialog } from "../../../components/ui/dialog";
-import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Switch } from "../../../components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select";
 import { registry } from "../../../lib/connection";
 import { useLinkMay } from "../../../lib/linkMayCore";
-import { PROJECT_SERVERS } from "../../../lib/settings/map";
+import { PROJECT_FENCE_SERVERS, PROJECT_HOLD_SENDS, PROJECT_SERVERS } from "../../../lib/settings/map";
+import { Row as JobSwitch } from "./JobSwitches";
 
 type Home = { environmentId: string; workspaceId: string };
 /** One list: an add-on with its tools' rules, or one of his own servers, which has none here. */
 type Row = { key: string; title: string; addon: WorkspaceServer; own?: undefined } | { key: string; title: string; own: OwnServer; addon?: undefined };
 type Listed = { rows: Row[]; fenced: boolean; hold: boolean };
 type OwnAnswer = { own: OwnServer[]; fenced: boolean; hold: boolean };
-const FENCE = "Fence this workspace’s threads";
-const HOLD = "Hold sends from my own servers";
+/** What a refused or half-heard press says. */
+const NOT_SET = "This did not save. Try again.";
 const byTitle = (a: Row, b: Row) => a.title.localeCompare(b.title);
 const ownRow = (own: OwnServer): Row => ({ key: "own:" + own.name, title: addonTitle(own.name), own });
 const labels = { runs: "Runs", held: "Held", off: "Off" };
@@ -97,10 +97,8 @@ function ServerList({ environmentId, workspaceId }: Home) {
           </Button>
         </div>
       ) : !listed ? (
-        <Bones label="Loading servers">
-          <div className="py-2">Task tracker</div>
-          <div className="py-2">Team chat</div>
-        </Bones>
+        // The list's rows and the workspace's two switches under it: the sheet keeps its height when the answer lands.
+        <PageRowsSkeleton rows={5} description control="switch" />
       ) : (
         <>
           {listed.rows.length === 0 ? (
@@ -128,6 +126,7 @@ function ServerList({ environmentId, workspaceId }: Home) {
                       row={row.own}
                       title={row.title}
                       fenced={listed.fenced}
+                      namesake={listed.rows.some((other) => other.addon && other.title === row.title)}
                       environmentId={environmentId}
                       workspaceId={workspaceId}
                       answered={answered}
@@ -135,29 +134,34 @@ function ServerList({ environmentId, workspaceId }: Home) {
                   ),
                 )}
               </ul>
-              {/* Not in a fenced workspace: none of them load there, and their switches say so. */}
+              {/* Not in a fenced workspace: none of them load there, and their switches say so. With his hold on, a Codex thread loads none either. */}
               {!listed.fenced && listed.rows.some((row) => row.own) && (
-                <p className="pt-2 text-xs text-muted-foreground">My own servers load in Claude Code and Codex threads, with the thread’s access.</p>
+                <p className="pt-2 text-xs text-muted-foreground">
+                  {listed.hold ? "My own servers load in Claude Code threads, with the thread’s access." : "My own servers load in Claude Code and Codex threads, with the thread’s access."}
+                </p>
               )}
             </>
           )}
-          <div className="mt-3">
-            <SettingRow
-              title={HOLD}
-              detail="While on, Codex threads load none of them"
+          {/* The sheet's other switches' own row and gap (JobSwitches.tsx). */}
+          <div className="mt-3 grid gap-2">
+            <JobSwitch
+              setting={PROJECT_HOLD_SENDS}
               on={!listed.fenced && listed.hold}
               disabled={listed.fenced}
-              press={(next) => setServers(environmentId, workspaceId, { hold: next })}
-              took={(answer, next) => answer.hold === next}
-              answered={answered}
+              line={(on) => (listed.fenced ? "None of them load here" : on ? "Each send waits for a press" : "Sends go out like any other call")}
+              set={async (next) => {
+                const answer = await setServers(environmentId, workspaceId, { hold: next });
+                if (!Array.isArray(answer?.own) || answer.hold !== next) throw new Error(NOT_SET);
+                answered(answer);
+              }}
             />
-            <SettingRow
-              title={FENCE}
-              detail="Only add-ons granted here load"
+            <JobSwitch
+              setting={PROJECT_FENCE_SERVERS}
               on={listed.fenced}
-              press={(next) => setServers(environmentId, workspaceId, { fence: next })}
-              took={(answer, next) => answer.fenced === next}
-              answered={(answer) => {
+              line={(on) => (on ? "Only add-ons switched on here load" : "Every server above loads")}
+              set={async (next) => {
+                const answer = await setServers(environmentId, workspaceId, { fence: next });
+                if (!Array.isArray(answer?.own) || answer.fenced !== next) throw new Error(NOT_SET);
                 answered(answer);
                 // Which add-ons stand changes with the fence: read them again.
                 reload((n) => n + 1);
@@ -182,7 +186,7 @@ function ServerList({ environmentId, workspaceId }: Home) {
   );
 }
 
-function details(row: WorkspaceServer) {
+function details(row: WorkspaceServer, fenced: boolean) {
   const status =
     !row.enabled || row.state === "off"
       ? "Off"
@@ -197,7 +201,8 @@ function details(row: WorkspaceServer) {
               : row.tools.length === 0
                 ? "No tools listed"
                 : row.tools.length + (row.tools.length === 1 ? " tool" : " tools");
-  const scope = row.forWork ? "All jobs" : row.workspaceId ? "This workspace only" : null;
+  // "All jobs" is said only where it decides: in a fenced workspace. Elsewhere the row's own switch does.
+  const scope = row.forWork && fenced ? "All jobs" : row.workspaceId ? "This workspace only" : null;
   const changed = row.tools.some((t) => t.changed) ? "Changed" : null;
   const waiting = row.waiting ? row.waiting + (row.waiting === 1 ? " call waiting" : " calls waiting") : null;
   return [status, scope, changed, waiting].filter(Boolean).join(" · ");
@@ -222,7 +227,7 @@ function ServerRow({
   // The workspace's own server is always its own. One marked for every job has a switch here too, but in a fenced workspace, where the mark alone decides.
   const fixed = !!row.workspaceId || (row.forWork && fenced);
   const name = addonTitle(row.name);
-  const detail = details(row);
+  const detail = details(row, fenced);
   const detailId = useId();
   async function change(next: boolean) {
     if (saving) return;
@@ -243,8 +248,9 @@ function ServerRow({
         <Switch
           aria-label={"Allow " + name}
           aria-describedby={detailId}
-          checked={fixed || (pending ?? row.granted)}
-          disabled={fixed || (!row.enabled && !row.granted)}
+          // An add-on turned off in Settings loads nowhere: its switch here reads off and waits for that one.
+          checked={row.enabled && (fixed || (pending ?? row.granted))}
+          disabled={fixed || !row.enabled}
           aria-busy={saving}
           onCheckedChange={(next) => void change(next)}
         />
@@ -262,6 +268,7 @@ function OwnServerRow({
   row,
   title,
   fenced,
+  namesake,
   environmentId,
   workspaceId,
   answered,
@@ -269,6 +276,8 @@ function OwnServerRow({
   row: OwnServer;
   title: string;
   fenced: boolean;
+  /** An add-on in the list bears the same title. */
+  namesake: boolean;
   answered(answer: OwnAnswer): void;
 }) {
   const feedback = useSaved();
@@ -276,8 +285,8 @@ function OwnServerRow({
   const [pending, setPending] = useState<boolean>();
   const detailId = useId();
   // A line only for what stands in its way: how his own servers run is said once, at the switch that changes it.
-  const detail = row.held
-    ? "Not started on this computer"
+  const state = row.held
+    ? "Doesn’t start where this workspace lives"
     : row.signIn === "all"
       ? "Needs sign-in"
       : row.signIn === "codex-here"
@@ -285,9 +294,13 @@ function OwnServerRow({
         : row.signIn
           ? "Needs sign-in in " + (row.signIn === "codex" ? "Codex" : "Claude Code")
           : // Set up in one app alone: a thread of the other has no such server.
-            row.apps?.length === 1
-            ? (row.apps[0] === "codex" ? "Codex" : "Claude Code") + " threads only"
-            : null;
+            row.failed
+            ? "Not responding"
+            : row.apps?.length === 1
+              ? (row.apps[0] === "codex" ? "Codex" : "Claude Code") + " threads only"
+              : null;
+  // An add-on of the same name sits beside it in the list: this row says which of the two it is.
+  const detail = namesake ? ["My own server", state].filter(Boolean).join(" · ") : state;
   async function change(next: boolean) {
     if (saving) return;
     setPending(next);
@@ -317,58 +330,6 @@ function OwnServerRow({
         />
       </PageRow>
     </li>
-  );
-}
-
-/** One of the workspace's own switches under the list: its name, at most one line, and the home's answer. */
-function SettingRow({
-  title,
-  detail,
-  on,
-  disabled = false,
-  press,
-  took,
-  answered,
-}: {
-  title: string;
-  detail?: string;
-  on: boolean;
-  disabled?: boolean;
-  press(next: boolean): Promise<OwnAnswer>;
-  took(answer: OwnAnswer, next: boolean): boolean;
-  answered(answer: OwnAnswer): void;
-}) {
-  const feedback = useSaved();
-  const saving = feedback.state === "saving" || feedback.state === "slow";
-  const [pending, setPending] = useState<boolean>();
-  const detailId = useId();
-  async function change(next: boolean) {
-    if (saving) return;
-    setPending(next);
-    await feedback.run(async () => {
-      const answer = await press(next);
-      if (!Array.isArray(answer?.own) || !took(answer, next)) return false;
-      answered(answer);
-      return true;
-    });
-    setPending(undefined);
-  }
-  return (
-    <PageRow
-      title={title}
-      description={detail ? <span id={detailId}>{detail}</span> : undefined}
-      error={feedback.error && <span role="alert">{feedback.error}</span>}
-    >
-      <SaveMark state={feedback.state} />
-      <Switch
-        aria-label={title}
-        aria-describedby={detail ? detailId : undefined}
-        checked={pending ?? on}
-        disabled={disabled}
-        aria-busy={saving}
-        onCheckedChange={(next) => void change(next)}
-      />
-    </PageRow>
   );
 }
 
@@ -464,7 +425,7 @@ function ToolRules({
             <p className="text-muted-foreground">
               {server.sharedWith.length
                 ? "These rules also apply to " + new Intl.ListFormat("en").format(server.sharedWith) + "."
-                : "Other workspaces will share these rules if you grant them access."}
+                : "No other workspace uses this server."}
             </p>
           )}
           {filter.offered && (

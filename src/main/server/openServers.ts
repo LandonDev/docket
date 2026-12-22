@@ -292,6 +292,8 @@ export interface OwnServerRow {
   held: 'computer' | null
   /** Where its last word to a thread was that he has not signed in: in every app that names it, or in one of them; `codex-here`: only in this kind of thread on Codex, whose home holds none of his sign-ins. Null: nowhere known. */
   signIn: 'all' | UserServerApp | 'codex-here' | null
+  /** Its last word to a thread, in an app that names it, was that it failed to start. */
+  failed: boolean
 }
 
 /** His servers on this computer for a job's page, by name, LifeOS left out. */
@@ -317,7 +319,8 @@ export function ownServerRows(job: WorkspaceMeta): OwnServerRow[] {
       const asks = row.apps.filter((app) => seen.get(name)?.[app] === 'sign-in')
       const here = row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'sign-in'
       const signIn = asks.length ? (asks.length === row.apps.length ? ('all' as const) : asks[0]) : here ? ('codex-here' as const) : null
-      return { name, apps: row.apps, on: !off.has(OWN_SERVER + name), held: row.held === row.apps.length ? ('computer' as const) : null, signIn }
+      const failed = row.apps.some((app) => seen.get(name)?.[app] === 'failed')
+      return { name, apps: row.apps, failed, on: !off.has(OWN_SERVER + name), held: row.held === row.apps.length ? ('computer' as const) : null, signIn }
     })
     .sort((a, b) => a.name.localeCompare(b.name))
 }

@@ -164,6 +164,8 @@ export interface OwnServer {
   held: 'computer' | null
   /** Where its last word to a thread was that he has not signed in: in every app that names it, or in one; `codex-here`: he may be signed in, but a workspace's Codex threads run without his sign-ins. Null: nowhere known. */
   signIn: 'all' | 'claude' | 'codex' | 'codex-here' | null
+  /** Its last word to a thread, in an app that names it, was that it failed to start. */
+  failed?: boolean
 }
 export interface ToolProposal {
   tool: string

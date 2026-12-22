@@ -95,8 +95,11 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
   );
 }
 
-function Row({ setting, on, line, before, set }: {
+/** One switch of a job on this sheet: its name, the line that says what holds now, and the home's answer. Shared with the Servers list's own switches (WorkspaceServers.tsx). */
+export function Row({ setting, on, line, before, set, disabled = false }: {
   setting: SettingEntry;
+  /** Shown, and not his to press: another switch decides it for now. */
+  disabled?: boolean;
   /** As the home last confirmed it; undefined while it is read. */
   on: boolean | undefined;
   /** What holds with it on, and off. */
@@ -132,7 +135,7 @@ function Row({ setting, on, line, before, set }: {
               <span id={described} className="text-xs text-muted-foreground">{line(value)}</span>
             </span>
             <SaveMark state={saved.state} />
-            <Switch aria-label={title} aria-describedby={described} checked={value}
+            <Switch aria-label={title} aria-describedby={described} checked={value} disabled={disabled}
               aria-busy={saved.state === "saving" || saved.state === "slow"} onCheckedChange={next => void change(next)} />
           </div>
           {saved.error && (

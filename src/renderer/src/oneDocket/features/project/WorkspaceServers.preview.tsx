@@ -19,11 +19,13 @@ function answer(scene: Scene) {
     servers: none ? [] : [
       addon("a1", "seed-catalog", !fenced, [tool("search", "Search", "runs"), tool("order", "Place order", "held")]),
       addon("a2", "weather", true, [tool("today", "Today", "runs")], { forWork: true }),
+      addon("a3", "almanac", true, [tool("lookup", "Look up", "runs")]),
     ],
     own: none ? [] : [
       { name: "almanac", apps: ["claude", "codex"], on: true, held: null, signIn: null },
       { name: "greenhouse-sensors", apps: ["claude"], on: false, held: null, signIn: null },
       { name: "plant-photos", apps: ["claude", "codex"], on: true, held: null, signIn: "all" },
+      { name: "rain-gauge", apps: ["claude", "codex"], on: true, held: null, signIn: null, failed: true },
       { name: "seed-swap", apps: ["claude", "codex"], on: true, held: null, signIn: "codex-here" },
       { name: "soil-lab", apps: ["codex"], on: true, held: "computer", signIn: null },
     ],

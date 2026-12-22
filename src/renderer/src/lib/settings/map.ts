@@ -82,6 +82,9 @@ const e = (
 
 // The project sheet owns this list. Classic has no destination for it in Settings search.
 export const PROJECT_SERVERS = e("job.servers", "job", "Servers", "Servers", "workspace", "host", [], "list");
+// The workspace's two switches under that list (docs/agents/add-ons.md "Workspace servers"), off unless he turns one on.
+export const PROJECT_HOLD_SENDS = e("job.holdOwnSends", "job", "Servers", "Hold sends from my own servers", "workspace", "ws");
+export const PROJECT_FENCE_SERVERS = e("job.fenceServers", "job", "Servers", "Fence this workspace’s threads", "workspace", "ws");
 // His limit on one kind of thread (docs/agents/workspace-links.md): off by default, on the same sheet and kept off Classic's search the same way.
 export const PROJECT_ONE_KIND = e("job.oneKind", "job", "Threads", "Keep work and code apart", "workspace", "ws");
 
