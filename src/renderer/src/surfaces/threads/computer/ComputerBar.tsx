@@ -666,7 +666,7 @@ export function ComputerBar({ tile, held: given, name, onOpenSession, onTookOver
         <div data-slot="computer-bar-words" className="flex min-w-0 flex-1 flex-col gap-0.5">
           <TruncateTip text={title}>
             {thread && onOpenSession ? (
-              <Button variant="link" size="xs" className={cn("max-w-full justify-start self-start p-0 font-medium text-foreground", titleLine)} onClick={() => onOpenSession(thread, tile!.entry.host)}>
+              <Button variant="link" size="xs" className={cn("max-w-full justify-start self-start p-0 font-medium text-foreground after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']", titleLine)} onClick={() => onOpenSession(thread, tile!.entry.host)}>
                 <span className="truncate">{title}</span>
               </Button>
             ) : (

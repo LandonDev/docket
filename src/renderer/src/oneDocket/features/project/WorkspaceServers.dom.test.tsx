@@ -4,6 +4,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { registry } from "../../../lib/connection";
 import { WorkspaceServers } from "./WorkspaceServers";
 
+// The kit mounts a tooltip only on hover. Capture its label without opening the portal.
+vi.mock("../../../components/tip", async (original) => ({
+  ...await original<typeof import("../../../components/tip")>(),
+  Tip: ({ label, children }: { label: string; children: React.ReactNode }) => <div data-tip={label}>{children}</div>,
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -113,7 +119,7 @@ it("names the other jobs, flags a changed tool and shows pending calls and serve
   fireEvent.click(screen.getByRole("button", { name: "Notes tools, " + detail }));
   await screen.findByText(/also apply to Other job/);
   expect(screen.getByText("Changed · Off until reviewed")).toBeTruthy();
-  expect(screen.getByTitle("send").textContent).toBe("Send message");
+  expect(screen.getByText("Send message").closest("[data-tip]")?.getAttribute("data-tip")).toBe("send");
   expect(screen.queryByText("send")).toBeNull();
 });
 
@@ -146,8 +152,9 @@ it("finds one of forty tools by raw name without showing it twice", async () => 
   const filter = await screen.findByRole("searchbox");
   expect(filter.closest(".shrink-0")).toBeTruthy();
   fireEvent.change(filter, { target: { value: "find_39" } });
-  expect(screen.getByTitle("find_39").textContent).toBe("Lookup 39");
-  expect(screen.queryByTitle("find_38")).toBeNull();
+  expect(screen.getByText("Lookup 39").closest("[data-tip]")?.getAttribute("data-tip")).toBe("find_39");
+  expect(screen.queryByText("Lookup 38")).toBeNull();
+  expect(screen.queryByText("find_39")).toBeNull();
 });
 
 it("retries a failed list read and shows an empty answer", async () => {

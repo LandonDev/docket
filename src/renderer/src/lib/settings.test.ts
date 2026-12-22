@@ -91,7 +91,7 @@ describe("settings sections", () => {
 
   it("lists Add-ons then Skills among the shared pages, on every surface", () => {
     const every = SETTINGS_SECTIONS.filter((section) => section.group === "every").map((section) => section.id);
-    expect(every).toEqual(["defaults", "reviews", "orchestration", "away", "addons", "skills", "sync", "accounts"]);
+    expect(every).toEqual(["defaults", "reviews", "orchestration", "away", "addons", "skills", "accounts"]);
     expect(settingsSectionLabel("addons")).toBe("Add-ons");
     expect(settingsSectionLabel("skills")).toBe("Skills");
     for (const id of ["addons", "skills"]) expect(SETTINGS_SECTIONS.find((section) => section.id === id)?.desktopOnly).toBeUndefined();
@@ -100,9 +100,10 @@ describe("settings sections", () => {
   it("holds this Mac's pages together: the app's, then the computer's, Computer use only on a Mac", () => {
     const ids = (web: boolean, mac: boolean) => visibleSettingsSections(web, mac).filter((s) => s.group === "mac").map((section) => section.id);
     expect(ids(false, true)).toEqual(["general", "appearance", "editor", "keybindings", "updates", "appshots", "computer", "here", "sharing"]);
-    // Sync shows once there is another computer to keep in step.
+    // Old Sync links open this computer’s settings even when peers are present.
+    expect(settingsPageOf("sync")).toBe("here");
     expect(visibleSettingsSections(false, true).map((s) => s.id)).not.toContain("sync");
-    expect(visibleSettingsSections(false, true, false, { others: true }).map((s) => s.id)).toContain("sync");
+    expect(visibleSettingsSections(false, true, false, { others: true }).map((s) => s.id)).not.toContain("sync");
     expect(settingsSectionLabel("computer")).toBe("Computer use");
     // Appshots and Computer use are a Mac's: a PC's list has neither.
     expect(ids(false, false)).not.toContain("computer");

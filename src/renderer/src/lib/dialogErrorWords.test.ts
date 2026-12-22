@@ -43,7 +43,9 @@ describe("dialogErrorWords", () => {
     expect(notSentWords(undefined)).toBe("Not sent");
     // shell/AppShell.tsx's three catches (queue, steer, send) all take this form.
     const app = readFileSync(resolve(__dirname, "../shell/AppShell.tsx"), "utf8");
-    expect(app.match(/noteSystem\(sessionId, notSentWords\(error, /g)?.length).toBe(3);
+    expect(app.match(/notSentWords\(error, /g)?.length).toBe(3);
+    expect(app.match(/noteSystem\(sessionId, notSentWords\(error, /g)?.length).toBe(2);
+    expect(app).toMatch(/const reason = notSentWords\(error, .*\);\s*if \(!finishDraft\?\.\(reason\)\) noteSystem\(sessionId, reason\);/);
     expect(app).not.toMatch(/adapter failed|could not steer the active turn|Could not queue the message/);
   });
 });

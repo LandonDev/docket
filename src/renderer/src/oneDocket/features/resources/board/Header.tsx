@@ -3,6 +3,7 @@ import { clockWords } from "@shared/etaWords";
 import { MoreHorizontal, Workflow, X } from "../../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../../chrome/menuRows";
 import { IconButton } from "../../../../chrome/TitleBar";
+import { TruncateTip } from "../../../../components/tip";
 import { Button } from "../../../../components/ui/button";
 import { ChatToggle } from "../../../../surfaces/threads/SplitShell";
 import { change, failed } from "../actions";
@@ -72,9 +73,11 @@ function Name({ board }: { board: OpenBoard }) {
   const text = "min-w-0 text-sm leading-5 font-semibold text-foreground";
   if (draft === null)
     return (
-      <button type="button" title={title} onClick={start} className={`${text} -mx-1 truncate rounded-sm px-1 text-start focus-ring hover:bg-muted`}>
-        {title}
-      </button>
+      <TruncateTip text={title}>
+        <button type="button" onClick={start} className={`${text} -mx-1 truncate rounded-sm px-1 text-start focus-ring hover:bg-muted`}>
+          {title}
+        </button>
+      </TruncateTip>
     );
   return (
     <input

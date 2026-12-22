@@ -447,9 +447,11 @@ function BoxCard({ id, data, selected }: NodeProps<BoxNode>) {
         />
       ) : (
         <>
-          <span title={box.name || undefined} className={cn("line-clamp-2 text-[13px] leading-[18px] font-medium break-words", !box.name && "text-muted-foreground")}>
-            {box.name || "Untitled"}
-          </span>
+          <Tip label={box.name} disabled={!box.name}>
+            <span className={cn("line-clamp-2 text-[13px] leading-[18px] font-medium break-words", !box.name && "text-muted-foreground")}>
+              {box.name || "Untitled"}
+            </span>
+          </Tip>
           {box.line && <span className="truncate text-xs text-muted-foreground">{box.line}</span>}
         </>
       )}

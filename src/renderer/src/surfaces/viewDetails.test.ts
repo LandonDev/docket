@@ -45,7 +45,7 @@ describe("thread views and pages", () => {
   it("Search says no results through EmptyState, with Clear filters when filters narrowed it", () => {
     const text = read("surfaces/SearchView.tsx");
     expect(text).toContain('<EmptyState\n            title="No results"');
-    expect(text).toContain('action={filtered ? { label: "Clear filters", onClick: clearFilters } : undefined}');
+    expect(text).toContain('action={canRetry ? { label: "Retry", onClick: retry } : filtered ? { label: "Clear filters", onClick: clearFilters } : undefined}');
   });
 
   it("lists sit 4px in with 8px rows, so their text lands 12px in", () => {

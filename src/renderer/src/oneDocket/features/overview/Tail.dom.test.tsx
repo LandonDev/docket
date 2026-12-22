@@ -312,6 +312,9 @@ it('defers ResizeObserver pinning to the next animation frame without triggering
     const view = render(<Tail item={item('pine')} visible onStatus={vi.fn()} />)
     await screen.findByText('pine message 1')
     const transcript = view.container.querySelector<HTMLElement>('.agent-transcript')!
+    // Deliver the initial observation after AgentTranscript parks the prompt.
+    act(() => { for (const cb of callbacks) cb([], {} as ResizeObserver) })
+    await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))))
     expect(transcript.scrollTop).toBe(200)
     height.mockReturnValue(800)
     // ResizeObserver must not synchronously write scrollTop inside its delivery pass.

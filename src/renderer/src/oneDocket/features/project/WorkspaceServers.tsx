@@ -8,6 +8,7 @@ import { useSaved } from "../../../surfaces/settings/parts/useSaved";
 import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
 import { ListFilter, useListFilter } from "../../../surfaces/settings/parts/ListFilter";
 import { ModalBody, ModalPanel, useClosingDialog } from "../../../chrome/Modal";
+import { Tip } from "../../../components/tip";
 import { PageRow, PageRowsSkeleton } from "../../../components/page";
 import { Dialog } from "../../../components/ui/dialog";
 import { Button } from "../../../components/ui/button";
@@ -451,7 +452,7 @@ function ToolRules({
               return (
                 <div key={t.tool} className="flex min-h-11 items-center justify-between gap-3 border-b border-border py-1.5 last:border-0">
                   <div className="min-w-0 [overflow-wrap:anywhere]">
-                    <p title={t.tool}>{t.words}</p>
+                    <Tip label={t.tool}><p>{t.words}</p></Tip>
                     {t.changed && <p className="text-xs text-muted-foreground">Changed · {labels[t.effective]} until reviewed</p>}
                     {suggestion && (
                       <p className="text-xs tabular-nums text-muted-foreground">

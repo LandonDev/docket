@@ -27,9 +27,11 @@ describe("hit areas and insets", () => {
     expect(read("aliax/views/accounts/usage.tsx")).toContain(`h-auto px-0 text-xs ${STRETCH}`);
     // The stopped picture's Retry under the box (the Computers page, the browser canvas): the same 16px link.
     expect(read("surfaces/threads/computer/Viewport.tsx")).toContain(`h-auto p-0 text-xs ${STRETCH}`);
-    // The tracker's lead-thread press and the computer bar's thread title: 24px tall on their 20px line.
+    // The tracker uses a 24px row. The computer title extends its 16 or 18px line by 4px on both sides.
     expect(read("work/tracker/TrackerPage.tsx")).toContain("block min-h-6 min-w-0 truncate rounded-sm py-0.5 text-start leading-5");
-    expect(read("surfaces/threads/computer/ComputerBar.tsx")).toContain('className={cn("h-6 max-w-[50%] shrink-0 justify-start p-0 leading-5');
+    const bar = read("surfaces/threads/computer/ComputerBar.tsx");
+    expect(bar).toContain(`max-w-full justify-start self-start p-0 font-medium text-foreground ${STRETCH}`);
+    expect(bar).toContain('const titleLine = small ? "h-4 text-xs leading-4" : "h-4.5 text-[13px] leading-4.5"');
     // A project's Thread setup disclosure: 24px on its 12px words.
     expect(read("work/shell/ProjectSettings.tsx")).toContain('CollapsibleTrigger className="group/d inline-flex min-h-6 items-center');
   });

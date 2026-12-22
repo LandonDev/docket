@@ -156,7 +156,7 @@ describe("loadSession", () => {
   it("returns once the last turns are folded; getSession waits for the whole log", async () => {
     link.metas = [wireMeta({ id: "a" })];
     const rows: EventRow[] = [];
-    // 305 one-row turns: the 300-row tail starts at q6.
+    // 305 turns with one message each. The last 60 start at q246.
     for (let turn = 1; turn <= 305; turn++) {
       rows.push({ sessionId: "a", seq: rows.length + 1, ts: turn, event: { type: "user-text", text: `q${turn}` } });
       rows.push({ sessionId: "a", seq: rows.length + 1, ts: turn, event: { type: "turn-complete" } });
@@ -167,7 +167,7 @@ describe("loadSession", () => {
     sessionStore.attach(link);
     const tail = await loadSession("a");
     expect(tail?.loaded).toBe(true);
-    expect(tail?.blocks[0]?.text).toBe("q6");
+    expect(tail?.blocks[0]?.text).toBe("q246");
     expect(sessionStore.isComplete("a")).toBe(false);
     let whole: Session | null | undefined;
     const pending = getSession("a").then((s) => (whole = s));

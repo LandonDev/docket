@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, type RefObject } from 'react'
 import { hostWords } from '@shared/hostState'
+import { TruncateTip } from '../../../components/tip'
 import { tallyRender } from '../../../lib/devRenders'
 import { hostStateNow } from '../../../lib/hostState'
 import { restoreScrollTop } from '../../../lib/scrollActivity'
@@ -88,7 +89,7 @@ const Transcript = memo(function Transcript(props: Props) {
   const failed = phase === 'failed' || phase === 'gone'
   return (
     <>
-      {offline && <div className="ov-tail-line truncate" title={offline}>{offline}</div>}
+      {offline && <TruncateTip text={offline}><div className="ov-tail-line truncate">{offline}</div></TruncateTip>}
       <div className="ov-tail-text" ref={box}>
         {blocks?.length ? (
           // No sessionId here. A glance must not take a saved jump or a

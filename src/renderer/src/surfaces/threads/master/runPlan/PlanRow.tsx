@@ -61,10 +61,12 @@ function ThreadName({ row, glyph }: { row: ThreadRow; glyph: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
       {glyph ? <KindGlyph row={row} /> : null}
-      <span className="flex min-w-0 items-baseline gap-1" title={row.held ?? undefined}>
-        <span className="min-w-0 truncate">{row.title}</span>
-        {row.notes.length ? <span className="min-w-0 shrink-[2] truncate text-muted-foreground">{row.notes.join(", ")}</span> : null}
-      </span>
+      <Tip label={row.held} disabled={!row.held}>
+        <span className="flex min-w-0 items-baseline gap-1">
+          <span className="min-w-0 truncate">{row.title}</span>
+          {row.notes.length ? <span className="min-w-0 shrink-[2] truncate text-muted-foreground">{row.notes.join(", ")}</span> : null}
+        </span>
+      </Tip>
     </span>
   );
 }

@@ -430,9 +430,10 @@ describe.each(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"])("%s in the pick
     expect(model.id).toBe(`codex:${native}`);
     expect(model.name).toBe(({ "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-sol": "GPT-6.2 Sol", "gpt-6.2-astra": "GPT-6.2 Astra" } as Record<string, string>)[native]);
     expect(nativeModelId(model)).toBe(native);
+    const efforts = ["low", "medium", "high", "xhigh", "max", "ultra", ...(native === "gpt-6.3-astra" ? ["persistent"] : [])];
     expect(model.settings?.find((s) => s.id === "effort")).toMatchObject({
       value: "medium",
-      options: ["low", "medium", "high", "xhigh", "max", "ultra"].map((value) => ({ value, label: effortWord(value) })),
+      options: efforts.map((value) => ({ value, label: effortWord(value) })),
     });
     expect(mergeModelSettings(model, { effort: "ultra" })).toEqual({ effort: "ultra", ...(native === "gpt-6.3-astra" ? { context: "200k" } : {}) });
     expect(model.settings?.some((s) => s.id === "fast" || s.id === "ultrafast")).toBe(false);
