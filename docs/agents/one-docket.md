@@ -997,8 +997,9 @@ read as nought. A batch with no finish, because a thread of it has no
 estimate, says **No finish yet** where the time would be, with which
 thread and why in that phrase's tip and on the board, never as a line of
 the row and never as what a waiting master needs: beside its amber mark
-the card says its agents' question or its held send, else its newest
-step, as Overview's block does for the same master. Between passes the line says the whole count ("21 threads") and
+the card says its agents' question, the first item the master raised
+(`ActivityRow.raisedNeed`) or its held send, else its newest step.
+Overview's block says a raised item first. Between passes the line says the whole count ("21 threads") and
 the time, with no percent and no bar: there is no pass for a percent to
 be of. The batch's whole count is otherwise not on the line: it is the
 done master's summary and the Finished row's number. **The bar's fill is the percent the card
