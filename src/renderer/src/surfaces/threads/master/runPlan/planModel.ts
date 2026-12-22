@@ -395,7 +395,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
     rev: plan.rev,
     facts: tally
       ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(answer.finish ? [answer.finish] : [])]
-      : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : above ? ["starts after the batch above"] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
+      : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : above ? ["starts with the batch above"] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
     headed: rounds.length > 1,
     rounds,
     end: steps.map((name, i) => (i === 0 ? name : inSentence(name))),
