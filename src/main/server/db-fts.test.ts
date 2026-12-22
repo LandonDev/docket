@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDb, Store } from './db'
 import { Notes } from './notes'
-import { ftsQuery, turnText } from './turnIndex'
+import { ftsAnyQuery, ftsQuery, strongWords, turnText } from './turnIndex'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
 /**
@@ -61,6 +61,25 @@ describe('turnText and ftsQuery', () => {
     expect(ftsQuery('  one ')).toBe('"one"*')
     expect(ftsQuery('a "b" OR c*')).toBe('"a" "b" "OR" "c*"*')
     expect(ftsQuery('""')).toBe('')
+  })
+})
+
+describe('a long phrase', () => {
+  it('keeps the words that tell rows apart, the longest first', () => {
+    expect(strongWords('What did he say about the app disconnecting from the box?')).toEqual(['disconnecting', 'app', 'box'])
+    expect(ftsAnyQuery('the "gateway" OR trace')).toBe('"gateway" OR "trace"')
+    expect(strongWords('what is it')).toEqual([])
+  })
+
+  it('is found by its strong words when no row holds it whole, the closest row first', async () => {
+    store.insertSession(meta('a'))
+    say('a', 'the box is fine')
+    say('a', 'the app keeps disconnecting from the box and does not reconnect')
+    const query = 'why does the app keep disconnecting from the box for so long'
+    expect((await store.searchEvents({ query })).hits).toEqual([])
+    const { hits } = await store.searchEvents({ query, anyWord: true, sessionIds: ['a'] })
+    expect(hits.map((h) => h.seq)).toEqual([2, 1])
+    expect((await store.searchEvents({ query: 'what is it', anyWord: true })).hits).toEqual([])
   })
 })
 

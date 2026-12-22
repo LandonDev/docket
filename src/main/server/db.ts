@@ -8,7 +8,7 @@ import {
 } from '@shared/contract-m3a'
 import { mkdirSync } from 'node:fs'
 import { recordFlush, recordSlowFlush, timed } from './stalls'
-import { ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL, type BackfillOptions } from './turnIndex'
+import { ftsAnyQuery, ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL, type BackfillOptions } from './turnIndex'
 import type { EventReader } from './dbWorkers'
 import { dirname } from 'node:path'
 import type { LinkFrom, OpenedRepo, SessionRepo } from '@shared/events'
@@ -3161,6 +3161,8 @@ export class Store {
     perThread?: boolean
     /** Only these threads, rows and notes alike: a reach applied before the cap, so threads outside it cannot fill it. */
     sessionIds?: readonly string[]
+    /** Rows with any of the phrase's strong words, the best first (turnIndex.ts `ftsAnyQuery`): asked when no row holds it whole. */
+    anyWord?: boolean
   }): Promise<SessionSearchResult> {
     const needle = options.query.trim().toLowerCase()
     const limit = Math.min(options.limit ?? SEARCH_CAP, SEARCH_CAP)
@@ -3187,7 +3189,7 @@ export class Store {
          ${pendingOnly ? `AND e.session_id IN (SELECT p.id FROM sessions p LEFT JOIN turn_index ti ON ti.session_id = p.id AND ti.ready = 1 WHERE ti.session_id IS NULL)` : ''}`
     const parts: string[] = []
     const params: (string | number)[] = []
-    const match = this.turnIndex.available ? ftsQuery(options.query) : ''
+    const match = this.turnIndex.available ? (options.anyWord ? ftsAnyQuery : ftsQuery)(options.query) : ''
     if (match) {
       for (const table of tables) {
         parts.push(this.turnIndex.matchSql(table, !!ws, work, !!only))

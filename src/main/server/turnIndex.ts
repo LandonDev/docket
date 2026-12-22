@@ -70,6 +70,21 @@ export function ftsQuery(query: string): string {
   return tokens.map((token, index) => `"${token}"${index === tokens.length - 1 ? '*' : ''}`).join(' ')
 }
 
+/** Words that say little about which row was meant: a sentence's glue, and how a question is put. */
+const WEAK_WORDS = new Set(
+  'a about after all also am an and any are as at be been before being but by can could did do does doing for from get had has have he her him his how i if in into is it its just me my no not of on or our out over said say says she should so some tell than that the their them then there these they thing this those to told up us was we were what when where which who why will with would you your'.split(' ')
+)
+
+/** The words of a phrase that tell rows apart: its glue left out, the longest first, eight at most, each once. */
+export function strongWords(query: string): string[] {
+  const words = query.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []
+  return [...new Set(words)].filter((w) => w.length > 1 && !WEAK_WORDS.has(w)).sort((a, b) => b.length - a.length).slice(0, 8)
+}
+
+/** An FTS5 MATCH for a long phrase no row holds whole: rows with any of its strong words, which bm25 orders by how many
+ *  and how rare they are. Empty when it has none. */
+export const ftsAnyQuery = (query: string): string => strongWords(query).map((w) => `"${w}"`).join(' OR ')
+
 export interface BackfillOptions {
   /** Event rows per transaction. */
   batch?: number

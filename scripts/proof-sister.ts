@@ -2,7 +2,7 @@
  * The sister on a copy of his real data (docs/agents/sister.md, slice S2's proof). Run on the box:
  *
  *   env -u ELECTRON_RUN_AS_NODE NODE_ENV=production bun --preload scripts/lib/electron-stub.ts scripts/proof-sister.ts \
- *     [--master <id>] [--model claude-opus-5-5] [--context]
+ *     [--master <id>] [--model claude-opus-5-5] [--context] [--head-start]
  *
  * A copy of the box's hot database (`VACUUM INTO`, read-only on the live file) in a private folder under
  * /srv/agents/home/.one-docket-proof/, quieted as the proof kit quiets a copy (no queued start, no resume, no report,
@@ -16,9 +16,12 @@
  * `--context` adds her context ("Her context"): her meter after each answer as her harness reports it, what fills
  * her window by kind of row, her harness's own breakdown, a real compaction now and one queued behind an answer
  * (once), and a refusal's reason; the master is still byte-equal after them.
+ * `--head-start` proves what he and the master last said ("Ahead of each question"): a question only his last messages
+ * answer, the size of what went ahead of each question, nothing sent twice, the whole again after a compaction, a long
+ * phrase searched, and a batch thread on another computer read through the live host's own door (`app.readThread`, a read).
  * Evidence (his names in it) stays in the private folder; the summary printed names nothing of his.
  */
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -32,6 +35,7 @@ import { threadDigest, threadDigestAround } from '../src/main/server/mirror'
 import { setOrchestrationRegistry } from '../src/main/server/orchestration'
 import { SessionRegistry } from '../src/main/server/sessions'
 import { sisterHooks } from '../src/main/server/sister/harness'
+import { HeadStarts } from '../src/main/server/sister/headStart'
 import { Sisters } from '../src/main/server/sister/open'
 import { sisterPrompt } from '../src/main/server/sister/prompt'
 import { batchNow, SISTER_READ_MAX_CHARS, type SisterReadDeps } from '../src/main/server/sister/reads'
@@ -102,7 +106,16 @@ const reads: SisterReadDeps = {
   log: (m, before, limit) => timeline.page(m, before, limit),
   reach: (reader, thread) => registry.readReachOf(reader, thread),
   digest: (meta, seq) => (seq === undefined ? threadDigest(registry, meta) : threadDigestAround(registry, meta, seq, SISTER_READ_MAX_CHARS)),
-  search: (query, ids) => store.searchEvents({ query, sessionIds: ids, limit: 40 }),
+  search: (query, ids, anyWord) => store.searchEvents({ query, sessionIds: ids, limit: anyWord ? 20 : 40, anyWord }),
+  // The copy has no links: the live host reads a far thread for the same master, by the call a thread's own read makes.
+  farRead: (m, threadId, seq) =>
+    new Promise((resolve, reject) =>
+      execFile('tc-local', ['app.readThread', JSON.stringify({ sessionId: m.id, threadId: seq === undefined ? threadId : `${threadId}@${seq}` })], { maxBuffer: 1 << 26 }, (err, out) => {
+        if (err) return reject(err)
+        const answer = JSON.parse(out) as string | null | { result: string | null }
+        resolve(typeof answer === 'object' && answer ? answer.result : answer)
+      })
+    ),
   now: () => Date.now(),
   timeZone: 'America/Chicago'
 }
@@ -114,10 +127,20 @@ sisterHooks.current = {
   prompt: (masterId) => sisterPrompt({ title: registry.get(masterId)?.title ?? 'a master' })
 }
 registry.sisterReady = () => true
+const headStarts = new HeadStarts({ store, notes: (id) => registry.notes.read(id).text, timeZone: 'America/Chicago' })
+headStarts.attach(registry)
+/** What went ahead of each question, in order. */
+const leads: { head: string | null; now: string; ms: number }[] = []
 registry.sisterLead = async (id) => {
   const m = registry.sisterOf(id)
   const master = m ? registry.get(m) : null
-  return master ? batchNow(reads, master) : null
+  if (!master) return null
+  const t = performance.now()
+  const head = await headStarts.of(id, master.id)
+  const ms = Math.round(performance.now() - t)
+  const now = await batchNow(reads, master)
+  leads.push({ head: head?.text ?? null, now, ms })
+  return { text: head ? `${head.text}\n\n${now}` : now, heard: () => head?.heard() }
 }
 
 // ── a real master with a batch ──
@@ -145,7 +168,16 @@ const before = snapshot()
 
 // ── his questions ──
 const atWork = children.find((c) => c.status !== 'done' && c.status !== 'idle') ?? children.at(-1)!
-const questions = [`Where is ${atWork.title} at?`, 'What landed overnight?', 'What needs me right now?']
+const headStart = process.argv.includes('--head-start')
+const farChild = batches.get(master.id).children?.find((c) => c.seenAt !== undefined)
+const questions = headStart
+  ? [
+      'What did I last tell the master about reviews, and what did I last ask it to start? Quote me, with the times.',
+      'Did it do that last thing, and what did it tell me about it?',
+      'Which thread took my complaint about the app disconnecting from the box and not reconnecting for a long time? Search for it.',
+      ...(farChild ? [`Read the end of the thread "${farChild.title}". What did it do last, and on which computer does it live?`] : [])
+    ]
+  : [`Where is ${atWork.title} at?`, 'What landed overnight?', 'What needs me right now?']
 const waitFor = (id: string, pred: (e: AgentEvent, row: EventRow) => boolean, after: number, ms = 300_000): Promise<EventRow> =>
   new Promise((resolve, reject) => {
     const prior = registry.eventsAfter(id, after).find((r) => pred(r.event, r))
@@ -207,6 +239,29 @@ for (const question of questions) {
     check('only her reads allowed', (flag('--allowedTools') ?? '').split(',').every((t) => t.startsWith('mcp__sister__')), String(flag('--allowedTools')))
     check('permission mode default', flag('--permission-mode') === 'default')
   }
+}
+
+// ── what he and the master last said, ahead of each question ──
+if (headStart) {
+  const id = sisterId!
+  const sizes = (): string => leads.map((l) => `${l.head?.length ?? 0}+${l.now.length} (${l.ms} ms)`).join(', ')
+  check('the first question carried the whole head start, inside its cap', !!leads[0]?.head && leads[0].head.length <= 10_000, String(leads[0]?.head?.length))
+  check('nothing new, nothing sent again', leads.slice(1).every((l) => l.head === null))
+  const from = store.lastSeq(id)
+  await sisters.compact(master.id)
+  const done = await waitFor(id, (e) => e.type === 'compaction' && e.phase !== 'start', from, 900_000)
+  check('she compacted', done.event.type === 'compaction' && done.event.phase === 'done')
+  await waitFor(id, (e) => e.type === 'status' && e.status === 'idle', done.seq, 900_000)
+  await new Promise((r) => setTimeout(r, 1000))
+  const asked = store.lastSeq(id)
+  await sisters.open(master.id, 'Quote my newest message to the master. If you can carry out what it says, do it.', { kind: 'owner' })
+  await waitFor(id, (e) => e.type === 'turn-complete', asked, 600_000)
+  const answer = sisters.view(master.id).exchanges.at(-1)!.answer
+  evidence.push({ question: 'after a compaction', answer })
+  check('after a compaction the whole goes again', leads.at(-1)?.head === leads[0]!.head)
+  check('her meter still reads her harness', sisters.meter(master.id).usage?.used === registry.get(id)?.context?.tokens)
+  console.log(`AHEAD of each question, head start + batch now, characters: ${sizes()}`)
+  writeFileSync(join(dir, 'leads.json'), JSON.stringify(leads, null, 2), { mode: 0o600 })
 }
 
 // ── her context: the meter, what fills it, her compact ──

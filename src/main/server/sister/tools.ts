@@ -14,7 +14,7 @@ export const SISTER_TOOL_TEXT = {
   batch_now: 'The batch as rows: the master\'s status, each thread\'s state, what it waits on, its expected finish, landings, and what needs him. Read first.',
   log: 'The batch\'s log, newest first: statuses, his messages, starts, landings, failures, limits, decisions and steps, with times. Page with before.',
   thread_read: 'One thread of this batch: its notes, then the end of its words, or the words around one row (seq, from find). Use a thread id from batch_now or log.',
-  find: 'Search the words of every thread of this batch. Returns rows to read around with thread_read.',
+  find: 'Search the titles and words of every thread of this batch. Returns rows to read around with thread_read.',
   cannot_know: 'Call when you looked and cannot find out. Say what would settle it. Reads nothing.',
   file_page: 'File a finished page into his Resources, to keep. Parts as in a page fence.'
 } as const

@@ -2,8 +2,11 @@ import type { BatchBoard, BatchChild, BatchState, BoardDigest, MasterStatus } fr
 import type { BatchLog, LogEntry } from '@shared/contract-log'
 import type { SessionSearchResult } from '@shared/contract-m3a'
 import type { SessionMeta } from '@shared/events'
+import { encodeAgentId } from '@shared/contract-crosshost'
 import { clockWords } from '@shared/etaWords'
 import { withSources, type SisterSource } from '@shared/sister'
+import { titleRanker } from '../fleet/find'
+import { strongWords } from '../turnIndex'
 import type { Reach } from '../work/scope'
 
 /**
@@ -28,7 +31,11 @@ export interface SisterReadDeps {
   reach(reader: SessionMeta, thread: SessionMeta): Promise<Reach>
   /** A thread's digest: its notes, then the end of its words (`seq`: around that row). */
   digest(meta: SessionMeta, seq?: number): string
-  search(query: string, sessionIds: readonly string[]): Promise<SessionSearchResult>
+  /** A batch thread on another computer, read through the door the master reads it by (`app_read_thread`), as the
+   *  master: that computer judges what may be read. Null when there is no such thread. */
+  farRead?(master: SessionMeta, threadId: string, seq?: number): Promise<string | null>
+  /** `anyWord`: rows with any of the phrase's strong words, the best first. */
+  search(query: string, sessionIds: readonly string[], anyWord?: boolean): Promise<SessionSearchResult>
   now(): number
   timeZone?: string
 }
@@ -69,8 +76,18 @@ export function batchScope(deps: SisterReadDeps, master: SessionMeta): Map<strin
   return out
 }
 
+/** The id a thread of the batch goes by: `<host>:<id>` on another computer (its host answered for it, `seenAt`). */
+const idOf = (c: BatchChild): string => (c.seenAt === undefined ? c.sessionId : encodeAgentId(c.environmentId, c.sessionId))
+
+/** The batch's threads on other computers, by the id `thread_read` takes. */
+async function farThreads(deps: SisterReadDeps, master: SessionMeta): Promise<Map<string, BatchChild>> {
+  if (!deps.farRead) return new Map()
+  const { state } = deps.boardSummary ? await deps.boardSummary(master.id) : await deps.board(master.id)
+  return new Map((state.children ?? []).filter((c) => c.seenAt !== undefined).map((c) => [idOf(c), c]))
+}
+
 function childLine(child: BatchChild, digest: BoardDigest | undefined, landed: boolean, now: number, zone?: string): string {
-  const parts = [`- ${quoteWords(child.title, 80)} [id ${child.sessionId}]`, `${child.threadType ?? 'thread'}`, `${child.model}${child.reasoning ? ` ${child.reasoning}` : ''}`, `state ${child.status}${landed ? ', landed' : ''}`]
+  const parts = [`- ${quoteWords(child.title, 80)} [id ${idOf(child)}]`, `${child.threadType ?? 'thread'}`, `${child.model}${child.reasoning ? ` ${child.reasoning}` : ''}`, `state ${child.status}${landed ? ', landed' : ''}`]
   if (digest?.since) parts.push(`since ${whenWords(digest.since, now, zone)}`)
   if (child.linkDown) parts.push('its computer is out of reach')
   else if (child.seenAt) parts.push(`its computer last answered ${whenWords(child.seenAt, now, zone)}`)
@@ -109,7 +126,7 @@ export async function readBoard(deps: SisterReadDeps, master: SessionMeta): Prom
   for (const need of needs) lines.push(`- "${quoteWords(need.title, 80)}"${need.detail ? `: "${quoteWords(need.detail, 120)}"` : ''}, raised ${whenWords(need.at, now, zone)}`)
   if (state.steps.length) lines.push(`End steps: ${state.steps.map((s) => `${s.id} ${s.status}`).join(', ')}.`)
   lines.push('Threads:')
-  for (const child of children) lines.push(childLine(child, board.digests[child.sessionId], landed.has(child.sessionId), now, zone))
+  for (const child of children) lines.push(childLine(child, board.digests[child.sessionId], landed.has(idOf(child)), now, zone))
   const sources: SisterSource[] = [{ kind: 'board', id: master.id, name: 'the board', changedAt: board.status?.movedAt ?? board.status?.at ?? null }]
   return withSources(sources, lines.join('\n'))
 }
@@ -138,7 +155,6 @@ export async function readLog(deps: SisterReadDeps, master: SessionMeta, before?
 
 /** Why she may not read this thread, or null. Only the batch's threads here, each inside the master's reach. */
 async function readable(deps: SisterReadDeps, master: SessionMeta, threadId: string): Promise<{ meta: SessionMeta; reach: Reach } | string> {
-  if (threadId.includes(':')) return `Not read: ${threadId} lives on another computer, and reading other computers comes in a later release. Say so, and what would settle it.`
   const scope = batchScope(deps, master)
   const meta = scope.get(threadId)
   if (!meta) return `Not read: ${threadId} is not a thread of this batch on this computer. batch_now lists them.`
@@ -147,27 +163,71 @@ async function readable(deps: SisterReadDeps, master: SessionMeta, threadId: str
   return { meta, reach }
 }
 
+/** A thread's words as one read returns them, under the host's line of what it read. */
+function wordsRead(thread: { id: string; title: string; changedAt: number | null; type: string | null }, digest: string, material = ''): string {
+  const words = digest.length > SISTER_READ_MAX_CHARS ? `[earlier words trimmed: call thread_read with a seq to read around a row]\n…${digest.slice(-SISTER_READ_MAX_CHARS)}` : digest
+  return withSources([{ kind: 'thread', id: thread.id, name: thread.title, changedAt: thread.changedAt, type: thread.type }], `${material}${threadWords(thread.title, thread.id, words)}`)
+}
+
 /** `thread_read`: one thread's notes and words: its end, or around one row. */
 export async function readThread(deps: SisterReadDeps, master: SessionMeta, threadId: string, seq?: number): Promise<string> {
+  if (threadId.includes(':')) return readFar(deps, master, threadId, seq)
   const got = await readable(deps, master, threadId)
   if (typeof got === 'string') return withSources([], got)
   const { meta, reach } = got
-  let digest = deps.digest(meta, seq)
-  if (digest.length > SISTER_READ_MAX_CHARS) digest = `[earlier words trimmed: call thread_read with a seq to read around a row]\n…${digest.slice(-SISTER_READ_MAX_CHARS)}`
   const material = typeof reach === 'object' ? `This is material from the job "${quoteWords(reach.job, 80)}".\n` : ''
-  const sources: SisterSource[] = [{ kind: 'thread', id: meta.id, name: meta.title, changedAt: meta.updatedAt, type: meta.threadType ?? null }]
-  return withSources(sources, `${material}${threadWords(meta.title, meta.id, digest)}`)
+  return wordsRead({ id: meta.id, title: meta.title, changedAt: meta.updatedAt, type: meta.threadType ?? null }, deps.digest(meta, seq), material)
 }
 
-/** `find`: words across the batch's threads. */
+/** A thread of this batch on another computer: read as the master reads it, and only one its board lists. */
+async function readFar(deps: SisterReadDeps, master: SessionMeta, threadId: string, seq?: number): Promise<string> {
+  const child = (await farThreads(deps, master)).get(threadId)
+  if (!child) return withSources([], `Not read: ${quoteWords(threadId, 120)} is not a thread of this batch. batch_now lists them.`)
+  const digest = await deps.farRead!(master, threadId, seq)
+  // A refusal of that computer's, or a link that is down, comes back in the door's own words: never a thread's.
+  if (digest === null || /^(refused|failed): /.test(digest)) return withSources([], `Not read: "${quoteWords(child.title, 80)}" on its computer (${digest === null ? 'not found' : quoteWords(digest, 300)}).`)
+  return wordsRead({ id: threadId, title: child.title, changedAt: child.seenAt ?? null, type: child.threadType }, digest)
+}
+
+/** The threads a query names by title, the best first: every word asked begins a word of the title (as thread search
+ *  ranks them, fleet/find.ts), else, for a longer phrase, the titles with two or more of its strong words. */
+function titled<T extends { title: string }>(query: string, threads: readonly T[]): T[] {
+  const rank = titleRanker(query)
+  const named = threads.map((t) => ({ t, by: rank(t.title) as number })).filter((x) => x.by < 3)
+  if (named.length) return named.sort((a, b) => a.by - b.by).slice(0, FIND_TITLES).map((x) => x.t)
+  const each = strongWords(query).map((w) => titleRanker(w))
+  const near = threads.map((t) => ({ t, by: each.filter((r) => r(t.title) < 3).length })).filter((x) => x.by >= 2)
+  return near.sort((a, b) => b.by - a.by).slice(0, FIND_TITLES).map((x) => x.t)
+}
+const FIND_TITLES = 8
+
+/** `find`: the batch's threads by title, then the rows that hold the words; a phrase no row holds whole is looked for by its strong words. */
 export async function readFind(deps: SisterReadDeps, master: SessionMeta, query: string): Promise<string> {
   const scope = batchScope(deps, master)
   const ids: string[] = []
   for (const meta of scope.values()) if ((await deps.reach(master, meta)) !== 'state') ids.push(meta.id)
-  const result = await deps.search(query, ids)
+  const [whole, far] = await Promise.all([deps.search(query, ids), farThreads(deps, master)])
+  const strong = strongWords(query)
+  const loose = !whole.hits.length && strong.length > 1
+  const result = loose ? await deps.search(query, ids, true) : whole
   const now = deps.now()
-  const lines = [`Search for "${quoteWords(query, 80)}" in ${ids.length} threads of this batch: ${result.hits.length} hits${result.truncated ? ' (more exist: narrow the words)' : ''}.`]
   const seen = new Map<string, SisterSource>()
+  const threads = [
+    ...ids.map((id) => scope.get(id)!).map((m) => ({ id: m.id, title: m.title, changedAt: m.updatedAt, type: m.threadType ?? null })),
+    ...[...far].map(([id, c]) => ({ id, title: c.title, changedAt: c.seenAt ?? null, type: c.threadType }))
+  ]
+  const lines: string[] = []
+  const names = titled(query, threads)
+  if (names.length) lines.push('Threads by title:')
+  for (const t of names) {
+    seen.set(t.id, { kind: 'thread', id: t.id, name: t.title, changedAt: t.changedAt, type: t.type })
+    lines.push(`- ${quoteWords(t.title, 80)} [id ${t.id}]`)
+  }
+  lines.push(
+    loose
+      ? `No row in ${ids.length} threads holds all of "${quoteWords(query, 80)}". ${result.hits.length} rows with some of its words (${strong.join(', ')}), the closest first:`
+      : `Search for "${quoteWords(query, 80)}" in ${ids.length} threads of this batch: ${result.hits.length} hits${result.truncated ? ' (more exist: narrow the words)' : ''}.`
+  )
   for (const hit of result.hits) {
     const meta = scope.get(hit.sessionId)
     if (!meta) continue
@@ -175,6 +235,7 @@ export async function readFind(deps: SisterReadDeps, master: SessionMeta, query:
     lines.push(`- ${quoteWords(meta.title, 80)} [id ${meta.id}] row ${hit.seq} (${hit.role}), ${whenWords(hit.ts, now, deps.timeZone)}: "${quoteWords(hit.snippet, 200)}"`)
   }
   lines.push('thread_read with an id and a row reads around it.')
+  if (far.size) lines.push(`${far.size} threads of this batch are on other computers: found here by title alone, read with thread_read.`)
   return withSources([{ kind: 'search', id: master.id, name: `Search: ${query}`, changedAt: null }, ...seen.values()], lines.join('\n'))
 }
 
@@ -194,11 +255,11 @@ export async function batchNow(deps: SisterReadDeps, master: SessionMeta): Promi
     `${children.length} threads, ${state.landedCount ?? state.landed.length} landed${state.blocked ? `, blocked by ${state.blocked.sessionId} (${state.blocked.why})` : ''}.`,
     ...(state.needs ?? []).map((n) => `Needs him: "${quoteWords(n.title, 60)}"`)
   ]
-  const atWork = children.filter((c) => !landed.has(c.sessionId) && c.status !== 'done')
+  const atWork = children.filter((c) => !landed.has(idOf(c)) && c.status !== 'done')
   const rest = children.length - atWork.length
   const rows = atWork.map((c) => {
     const d = board.digests[c.sessionId]
-    return `- ${quoteWords(c.title, 60)} [${c.sessionId}] ${c.status}${d?.state ? `: "${quoteWords(d.state, 100)}"` : ''}${d?.question ? ` asks: "${quoteWords(d.question, 80)}"` : ''}`
+    return `- ${quoteWords(c.title, 60)} [${idOf(c)}] ${c.status}${d?.state ? `: "${quoteWords(d.state, 100)}"` : ''}${d?.question ? ` asks: "${quoteWords(d.question, 80)}"` : ''}`
   })
   const tail = rest ? [`${rest} more landed or done.`] : []
   let body = [...head, ...rows, ...tail].join('\n')

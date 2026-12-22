@@ -4378,7 +4378,8 @@ export async function startServer(
     log: (masterId, before, limit) => batchLog.page(masterId, before, limit),
     reach: (reader, thread) => registry.readReachOf(reader, thread),
     digest: (meta, seq) => (seq === undefined ? threadDigest(registry, meta) : threadDigestAround(registry, meta, seq, SISTER_READ_MAX_CHARS)),
-    search: (query, sessionIds) => store.searchEvents({ query, sessionIds, limit: 40 }),
+    farRead: (master, threadId, seq) => appReadThread(registry, seq === undefined ? threadId : `${threadId}@${seq}`, master),
+    search: (query, sessionIds, anyWord) => store.searchEvents({ query, sessionIds, limit: anyWord ? 20 : 40, anyWord }),
     now: () => Date.now()
   }
   const sisters = new Sisters({

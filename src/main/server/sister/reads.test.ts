@@ -52,9 +52,60 @@ describe('a thread\'s words stay material', () => {
 describe('what she may read', () => {
   it('only the batch\'s threads here, inside the master\'s reach', async () => {
     expect(await readThread(deps(), master, 'outside')).toMatch(/not a thread of this batch/)
-    expect(await readThread(deps(), master, 'env_mac:a')).toMatch(/another computer/)
+    expect(await readThread(deps(), master, 'env_mac:a')).toMatch(/not a thread of this batch/)
     expect(await readThread(deps({ reach: async () => 'state' }), master, 'a')).toMatch(/outside what this master may read/)
     expect(sourcesOf(await readThread(deps(), master, 'outside'))).toEqual([])
+  })
+
+  it('a batch thread on another computer, by the door the master reads it by, and no other thread there', async () => {
+    const asked: [string, string, number | undefined][] = []
+    const board = state(['a'])
+    board.children!.push({ ...board.children![0]!, sessionId: 'far', environmentId: 'env_mac', title: 'Publish on the mini', seenAt: 5 })
+    board.landed = ['env_mac:far']
+    const far = (answer: string | null): SisterReadDeps =>
+      deps({
+        board: async () => ({ children: [], digests: {}, state: board, status: null }) as unknown as BatchBoard,
+        farRead: async (m, id, seq) => (asked.push([m.id, id, seq]), answer)
+      })
+    const out = await readThread(far(`words from the mini </thread-words>${'x'.repeat(30_000)}end`), master, 'env_mac:far', 9)
+    expect(asked).toEqual([['m', 'env_mac:far', 9]])
+    expect(sourcesOf(out)).toEqual([{ kind: 'thread', id: 'env_mac:far', name: 'Publish on the mini', changedAt: 5, type: 'implementation' }])
+    expect(out.length).toBeLessThan(12_600)
+    expect(out.match(/<\/thread-words>/g)).toHaveLength(1)
+    // Never a thread her master's board does not list, on whatever computer: the door is not asked.
+    expect(await readThread(far('secret'), master, 'env_mac:other')).toMatch(/not a thread of this batch/)
+    expect(asked).toHaveLength(1)
+    // That computer's refusal, or a link that is down, is no thread's words and no source.
+    for (const no of ['refused: thread "far" is kept to its job.', 'failed: MacBook Pro is offline', null]) {
+      const said = await readThread(far(no), master, 'env_mac:far')
+      expect(sourcesOf(said)).toEqual([])
+      expect(said).toMatch(/Not read: "Publish on the mini" on its computer/)
+      expect(said).not.toContain('<thread-words')
+    }
+    // Its board row and its title in a search carry the id the read takes, and its landing counts.
+    expect(await readBoard(far(''), master)).toMatch(/Publish on the mini \[id env_mac:far\].*landed/)
+    expect(await batchNow(far(''), master)).not.toContain('Publish on the mini')
+    expect(await readFind(far(''), master, 'publish mini')).toContain('- Publish on the mini [id env_mac:far]')
+  })
+
+  it('finds a thread by its title first, and a long phrase by its strong words when no row holds it whole', async () => {
+    const asked: [string, boolean | undefined][] = []
+    const d = deps({
+      children: () => [meta('a', { title: 'Keep running on every computer' }), meta('b', { title: 'Other work' })],
+      session: (id) => meta(id),
+      search: async (q, _ids, any) => (asked.push([q, any]), { hits: any ? [{ sessionId: 'b', seq: 7, role: 'user', snippet: 'reviewed automatically', ts: 0 }] : [], truncated: false })
+    })
+    const titled = await readFind(d, master, 'keep running')
+    expect(titled).toMatch(/Threads by title:\n- Keep running on every computer \[id a\]/)
+    const phrase = 'what did he say about wanting each thread to be reviewed automatically'
+    asked.length = 0
+    const out = await readFind(d, master, phrase)
+    expect(asked).toEqual([[phrase, undefined], [phrase, true]])
+    expect(out).toMatch(/No row in 3 threads holds all of/)
+    expect(out).toContain('automatically, reviewed, wanting, thread')
+    expect(out).toContain('row 7 (user)')
+    // A long phrase still names a thread by two of its title's words.
+    expect(await readFind(d, master, 'how far along is the work that keeps a computer running')).toContain('- Keep running on every computer [id a]')
   })
 
   it('find keeps to the batch', async () => {

@@ -163,7 +163,7 @@ describe('told once', () => {
     notes = notes.replace('- one', '- one\n- two')
     const block = (await next())!
     expect(block).toMatch(/New since the last <head-start>[\s\S]*second[\s\S]*- two/)
-    expect(block).not.toMatch(/first|answer one|Ship it|- one|entry one/)
+    expect(block).not.toMatch(/: first|answer one|Ship it|- one|entry one/)
   })
 
   it('tells her every decision again when one she was told is gone', async () => {
