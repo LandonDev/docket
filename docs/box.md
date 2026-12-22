@@ -4270,6 +4270,57 @@ The Work switch is read on every Work request; `WorkSettingsStore` keeps
 it in memory and drops it on any write of that setting, whoever made it
 (`Store.onSettingSet`), so Work turned off is seen by the very next call.
 
+### A busy box still answers (2026-12-22)
+
+On the night of 2026-12-21 his window kept losing the box while two
+masters' batches ran 49 to 64 threads. It was not his connection, and not
+mostly the load. The stall log held 103 `loop-blocked` lines of 8 s or more
+in twelve hours (33 of 20 s or more), a minute apart, each "in JavaScript",
+and the stacks the 5 s watch caught named the run record: `runFacts` asking
+`fenced`, which asked the registry's `get` of the master and the thread once
+for each line of the batch's timeline. `get` decorates, a watching master's
+decoration listed its batch, and listing decorated each of its 210 threads.
+A window gives a host 8 s to answer its probe (`workspace.list`) and finds a
+silent link dead in 20 s (docs/agents/remote-access.md), so a block of 9 to
+32 s a minute dropped the link about as often.
+
+A 60 s profile of the live host the next morning (`doctor.profile`, 16
+threads at work, load 5): the loop busy 41% of the minute; 13.5 s under the
+run record, 11.6 s of it `fenced` asking `get` and 1.3 s asking the far
+threads' records; 17.7 s in `decorate` in all. What changed is in
+docs/agents/shape-that-scales.md "What a read of a thread costs".
+
+`scripts/proof-box-reach.ts` holds it: an isolated server (its own data
+dir, no harness, never the live service) seeded as the box was (23,262
+rows over six projects, two masters with 105 threads each and a timeline,
+50 threads and 50 subagents at work), fed the rows that night's threads
+wrote (about 100 stored rows and 48 metas a second), eight sockets, and a
+window that asks `away.get` every 250 ms. It waits for boot's mirror sweep
+to end, then measures; give it 70 s or more so a run record falls inside.
+Under bun, so the times are not Electron's: read the two columns against
+each other. Through the box's queue, at load 13 to 20 from other threads'
+work, 70 s each:
+
+| | before | after |
+| --- | --- | --- |
+| loop's worst stall | 2,045 ms | 245 ms |
+| `away.get` round trip, 50th / 99th / worst | 1.5 / 218 / 1,838 ms | 1.3 / 167 / 301 ms |
+| time under the run record | 3,267 ms | 90 ms |
+| time in `decorate` (seeding included) | 19,978 ms | 10,617 ms |
+| `sessions` frames a second, a listening socket | 9.3 | 9.5 |
+| metas made a second | 48.2 | 48.2 |
+
+The frames did not change because they were never the fault: a socket
+already got at most ten `sessions` frames a second. The stall log's
+`pushes=meta:<n>` counts metas handed to the sockets' coalescers, each once
+per socket, so `meta:234/14ids` with 8 to 14 sockets open was about 20
+metas made in that second (docs/agents/interactive-lane.md "Pushes").
+
+Not measured here: the real box under a night like that one. After the
+next update read `stalls.log` for `loop-blocked` lines of 8 s or more; with
+this in, a minute's worst block should be the engine's and the expected
+times' own work, well under a second.
+
 ## The shape that scales
 
 Hundreds of threads may exist on a host; a bounded number run, and the

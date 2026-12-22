@@ -92,7 +92,16 @@ async function serve(): Promise<void> {
   const workspace = await registry.createWorkspace(repo, 'reach')
   const project = await registry.createProject(workspace.id, 'reach', 'local')
   const base = { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', agentType: 'implementer', permission: 'auto', projectId: project.id } as const
-  const append = (id: string, event: AgentEvent): void => registry.append(id, event)
+  // A row the store refused (under bun its one writer can find the file locked by a boot sweep's own connection) is
+  // counted and left out, never the end of the run.
+  let refused = 0
+  const append = (id: string, event: AgentEvent): void => {
+    try {
+      registry.append(id, event)
+    } catch {
+      refused++
+    }
+  }
 
   // The idle rows, over six projects as his are (the largest threads folder on the box holds 4,958 mirrors): a
   // mirror's write reads its whole folder, so one folder of every row would cost what no real one does.
@@ -194,7 +203,7 @@ async function serve(): Promise<void> {
     ticks++
   }, 10)
   const report = setInterval(() => {
-    process.stdout.write(`REACH-LAG ${JSON.stringify({ maxMs: Math.round(worst * 10) / 10, meanMs: ticks ? Math.round((sum / ticks) * 100) / 100 : 0, metas, rows })}\n`)
+    process.stdout.write(`REACH-LAG ${JSON.stringify({ maxMs: Math.round(worst * 10) / 10, meanMs: ticks ? Math.round((sum / ticks) * 100) / 100 : 0, metas, rows, refused })}\n`)
     worst = 0
     sum = 0
     ticks = 0
@@ -265,7 +274,7 @@ async function main(): Promise<void> {
   const log = createWriteStream(`${out}.server.log`)
   child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, TEMP_CODE_REMOTE_PORT: '0' } })
   child.stderr!.pipe(log)
-  const lags: { maxMs: number; meanMs: number; metas: number; rows: number }[] = []
+  const lags: { maxMs: number; meanMs: number; metas: number; rows: number; refused: number }[] = []
   let measuring = false
   let quiet = 0
   let backfilled = false
@@ -367,6 +376,8 @@ async function main(): Promise<void> {
     seconds,
     loop: { maxMs: Math.max(0, ...lags.map((l) => l.maxMs)), meanMs: round1(lags.reduce((a, l) => a + l.meanMs, 0) / Math.max(1, lags.length)), secondsOver100: lags.filter((l) => l.maxMs >= 100).length },
     ping: { n: pings.length, lost, p50: round1(percentile(pings, 50)), p99: round1(percentile(pings, 99)), max: round1(pings.at(-1) ?? 0) },
+    // Fewer lag lines than seconds means the server's loop was stopped for whole seconds (or it died: see the log).
+    server: { lagLines: lags.length, rowsRefused: lags.at(-1)?.refused ?? 0, exited: child.exitCode },
     made: { metasPerSecond: round1(lags.reduce((a, l) => a + l.metas, 0) / Math.max(1, lags.length)), rowsPerSecond: round1(lags.reduce((a, l) => a + l.rows, 0) / Math.max(1, lags.length)) },
     wire: { windowFramesPerSecond: sumOf(frames.window), window: perSecond(frames.window), listenerFramesPerSecond: sumOf(frames.listener), listener: perSecond(frames.listener) },
     asks: Object.fromEntries([...asks].map(([k, v]) => [k, { n: v.length, maxMs: round1(Math.max(...v)), meanMs: round1(v.reduce((a, b) => a + b, 0) / v.length) }]))
