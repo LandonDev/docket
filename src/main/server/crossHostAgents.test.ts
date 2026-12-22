@@ -996,6 +996,17 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     await agents.refreshBatch('master-1')
     expect(member().projectPress).toBe(true)
   })
+  it("keeps its host's word that a job's thread opened a repo to change, from a full read alone", async () => {
+    const box = linkedBox()
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })
+    await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
+    const member = () => agents.batchChildren('master-1')[0]
+    Object.assign(box.states.get('loose')!, { scope: 'work', opensRepo: true })
+    await agents.refreshBatch('master-1')
+    expect(member()).toMatchObject({ work: true, opensRepo: true })
+    agents.settled(BOX2, { from: BOX2, sessionId: 'loose', parentSessionId: master.id, title: 't', status: 'idle', reply: '', pending: null })
+    expect(member().opensRepo).toBe(true)
+  })
   it('a protected settle blocks restart even before a full read of the far member', async () => {
     const box = linkedBox()
     const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })

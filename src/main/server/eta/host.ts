@@ -19,6 +19,7 @@ import {
   type Usual, type EtaReport, type EtaProgress, type EtaStage } from '@shared/contract-eta'
 import { causeWords, clockWords, durationWords, etaLine, etaMoveWords, etaWords, moveCause, rangeWords, statusTimeClash } from '@shared/etaWords'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { landsBranch, type LandFacts } from '@shared/openedRepos'
 import { isSettleReport } from '@shared/session-lifecycle'
 import { FENCED_TITLE, fencedSession, sessionScopeOf, wordsReach } from '@shared/work/ids'
 import { earliest, moved, settle, threadEta, type KnownWaits, type Shown, type Told } from './estimate'
@@ -191,7 +192,7 @@ export interface EtasDeps {
    *  branch of its own, and the batch merges branches as they finish), as when it last landed, 0 for not yet
    *  (batch.ts `owesChecks`); null when its result is no such landing. One that landed and works again in a later
    *  turn owes a run again: the engine runs the checks after every landing. */
-  lands?(masterId: string, thread: { id: string; threadType?: string | null; scope?: string | null }): number | null
+  lands?(masterId: string, thread: LandFacts & { id: string }): number | null
   /** The checks still to start after a landing, by step id in the order they will run, an id once a run in the
    *  line (batch.ts `landingLeft`). */
   landingLeft?(masterId: string): readonly string[]
@@ -235,7 +236,7 @@ export interface EtasDeps {
    *  one pass once every thread has its result, before the end steps. */
   mergeOwed?(masterId: string): number | null
   /** Whether a thread works toward a branch the batch lands (batch.ts `canLand`); absent, an implementation thread does. */
-  landable?(thread: { threadType?: string | null; scope?: string | null }): boolean
+  landable?(thread: LandFacts): boolean
   /** Local Git evidence for a completed turn. No network or checkout changes. */
   branchState?(thread: SessionMeta): Promise<Exclude<BranchState, 'pending'>>
   /** His timezone, as his desktop last reported it (zone.ts). */
@@ -1388,7 +1389,7 @@ export class Etas {
   // ── a thread's time ─────────────────────────────────────────────────
 
   private canLand(meta: SessionMeta): boolean {
-    return this.deps.landable?.(meta) ?? (meta.scope !== 'work' && (meta.threadType === 'implementation' || meta.threadType === 'orchestration'))
+    return (this.deps.landable ?? landsBranch)(meta)
   }
 
   private facts(meta: SessionMeta, track: Track, now: number): WorkFacts {
@@ -2341,7 +2342,7 @@ export class Etas {
     // (`landed`, `Track.turn`): no clock is set against another and no look's timing is in it. Where that was never noted (a landing from before this was kept, a thread whose rows are not read)
     // whether it owes is not known: the checks are listed with no time and the batch has no finish, never one
     // that leaves them out.
-    const lands = (t: { id: string; threadType?: string | null; scope?: string | null }): boolean | 'unsure' => {
+    const lands = (t: LandFacts & { id: string }): boolean | 'unsure' => {
       if (!open) return false
       const landed = this.deps.lands?.(masterId, t) ?? null
       if (landed === null) return false
@@ -2508,7 +2509,7 @@ export class Etas {
     // branch, here, on another host (by where its own host says it stands, not this host's record) or named by the
     // master and not yet started.
     const heldNow = this.deps.mergeOwed?.(masterId) ?? null
-    const landable = (t: { threadType?: string | null; scope?: string | null }): boolean => this.deps.landable?.(t) ?? (t.threadType ?? 'implementation') === 'implementation'
+    const landable = (t: LandFacts): boolean => this.deps.landable?.(t) ?? (t.threadType ?? 'implementation') === 'implementation'
     const out = new Set(input.filter((c) => !c.done && !c.outside).map((c) => c.id))
     const toMerge =
       heldNow !== null &&

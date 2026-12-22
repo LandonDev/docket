@@ -80,6 +80,7 @@ import type { FleetClaims } from '../fleet/claims'
 import type { WorkspaceMeta } from '@shared/domain'
 import { fencedSession, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { EventRow, PermissionPolicy, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
+import { opensRepo } from '@shared/openedRepos'
 import { ForwardAskerSchema, type ForwardAsker } from '@shared/forwarding'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { threadFact } from '../batchTimeline'
@@ -1844,6 +1845,7 @@ export class CrossHostThreads {
       cwd: m.cwd,
       // As stamped here: its owner confirms a record that holds none (one registered by an older host).
       scope: sessionScopeOf(m),
+      ...(opensRepo(m) ? { opensRepo: true as const } : {}),
       fenced: fencedSession(m),
       projectPress: protectedBatchThread(m),
       idleForSeconds: Math.max(0, Math.round((Date.now() - this.deps.registry.lastActivityAt(m.id)) / 1000)),

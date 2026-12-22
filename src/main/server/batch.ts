@@ -46,6 +46,7 @@ import { StandingPatchSchema } from '@shared/rules'
 import { PLAYBOOK_TOOL_NAME } from '@shared/playbook/tool'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
 import type { SessionMeta } from '@shared/events'
+import { landsBranch, type LandFacts } from '@shared/openedRepos'
 import { passOf, passThread } from '@shared/batchPass'
 import { fencedSession, projectPressRequired, protectedBatchThread, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
@@ -198,12 +199,14 @@ const NOT_STARTED = 'the master was unpinned or archived'
 
 /** Whether a thread of this type lands a branch of its own: the land step
  *  counts these; a planning thread has no branch, a chat or research
- *  thread counts only once it landed or holds one, a Work build never
- *  lands (its work is the job's files, not a branch), and a prototype
+ *  thread counts only once it landed or holds one, a job's build lands
+ *  once it opened a repo to change (shared/openedRepos.ts), and a prototype
  *  never lands (merge_branch refuses it). */
-export function canLand(s: Pick<SessionMeta, 'threadType' | 'scope'>): boolean {
-  return (s.threadType === 'implementation' || s.threadType === 'orchestration') && s.scope !== 'work'
-}
+export const canLand = landsBranch
+
+/** A far thread's facts for `canLand`, by this host's record of it (crossHostAgents.ts `work`, `opensRepo`). */
+export const farFacts = (r: Pick<RemoteChildRecord, 'threadType' | 'work' | 'opensRepo'> | null | undefined): LandFacts =>
+  ({ threadType: r?.threadType, ...(r?.work ? { scope: 'work' } : {}), opensRepo: !!r?.opensRepo })
 
 /** The statuses a prototype has settled cleanly in: Archive done may take it (then only once he has nothing to pick). */
 const SETTLED_PROTOTYPE: ReadonlySet<string> = new Set(['idle', 'done', 'watching'])
@@ -1445,10 +1448,10 @@ export class Batches {
    * later turn owes them again, and whoever counts them needs the moment. Infinity for a landing recorded before
    * the moment was kept. Null when its result is no such landing.
    */
-  owesChecks(masterId: string, thread: { id: string; threadType?: string | null; scope?: string | null }): number | null {
+  owesChecks(masterId: string, thread: LandFacts & { id: string }): number | null {
     const row = this.rows.get(masterId)
     if (!row || row.rules.land === 'all-at-once') return null
-    if (!canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] })) return null
+    if (!canLand(thread)) return null
     if (!row.landed.includes(thread.id)) return 0
     return row.landedAt?.[thread.id] ?? Infinity
   }
@@ -2316,13 +2319,11 @@ export class Batches {
    *  threads, and any other that landed or holds a branch. A planning
    *  thread has none, so the land step never counts it. */
   private landers(row: StoredBatch, members = this.members(row.masterId)): BatchMember[] {
-    // A child on another host says it is a Work thread by its record (crossHostAgents.ts `work`).
-    const scopeOf = (m: BatchMember): SessionMeta['scope'] => (m.local ? m.local.scope : m.remote?.work ? 'work' : undefined)
     // A build he archived by hand on its host with no hold and no recorded landing is shelved work, never counted by
     // its type alone (I R8-S1): as the only lander it would say "0 of 1 landed" and let the gate and release run on
     // the project's bare head. One with a hold or a recorded landing still counts (R7-S1).
     return members.filter(
-      (m) => (!m.remote?.byHand && canLand({ threadType: (m.local?.threadType ?? m.remote?.threadType ?? null) as SessionMeta['threadType'], scope: scopeOf(m) })) || row.landed.includes(m.id) || row.held.includes(m.id)
+      (m) => (!m.remote?.byHand && canLand(m.local ?? farFacts(m.remote))) || row.landed.includes(m.id) || row.held.includes(m.id)
     )
   }
 

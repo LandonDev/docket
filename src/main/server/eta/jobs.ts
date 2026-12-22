@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { landsBranch, type LandFacts } from '@shared/openedRepos'
 import { workedAt, type Track } from './track'
 import { whoOf } from './kinds'
 import { jobTraces, replayJob } from './jobReplay'
@@ -56,14 +57,14 @@ export interface Close {
   at: number
   why: 'archive' | 'build' | 'batch' | 'expired'
 }
-type Meta = Parameters<typeof whoOf>[0] & { id: string; scope?: string | null; landable?: boolean; failure?: unknown; planThreadId?: string | null }
+type Meta = Parameters<typeof whoOf>[0] & LandFacts & { id: string; landable?: boolean; failure?: unknown; planThreadId?: string | null }
 type Fact = { startedAt: number; at: number; took: number; turned: boolean }
 
 function scopeOf(m: Meta): JobScope {
   if (m.parentId) return 'agent'
   if (m.isMaster) return 'master'
   if (!m.masterId) return 'solo'
-  const lands = m.landable ?? (m.scope !== 'work' && (m.threadType === 'implementation' || m.threadType === 'orchestration'))
+  const lands = m.landable ?? landsBranch(m)
   return lands ? 'lands' : 'batch'
 }
 
@@ -180,10 +181,11 @@ export function hasTable(db: ReadDb, name: string): boolean {
 export function pastJobs(db: ReadDb, since: number, now: number, ids?: string[]) {
   const args = ids ?? []
   const where = ids ? ' AND r.session_id IN (' + ids.map(() => '?').join(',') + ')' : ''
+  const opened = hasTable(db, 'session_repos') ? "EXISTS (SELECT 1 FROM session_repos p WHERE p.session_id=s.id AND p.mode='write')" : '0'
   const rows = db
     .prepare(
       `SELECT r.session_id, r.started_at, r.ended_at, r.worked, r.family, r.tier, r.type, r.harness,
-    r.clean, s.master_id, s.parent_id, s.is_master, s.scope AS area, s.archived, s.updated_at, b.created_at AS built,
+    r.clean, s.master_id, s.parent_id, s.is_master, s.scope AS area, ${opened} AS opened, s.archived, s.updated_at, b.created_at AS built,
     l.turn AS landedTurn FROM eta_runs r JOIN sessions s ON s.id=r.session_id
     LEFT JOIN sessions b ON b.id=s.implementation_id LEFT JOIN eta_landed l ON l.session_id=s.id
     WHERE r.ended_at BETWEEN ? AND ?${where} ORDER BY r.session_id, r.started_at`
@@ -192,6 +194,7 @@ export function pastJobs(db: ReadDb, since: number, now: number, ids?: string[])
     clean: number
     is_master: number
     area: string
+    opened: number
     archived: number
     updated_at: number
     built: number | null
@@ -223,7 +226,7 @@ export function pastJobs(db: ReadDb, since: number, now: number, ids?: string[])
   const missing = new Set<string>()
   const timed = new Set(landings.map((l) => l.session_id))
   for (const r of rows) {
-    r.scope = scopeOf({ id: r.session_id, parentId: r.parent_id, masterId: r.master_id, isMaster: !!r.is_master, scope: r.area, threadType: r.type })
+    r.scope = scopeOf({ id: r.session_id, parentId: r.parent_id, masterId: r.master_id, isMaster: !!r.is_master, scope: r.area, opensRepo: !!r.opened, threadType: r.type })
     r.turned = !!r.clean
     if (seen.has(r.session_id)) continue
     seen.add(r.session_id)
@@ -460,6 +463,8 @@ export class Jobs {
       turned: fact.turned && !meta.failure
     }
     const j: Stored = old && !old.closed ? old : { ...begin(run, (old?.nth ?? 0) + 1), recent: -1, contribution: 0, completed: null }
+    // It opened a repo to change since its job began: the job ends at the landing now, not at rest.
+    if (j.scope === 'batch' && run.scope === 'lands') Object.assign(j, { scope: 'lands', end: null, ended_at: null })
     if (j.recent === fact.startedAt) {
       j.runs--
       j.worked -= j.contribution
