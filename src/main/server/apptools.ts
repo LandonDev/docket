@@ -1245,7 +1245,10 @@ async function startThreadAs(
   const started = placed(await startThread(reg, caller, held.args, view, binding))
   if (typeof started === 'string') return started
   const note = held.note ?? (reg.floorNoteOf?.(started.threadId) || null)
-  const raised = note ? { ...started, floor: `effort ${note}` } : started
+  const floored = note ? { ...started, floor: `effort ${note}` } : started
+  // A start into a linked repo that could not carry its job says so (sessions.ts `kindStartBlock`): never silent.
+  const kind = reg.kindNoteOf?.(started.threadId) || null
+  const raised = kind ? { ...floored, job: kind } : floored
   if (!recipe.note) return raised
   // A pending start's recipe note says what was asked, never that it started.
   return { ...raised, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }

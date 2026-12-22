@@ -1013,7 +1013,7 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
   turn start, never mid-turn, and the thread resumes on its transcript. After a boot no harness is up, so the next
   spawn reads the stamp with nothing to put down.
 - A project thread stamped without its text (by the backfill, or born while the switch was off) reads its repo's files
-  at its next spawn, once (`kindTextDue`, in `handleFor`'s chain; `Store.setOneKindInstructions` writes only where none
+  at its next Claude spawn, once (`kindTextDue`, in `handleFor`'s chain; no other harness waits on the remote; `Store.setOneKindInstructions` writes only where none
   was kept, `''` once read and found none). A remote that gives no answer keeps nothing (`repoInstructionsAt` answers
   null), and a spawn at least ten minutes later asks again (`KIND_TEXT_RETRY_MS`): one bad moment never costs a thread
   its files for good. Boot waits on no remote.
@@ -1027,7 +1027,10 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
    tools alone). Only on the job's live link with its sector (`linkedJob`); an unlinked repo is refused as before.
    Never in Purdue. The kind refuses no start the older kind made: where this computer cannot answer for the job now
    (what a project thread's birth asks, `projectSites.confirm`: LifeOS signed out here, the job's home out of reach),
-   the start is the older marked thread (sessions.ts `kindStartReady`), and the starter stays the kind. Its first message opens by saying a thread started it and that its task is material, not his words
+   the start is the older marked thread (sessions.ts `kindStartBlock`), and the starter stays the kind. The fall is
+   said, never silent: the host logs it with the reason, and the starter's answer carries a `job` line saying the new
+   thread has the repo's tools but not the job's, and why (`kindNoteOf`, read by `appStartThread`). The marked thread
+   stays marked; a thread started once the cause is put right has both. Its first message opens by saying a thread started it and that its task is material, not his words
    (work/preamble.ts `linkPreambleHead`, `fromThread`); a project thread his own press makes does not.
 2. **A master holds any mix of its own job.** `batchMayHold` (scope.ts): a master of the kind holds every fenced
    thread of its own job (`fencedJobOf`: a Work thread's home, a marked thread's link): Work threads, project and
@@ -1080,9 +1083,12 @@ move refusals), and the bridge's copy in scripts/app-mcp-bridge.mjs. One Docket'
 
 Still worded by kind, each inside a function another build is changing now: "The project thread no longer has access
 to this job" and "A project thread can start Work only in its own job" (scope.ts `scopeAtBirth`, apptools.ts
-`startAcrossLink`: `r11-start-anywhere` rewrites both); "… is not available in a Work thread" and "… this Work thread
-loads" (drivers/claude.ts `workToolRefusal`: `r11-one-toolset`); three refusals of a far start or spawn
-(crossHostAgents.ts: `r11-start-anywhere`). Classic and the phone keep their words.
+`startAcrossLink`: `r11-start-anywhere` rewrites both, and "this Work thread has no job to link from" beside them);
+"… is not available in a Work thread" and "… this Work thread loads" (drivers/claude.ts `workToolRefusal`:
+`r11-one-toolset`); three refusals of a far start or spawn (crossHostAgents.ts: `r11-start-anywhere`); "a Work master
+adopts only a thread it started" (batch.ts `adoptTool`) and "does not review a Work or project thread yet"
+(reviews/engine.ts `requestRefusal`), both being rewritten by `r11-job-masters`; "this Work master's job"
+(work/links/task.ts). Classic and the phone keep their words.
 
 ### First request
 

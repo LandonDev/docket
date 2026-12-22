@@ -5526,26 +5526,34 @@ export class SessionRegistry {
   }
 
   /**
-   * Whether a Work thread of the kind can start a project thread in the repo it names, here and now: what a project
-   * thread's birth and every later spawn ask (`projectSites.confirm`: the job's row, its sector, its live link to the
-   * repo, and this computer signed in for the job). False where that fails, so the start is the older marked thread,
-   * as it was before the kind, and an unlinked repo is refused by the same rule as before. True where the start is no
+   * Why a Work thread of the kind cannot start a project thread in the repo it names, here and now, or null: what a
+   * project thread's birth and every later spawn ask (`projectSites.confirm`: the job's row, its sector, its live link
+   * to the repo, and this computer signed in for the job). Where that fails the start is the older marked thread, as
+   * it was before the kind, and an unlinked repo is refused by the same rule as before. Null where the start is no
    * Work thread's into a repo, and where nothing here confirms project threads (Work's stand-in calls not mounted).
    */
-  private async kindStartReady(starterId: string, project: ProjectMeta | null, workspace: WorkspaceMeta | null): Promise<boolean> {
+  private async kindStartBlock(starterId: string, project: ProjectMeta | null, workspace: WorkspaceMeta | null): Promise<string | null> {
     const starter = this.store.getSession(starterId)
-    if (!starter || sessionScopeOf(starter) !== 'work' || !this.projectSites) return true
+    if (!starter || sessionScopeOf(starter) !== 'work' || !this.projectSites) return null
     const facts = this.scopeFacts()
     const job = workHomeOfSession(facts, starter)
     const named = project ? this.store.listWorkspaces().find((w) => w.id === project.workspaceId) : workspace
-    if (typeof job === 'string' || !job.sector || !named || workspaceKindOf(named) === 'work') return true
+    if (typeof job === 'string' || !job.sector || !named || workspaceKindOf(named) === 'work') return null
     const born = { ...starter, scope: 'code' as const, projectId: project?.id ?? null, workspaceId: named.id, linkFrom: { host: hostOf(facts), workspaceId: job.id, by: 'thread' as const, projectSector: job.sector } }
     try {
       await this.projectSites.confirm(born)
-      return true
-    } catch {
-      return false
+      return null
+    } catch (err) {
+      return (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 160) || 'no answer'
     }
+  }
+
+  /** What a start that fell back says to its starter, by the thread it made (`kindStartBlock`): read once. */
+  private readonly kindNotes = new Map<string, string>()
+  kindNoteOf(sessionId: string): string {
+    const note = this.kindNotes.get(sessionId) ?? ''
+    this.kindNotes.delete(sessionId)
+    return note
   }
 
   /** His switch for a job moved (his press at its home, or a stand-in hearing a new word): what a live harness of its
@@ -5573,7 +5581,8 @@ export class SessionRegistry {
    * is asked again at a later spawn, no sooner than `KIND_TEXT_RETRY_MS`.
    */
   private async kindTextDue(meta: SessionMeta): Promise<void> {
-    if (!projectThread(meta) || !this.kindLive(meta.id)) return
+    // Only Claude's spawn carries them (drivers/claude.ts `withRepoInstructions`): no other harness waits on a remote.
+    if (meta.provider !== 'claude' || !projectThread(meta) || !this.kindLive(meta.id)) return
     const root = meta.parentId ? this.store.getSession(this.rootSessionOf(meta.id)) : meta
     if (!root || !projectThread(root) || !this.store.oneKindTextDue(root.id)) return
     const tried = this.kindTextTried.get(root.id)
@@ -5798,10 +5807,10 @@ export class SessionRegistry {
       facts.links = () => site.links
     }
     // A start from a thread of the kind reads his switch afresh first: turned off, the start is the older marked thread.
-    // So is one whose job this computer cannot answer for now (`kindStartReady`): the kind refuses no start the older
+    // So is one whose job this computer cannot answer for now (`kindStartBlock`): the kind refuses no start the older
     // kind made. Only this create reads the kind as off; the starter stays what it is.
-    if (params.startedBy && !params.parentId && (await this.kindLiveNow(params.startedBy)) && !(await this.kindStartReady(params.startedBy, project ?? null, workspace ?? null)))
-      facts.oneKind = () => false
+    const kindBlock = params.startedBy && !params.parentId && (await this.kindLiveNow(params.startedBy)) ? await this.kindStartBlock(params.startedBy, project ?? null, workspace ?? null) : null
+    if (kindBlock !== null) facts.oneKind = () => false
     const stamped = stampScope(facts, {
       inherited: internal.linkFrom,
       asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },
@@ -5975,7 +5984,8 @@ export class SessionRegistry {
     const kindJob = await this.oneKindJob(meta, stamp?.workspace ?? null)
     // A root project thread of the kind keeps its repo's instruction files as the remote's commit holds them; a subagent
     // reads its root's (`setOneKindSource`), so the text is stored once. Not read while his switch is off (`kindTextDue`).
-    const kindText = kindJob?.on && !meta.parentId && projectThread(meta) ? await repoInstructionsAt(meta.cwd, project?.branch ?? null) : null
+    // Only Claude reads them from here (drivers/claude.ts `withRepoInstructions`): no other harness waits on the remote.
+    const kindText = kindJob?.on && !meta.parentId && projectThread(meta) && meta.provider === 'claude' ? await repoInstructionsAt(meta.cwd, project?.branch ?? null) : null
     // A model-test attempt, and any thread under one (modelTests/fence.ts): marked before its row exists, so no
     // list, push or notice ever carries it. Never a Work thread or a batch's. A thread under an attempt takes its
     // attempt's fence; a fenced one runs only on a harness the fence is proven on.
@@ -5988,8 +5998,14 @@ export class SessionRegistry {
     }
     this.store.insertSession(meta)
     if (kindJob) this.store.markOneKind(id, kindJob.id, kindText)
+    // A start that fell back to the older marked thread is said, not silent: logged with the reason, and its starter's
+    // answer carries one line (`kindNoteOf`), since the thread it made lacks the job's tools for good.
+    if (kindBlock !== null && marked(meta) && !projectThread(meta)) {
+      console.log(`[sessions] ${id}: started with the repo's tools alone, not its job's (${kindBlock})`)
+      this.kindNotes.set(id, `this thread has the repo's tools but not the job's: this computer could not answer for the job just now (${kindBlock}). A thread started once that is put right has both.`)
+    }
     // Asked at birth and the remote gave no answer: its first spawn does not ask a second time at once.
-    if (kindJob?.on && kindText === null && !meta.parentId && projectThread(meta)) this.kindTextTried.set(id, Date.now())
+    if (kindJob?.on && kindText === null && !meta.parentId && projectThread(meta) && meta.provider === 'claude') this.kindTextTried.set(id, Date.now())
     if (internal.sisterOf) this.store.setSisterOf(id, internal.sisterOf)
     // A start his lowest effort raised: the thread hears it ahead of its first message, and its starter reads `floorNoteOf`.
     if (floored.note) {
@@ -9126,6 +9142,8 @@ export class SessionRegistry {
       this.forgetRuns(id)
       this.notices.delete(id)
       this.floorNotes.delete(id)
+      this.kindNotes.delete(id)
+      this.kindTextTried.delete(id)
       this.notesReminded.delete(id)
       this.turnCommitted.delete(id)
       this.turnNoted.delete(id)
@@ -10104,6 +10122,9 @@ export class SessionRegistry {
         }
         return this.withJobSettings(job, async () => {
           await kindText()
+          // The home's answer just above may have moved the switch and marked this very thread: this spawn is the
+          // fresh one, so it owes itself no second.
+          this.pendingReboot.delete(sessionId)
           if (meta.agentType !== 'reviewer') await this.prepareRepoTools?.(sessionId)
           if (this.closed) throw new BootStopped()
           return start()

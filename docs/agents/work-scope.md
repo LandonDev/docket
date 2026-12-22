@@ -28,11 +28,14 @@ and never changes. A thread is a Work thread when:
 
 The third is "scope follows the parent". A thread a Work thread spawns or
 starts is a Work thread of the parent's own workspace (a Work Chat's is a
-Work Chat). A start across a link into a repo makes a project thread of the
-job, with the job's tools and the code tools: one kind of thread is on in
-every job unless he turned it off
-([workspace-links.md](workspace-links.md), "One kind of thread"). Where he
-did, and in Purdue, the start makes a marked code thread.
+Work Chat). A start across a link into a repo on this computer makes a
+project thread of the job, with the job's tools and the code tools: one kind
+of thread is on in every job unless he turned it off
+([workspace-links.md](workspace-links.md), "One kind of thread"). The start
+makes a marked code thread (code tools alone) where he turned the kind off,
+in Purdue, where this computer cannot answer for the job just then (the
+start's answer says so), and, in this build, whenever the repo is on another
+computer.
 
 **Where a project thread lives.** A project thread can start on any of
 his own computers with the linked checkout or a way to fetch it. The box
@@ -191,7 +194,7 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 
 | Tool or path | Rule | Where |
 |---|---|---|
-| `app_start_thread` | a chat, research, planning or implementation thread; a `projectId` outside its workspace is refused; seeds must be threads within its reach. With `workspaceId` of a linked code workspace it starts a project thread of its job there, of any type; a marked code thread where one kind of thread is off or withheld ([workspace-links.md](workspace-links.md)). `master: true` makes the new thread a master, on this host only: a Work master here, a marked code master across a link ([master-threads.md](master-threads.md)). A thread a Work master starts across its link is in its batch | `appStartThread`, `startAcrossLink`, apptools.ts |
+| `app_start_thread` | a chat, research, planning or implementation thread; a `projectId` outside its workspace is refused; seeds must be threads within its reach. With `workspaceId` of a linked code workspace it starts a project thread of its job there, of any type; a marked code thread where one kind of thread is off or withheld, where this computer cannot answer for the job (the answer's `job` line says so), and on another computer ([workspace-links.md](workspace-links.md)). `master: true` makes the new thread a master, on this host only: a Work master here, a marked code master across a link ([master-threads.md](master-threads.md)). A thread a Work master starts across its link is in its batch | `appStartThread`, `startAcrossLink`, apptools.ts |
 | `spawn_agent` | the child is a Work thread of the parent's workspace; with `environmentId`, of that host's own workspace for the job, or refused there | `orchSpawnAgent`, orchestration.ts; `spawn`, crossHostAgents.ts; `spawnWork`, crossHostThreads.ts |
 | `app_list_threads`, `app_read_thread` | every thread of his, on every computer, another job's under the line naming it; a job he keeps to itself, and a mail chat, only from inside ([workspace-links.md](workspace-links.md) "Who reads what"). A mail chat reads none; a routine's thread its own job and its links | `readAnswer`, work/scope.ts; apptools.ts |
 | a message he sends on (Send to thread…, Report to Docket…) | the quoted words cross the fence either way, by his press alone (the host refuses any caller but the owner); the reference to the thread rides only where the receiver may already read it, and a Work thread's words go under the material line to every receiver, kept through each further send. A press opens no read | `forwardMessage`, src/main/server/forward.ts; [send-to-thread.md](send-to-thread.md) |

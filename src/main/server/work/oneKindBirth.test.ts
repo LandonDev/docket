@@ -236,6 +236,12 @@ describe('the kind a thread is born with', () => {
     expect(older.linkFrom).toMatchObject({ workspaceId: cosmic, by: 'thread' })
     expect(older.linkFrom?.projectSector).toBeUndefined()
     expect(oneKindOf(older.id)).toBe(false)
+    // the fall is said, once, to the starter's answer: what the new thread lacks, and why
+    const note = registry.kindNoteOf(older.id)
+    expect(note).toMatch(/has the repo's tools but not the job's/)
+    expect(note).toContain('Sign in to LifeOS on this computer to run this job.')
+    expect(registry.kindNoteOf(older.id)).toBe('')
+    expect(registry.kindNoteOf(first.id)).toBe('')
     // the starter is still the kind, and the next start is a project thread again once the job answers
     expect(oneKindOf(w.id)).toBe(true)
     registry.projectSites = { confirm: async () => undefined } as never
@@ -474,6 +480,21 @@ describe('every thread, not only new ones', () => {
     expect(owed.size).toBe(0)
   })
 
+  it('only Claude waits on the remote: a Codex repo thread of the kind reads no files, at birth or at a spawn, and is not re-armed', async () => {
+    const cosmic = await job('cosmic')
+    const { threadIn } = await linkedRepo(cosmic, 'cosmic')
+    const c = await registry.create({ ...threadIn, provider: 'codex', model: 'gpt-6.3-astra' })
+    expect(registry.get(c.id)?.provider).toBe('codex')
+    expect([oneKindOf(c.id), oneKindInstructionsOf(c.id), store.oneKindTextDue(c.id)]).toEqual([true, null, true])
+    const inner = registry as unknown as { kindTextDue(meta: unknown): Promise<void>; pendingReboot: Set<string> }
+    await inner.kindTextDue(store.getSession(c.id))
+    expect(store.oneKindTextDue(c.id)).toBe(true)
+    await registry.send(c.id, 'go')
+    await vi.waitFor(() => expect(harness.started).toEqual([c.id]))
+    await flip(cosmic, false)
+    expect(inner.pendingReboot.has(c.id)).toBe(false)
+  })
+
   it('a remote that gives no answer costs a repo thread its files only until a later spawn: nothing is kept, and it is asked again, not at once', async () => {
     const cosmic = await job('cosmic')
     const { threadIn } = await linkedRepo(cosmic, 'cosmic')
@@ -517,6 +538,44 @@ describe('every computer', () => {
       withSettings(cosmic, { mayUseDesktop: [], voice: false, oneKind: false }, () => run())) as typeof registry.withJobSettings
     const off = await registry.create({ workspaceId: cosmic, threadType: 'chat', startedBy: 'on-another-computer' }, { farWork: true, farStarter: 'clean' })
     expect([oneKindOf(off.id), oneKindOf(far.id)]).toEqual([false, false])
+  })
+
+  it("a spawn on a stand-in hears its home's answer before it reads the repo's files: his off there keeps them unread, and the spawn does not re-arm itself", async () => {
+    const cosmic = await job('cosmic', 'far-home')
+    const { threadIn } = await linkedRepo(cosmic, 'cosmic')
+    const p = await registry.create(threadIn)
+    // a thread from before, stamped by the backfill without its text
+    unstamp(p.id)
+    expect(registry.backfillOneKind()).toBe(1)
+    expect(store.oneKindTextDue(p.id)).toBe(true)
+    const row = registry.listWorkspaces().find((w) => w.id === cosmic)!
+    registry.projectSites = { confirm: async () => row } as never
+    // the home answers each spawn's settings read (home/calls.ts `answered`): he turned the kind off there
+    let homeSays = false
+    const asked = vi.fn()
+    registry.withJobSettings = (async (job: { id: string }, run: (missing?: Error) => unknown) => {
+      asked()
+      registry.oneKindHeard!(job.id, homeSays)
+      return run()
+    }) as typeof registry.withJobSettings
+    const owed = (registry as unknown as { pendingReboot: Set<string> }).pendingReboot
+    await registry.send(p.id, 'first')
+    await vi.waitFor(() => expect(harness.started).toEqual([p.id]))
+    expect(asked).toHaveBeenCalled()
+    expect([oneKindOf(p.id), store.oneKindTextDue(p.id), oneKindInstructionsOf(p.id)]).toEqual([false, true, null])
+    // the word moved during this very spawn: it is the fresh one and owes itself no second
+    expect(owed.has(p.id)).toBe(false)
+    // the home answers on again at the next spawn: the files are read then
+    harness.emit.get(p.id)!({ type: 'status', status: 'idle' })
+    homeSays = true
+    registry.oneKindHeard!(cosmic, true)
+    expect(owed.has(p.id)).toBe(true)
+    harness.emit.get(p.id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(harness.disposed).toEqual([p.id]))
+    await registry.send(p.id, 'second')
+    await vi.waitFor(() => expect(harness.started).toEqual([p.id, p.id]))
+    expect([oneKindOf(p.id), store.oneKindTextDue(p.id)]).toEqual([true, false])
+    expect(oneKindInstructionsOf(p.id)).toContain('Run the tests.')
   })
 
   it("a project thread whose mark names its job's home is stamped under this computer's stand-in for that job, by sector", async () => {
