@@ -1793,14 +1793,17 @@ outside the repository. For a code change, run the relevant tests with
   behavior. `src/main/server/desktop524.pair.test.ts` needs the release
   commit to run the older client.
 
-## The new shape in a flipped workspace
+## The new shape in a job
 
-When his flip for one kind of thread is on for a job (`work_settings.oneKind`), One Docket draws the job as a
-workspace of projects, each with one repo or none, holding threads of one kind. New thread starts in the project
-of the thread on screen, or at the workspace, and asks no kind. A project heading's menu holds New thread and
-Project settings…, a small sheet with the project's repo and ship steps; Edit opens the step editor, and only his
-press saves it. A thread's head names its project in place of the job. With the flip off nothing changes. The
-account and what is not proven: "A8 hand-off: the new shape in view" below.
+One kind of thread is on in every job unless he turned it off (`work_settings.oneKind`, absent reads as on;
+[workspace-links.md](workspace-links.md), "One kind of thread"), so One Docket draws every job as a workspace of
+projects, each with one repo or none, holding threads of one kind. New thread starts in the project of the thread on
+screen, or at the workspace, and asks no kind. A project heading's menu holds New thread and Project settings…, a
+small sheet with the project's repo and ship steps; Edit opens the step editor, and only his press saves it. A
+thread's head names its project in place of the job. The workspace's own settings sheet holds his limit, a switch off
+by default: "Keep work and code apart". Where he switched it on, and in Purdue (withheld, with no switch), the job
+looks and acts as it did before the shape. The code and its tests still call a job with the kind on "flipped". The
+account and what is not proven: "A8 hand-off: the new shape in view" below, written while the kind was off by default.
 
 ## Sections for the next changes
 
@@ -1842,9 +1845,10 @@ asks whether to discard it. The sheet never retries a change after a lost reply.
 ## A8 hand-off: the new shape in view
 
 Branch `r7-new-shape`, built on the owner's MacBook Pro. A workspace holds optional projects, each with one repo or
-none, and every thread is one kind. One Docket draws that shape only for a workspace whose flip is on
-(`work_settings.oneKind` on the job's home, [one-kind-of-thread.md](one-kind-of-thread-handoff.md)). With the flip
-off, or in Classic, nothing looks or acts differently.
+none, and every thread is one kind. When this was written One Docket drew that shape only for a workspace whose flip
+he had pressed on (`work_settings.oneKind` on the job's home, [one-kind-of-thread.md](one-kind-of-thread-handoff.md)).
+Since round eleven the flip is on unless he turned it off ("The new shape in a job" above), so "flipped" below means
+every job but Purdue and one he limited. With it off, or in Classic, nothing looks or acts differently.
 
 ### Base and range
 
@@ -1859,7 +1863,8 @@ off, or in Classic, nothing looks or acts differently.
 ### What is built
 
 - **The flip in the window.** `oneKind.ts` holds each job's flip as last read from its home (`work.workspace.get`,
-  read while a sidebar or settings sheet is mounted) and keeps it across launches, so the first frame matches.
+  read while a sidebar or settings sheet is mounted): on until the home says he turned it off, never on for a
+  withheld job, and his off is kept across launches, so the first frame matches.
   `JobSwitches` puts the answer of its own read and save there too.
 - **One door.** In a flipped workspace, the window's New thread (Frame.tsx → `oneDoor`) starts in the project of
   the thread on screen, or at the workspace when it is in none, and never asks code or Work. Its tip and
@@ -1887,14 +1892,15 @@ off, or in Classic, nothing looks or acts differently.
 ### Words
 
 The sweep of One Docket for two kinds of thread found none left after A7: "Chats" and "Work chats" name places
-outside workspaces (now spelled "Work Chats" everywhere), "New code folder…" adds a repo, and the switch's own line describes the flip. They stay.
+outside workspaces (now spelled "Work Chats" everywhere), "New code folder…" adds a repo. They stay. The switch is now
+his limit, "Keep work and code apart", with no second line.
 New words: New thread and Project settings… in a heading's menu; Repo, None, Ship steps, Edit in the sheet; Ship
 steps as the editor's title.
 
 ### Decisions
 
 1. Built on cherry-picked bases; master's CLAUDE.md taken whole.
-2. Everything is gated on the flip; flip off is today's app, proven by the unchanged menu test.
+2. Everything is gated on the flip; flip off is the older app, proven by the unchanged menu test. (The flip is on by default since round eleven.)
 3. New thread uses the shown thread's project, and falls back to today's door where it cannot start.
 4. No project page: threads stay in the column under the heading, the sheet holds repo and steps.
 5. Servers and tool rules stay in the workspace's settings (one home per setting).
@@ -1918,7 +1924,7 @@ steps as the editor's title.
 unchanged; New thread's name in and out of a project, flip on and off), `ProjectSheet.dom.test.tsx` (bones,
 failed with Retry, repo, none, steps, may not, dropped, save refused then saved, Save held over a shell draft and
 Enter adding it), `RulesDialog.dom.test.tsx` (the same draft rule),
-`door.dom.test.ts`, `start.dom.test.ts` (head names no project until flipped), `WorkCrumb.dom.test.tsx`;
+`door.dom.test.ts` (on until he turns it off, his off kept across a reload, never a withheld job), `start.dom.test.ts` (head names no project where he turned it off), `WorkCrumb.dom.test.tsx`;
 RulesDialog and MasterRulesDialog tests rerun.
 
 ### Not proven

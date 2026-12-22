@@ -497,12 +497,15 @@ SplitShell `chatToggle={false}`.
 
 ## One kind of thread
 
-- `work_settings.oneKind` (src/shared/work/scope.ts), set by `work.workspace.set` on the job's home, his press
-  alone (`mustPressOneKind`, work/oneKind.ts); One Docket's switches `JobSwitches.tsx`, map row `job.oneKind`
+- `work_settings.oneKind` (src/shared/work/scope.ts), read by `oneKindOn` and `oneKindFor`
+  (src/shared/work/oneKind.ts: absent is on), set by `work.workspace.set` on the job's home, his press alone
+  (`mustPressOneKind`, work/oneKind.ts); One Docket's switches `JobSwitches.tsx`, map row `job.oneKind`
   (`PROJECT_ONE_KIND`).
-- `session_one_kind` (db.ts `markOneKind`, `isOneKind`, `oneKindInstructions`); sessions.ts `oneKindJob`,
-  `registry.oneKindAt` (work/ctx.ts, `ONE_KIND_ASK_MS`); `ScopeFacts.oneKind`; `setOneKindSource`, `oneKindOf`,
-  `oneKindInstructionsOf`; `ONE_KIND_WITHHELD` (src/shared/work/scope.ts), `ONE_KIND_WITHHELD_WORDS`.
+- `session_one_kind` (db.ts `markOneKind`, `isOneKind`, `oneKindInstructions`, `oneKindTextDue`,
+  `setOneKindInstructions`, `unstampedFenced`); sessions.ts `kindJobOf`, `oneKindJob`, `backfillOneKind`,
+  `stampFromBefore`, `arrived`, `kindChanged`, `kindTextDue`; `registry.oneKindAt` (work/ctx.ts, `kindHeard`,
+  `ONE_KIND_ASK_MS`); `ScopeFacts.oneKind`; `setOneKindSource`, `oneKindOf`, `oneKindInstructionsOf`;
+  `ONE_KIND_WITHHELD` (src/shared/work/oneKind.ts), `ONE_KIND_WITHHELD_WORDS`.
 - scope.ts `scopeAtBirth` (a start of the kind into a linked repo is a project thread), `batchMayHold`, `fencedJobOf`.
 - drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructionsAt`, `formatRepoInstructions`,
   `sealRepoText`, `REPO_INSTRUCTION_FILES`, `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.
