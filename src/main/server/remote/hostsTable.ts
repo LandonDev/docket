@@ -25,7 +25,7 @@ export interface HostsTableDeps {
 }
 
 /** Parts true only while the link is up. */
-const QUICK_PARTS = ['load', 'threads', 'here'] as const
+const QUICK_PARTS = ['load', 'pressure', 'threads', 'here'] as const
 
 /** The presence a client acts on: a row that changed only its last-seen time has not moved. */
 const presenceKey = (row: HostPresence): string => JSON.stringify({ ...row, lastSeenAt: 0 })

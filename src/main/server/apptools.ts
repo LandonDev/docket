@@ -35,7 +35,9 @@ import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type Ro
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
 import { ProposalArgs } from '@shared/linkProposal'
 import { canPropose, proposalWords, refusesProposal, resolveProposal } from './linkProposal'
-import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { balanceOn } from '@shared/hostOrder'
+import { isTrial } from './modelTests/fence'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
@@ -183,7 +185,9 @@ import {
   turnTail,
   turnText,
   taskChip,
+  batchMembershipFrom,
   batchMembershipOf,
+  farCatalogView,
   farSpawnHost,
   chatPinsItself,
   hostCatalogView,
@@ -1157,11 +1161,20 @@ async function startThreadAs(
   binding?: TaskBinding
 ): Promise<StartedThread | string> {
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
-  const at = placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
+  // A batch start that names no computer is placed by load first (placeBatchStart); one that names a computer or a
+  // need passes through it untouched.
+  const balanced = binding ? null : await placeBatchStart(reg, caller, wanted)
+  const at = balanced ?? placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
   if (typeof at === 'string') return at
   const { needs: _needs, environmentId: _env, ...rest } = wanted
   const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
-  const placed = (started: StartedThread | string): StartedThread | string => (typeof started === 'string' || !at.placed ? started : { ...started, placed: at.placed })
+  const placed = (started: StartedThread | string): StartedThread | string => {
+    if (typeof started === 'string' || !at.placed) return started
+    // The master hears of a start its batch's thread made that the app placed elsewhere: one line (its own start
+    // says the same in its answer).
+    if (balanced?.environmentId) toldPlaced(reg, caller, started, at.placed)
+    return { ...started, placed: at.placed }
+  }
   // A subagent another host spawned: whether its parent is in a batch, and whose, is that host's to know. It starts no
   // root here, which could only be a batch child nobody holds.
   const spawnedFrom = farSpawnHost(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)
@@ -1182,6 +1195,50 @@ async function startThreadAs(
   if (!recipe.note) return raised
   // A pending start's recipe note says what was asked, never that it started.
   return { ...raised, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }
+}
+
+/**
+ * Placement by load (docs/agents/several-computers.md "Placement by load"): where a batch's implementation thread
+ * starts when the call names no computer and no need. Null when the start is not one the app places, so it goes on
+ * as it always did: "Balance across my computers" is off, the caller is in no batch of this host, the start is a
+ * job's, a marked or protected thread's or a model test's, it carries something only this computer has (a plan
+ * file, seeds, `after`, a master to follow, another workspace), or it is no implementation thread (a plan, a report
+ * and a look are files their master reads here). Otherwise the pick: another computer by its id, or this one with
+ * nothing to add. The far computer checks the start itself, as it does one sent by name.
+ */
+export async function placeBatchStart(
+  reg: SessionRegistry,
+  caller: SessionMeta,
+  wanted: StartThreadArgs
+): Promise<{ environmentId: string | undefined; placed?: string } | null> {
+  if (!crossHost?.placeBalanced || wanted.environmentId?.trim() || wanted.needs?.length) return null
+  if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
+  if (!balanceOn(reg.getHostSettings())) return null
+  const callerNow = reg.get(caller.id) ?? caller
+  // A planning thread's build reads its plan file, which is here.
+  if (callerNow.threadType === 'planning' && callerNow.planPath) return null
+  if (isTrial(callerNow.id) || sessionScopeOf(callerNow) === 'work' || fencedSession(callerNow) || protectedBatchThread(callerNow)) return null
+  const membership = batchMembershipFrom(callerNow)
+  // A far master's batch starts threads only on the computer its starter runs on.
+  if (!membership || membership.owner) return null
+  const project = (wanted.projectId ? reg.getProject(wanted.projectId) : callerNow.projectId ? reg.getProject(callerNow.projectId) : null) ?? null
+  if (!project?.linkId) return null
+  const serves = (host: string): boolean => {
+    const view = farCatalogView(host)
+    if (!view) return false
+    const there = { ...wanted, environmentId: host }
+    return typeof startRefusal(recipeFill(reg, caller, there, view).args, view) !== 'string'
+  }
+  const picked = await crossHost.placeBalanced({ project: project.linkId, serves }).catch(() => null)
+  if (!picked || picked.here) return null
+  return { environmentId: picked.host, placed: picked.why }
+}
+
+/** One line to the master when a thread of its batch started one the app placed on another computer for load. */
+function toldPlaced(reg: SessionRegistry, caller: SessionMeta, started: StartedThread, why: string): void {
+  const membership = batchMembershipFrom(reg.get(caller.id) ?? caller)
+  if (!membership || membership.masterId === caller.id) return
+  reg.append(membership.masterId, { type: 'notice', kind: 'batch', message: `Started "${started.title}" on ${why}.` })
 }
 
 /** A start held to his playbook's lowest effort (shared/playbook/floor.ts): raised, never refused, and told so. */

@@ -1,6 +1,7 @@
 import { ownComputer, registeredAsMac } from '@shared/hostOrder'
 import type { HostEntry, HostFacts } from '@shared/hostFacts'
 import type { HostKind } from '@shared/computerKind'
+import { numbersOf, pressureWords } from '@shared/hostPressure'
 
 /**
  * Placement (docs/agents/several-computers.md "Placement"): which of his computers takes a thread nobody sent by id.
@@ -12,6 +13,10 @@ import type { HostKind } from '@shared/computerKind'
  * whose facts say so before the silent ones (Work needs an explicit yes); for screen work only those he is not at, while one fits;
  * then his order, the rest by name; then the first that is open (a free slot for the asker and nothing tight). None
  * open: the shortest line, where the start waits (E1).
+ *
+ * A batch start nobody sent anywhere (`balance`, "Placement by load") is ranked the same way, over the computers
+ * that hold its project and serve its model. Where he set no order the box is first, then the computers he is not
+ * at, then the one he is at (`defaultOrder`). None open: no computer is picked, and the start stays with its starter.
  */
 
 /** What a start asks of its computer: `needs` is an open list of names, a platform (`PLATFORM_NEEDS`) read in the
@@ -21,6 +26,8 @@ export interface Need {
   needs?: readonly string[]
   mac?: boolean
   asker?: boolean
+  /** A batch start placed by load: no pick when none is open (the start stays where it was asked). */
+  balance?: boolean
 }
 
 /** The needs that name a platform, each with its words; read in the row's platform, never in the facts. */
@@ -73,6 +80,24 @@ function places(order: readonly string[]): Map<string, number> {
   return out
 }
 
+/**
+ * The order where he set none (his words, 2026-12-21: "box first -> mac mini -> then any other available machine"),
+ * without a name in it: a computer with no screen to sit at (the box), then those he is not at, then the one he is
+ * at, each group by name.
+ */
+export function defaultOrder(hosts: readonly HostEntry[]): string[] {
+  const rank = (h: HostEntry): number => (h.facts.has?.display === false ? 0 : h.facts.here?.here === true ? 2 : 1)
+  return [...hosts].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.environmentId.localeCompare(b.environmentId)).map((h) => h.environmentId)
+}
+
+/** Why a computer placement passed over is not open: what is short there in its own numbers, or its slots. */
+function shortWords(h: HostEntry): string {
+  const numbers = numbersOf(h.facts)
+  const tight = numbers ? pressureWords(numbers) : null
+  if (tight) return `${h.name} is ${tight}`
+  return `${h.name} has no free slot`
+}
+
 const list = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
@@ -100,7 +125,7 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
   const meeting = screen && fits.some((h) => !here(h)) ? fits.filter((h) => !here(h)) : fits
 
   const silentOn = (h: HostEntry): string[] => needs.filter((n) => hasNeed(h.facts, n) === undefined)
-  const place = places(order)
+  const place = places(need.balance && !order.length ? defaultOrder(meeting) : order)
   const ranked = [...meeting].sort(
     (a, b) =>
       Number(silentOn(a).length > 0) - Number(silentOn(b).length > 0) ||
@@ -110,12 +135,13 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
   )
 
   const open = ranked.find((h) => isOpen(h.facts))
+  if (!open && need.balance) return { host: null, why: `no ${what} of his is open: ${ranked.map(shortWords).join('; ')}` }
   const chosen = open ?? [...ranked].sort((a, b) => (a.facts.threads?.waiting ?? 0) - (b.facts.threads?.waiting ?? 0))[0]
   const why: string[] = []
   if (open) {
-    const before = ranked.slice(0, ranked.indexOf(chosen)).map((h) => h.name)
-    if (before.length) why.push(`${list(before)} ${before.length === 1 ? 'has' : 'have'} no free slot or ${before.length === 1 ? 'is' : 'are'} busy`)
-    else why.push(place.has(chosen.environmentId) ? `first in his order of ${what}s` : `the first ${what} that fits`)
+    const before = ranked.slice(0, ranked.indexOf(chosen))
+    if (before.length) why.push(before.map(shortWords).join('; '))
+    else why.push(place.has(chosen.environmentId) ? `first in ${order.length ? 'his' : 'the'} order of ${what}s` : `the first ${what} that fits`)
   } else {
     const ahead = chosen.facts.threads?.waiting ?? 0
     why.push(`no ${what} had a free slot, so the thread waits in line there${ahead ? ` behind ${ahead}` : ''}`)
@@ -144,8 +170,8 @@ export interface ListedHost {
   here: boolean | null
   /** Work is null when the computer did not report it. */
   has: Record<string, boolean | null> & { work: boolean | null }
-  /** Cores busy of its cores, memory used as a share, and what is tight. */
-  load: { cpu: number | null; cores: number; memory: number; tight: string[] } | null
+  /** Cores busy of its cores, memory used as a share, what is tight, and why in words ("at 96% memory"). */
+  load: { cpu: number | null; cores: number; memory: number; tight: string[]; why?: string } | null
   threads: { running: number; waiting: number; cap: number; free: number } | null
   /** The computer answering: the asker's own host. */
   self?: true
@@ -167,7 +193,7 @@ export function listHosts(hosts: readonly HostEntry[], order: readonly string[])
       order: place.has(h.environmentId) ? place.get(h.environmentId)! + 1 : null,
       here: here ? here.here : null,
       has: flags,
-      load: load ? { cpu: load.cpu, cores: load.cores, memory: load.memTotal ? Math.round((load.memUsed / load.memTotal) * 100) / 100 : 0, tight: load.tight } : null,
+      load: load ? { cpu: load.cpu, cores: load.cores, memory: load.memTotal ? Math.round((load.memUsed / load.memTotal) * 100) / 100 : 0, tight: load.tight, ...(pressureWords(numbersOf(h.facts)!) ? { why: pressureWords(numbersOf(h.facts)!)! } : {}) } : null,
       threads: threads ? { running: threads.running, waiting: threads.waiting, cap: threads.cap, free: threads.free } : null,
       ...(h.own ? { self: true as const } : {})
     }

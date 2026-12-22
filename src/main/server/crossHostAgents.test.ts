@@ -395,7 +395,7 @@ describe('CrossHostAgents: placement (E2)', () => {
 
   it('`mac` takes the first of his order with a free slot, and says why', () => {
     const { agents } = fleet({ ...four, [MINI]: { kind: 'own', free: 0 } }, { order: [MINI, MAC2, MAC] })
-    expect(agents.place('box-thread', 'mac')).toEqual({ host: MAC2, why: 'MacBook Pro 16: Mac mini has no free slot or is busy' })
+    expect(agents.place('box-thread', 'mac')).toEqual({ host: MAC2, why: 'MacBook Pro 16: Mac mini has no free slot' })
     expect(agents.resolveHost('box-thread', 'mac')).toBe(MAC2)
     expect(agents.hostsOnline().find((h) => h.alias === 'mac')?.id).toBe(MAC2)
   })

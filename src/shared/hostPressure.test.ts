@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasRoom, PRESSURE, pressureOf, pressureWords, wireTight, type PressureFacts } from './hostPressure'
+import { hasRoom, numbersOf, PRESSURE, pressureMoved, pressureOf, pressureWords, wireTight, type PressureFacts } from './hostPressure'
 
 const GIB = 2 ** 30
 const idle: PressureFacts = { cores: 32, cpu: 2, memUsed: 30 * GIB, memTotal: 96 * GIB, load1: 3, lagMs: 8, swapUsed: 0, swapTotal: 12 * GIB }
@@ -76,5 +76,27 @@ describe('the pressure table', () => {
     expect(pressureWords({ ...idle, cpu: 31, tight: ['cpu'] })).toBe('at 97% CPU')
     // A word a newer Docket added reads as busy, never as nothing.
     expect(pressureWords({ ...idle, tight: ['cpu'], pressure: ['disk'] })).toBe('busy')
+  })
+
+  it('reads a computer\'s numbers out of its load and pressure parts, and the load alone from an older Docket', () => {
+    const load = { at: 1, cores: 32, cpu: 31, memUsed: 93 * GIB, memTotal: 96 * GIB, tight: ['cpu', 'memory'] as const }
+    expect(numbersOf({})).toBeNull()
+    expect(numbersOf({ load })).toEqual(load)
+    expect(numbersOf({ load, pressure: { at: 1, what: ['memory', 'lag'], lagMs: 700, load1: 60 } })).toEqual({ ...load, pressure: ['memory', 'lag'], lagMs: 700, load1: 60 })
+    // A part in a shape this Docket cannot read is left out alone.
+    expect(numbersOf({ load, pressure: { at: 1, what: 'memory' } })).toEqual(load)
+    expect(pressureWords(numbersOf({ load, pressure: { at: 1, what: ['memory', 'lag'], lagMs: 700 } })!)).toBe('at 97% memory and 700 ms behind')
+  })
+
+  it('says the part again only when it moved past a step', () => {
+    const a = { at: 1, what: [], load1: 2, lagMs: 8, swapUsed: 0, swapTotal: 10 }
+    expect(pressureMoved(a, { ...a, at: 2, load1: 2.4, lagMs: 60 })).toBe(false)
+    expect(pressureMoved(a, { ...a, load1: 3.1 })).toBe(true)
+    expect(pressureMoved(a, { ...a, lagMs: 120 })).toBe(true) // past the room line
+    expect(pressureMoved({ ...a, lagMs: 300 }, { ...a, lagMs: 480 })).toBe(false)
+    expect(pressureMoved({ ...a, lagMs: 300 }, { ...a, lagMs: 700 })).toBe(true)
+    expect(pressureMoved(a, { ...a, what: ['lag'] })).toBe(true)
+    expect(pressureMoved(a, { ...a, swapUsed: 2 })).toBe(true)
+    expect(pressureMoved(a, { ...a, swapUsed: 1 })).toBe(false)
   })
 })

@@ -139,6 +139,13 @@ function viewOf(catalog: HostCatalog): CatalogView {
   return { providers: catalog, info: (p, id) => catalog[p]?.models.find((m) => m.id === id) }
 }
 
+/** The catalog a host last sent, for placement by load (apptools.ts `placeBatchStart`): null for a host that sent
+ *  none, which placement never picks by itself. */
+export function farCatalogView(host: string): CatalogView | null {
+  const far = peerCatalogs?.get(host)
+  return far ? viewOf(far) : null
+}
+
 /**
  * The catalog of the host `environmentId` names, for a spawn or a thread
  * start there: the rows that host last sent, else this host's (a host that
