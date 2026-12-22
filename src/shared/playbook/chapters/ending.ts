@@ -18,7 +18,7 @@ Never by hand, and never by a thread. A gate, merge or release run in a shell sk
 
 The landing checks. merge_branch reviews, then runs the repo's typecheck and guards, where it has them, in the app's own checkout of the commit. So a thread builds and runs only the tests it touched; never tell threads to typecheck or run the whole suite: on 2026-12-19 every thread's typecheck at once overloaded the box.
 
-A batch that came from a job ends on the land step alone (playbook: work).
+A batch that carries a job ends on the steps he set, the land step alone until he sets more (playbook: work).
 
 What done means. Seen working on his setup: the release on his feed, the screen on his data, the test he named passing. Then one message: what landed, what shipped, what is left and for whom. Clear every Needs you of yours. More work after that is a new batch (playbook: handover).
 `
