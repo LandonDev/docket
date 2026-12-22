@@ -460,7 +460,9 @@ drivers/claude.ts), and has more of his setup than the bare fence gives:
   sends (`holdOwnSends`, `repoHooks`) until its next turn, which starts
   without the tier (the home restarts its threads at his press; a thread
   on another computer by `ownServersStale`). A host with no skills root
-  reads no tier at all. There the repo's word on commit trailers is carried
+  reads no tier at all. Wherever the tier is not read (below full access,
+  under the hold, or with no skills root) the repo's word on commit
+  trailers is carried
   alone (`repoTrailerSettings`: `includeCoAuthoredBy` and `attribution`
   from the folder's `.claude/settings.json`, into the flag settings), and
   a project thread of the one kind has the copy of the repo's CLAUDE.md
