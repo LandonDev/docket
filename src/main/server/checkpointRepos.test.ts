@@ -126,6 +126,7 @@ it("tells his changes from a shell's or Codex's, whatever begins and ends a turn
 it('leaves him what he changes while the thread is paused, and lets a send wait for the look before the first write', async () => {
   const one = repo('one')
   row.openedRepos = [one]
+  await status('starting')
   await send()
   writeFileSync(join(one.cwd, 'theirs.ts'), '1\n')
   // His Pause: the registry writes the row past its listeners, and the harness's own end is dropped.
@@ -139,6 +140,23 @@ it('leaves him what he changes while the thread is paused, and lets a send wait 
   await vi.waitFor(async () => expect(await shown()).toEqual(['more.ts', 'theirs.ts']))
   await repos.undo('s1', null, true)
   expect(readFileSync(join(one.cwd, 'his.ts'), 'utf8')).toBe('mine\n')
+})
+
+it('holds nothing of a Resume or a helper whose turn never opened', async () => {
+  const one = repo('one')
+  row.openedRepos = [one]
+  await send()
+  await status('running')
+  await repos.edge('s1', 'paused')
+  // Resume, and the harness never boots: no status follows. A helper stands down the same way.
+  await send()
+  await send('h1')
+  writeFileSync(join(one.cwd, 'his.ts'), 'mine\n')
+  await send()
+  await status('running')
+  writeFileSync(join(one.cwd, 'theirs.ts'), '1\n')
+  await status('idle')
+  await vi.waitFor(async () => expect(await shown()).toEqual(['theirs.ts']))
 })
 
 it('takes a turn that begins at the heels of another for a new one', async () => {
@@ -163,7 +181,8 @@ it('keeps his changes his across a restart, and gives a turn the restart cut wha
   // At rest when the host went down: a file he makes after it is his.
   writeFileSync(join(one.cwd, 'his.ts'), 'mine\n')
   repos = restart(row)
-  await repos.cut([])
+  // A master that watches its batch is at rest, whatever the resume ledger holds of it.
+  await repos.cut([{ id: 's1', status: 'watching' }])
   await send()
   await status('idle')
   expect(await shown()).toEqual([])
@@ -173,7 +192,7 @@ it('keeps his changes his across a restart, and gives a turn the restart cut wha
   await send()
   writeFileSync(join(two.cwd, 'cut.ts'), 'theirs\n')
   repos = restart(row)
-  await repos.cut(['s1'])
+  await repos.cut([{ id: 's1', status: 'running' }])
   await send()
   await status('idle')
   await vi.waitFor(async () => expect(await shown()).toEqual(['cut.ts']))

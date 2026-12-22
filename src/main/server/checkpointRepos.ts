@@ -30,7 +30,9 @@ export function checkpointRow(id: string, get: (sessionId: string) => Row | null
 }
 
 /** The statuses a turn runs through. A queued one has not begun: what he changes meanwhile is his. */
-export const IN_TURN: ReadonlySet<string> = new Set(['starting', 'running', 'waiting'])
+const IN_TURN: ReadonlySet<string> = new Set(['starting', 'running', 'waiting'])
+/** How long a send's look stands for the turn it opens: a harness that boots slower is looked at again. */
+const ARMED_MS = 60_000
 const NOTHING: CheckpointStatus = { files: [] }
 const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => ({ files: all.flatMap((s) => s.files) })
 
@@ -59,8 +61,10 @@ export class RepoCheckpoints {
     return ids
   }
 
-  /** Threads in a turn now. */
+  /** Threads in a turn now, by the statuses written alone: a send or a Resume that never opens its turn leaves none. */
   private readonly live = new Set<string>()
+  /** When a send took its look with its turn still to open: that turn takes no second one. */
+  private readonly armed = new Map<string, number>()
 
   /**
    * No live watcher reads an opened repo, so what a shell or Codex writes there is seen only when it is looked at. Two
@@ -68,10 +72,34 @@ export class RepoCheckpoints {
    * as any turn that reaches it ends, what is dirty and not his is the thread's. Nothing is taken for his between.
    */
   private begin(sessionId: string): Promise<unknown> {
-    const openers = this.live.has(sessionId) ? [] : this.above(sessionId).filter((id) => !this.atWork(id))
-    this.live.add(sessionId)
-    for (const id of openers) for (const r of this.kept(id)) this.look(r)
-    // Whoever begins, and a send whose turn its status already began, waits for the look before the first write.
+    if (!this.live.has(sessionId)) {
+      if (Date.now() - (this.armed.get(sessionId) ?? 0) > ARMED_MS) this.lookAbove(sessionId)
+      this.armed.delete(sessionId)
+      this.live.add(sessionId)
+    }
+    return this.looked(sessionId)
+  }
+
+  /** A send: into a live turn it looks at nothing; else it looks now, before a turn that may never open. */
+  private arm(sessionId: string): Promise<unknown> {
+    if (!this.live.has(sessionId)) {
+      this.lookAbove(sessionId)
+      this.armed.set(sessionId, Date.now())
+    }
+    return this.looked(sessionId)
+  }
+
+  private over(sessionId: string): boolean {
+    this.armed.delete(sessionId)
+    return this.live.delete(sessionId)
+  }
+
+  private lookAbove(sessionId: string): void {
+    for (const id of this.above(sessionId)) if (!this.atWork(id)) for (const r of this.kept(id)) this.look(r)
+  }
+
+  /** Whoever begins, and a send whose turn its status already began, waits for the look before the first write. */
+  private looked(sessionId: string): Promise<unknown> {
     return Promise.all(this.reached(sessionId).map((r) => this.looks.get(r.id)))
   }
 
@@ -88,7 +116,7 @@ export class RepoCheckpoints {
   /** A status the registry wrote past its event listeners (his Pause, a Stop of a paused turn: sessions.ts `appendStatus`). */
   async edge(sessionId: string, status: string): Promise<void> {
     if (IN_TURN.has(status)) return void (await this.begin(sessionId))
-    if (this.live.delete(sessionId)) await Promise.all(this.reached(sessionId).map((r) => this.turns.claim(r.id)))
+    if (this.over(sessionId)) await Promise.all(this.reached(sessionId).map((r) => this.turns.claim(r.id)))
   }
 
   /** Whether the thread or a helper below it is in a turn. */
@@ -97,14 +125,15 @@ export class RepoCheckpoints {
     return false
   }
 
-  /** Threads a restart cut in a turn: what stands in their repos is theirs, before anything else is read there. */
-  async cut(sessionIds: readonly string[]): Promise<void> {
-    const ids = new Set(sessionIds.flatMap((id) => this.reached(id)).map((r) => r.id))
+  /** The host starts, its rows still as the last one left them: what stands in the repos of a turn it cut is that
+   *  turn's, before anything else is read there. Every other thread was at rest, a master that watches its batch too. */
+  async cut(sessions: readonly Pick<SessionMeta, 'id' | 'status'>[]): Promise<void> {
+    const ids = new Set(sessions.filter((s) => IN_TURN.has(s.status)).flatMap((s) => this.reached(s.id)).map((r) => r.id))
     await Promise.all([...ids].map((id) => this.turns.claim(id)))
   }
 
   async ensure(sessionId: string, cwd: string): Promise<void> {
-    await Promise.all([this.turns.ensure(sessionId, cwd), this.begin(sessionId)])
+    await Promise.all([this.turns.ensure(sessionId, cwd), this.arm(sessionId)])
   }
 
   /** A checkout opened mid-turn: nothing in it is the thread's yet. */
@@ -123,7 +152,7 @@ export class RepoCheckpoints {
     const over = event.type === 'turn-complete' || event.type === 'status'
     const repos = over || event.type === 'tool-call' ? this.reached(sessionId) : []
     // Marked and queued in this one step: the next turn's first look stands behind this turn's last.
-    const ended = over && this.live.delete(sessionId)
+    const ended = over && this.over(sessionId)
     await Promise.all([
       this.turns.observe(row),
       ...repos.flatMap((r) => [this.turns.observe({ ...row, sessionId: r.id }), ...(ended ? [this.turns.claim(r.id)] : [])])
@@ -132,7 +161,7 @@ export class RepoCheckpoints {
 
   /** The thread is swept into the archive: its checkpoint goes, and each repo's. */
   async discard(sessionId: string): Promise<void> {
-    this.live.delete(sessionId)
+    this.over(sessionId)
     await Promise.all([sessionId, ...this.kept(sessionId).map((r) => r.id)].map((id) => this.store.discard(id)))
   }
 
