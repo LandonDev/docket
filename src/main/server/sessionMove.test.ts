@@ -527,9 +527,27 @@ describe('the branch travels', { timeout: 20_000 }, () => {
     seedMac()
     expect(mac.store.getSession(ROOT)?.cwd).toBe(macProject())
 
+    // The Mac's project has an origin. Nobody asked for this move, so nothing of the thread is pushed there.
+    const bare = join(dirname(macProject()), 'origin.git')
+    git(dirname(macProject()), 'init', '-q', '--bare', bare)
+    git(macProject(), 'remote', 'add', 'origin', bare)
+    // A folder that is no worktree of the thread's own project is refused, and the thread stays whole.
+    const other = join(dirname(macProject()), 'other-repo')
+    mkdirSync(other, { recursive: true })
+    git(other, 'init', '-q', '-b', 'master')
+    put(join(other, 'secret.txt'), 'another project\n')
+    git(other, 'add', '.')
+    git(other, 'commit', '-q', '-m', 'init')
+    await expect(mac.mover.move({ sessionId: ROOT, to: BOX, cwd: other })).rejects.toThrow(/no worktree of the thread's own project/)
+    await expect(mac.mover.move({ sessionId: ROOT, to: BOX, cwd: join(dirname(macProject()), 'not-a-repo') })).rejects.toThrow(/no worktree of the thread's own project/)
+    expect(box.store.getSession(ROOT)).toBeFalsy()
+    expect(mac.store.getSession(ROOT)?.archived).toBeFalsy()
+
     const out = await mac.mover.move({ sessionId: ROOT, to: BOX, cwd: wt })
     const boxWt = join(boxProject(), '.claude', 'worktrees', 'ios-home')
-    expect(out.branch).toMatchObject({ branch: 'ios/home', head, worktree: true, dirty: ['src/a.ts', 'notes.md'] })
+    expect(out.branch).toMatchObject({ branch: 'ios/home', head, worktree: true, transport: 'bundle', dirty: ['src/a.ts', 'notes.md'] })
+    // Origin gained no ref: the commits crossed over the link.
+    expect(spawnSync('git', ['--git-dir', bare, 'for-each-ref'], { encoding: 'utf8' }).stdout.trim()).toBe('')
     expect(out.branch!.landing).toMatchObject({ mode: 'worktree', cwd: boxWt, created: true, patch: 'applied' })
     expect(box.store.getSession(ROOT)?.cwd).toBe(boxWt)
     expect(git(boxWt, 'rev-parse', 'HEAD')).toBe(head)

@@ -1192,7 +1192,9 @@ is moved to one of his computers with room, by the app, and its master's model i
   of its own; a move by default carries the folder a thread started in. So the app's move names the folder: the
   thread's one live worktree on this computer (`session.move`'s `cwd`, honoured only for a move this computer
   itself asks of a thread it holds, straight to the other end), which lands as a worktree there with its branch
-  and uncommitted changes. A thread with no worktree of its own whose folder is the shared checkout stays, and so
+  and uncommitted changes. The folder named must be a worktree of the very repository the thread is recorded in
+  (its git common dir is that checkout's; anything else is refused and the thread stays), and such a move never
+  pushes: its commits cross over the link as a bundle, since nobody asked for them to be on origin. A thread with no worktree of its own whose folder is the shared checkout stays, and so
   does one with several, or one whose own folder is a third place: nothing of the shared checkout, his or a sibling's, is ever pushed or patched across.
 - **What it holds.** A thread with a live dev server on a port, an isolated instance, a simulator or a computer
   session in the ledger, on this computer or on his Mac through the bridge, stays: those would be left behind.
@@ -1207,12 +1209,16 @@ is moved to one of his computers with room, by the app, and its master's model i
 - **The move itself** is `move_thread`'s (`Batches.moveForLoad`, the same `moveMember` the tool calls): a member of
   the batch, at rest by the batch's own word, never a review seat or a protected thread, and both ends judge it as
   they judge his (`mayAct`'s `move` row, the far computer's own terms). Nothing is stopped, paused or signalled.
+- **Before each move** of a pass his switch, the thread (still idle, not busy, the same folder, still marked) and
+  the target's facts are read again: an earlier move of the same pass takes seconds.
 - **When.** On the batch's own minute watch, and two seconds after a batch thread comes to rest or this
   computer's load facts move (`soon`); passes never overlap. Off with his switch "Balance across my computers".
 - **What is said.** "Moved "Fix the parser" to Mac mini (env_…:id): tempcode-box was at 96% memory." to the
   master's model at its next turn, with the thread's new id (`whisper`; no row in its transcript: the thread stands
   on its board under its new computer). `check_agent` says why it is there (`notePlaced`). A thread that landed
-  and did not rejoin the batch is said so in the same line, with the `adopt_thread` call that brings it back.
+  and did not rejoin the batch is said so in the same line, with the `adopt_thread` call that brings it back. A
+  title and a computer's name are words others chose: each goes into the line as one plain line with no angle
+  brackets (`plainWords`, placement.ts; the placed line of "Placement by load" too).
 - **A next turn on a tight computer** is not held in a queue of its own: a thread that rests there while another
   computer has room is moved within moments, before its next turn in nearly every case, and one that starts in
   that gap runs where it is; with nowhere to go it always runs.

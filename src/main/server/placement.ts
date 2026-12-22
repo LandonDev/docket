@@ -98,6 +98,17 @@ function shortWords(h: HostEntry): string {
   return `${h.name} has no free slot`
 }
 
+/**
+ * Words someone else chose (a thread's title, a computer's name) as they go into a line a model reads: one line,
+ * no angle brackets (so nothing in them reads as a tag of the host's), 120 characters at most.
+ */
+export const plainWords = (text: string): string =>
+  text
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+
 const list = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 

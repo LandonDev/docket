@@ -38,6 +38,7 @@ import { canPropose, proposalWords, refusesProposal, resolveProposal } from './l
 import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { balanceOn } from '@shared/hostOrder'
 import { isTrial } from './modelTests/fence'
+import { plainWords } from './placement'
 import { CROSS_HOST_MAX_PER_THREAD, TAKEN_OUT_WORDS } from './crossHostAgents'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
@@ -1330,7 +1331,8 @@ export async function placeBatchStart(
 function toldPlaced(reg: SessionRegistry, caller: SessionMeta, started: StartedThread, why: string): void {
   const membership = batchMembershipFrom(reg.get(caller.id) ?? caller, (id) => reg.get(id) ?? null)
   if (!membership || membership.masterId === caller.id) return
-  reg.whisper?.(membership.masterId, `${started.pending || started.starting ? 'Asked for' : 'Started'} "${started.title}" on ${why}.`)
+  // The title and the computers' names in `why` are words others chose: one plain line each (`plainWords`).
+  reg.whisper?.(membership.masterId, `${started.pending || started.starting ? 'Asked for' : 'Started'} "${plainWords(started.title)}" on ${plainWords(why)}.`)
 }
 
 /** A start held to his playbook's lowest effort (shared/playbook/floor.ts): raised, never refused, and told so. */

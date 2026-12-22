@@ -1,7 +1,7 @@
 import type { SessionMeta } from '@shared/events'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
 import { hasRoom, numbersOf, pressureWords } from '@shared/hostPressure'
-import { defaultOrder, placeable } from './placement'
+import { defaultOrder, placeable, plainWords } from './placement'
 
 /**
  * The mover (docs/agents/several-computers.md "Moving for load"): a batch thread at rest on a tight computer is moved
@@ -112,9 +112,10 @@ export function movesFor(
   return out
 }
 
-/** The line a master's model reads: "Moved "Fix the parser" to Mac mini (env_…:id): tempcode-box was at 96% memory." */
+/** The line a master's model reads: "Moved "Fix the parser" to Mac mini (env_…:id): tempcode-box was at 96% memory."
+ *  A title and a computer's name are words someone else chose: each goes in as one plain line (`plainWords`). */
 export const movedLine = (move: Move, newId?: string): string =>
-  `Moved "${move.thread.title}" to ${move.to.name}${newId ? ` (${newId})` : ''}: ${move.from.name} was ${move.from.why ?? 'tight'}.`
+  `Moved "${plainWords(move.thread.title)}" to ${plainWords(move.to.name)}${newId ? ` (${newId})` : ''}: ${plainWords(move.from.name)} was ${move.from.why ?? 'tight'}.`
 
 /** A batch member as the engine is handed it (batch.ts `members`, narrowed). */
 export interface MoverMember {
@@ -306,6 +307,9 @@ export class LoadMover {
       for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now, (t, h) => this.deps.serves(h.id, t.id))) {
         if (this.disposed) return
         const thread = move.thread as (typeof threads)[number]
+        // An earlier move of this pass took seconds: his switch, the thread and the target are read again, and a
+        // thread whose state moved meanwhile, or whose target no longer has room, is left for the next pass.
+        if (!(await this.stillHolds(thread, move.to.id, project))) continue
         const done = await this.deps.move(thread.masterId, thread.id, move.to.id, thread.cwd)
         if (!done.moved) {
           // Refused by an end or by the batch (it began a turn meanwhile, the far computer would not take it): it
@@ -328,6 +332,19 @@ export class LoadMover {
         this.deps.log?.(`${movedLine(move, done.moved)}${rejoin}`)
       }
     }
+  }
+
+  /** Whether a move chosen at the start of the pass still stands, read afresh. */
+  private async stillHolds(thread: { id: string; masterId: string; cwd: string }, to: string, project: string): Promise<boolean> {
+    if (!this.deps.on()) return false
+    const m = this.deps.members(thread.masterId).find((x) => x.id === thread.id)
+    if (!m || m.environmentId !== null || m.status !== 'idle' || m.busy || m.cwd !== thread.cwd || m.project !== project || !this.deps.movable(m.id)) return false
+    const table = await this.deps.fleet()
+    const row = table?.hosts.find((h) => h.environmentId === to)
+    if (!row) return false
+    const tightNow = new Set((row.facts.load?.tight.length ?? 0) > 0 ? [to] : [])
+    const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, this.now())
+    return target.fits && target.room && !target.tightNow && this.deps.serves(to, thread.id)
   }
 
   private hostOf(h: HostEntry, self: string, project: string, still: ReadonlySet<string>, tightNow: ReadonlySet<string>, now: number): MoverHost {

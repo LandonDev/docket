@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { ticketBranch } from '../work/links/rule'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -282,8 +283,25 @@ export class SessionMover {
     const row = this.deps.host.db.prepare(`SELECT cwd FROM sessions WHERE id = ?`).get(rootId) as { cwd: string } | undefined
     // A thread nobody wrote to yet carries nothing: no push, bundle or patch; it lands in the project copy there.
     if (!row || !hasUserText(this.deps.host.db, ids)) return null
-    // The thread's own worktree when the move names it: its branch and changes go, never the shared checkout's.
-    return prepareBranch(cwd ?? row.cwd, staging, { git: this.deps.host.git ?? runGit, push: !rows.some(protectedMove) })
+    const git = this.deps.host.git ?? runGit
+    if (cwd) {
+      // The folder a move names must be a worktree of the very repository the thread is recorded in: its git common
+      // dir is that checkout's. Anything else (another project's folder, a path a ledger row got wrong) is refused,
+      // so nothing but the thread's own project ever crosses.
+      const common = async (dir: string): Promise<string | null> => {
+        try {
+          return realpathSync((await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim())
+        } catch {
+          return null
+        }
+      }
+      const [named, own] = await Promise.all([common(cwd), common(row.cwd)])
+      if (!named || !own || named !== own) throw new Error("the folder named is no worktree of the thread's own project; the thread stays")
+    }
+    // The thread's own worktree when the move names it: its branch and changes go, never the shared checkout's. A
+    // move that names its folder is the app's own, asked by no one: its commits cross over the link as a bundle and
+    // are never pushed to origin, where only he and the thread's own landing put them.
+    return prepareBranch(cwd ?? row.cwd, staging, { git, push: !cwd && !rows.some(protectedMove) })
   }
 
   /** Send the blobs and run the branch step on the receiver; a fetch from origin that fails there is retried as a bundle. */
