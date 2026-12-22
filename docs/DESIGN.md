@@ -1142,7 +1142,10 @@ Docket, while the thread has a review: its scores large at its head, then its
 earlier rounds; docs/agents/reviews.md); Changes where
 the thread has a checkout; Notes on a root thread; Files where it has a
 checkout; Build on a project's thread, and Debug after it when debugging is
-on. A Work thread lists no section of a checkout or a project. A 40px header of flat icon buttons, the selected one filled,
+on. A Work thread lists no section of a checkout or a project, but in One Docket
+Changes and Files show a repo it opened: their first row leads with the repo's
+name, a menu under the same name when it opened more than one
+(rail/RepoHead.tsx). A 40px header of flat icon buttons, the selected one filled,
 lists only those sections, each named on hover and by its accessible name;
 its default section follows the thread's state, Agents first. Activity is
 where a thread's running work is read. One thing running draws no list:

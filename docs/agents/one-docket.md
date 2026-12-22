@@ -1778,6 +1778,11 @@ account and what is not proven: "A8 hand-off: the new shape in view" below.
 
 ### A job thread opens a repo with `repo_open`
 
+The thread’s panel then lists Changes and Files on that checkout, with a menu
+of repos in their first row when it opened more than one. Undo, a terminal,
+Dev server and edit from a row work there too
+([workspace-links.md](workspace-links.md#a-repo-a-thread-opened)).
+
 ### The project view
 
 ### Workspace menu commands (14–16, 18–23, 26–27)

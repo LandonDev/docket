@@ -582,7 +582,7 @@ drawer's map, the orchestrator log's state, the classic diff pane) are gone.
   in the thread's tree or the thread has kept steps (`useComputerSection`
   in lib/computerSection.ts; this Mac's desktop alone); Changes when its cwd is a project checkout, or when it is a
   loose chat whose workspace's folder is a git repository (`checkout`,
-  read on the workspace's path); Notes for every root; Files with Changes;
+  read on the workspace's path), and in One Docket on a repo the thread opened; Notes for every root; Files with Changes;
   Build for a thread of a project (never a loose chat, even in a project's
   folder; dev servers live in the bottom dock's tab),
   and Debug for one on a dev build or once "Debug this file" asked for it
