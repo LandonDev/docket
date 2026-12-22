@@ -3103,10 +3103,12 @@ every host:
   the marks). Every harness itself, and every other long-lived or heavy
   child, starts lower too ("Child priority" below), so what a harness runs
   without a per-call hook (a codex app-server's commands) inherits it. What
-  needs root is one drop-in on the unit that puts the server and its jobs
-  in two groups, weighted ten to one, with the memory line on the jobs
-  (.temp-code/plans/landed/F-box-slow/root-change.md, waiting for the
-  owner; it replaces the earlier `Nice=-5` advice). The hand relief of
+  needs root is the unit change that puts the server and its jobs in two
+  groups, weighted ten to one, with the memory throttle and cap on the
+  jobs: stages 85 and 40, in that order, as "The host keeps its share"
+  below says. An older plan for one drop-in on the unit is replaced by it
+  and must not be applied: it kept the slice's throttle over the host and
+  set no cap and no OOM policy. The hand relief of
   2026-11-04 (`renice 19` on every java, `-10` on the server's threads) is
   what these make permanent.
 - **The orphan sweep.** Every 10 s while active (backing off to 30 s,
@@ -5204,7 +5206,7 @@ agents.slice                 MemoryHigh=infinity  MemoryMax=100G  MemoryMin=2G  
    │                         OOMScoreAdjust=-500, OOMPolicy=continue, MemoryMin=2G, MemoryLow=4G
    ├─ server                 the host and its own helpers: cpu.weight 1000, io.weight 1000,
    │                         memory.min 2 GiB, memory.low 4 GiB, no memory.high, no memory.max
-   └─ jobs                   all the host starts that is not itself: cpu.weight 100, io.weight 100,
+   └─ jobs                   what the host starts that is not itself ("Who runs where"): cpu.weight 100, io.weight 100,
                              memory.high 84 GiB, memory.max 92 GiB, OOM score 0
 ```
 
@@ -5291,34 +5293,105 @@ unit above `server`, as the process guard's is. The port ledger counts
 `jobs` as the app's own group, which marks no two processes as one server
 (`ownGroup` in threadPorts.ts).
 
-**Who runs where.** Priority and group are two things. In `jobs`, at OOM
-score 0:
+**Who runs where.** Priority and group are two things. The rule: a child
+goes to `jobs` when it runs code a thread, a model or a repo chose, when it
+lives longer than one read, or when it can hold memory by the GB. It stays
+in `server` when it is the host, or a fixed tool with a short deadline whose
+answer the host waits on. The list below is every process start in
+src/main (read 2026-12-22 by a search for `spawn(`, `execFile(`, `exec(`,
+`fork(` and `utilityProcess.fork(`). childPriority.test.ts holds it: its
+`STARTS` table names every file that starts a process and fails for a new
+one until it has a place, and `SITES` and `CLEAN_SITES` fail when a listed
+file stops starting its child the listed way.
 
-- every lowered kind (harness, MCP server, job, dev server, VM, resident
-  tool, box browser, terminal), at `nice 10`;
-- at the host's own priority, through `spawnClean` and `cleanCommand`: the
-  language servers (jdtls at `-Xmx1500m`, intellij-server at `-Xmx3g`,
-  vtsls: about 9 GB of heap at their caps), a sign-in's CLI, the title
-  writer, and every Formats tool, gentle or not. They answer someone who is
-  waiting, so they keep their priority; they are no part of the host, so
-  they do not share its floor or its score.
+In `jobs`, at OOM score 0, lowered (`spawnLowered`, `lowerCommand`,
+`nice 10`):
 
-In `server`, at the host's -500, and why:
+- harnesses: claudeWarm.ts, codex.ts, cursor.ts, harness/child.ts,
+  harness/museHost.ts;
+- MCP servers (addons/downstream.ts, started by the add-on host);
+- jobs: gateRun.ts, hostJobs.ts, batch.ts, build.ts, worktreePackages.ts,
+  needCheck.ts, nightProofs.ts, the IntelliJ warm indexer (lsp.ts), the Mac
+  bridge's commands (macRunner.ts, macJobs.ts), and the model tests' setup
+  and check commands (modelTests/scratch.ts `runCommand`: an install, a
+  build, or tests over code a model wrote, up to 20 minutes);
+- dev servers (devRuns.ts); QEMU and swtpm (winvm/machine/daemons.ts);
+- resident tools (slides/resident.ts, deckResident.ts, the sheet doc
+  service, the meeting pipeline, the Codex renewal's app-server in
+  codexRenew.ts); the box browser (display.ts, chromium.ts,
+  engine.ts); a terminal's shell (pty.ts).
+
+In `jobs`, at OOM score 0, at the host's own priority (`spawnClean`,
+`cleanCommand`). They answer someone who is waiting, so they keep their
+priority; they are no part of the host, so they share neither its floor nor
+its score:
+
+- the language servers (`spawnTracked`; jdtls at `-Xmx1500m`,
+  intellij-server at `-Xmx3g`, vtsls: about 9 GB of heap at their caps);
+- sign-in CLIs (antigravitySignIn.ts, the one in index.ts) and the title
+  writer (drivers/title.ts);
+- every Formats tool, gentle or not (work/formats/tools.ts `runTool`);
+- a harness app's installer (drivers/binaries.ts `runInstaller`: npm, brew,
+  a vendor's script);
+- a release's git: hostJobs.ts `gitThroughShell`, and the clean tree's git
+  in releaseTree.ts and publishWin.ts (up to five minutes over a whole
+  tree);
+- ssh sessions: setup of another computer (devices/setup/overSsh.ts, up to
+  15 minutes), the Windows guest's commands and the door's forward
+  (winvm/sshGuest.ts);
+- the Windows VM's stop watcher (winvm/watcher.ts), which lives as long as
+  QEMU, beside it.
+
+In `server`, at the host's -500, each with its reason:
 
 - Electron itself (main, GPU, network, the hidden window), Xvfb, the
   private D-Bus and the unit's start script: they are the host.
-- The utility processes: the exec broker, the gateway, the Work service,
-  the sheet worker, the add-on host and the code warmer. Each is a few
-  dozen MB and the host answers through it. The add-on host's MCP servers
-  are lowered and join `jobs`.
-- What the exec broker runs: `git`, `gh`, `ps`, `ss`, `lsof`, `unzip`, the
-  Java probes, the login-shell PATH reads. Short reads the windows wait on;
-  a move per call would cost more than the call.
-- `tc-computer` (tool calls and the picture he watches) and the box
-  browser's `xclip`: small, and waited on.
-- One-shot `execFile` helpers in main (a hostname, a version probe).
+- The utility processes (`utilityProcess.fork`): the exec broker, the
+  gateway, the Work service, the sheet worker, the add-on host and the code
+  warmer. Each is a few dozen MB and the host answers through it.
+- What the exec broker runs for the host (execBrokerChild.ts; every
+  `execFileBudgeted`, `spawnBudgeted` and `execFileOffBudget`): `git`,
+  `gh`, `ps`, `ss`, `lsof`, `unzip`, the Java probes, the login-shell PATH
+  reads. Reads the windows wait on, four at a time at most, each with a
+  deadline; joining `jobs` costs a child about 13 ms, more than most of
+  these calls. A git that runs for minutes does not go this way (above).
+- Short reads forked from main, a fixed tool with a deadline of seconds:
+  `git` (gateRun.ts `show`, sessionMove.ts `status`, work/oneKind.ts,
+  work/resources/house.ts `check-ignore`, reviews/material.ts with its
+  byte cap, modelTests/scratch.ts and facts.ts over a scratch copy, the
+  `git init` of antigravityWork.ts and museConfigDirs.ts); `ps` and `lsof`
+  (pty.ts, codeChoice.ts, portLog.ts, taskLog.ts, slides/resident.ts);
+  version probes (drivers/binaries.ts, codexVersion.ts, the box browser's
+  Chromium); `openssl` for the host's own certificate (tls.ts); `tar` and
+  `chmod` of the host's own code update (codeUpdates.ts); the model tests'
+  one-time `bwrap` probe (modelTests/wall.ts) and the meeting tools'
+  one-time network-block probe (work/meetings/egress.ts, `/bin/sh -c
+  'exit 0'`); `qemu-img` snapshot and create and the `setxkbmap` and QEMU
+  display probes (winvm/points.ts, standing.ts, window.ts: seconds, MB);
+  `gio trash` (work/files/bin.ts); `xclip` for the box browser's clipboard
+  (browser/box/video.ts); the 1Password CLI on a terminal of its own
+  (keys/onePassword.ts: it holds a secret and ends with the answer).
+- The host's own boot and keep-alive steps (freshMove.ts, keeper.ts,
+  hardwareId.ts): they run once, in the host's name.
 
-The 8 GiB reserve is sized on this list (3.4 GB at its most).
+Never under the split, so the question does not arise:
+
+- Mac and Windows only (no cgroup there): tc-computer
+  (computer/connection.ts), the aim engine and appshots, presence,
+  hostLabel.ts, update.ts, printOut.ts, everything under work/office, the
+  Excel opener in work/sheets/index.ts, work/files/uploads.ts and
+  exclusiveRename.ts, the two Windows helpers (procTree.ts,
+  work/files/places/winDir.ts), devices/hostDevices.ts (Xcode's tools),
+  devices/setup/lifeosInstall.ts, remote/macPublish.ts,
+  browser/box/exportLogins.ts, the Swift helper of nightProofs.ts.
+- A desktop window's own actions (the box has no window): editorLaunch.ts,
+  the Codex sign-in of aliax/login.ts. aliax/keychainItem.ts is the Mac's
+  Keychain.
+- Proof scripts the host never runs: work/lifeos/proof, work/mail/proof,
+  work/service/proof, work/meetings/cli.ts.
+
+The 8 GiB reserve is sized on the `server` list (3.4 GB at its most).
+A new process start takes its place in this list by the rule above.
 
 **Applying it: root, in this order.** `box-update` runs no install stage.
 It runs as root and will not run a script from a checkout the agents user

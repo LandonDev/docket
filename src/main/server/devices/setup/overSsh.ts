@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawnClean as spawn } from '../../childPriority'
 
 /**
  * Setup over SSH (docs/agents/pc-setup.md "From nothing"): the adder's own `ssh` runs the one-line installer on a Mac

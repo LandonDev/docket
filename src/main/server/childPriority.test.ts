@@ -97,6 +97,11 @@ const SITES: [file: string, kind: LoweredKind][] = [
   ['src/main/server/batch.ts', 'job'],
   ['src/main/server/build.ts', 'job'],
   ['src/main/server/lsp.ts', 'job'],
+  ['src/main/server/modelTests/scratch.ts', 'job'],
+  ['src/main/server/needCheck.ts', 'job'],
+  ['src/main/server/worktreePackages.ts', 'job'],
+  ['src/main/server/nightProofs.ts', 'job'],
+  ['src/main/server/codexRenew.ts', 'tool'],
   ['src/main/server/remote/macRunner.ts', 'job'],
   ['src/main/server/remote/macJobs.ts', 'job'],
   ['src/main/server/devRuns.ts', 'devServer'],
@@ -129,6 +134,139 @@ describe('the lowered sites', () => {
     })
     expect(spawning.length).toBeGreaterThan(0)
     for (const f of spawning) expect(readFileSync(f, 'utf8'), f).toMatch(/(spawnLowered|lowerCommand)\('harness'/)
+  })
+})
+
+/**
+ * Every file in src/main that starts a process by node's own `child_process` or `utilityProcess.fork`, and where its
+ * child runs on the box once the unit is delegated (docs/box.md "Who runs where"). A new file that starts a process
+ * fails the test below until it is placed by the rule there: `jobs` for code a thread, a model or a repo chose, for
+ * anything that lives longer than one read, or that can hold memory by the GB; `server` for the host itself and a
+ * fixed tool with a short deadline the host waits on; `never` for code no delegated unit runs (a Mac, Windows, a
+ * desktop window, a proof script). `jobs+server`: the file has both a job and a short read.
+ */
+const STARTS: Record<string, 'jobs' | 'server' | 'jobs+server' | 'never'> = {
+  // the host's own utility processes
+  'src/main/addonHostSpawn.ts': 'server',
+  'src/main/execBrokerSpawn.ts': 'server',
+  'src/main/gatewaySpawn.ts': 'server',
+  'src/main/server/codeWarm.ts': 'server',
+  'src/main/server/work/service/spawn.ts': 'server',
+  'src/main/server/work/sheets/spawnWorker.ts': 'server',
+  // the exec broker's short reads for the host
+  'src/main/server/execBrokerChild.ts': 'server',
+  // lowered, or clean: in jobs
+  'src/main/server/childPriority.ts': 'jobs',
+  'src/main/pty.ts': 'jobs+server',
+  'src/main/server/browser/box/chromium.ts': 'jobs+server',
+  'src/main/server/browser/box/display.ts': 'jobs',
+  'src/main/server/browser/box/engine.ts': 'jobs',
+  'src/main/server/drivers/harness/child.ts': 'jobs',
+  'src/main/server/drivers/binaries.ts': 'jobs+server',
+  'src/main/server/gateRun.ts': 'jobs+server',
+  'src/main/server/hostJobs.ts': 'jobs',
+  'src/main/server/modelTests/scratch.ts': 'jobs+server',
+  'src/main/server/nightProofs.ts': 'jobs',
+  'src/main/server/publishWin.ts': 'jobs',
+  'src/main/server/releaseTree.ts': 'jobs',
+  'src/main/server/work/formats/tools.ts': 'jobs',
+  'src/main/server/work/sheets/fullEditor/docservice.ts': 'jobs',
+  'src/main/server/work/slides/resident.ts': 'jobs+server',
+  // short reads and the host's own steps
+  'src/main/codeChoice.ts': 'server',
+  'src/main/freshMove.ts': 'server',
+  'src/main/hardwareId.ts': 'server',
+  'src/main/keeper.ts': 'server',
+  'src/main/server/antigravityWork.ts': 'server',
+  'src/main/server/browser/box/video.ts': 'server',
+  'src/main/server/codeUpdates.ts': 'server',
+  'src/main/server/drivers/codexVersion.ts': 'server',
+  'src/main/server/modelTests/facts.ts': 'server',
+  'src/main/server/modelTests/wall.ts': 'server',
+  'src/main/server/museConfigDirs.ts': 'server',
+  'src/main/server/portLog.ts': 'server',
+  'src/main/server/reviews/material.ts': 'server',
+  'src/main/server/sessionMove.ts': 'server',
+  'src/main/server/taskLog.ts': 'server',
+  'src/main/server/tls.ts': 'server',
+  'src/main/server/work/files/bin.ts': 'server',
+  'src/main/server/work/meetings/egress.ts': 'server',
+  'src/main/server/work/oneKind.ts': 'server',
+  'src/main/server/work/resources/house.ts': 'server',
+  'src/main/server/work/winvm/points.ts': 'server',
+  'src/main/server/work/winvm/standing.ts': 'server',
+  'src/main/server/work/winvm/window.ts': 'server',
+  // a Mac or Windows alone, a desktop window, a proof script
+  'src/main/aim/index.ts': 'never',
+  'src/main/aliax/keychainItem.ts': 'never',
+  'src/main/aliax/login.ts': 'never',
+  'src/main/appshots.ts': 'never',
+  'src/main/editorLaunch.ts': 'never',
+  'src/main/hostLabel.ts': 'never',
+  'src/main/presence.ts': 'never',
+  'src/main/printOut.ts': 'never',
+  'src/main/update.ts': 'never',
+  'src/main/server/browser/box/exportLogins.ts': 'never',
+  'src/main/server/computer/connection.ts': 'never',
+  'src/main/server/devices/hostDevices.ts': 'never',
+  'src/main/server/devices/setup/lifeosInstall.ts': 'never',
+  'src/main/server/procTree.ts': 'never',
+  'src/main/server/remote/macPublish.ts': 'never',
+  'src/main/server/work/files/exclusiveRename.ts': 'never',
+  'src/main/server/work/files/places/winDir.ts': 'never',
+  'src/main/server/work/files/uploads.ts': 'never',
+  'src/main/server/work/lifeos/proof/firstStep.ts': 'never',
+  'src/main/server/work/lifeos/proof/harness.ts': 'never',
+  'src/main/server/work/mail/proof/live.ts': 'never',
+  'src/main/server/work/meetings/cli.ts': 'never',
+  'src/main/server/work/office/com/helper.ts': 'never',
+  'src/main/server/work/office/files/handle.ts': 'never',
+  'src/main/server/work/office/files/macOneDrive.ts': 'never',
+  'src/main/server/work/office/files/oneDrive.ts': 'never',
+  'src/main/server/work/office/health.ts': 'never',
+  'src/main/server/work/office/mac.ts': 'never',
+  'src/main/server/work/office/osa.ts': 'never',
+  'src/main/server/work/service/proof/live.ts': 'never',
+  'src/main/server/work/sheets/index.ts': 'never'
+}
+
+/** Children that keep the host's priority and still run in jobs: each of these files starts its own through the clean script. */
+const CLEAN_SITES = [
+  'src/main/server/spawnBudget.ts',
+  'src/main/server/antigravitySignIn.ts',
+  'src/main/server/index.ts',
+  'src/main/server/drivers/title.ts',
+  'src/main/server/work/formats/tools.ts',
+  'src/main/server/drivers/binaries.ts',
+  'src/main/server/hostJobs.ts',
+  'src/main/server/releaseTree.ts',
+  'src/main/server/publishWin.ts',
+  'src/main/server/devices/setup/overSsh.ts',
+  'src/main/server/work/winvm/sshGuest.ts',
+  'src/main/server/work/winvm/watcher.ts'
+]
+
+describe('every process start in src/main has a place', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') && !e.name.endsWith('.d.ts') ? [join(dir, e.name)] : []))
+  /** A value import from node's child_process (a type alone starts nothing), or a utility process. */
+  const starts = (text: string): boolean =>
+    text.includes('utilityProcess.fork(') ||
+    [...text.matchAll(/import (type )?\{([^}]*)\} from '(?:node:)?child_process'/g)].some((m) => !m[1] && m[2].split(',').some((s) => s.trim() && !s.trim().startsWith('type ')))
+
+  it('a file that starts a process is in the list, and the list names no file that is gone or starts nothing', () => {
+    const found = walk('src/main').filter((f) => starts(readFileSync(f, 'utf8'))).map((f) => f.split('\\').join('/')).sort()
+    expect(found).toEqual(Object.keys(STARTS).sort())
+  })
+
+  it.each(CLEAN_SITES)('%s starts its child clean, in the jobs group at the host\'s own priority', (file) => {
+    expect(readFileSync(file, 'utf8')).toMatch(/\b(spawnClean|cleanCommand)\b/)
+  })
+
+  it('the model tests\' setup and check commands start as a job, with no nice of their own', () => {
+    const text = readFileSync('src/main/server/modelTests/scratch.ts', 'utf8')
+    expect(text).toMatch(/spawnLowered\('job'\)\(file, args/)
+    expect(text).not.toMatch(/spawn\('nice'/)
   })
 })
 

@@ -34,7 +34,11 @@ export interface Look {
   /** Every core's busy and whole time since boot, summed, in ms. */
   cpu: { busy: number; total: number }
   procs: LoadProc[]
-  /** Docket's cgroup: its CPU time in ms, its memory, and of it the files kept for it and the kernel's part; null off Linux or outside a unit. */
+  /**
+   * Docket's cgroup: its CPU time in ms, its memory, and of it the files kept for it and the kernel's part; null off
+   * Linux or outside a unit. The memory figures are the unit's, or the jobs group's when that group is the limit
+   * (look.ts `groupLook`): always what the limit counts.
+   */
   group: { cpuMs: number | null; memory: number | null; file: number | null; kernel: number | null } | null
   /** The limits above it, as HostLoad says them. */
   limit: HostLoad['limit']

@@ -272,9 +272,9 @@
   and again, each of those reads could cost a stalled turn, so ten
   workspaces could pass the probe's 8 s with no single block of 8 s (one
   such call took 19,971 ms that night). So stalls back to back did trip
-  the probe on a link with nothing else coming in. From r11-box-polls on,
-  the answer waits `REPOS_WAIT_MS` (250 ms, sessions.ts) at most for that
-  read, then goes out with the rows it has. The ticket deadlines (6 s) and
+  the probe on a link with nothing else coming in. The answer now waits
+  `REPOS_WAIT_MS` (250 ms, sessions.ts) at most for that read, then goes
+  out with the rows it has. The ticket deadlines (6 s) and
   the dial give-ups (2.5 s, 5 s) run only once a link is already down: they
   can lengthen a reconnect, not start one. The host's own ping of a window
   (`PING_MS` 30 s) is answered by the window's browser, and the peer link
@@ -284,7 +284,8 @@
   link most often was neither of these: the box's stall log shows its loop
   blocked in its own JavaScript for 9 to 32 s about once a minute (103
   blocks of 8 s or more in 12 hours), by the run record's read of who is
-  fenced. r11-box-pushes fixed that (`runFence`, `Batches.reasonOf`).
+  fenced. That read is now `runFence` (work/resources/runFacts.ts) over
+  stored rows, with `Batches.reasonOf` (batch.ts) for a batch's state.
   Memory throttling of the host is docs/box.md "The host keeps its share".
 - `/ui` serves the BUILT renderer (out/renderer, so `electron-vite build`
   first in a dev tree) behind the cookie, zstd or gzip with an ETag per

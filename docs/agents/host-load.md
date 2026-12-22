@@ -24,9 +24,16 @@ lane) answers `HostLoad` for the host it is asked of:
   delegated the memory limit is `jobs` (its 84 GiB throttle) unless the
   slice is nearer its 100 GiB cap.
 - `docket`: Docket's own share, cores and bytes. Under a limit its memory is
-  what the limit counts for Docket's unit (the unit's `memory.current`);
-  elsewhere the resident memory of its processes, null when the table could
-  not be read.
+  what the limit counts for Docket: the unit's `memory.current`, or the
+  `jobs` group's where that group is the limit, since the limit does not
+  count the host's own group; the `cache` and `kernel` parts come from the
+  same group's memory.stat. So Docket's figure never passes the limit's
+  "used". Elsewhere it is the resident memory of its processes, null when
+  the table could not be read. Its cores are always the whole unit's. Under
+  the `jobs` limit the `docket` kind's row still shows the resident memory
+  of the host's own processes (1 to 3 GB), which that limit does not count:
+  rows by process are resident memory and were never an exact split of a
+  group's count.
 - `breakdown`: whether the process table was read whole. When it was not
   (a failed walk of the unit, `ps` or CIM printing nothing), parts, costs,
   threads and batches are empty: a failed read never stands as a quiet

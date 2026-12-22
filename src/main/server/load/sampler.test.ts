@@ -211,3 +211,29 @@ describe('what is tight, in words', () => {
     expect(tightWords({ machine: { cores: 8, load: null, cpu: null, memory: { total: 16 * GIB, used: 4 * GIB } }, limit: null })).toEqual([])
   })
 })
+
+describe('under the jobs group\'s limit', () => {
+  // What `groupLook` hands over when the jobs group is the limit (look.test.ts): the group's figures are the jobs group's.
+  const jobsLook = (at: number): Look => ({
+    ...boxLook(at, at),
+    group: { cpuMs: at * 3, memory: 83 * GIB, file: 3 * GIB, kernel: 1 * GIB },
+    limit: { name: 'jobs', memory: { used: 83 * GIB, max: 84 * GIB, reclaimable: 2 * GIB }, pids: { used: 5919, max: 16000 } },
+    beside: null
+  })
+  const load = loadOf(jobsLook(10_000), jobsLook(5_000), FACTS)
+
+  it('Docket\'s memory is what that limit counts, never more than the limit\'s own used', () => {
+    expect(load.limit?.memory).toEqual({ used: 83 * GIB, max: 84 * GIB, reclaimable: 2 * GIB })
+    expect(load.docket.memory).toBe(83 * GIB)
+    expect(load.docket.memory!).toBeLessThanOrEqual(load.limit!.memory!.used)
+  })
+
+  it('the cache and kernel parts are that group\'s, and nothing stands beside Docket', () => {
+    const part = (kind: string): number | undefined => load.parts.find((p) => p.kind === kind)?.memory
+    expect(part('cache')).toBe(3 * GIB)
+    expect(part('kernel')).toBe(1 * GIB)
+    expect(part('other')).toBeUndefined()
+    // The two parts no process shows fit inside the whole they are drawn in.
+    expect(part('cache')! + part('kernel')!).toBeLessThanOrEqual(load.limit!.memory!.used)
+  })
+})

@@ -97,7 +97,9 @@ export function statField(text: string | null, key: string): number | null {
  * no limit and the machine is the whole. A host in its unit's `server` group
  * reads the `jobs` group beside it too: that group carries the throttle its
  * threads run under, and no group above it has one (docs/box.md "The host
- * keeps its share"). Nothing is beside Docket in a limit inside its own unit.
+ * keeps its share"). Nothing is beside Docket in a limit inside its own unit,
+ * and under that limit `group`'s memory, files and kernel part are the jobs
+ * group's (its CPU time stays the whole unit's).
  */
 export async function groupLook(io: Pick<LookIo, 'readFile'>, machineTotal: number, root = '/sys/fs/cgroup'): Promise<GroupLook> {
   const self = await io.readFile('/proc/self/cgroup')
@@ -131,7 +133,12 @@ export async function groupLook(io: Pick<LookIo, 'readFile'>, machineTotal: numb
     if (pids === null || used / max > pids.used / pids.max) pids = { dir, used, max }
   }
   if (!memory && !pids) return { group, limit: null, beside: null }
-  const reclaimable = memory ? statField(memory.dir === unit ? unitStat : await io.readFile(`${root}${memory.dir}/memory.stat`), 'inactive_file') : null
+  const limitStat = memory ? (memory.dir === unit ? unitStat : await io.readFile(`${root}${memory.dir}/memory.stat`)) : null
+  const reclaimable = statField(limitStat, 'inactive_file')
+  // Docket's memory is said in the terms of the whole it is drawn in. Under the jobs group's limit that is the jobs
+  // group's own count, files and kernel part: the unit's would add the host's group, which that limit does not count,
+  // and the page would read "Docket 86 GB" under "83 of 84 GB".
+  if (memory && memory.dir === jobs) Object.assign(group, { memory: memory.used, file: statField(limitStat, 'file'), kernel: statField(limitStat, 'kernel') })
   return {
     group,
     limit: {

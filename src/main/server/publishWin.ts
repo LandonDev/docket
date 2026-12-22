@@ -15,6 +15,7 @@
  * It never fails a release: its outcome is a line beside the live Mac half (batch.ts `windowsTail`).
  */
 import { execFile } from 'node:child_process'
+import { cleanCommand } from './childPriority'
 import { formatDuration } from '@shared/releasePhases'
 import { lastLine, ReleaseTrees, type ReleaseTree, type ReleaseTreesLike } from './releaseTree'
 
@@ -148,7 +149,9 @@ export class WindowsHalf implements WindowsHalfLike {
 
 const runGit = (args: string[], cwd: string): Promise<string> =>
   new Promise((resolve, reject) => {
-    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 5 * 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) =>
+    // Up to five minutes of git over a whole tree: on the box, in the jobs group (childPriority.ts).
+    const c = cleanCommand('git', args, { cwd })
+    execFile(c.file, c.args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 5 * 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) =>
       err ? reject(new Error(`${err.message}${stderr ? `\n${stderr}` : ''}`)) : resolve(stdout)
     )
   })

@@ -16,6 +16,7 @@
  * is gone, so the computer proofs of an old release never hold up a new one.
  */
 import { execFile } from 'node:child_process'
+import { cleanCommand } from './childPriority'
 import { readdir, rm, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -181,7 +182,9 @@ export async function freeBytesAt(dir: string): Promise<number | null> {
 
 const runGit = (args: string[], cwd: string): Promise<string> =>
   new Promise((resolve, reject) => {
-    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 5 * 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) =>
+    // Up to five minutes of git over a whole tree: on the box, in the jobs group (childPriority.ts).
+    const c = cleanCommand('git', args, { cwd })
+    execFile(c.file, c.args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 5 * 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) =>
       err ? reject(new Error(`${err.message}${stderr ? `\n${stderr}` : ''}`)) : resolve(stdout)
     )
   })

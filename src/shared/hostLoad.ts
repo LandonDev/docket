@@ -79,7 +79,8 @@ export const HostLoadSchema = z.object({
    */
   limit: z.object({ name: z.string(), memory: MemoryOf.nullable(), pids: Of.nullable() }).nullable(),
   /**
-   * Docket's own share. Its memory is in the terms of the whole it is drawn in: under a limit, what the limit counts.
+   * Docket's own share. Its memory is in the terms of the whole it is drawn in: under a limit, what the limit counts
+   * (Docket's unit, or its jobs group alone where that group is the limit: the host's own group is outside it).
    * Null where it could not be read (no process table and no limit).
    */
   docket: z.object({ cpu: Cpu, memory: Memory.nullable() }),

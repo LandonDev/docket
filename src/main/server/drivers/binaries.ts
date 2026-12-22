@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { cleanCommand } from '../childPriority'
 import { readFileSync } from 'node:fs'
 import { access, constants, readdir, readFile, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -917,10 +918,14 @@ async function runInstaller(run: UpdateRun, lift: readonly string[] = []): Promi
     const detail = (e.stderr || e.stdout || e.message || String(err)).trim().split('\n').slice(-4)
     throw new Error(detail.join('\n'))
   }
-  if (run.argv) await execFileP(run.argv[0], run.argv.slice(1), opts).catch(fail)
-  else if (run.shell) {
+  // An installer (npm, brew, a vendor's script) is no part of the host: on the box it runs in the jobs group (childPriority.ts).
+  if (run.argv) {
+    const c = cleanCommand(run.argv[0], run.argv.slice(1))
+    await execFileP(c.file, c.args, opts).catch(fail)
+  } else if (run.shell) {
     // As written off Windows (the npm or brew the login shell finds is the one that installed it).
     const shell = commandShell()
-    await execFileP(shell.file, shell.args(process.platform === 'win32' ? shellLine(run.shell, shell) : run.shell), { ...opts, ...shell.options }).catch(fail)
+    const c = cleanCommand(shell.file, shell.args(process.platform === 'win32' ? shellLine(run.shell, shell) : run.shell))
+    await execFileP(c.file, c.args, { ...opts, ...shell.options }).catch(fail)
   }
 }

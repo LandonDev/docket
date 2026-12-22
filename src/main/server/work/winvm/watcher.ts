@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
 import { chmodSync, closeSync, openSync, writeFileSync } from 'node:fs'
+// The watcher lives as long as QEMU and beside it: in the jobs group on the box (childPriority.ts).
+import { spawnClean as spawn } from '../../childPriority'
 import { daemonEnv } from './machine/config'
 import { shq } from './machine/daemons'
 

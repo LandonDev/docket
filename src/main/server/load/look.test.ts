@@ -126,7 +126,7 @@ describe('Docket\'s unit and the limits above it', () => {
     '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.high': String(84 * GIB),
     '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.max': String(92 * GIB),
     '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.current': String(83 * GIB),
-    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.stat': `anon ${80 * GIB}\nfile ${3 * GIB}\ninactive_file ${2 * GIB}\n`
+    '/sys/fs/cgroup/agents.slice/temp-code.service/jobs/memory.stat': `anon ${79 * GIB}\nfile ${3 * GIB}\nkernel ${1 * GIB}\ninactive_file ${2 * GIB}\n`
   }
 
   it('under the split the jobs group\'s throttle is the limit, and the page says tight when the threads are throttled', async () => {
@@ -135,7 +135,9 @@ describe('Docket\'s unit and the limits above it', () => {
     expect(look.limit).toEqual({ name: 'jobs', memory: { used: 83 * GIB, max: 84 * GIB, reclaimable: 2 * GIB }, pids: { used: 5919, max: 16000 } })
     // The limit is inside Docket's own unit: nothing is beside Docket in it.
     expect(look.beside).toBeNull()
-    expect(look.group?.memory).toBe(86 * GIB)
+    // Docket's memory, files and kernel part are the jobs group's, in the terms of the whole they are drawn in:
+    // never the unit's 86 GiB under "83 of 84". Its CPU clock stays the whole unit's.
+    expect(look.group).toEqual({ cpuMs: 42759117.902, memory: 83 * GIB, file: 3 * GIB, kernel: 1 * GIB })
     const machine = { cores: 32, load: 4, cpu: 2, memory: { used: 100 * GIB, total: 123 * GIB } }
     expect(tightFacts({ machine, limit: look.limit }).map((f) => f.short)).toEqual(['Memory limit nearly reached'])
     // Without the jobs group's reading the same box would have said nothing.
@@ -150,6 +152,8 @@ describe('Docket\'s unit and the limits above it', () => {
     const look = await groupLook(files(full), 129414204 * 1024)
     expect(look.limit).toMatchObject({ name: 'agents.slice', memory: { used: 99 * GIB, max: 100 * GIB } })
     expect(look.beside).toBe(13 * GIB)
+    // The slice counts the whole unit: Docket's memory is the unit's again.
+    expect(look.group).toMatchObject({ memory: 86 * GIB, file: 25049341952, kernel: 10811000000 })
   })
 
   it('takes the unit itself as the limit when it is the one nearest full, with nothing beside it', async () => {

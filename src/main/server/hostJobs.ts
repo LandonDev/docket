@@ -32,7 +32,7 @@ import {
 } from '@shared/contract-host'
 import { PhaseTracker, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import { updatePhaseLine, type SelfUpdateOutcome } from '../updateTrigger'
-import { spawnLowered } from './childPriority'
+import { cleanCommand, spawnLowered } from './childPriority'
 import { loginShell, withToolPath } from './loginShell'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
 import { ReleaseTrees, type ReleaseTree, type ReleaseTreesLike } from './releaseTree'
@@ -905,7 +905,9 @@ export class Publisher {
 
 function gitThroughShell(shell: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(shell, ['-lc', withToolPath('exec git "$@"'), 'git', ...args], { cwd, env, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    // A release's git (a fetch, a push) can run for minutes: on the box, in the jobs group (childPriority.ts).
+    const c = cleanCommand(shell, ['-lc', withToolPath('exec git "$@"'), 'git', ...args], { cwd })
+    execFile(c.file, c.args, { cwd, env, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       if (err) reject(new Error(String(stderr || err.message).trim()))
       else resolve(String(stdout))
     })

@@ -1,7 +1,9 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
+// ssh to the guest, and the door's forward, run beside QEMU in the jobs group on the box (childPriority.ts).
+import { spawnClean as spawn } from '../../childPriority'
 import { ADMIN_USER, STANDARD_USER, daemonEnv, type RigConfig, type RigPaths } from './machine/config'
 import { encodePowerShell, psQuote, psStdin, waitedProgramScript, winQuote } from './machine/guest'
 import { CONHOST_PATH, SERVICE_PATH, startDoorScript } from './setup'

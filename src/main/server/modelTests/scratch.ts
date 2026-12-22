@@ -1,8 +1,9 @@
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { spawnLowered } from '../childPriority'
 
 /**
  * An attempt's scratch copy (docs/agents/model-tests.md "The scratch copy"):
@@ -153,17 +154,22 @@ export function runSetup(dir: string, command: string, env: NodeJS.ProcessEnv, t
   return runCommand(dir, command, env, timeoutMs)
 }
 
-/** One shell line in `dir` under nice, cut at `timeoutMs`: its exit (null when cut) and its last 40 lines. */
+/**
+ * One shell line in `dir`, cut at `timeoutMs`: its exit (null when cut) and its last 40 lines. A job like any other
+ * (childPriority.ts): an install, a build, or tests over code a model wrote, for up to 20 minutes. It starts lowered
+ * and, on the box, in the jobs group, under that group's throttle and cap and at the default OOM score.
+ */
 export function runCommand(dir: string, command: string, env: NodeJS.ProcessEnv, timeoutMs: number, wall: readonly string[] = []): Promise<{ exit: number | null; tail: string }> {
   return new Promise((resolve) => {
     // `wall`: the bubblewrap argv a command the model wrote runs inside (wall.ts `checkWall`).
-    const child = spawn('nice', ['-n', '10', ...wall, '/bin/bash', '-c', command], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const [file, ...args] = [...wall, '/bin/bash', '-c', command]
+    const child = spawnLowered('job')(file, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     let out = ''
     const take = (b: Buffer): void => {
       out = (out + b.toString()).slice(-64_000)
     }
-    child.stdout.on('data', take)
-    child.stderr.on('data', take)
+    child.stdout!.on('data', take)
+    child.stderr!.on('data', take)
     const timer = setTimeout(() => {
       try {
         process.kill(-child.pid!, 'SIGKILL')
