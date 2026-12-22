@@ -325,6 +325,9 @@ export type EndPhase =
 export interface LandingDebt {
   id: string
   commands: string[]
+  /** the project the landing went to, for a job's master that runs in no repo: the commands are its ship steps', and run
+   *  in its checkout, whatever the batch lands in since */
+  projectId?: string
 }
 
 export interface StoredBatch {
@@ -2483,11 +2486,12 @@ export class Batches {
     const row = this.liveRow(masterId)
     if (!row) return
     // Which project it landed in, as its landing says: the project whose ship steps it owes (`otherProjects`).
-    this.landedAt(row, l.session.id, this.projectOf(l.session, l.branch))
+    const at = this.projectOf(l.session, l.branch)
+    this.landedAt(row, l.session.id, at)
     this.record(row, l.session.id, l.branch, l.subjects)
     this.bindLanded(row)
     // The landing and its own commands in one write.
-    const debt = this.oweCommands(row)
+    const debt = this.oweCommands(row, at)
     this.save(row)
     // Under boot's hold its commands wait, owed on the row: the review after the look runs them.
     if (debt && !this.gating.all) this.runLandingSteps(row, debt)
@@ -2730,10 +2734,11 @@ export class Batches {
       return { hold: false }
     }
     if (l.at !== undefined) row.farLandedAt = { ...row.farLandedAt, [id]: l.at }
-    this.landedAt(row, id, this.copyOf(l))
+    const at = this.copyOf(l)
+    this.landedAt(row, id, at)
     this.record(row, id, l.branch, l.subjects)
     this.bindLanded(row)
-    const debt = this.oweCommands(row)
+    const debt = this.oweCommands(row, at)
     this.save(row)
     // Under boot's hold its commands wait, owed on the row: the review after the look runs them.
     if (debt && !this.gating.all) this.runLandingSteps(row, debt)
@@ -2747,10 +2752,11 @@ export class Batches {
    *  joins the line, not when its turn comes: a review already queued, or
    *  one between two landings' runs, once started the end ahead of them. */
   /** A landing's own each-landing commands, in order, put on the row (saved by the caller with the landing). */
-  private oweCommands(row: StoredBatch): LandingDebt | null {
-    const commands = this.specs(row).filter((s) => s.when === 'each-landing').map((s) => s.id)
+  private oweCommands(row: StoredBatch, projectId?: string | null): LandingDebt | null {
+    const ship = projectId && sessionScopeOf(this.deps.registry.get(row.masterId) ?? {}) === 'work' ? this.shipFor(projectId) : null
+    const commands = (ship?.steps ?? this.specs(row)).filter((s) => s.when === 'each-landing').map((s) => s.id)
     if (!commands.length) return null
-    const debt = { id: randomUUID(), commands }
+    const debt: LandingDebt = { id: randomUUID(), commands, ...(ship ? { projectId: projectId! } : {}) }
     row.landingDebts = [...(row.landingDebts ?? []), debt]
     return debt
   }
@@ -2768,7 +2774,9 @@ export class Batches {
    *  with nowhere to run, clears this landing's rest; a gone master leaves the rest owed to the pin. */
   private runLandingSteps(row: StoredBatch, debt: LandingDebt): boolean {
     // Commands the rules no longer name are owed nothing.
-    const specs = debt.commands.map((id) => this.specs(row).find((s) => s.id === id && s.when === 'each-landing')).filter((s): s is BatchStepSpec => !!s)
+    const ship = debt.projectId ? this.shipFor(debt.projectId) : null
+    const list = debt.projectId ? (ship?.steps ?? []) : this.specs(row)
+    const specs = debt.commands.map((id) => list.find((s) => s.id === id && s.when === 'each-landing')).filter((s): s is BatchStepSpec => !!s)
     if (specs.length !== debt.commands.length) {
       debt.commands = specs.map((s) => s.id)
       if (!specs.length) this.dropDebt(row, debt)
@@ -2788,7 +2796,7 @@ export class Batches {
       try {
         if (this.disposed) return
         const master = this.deps.registry.get(masterId)
-        const project = this.stepsIn(master)
+        const project = debt.projectId ? this.deps.registry.getProject(debt.projectId) : this.stepsIn(master)
         // Nowhere to run them (no master, no project): the run ends, and this landing owes nothing.
         if (!master || !project) return this.clearDebt(row, debt)
         for (const spec of specs) {
@@ -2796,7 +2804,8 @@ export class Batches {
           waits.shift()
           // A command leaves this landing's debt in the write that starts it, and not before: a restart while it waits
           // in line keeps it owed (`resumeAfterBoot`).
-          const ok = await this.runShell(master, row, spec, project.cwd, false, () => this.claim(row, debt, spec.id))
+          const his = ship && { ship, stepId: spec.id, projectId: debt.projectId! }
+          const ok = await this.runShell(master, row, his ? this.shipRow(row, ship, spec) : spec, project.cwd, false, () => this.claim(row, debt, spec.id), his ?? undefined)
           // His master gone at its turn: this command and the ones after it never started, and stay owed to the pin.
           if (ok === 'deferred') break
           if (!ok) {
@@ -2822,6 +2831,15 @@ export class Batches {
     })
     this.landingRuns.set(masterId, run.catch(() => undefined))
     return true
+  }
+
+  /** A project's step as this batch shows it: the row's own while the batch holds that project's list (`bindShip`), else
+   *  one beside the batch's steps, named for its project, as `otherShips` shows it. */
+  private shipRow(row: StoredBatch, ship: ProjectShip, spec: BatchStepSpec): BatchStepSpec {
+    if (row.shipOf === ship.id) return spec
+    const view = { ...spec, id: shipStepId(ship, spec.id), name: `${ship.name} · ${spec.name}` }
+    if (!row.shipSteps?.some((s) => s.id === view.id)) row.shipSteps = [...(row.shipSteps ?? []), emptyStep(view)]
+    return view
   }
 
   /** Run every landing's list no run of this process holds, and wait for the master's line of such runs to settle:
@@ -3481,12 +3499,13 @@ export class Batches {
         // Its thread called merge_branch again while this hold landed: the newer hold is another landing, kept for the next pass.
         const newer = row.holds[id] !== h ? row.holds[id] : null
         // This pass is the end for what it merges itself: only a landing or a hold from outside it arms another.
-        this.landedAt(row, id, here ? this.projectOf(here, h.branch, h.cwd) : null)
+        const at = here ? this.projectOf(here, h.branch, h.cwd) : null
+        this.landedAt(row, id, at)
         this.record(row, id, h.branch, h.subjects, false)
         this.bindLanded(row, true)
         // A merge the end made is a landing: its each-landing commands are owed in the same write, and run before the
         // end goes on (`drainLandings`).
-        this.oweCommands(row)
+        this.oweCommands(row, at)
         if (newer) {
           row.held.push(id)
           row.holds[id] = newer

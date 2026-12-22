@@ -610,7 +610,8 @@ export type PlanOp =
   /** A new thread, in `round` (default the last round; a plan with none gets its first), before the thread `before` or at the round's end. */
   | { op: 'add'; id: string; thread: ThreadDraft; round?: string; before?: string }
   | { op: 'drop'; id: string }
-  | { op: 'set'; id: string; fields: ThreadDraft }
+  /** `again`: said of this one thread by itself (`changes`), so one that could not start is tried once more as it stands */
+  | { op: 'set'; id: string; fields: ThreadDraft; again?: true }
   /** To another round, or to another place in its own: before the thread `before`, or at the round's end. */
   | { op: 'move'; id: string; round?: string; before?: string }
   | { op: 'addRound'; id: string; name?: string; note?: string; begins?: RoundBegins; before?: string }
@@ -724,8 +725,9 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
         const t = free(thread(op.id))
         if ('title' in op.fields && !op.fields.title) refuse('every planned thread needs a title.')
         const fields = moved(t, op.fields)
-        // Set as it stands, a thread that could not start is tried once more: what stopped it may be outside it.
-        if (!fields.length && !t.held) break
+        // What stopped a start may be outside the thread: set alone as it stands, it is tried once more. A whole plan
+        // filed again is no such word, since a start that was cut may have gone through.
+        if (!fields.length && !(t.held && op.again)) break
         const { held: _held, ...clean } = withFields(t, op.fields, by)
         const done = markChanged(t, clean, fields, by, at)
         put(by === 'him' ? (({ changed: _c, ...rest }) => rest)(done) : done)

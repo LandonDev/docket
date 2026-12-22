@@ -200,7 +200,7 @@ export class RunPlanRunner {
         return rest
       })
     }))
-    if (cut.length) this.deps.wake(masterId, `<plan-held>\nThe start of these threads of your run plan was cut and may have gone through. Look at your batch: adopt the thread if it is there, else propose it again; he presses Start.\n${cut.join('\n')}\n</plan-held>`)
+    if (cut.length) this.deps.wake(masterId, `<plan-held>\nThe start of these threads of your run plan was cut and may have gone through. Look at your batch: adopt the thread and drop it from the plan if it is there; else ${this.itself(plan) ? 'set it as it stands (changes, op set, thread: {}) and it starts' : 'propose it again; he presses Start'}.\n${cut.join('\n')}\n</plan-held>`)
   }
 
   /**
