@@ -28,7 +28,8 @@ import { actsAsGiven } from './devices/hostRules'
  *     back to a local copy at the workspace path, with a note;
  *  4. no workspace → with `clone` (D3), the workspace's GitHub repo is
  *     cloned into this host's work root first (`cloneCopy`), else no cwd and
- *     a note naming the folder that is missing.
+ *     a note naming the folder that is missing: a start is refused with it
+ *     (`noCopyWords`), a subagent runs in the work root.
  * `workspaceMustExist` (the linker's copies) stops at step 2's link id: a
  * workspace is found by it or not at all, never made.
  * Every row it finds unlinked or creates carries the caller's ids. `dryRun`
@@ -70,6 +71,10 @@ export interface EnsureLinkedFrom {
 /** A given or managed computer's checkouts are made on it alone (plan two, "Every kind of machine"). */
 export const GIVEN_CLONE_REFUSAL = 'refused: this computer clones a checkout only when asked on it'
 
+/** A start that would run outside its repo here: said the same to a thread of a job and to a plain one. `why`: what stopped a copy being made. */
+export const noCopyWords = (who: string, repo: string, why?: string | null): string =>
+  `${who} has no copy of that repo (${repo}${why ? `: ${why}` : ''}); start the thread on one that has it, or ask him to open the repo there first`
+
 /** A far clone's refusal here: a given or managed computer's, never one of his own (devices/hostRules.ts `actsAsGiven`). */
 export const givenCloneRefusal = (): string | null => (actsAsGiven() ? GIVEN_CLONE_REFUSAL : null)
 /** The words when this host has no GitHub sign-in to clone with. */
@@ -86,7 +91,7 @@ const isDir = (path: string): boolean => {
 const oldest = <T extends { createdAt: number; id: string }>(rows: readonly T[]): T | null =>
   rows.reduce<T | null>((a, b) => (!a || b.createdAt < a.createdAt || (b.createdAt === a.createdAt && b.id < a.id) ? b : a), null)
 
-const folderName = (path: string): string => stripSlash(path).split('/').pop() || path
+export const folderName = (path: string): string => stripSlash(path).split('/').pop() || path
 
 interface WorkspaceFound {
   /** the row, when one is here */

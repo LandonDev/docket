@@ -87,6 +87,7 @@ import { ForwardAskerSchema, type ForwardAsker } from '@shared/forwarding'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { threadFact } from '../batchTimeline'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
+import { folderName, noCopyWords } from '../projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import {
   OWN_HOST_ONLY,
@@ -1272,8 +1273,10 @@ export class CrossHostThreads {
    * linked copy of the caller's project when the call carries its facts
    * (created here when this host has the workspace and no copy yet, its
    * repo cloned first when it has neither, D3), else the caller's path
-   * mapped onto a checkout here, else the work root. A kept start (`id`)
-   * says what a clone is doing while it runs (`placingNote`).
+   * mapped onto a checkout here, else the work root (`lost`: the repo the
+   * caller works in is not here, and why; a start is refused with it, a
+   * subagent runs there and says so). A kept start (`id`) says what a clone
+   * is doing while it runs (`placingNote`).
    */
   private async place(
     callerCwd: string,
@@ -1281,7 +1284,8 @@ export class CrossHostThreads {
     project: ProjectLinkFacts | undefined,
     id?: string,
     callerEnv?: string
-  ): Promise<{ cwd: string; projectId: string | null; cwdNote?: string }> {
+  ): Promise<{ cwd: string; projectId: string | null; cwdNote?: string; lost?: { repo: string; why?: string } }> {
+    let why: string | null = null
     if (project && this.deps.ensureLinked) {
       const cloning = (words: string): void => {
         const kept = id ? this.startingOf(id) : null
@@ -1302,15 +1306,15 @@ export class CrossHostThreads {
           ...(project.workspaceGithubRepo ? { workspaceGithubRepo: project.workspaceGithubRepo } : {})
         }, { cloning })
         if (copy.cwd && copy.project) return { cwd: copy.cwd, projectId: copy.project.id, ...(copy.note ? { cwdNote: copy.note } : {}) }
-        if (copy.note) {
-          const byPath = this.placeByPath(callerCwd, callerWorkRoot, callerEnv)
-          return byPath.cwdNote ? { ...byPath, cwdNote: `${copy.note}; ${byPath.cwdNote}` } : byPath
-        }
+        why = copy.note
       } catch (err) {
-        this.deps.log?.(`[crossHost] no linked copy of ${project.name}: ${err instanceof Error ? err.message : String(err)}`)
+        why = whyOf(err)
+        this.deps.log?.(`[crossHost] no linked copy of ${project.name}: ${why}`)
       }
     }
-    return this.placeByPath(callerCwd, callerWorkRoot, callerEnv)
+    const byPath = this.placeByPath(callerCwd, callerWorkRoot, callerEnv)
+    if (!byPath.cwdNote || !project) return byPath
+    return { ...byPath, ...(why ? { cwdNote: `${why}; ${byPath.cwdNote}` } : {}), lost: { repo: folderName(project.workspacePath), ...(why ? { why } : {}) } }
   }
 
   /** Where a thread for a caller's path works here, and the project that is, if any. */
@@ -1543,6 +1547,10 @@ export class CrossHostThreads {
       placed.cwd = from.cwd
       notes = from.notes
     }
+    // Never outside every repo and with no job: the caller hears it in the words a thread of a job hears.
+    // A repo with no project of its own sends none: its workspace alone says the caller works in one.
+    const lost = placed.lost ?? (placed.cwdNote && caller.workspace ? { repo: folderName(args.cwd) } : null)
+    if (lost) throw new Error(noCopyWords(this.hereName(), lost.repo, lost.why))
     const planPath =
       args.planPath && (args.threadType === 'implementation' || args.threadType === 'orchestration')
         ? (this.mapPath(args.planPath, args.workRoot, caller.environmentId) ?? undefined)
@@ -1710,7 +1718,7 @@ export class CrossHostThreads {
       throw new Error('refused: the start names another repo as its own')
     // By the link id its host stamped the caller with, never one the start names beside it.
     const starter = said ? { host: caller.environmentId, workspaceId: caller.workspace!.id, linkId: caller.workspace!.linkId ?? null } : undefined
-    if (!code) throw new Error(`${this.hereName()} has no copy of that repo (${link.workspaceId}); start the thread on one that has it, or ask him to open the repo there first`)
+    if (!code) throw new Error(noCopyWords(this.hereName(), link.workspaceId))
     if (!starter && link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
     const target = sideOf(facts, code)
     // This host's rows are a copy of the job host's, which can lag his unlink while this start was on its way: the job

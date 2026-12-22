@@ -17,8 +17,8 @@
  *  - a box thread in a project mac has no copy of calls app.startThread
  *    with environmentId mac: mac creates the copy in its linked workspace,
  *    stamps the box's link id on it, and the thread lands in it (projectId
- *    set); a second start reuses the copy; a box workspace mac has no
- *    checkout of still starts in mac's work root with cwdNote
+ *    set); a second start reuses the copy; a start from a box workspace mac has no
+ *    checkout of, with nothing to clone, is refused and says why
  *  - a settings edit on the box (the home) reaches mac's copy; a mac edit of
  *    the linked project lands on the box and mac's copy follows; with the
  *    box down the mac edit is refused naming the host; a project made on mac
@@ -306,8 +306,8 @@ try {
   const alphaCopies = (await projectsOf(mac)).filter((p) => p.name === 'alpha')
   check('a second start reuses the copy', typeof again === 'object' && alphaCopies.length === 1 && (await sessionsOf(mac)).find((s) => s.id === again.threadId.split(':')[1])?.projectId === macAlpha?.id, JSON.stringify(alphaCopies))
   const boxOnlyCaller = await rpc<Meta>(box, 'session.create', { provider: 'claude', projectId: boxOnlyProject.id, title: 'boxonly thread', threadType: 'chat', permission: 'auto' })
-  const missing = await rpc<{ cwd: string; cwdNote?: string } | string>(box, 'app.startThread', { sessionId: boxOnlyCaller.id, environmentId: macId, threadType: 'chat', provider: 'claude', firstMessage: 'x' })
-  check("a workspace mac has no checkout of starts in mac's work root and says so", typeof missing === 'object' && missing.cwd === mac.work && !!missing.cwdNote?.includes('no checkout'), JSON.stringify(missing))
+  const missing = await rpc<unknown>(box, 'app.startThread', { sessionId: boxOnlyCaller.id, environmentId: macId, threadType: 'chat', provider: 'claude', firstMessage: 'x' }).catch((err: unknown) => String(err))
+  check('a start into a workspace mac has no checkout of, with nothing to clone, is refused and says why', typeof missing === 'string' && missing.includes('has no copy of that repo'), JSON.stringify(missing))
 
   // ── 4. settings live on the box ───────────────────────────────────────
   await rpc(box, 'project.setPreamble', { projectId: boxProject.id, preamble: 'rules from the box', enabled: true })

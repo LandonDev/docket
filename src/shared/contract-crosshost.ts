@@ -851,7 +851,7 @@ export interface ThreadStartResult {
   projectId: string | null
   /** Set when the host made it a Work thread (a `work` start). */
   scope?: 'work'
-  /** Set when the box path had no checkout on the Mac and the thread started in the Mac's work root instead. */
+  /** How its folder came to be there: a clone made for it, a local copy where a worktree failed; or, for a subagent and a thread of no repo, that no checkout was there and it runs in the work root. */
   cwdNote?: string
   /** A batch's start the host took and is still placing (crossHostThreads.ts `underChildId`): kept there under its id,
    *  listed as `starting` until made. Absent from an older host, which answers once it has made the thread. */

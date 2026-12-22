@@ -2208,13 +2208,24 @@ describe('CrossHostThreads: the linked project', () => {
     expect(registry.get(r.sessionId)).toMatchObject({ parentId: 'box-thread', projectId: l.projects[0].id })
   })
 
-  it('no checkout here: the path logic decides as before, a note and no project', async () => {
+  it('no copy here and nothing to clone it from: a start is refused in the words a job thread hears, and nothing is made', async () => {
     const l = linker([])
-    const { svc } = service({ ensureLinked: l.ensure, exists: () => false })
-    const r = (await svc.handle('thread.start', { caller, args: linkedArgs }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
+    const { svc, registry } = service({ ensureLinked: l.ensure, exists: () => false })
+    await expect(svc.handle('thread.start', { caller, args: linkedArgs }, ctx)).rejects.toThrow(
+      /^that computer has no copy of that repo \(alpha: no copy of alpha at .*no GitHub repo on record to clone it from.*\); start the thread on one that has it, or ask him to open the repo there first$/
+    )
     expect(l.projects).toEqual([])
-    expect(r.projectId).toBeNull()
-    expect(r.cwd).toBe('/Users/landon/IdeaProjects')
+    expect(registry.sessions.size).toBe(0)
+    // A repo with no project of its own: its workspace says the caller works in one.
+    await expect(svc.handle('thread.start', { caller: { ...caller, workspace: { id: 'w9' } }, args: { ...startArgs, cwd: '/srv/agents/work/lone' } }, ctx)).rejects.toThrow('that computer has no copy of that repo (lone); start the thread on one that has it')
+    expect(registry.sessions.size).toBe(0)
+  })
+
+  it('a subagent sent to a computer with no copy still runs there, in its work root, and says so: it may need that computer and not the repo', async () => {
+    const { svc } = service({ ensureLinked: linker([]).ensure, exists: () => false })
+    const args = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 'look', title: 'look', useWorktree: false, cwd: facts.cwd, workRoot: '/srv/agents/work', project: facts }
+    const r = (await svc.handle('thread.spawn', { caller, args }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
+    expect(r).toMatchObject({ projectId: null, cwd: '/Users/landon/IdeaProjects' })
     expect(r.cwdNote).toContain('no checkout for /srv/agents/home/.temp-code/worktrees/alpha')
   })
 
@@ -2249,14 +2260,12 @@ describe('CrossHostThreads: the linked project', () => {
     expect(registry.get('kid000000031')).toMatchObject({ projectId: l.projects[0].id })
   })
 
-  it("D3: a clone that fails starts in the work root, as before, with the clone's words first", async () => {
+  it("D3: a clone that fails starts nothing, and the refusal has the clone's words", async () => {
     const l = linker([], { repo: async () => Promise.reject(new Error('no GitHub sign-in on this computer')) })
-    const { svc } = service({ ensureLinked: l.ensure, exists: () => false })
+    const { svc, registry } = service({ ensureLinked: l.ensure, exists: () => false })
     const args = { ...linkedArgs, project: { ...facts, workspaceGithubRepo: 'LandonDev/alpha' } }
-    const r = (await svc.handle('thread.start', { caller, args }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
-    expect(r.projectId).toBeNull()
-    expect(r.cwd).toBe('/Users/landon/IdeaProjects')
-    expect(r.cwdNote).toMatch(/^could not clone LandonDev\/alpha into \/Users\/landon\/IdeaProjects\/alpha: no GitHub sign-in on this computer; this host has no checkout/)
+    await expect(svc.handle('thread.start', { caller, args }, ctx)).rejects.toThrow('could not clone LandonDev/alpha into /Users/landon/IdeaProjects/alpha: no GitHub sign-in on this computer')
+    expect(registry.sessions.size).toBe(0)
   })
 
   it('a refused start makes no copy', async () => {
