@@ -16,6 +16,7 @@ vi.mock("./tcserver/store", async (importOriginal) => ({
 vi.mock("./tcserver/workspaces", () => ({ useWorkspaceCatalog: () => ({ projects: [], workspaces: [] }) }));
 
 import { registry } from "./connection/registry";
+import { DEGRADED_GRACE_MS } from "./connection/degraded";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus } from "./connection/types";
 import { resetHostFactsForTest, takeAnswer, takeOwn } from "./hostFacts";
 import { hostStatesKey } from "./hostState";
@@ -79,7 +80,10 @@ beforeEach(() => {
   commits = 0;
   h.sessions = [];
 });
-afterEach(cleanup);
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 
 describe("a host-facts push and a far computer's retry", () => {
   it("draw no thread pane whose link is fine", () => {
@@ -113,8 +117,8 @@ describe("a host-facts push and a far computer's retry", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     act(() => takeAnswer("env_box", answer));
     setStatus("env_box", { ...IDLE_STATUS, transport: "connecting" });
-    // Past the link's 1.5 s grace, which reads a drop as open.
-    vi.setSystemTime(Date.now() + 2_000);
+    // Past the link's grace, which reads a drop as open.
+    vi.setSystemTime(Date.now() + DEGRADED_GRACE_MS + 1);
     const before = hostStatesKey();
     expect(before).toContain("Connecting to the box…");
     loadPush(1);
@@ -125,6 +129,5 @@ describe("a host-facts push and a far computer's retry", () => {
     // Connecting… becomes Reconnecting…: the board's rows read again (they read the statuses map until now).
     setStatus("env_box", { ...IDLE_STATUS, transport: "reconnecting" });
     expect(hostStatesKey()).toContain("Reconnecting to the box…");
-    vi.useRealTimers();
   });
 });
