@@ -282,6 +282,40 @@ describe('app_start_thread, placed by load', () => {
     expect(out.created).toEqual([])
   })
 
+  it('a second computer takes a start the first one refused; with both refusing it runs here and says who did not take it', async () => {
+    const BOOK = `env_${'c'.repeat(22)}`
+    const two = (bookTakes: boolean) => {
+      const w = world()
+      // Two far computers serve the start; placement offers the mini first, then the MacBook.
+      setPeerCatalogs({
+        get: (id: string) =>
+          id === MINI || id === BOOK ? { claude: { id: 'claude', label: 'Claude', defaultModel: HERE_DEFAULT, models: [HERE_DEFAULT, 'claude-fable-5-2'].map((m) => ({ id: m, label: m, reasoning: ['high', 'xhigh', 'max'], defaultReasoning: 'high' })) } } : null,
+        probedRows: () => []
+      } as never)
+      w.far.hostsOnline = () => [{ id: MINI, name: 'Mac mini', alias: 'mac' }, { id: BOOK, name: 'MacBook Pro', alias: null as never }]
+      w.far.placeBalanced = vi.fn(async (start: { project: string | null; serves: (host: string) => boolean }) => {
+        const host = [MINI, BOOK].find((id) => start.serves(id))
+        return host ? { host, why: `${host === MINI ? 'Mac mini' : 'MacBook Pro'}: The box is at 97% memory` } : null
+      })
+      w.far.startThread = async (_caller: SessionMeta, host: string, args: Record<string, unknown>) => {
+        if (host === MINI || !bookTakes) throw new Error('takes no more threads from this computer')
+        w.started.push({ host, ...args })
+        return { threadId: `${BOOK}:t9`, title: String(args.title ?? 't'), host: BOOK }
+      }
+      return w
+    }
+    const second = two(true)
+    expect(await appStartThread(second.reg, member, build)).toMatchObject({ threadId: `${BOOK}:t9`, host: BOOK, placed: 'MacBook Pro: The box is at 97% memory' })
+    expect(second.started.map((s) => s.host)).toEqual([BOOK])
+    expect(second.created).toEqual([])
+    expect(second.notices).toEqual([{ id: master.id, message: 'Started "Build the mover" on MacBook Pro: The box is at 97% memory.' }])
+    const neither = two(false)
+    expect(await appStartThread(neither.reg, member, build)).toMatchObject({ threadId: 'here-1', placed: 'this computer: Mac mini and MacBook Pro did not take the start' })
+    expect(neither.created).toHaveLength(1)
+    expect(neither.far.placeBalanced).toHaveBeenCalledTimes(2)
+    expect(neither.notices).toEqual([])
+  })
+
   it('a start set to this computer with a need keeps both: refused when this computer lacks the need, here when it has it', async () => {
     const w = world()
     Object.assign(w.far, { lacksHere: (needs: readonly string[]) => (needs.includes('xcode') ? 'this computer does not have xcode' : null) })

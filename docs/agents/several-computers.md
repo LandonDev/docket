@@ -1116,7 +1116,7 @@ build thread that names no computer and no need is placed by the app, not by the
   owns: those start as before. A plan, a report and a look stay with their master, which reads their file here, and so does a
   computer-use thread (`role: "computer"`), which works the screen of the computer its starter is on. A
   helper (`spawn_agent` with nothing named) stays with its parent, whose worktree it reads; on a host short of
-  memory the running cap holds it ("Waiting for memory").
+  memory the running cap holds it ("Waiting for memory"), and nothing else holds it for load.
 - **Among which computers.** `CrossHostAgents.placeBalanced`: this computer, and each of his own reachable from here
   whose `checkouts` fact holds the project's link id and whose catalog serves the same start: the start is resolved
   here first (the master's recipe laid on it), and another computer takes it only with that provider, model, effort
@@ -1140,7 +1140,9 @@ build thread that names no computer and no need is placed by the app, not by the
   because the app chose that computer and the caller did not, the refusal is not the call's: the next open
   computer is asked once (never the one that refused), and then the start runs here, its answer's `placed` naming
   who did not take it ("this computer: Mac mini did not take the start"; the host's log keeps the refusal). A
-  thread taken out of the batch while its answer was on the way stays out. A starter that already holds its 64 threads on other
+  thread taken out of the batch while its answer was on the way stays out. All this holds for a refusal at the call:
+  a computer that answered `starting` and refuses later reports that to the starter as any far start does, and the
+  thread is not started again elsewhere by itself. A starter that already holds its 64 threads on other
   computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is still refused in words.
 - **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
   the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one notice in its
@@ -1160,8 +1162,9 @@ master's line), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.
 whole would take more than about four hours, land placement by load (points 1, 3's line and 5) first and the mover
 second, as two branches." This is the first. The second (`r11-load-balance-mover`) holds: a resting thread moved
 off a tight computer to one with room (`hasRoom`, once per thread per 15 minutes, never back unless the two swap
-states), a thread's next turn held on a tight box while another is open, a new helper queued with its reason while
-its computer is tight by the table (today the running cap holds it on memory alone), and the board's line for
+states), a thread's next turn held on a tight box while another is open, the brief's rule for a new heavy child on a
+tight computer (weighed there against "work with nowhere else to go runs": a helper may never be held on load
+alone), a start refused after its computer had answered `starting` started again elsewhere, and the board's line for
 where a batch's threads run and which computer is tight. Until it lands, threads started while the box had room
 stay on it.
 
