@@ -40,7 +40,7 @@ import { ActivitySection } from "./threads/ActivitySection";
 import { computerChunk, workOutboxChunk } from "./chunks";
 import { resultsListed, useResults } from "../work/outbox/results";
 import { isJobThread, useWorkSession } from "../lib/workRow";
-import { useShownRepo, useThreadRepos, type ThreadRepo } from "../lib/openedRepos";
+import { ownCheckoutName, useShownRepo, useThreadRepos, type ThreadRepo } from "../lib/openedRepos";
 import { OWN_CHECKOUT, RepoHead } from "../chrome/rail/RepoHead";
 import { FleetList } from "./threads/fleet/FleetPanel";
 import { NotesBody } from "./threads/NotesPanel";
@@ -399,10 +399,9 @@ function SectionBody({
 }: RightPanelProps & { section: Section; project: ProjectMeta | undefined; workspace: WorkspaceMeta | undefined; repos: readonly ThreadRepo[]; ownCheckout: boolean }) {
   const repo = useShownRepo(session.id, repos, ownCheckout) ?? undefined;
   const cwd = repo?.cwd ?? project?.cwd ?? workspace?.path ?? session.cwd;
-  const ownRepo = useWorkspaces().find((w) => w.id === project?.workspaceId && w.environmentId === project?.environmentId) ?? workspace;
   const place = repos.length ? (
     <RepoHead
-      choices={[...(ownCheckout ? [{ id: OWN_CHECKOUT, name: ownRepo?.name ?? project?.name ?? "" }] : []), ...repos.map((r) => ({ id: r.linkId, name: r.name }))]}
+      choices={[...(ownCheckout ? [{ id: OWN_CHECKOUT, name: ownCheckoutName(session) }] : []), ...repos.map((r) => ({ id: r.linkId, name: r.name }))]}
       value={repo?.linkId ?? OWN_CHECKOUT}
       tip={!repo ? undefined : repo.mode === "read" ? "Read only" : `Lands on ${repo.target}`}
       onPick={(id) => rightPanel.set(session.id, { repo: id === OWN_CHECKOUT ? "" : id })}

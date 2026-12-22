@@ -163,10 +163,15 @@ describe("a thread that opened a repo", () => {
     // Named before any read, and still there once the read fails.
     expect(screen.getByRole("button", { name: "Repo Site" })).toBeTruthy();
     expect(await screen.findByText("Couldn't read the changes")).toBeTruthy();
+    expect(screen.queryByText("Against main")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Repo Site" }));
     fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Api" }));
     const next = await screen.findByRole("button", { name: "Repo Api" });
     await waitFor(() => expect(document.activeElement).toBe(next));
+    // The read lands: the same control, still holding the keyboard.
+    await screen.findByText("Against main");
+    expect(document.activeElement).toBe(next);
+    expect(next.isConnected).toBe(true);
   });
 
   it("opens the panel on the repo that holds the changed files, and names the repos an Undo reaches", () => {
@@ -183,7 +188,7 @@ describe("a thread that opened a repo", () => {
     expect(rightPanel.get("code").repo).toBe("l-site");
     showRepoHolding("code", ["/repos/code/c.ts"]);
     expect(rightPanel.get("code").repo ?? "").toBe("");
-    expect(checkoutNames("code", ["/repos/code/c.ts", site])).toEqual(["its own checkout", "Site"]);
+    expect(checkoutNames("code", ["/repos/code/c.ts", site])).toEqual(["Code", "Site"]);
   });
 
   it("knows whose a file is: the checkout's root and computer for a repo file, the job's otherwise", () => {

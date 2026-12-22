@@ -51,11 +51,13 @@ const rawRepos = (id: string | null | undefined): SessionRepo[] => {
   return meta ? reposOpenTo(meta, (each) => sessionStore.metaOf(each)) : [];
 };
 
+const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? "Repo";
+
 const named = (repo: SessionRepo, environmentId: string, workspaces: readonly WorkspaceMeta[]): ThreadRepo => ({
   ...repo,
   environmentId,
   // The repo's own name: two projects of one repo are never both open to a thread.
-  name: workspaces.find((w) => w.id === repo.workspaceId && w.environmentId === environmentId)?.name ?? repo.base.split(/[\\/]/).filter(Boolean).at(-1) ?? "Repo",
+  name: workspaces.find((w) => w.id === repo.workspaceId && w.environmentId === environmentId)?.name ?? folderName(repo.base),
 });
 
 export function threadRepos(id: string | null | undefined): readonly ThreadRepo[] {
@@ -128,7 +130,16 @@ export function showRepoHolding(id: string, paths: readonly string[]): void {
 export function checkoutNames(id: string, paths: readonly string[]): string[] {
   const repos = threadRepos(id);
   const names = repos.filter((r) => paths.some((p) => inside(p, r.cwd))).map((r) => r.name);
-  return repos.length && paths.some((p) => !repos.some((r) => inside(p, r.cwd))) ? ["its own checkout", ...names] : names;
+  const meta = sessionStore.metaOf(id);
+  return repos.length && meta && paths.some((p) => !repos.some((r) => inside(p, r.cwd))) ? [ownCheckoutName(meta), ...names] : names;
+}
+
+/** A code thread's own checkout by its repo's name, as RepoHead lists it. */
+export function ownCheckoutName(thread: { environmentId: string; projectId?: string | null; workspaceId?: string | null; cwd: string }): string {
+  const { projects, workspaces } = workspaceStore.getSnapshot();
+  const here = <T extends { environmentId: string }>(row: T): boolean => row.environmentId === thread.environmentId;
+  const workspaceId = projects.find((p) => p.id === thread.projectId && here(p))?.workspaceId ?? thread.workspaceId;
+  return workspaces.find((w) => w.id === workspaceId && here(w))?.name ?? folderName(thread.cwd);
 }
 
 let index: { metas: readonly SessionMeta[]; checkouts: { cwd: string; environmentId: string; readOnly: boolean }[] } | null = null;
