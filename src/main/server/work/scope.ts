@@ -15,7 +15,7 @@ import { rowOf } from './sessionRow'
 import { codeSideIs, keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { scopeLinks } from './links/rows'
 import { MSFORM_UNATTENDED_WITHHELD } from '@shared/work/msforms'
-import { everyThreadOf } from '../fleet/everyThread'
+import { readGate, type KeptJob } from '../fleet/keptJobs'
 
 export { notItsProjectWords, notLinkedWords } from './links/rule'
 
@@ -302,7 +302,7 @@ export type Reach = 'words' | { job: string } | 'state'
 /** Who reads: a thread of this host, or one of another host, described by its host (the peer the call came from), its
  *  fence and its workspace there (`CrossHostCaller`: `fenced` and `workspace` as its host stamped the caller; absent
  *  from an older host: not fenced, and no workspace, so no grant). */
-export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean; workspace?: { id: string; linkId?: string | null }; routine?: boolean; ownLine?: boolean }
+export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean; workspace?: { id: string; linkId?: string | null }; routine?: boolean; job?: KeptJob | null }
 
 /** The job a thread inside the Work fence belongs to, as a link names it: a Work thread's own workspace here; a marked
  *  code thread's, the job its mark names (`linkFrom`, on the host the mark names). Null for a source outside the fence,
@@ -353,7 +353,7 @@ function readerSide(facts: ScopeFacts, reader: Reader): LinkSide | null {
  * `reach`, with a grant this host reads from a copy confirmed by the job's own host (A R9-S2): a marked thread's job
  * on another host may have been unlinked there while this host was out of reach, so its words go to a reader outside
  * the fence only once that host says the link stands (`checkLinked` with `confirm`, one bounded pull). Not asked, or
- * not linked: its state. Every other answer is `reach`'s own. The links alone: Read every Work thread is `readReach`'s.
+ * not linked: its state. Every other answer is `reach`'s own. The links alone: what a read gives beyond them is `readAnswer`'s.
  */
 export async function reachConfirmed(
   facts: ScopeFacts,
@@ -381,76 +381,149 @@ export async function reachConfirmed(
   return found === 'linked' ? reached : 'state'
 }
 
+/** One pull of a job's host, shared by every thread one list or search judges. */
+export function pullOnce(ask: ((host: string) => Promise<readonly { host: string }[] | null>) | null): typeof ask {
+  if (!ask) return null
+  const asked = new Map<string, ReturnType<typeof ask>>()
+  return (host) => asked.get(host) ?? asked.set(host, ask(host)).get(host)!
+}
+
+/** Why a read is refused, for the words a model hears (`readRefusal`). */
+export type ReadWhy = { why: 'mail-chat-reader' | 'routine' | 'mail-chat'; job?: string } | { why: 'kept' | 'unasked'; job: string }
+/** What a read gives, and why it gives nothing. */
+export type ReadAnswer = { reach: Exclude<Reach, 'state'> } | ({ reach: 'state' } & ReadWhy)
+
 /**
- * What a model READING a thread may have of it: `reachConfirmed`, then Read every Work thread (`everyThreadGrant`).
- * Only the read sites call it (app_read_thread, app_list_threads, app_search_threads here; thread.fleet's for another
- * computer); a write, start, seed, hold or a parent's wait on its own child asks `reachConfirmed`, and
- * everyThreadReach.test.ts pins the callers.
+ * WHO READS WHAT (docs/agents/workspace-links.md "Who reads what"): every thread he started, and the threads and
+ * helpers under it, reads every thread of his. A plain code thread gives its words; one that carries a job gives them
+ * under the line naming the job, and to its own job's threads as they are. What still holds:
+ * - a job he keeps to itself (fleet/keptJobs.ts; Purdue from the start) is read by its own threads and, under the line,
+ *   by those of the repos he linked to it; one whose home cannot say is read the same way;
+ * - a mail chat reads nothing, and is read as a kept job's thread is;
+ * - a thread a routine may sit above keeps the older reach (its own job, the links), and has no words of a job in
+ *   `UNATTENDED_WITHHELD` that is not its own.
+ * Only the read sites ask it (app_read_thread, app_list_threads and its search here, thread.fleet's and thread.events'
+ * for another computer, a master's sister): a write, start, seed, hold, or a parent's wait on its own child asks
+ * `reachConfirmed`, and readTable.test.ts pins the callers. The computer that holds the thread asks it, never the reader's.
  */
-export async function readReach(
+export async function readAnswer(
   facts: ScopeFacts,
   reader: Reader,
   thread: SessionMeta,
   pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
-): Promise<Reach> {
-  const reached = await reachConfirmed(facts, reader, thread, pull)
-  if (reached !== 'state' || !fencedSession(thread)) return reached
-  const grant = await everyThreadGrant(facts, reader)
-  return grant ? everyThreadSees(facts, grant, thread) : 'state'
+): Promise<ReadAnswer> {
+  const { at, job, fence } = readerOf(facts, reader)
+  const gate = readGate()
+  if (at && gate?.mailChat(at.id)) return { reach: 'state', why: 'mail-chat-reader' }
+  const routine = 'session' in reader ? routineMayRun(facts, reader.session.id) : reader.routine !== false
+  if (!fencedSession(thread)) {
+    // A routine's thread inside the fence reads the plain threads its links let it, on this computer alone.
+    if (!fence || !routine || (at && withinFence(facts, at, thread, 'read'))) return { reach: 'words' }
+    return { reach: 'state', why: 'routine' }
+  }
+  const its = jobOfThread(facts, thread)
+  // Its own job's threads, on any computer; two Work Chats of this one count as one.
+  if (job ? its.job && sameKeptJob(job, its.job) : at && sessionScopeOf(at) === 'work' && sameScope(facts, at, thread)) return { reach: 'words' }
+  const mail = !gate || gate.mailChat(thread.id)
+  const kept = routine || mail ? null : its.job ? await gate.keeps(its.job) : false
+  if (kept === false) return { reach: { job: its.name } }
+  // The older reach is left: across a link he made. A thread that carries another job never has it, a routine's apart.
+  const linked = fence && !(routine && at) ? 'state' : await reachConfirmed(facts, reader, thread, pull)
+  if (linked !== 'state' && !(routine && UNATTENDED_WITHHELD.includes(its.job?.sector ?? ''))) return { reach: { job: its.name } }
+  if (routine) return { reach: 'state', why: 'routine', job: its.name }
+  if (mail) return { reach: 'state', why: 'mail-chat', job: its.name }
+  return { reach: 'state', why: kept === null ? 'unasked' : 'kept', job: its.name }
 }
-
-/** A reader of a workspace he turned Read every Work thread on for: whether a routine runs above it. */
-export interface EveryThreadGrant {
-  routine: boolean
-}
-
-/** The jobs whose threads' words a routine's thread never reads through the switch: Purdue's, by the rule that keeps
- *  its form and poll answers from routine threads (msforms.ts; meet/withhold.ts holds the same list, everyThreadReach.test.ts). */
-export const EVERY_THREAD_UNATTENDED_WITHHELD: readonly string[] = MSFORM_UNATTENDED_WITHHELD
 
 /**
- * Read every Work thread (fleet/everyThread.ts, docs/agents/workspace-links.md "Read every Work thread"): a reader
- * outside the fence whose own workspace he turned the switch on for, as the box says now, and whose whole line sits in
- * that workspace (`ownLine`): a thread a thread of another workspace started there has no grant. A fenced reader (a
- * Work thread, or a code thread a job started, and its subagents and starts with it) never has it; nor does a reader
- * from another host whose host does not say it is unfenced and of its workspace's own line. Null: no grant.
+ * Whether `reader` may read `thread` as far as this computer knows without asking another: for the name a line the
+ * host writes by itself gives it (a settle, news, an expected time, a run record). Its words stay out of those by
+ * `wordsReach`; the title of a thread the reader may open is said.
  */
-export async function everyThreadGrant(facts: ScopeFacts, reader: Reader): Promise<EveryThreadGrant | null> {
-  const every = everyThreadOf()
-  if (!every) return null
-  if ('session' in reader) {
-    if (fencedSession(reader.session)) return null
-    const w = workspaceOfSession(facts, reader.session)
-    if (!w || !ownLine((id) => facts.session(id), (s) => workspaceOfSession(facts, s)?.id, reader.session.id)) return null
-    if (!(await every.granted({ host: hostOf(facts), workspace: { id: w.id, linkId: w.linkId ?? null } }))) return null
-    return { routine: routineRunUp((id) => facts.session(id), reader.session.id) !== null }
-  }
-  if (reader.fenced !== false || !reader.workspace || reader.ownLine !== true) return null
-  if (!(await every.granted({ host: reader.host, workspace: reader.workspace }))) return null
-  return { routine: reader.routine !== false }
+export function readsNow(facts: ScopeFacts, reader: SessionMeta, thread: SessionMeta): boolean {
+  const gate = readGate()
+  if (gate?.mailChat(reader.id)) return false
+  if (!fencedSession(thread)) return true
+  const its = jobOfThread(facts, thread)
+  const own = readerOf(facts, { session: reader }).job
+  if (own && its.job && sameKeptJob(own, its.job)) return true
+  if (routineMayRun(facts, reader.id)) return false
+  return opensNow(facts, thread) || (!fencedSession(reader) && !!its.job && its.job.host === hostOf(facts) && reach(facts, { session: reader }, thread) !== 'state')
 }
 
-/** What a granted reader has of a fenced thread: its words under the line naming its job; a routine's thread, a
- *  withheld job's, or one whose job has no sector this host can name, state alone. */
-export function everyThreadSees(facts: ScopeFacts, grant: EveryThreadGrant, thread: SessionMeta): Reach {
-  const job = everyThreadJob(facts, thread)
-  if (grant.routine && (!job.sector || EVERY_THREAD_UNATTENDED_WITHHELD.includes(job.sector))) return 'state'
-  return { job: job.name }
+/** Whether his threads read `thread` with no link, as last heard (`readsNow`): what its host tells the one that started it (`CrossHostThreadState.open`). */
+export function opensNow(facts: ScopeFacts, thread: SessionMeta): boolean {
+  if (!fencedSession(thread)) return true
+  const gate = readGate()
+  if (!gate || gate.mailChat(thread.id)) return false
+  const { job } = jobOfThread(facts, thread)
+  return !job || gate.keptNow(job) === false
 }
 
-/** A fenced thread's job by name, and its sector: undefined when this host cannot say it. */
-function everyThreadJob(facts: ScopeFacts, thread: SessionMeta): { name: string; sector: string | null | undefined } {
+/** The jobs whose threads' words a routine's thread of another job never reads: Purdue's, by the rule that keeps its
+ *  form and poll answers from routine threads (msforms.ts; meet/withhold.ts holds the same list, readTable.test.ts). */
+export const UNATTENDED_WITHHELD: readonly string[] = MSFORM_UNATTENDED_WITHHELD
+
+/** A reader as the rule reads it: its row when it is here, the job it carries, and whether it carries the fence. */
+function readerOf(facts: ScopeFacts, reader: Reader): { at: SessionMeta | null; job: KeptJob | null; fence: boolean } {
+  if ('session' in reader) return { at: reader.session, job: fencedSession(reader.session) ? jobOfThread(facts, reader.session).job : null, fence: fencedSession(reader.session) }
+  return { at: null, job: reader.fenced ? (reader.job ?? null) : null, fence: reader.fenced === true }
+}
+
+/** One job, however each side names it: by its sector (one home a sector), else by its home and its id there. */
+const sameKeptJob = (a: KeptJob, b: KeptJob): boolean =>
+  (!!a.sector && a.sector === b.sector) || (!!a.workspaceId && a.host === b.host && a.workspaceId === b.workspaceId)
+
+/** The job a thread inside the fence carries, by its home, and its name; null for a Work Chat or a Work thread whose workspace is gone. */
+export function jobOfThread(facts: ScopeFacts, thread: SessionMeta): { job: KeptJob | null; name: string } {
   if (sessionScopeOf(thread) === 'work') {
     const home = workHomeOfSession(facts, thread)
-    if (home === 'chat') return { name: 'Work Chats', sector: undefined }
-    if (home === 'orphan') return { name: 'a Work thread', sector: undefined }
-    return { name: home.name, sector: home.sector ?? null }
+    if (home === 'chat') return { job: null, name: 'Work Chats' }
+    if (home === 'orphan') return { job: null, name: 'a job that is no longer here' }
+    const sector = home.sector ?? null
+    return { job: home.home ? { host: home.home, workspaceId: null, sector } : { host: hostOf(facts), workspaceId: home.id, sector }, name: home.name }
   }
   const mark = thread.linkFrom
-  if (!mark) return { name: 'a Work thread', sector: undefined }
+  if (!mark) return { job: null, name: 'a job' }
   const here = mark.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === mark.workspaceId) : undefined
   const row = linksOf(facts).find((l) => l.workHost === mark.host && l.workWorkspaceId === mark.workspaceId)
-  return { name: linkedWorkspaceName(facts, mark, 'work'), sector: here ? (here.sector ?? null) : row ? row.workSector : undefined }
+  return { job: { host: mark.host, workspaceId: mark.workspaceId, sector: here?.sector ?? mark.projectSector ?? row?.workSector ?? null }, name: linkedWorkspaceName(facts, mark, 'work') }
+}
+
+/**
+ * Whether a routine may run above a thread: its own run, one above it by parent or starter, or a line this host cannot
+ * follow. A thread another computer started is followed there, and its word is kept here (`ReadGate.startedClean`).
+ */
+export function routineMayRun(facts: Pick<ScopeFacts, 'session'>, sessionId: string): boolean {
+  let at = facts.session(sessionId)
+  for (let hops = 0; hops <= 32; hops++) {
+    if (!at || at.routineRunId) return true
+    if (readGate()?.startedClean(at.id)) return false
+    if (!at.parentId && at.farStarter) return at.farStarter !== 'clean'
+    const up = at.parentId ?? at.startedBy
+    if (!up) return false
+    at = facts.session(up)
+  }
+  return true
+}
+
+/** His switch on a job, as the settings name it (`job.keepThreads`, lib/settings/map.ts). */
+export const KEEP_THREADS_TITLE = 'Keep threads to this job'
+
+/** Why a read of a thread is refused, after "thread X", in the words a model hears: the job and the switch by name. */
+export function readRefusal(a: ReadWhy): string {
+  switch (a.why) {
+    case 'kept':
+      return `is in ${a.job}, and "${KEEP_THREADS_TITLE}" is on in that job's settings: only its own threads and those of the repos linked to it read it. He turns it off there`
+    case 'unasked':
+      return `is in ${a.job}, whose home computer did not say whether "${KEEP_THREADS_TITLE}" is on in that job's settings. Try again once that computer is back`
+    case 'mail-chat':
+      return `is a mail chat in ${a.job}; a mail chat is read only inside its job`
+    case 'mail-chat-reader':
+      return 'is not for a mail chat to read: it reads no other thread'
+    case 'routine':
+      return `is outside what a thread under a routine reads${a.job ? ` (it is in ${a.job})` : ''}: its own job, and what he linked to it`
+  }
 }
 
 /**
@@ -513,8 +586,6 @@ export function earlierStarts(facts: ScopeFacts, master: SessionMeta, sessions: 
 export const OUTSIDE_FENCE = "is outside this Work thread's workspace; a Work thread reaches only the threads of its own workspace and of the code workspaces linked to it"
 /** Why a code thread may not reach a Work thread: no link joins their workspaces. */
 export const OUTSIDE_LINKS = "is in a job this thread's workspace is not linked to; he links them in the job's settings"
-/** Why a code thread may not read a Work thread: no link, and no Read every Work thread for its workspace. */
-export const OUTSIDE_READ = `${OUTSIDE_LINKS}, or turns on Read every Work thread in this workspace's settings`
 
 /** The rows the rule reads, from a registry. */
 export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getProject(id: string): ProjectMeta | null; get(id: string): SessionMeta | null | undefined }): ScopeFacts => ({
@@ -1089,32 +1160,6 @@ export function writerNeedsPress(get: (id: string) => SessionMeta | null | undef
   if (answer !== null) return answer
   const writer = get(id)
   return !writer || fencedSession(writer)
-}
-
-/**
- * Whether a thread and every thread above it, by parent, starter and master, sit in one workspace (Read every Work
- * thread: the workspace he turned it on for reads, not a thread another workspace's thread started or adopted there).
- * A thread he started himself has no one above it. A line this host cannot follow to its end (a starter on another
- * host, a row gone, a loop, more than 32 threads) is not its own.
- */
-export function ownLine(get: (sessionId: string) => SessionMeta | null | undefined, workspaceOf: (s: SessionMeta) => string | null | undefined, sessionId: string): boolean {
-  const first = get(sessionId)
-  const home = first && workspaceOf(first)
-  if (!home) return false
-  const done = new Set<string>()
-  const walking = new Set<string>()
-  const up = (id: string): boolean => {
-    if (done.has(id)) return true
-    if (walking.has(id) || walking.size + done.size >= 32) return false
-    const at = get(id)
-    if (!at || at.farStarter || workspaceOf(at) !== home) return false
-    walking.add(id)
-    const own = [at.parentId, at.startedBy, at.masterId].every((above) => !above || up(above))
-    walking.delete(id)
-    done.add(id)
-    return own
-  }
-  return up(sessionId)
 }
 
 /** `get` reads a thread's row on this host. Null: no routine above it. `ROUTINE_UNKNOWN`: its line could not be followed. */

@@ -70,7 +70,7 @@ import { materialLineOf } from '@shared/forward'
 import { taskAccess } from './work/links/rows'
 import { taskReport } from './work/links/rule'
 export { taskChip } from './work/links/rule'
-import { acrossLink, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
+import { acrossLink, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, readsNow, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
 import { sharePackages } from './worktreePackages'
 import { deferredTool } from './addons/exposure'
@@ -78,7 +78,7 @@ import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRe
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
 // the host's own rule, not a pillar: it imports no pillar, not the registry and not the mount (work/scope.test.ts).
-export { acrossLink, confirmFarDesktop, everyThreadGrant, everyThreadSees, OUTSIDE_READ, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused } from './work/scope'
+export { acrossLink, confirmFarDesktop, farWorkHomeOf, fenced, hostOf, linksOf, marked, projectJob, readRefusal, readsNow, mayUseFarDesktop, notItsProjectWords, notLinkedWords, notWorkTypeWords, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, sideOf, withinFence, WORK_THREAD_TYPES, workHomeOf, workHomeOfSession, workspaceOfSession, workspacesLinked, WorkRefused, type Reach } from './work/scope'
 // A narrowed thread's rule for the app bridge (apptools.ts). work/narrowing.ts loads only the module registry, which
 // names each pillar behind a lazy loader, and asks the loaded ones inside a guard: a pillar's fault narrows the
 // thread at a call, never stops the host at boot (work/load.test.ts).
@@ -735,11 +735,11 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
         (task && (task.master.sessionId !== targetId || !access?.stillLinked(task) || reach(scopeFactsOf(reg), { session: parent }, child) !== 'words'))) {
       reg.deliverAgentReport(targetId, {
         agentId: child.id,
-        title: FENCED_TITLE,
+        title: named(parent, child),
         status: child.status,
         settle: true,
         fenced: fencedSession(child),
-        text: statusOnlyReport(child)
+        text: statusOnlyReport({ ...child, name: named(parent, child) })
       }, opts)
       continue
     }
@@ -867,7 +867,7 @@ export function refusedAgent(parent: SessionMeta, agentId: string, verb: Supervi
   if (meta.parentId) {
     const root = registry?.get(registry.rootSessionOf(meta.id))
     if (master && root && root.masterId === parent.id && !root.parentId)
-      return `refused: ${agentId} is a subagent of your batch thread "${fencedSession(root) && !fencedSession(parent) ? FENCED_TITLE : root.title}" (${root.id}); act on that thread instead (interrupt_agent stops it with its subagents, send_to_agent redirects it).`
+      return `refused: ${agentId} is a subagent of your batch thread "${named(parent, root)}" (${root.id}); act on that thread instead (interrupt_agent stops it with its subagents, send_to_agent redirects it).`
     return `refused: ${agentId} is a subagent of another thread, not yours. ${tail}`
   }
   if (meta.masterId && meta.masterId !== parent.id) return `refused: ${agentId} belongs to another master's batch. ${tail}`
@@ -884,8 +884,8 @@ const readerReach = (parent: SessionMeta, child: SessionMeta): Promise<Reach> =>
 }
 /** Why a settled wait gives no reply: the reach rule gives this reader the thread's state alone. */
 export const REACH_WITHHELD = "its words are a Work job's, and no link grants them to this thread's workspace now; its state alone"
-/** A thread's title as a read gives it: its state alone names it by its id alone, never its title (A R9-S4). */
-const titleByReach = (reached: Reach, title: string): string => (reached === 'state' ? FENCED_TITLE : title)
+/** A thread's title for `reader`'s model: its own wherever the reader may read the thread (work/scope.ts `readsNow`), else the words for one kept from it. */
+const named = (reader: SessionMeta, thread: SessionMeta): string => (registry && readsNow(scopeFactsOf(registry), reader, thread) ? thread.title : FENCED_TITLE)
 /** A read's text by its reach: as it is, under the job's line, or nothing (its state alone). */
 const underReach = (reached: Reach, text: string): string => {
   if (reached === 'state') return ''
@@ -1473,7 +1473,7 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
   const pending = pendingOf(turn)
   return JSON.stringify({
     agentId,
-    title: titleByReach(reached, meta.title),
+    title: named(registry.get(parent.id) ?? parent, meta),
     status: statusOf(meta),
     idleForSeconds: idleSeconds(agentId),
     currentTurn: {
@@ -1731,11 +1731,11 @@ export function orchListHosts(): string {
 
 export async function orchListAgents(parent: SessionMeta): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
-  // A row's title by the reach rule: a thread the caller has the state of alone is named by its id (A R9-S4).
+  // A row's title wherever the caller may read the thread (`readsNow`); one kept from it is named by its id.
   const titles = new Map<string, string>()
   const children = registry.childrenOf(parent.id)
   const held = batchOf(parent)
-  await Promise.all([...children, ...held].map(async (s) => titles.set(s.id, titleByReach(await readerReach(parent, s), s.title))))
+  for (const s of [...children, ...held]) titles.set(s.id, named(registry.get(parent.id) ?? parent, s))
   const local = children
     .map((s) => ({
       agentId: s.id,

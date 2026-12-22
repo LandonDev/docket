@@ -846,7 +846,7 @@ describe('the one reach rule: every model read of a Work thread asks it (A R6)',
     expect(after).not.toContain('40k')
     expect(after.startsWith('refused:')).toBe(true)
     // Listed to its code master with no transcript path: its words are not a file away (A R8-S1).
-    const listed = appListThreads(registry, registry.get(master.id)!, true).find((r) => r.threadId === build.id)
+    const listed = (await appListThreads(registry, registry.get(master.id)!, true)).find((r) => r.threadId === build.id)
     expect(listed).toBeDefined()
     expect(listed).not.toHaveProperty('transcript')
     // The control: a plain code build, as it is.
@@ -855,6 +855,6 @@ describe('the one reach rule: every model read of a Work thread asks it (A R6)',
     const read = (await appReadThread(registry, plain.id, registry.get(master.id)!))!
     expect(read).toContain('Parse the logs.')
     expect(read).not.toContain('Material from')
-    expect(appListThreads(registry, registry.get(master.id)!, true).find((r) => r.threadId === plain.id)).toHaveProperty('transcript')
+    expect((await appListThreads(registry, registry.get(master.id)!, true)).find((r) => r.threadId === plain.id)).toHaveProperty('transcript')
   })
 })

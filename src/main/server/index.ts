@@ -193,7 +193,7 @@ import { LinkStart } from './remote/linkStart'
 import type { HardwareSaid, IdentityCheck } from '@shared/hardware'
 import { handlePeerPull, macWriteStages } from './macWriteStage'
 import { MacBridge, handleMacBridge } from './remote/macBridge'
-import { CrossHostThreads } from './remote/crossHostThreads'
+import { CLEAN_START_PREFIX, CrossHostThreads } from './remote/crossHostThreads'
 import { hostOffers } from './remote/hostOffers'
 import { LINK_STEPS, LinkRefusals, badRequestWords, methodWord } from './remote/linkRefusals'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
@@ -260,7 +260,7 @@ import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
 import { FleetThreads, boundBoxOf, type FleetPeer } from './fleet/threads'
-import { EveryThread, setEveryThread } from './fleet/everyThread'
+import { KeptJobs, setReadGate } from './fleet/keptJobs'
 import { BranchClaimer, FleetClaims } from './fleet/claims'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
@@ -348,7 +348,7 @@ import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/cod
 import { forgetClaudeTiers, startClaudeTiers } from './drivers/claudeTiers'
 import { forgetCodexVersion, installedCodexVersion, noticeCodexFound } from './drivers/codexVersion'
 import { codexRowWarning, codexSignInFile } from './drivers/codexSignIn'
-import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors, threadDigest, threadDigestAround } from './mirror'
+import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors, INLINE_DIGEST_MAX_CHARS, threadDigest, threadDigestAround } from './mirror'
 import { batchNow, SISTER_READ_MAX_CHARS, type SisterReadDeps } from './sister/reads'
 import { Sisters } from './sister/open'
 import { sisterFiler, sisterServer } from './sister/tools'
@@ -407,6 +407,7 @@ import {
   setOrchestrationRegistry,
   setPeerCatalogs,
   farWorkHomeOf,
+  readsNow,
   confirmFarDesktop,
   scopeFactsOf,
   workHomeOfSession,
@@ -423,7 +424,7 @@ import {
   appHtmlRender,
   appLinksPropose,
   appLinkedWorkspaces,
-  appListThreadsRead,
+  appListThreads,
   appReadThread,
   appNoteDecision,
   appPostStatus,
@@ -457,6 +458,7 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
+import { narrowedAbove } from './work/narrowing'
 import { fencedSession, workAdmissionFor, wordsReach, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
@@ -2055,7 +2057,7 @@ export async function startServer(
   // and branch (fleet/claims.ts).
   const fleetBox = (): string | null => peers.all().find((l) => l.connected && l.build?.platform === 'linux')?.id ?? null
   // The box by its binding (fleet/threads.ts `boundBoxOf`, as layoutSync's `accepts`): whose thread.fleet a computer
-  // answers, and where it asks Read every Work thread.
+  // answers, and where it asks whether a job keeps its threads (fleet/keptJobs.ts).
   const boundBox = (): string | null =>
     boundBoxOf(peers.all().map((l) => ({ id: l.id, connected: l.connected, headless: !!l.build?.headless })), {
       isBox: isHeadless(),
@@ -2079,7 +2081,8 @@ export async function startServer(
     projectLinkId: (id) => (id ? (registry.getProject(id)?.linkId ?? null) : null),
     search: async (query, sessionIds) =>
       (await store.searchEvents({ query, sessionIds, perThread: true, limit: FLEET_HITS_MAX })).hits.map((h) => ({ sessionId: h.sessionId, snippet: h.snippet, ts: h.ts })),
-    digest: (meta) => ({ digest: registry.sisterOf(meta.id) ? '' : cappedThreadDigest(registry, meta) }),
+    digest: (meta, seq) => ({ digest: registry.sisterOf(meta.id) ? '' : seq === undefined ? cappedThreadDigest(registry, meta) : threadDigestAround(registry, meta, seq, INLINE_DIGEST_MAX_CHARS) }),
+    keptJob: (from, job) => keptJobs.answer(from, job),
     selfTarget: () => (isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
     ...(isHeadless() ? { peers: fleetPeers } : {}),
     call: (envId, caller, args, deadlineMs) => hostLinks.call(envId, 'thread.fleet', { caller, args }, deadlineMs),
@@ -2091,26 +2094,24 @@ export async function startServer(
     sectorOf: (session) => workspaceOfSession(scopeFactsOf(registry), session)?.sector ?? null
   })
   setAppFleet(fleetThreads)
-  // Read every Work thread (fleet/everyThread.ts): his list on the box; every other computer asks it at each read.
-  setEveryThread(
-    new EveryThread({
-      environmentId,
-      settings: store,
-      isBox: isHeadless,
-      kindOf: (id) => fleetPeers().find((p) => p.id === id)?.kind ?? null,
-      box: boundBox,
-      ownLinkId: (id) => {
-        const w = registry.listWorkspaces().find((w) => w.id === id)
-        return w ? (w.linkId ?? null) : undefined
-      },
-      ask: async (box, reader, ms) => {
-        const caller = { environmentId, sessionId: 'reach', title: 'Read every Work thread', permission: 'safe' } as const
-        const answer = await hostLinks.call<FleetAnswer>(box, 'thread.fleet', { caller, args: { op: 'everyThread', host: reader.host, workspace: { id: reader.workspace!.id, linkId: reader.workspace!.linkId ?? null }, lineKept: true } }, ms)
-        if (answer?.op !== 'everyThread' || typeof answer.on !== 'boolean') throw new Error('the box answered something else')
-        return answer.on
-      }
-    })
-  )
+  // Who reads what (work/scope.ts `readAnswer`): a job's own limit, asked of its home when that is another computer.
+  const keptJobs = new KeptJobs({
+    environmentId,
+    isBox: isHeadless,
+    workspaces: () => registry.listWorkspaces(),
+    settings: (id) => store.getWorkspaceWorkSettings(id),
+    kindOf: (id) => fleetPeers().find((p) => p.id === id)?.kind ?? null,
+    box: boundBox,
+    ask: async (host, job, ms) => {
+      const caller = { environmentId, sessionId: 'reach', title: 'Keep threads to this job', permission: 'safe' } as const
+      const answer = await hostLinks.call<FleetAnswer>(host, 'thread.fleet', { caller, args: { op: 'keptJob', job } }, ms)
+      if (answer?.op !== 'keptJob' || typeof answer.kept !== 'boolean') throw new Error('the other computer answered something else')
+      return answer.kept
+    },
+    mailChat: (id) => narrowedAbove(id, db),
+    startedClean: (id) => store.getSetting(`${CLEAN_START_PREFIX}${id}`) !== null
+  })
+  setReadGate(keptJobs)
   const fleetClaims = isHeadless() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null
   const branchClaims = new BranchClaimer({
     environmentId,
@@ -3847,8 +3848,17 @@ export async function startServer(
   const onMac = isMacHost() && !isHeadless()
   const needsNotifier: { current: Notifier | null } = { current: null }
   // A master's timeline: its status rows and his messages, with the batch's facts between them (batchTimeline.ts).
+  // Whether a master may read a thread of its batch, so a line the host writes says its title (work/scope.ts `readsNow`).
+  const mayName = (masterId: string, id: string): boolean => {
+    const master = registry.get(masterId)
+    if (!master) return false
+    const far = crossHostAgents.namesTo(master, id)
+    if (far !== null) return far
+    const thread = registry.get(id)
+    return !!thread && readsNow(scopeFactsOf(registry), master, thread)
+  }
   // A far thread's words reach a master as its record's fence says, never a guess (crossHostAgents.ts `fenceOf`).
-  const batchTimeline = hostBatchTimeline(registry, store, (masterId, sessionId) => crossHostAgents.fenceOf(masterId, sessionId))
+  const batchTimeline = hostBatchTimeline(registry, store, (masterId, sessionId) => crossHostAgents.fenceOf(masterId, sessionId), mayName)
   batchTimeline.attach()
   // A master reads what its threads said and did since its last wake, as one block at its next; it starts no turn but the fresh-status wake (statusWake.ts).
   // Summarize: his press is an order to the master, whose answer archives the updates it covers (statusSummary.ts).
@@ -4104,6 +4114,7 @@ export async function startServer(
     landable: canLand,
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
+    names: mayName,
     ask: (sessionId, line) => registry.whisperLive(sessionId, line, true),
     // The merge service's word on a landing in flight: a steer lets the call go and the landing runs on.
     landingLive: (sessionId) => (mergeReviews()?.landing(sessionId) ?? null) !== null,
@@ -4596,7 +4607,8 @@ export async function startServer(
           reviews: (m) => reviewStore.list({ scope: 'master', id: m, limit: 500 }),
           finish: (m) => etas.finishShown(m)?.at ?? null,
           subs: (m) => registry.listRaw({ archived: undefined }).flatMap((s) => (s.isMaster && s.masterId === m ? [{ masterId: s.id, title: s.title }] : [])),
-          fenced
+          fenced,
+          named: (masterId, id) => mayName(masterId, id.startsWith(`${environmentId}:`) ? id.slice(environmentId.length + 1) : id)
         }
       })
     }))
@@ -8350,7 +8362,7 @@ export async function startServer(
                 ? await appSearchThreads(registry, caller, req.params.query)
                 : req.params.hosts === 'all'
                   ? await appListFleetThreads(registry, caller, req.params.allProjects)
-                  : await appListThreadsRead(registry, caller, req.params.allProjects)
+                  : await appListThreads(registry, caller, req.params.allProjects)
             })
             break
           }

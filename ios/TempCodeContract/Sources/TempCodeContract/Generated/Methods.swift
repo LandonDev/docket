@@ -5910,14 +5910,16 @@ public enum Methods {
             public let voice: Bool
             public let windowsVm: Bool?
             public let oneKind: Bool?
+            public let keepThreads: Bool?
 
-            public init(mayUseDesktop: [String], model: String? = nil, reasoning: String? = nil, voice: Bool, windowsVm: Bool? = nil, oneKind: Bool? = nil) {
+            public init(mayUseDesktop: [String], model: String? = nil, reasoning: String? = nil, voice: Bool, windowsVm: Bool? = nil, oneKind: Bool? = nil, keepThreads: Bool? = nil) {
                 self.mayUseDesktop = mayUseDesktop
                 self.model = model
                 self.reasoning = reasoning
                 self.voice = voice
                 self.windowsVm = windowsVm
                 self.oneKind = oneKind
+                self.keepThreads = keepThreads
             }
         }
     }
@@ -5933,14 +5935,16 @@ public enum Methods {
                 public let voice: Bool?
                 public let windowsVm: Bool?
                 public let oneKind: Bool?
+                public let keepThreads: Bool?
 
-                public init(mayUseDesktop: [String]? = nil, model: Patch<String>? = nil, reasoning: Patch<String>? = nil, voice: Bool? = nil, windowsVm: Bool? = nil, oneKind: Bool? = nil) {
+                public init(mayUseDesktop: [String]? = nil, model: Patch<String>? = nil, reasoning: Patch<String>? = nil, voice: Bool? = nil, windowsVm: Bool? = nil, oneKind: Bool? = nil, keepThreads: Bool? = nil) {
                     self.mayUseDesktop = mayUseDesktop
                     self.model = model
                     self.reasoning = reasoning
                     self.voice = voice
                     self.windowsVm = windowsVm
                     self.oneKind = oneKind
+                    self.keepThreads = keepThreads
                 }
             }
 
@@ -5960,14 +5964,16 @@ public enum Methods {
             public let voice: Bool
             public let windowsVm: Bool?
             public let oneKind: Bool?
+            public let keepThreads: Bool?
 
-            public init(mayUseDesktop: [String], model: String? = nil, reasoning: String? = nil, voice: Bool, windowsVm: Bool? = nil, oneKind: Bool? = nil) {
+            public init(mayUseDesktop: [String], model: String? = nil, reasoning: String? = nil, voice: Bool, windowsVm: Bool? = nil, oneKind: Bool? = nil, keepThreads: Bool? = nil) {
                 self.mayUseDesktop = mayUseDesktop
                 self.model = model
                 self.reasoning = reasoning
                 self.voice = voice
                 self.windowsVm = windowsVm
                 self.oneKind = oneKind
+                self.keepThreads = keepThreads
             }
         }
     }

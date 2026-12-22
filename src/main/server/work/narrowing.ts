@@ -24,6 +24,29 @@ export function markNarrowed(db: DatabaseSync, sessionId: string, module: string
   db.prepare('INSERT OR IGNORE INTO work_narrowed (session_id, module, at) VALUES (?, ?, ?)').run(sessionId, module, at)
 }
 
+/** Whether a thread is narrowed (a mail chat), or works under one that is, by parent or starter: read from the marks alone,
+ *  whether or not the pillar loaded. No marks were ever made without their table; marks that cannot be read count as one: closed, never open. */
+export function narrowedAbove(sessionId: string, db: DatabaseSync | null = marks): boolean {
+  if (!db) return true
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'work_narrowed'").get()) return false
+    // Asked for every thread of a list: a host with no mail chat walks nothing.
+    if (!db.prepare('SELECT 1 FROM work_narrowed LIMIT 1').get()) return false
+    return !!db
+      .prepare(
+        `WITH RECURSIVE up(id, depth) AS (
+          SELECT ?, 0
+          UNION ALL
+          SELECT COALESCE(s.parent_id, s.started_by), up.depth + 1 FROM sessions s JOIN up ON s.id = up.id WHERE up.depth < 32
+        )
+        SELECT 1 FROM up JOIN work_narrowed n ON n.session_id = up.id LIMIT 1`
+      )
+      .get(sessionId)
+  } catch {
+    return true
+  }
+}
+
 /** The words a thread marked by a pillar that is not here reads, for every turn and every tool; else null. */
 export function unloadedRefusal(sessionId: string, db: DatabaseSync | null = marks): string | null {
   if (!db || !sessionId) return null

@@ -9,6 +9,7 @@ import type { PlannedThread } from '@shared/contract-eta'
 import type { Review } from '@shared/contract-reviews'
 import type { ProviderId } from '@shared/catalog'
 import { modelInfo } from '@shared/catalog'
+import { FENCED_TITLE } from '@shared/work/ids'
 import { clockWords, durationWords, etaWords } from '@shared/etaWords'
 import { readParts } from '@shared/pageKit/schema'
 
@@ -64,6 +65,8 @@ export interface RunSources {
    * A batch child comes as `<environmentId>:<sessionId>`; any other id as the timeline gave it.
    */
   fenced(masterId: string, sessionId: string, entry?: TimelineEntry): boolean
+  /** Whether the master may read the thread, so the record says its title though its words stay out. */
+  named?(masterId: string, sessionId: string): boolean
 }
 
 /** Reads a timeline back page by page, newest first, to RUN_TIMELINE_MAX lines. */
@@ -82,7 +85,6 @@ export async function wholeTimeline(page: (before?: number) => Promise<{ entries
 /** A thread's words in a kit page: marks stay, a link stays words. */
 export const safe = (text: string) => text.replace(/\]\(/g, ']\u2060(').replace(/\s+/g, ' ').trim()
 
-const FENCED = 'A fenced thread'
 const keysOf = (c: Pick<BatchChild, 'sessionId' | 'environmentId'>) => [c.sessionId, c.environmentId + ':' + c.sessionId]
 const modelWords = (c: BatchChild) => {
   const name = modelInfo(c.provider as ProviderId, c.model)?.label ?? c.model
@@ -107,7 +109,8 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
   }
   const titleOf = (id: string, fallback = 'A thread') => {
     const c = childOf.get(id)
-    return fenced(id) ? FENCED : safe(c?.title ?? fallback)
+    const named = !fenced(id) || src.named?.(masterId, c ? c.environmentId + ':' + c.sessionId : id)
+    return named ? safe(c?.title ?? fallback) : FENCED_TITLE
   }
 
   const started = new Map<string, number>()
@@ -159,7 +162,7 @@ export async function runFacts(src: RunSources, masterId: string, now: number): 
       state === 'review' && open ? `Round ${open.rounds.length || 1}` : state === 'queued' ? undefined : fenced(c.sessionId) ? undefined : said.get(c.sessionId)
     return {
       id: c.environmentId + ':' + c.sessionId,
-      title: fenced(c.sessionId) ? FENCED : safe(c.title),
+      title: titleOf(c.sessionId),
       model: modelWords(c),
       state,
       line,

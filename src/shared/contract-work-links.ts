@@ -52,9 +52,6 @@ export const WorkspaceLinkSchema = z.object({
 })
 export type WorkspaceLink = z.infer<typeof WorkspaceLinkSchema>
 
-/** A code workspace as Read every Work thread names it: by its link id across his computers, else by host and id. */
-export const EveryThreadSideSchema = z.object({ host: id, workspaceId: id, linkId: id.nullable() })
-
 const ProposalPressSchema = z.object({
   id: z.string().uuid(),
   index: z.number().int().nonnegative(),
@@ -95,21 +92,8 @@ export const LinksRequestSchemas = [
       /** a host the call names as its own; refused unless it is the host the call came from */
       host: id.optional()
     })
-  ),
-  /**
-   * → EveryThreadAnswer: whether he turned on Read every Work thread for a code workspace (fleet/everyThread.ts). The
-   * box keeps the one list; another computer asks it, and names it for his press.
-   */
-  request('work.links.everyThread', EveryThreadSideSchema),
-  /** → EveryThreadAnswer: his press turns it on or off, on the box alone. */
-  request('work.links.setEveryThread', EveryThreadSideSchema.extend({ on: z.boolean() }))
+  )
 ] as const
-
-export interface EveryThreadAnswer {
-  on: boolean
-  /** The box, by its host id: the one computer his press goes to. Null with no box: there is no list, and no switch. */
-  box: string | null
-}
 
 export interface LinksAnswer {
   receipts?: LinkReceipt[]
@@ -124,9 +108,7 @@ export type LinksPush = { push: 'work.links'; links: WorkspaceLink[] }
 export const LINKS_CAPS = {
   'work.links.list': 'read',
   'work.links.set': 'admin',
-  'work.links.call': 'read',
-  'work.links.everyThread': 'read',
-  'work.links.setEveryThread': 'admin'
+  'work.links.call': 'read'
 } satisfies CapsOf<typeof LinksRequestSchemas>
 /** A host's own call, never a client's carried through another host. */
 export const LINKS_RELAY = { 'work.links.call': 'never' } satisfies RelayOf<typeof LinksRequestSchemas>

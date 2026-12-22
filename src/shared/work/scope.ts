@@ -55,17 +55,26 @@ export interface WorkspaceWorkSettings {
    * kind with both tool sets, its job's Work tools and the code tools. His press alone sets it (work/ctx.ts); off when absent.
    */
   oneKind?: boolean
+  /**
+   * Keep threads to this job (docs/agents/workspace-links.md "Who reads what"): only the job's own threads, and those of
+   * the repos he linked to it, read its threads. His press alone sets it (work/ctx.ts); absent, `keepsThreads` says.
+   */
+  keepThreads?: boolean
 }
 /** The jobs whose threads are never born the one kind, and whose flip is refused and not offered: in Purdue only his own
  *  press makes a project thread (main work/scope.ts, the `fromJob` start), and the kind would let a thread start one. */
 export const ONE_KIND_WITHHELD: readonly string[] = ['purdue']
+/** Whether a job keeps its threads to itself: his choice, else on for a job with its own rules (Purdue) alone. */
+export const keepsThreads = (settings: Pick<WorkspaceWorkSettings, 'keepThreads'>, sector: string | null | undefined): boolean =>
+  settings.keepThreads ?? ONE_KIND_WITHHELD.includes(sector ?? '')
 export const WorkspaceWorkSettingsSchema = z.object({
   mayUseDesktop: z.array(z.string()).default([]),
   model: z.string().optional(),
   reasoning: z.string().optional(),
   voice: z.boolean().default(false),
   windowsVm: z.boolean().default(true),
-  oneKind: z.boolean().optional()
+  oneKind: z.boolean().optional(),
+  keepThreads: z.boolean().optional()
 })
 export const DEFAULT_WORKSPACE_WORK_SETTINGS: WorkspaceWorkSettings = Object.freeze({ mayUseDesktop: Object.freeze([]) as unknown as HostId[], voice: false, windowsVm: true })
 /** The defaults as a value of the caller's own: a fresh list each time, so one caller's change is never another's default. */

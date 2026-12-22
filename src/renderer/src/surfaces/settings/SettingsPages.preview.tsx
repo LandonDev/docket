@@ -1496,7 +1496,7 @@ const PAGES: Record<
       </AsMac>
     ),
     // Read every Work thread: off, kept on the box (docs/agents/workspace-links.md "Read every Work thread").
-    answers: { "work.lifeos.status": { lifeos: { state: "connected", ownerId: "owner", since: 0 }, keys: [] }, "work.links.everyThread": { on: false, box: "env_box" } },
+    answers: { "work.lifeos.status": { lifeos: { state: "connected", ownerId: "owner", since: 0 }, keys: [] } },
   },
   // Three archived threads this window never loaded, asked of the computer by the page itself.
   archive: {

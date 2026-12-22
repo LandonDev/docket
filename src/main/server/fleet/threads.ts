@@ -17,9 +17,9 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
-import { ownLine, readReach, routineRunUp, workHomeOfSession, type Reach, type ScopeFacts } from '../work/scope'
+import { jobOfThread, pullOnce, readAnswer, readRefusal, routineMayRun, workHomeOfSession, type ReadAnswer, type Reach, type ScopeFacts } from '../work/scope'
 import { canPropose, linkRows, refusesProposal } from '../linkProposal'
-import { everyThreadOf, KEPT_ON_THE_BOX } from './everyThread'
+import { readGate, type KeptJob } from './keptJobs'
 
 /**
  * Threads see the fleet (lane N2, docs/agents/several-computers.md "Threads see the fleet"): a thread lists, searches
@@ -32,32 +32,37 @@ import { everyThreadOf, KEPT_ON_THE_BOX } from './everyThread'
 export const FLEET_CALL_MS = 20_000
 
 /**
- * What a reader on another computer sees of a thread here: its words, its words under the line naming its job, or
- * nothing (null: not listed, not found, not read). Stricter than `reach`, which trusts a far fenced reader with
- * words because it started the thread: here nothing was started.
- * - A Work reader sees only Work threads of its own job (the same sector, or a workspace of the same link), and no
- *   code thread. A marked code reader sees nothing here.
- * - A code reader sees every plain code thread, and a fenced one only while its job's link grants the reader's own
- *   workspace (`reachConfirmed`), or while he has Read every Work thread on for that workspace (the box asked,
- *   `everyThreadGrant`; Purdue withheld from a reader a routine may have started), under the line naming the job.
+ * What a reader on another computer sees of a thread here, by the one read rule (work/scope.ts `readAnswer`) asked on
+ * this host: this host's rows say what the thread is, whose job it carries and whether that job keeps its threads. Of
+ * the reader it takes its computer (the box named it by its link) and what that computer stamped of it: its fence, the
+ * job it carries, its workspace, and whether a routine may run above it. An older computer that leaves one out is given
+ * the less.
  */
 export async function fleetSees(
   facts: ScopeFacts,
   reader: FleetReader,
   thread: SessionMeta,
   pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
-): Promise<Reach | null> {
-  if (reader.fenced) {
-    if (reader.scope !== 'work' || sessionScopeOf(thread) !== 'work') return null
+): Promise<ReadAnswer> {
+  if (reader.fenced && reader.scope === 'work' && sessionScopeOf(thread) === 'work' && reader.workspace?.linkId) {
+    // One Work workspace linked across computers is one job, with a sector or without.
     const home = workHomeOfSession(facts, thread)
-    if (typeof home === 'string') return null
-    const sameSector = !!reader.sector && home.sector === reader.sector
-    const sameLink = !!reader.workspace?.linkId && home.linkId === reader.workspace.linkId
-    return sameSector || sameLink ? 'words' : null
+    if (typeof home !== 'string' && home.linkId === reader.workspace.linkId) return { reach: 'words' }
   }
-  if (!fencedSession(thread)) return 'words'
-  const r = await readReach(facts, { host: reader.host, fenced: false, ...(reader.workspace ? { workspace: reader.workspace } : {}), ...(reader.routine !== undefined ? { routine: reader.routine } : {}), ...(reader.ownLine !== undefined ? { ownLine: reader.ownLine } : {}) }, thread, pull)
-  return r === 'state' ? null : r
+  const job = reader.job ?? (reader.scope === 'work' && reader.sector ? { host: reader.host, workspaceId: null, sector: reader.sector } : null)
+  return readAnswer(facts, { host: reader.host, fenced: reader.fenced, job, ...(reader.workspace ? { workspace: reader.workspace } : {}), ...(reader.routine !== undefined ? { routine: reader.routine } : {}) }, thread, pull)
+}
+
+/** What a list leaves out, a line a job and never a thread: the job and why its threads are not there (work/scope.ts `readRefusal`). */
+export function keptLines(answers: readonly ReadAnswer[]): string[] {
+  const jobs = new Map<string, { n: number; line: string }>()
+  for (const a of answers) {
+    if (a.reach !== 'state' || (a.why !== 'kept' && a.why !== 'unasked')) continue
+    const had = jobs.get(a.job)
+    if (had) had.n++
+    else jobs.set(a.job, { n: 1, line: readRefusal(a) })
+  }
+  return [...jobs.values()].map(({ n, line }) => `${n === 1 ? '1 thread' : `${n} threads`} not listed: each ${line}.`)
 }
 
 /** The column a reader reads in: a box thread is his, as the giver's window is. */
@@ -106,7 +111,9 @@ export interface FleetDeps {
   projectLinkId(projectId: string | null | undefined): string | null
   /** Best row a thread, only these threads. */
   search(query: string, sessionIds: readonly string[]): Promise<{ sessionId: string; snippet: string; ts: number }[]>
-  digest(meta: SessionMeta): { digest: string }
+  digest(meta: SessionMeta, seq?: number): { digest: string }
+  /** Another computer's ask whether a job keeps its threads to itself (keptJobs.ts `answer`). */
+  keptJob?(from: string, job: KeptJob): Promise<boolean>
   /** What this host is to a reader: the box, the giver, or one set up from the giver (own, or given and managed). */
   selfTarget(): Target
   /** The box only: each registered computer and the kind its binding says. */
@@ -126,21 +133,21 @@ export class FleetThreads {
   // ── the asking side: a thread's tool ─────────────────────────────────
 
   /** The reader's own fence and job, as its host says them. */
-  private self(session: SessionMeta): Pick<FleetReader, 'scope' | 'fenced' | 'sector' | 'workspace' | 'routine' | 'ownLine'> {
+  private self(session: SessionMeta): Pick<FleetReader, 'scope' | 'fenced' | 'sector' | 'job' | 'workspace' | 'routine'> {
     const workspace = this.deps.workspaceOf?.(session) ?? null
     return {
       scope: sessionScopeOf(session),
       fenced: fencedSession(session),
       sector: this.deps.sectorOf?.(session) ?? null,
+      ...(fencedSession(session) ? { job: jobOfThread(this.deps.facts(), session).job } : {}),
       ...(workspace ? { workspace } : {}),
-      routine: routineRunUp((id) => this.deps.session(id), session.id) !== null,
-      ownLine: !!workspace && ownLine((id) => this.deps.session(id), (s) => this.deps.workspaceOf?.(s)?.id, session.id)
+      routine: routineMayRun({ session: (id) => this.deps.session(id) }, session.id)
     }
   }
 
   private callerOf(session: SessionMeta): CrossHostCaller {
     const s = this.self(session)
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, fenced: s.fenced, ...(s.workspace ? { workspace: s.workspace } : {}), routine: s.routine, ownLine: s.ownLine }
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, fenced: s.fenced, ...(s.workspace ? { workspace: s.workspace } : {}), routine: s.routine }
   }
 
   /**
@@ -148,9 +155,11 @@ export class FleetThreads {
    * its link to the box; on the box, the box's fan-out to the others.
    */
   async ask(session: SessionMeta, args: FleetReadArgs): Promise<FleetAnswer> {
+    // Said here, where its mark is kept: no other computer can know a reader is a mail chat.
+    if (readGate()?.mailChat(session.id)) throw new Error('refused: a mail chat reads no other thread')
     const box = this.deps.box?.() ?? null
     const self = this.self(session)
-    if (box) return this.deps.call<FleetAnswer>(box, this.callerOf(session), { ...args, reader: { scope: self.scope, sector: self.sector ?? null } }, FLEET_CALL_MS * 2)
+    if (box) return this.deps.call<FleetAnswer>(box, this.callerOf(session), { ...args, reader: { scope: self.scope, sector: self.sector ?? null, ...(self.job !== undefined ? { job: self.job } : {}) } }, FLEET_CALL_MS * 2)
     if (!this.deps.peers) throw new Error('this computer is linked to no box, so it reaches no other computer')
     const reader: FleetReader = { host: this.deps.environmentId, kind: 'box', ...self }
     return this.fan(reader, args, this.deps.environmentId, this.callerOf(session), false)
@@ -214,12 +223,10 @@ export class FleetThreads {
       if (from !== this.deps.box?.()) throw new Error(refusesProposal)
       return { op: 'linkRows', hosts: [linkRows(this.deps.environmentId, this.deps.facts())], missed: [] }
     }
-    if (args.op === 'everyThread') {
-      const every = this.deps.peers ? everyThreadOf() : null
-      if (!every) throw new Error(KEPT_ON_THE_BOX)
+    if (args.op === 'keptJob') {
+      if (!this.deps.keptJob) throw new Error('refused: this computer keeps no job')
       if (caller.environmentId !== from) throw new Error('refused: the ask names another computer as its caller')
-      const on = every.answer(from, { host: args.host, workspace: args.workspace })
-      return { op: 'everyThread', on: on && args.lineKept === true }
+      return { op: 'keptJob', kept: await this.deps.keptJob(from, args.job) }
     }
     if (this.deps.peers) {
       const peer = this.deps.peers().find((p) => p.id === from)
@@ -232,10 +239,10 @@ export class FleetThreads {
         // Fenced by its host's stamp, or by being Work by its own word: either one fences it.
         fenced: caller.fenced === true || scope === 'work',
         sector: said.sector ?? null,
-        // A workspace counts only beside a fence stamp: a reader whose fence its host left unsaid is granted nothing.
+        ...(said.job !== undefined ? { job: said.job } : {}),
+        // A workspace and a clean line count only beside a fence stamp: a reader whose fence its host left unsaid is given the least.
         ...(caller.workspace && caller.fenced !== undefined ? { workspace: caller.workspace } : {}),
-        ...(caller.routine !== undefined ? { routine: caller.routine } : {}),
-        ...(caller.ownLine !== undefined ? { ownLine: caller.ownLine } : {})
+        ...(caller.routine !== undefined && caller.fenced !== undefined ? { routine: caller.routine } : {})
       }
       if (!mayRead(reader, 'box')) throw new Error(`refused: ${this.deps.hostName(from)} does not read the threads of his other computers`)
       return this.fan(reader, args, from, caller, true)
@@ -250,13 +257,16 @@ export class FleetThreads {
   async own(reader: FleetReader, args: FleetReadArgs): Promise<FleetAnswer> {
     if (args.op === 'read') {
       const meta = this.deps.session(args.sessionId)
-      const sees = meta ? await fleetSees(this.deps.facts(), reader, meta, this.deps.pull()) : null
-      // Unknown and unseen read alike: a reader learns nothing of a thread outside its fence.
-      if (!meta || !sees) throw new Error(`refused: no thread "${args.sessionId}" this thread may read on ${this.deps.hostName(this.deps.environmentId)}`)
-      return { op: 'read', title: meta.title, digest: this.deps.digest(meta).digest, ...(typeof sees === 'object' ? { material: materialLineOf(sees.job) } : {}) }
+      if (!meta) throw new Error(`refused: no thread "${args.sessionId}" on ${this.deps.hostName(this.deps.environmentId)}`)
+      const sees = await fleetSees(this.deps.facts(), reader, meta, this.deps.pull())
+      if (sees.reach === 'state') throw new Error(`refused: thread "${args.sessionId}" ${readRefusal(sees)}.`)
+      return { op: 'read', title: meta.title, digest: this.deps.digest(meta, args.seq).digest, ...(typeof sees.reach === 'object' ? { material: materialLineOf(sees.reach.job) } : {}) }
     }
-    if (args.op === 'list') return { op: 'list', rows: (await this.seen(reader, args.linkId, FLEET_LIST_MAX)).map(([s, r]) => this.row(s, r)), missed: [] }
-    const seen = await this.seen(reader, null)
+    if (args.op === 'list') {
+      const { seen, kept } = await this.seen(reader, args.linkId, FLEET_LIST_MAX)
+      return { op: 'list', rows: seen.map(([s, r]) => this.row(s, r)), missed: [], ...(kept.length ? { kept } : {}) }
+    }
+    const { seen } = await this.seen(reader, null)
     const byId = new Map(seen.map(([s, r]) => [s.id, [s, r] as const]))
     const found = byId.size ? await this.deps.search(args.query, [...byId.keys()]) : []
     const hits = found.slice(0, FLEET_HITS_MAX).flatMap((h): FleetHit[] => {
@@ -270,24 +280,25 @@ export class FleetThreads {
 
   /**
    * The threads `reader` sees here, newest first: top-level and not archived, of one linked project or every one, the
-   * first `limit` alone. A job's host is asked once whether its links stand, however many of its threads are judged.
+   * first `limit` alone, and a line for each job whose limit left some out. A job's host is asked once whether its links
+   * stand, however many of its threads are judged.
    */
-  private async seen(reader: FleetReader, linkId: string | null, limit = Infinity): Promise<(readonly [SessionMeta, Reach])[]> {
+  private async seen(reader: FleetReader, linkId: string | null, limit = Infinity): Promise<{ seen: (readonly [SessionMeta, Reach])[]; kept: string[] }> {
     const facts = this.deps.facts()
-    const ask = this.deps.pull()
-    const asked = new Map<string, Promise<readonly { host: string }[] | null>>()
-    const pull = ask && ((host: string) => asked.get(host) ?? asked.set(host, ask(host)).get(host)!)
-    const out: (readonly [SessionMeta, Reach])[] = []
+    const pull = pullOnce(this.deps.pull())
+    const seen: (readonly [SessionMeta, Reach])[] = []
+    const out: ReadAnswer[] = []
     const candidates = this.deps
       .sessions()
       .filter((s) => !s.parentId && !s.archived && (linkId === null || this.deps.projectLinkId(s.projectId) === linkId))
       .sort((a, b) => b.updatedAt - a.updatedAt)
     for (const s of candidates) {
-      if (out.length >= limit) break
+      if (seen.length >= limit) break
       const r = await fleetSees(facts, reader, s, pull)
-      if (r) out.push([s, r])
+      if (r.reach === 'state') out.push(r)
+      else seen.push([s, r.reach])
     }
-    return out
+    return { seen, kept: keptLines(out) }
   }
 
   private id(s: SessionMeta): string {
@@ -340,7 +351,8 @@ export class FleetThreads {
     ])
     if (args.op === 'list') {
       const rows = answers.flatMap((a) => (a?.op === 'list' ? a.rows : []))
-      return { op: 'list', rows: rows.sort((a, b) => b.updated.localeCompare(a.updated)), missed }
+      const kept = [...new Set(answers.flatMap((a) => (a?.op === 'list' ? (a.kept ?? []) : [])))]
+      return { op: 'list', rows: rows.sort((a, b) => b.updated.localeCompare(a.updated)), missed, ...(kept.length ? { kept } : {}) }
     }
     const hits = answers.flatMap((a) => (a?.op === 'search' ? a.hits : []))
     return { op: 'search', hits: hits.sort((a, b) => b.at.localeCompare(a.at)).slice(0, FLEET_HITS_MAX * 2), missed }

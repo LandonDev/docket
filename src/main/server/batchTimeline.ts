@@ -16,7 +16,7 @@ import {
 import { writtenByOwner, type EventRow, type FailureKind, type SessionMeta } from '@shared/events'
 import { stepWord } from '@shared/stepWord'
 import { durationOf } from '@shared/work/duration'
-import { FENCED_TITLE, fencedSession, wordsReach } from '@shared/work/ids'
+import { FENCED_TITLE, fencedSession, titleInLine, wordsReach } from '@shared/work/ids'
 import type { Store } from './db'
 import { isSummaryOrder } from './statusSummary'
 
@@ -80,6 +80,8 @@ export interface BatchTimelineDeps {
   /** A far batch thread's scope as its record holds it now (crossHostAgents.ts `scopeOf`): true Work, false code,
    *  undefined not known; null for an id that names no thread on another host. */
   farWork?(masterId: string, sessionId: string): boolean | undefined | null
+  /** Whether the master may read a thread of its batch, so a line whose words stay out still says its title (work/scope.ts `readsNow`). Absent: by its id. */
+  names?(masterId: string, sessionId: string): boolean
   now?: () => number
 }
 
@@ -141,9 +143,10 @@ const agoWords = (ms: number): string => {
 /** One fact as a master reads it in `<batch-news>`: who, what, how long ago. '' for a fact that is no news to it
  *  (a thread starting, a step beginning, Away, its own rows). A kind this file does not know says its title and text.
  *  `statusOnly`: the thread's words stay out (a Work thread's, read by a master that loads his own servers), as its
- *  settle report's do (orchestration.ts notifyParentOfSettle), its title with them: it is named by its id (A R9-S4). */
-export function newsLine(entry: TimelineEntry, now: number, opts: { statusOnly?: boolean; work?: boolean } = {}): string {
-  const who = opts.statusOnly ? `${FENCED_TITLE} (${entry.sessionId ?? ''})` : entry.title?.trim() || 'A thread'
+ *  settle report's do (orchestration.ts notifyParentOfSettle); its title is said where the master may read it (`named`),
+ *  else it is named by its id (A R9-S4). */
+export function newsLine(entry: TimelineEntry, now: number, opts: { statusOnly?: boolean; work?: boolean; named?: boolean } = {}): string {
+  const who = opts.statusOnly ? `${opts.named && entry.title?.trim() ? titleInLine(entry.title) : FENCED_TITLE} (${entry.sessionId ?? ''})` : entry.title?.trim() || 'A thread'
   const when = agoWords(now - entry.at)
   if (opts.statusOnly && (entry.kind === 'thread-status' || entry.kind === 'decision'))
     // Named a Work thread only when its record or fact says so: a scope not known yet (an older host's child) is "its".
@@ -273,7 +276,7 @@ export class BatchTimeline {
     for (const { id, entry } of read) {
       const stale = entry?.kind === 'thread-status' && newest.get(entry.sessionId ?? entry.title ?? '') !== id
       const work = entry && !stale ? this.sourceWork(masterId, entry) : undefined
-      const line = entry && !stale ? newsLine(entry, now, { statusOnly: !wordsReach(master, work), work: work === true }) : ''
+      const line = entry && !stale ? newsLine(entry, now, { statusOnly: !wordsReach(master, work), work: work === true, named: !!entry.sessionId && this.deps.names?.(masterId, entry.sessionId) === true }) : ''
       if (line && lines.length === NEWS_LINES_MAX) break
       if (line) lines.push(line)
       heard = id
@@ -593,12 +596,14 @@ export function hostBatchTimeline(
     awayKey?(id: string): string | undefined
   },
   store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows' | 'lastSeq'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes' | 'setStatusFloor'>>,
-  farWork?: BatchTimelineDeps['farWork']
+  farWork?: BatchTimelineDeps['farWork'],
+  names?: BatchTimelineDeps['names']
 ): BatchTimeline {
   const rows = new TimelineRows(store)
   return new BatchTimeline({
     store,
     ...(farWork ? { farWork } : {}),
+    ...(names ? { names } : {}),
     meta: (id) => registry.get(id),
     awayKey: (id) => registry.awayKey?.(id),
     onEvent: registry.onEvent ? (listener) => registry.onEvent!(listener) : undefined,

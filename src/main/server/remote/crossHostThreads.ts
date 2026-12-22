@@ -112,7 +112,7 @@ import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
-import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_READ, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
+import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach, type Reader } from '../work/scope'
 import { briefAllowed, taskChip, notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -159,6 +159,9 @@ import { completedTurn } from '../masterNews'
 /** What a settle's reply carries at most (CrossHostSettledSchema): the reply's tail, then a prototype's looks. */
 const SETTLE_REPLY_MAX = 2_000
 export const OWNER_PREFIX = 'crossHost.owner.'
+/** `<prefix><thread id>` is set once the computer that started a thread here said no routine stands above its starter
+ *  (work/scope.ts `routineMayRun`): the starter's line cannot be followed from this host. */
+export const CLEAN_START_PREFIX = 'crossHost.cleanStart.'
 export const STARTED_PREFIX = 'crossHost.started.'
 /** A batch's start this host took and has not made yet, by its id: its caller and its brief, kept from the moment it
  *  arrives until the thread exists, so a restart in between makes it all the same. One refused in placement is kept
@@ -455,6 +458,8 @@ export type WorkCallHandler = (from: string, call: Extract<ThreadWork, { kind: '
 export type LinkAskHandler = (from: string, ask: Extract<ThreadWork, { kind: 'link' }>) => Promise<unknown>
 
 /** A row another host's thread wrote here: that thread, on that host (events.ts UserTextBySchema). */
+/** A caller as the reach rules read it (work/scope.ts `Reader`). */
+const readerOf = (caller: CrossHostCaller): Reader => ({ host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}), ...(caller.routine !== undefined ? { routine: caller.routine } : {}), ...(caller.workspace ? { workspace: caller.workspace } : {}) })
 const farBy = (caller: CrossHostCaller): UserTextBy => ({ kind: 'thread', sessionId: caller.sessionId, environmentId: caller.environmentId, ...(caller.master !== undefined ? { master: caller.master } : {}) })
 
 class GrantUnavailable extends Error {}
@@ -731,6 +736,14 @@ export class CrossHostThreads {
     this.deps.store.setSetting(`${OWNER_PREFIX}${sessionId}`, caller.environmentId)
     const list = this.startedBy(caller)
     if (!list.includes(sessionId)) this.deps.store.setSetting(this.startedKey(caller), JSON.stringify([...list, sessionId].slice(-200)))
+    this.noteCleanStart(caller, this.deps.registry.get(sessionId))
+  }
+
+  /** Its starter's own word, at the start and at any later call it makes on the thread (one started before this was kept, or moved here). */
+  private noteCleanStart(caller: CrossHostCaller, meta: SessionMeta | null | undefined): void {
+    if (caller.routine !== false || !meta || (meta.startedBy !== caller.sessionId && meta.parentId !== caller.sessionId)) return
+    const key = `${CLEAN_START_PREFIX}${meta.id}`
+    if (this.deps.store.getSetting(key) === null) this.deps.store.setSetting(key, '1')
   }
 
   /**
@@ -921,8 +934,13 @@ export class CrossHostThreads {
         const a = ThreadEventsArgsSchema.parse(args)
         const meta = this.own(caller, a.sessionId)
         // app_read_thread's far route asks the one rule too (A R6-S1): no link now, no words; linked, under the line.
-        const reach = await this.reachOf(caller, meta, ctx.from)
-        if (reach === 'state') throw new Error(`refused: thread "${a.sessionId}" ${OUTSIDE_READ}; its status is ${meta.status}. Nothing of its words reaches your workspace now.`)
+        // It is an explicit read, so past the links it asks the read rule (work/scope.ts `readAnswer`), as thread.fleet's does.
+        let reach = await this.reachOf(caller, meta, ctx.from)
+        if (reach === 'state') {
+          const read = await readAnswer({ ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }, readerOf(caller), meta, this.linkPull())
+          if (read.reach === 'state') throw new Error(`refused: thread "${a.sessionId}" ${readRefusal(read)}; its status is ${meta.status}.`)
+          reach = read.reach
+        }
         const rows = this.deps.registry.eventsRange(a.sessionId, a.afterSeq ?? 0, a.limit ?? 200)
         const dirs = (this.deps.attachmentDirs ?? ((m: SessionMeta) => attachmentDirsOf(m)))(meta)
         const result: ThreadEventsResult = {
@@ -1218,6 +1236,7 @@ export class CrossHostThreads {
       throw new Error(`${sessionId} is not a thread this host started on the Mac`)
     const meta = this.deps.registry.get(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
+    this.noteCleanStart(caller, meta)
     return meta
   }
 
@@ -1830,6 +1849,11 @@ export class CrossHostThreads {
     return { sessionId: child.id, title: child.title, cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}) }
   }
 
+  /** Whether his other threads may read a thread here (work/scope.ts `opensNow`), for its owner's lines. */
+  private opens(m: SessionMeta): boolean {
+    return opensNow({ ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }, m)
+  }
+
   private stateOf(m: SessionMeta): CrossHostThreadState {
     const landed = this.landedOf(m.id)
     const prototype = m.threadType === 'prototype' && !m.parentId ? this.prototypeOf(m) : null
@@ -1847,6 +1871,7 @@ export class CrossHostThreads {
       scope: sessionScopeOf(m),
       ...(opensRepo(m) ? { opensRepo: true as const } : {}),
       fenced: fencedSession(m),
+      open: this.opens(m),
       projectPress: protectedBatchThread(m),
       idleForSeconds: Math.max(0, Math.round((Date.now() - this.deps.registry.lastActivityAt(m.id)) / 1000)),
       parentSessionId: m.parentId,
@@ -2020,7 +2045,8 @@ export class CrossHostThreads {
             // Its scope and its fence travel with it: the owner never guesses them (a Work planner's build is Work; a
             // code build a job's thread started is marked, inside the fence).
             scope: sessionScopeOf(meta),
-            fenced: fencedSession(meta)
+            fenced: fencedSession(meta),
+            open: this.opens(meta)
           })
           // Its owner holds no batch it could join (the batch is gone): the build is this host's own, as any thread
           // started here is, and its reports and landing stay here. Its membership goes with the owner mark: a
@@ -2070,7 +2096,7 @@ export class CrossHostThreads {
       if (!source || (meta.linkFrom && (meta.linkFrom.host !== source.host || meta.linkFrom.workspaceId !== source.workspaceId))) return 'state'
     }
     // A grant for a job on another host is confirmed with that host first (A R9-S2).
-    return reachConfirmed(facts, { host: caller.environmentId, ...(caller.fenced !== undefined ? { fenced: caller.fenced } : {}), ...(caller.routine !== undefined ? { routine: caller.routine } : {}), ...(caller.workspace ? { workspace: caller.workspace } : {}) }, meta, this.linkPull())
+    return reachConfirmed(facts, readerOf(caller), meta, this.linkPull())
   }
 
 
@@ -2355,6 +2381,7 @@ export class CrossHostThreads {
         parentSessionId: meta.parentId ?? meta.startedBy ?? null,
         title: protectedReply && statusOnly ? 'Thread' : meta.title,
         status: meta.status,
+        open: this.opens(meta),
         // A prototype names the looks it shows, as a local one's settle does: the master has them without opening it.
         reply: statusOnly ? '' : `${report.reply.slice(-600)}${this.deps.settleLines?.(meta) ?? ''}`.slice(0, SETTLE_REPLY_MAX),
         pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,

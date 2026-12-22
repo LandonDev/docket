@@ -110,7 +110,7 @@ describe('the sister is hidden', () => {
     expect(registry.list({ archived: undefined }).map((s) => s.id)).not.toContain(id)
     expect(registry.list({ sisters: true }).map((s) => s.id)).toContain(id)
     expect(store.sessionsOfWorkspace(master.workspaceId!).map((s) => s.id)).not.toContain(id)
-    expect(appListThreads(registry, master, true).map((t) => t.threadId)).not.toContain(id)
+    expect((await appListThreads(registry, master, true)).map((t) => t.threadId)).not.toContain(id)
   })
 
   it('reaches no meta or row listener but her own', async () => {

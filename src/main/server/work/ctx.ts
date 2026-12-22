@@ -752,21 +752,22 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const { workspaceId, patch } = req.params
           if (knownWorkspace(workspaceId).kind !== 'work') throw new Error('refused: only a Work workspace has Work settings')
-          // One kind of thread is his setting alone (oneKind.ts): no thread, script, peer or bare socket sets it.
-          if (patch.oneKind !== undefined) {
+          // One kind of thread, and who reads the job's threads, are his alone (oneKind.ts): no thread, script, peer or bare socket sets them.
+          if (patch.oneKind !== undefined || patch.keepThreads !== undefined) {
             // A peer socket that has not registered yet is a peer all the same (`peer: null`).
             mustPressOneKind({ ...callerOf(principal), ...(socket?.peer !== undefined ? { peer: socket.peer ?? 'unregistered' } : {}) })
             if (patch.oneKind && ONE_KIND_WITHHELD.includes(knownWorkspace(workspaceId).sector ?? '')) throw new Error(ONE_KIND_WITHHELD_WORDS)
           }
           // null clears a model back to the Work default; absent keeps what is set.
-          const { model, reasoning, oneKind, ...rest } = patch
+          const { model, reasoning, oneKind, keepThreads, ...rest } = patch
           settings.setWorkspace(workspaceId, {
             ...rest,
             ...(model !== undefined ? { model: model ?? undefined } : {}),
             ...(reasoning !== undefined ? { reasoning: reasoning ?? undefined } : {})
           })
-          // Past his press above: the one road that sets the flip.
+          // Past his press above: the one road that sets either.
           if (oneKind !== undefined) settings.setOneKind(workspaceId, oneKind)
+          if (keepThreads !== undefined) settings.setKeepThreads(workspaceId, keepThreads)
           return handled(settings.workspace(workspaceId))
         }
         case 'work.project.open': {

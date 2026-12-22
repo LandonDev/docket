@@ -149,12 +149,9 @@ export const CrossHostCallerSchema = z.object({
    *  the thread's host, with the authenticated peer): never the workspace of the start that made the thread. Absent
    *  from an older host, or a thread outside every workspace: no grant, its state alone. */
   workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() }).optional(),
-  /** Whether a routine runs above the calling thread, as its host traced it (work/scope.ts `routineRunUp`): Read every
-   *  Work thread gives such a reader no Purdue words. Absent from an older host: a routine's. */
-  routine: z.boolean().optional(),
-  /** Whether the calling thread and every thread above it sit in its workspace, as its host traced them (work/scope.ts
-   *  `ownLine`): Read every Work thread grants no thread another workspace's thread started. Absent: not. */
-  ownLine: z.boolean().optional()
+  /** Whether a routine may run above the calling thread, as its host traced it (work/scope.ts `routineMayRun`): such a
+   *  reader keeps the older reach. Absent from an older host: a routine's. */
+  routine: z.boolean().optional()
 })
 export type CrossHostCaller = z.infer<typeof CrossHostCallerSchema>
 
@@ -485,19 +482,21 @@ export type ThreadReadArgs = z.infer<typeof ThreadReadArgsSchema>
  * computer's kind on the box's bindings (`box` for a box thread), and the reader's fence. The asking host fills
  * `scope` and `sector`; the box sets the rest from the socket the ask came on, never from the ask.
  */
+/** A job by its home computer, its workspace there (null from a stand-in) and its sector. */
+const KeptJobSchema = z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200).nullable(), sector: z.string().max(80).nullable() })
 export const FleetReaderSchema = z.object({
   host: z.string().min(1).max(200),
   kind: z.enum(['giver', 'own', 'given', 'managed', 'admin', 'box']),
   scope: z.enum(['code', 'work']),
   /** Inside the Work fence: a Work thread, or a code thread a job's thread started. */
   fenced: z.boolean(),
-  /** A Work reader's job, by its sector or the link id of its workspace; a reader with neither reads no Work thread. */
+  /** A Work reader's job, by its sector or the link id of its workspace. */
   sector: z.string().max(80).nullable().optional(),
+  /** The job a fenced reader carries, by its home there (a project or marked thread's too); absent from an older host. */
+  job: KeptJobSchema.nullable().optional(),
   workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() }).optional(),
   /** Whether a routine runs above the reader (CrossHostCaller `routine`); absent: a routine's. */
-  routine: z.boolean().optional(),
-  /** Whether the reader's whole line sits in its workspace (CrossHostCaller `ownLine`); absent: not. */
-  ownLine: z.boolean().optional()
+  routine: z.boolean().optional()
 })
 export type FleetReader = z.infer<typeof FleetReaderSchema>
 
@@ -515,20 +514,21 @@ export const FleetArgsSchema = z.discriminatedUnion('op', [
     /** The computer the thread runs on; the box passes the read on when it is another's. */
     host: z.string().min(1).max(200),
     sessionId: z.string().min(1).max(200),
+    /** The thread around one row (`<host>:<id>@<seq>`); an older host reads the whole. */
+    seq: z.number().int().min(0).optional(),
     reader: FleetReaderSchema.partial().optional()
   }),
   /** The owner's workspace names, identities and link state for a proposal. */
   z.object({ op: z.literal('linkRows') }),
   /**
-   * One of his computers asks the box whether a reader's workspace reads every Work thread (fleet/everyThread.ts):
-   * `host` is the reader's computer, which the box judges by its own bindings. `lineKept`: the asker walks a reader's
-   * line (`ownLine`) before it grants; the box answers no to a computer that does not say so (an older build).
+   * Whether a job keeps its threads to itself (fleet/keptJobs.ts): a computer that holds one of its threads asks the
+   * box, and the box asks the job's home.
    */
-  z.object({ op: z.literal('everyThread'), host: z.string().min(1).max(200), workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable() }), lineKept: z.literal(true).optional() })
+  z.object({ op: z.literal('keptJob'), job: KeptJobSchema })
 ])
 export type FleetArgs = z.infer<typeof FleetArgsSchema>
-/** The thread reads. The host asks for link rows and everyThread separately. */
-export type FleetReadArgs = Exclude<FleetArgs, { op: 'everyThread' | 'linkRows' }>
+/** The thread reads. The host asks for link rows and a job's limit separately. */
+export type FleetReadArgs = Exclude<FleetArgs, { op: 'keptJob' | 'linkRows' }>
 
 /** A thread as the fleet lists it. `job`: the line its words come under for this reader (`materialLineOf`). */
 export interface FleetThreadRow {
@@ -566,10 +566,10 @@ export interface LinkRows {
 export type LinkCatalog = { op: 'linkRows'; hosts: LinkRows[]; missed: string[] }
 export type FleetAnswer =
   | LinkCatalog
-  | { op: 'list'; rows: FleetThreadRow[]; missed: FleetMissed[] }
+  | { op: 'list'; rows: FleetThreadRow[]; missed: FleetMissed[]; kept?: string[] }
   | { op: 'search'; hits: FleetHit[]; missed: FleetMissed[] }
   | { op: 'read'; title: string; digest: string; material?: string }
-  | { op: 'everyThread'; on: boolean }
+  | { op: 'keptJob'; kept: boolean }
 
 /** Rows a computer lists, and hits it answers, at most. */
 export const FLEET_LIST_MAX = 100
@@ -780,6 +780,9 @@ export interface CrossHostThreadState {
   /** Whether it runs inside the Work fence as this host stamped it (Work scope, or marked): its owner's record takes it
    *  from a read. Absent from an older host, which says nothing either way. */
   fenced?: boolean
+  /** Whether his other threads may read it, as this host judges it (work/scope.ts `opensNow`): its owner may then say its
+   *  title. Absent from an older host: not known, and it is named by its id. */
+  open?: boolean
   /** A message can require a press without changing the fence. An older host cannot clear this check for restart. */
   projectPress?: boolean
   /** A root prototype's looks as its own host reads them (looks.ts): absent from a host that holds none, or an older one. */
@@ -948,6 +951,8 @@ export const CrossHostSettledSchema = z.object({
       title: z.string().max(300).optional()
     })
     .nullable(),
+  /** Whether his other threads may read it (`CrossHostThreadState.open`). */
+  open: z.boolean().optional(),
   /** The settle ended a completed turn, by the running host's rule (masterNews.ts completedTurn). Absent from an older host. An owner older than 2026-12-07 marks the thread's master unread from it; a newer one marks nothing. */
   completedTurn: z.boolean().optional(),
   /** When the running host read the state it reports, by its own clock (CrossHostThreadState.at). */
@@ -999,7 +1004,9 @@ export const CrossHostChildSchema = z.object({
   /** Whether it runs inside the Work fence (a Work thread, or a code thread a job's thread started: marked): its words
    *  reach a master outside the fence as its state alone. The fence is the source's, not its scope. Absent from an older
    *  host: not known, and state alone until a read says (`CrossHostThreadState.fenced`). */
-  fenced: z.boolean().optional()
+  fenced: z.boolean().optional(),
+  /** Whether his other threads may read it (`CrossHostThreadState.open`). */
+  open: z.boolean().optional()
 })
 export type CrossHostChild = z.infer<typeof CrossHostChildSchema>
 

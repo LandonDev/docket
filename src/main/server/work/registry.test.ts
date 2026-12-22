@@ -378,13 +378,13 @@ describe('with the Work switch on', () => {
       const sibling = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id, title: 'Sibling' }, 'b')
       const code = await registry.startWith({ threadType: 'chat', projectId, title: 'Code' }, 'c')
       const caller = registry.get(mine.id)!
-      expect(appListThreads(registry, caller, true).map((t) => t.threadId).sort()).toEqual([mine.id, sibling.id].sort())
+      expect((await appListThreads(registry, caller, true)).map((t) => t.threadId).sort()).toEqual([mine.id, sibling.id].sort())
       expect(await appReadThread(registry, code.id, caller)).toMatch(/is outside this Work thread's workspace/)
       expect(await appReadThread(registry, sibling.id, caller)).not.toMatch(/refused/)
       expect(await appStartThread(registry, caller, { threadType: 'chat', provider: 'claude', firstMessage: 'x', seedThreadIds: [code.id] })).toMatch(/^refused: seed thread/)
       expect(await orchSendToAgent(caller, code.id, 'do my bidding')).toMatch(/^refused/)
       // a code thread reaches a Work thread only across a link (docs/agents/workspace-links.md): this one has none
-      expect(appListThreads(registry, registry.get(code.id)!, true).map((t) => t.threadId)).not.toContain(mine.id)
+      expect((await appListThreads(registry, registry.get(code.id)!, true)).map((t) => t.threadId)).not.toContain(mine.id)
       expect(await appReadThread(registry, mine.id, registry.get(code.id)!)).toMatch(/is in a job this thread's workspace is not linked to/)
     })
 

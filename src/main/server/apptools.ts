@@ -200,7 +200,8 @@ import {
   notLinkedWords,
   notWorkTypeWords,
   OUTSIDE_FENCE,
-  OUTSIDE_READ,
+  readRefusal,
+  readsNow,
   hostOf,
   linksOf,
   marked,
@@ -208,10 +209,7 @@ import {
   providerIds,
   scopeFactsOf,
   sideOf,
-  reach,
   withinFence,
-  everyThreadGrant,
-  everyThreadSees,
   WORK_THREAD_TYPES,
   workHomeOf,
   workHomeOfSession,
@@ -219,10 +217,11 @@ import {
   workspacesLinked,
   WorkRefused,
   harnessDeniedOf,
-  narrowedMethodRefusal
+  narrowedMethodRefusal,
+  type Reach
 } from './orchestration'
 import { ANY_HOST_ALIAS, MAC_HOST_ALIAS, CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_HITS_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
-import type { FleetThreads } from './fleet/threads'
+import { keptLines, type FleetThreads } from './fleet/threads'
 
 /**
  * App tools (docs/PLAN-2.md M10): every thread is a first-class citizen of
@@ -660,72 +659,63 @@ export const FLEET_HOSTS_PARAM = "'all': his other computers' too"
 export const FLEET_QUERY_PARAM = 'Words to find on his computers'
 export const READ_THREAD_DESCRIPTION = "A thread's digest, dialogue and tool actions; `<host>:<id>` for one on his other computers."
 
-/** One thread as app_list_threads lists it. A thread inside the Work fence has no transcript path for a reader
- *  outside it: its words reach that reader only through `reach` (app_read_thread), never a file (A R8-S1). Its title
- *  is a word too: a reader the reach rule gives its state alone has it by its id (A R9-S4). */
-const threadRow = (s: SessionMeta, reader: SessionMeta, facts: ReturnType<typeof scopeFactsOf>): Record<string, unknown> => ({
-  threadId: s.id,
-  // A grant this host reads from its copy of another host's link is unconfirmed, and a list cannot wait on a pull: the
-  // fenced label then too (A R10-O3); app_read_thread confirms before it gives the words.
-  title: ((r) => r === 'state' || (typeof r === 'object' && marked(s) && s.linkFrom!.host !== hostOf(facts)))(reach(facts, { session: reader }, s)) ? FENCED_TITLE : s.title,
-  threadType: s.threadType,
-  status: s.status,
-  model: `${s.provider} · ${s.model}`,
-  // Nor a path to its plan or report (A R9-S5).
-  ...(s.planPath && (!fencedSession(s) || fencedSession(reader)) ? { planPath: s.planPath } : {}),
-  ...(!fencedSession(s) || fencedSession(reader) ? { transcript: mirrorRelPath(s) } : {}),
-  updated: new Date(s.updatedAt).toISOString()
-})
+/** One thread as app_list_threads lists it, with what the read rule gives of it (work/scope.ts `readAnswer`). Its paths
+ *  (a plan, a transcript) come only where the older fence gives them: a read through this door is a digest, never a file
+ *  (A R8-S1, R9-S5). */
+const threadRow = (s: SessionMeta, reader: SessionMeta, facts: ReturnType<typeof scopeFactsOf>, reach: Exclude<Reach, 'state'>): Record<string, unknown> => {
+  const files = withinFence(facts, reader, s) && (!fencedSession(s) || fencedSession(reader))
+  return {
+    threadId: s.id,
+    title: s.title,
+    threadType: s.threadType,
+    status: s.status,
+    model: `${s.provider} · ${s.model}`,
+    ...(s.planPath && files ? { planPath: s.planPath } : {}),
+    ...(files ? { transcript: mirrorRelPath(s) } : {}),
+    updated: new Date(s.updatedAt).toISOString(),
+    ...(typeof reach === 'object' ? { material: materialLineOf(reach.job) } : {})
+  }
+}
 
 // ── registry-level operations (shared by the MCP tools and, later, the
 // app.* WS methods the codex/cursor bridge calls) ─────────────────────
 
-export function appListThreads(
-  reg: SessionRegistry,
-  caller: SessionMeta,
-  allProjects: boolean
-): Record<string, unknown>[] {
-  // A Work thread lists the threads of its own workspace and of the code workspaces linked to it; a code thread a linked job's (work/scope.ts).
-  const facts = scopeFactsOf(reg)
-  return reg
-    .list()
-    .filter((s) => !s.parentId && !s.archived)
-    .filter((s) => withinFence(facts, caller, s))
-    .filter((s) => allProjects || (caller.projectId && s.projectId === caller.projectId))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((s) => threadRow(s, caller, facts))
+/** Whether a thread is of the workspace a thread with no project of its own is in: the same one, or across a link he
+ *  made (a job and its repos are one workspace). A thread outside every workspace has no such bound. */
+function besideIt(facts: ReturnType<typeof scopeFactsOf>, caller: SessionMeta): (s: SessionMeta) => boolean {
+  const own = workspaceOfSession(facts, caller)
+  if (!own) return () => true
+  return (s) => {
+    const its = workspaceOfSession(facts, s)
+    return !!its && (its.id === own.id || workspacesLinked(facts, sideOf(facts, own), sideOf(facts, its)))
+  }
 }
 
 /**
- * app_list_threads on this host, with Read every Work thread (work/scope.ts `everyThreadGrant`): the threads inside the
- * reader's fence as `appListThreads` lists them, a fenced one among them opened, then each Work thread the switch lets
- * it read, its job named. With no fenced thread to list, the box is not asked.
+ * app_list_threads on this host: every thread of the caller's project that the read rule lets it read, newest first
+ * (every project's with `allProjects`; its workspace's for a thread with no project), each with its own title, and a
+ * line for each job that keeps its threads to itself.
  */
-export async function appListThreadsRead(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>[]> {
-  const rows = appListThreads(reg, caller, allProjects)
-  const fenced = reg
-    .list()
-    .filter((s) => !s.parentId && !s.archived && fencedSession(s))
-    .filter((s) => allProjects || (caller.projectId && s.projectId === caller.projectId))
-  if (!fenced.length) return rows
+export async function appListThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>[]> {
   const facts = scopeFactsOf(reg)
-  const grant = await everyThreadGrant(facts, { session: reg.get(caller.id) ?? caller })
-  if (!grant) return rows
-  const opened = (s: SessionMeta): Record<string, unknown> | null => {
-    const r = everyThreadSees(facts, grant, s)
-    return typeof r === 'object' ? { ...threadRow(s, caller, facts), title: s.title, material: materialLineOf(r.job) } : null
-  }
-  const listed = new Set(rows.map((r) => r.threadId))
-  const seen = rows.map((r) => {
-    const s = r.title === FENCED_TITLE ? reg.get(r.threadId as string) : null
-    return (s && fencedSession(s) && opened(s)) || r
-  })
-  const more = fenced
-    .filter((s) => !listed.has(s.id))
+  const reader = reg.get(caller.id) ?? caller
+  const near = reader.projectId ? (s: SessionMeta) => s.projectId === reader.projectId : besideIt(facts, reader)
+  const candidates = reg
+    .list()
+    .filter((s) => !s.parentId && !s.archived && (allProjects || near(s)))
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map(opened)
-    .filter((r): r is Record<string, unknown> => r !== null)
-  return [...seen, ...more]
+  const { seen, kept } = await judged(reg, reader, candidates)
+  return [...seen.map(([s, r]) => threadRow(s, reader, facts, r)), ...kept.map((note) => ({ note }))]
+}
+
+/** The threads of `candidates` the reader may read, with what it reads of each, and a line a job for the ones kept from it. */
+async function judged(reg: SessionRegistry, reader: SessionMeta, candidates: readonly SessionMeta[]): Promise<{ seen: [SessionMeta, Exclude<Reach, 'state'>][]; kept: string[] }> {
+  const pull = reg.onePull()
+  const answers = await Promise.all(candidates.map((s) => reg.readAnswerOf(reader, s, pull)))
+  return {
+    seen: answers.flatMap((a, i): [SessionMeta, Exclude<Reach, 'state'>][] => (a.reach === 'state' ? [] : [[candidates[i]!, a.reach]])),
+    kept: keptLines(answers)
+  }
 }
 
 /** A far thread's row: its computer named, no transcript path (the file is on that computer). */
@@ -749,13 +739,15 @@ const missedRows = (missed: readonly FleetMissed[]): string[] => missed.map((m) 
  * project with `allProjects`; a project with no copy on another computer has no far rows.
  */
 export async function appListFleetThreads(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>> {
-  const here = await appListThreadsRead(reg, caller, allProjects)
+  const here = await appListThreads(reg, caller, allProjects)
   const linkId = caller.projectId ? (reg.getProject(caller.projectId)?.linkId ?? null) : null
-  if (!fleet || (!allProjects && !linkId)) return { threads: here }
+  // A thread with no project has none to match on another computer: it lists every project there.
+  const all = allProjects || !caller.projectId
+  if (!fleet || (!all && !linkId)) return { threads: here }
   try {
-    const a = await fleet.ask(reg.get(caller.id) ?? caller, { op: 'list', linkId: allProjects ? null : linkId })
+    const a = await fleet.ask(reg.get(caller.id) ?? caller, { op: 'list', linkId: all ? null : linkId })
     if (a.op !== 'list') return { threads: here }
-    return { threads: [...here, ...a.rows.map(fleetRow)], ...(a.missed.length ? { notReached: missedRows(a.missed) } : {}) }
+    return { threads: [...here, ...a.rows.map(fleetRow), ...(a.kept ?? []).map((note) => ({ note }))], ...(a.missed.length ? { notReached: missedRows(a.missed) } : {}) }
   } catch (err) {
     return { threads: here, notReached: [err instanceof Error ? err.message : String(err)] }
   }
@@ -763,33 +755,23 @@ export async function appListFleetThreads(reg: SessionRegistry, caller: SessionM
 
 /**
  * app_list_threads with `query` (lane N2): the words of threads on this host and on his other computers, one hit a thread, its
- * best row. A thread outside the caller's fence is never searched; a local one it may list but not read (an
- * unconfirmed grant) is its id and a fenced title, never a snippet.
+ * best row. A thread the caller may not read is never searched.
  */
 export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta, query: string): Promise<Record<string, unknown>> {
   const q = query.trim()
   if (!q) return { hits: [] }
   if (!fleet) return { hits: [], notReached: ['search is not ready on this host'] }
   const reader = reg.get(caller.id) ?? caller
-  const facts = scopeFactsOf(reg)
-  // With Read every Work thread, the Work threads it lets this reader read are searched too: the box is asked only
-  // when one lies outside the reader's fence.
-  const live = reg.list().filter((s) => !s.parentId && !s.archived)
-  const grant = live.some((s) => fencedSession(s) && !withinFence(facts, reader, s)) ? await everyThreadGrant(facts, { session: reader }) : null
-  const mine = live.filter((s) => withinFence(facts, reader, s) || (!!grant && fencedSession(s) && everyThreadSees(facts, grant, s) !== 'state'))
-  const byId = new Map(mine.map((s) => [s.id, s]))
+  const { seen } = await judged(reg, reader, reg.list().filter((s) => !s.parentId && !s.archived))
+  const byId = new Map(seen.map(([s, r]) => [s.id, { s, r }]))
   const [found, far] = await Promise.all([
     fleet.searchHere(q, [...byId.keys()]),
     fleet.ask(reader, { op: 'search', query: q }).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
   ])
-  const here = await Promise.all(
-    found.slice(0, FLEET_HITS_MAX).map(async (h) => {
-      const s = byId.get(h.sessionId)!
-      const r = await reg.readReachOf(reader, s)
-      if (r === 'state') return { threadId: s.id, title: FENCED_TITLE }
-      return { threadId: s.id, title: s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof r === 'object' ? { material: materialLineOf(r.job) } : {}) }
-    })
-  )
+  const here = found.slice(0, FLEET_HITS_MAX).flatMap((h) => {
+    const at = byId.get(h.sessionId)
+    return at ? [{ threadId: at.s.id, title: at.s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof at.r === 'object' ? { material: materialLineOf(at.r.job) } : {}) }] : []
+  })
   if (typeof far === 'string') return { hits: here, notReached: [far] }
   const hits = far.op === 'search' ? far.hits.map((h) => ({ threadId: h.threadId, computer: h.hostName, title: h.title, snippet: h.snippet, at: h.at, ...(h.job ? { material: h.job } : {}) })) : []
   const missed = far.op === 'search' ? far.missed : []
@@ -812,7 +794,7 @@ async function readThreadDigest(
   // A `<host>:<id>` thread this caller started or spawned on another host:
   // its rows come over the link (crossHostAgents.ts) and read like a digest.
   // Any other far thread is read through the box (below) when this host has the fleet.
-  if (caller && crossHost?.isRemote(threadId) && (!fleet || seq !== null || crossHost.supervises(caller, threadId))) {
+  if (caller && crossHost?.isRemote(threadId) && (!fleet || crossHost.supervises(caller, threadId))) {
     const r = await crossHost.events(caller, threadId, seq === null ? 0 : Math.max(0, seq - AROUND_ROWS), CROSS_HOST_EVENTS_MAX)
     if (typeof r === 'string') return r
     // Its host asked the one reach rule: a Work thread's words come under the line naming its job.
@@ -822,10 +804,10 @@ async function readThreadDigest(
   // A sister is no thread: no other thread may read her, whatever id it names (docs/agents/sister.md).
   const meta = reg.sisterOf(threadId) ? null : reg.get(threadId)
   // A `<host>:<id>` thread on another of his computers, read through the box inside this thread's fence (lane N2).
-  const far = !meta && caller && fleet && seq === null ? farThreadOf(threadId) : null
+  const far = !meta && caller && fleet ? farThreadOf(threadId) : null
   if (far) {
     try {
-      const r = await fleet!.ask(reg.get(caller!.id) ?? caller!, { op: 'read', host: far.environmentId, sessionId: far.sessionId })
+      const r = await fleet!.ask(reg.get(caller!.id) ?? caller!, { op: 'read', host: far.environmentId, sessionId: far.sessionId, ...(seq === null ? {} : { seq }) })
       if (r.op !== 'read') return null
       let digest = r.digest
       if (digest.length > INLINE_DIGEST_MAX_CHARS) digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
@@ -835,12 +817,11 @@ async function readThreadDigest(
     }
   }
   if (!meta) return null
-  // The one reach rule (work/scope.ts `reach`): none outside the reader's fence; a Work thread's words read by a thread
-  // outside the fence come under the line naming its job (docs/agents/workspace-links.md).
-  // A grant for a job on another host is confirmed with that host first (A R9-S2).
-  const reached = caller ? await reg.readReachOf(caller, meta) : 'words'
-  if (reached === 'state')
-    return `refused: thread "${threadId}" ${fencedSession(caller!) ? OUTSIDE_FENCE : OUTSIDE_READ}. app_list_threads lists the threads it may read.`
+  // The one read rule (work/scope.ts `readAnswer`): a thread that carries a job reads under the line naming it
+  // (docs/agents/workspace-links.md "Who reads what"); a refusal names the job and his switch.
+  const read = caller ? await reg.readAnswerOf(caller, meta) : ({ reach: 'words' } as const)
+  if (read.reach === 'state') return `refused: thread "${threadId}" ${readRefusal(read)}. app_list_threads lists the threads it may read.`
+  const reached = read.reach
   let digest = seq === null ? threadDigest(reg, meta) : threadDigestAround(reg, meta, seq, INLINE_DIGEST_MAX_CHARS)
   if (digest.length > INLINE_DIGEST_MAX_CHARS) {
     digest = `_[earlier turns trimmed]_\n\n…${digest.slice(-INLINE_DIGEST_MAX_CHARS)}`
@@ -1294,9 +1275,9 @@ async function startThread(
   if (args.from) {
     if (args.workspaceId) return 'refused: a successor starts where the master it follows ran; leave workspaceId out.'
     const found = reg.get(args.from)
-    // Its title is a word too: a caller the reach rule gives its state alone reads the fenced label in every refusal,
+    // Its title is a word too: a caller that may not read it reads the kept label in every refusal,
     // asked before any refusal names it (R1-S8).
-    const from = found && (await reg.reachOf(reg.get(caller.id) ?? caller, found)) === 'state' ? { ...found, title: FENCED_TITLE } : found
+    const from = found && !readsNow(scopeFactsOf(reg), reg.get(caller.id) ?? caller, found) ? { ...found, title: FENCED_TITLE } : found
     const refused = successorRefusal(from)
     if (refused) return refused
     if (!withinFence(scopeFactsOf(reg), reg.get(caller.id) ?? caller, from!)) return `refused: master "${args.from}" ${OUTSIDE_FENCE}. Nothing was started.`
@@ -2210,7 +2191,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           if (!registry) return text('app registry not ready')
           if (args.query?.trim()) return text(JSON.stringify(await appSearchThreads(registry, session, args.query.slice(0, 500))))
           if (args.hosts === 'all') return text(JSON.stringify(await appListFleetThreads(registry, session, args.allProjects)))
-          return text(JSON.stringify(await appListThreadsRead(registry, session, args.allProjects)))
+          return text(JSON.stringify(await appListThreads(registry, session, args.allProjects)))
         }
       ),
       tool(

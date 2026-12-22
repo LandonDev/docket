@@ -12,7 +12,7 @@ import type { WorkspaceLink } from '@shared/contract-work-links'
 import { NOT_A_PERSON } from '../ownerAccess'
 import { fenceWorkOptions, withRepoInstructions } from '../drivers/claude'
 import { formatRepoInstructions, mustPressOneKind, ONE_KIND_WITHHELD, REPO_INSTRUCTION_MAX, repoInstructionsAt, setOneKindSource } from './oneKind'
-import { batchMayHold, EVERY_THREAD_UNATTENDED_WITHHELD, fencedJobOf, stampScope, workAddonScope, workScopeOf, WorkRefused, type ScopeFacts } from './scope'
+import { batchMayHold, fencedJobOf, stampScope, UNATTENDED_WITHHELD, workAddonScope, workScopeOf, WorkRefused, type ScopeFacts } from './scope'
 import { linkPreambleHead, WORK_STANDING_RULE } from './preamble'
 import type { Caller } from './modules'
 
@@ -119,7 +119,7 @@ describe('what a thread born the one kind starts', () => {
   })
 
   it("Purdue's withholds are keyed on its sector, so a Purdue thread of the one kind keeps every one", () => {
-    expect(EVERY_THREAD_UNATTENDED_WITHHELD).toContain('purdue')
+    expect(UNATTENDED_WITHHELD).toContain('purdue')
   })
 
   it('an older Work thread starts the older marked thread, code tools alone', () => {

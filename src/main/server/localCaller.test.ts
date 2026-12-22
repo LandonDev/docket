@@ -19,7 +19,7 @@ describe('the inventory: every method a key needs more than read and operate for
 
   it('holds every approve, admin, give and local-only press, Outbox, grants, links, settings and moves among them', () => {
     expect(his.length).toBeGreaterThan(250)
-    for (const m of ['work.outbox.send', 'work.outbox.decide', 'work.outbox.grant', 'work.outbox.setRules', 'work.links.set', 'work.links.setEveryThread',
+    for (const m of ['work.outbox.send', 'work.outbox.decide', 'work.outbox.grant', 'work.outbox.setRules', 'work.links.set',
       'session.approve', 'addons.set', 'addons.grant.setFields', 'userServers.set', 'project.setPreamble', 'workspace.setPreamble', 'session.move',
       'away.set', 'work.rules.add', 'work.mail.send', 'work.messages.send', 'session.clearNeed', 'devices.setGiver', 'review.set', 'rules.set', 'work.home.fold'])
       expect(his, m).toContain(m)

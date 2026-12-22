@@ -85,6 +85,9 @@ export const PROJECT_SERVERS = e("job.servers", "job", "Servers", "Servers", "wo
 // His flip for one kind of thread (docs/agents/workspace-links.md), on the same sheet and kept off Classic's search the same way.
 export const PROJECT_ONE_KIND = e("job.oneKind", "job", "New threads", "One kind of thread", "workspace", "ws");
 
+// Who reads this job's threads (docs/agents/workspace-links.md "Who reads what"); a refused read names it by this title (work/scope.ts).
+export const PROJECT_KEEP_THREADS = e("job.keepThreads", "job", "Threads", "Keep threads to this job", "workspace", "ws");
+
 export const SETTINGS_MAP: readonly SettingEntry[] = [
   // ── This Mac ─────────────────────────────────────────────────────────
   ...(layoutAvailable ? [e("general.oneDocket", "general", "Window", "One Docket", "app", "ls")] : []),
@@ -362,8 +365,6 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("ws.makes", "workspace", "Build", "What it makes", "workspace", "host", ["A workspace › Build › Outputs"]),
   e("ws.agents", "workspace", "Subagents", "Rules for its agents", "workspace", "box", ["A workspace › Conduct", "A workspace › Subagent models", "A workspace › Routing"], "open"),
   e("ws.job", "workspace", "Jobs", "Job", "workspace", "ws", ["A workspace › LifeOS › Sector", "A workspace › Its job"]),
-  // His press alone, kept on the box (docs/agents/workspace-links.md "Read every Work thread").
-  e("ws.everyThread", "workspace", "Jobs", "Read every Work thread", "workspace", "box"),
   e("ws.projects", "workspace", "Projects", "Projects", "workspace", "ws", ["A workspace › Projects"], "list"),
 
   // ── Archive ──────────────────────────────────────────────────────────

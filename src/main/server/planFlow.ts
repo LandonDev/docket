@@ -72,6 +72,8 @@ export interface PlanFlowRegistry {
   buildRow?(masterId: string): RolePick | undefined
   /** His playbook's lowest effort on a start (SessionRegistry.floorHeld): the effort it runs at, and the words when raised. */
   floorHeld?(provider: ProviderId, model: string, asked: Reasoning): { reasoning: Reasoning; note: string | null }
+  /** Whether a thread may read another, so a report that keeps its words says its title (work/scope.ts `readsNow`). */
+  reads?(reader: SessionMeta, thread: SessionMeta): boolean
   log?(line: string): void
 }
 
@@ -290,7 +292,7 @@ export function notifyStarter(
   // A plan inside the Work fence (a Work plan, or a marked code plan) never wakes a thread outside it with its words:
   // its status alone (orchestration.ts notifyParentOfSettle's rule; the fence is the source's, not its scope).
   if (fencedSession(plan) && !fencedSession(target)) {
-    reg.deliverAgentReport(targetId, { agentId: plan.id, title: plan.title, status: impl ? 'done' : 'idle', text: statusOnlyReport({ ...plan, status: impl ? 'done' : 'idle' }) })
+    reg.deliverAgentReport(targetId, { agentId: plan.id, title: plan.title, status: impl ? 'done' : 'idle', text: statusOnlyReport({ ...plan, status: impl ? 'done' : 'idle', ...(reg.reads?.(target, plan) ? { name: plan.title } : {}) }) })
     return true
   }
   const doc = readPlanDoc(plan.planPath)

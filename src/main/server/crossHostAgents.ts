@@ -29,6 +29,7 @@ import {
   CROSS_HOST_PROTOCOL,
   CROSS_HOST_MASTER_WORD_PROTOCOL,
   isCrossHostReportMethod,
+  isRemoteAgentId,
   type CrossHostCaller,
   type CrossHostLanding,
   type CrossHostStatus,
@@ -64,7 +65,7 @@ import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from '
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostsAnswer } from '@shared/hostFacts'
-import { projectPressUp, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
+import { projectPressUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
 
 /**
  * The asking side of threads on another host (docs/box.md "Threads across
@@ -149,6 +150,8 @@ export interface RemoteChildRecord {
    *  state alone (`wordsReach`). Known from the start, the spawn, its registration or a full read (`fenced`); absent
    *  not known, and then state alone too. A record that knows only its scope does not know its fence. */
   fenced?: boolean
+  /** Whether his other threads may read it, as its host last said (`CrossHostThreadState.open`): its title may be said. */
+  open?: boolean
   /** Only a full read can confirm false. A protected settle can close restart before the next read. */
   projectPress?: boolean
   /** A prototype's looks as its host last told them: its pins, whether it still works, how many it shows him. */
@@ -584,7 +587,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'opensRepo' | 'fenced' | 'projectPress'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'opensRepo' | 'fenced' | 'open' | 'projectPress'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -635,6 +638,7 @@ export class CrossHostAgents {
       ...(full ? { opensRepo: !!state.opensRepo } : {}),
       // Its fence as its host says it on a full read; an older host's scope alone confirms only a Work thread's.
       ...(full && state.fenced !== undefined ? { fenced: state.fenced } : full && state.scope === 'work' ? { fenced: true } : {}),
+      ...(state.open !== undefined ? { open: state.open } : {}),
       // A partial report never clears protection. An older full read cannot vouch for a clean thread.
       ...(full || state.projectPress ? { projectPress: before.projectPress || state.projectPress } : {}),
       ...(read ? { landing: !!state.landing, resumes: !!state.resumes, kickoff: !!state.kickoff, briefIn: !!state.briefIn, handoff: !!state.handoff, failed: !!state.failed, stopped: !!state.stopped, ...(state.stop !== undefined ? { stop: state.stop } : {}) } : {}),
@@ -666,7 +670,7 @@ export class CrossHostAgents {
    * One far thread started from a thread held here, recorded once under that thread's holder in its master's batch,
    * with the holder kept by its id for the reports that name its starter there; whether it is new.
    */
-  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType' | 'scope' | 'fenced' | 'projectPress'> & { status: string }): boolean {
+  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType' | 'scope' | 'fenced' | 'open' | 'projectPress'> & { status: string }): boolean {
     // A RECORDED REMOVAL BINDS (I R6-S1): a thread the master took out of the batch (`leftBatch`) is not written a
     // member or a holder by any implicit path — a far read's recovery (`joinBuilds`) or a repeated registration.
     // Only an explicit readoption, a new pick's build or a start or adoption naming the batch, adds one again.
@@ -689,6 +693,7 @@ export class CrossHostAgents {
       ...(b.scope ? { work: b.scope === 'work' } : {}),
       // And its fence (a marked code build is inside it); a registration with scope alone confirms only Work.
       ...(b.fenced !== undefined ? { fenced: b.fenced } : b.scope === 'work' ? { fenced: true } : {}),
+      ...(b.open !== undefined ? { open: b.open } : {}),
       projectPress: b.projectPress,
       seenAt: this.now()
     })
@@ -1079,6 +1084,7 @@ export class CrossHostAgents {
           work: r.scope === 'work',
           ...(r.opensRepo ? { opensRepo: true } : {}),
           ...(r.fenced !== undefined ? { fenced: r.fenced } : {}),
+          ...(r.open !== undefined ? { open: r.open } : {}),
           projectPress: r.projectPress,
           seenAt: this.now(),
           ...(r.at !== undefined ? { hostAt: r.at } : {}),
@@ -1321,7 +1327,7 @@ export class CrossHostAgents {
     // Its fence and its own workspace as this host stamps them: the thread's host reads both by the one reach rule
     // (work/scope.ts `reach`), the workspace against the job's link rows (A R7-S2).
     const workspace = this.deps.workspaceOf?.(session) ?? null
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session), routine: routineRunUp((id) => this.deps.sessions.get(id), session.id) !== null, ...(workspace ? { workspace } : {}) }
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session), routine: routineMayRun({ session: (id) => this.deps.sessions.get(id) ?? null }, session.id), ...(workspace ? { workspace } : {}) }
   }
 
   /** Read the author here on every write, including a kept start retried
@@ -1924,7 +1930,7 @@ export class CrossHostAgents {
     const rec = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
     // A settle its host made before the state kept here (a read crossed it on the way) is dropped, and the parent is
     // not told a state the record no longer holds.
-    const touched = this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title, projectPress: params.projectPress, ...(params.at !== undefined ? { at: params.at } : {}) })
+    const touched = this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title, projectPress: params.projectPress, ...(params.open !== undefined ? { open: params.open } : {}), ...(params.at !== undefined ? { at: params.at } : {}) })
     // A give-up is told once for its stop, even when a newer read of the same state won the race to the record: the
     // read carries no failure, and the parent would never hear what stopped it.
     if (params.gaveUp) {
@@ -1969,7 +1975,8 @@ export class CrossHostAgents {
     // Its source's fence rides it while it is parked, so a code master never takes old words from it (A R9-S6).
     const which = { ...(params.at !== undefined ? { settledAt: params.at } : {}), ...(params.settleSeq !== undefined ? { settleSeq: params.settleSeq } : {}), ...(params.gaveUp ? { gaveUp: true } : {}), ...(rec?.fenced !== undefined ? { fenced: rec.fenced } : {}) }
     if (!wordsReach(parent, rec?.fenced) || (rec?.linkedTask && !taskAccess.get(this.deps.store)?.stillLinked(rec.linkedTask))) {
-      this.deps.sessions.deliverAgentReport(parentId, { agentId, title: FENCED_TITLE, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, status: params.status }) })
+      const name = this.titleFor({ ...rec, ...(params.open !== undefined ? { open: params.open } : {}) }, parent, params.title)
+      this.deps.sessions.deliverAgentReport(parentId, { agentId, title: name, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, status: params.status, name }) })
       return { ok: true }
     }
     if (params.projectPress) {
@@ -2032,10 +2039,10 @@ export class CrossHostAgents {
 
   /** A far thread's title as `reader`'s model has it: a source inside the fence, or one whose fence is not known, read
    *  from outside it is named by its id alone unless its host granted the words, which then open with the job's
-   *  material line (`materialLineOf`). The record keeps the real title, which his screens show (A R9-S4). */
-  private titleFor(rec: Pick<RemoteChildRecord, 'fenced' | 'linkedTask'>, reader: SessionMeta, title: string, words = ''): string {
+   *  material line (`materialLineOf`), or said his threads may read it (`open`). The record keeps the real title, which his screens show (A R9-S4). */
+  private titleFor(rec: Pick<RemoteChildRecord, 'fenced' | 'open' | 'linkedTask'>, reader: SessionMeta, title: string, words = ''): string {
     if (rec.linkedTask && !taskAccess.get(this.deps.store)?.stillLinked(rec.linkedTask)) return FENCED_TITLE
-    return rec.fenced === false || fencedSession(reader) || words.startsWith('Material from ') ? title : FENCED_TITLE
+    return rec.fenced === false || fencedSession(reader) || words.startsWith('Material from ') || (rec.open === true && !routineMayRun({ session: (id) => this.deps.sessions.get(id) ?? null }, reader.id)) ? title : FENCED_TITLE
   }
 
   /** A read (a wait's answer, a check) gave this reader the far agent's settle `settleSeq`: a push of it, or of an older
@@ -2043,6 +2050,14 @@ export class CrossHostAgents {
   collected(parentId: string, agentId: string, settleSeq: number): void {
     const key = `${parentId}|${agentId}`
     if ((this.collectedSeq.get(key) ?? -1) < settleSeq) this.collectedSeq.set(key, settleSeq)
+  }
+
+  /** Whether a far batch thread's title may be said to its master (`titleFor`); null for an id that names no thread on another host. */
+  namesTo(master: SessionMeta, agentId: string): boolean | null {
+    const at = isRemoteAgentId(agentId) ? decodeAgentId(agentId) : null
+    if (!at) return null
+    const rec = this.batchChildren(master.id).find((r) => r.environmentId === at.environmentId && r.sessionId === at.sessionId)
+    return !!rec && this.titleFor(rec, master, 'said') === 'said'
   }
 
   /**

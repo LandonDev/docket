@@ -79,7 +79,7 @@ async function startPaths(work: 'unset' | 'off' | 'on'): Promise<Record<string, 
     const { id: _i, createdAt: _c, updatedAt: _u, busySince: _b, ...row } = store.getSession(id)! as SessionMeta & Record<string, unknown>
     snap[name] = { row: JSON.parse(norm(JSON.stringify(row))), first: norm(sent.get(id)?.[0] ?? '') }
   }
-  snap.list = appListThreads(registry, registry.get(ids.impl)!, true).map((t) => norm(String(t.title)))
+  snap.list = (await appListThreads(registry, registry.get(ids.impl)!, true)).map((t) => norm(String(t.title)))
   snap.workspaces = JSON.parse(norm(JSON.stringify(registry.listWorkspaces().map(({ id: _i, createdAt: _c, ...w }) => w))))
   cancelMirrors()
   await registry.close()

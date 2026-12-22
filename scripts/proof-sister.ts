@@ -300,7 +300,7 @@ if (process.argv.includes('--context')) {
 // ── nothing moved, nothing shows her ──
 check('the master, its rows, facts, batch and timeline are byte-equal', snapshot() === before)
 check('no list holds her', !registry.list().some((s) => s.id === sisterId) && !registry.list({ archived: undefined }).some((s) => s.id === sisterId))
-check('no thread list holds her', !appListThreads(registry, master, true).some((t) => t.threadId === sisterId))
+check('no thread list holds her', !(await appListThreads(registry, master, true)).some((t) => t.threadId === sisterId))
 check('no thread may read her', (await appReadThread(registry, sisterId!, master)) === null)
 const words = (evidence[1]!.answer as string).split(/\s+/).find((w) => w.length > 6) ?? 'landed'
 check('no search finds her', !(await store.searchEvents({ query: words })).hits.some((h) => h.sessionId === sisterId))

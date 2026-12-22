@@ -163,6 +163,8 @@ export interface EtasDeps {
   readRows(sessionId: string): Promise<EventRow[]>
   onEvent?(listener: (row: EventRow) => void): () => void
   onMeta?(listener: (meta: SessionMeta) => void): () => void
+  /** Whether the master may read a thread of its batch, so its moved time says its title (work/scope.ts `readsNow`). Absent: by `wordsReach`. */
+  names?(masterId: string, sessionId: string): boolean
   onRemoved?(listener: (sessionIds: string[]) => void): () => void
   /** How many runs are ahead of the thread's landing in the gate queue; null when it waits for none. */
   gateAhead?(sessionId: string): number | null
@@ -3108,8 +3110,8 @@ export class Etas {
       const eta = look.times.get(child.id)
       if (!eta) continue
       const line = this.tell(masterId, child.id, child.title, eta, this.glance(child, eta), now, zone)
-      // A fenced thread's title is a word too: a master outside the fence reads it by its id, his timeline by its title (A R9-S4).
-      const hidden = !!master && !wordsReach(master, fencedSession(child))
+      // A title is a word too: a thread its master may not read is named by its id, his timeline by its title (A R9-S4).
+      const hidden = !!master && !wordsReach(master, fencedSession(child)) && this.deps.names?.(masterId, child.id) !== true
       if (line) lines.push(hidden ? `${FENCED_TITLE} (${child.id})${line.slice(child.title.length)}` : line)
     }
     if (batch.finish) {

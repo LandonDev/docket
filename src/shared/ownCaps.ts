@@ -122,7 +122,6 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.projects.edit',
   'work.projects.setSteps',
   'work.links.set',
-  'work.links.setEveryThread',
   'work.mail.setWaiting',
   // the giver
   'devices.claimGiver',

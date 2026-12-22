@@ -266,7 +266,7 @@ import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, readReach, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -5287,6 +5287,7 @@ export class SessionRegistry {
       deliverAgentReport: (id, report) => this.deliverAgentReport(id, report),
       hostName: () => this.hostName(),
       workspaceOf: (x) => this.workspaceIdOf(x),
+      reads: (reader, thread) => readsNow(this.scopeFacts(), reader, thread),
       buildRow: (masterId) => this.masterRules.pickFor(masterId, 'implementer'),
       floorHeld: (provider, model, asked) => this.floorHeld(provider, model, asked),
       log: (line) => console.log(line)
@@ -5417,9 +5418,17 @@ export class SessionRegistry {
     return reachConfirmed(this.scopeFacts(), { session: reader }, thread, this.linkPull)
   }
 
-  /** `reachOf`, with Read every Work thread (work/scope.ts `readReach`): for the thread reads alone. */
-  readReachOf(reader: SessionMeta, thread: SessionMeta): Promise<Reach> {
-    return readReach(this.scopeFacts(), { session: reader }, thread, this.linkPull)
+  /** What an explicit read gives (work/scope.ts `readAnswer`), and why it gives nothing: for the thread reads alone.
+   *  `pull`: a list's or a search's one pull of a job's host (work/scope.ts `pullOnce`). */
+  readAnswerOf(reader: SessionMeta, thread: SessionMeta, pull = this.linkPull): Promise<ReadAnswer> {
+    return readAnswer(this.scopeFacts(), { session: reader }, thread, pull)
+  }
+  async readReachOf(reader: SessionMeta, thread: SessionMeta): Promise<Reach> {
+    return (await this.readAnswerOf(reader, thread)).reach
+  }
+  /** One pull of each job's host for a whole list or search. */
+  onePull(): SessionRegistry['linkPull'] {
+    return pullOnce(this.linkPull)
   }
 
   /** The rows Work's scope rule reads (work/scope.ts). */
@@ -13110,7 +13119,8 @@ export class SessionRegistry {
       if (!item.settle || item.fenced === false) return item
       const source = item.fenced === undefined ? this.store.getSession(item.agentId) : null
       if (item.fenced === undefined && !(source ? fencedSession(source) : /^env_[^:]+:/.test(item.agentId))) return item
-      return { ...item, text: statusOnlyReport({ id: item.agentId, status: item.status }) }
+      // Parked as its state alone already, it was given the title this reader may have.
+      return { ...item, text: statusOnlyReport({ id: item.agentId, status: item.status, ...(item.fenced ? { name: item.title } : {}) }) }
     })
   }
 

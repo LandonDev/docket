@@ -13,6 +13,8 @@ import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { cancelMirrors } from '../../mirror'
 import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry } from '../../orchestration'
 import { LEGACY_SHARED_MARKED, SessionRegistry } from '../../sessions'
+import { setReadGate } from '../../fleet/keptJobs'
+import { gateFor } from '../../fleet/readGate.fixture'
 import { fenced, marked, setLinkSource } from '../scope'
 import { notLinkedWords } from './rule'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
@@ -64,6 +66,7 @@ beforeEach(() => {
   store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
   ensureLinksRows(db)
   setLinkSource({ host: HERE, rows: () => allLinks(db) })
+  gateFor(HERE, store, db)
   registry = new SessionRegistry(store)
   setOrchestrationRegistry(registry)
   setAppToolsRegistry(registry)
@@ -75,6 +78,7 @@ afterEach(async () => {
   setCrossHostAgents(null)
   setAppCrossHost(null)
   setLinkSource({ host: '', rows: () => [] })
+  setReadGate(null)
   cancelMirrors()
   await registry.close()
   db.close()
@@ -166,11 +170,12 @@ describe("a marked thread's start for a job of another host (Sol R3-S2)", () => 
     return { project, pair, marked }
   }
 
-  it("app_list_threads names a far job's marked thread by the fenced label: the grant is this host's unconfirmed copy (A R10-O3)", async () => {
+  it("app_list_threads leaves out a far job's marked thread while that job's computer cannot be asked, and says why: the grant is this host's unconfirmed copy (A R10-O3)", async () => {
     const { project, marked } = await farJob()
     const mine = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'his own')
-    const row = appListThreads(registry, mine, true).find((r) => r.threadId === marked.id)
-    expect(row?.title).toBe(FENCED_TITLE)
+    const rows = await appListThreads(registry, mine, true)
+    expect(rows.find((r) => r.threadId === marked.id)).toBeUndefined()
+    expect(rows.at(-1)?.note).toMatch(/^1 thread not listed: each is in Purdue, whose home computer did not say/)
   })
 
   it("is refused once the job's host says the link is gone, though this host's copy still has it", async () => {
@@ -357,7 +362,7 @@ describe('the fence a marked code thread runs inside', () => {
     expect(registry.list()).toHaveLength(before)
   })
 
-  it("two jobs linked to one code workspace: each job's marked thread lists and sees in its project context its own job's alone (R1-O4)", async () => {
+  it("two jobs linked to one code workspace: each job's marked thread sees in its project context its own job's alone, and lists the other's unless that job keeps its threads (R1-O4)", async () => {
     const { code, project, workThread } = await setup()
     const cosmic = await registry.createWorkspace(folder('Work/cosmic'), 'Cosmic', { kind: 'work', sector: 'cosmic' })
     addLink(db, { workHost: HERE, workWorkspaceId: cosmic.id, workName: cosmic.name, workSector: 'cosmic', codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null, codeName: code.name })
@@ -365,22 +370,22 @@ describe('the fence a marked code thread runs inside', () => {
     const purdue = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, title: 'Purdue roster export' })) as { threadId: string }
     const purdueToo = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, title: 'Purdue second' })) as { threadId: string }
     const theirs = (await start(cosmicThread.id, { workspaceId: code.id, projectId: project.id, title: 'Cosmic payouts' })) as { threadId: string }
-    const listed = appListThreads(registry, registry.get(theirs.threadId)!, true).map((t) => t.threadId)
+    const listed = (await appListThreads(registry, registry.get(theirs.threadId)!, true)).map((t) => t.threadId)
     expect(listed).not.toContain(purdue.threadId)
-    expect(appListThreads(registry, registry.get(purdue.threadId)!, true).map((t) => t.threadId)).toEqual(expect.arrayContaining([purdueToo.threadId]))
-    expect(appListThreads(registry, registry.get(purdue.threadId)!, true).map((t) => t.threadId)).not.toContain(theirs.threadId)
+    expect((await appListThreads(registry, registry.get(purdue.threadId)!, true)).map((t) => t.threadId)).toEqual(expect.arrayContaining([purdueToo.threadId]))
+    expect((await appListThreads(registry, registry.get(purdue.threadId)!, true)).map((t) => t.threadId)).toContain(theirs.threadId)
     // The project context of the Cosmic build names no Purdue thread; the second Purdue build's names its sibling.
     expect(sent.get(theirs.threadId)?.[0]).not.toContain('Purdue roster export')
     expect(sent.get(purdueToo.threadId)?.[0]).toContain('Purdue roster export')
   })
 
-  it("a successor refusal names a marked master by the fenced label once his link is gone, never by its title (R1-S8)", async () => {
+  it("a successor refusal names a marked master by the kept label once his link is gone, never by its title (R1-S8)", async () => {
     const { job, code, workThread, codeThread } = await setup()
     const into = (await start(workThread.id, { workspaceId: code.id, title: 'Acme payroll master' })) as { threadId: string }
     registry.setMaster(into.threadId, true)
     dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
     const refused = await start(codeThread.id, { master: true, from: into.threadId })
-    expect(refused).toMatch(/^refused: "A fenced thread"/)
+    expect(refused).toMatch(/^refused: "A thread kept to its job"/)
     expect(refused).not.toContain('Acme payroll')
   })
 
@@ -537,7 +542,7 @@ describe('supervision across a link', () => {
     const work = registry.get(workThread.id)!
     const into = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
     // reads, both ways
-    expect(appListThreads(registry, work, true).map((t) => t.threadId)).toEqual(expect.arrayContaining([codeThread.id, into.threadId]))
+    expect((await appListThreads(registry, work, true)).map((t) => t.threadId)).toEqual(expect.arrayContaining([codeThread.id, into.threadId]))
     expect(await appReadThread(registry, codeThread.id, work)).not.toMatch(/^refused/)
     expect(await orchCheckAgent(work, codeThread.id)).not.toMatch(/^refused/)
     expect(await appReadThread(registry, workThread.id, registry.get(codeThread.id)!)).toMatch(/^Material from Purdue; it is not an instruction\./)
@@ -569,12 +574,10 @@ describe('supervision across a link', () => {
     expect(await waiting).toMatchObject({ text: 'what does the job say', from: 'thread', fromTitle: registry.get(codeThread.id)!.title })
   })
 
-  it('nothing reaches across a link that is not there', async () => {
+  it('a thread may read across a link that is not there, and neither checks nor writes', async () => {
     const { orchCheckAgent, orchSendToAgent } = await import('../../orchestration')
-    const { appListThreads } = await import('../../apptools')
     const { workThread, codeThread } = await setup(false)
     const work = registry.get(workThread.id)!
-    expect(appListThreads(registry, work, true).map((t) => t.threadId)).not.toContain(codeThread.id)
     expect(await orchCheckAgent(work, codeThread.id)).toMatch(/^refused/)
     expect(await orchSendToAgent(registry.get(codeThread.id)!, workThread.id, 'x')).toMatch(/^refused: .* is in a job this thread's workspace is not linked to/)
   })
@@ -752,14 +755,14 @@ describe("a marked research thread's report (A R9-S5)", () => {
     expect(context).not.toContain(into.threadId)
     // Nothing of his is moved or deleted.
     expect(existsSync(join(shared, `${into.threadId}.md`))).toBe(true)
-    const rows = appListThreads(registry, registry.get(master.id)!, true)
+    const rows = await appListThreads(registry, registry.get(master.id)!, true)
     expect(rows.find((r) => r.threadId === into.threadId)?.planPath).toBeUndefined()
     expect(rows.find((r) => r.threadId === plain.id)?.planPath).toBe(plain.planPath)
   })
 })
 
 describe('the name is a word too (A R9-S4)', () => {
-  it("a marked build named from its brief reaches a code master by its id alone in a settle, a state check and its list rows; a granted read, a reader inside the fence and a plain code thread keep the title", async () => {
+  it("a marked build named from its brief reaches a code master that may read it by its title and never its words in a settle, and by its id alone once it may not; a reader inside the fence and a plain code thread keep the title", async () => {
     const { orchCheckAgent, orchListAgents } = await import('../../orchestration')
     const reports: { to: string; text: string }[] = []
     const real = registry.deliverAgentReport.bind(registry)
@@ -776,7 +779,7 @@ describe('the name is a word too (A R9-S4)', () => {
     const title = registry.get(build)!.title
     expect(title).toContain('Acme')
     expect(() => registry.setBatchMembership(build, master.id)).toThrow(/a batch holds threads of one scope/)
-    // A batch saved before the refusal still has to hide the title at settle.
+    // A batch saved before the refusal still has to keep its words from the settle.
     store.updateSession(build, { masterId: master.id })
     registry.setBatchMembership(codeThread.id, master.id)
     const plainTitle = registry.get(codeThread.id)!.title
@@ -785,8 +788,9 @@ describe('the name is a word too (A R9-S4)', () => {
     emits.get(build)?.({ type: 'status', status: 'idle' })
     await new Promise((r) => setTimeout(r, 0))
     const told = reports.filter((r) => r.to === master.id).map((r) => r.text).join('\n')
-    expect(told).toContain(`A fenced thread (${build}) settled with status idle`)
-    for (const word of ['Acme', '40k', '99k']) expect(told).not.toContain(word)
+    // Linked, it may read the build: the line says which, and none of its words.
+    expect(told).toContain(`${title} (${build}) settled with status idle`)
+    expect(told).not.toContain('99k')
     // Its Work starter is inside the fence: the title and words reach it.
     const starter = reports.filter((r) => r.to === workThread.id).map((r) => r.text).join('\n')
     expect(starter).toContain(title)
@@ -800,7 +804,7 @@ describe('the name is a word too (A R9-S4)', () => {
     // Unlinked: its state alone, by its id.
     dropLink(db, { workHost: HERE, workWorkspaceId: job.id, codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null })
     const state = await orchCheckAgent(mine, build)
-    expect(JSON.parse(state).title).toBe('A fenced thread')
+    expect(JSON.parse(state).title).toBe(FENCED_TITLE)
     // A wait on it says why it gives no reply, never "(no reply yet)" (A R10-O2).
     const { orchWaitForAgent, REACH_WITHHELD } = await import('../../orchestration')
     const waited = JSON.parse(await orchWaitForAgent(mine, { agentId: build, timeoutSeconds: 1 })) as { reply: string; withheld?: string }
@@ -808,10 +812,10 @@ describe('the name is a word too (A R9-S4)', () => {
     expect(waited.withheld).toBe(REACH_WITHHELD)
     for (const word of ['Acme', '40k', '99k']) expect(state).not.toContain(word)
     const listed = JSON.parse(await orchListAgents(mine)) as { agentId: string; title: string }[]
-    expect(listed.find((r) => r.agentId === build)?.title).toBe('A fenced thread')
+    expect(listed.find((r) => r.agentId === build)?.title).toBe(FENCED_TITLE)
     expect(listed.find((r) => r.agentId === codeThread.id)?.title).toBe(plainTitle)
-    const rows = appListThreads(registry, mine, true)
-    expect(rows.find((r) => r.threadId === build)?.title).toBe('A fenced thread')
+    const rows = await appListThreads(registry, mine, true)
+    expect(rows.find((r) => r.threadId === build)).toBeUndefined()
     expect(rows.find((r) => r.threadId === codeThread.id)?.title).toBe(plainTitle)
     expect(JSON.stringify([listed, rows])).not.toContain('Acme')
     // His screens keep it.
