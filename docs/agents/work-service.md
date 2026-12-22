@@ -44,12 +44,17 @@ responses it writes to sheets.
   second writer to the owner's documents, unless
   `TEMP_CODE_WORK_LIFEOS_SERVER` says `here` (or names the host that does). A client host refuses a LifeOS document's socket, answers
   `/internal/doc/read` with the stored projection (`stored: true`), and
-  refuses writes with the name of the host that serves them. A `.tcdoc` is
+  refuses writes with the name of the host that serves them. A thread's
+  document tools there are run by that host instead (work-docs.md "From
+  another computer"). A `.tcdoc` is
   served by the host it is on.
 
 The service posts `doc-revision` to main with a file-backed document's path and
 live revision. It sends the revision on load and when a Yjs edit changes it.
 Word and linked-file autosaves use those notices and a 30-second sweep.
+It posts `file-stored` with the path of each `.tcdoc` or `.tcsheet` it wrote,
+which main takes as any editor's save (`fileWritten`, files/save.ts): a job's
+working copy is sent to its home on it (work-files.md "The job folder on its home").
 It posts `sheet-commit` (a sheet's key and revision) for every op that lands
 on a sheet it holds, and `sheet-presence` (who is on a sheet, by the
 service's names) a tenth of a second after it changes; main pushes both to

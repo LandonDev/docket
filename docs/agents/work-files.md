@@ -90,6 +90,26 @@ expired version asks the owner to check the file. Moves and other file
 verbs still use the existing operation log.
 
 Opening a file makes one private working copy. Each new open asks the home.
+Any save of the copy goes home: an editor's (`onFileSaved`), and a document's
+or a sheet's that the Work service writes itself (`file-stored`,
+[work-service.md](work-service.md)), once it has rested 3 seconds
+(`jobCopyTiming`). A document's versions alone are no change to send
+(`digestOf`): they go along with the next edit.
+
+A thread that wrote to a copy is answered only after the send (`homeToo`,
+farCopy.ts, from `tools.call`), whatever the kind: the job's file has it; it
+waits for the owner's press; the home did not answer and the change is sent
+when it does; or the home said no, and why. An unanswered change is tried
+again when a link comes up and every 30 seconds (`sendWaitingCopies`). One the
+home refused waits for a new edit or Save again. His window's save line waits
+for the home too (`jobDocStored`). A newer proposal takes the older card's
+place. A comment on a copied document is refused, since comments stay on the
+computer they are made on.
+
+The home also holds a save for the owner's press when a guest link shows the
+file, when Save As carries it to a file others open, or when he set the
+document to take an agent's changes as suggestions (`asksFirst`, jobBytes.ts):
+the thread's own computer knows none of these.
 An unreachable home stays listed with Retry. Closing the item, archiving or
 deleting the thread, or losing the connection removes clean copies.
 A failed save keeps the changed file under `work-job-open` through a

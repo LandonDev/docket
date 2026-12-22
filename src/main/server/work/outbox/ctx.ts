@@ -387,7 +387,10 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         const row = /^#?\d+$/.test(id) ? store.byNumber(Number(id.replace('#', ''))) : store.get(id)
         return row ? outbox.wire(row) : null
       },
-      onDecided: (fn) => outbox.onDecided(fn)
+      onDecided: (fn) => outbox.onDecided(fn),
+      async withdraw(id, reason) {
+        if (store.get(id)?.state === 'held') await outbox.discard({ at: 'host', id }, 'host', { reason, quiet: () => true })
+      }
     }
   }
 }

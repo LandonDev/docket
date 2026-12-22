@@ -1,4 +1,4 @@
-import { jobFileLink, JOB_FILES, TAKE_JOB_FILES } from './files/jobLink'
+import { jobFileLink, JOB_DOCS, JOB_FILES, TAKE_JOB_FILES } from './files/jobLink'
 import { METHOD_CAPABILITY, type Capability } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, workAskArgs, type CrossHostCaller, type ThreadWork, type WorkCallResult, type WorkProbeResult } from '@shared/contract-crosshost'
@@ -187,12 +187,12 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
   // The far side: a Work call another host sends is answered here.
   const folders = jobFileLink(ctx, deps, async (host, verb, ticket) => {
     const caller: CrossHostCaller = { environmentId: ctx.host, sessionId: 'work', title: 'Files', permission: 'safe' }
-    const answer = await ask<WorkCallResult>(host, caller, { kind: 'call', module: 'files', verb, args: ticket })
-    if (!answer?.work) throw new Error('This computer needs an update to reach the job folder.')
+    const answer = await ask<WorkCallResult>(host, caller, { kind: 'call', module: verb === JOB_DOCS ? 'docs' : 'files', verb, args: ticket })
+    if (!answer?.work) throw new Error('This computer needs an update to reach the job.')
     return answer.work.result
   })
   deps.crossHostThreads?.serveWork((from, call) => {
-    if (call.module === 'files' && (call.verb === JOB_FILES || call.verb === TAKE_JOB_FILES))
+    if ((call.module === 'files' && (call.verb === JOB_FILES || call.verb === TAKE_JOB_FILES)) || (call.module === 'docs' && call.verb === JOB_DOCS))
       return folders.receive(from, call.verb, call.args)
     return servePeerWork({ ctx, modules: WORK_MODULES, policyOf: (id) => deps.macBridge?.policyOf(id) ?? 'off' }, from, call)
   })
@@ -224,6 +224,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
           const paneOk = pane !== null && pane === scope.workspaceId && facts.workspaces().some((w) => w.id === pane && workspaceKindOf(w) === 'work')
           const session = paneOk ? null : deps.registry.get(scope.sessionId)
           if (module === 'files' && verb === JOB_FILES && session) return folders.start(scope, host, args, signal)
+          if (module === 'docs' && verb === JOB_DOCS && session) return folders.docs(scope, host, args, signal)
           const job = session ? jobOf(facts, session) : null
           if (!paneOk && (!job || job === 'orphan' || (job === 'chat' ? null : job.id) !== scope.workspaceId)) throw new Error(`thread ${scope.sessionId} carries no job`)
           // The workspace's own say: "May use this Mac".

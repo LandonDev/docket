@@ -12,6 +12,7 @@ import { docsOf, modeOf, wrote } from './state'
 import { attachmentDoc, ATTACHMENT_READ_ONLY, lifeosRow, othersOpen, pathOf, privateWrite, serviceTarget, targetOf, titleOf, type DocTarget } from './target'
 import { fetchedItemOfPath } from '../canvas/fetch'
 import { changeThread } from './threads'
+import { askServer } from './far'
 import { revisionOf } from './revision'
 import { EDITED_WITHIN, FIND_BY, FIND_KINDS, FIND_KIND_WORDS, FIND_SORTS, FIND_WHERE, FIND_WHERE_WORDS, findIn, type FindEntry, type FindFilter } from '@shared/work/docFind'
 import { hisZone, instantIn } from '../clock'
@@ -406,7 +407,7 @@ async function find(ctx: ToolCtx, a: z.infer<typeof findInput>): Promise<WorkToo
   return workText(`${head}${found.slice(0, limit).map((e) => foundLine(e, projects, zone)).join('\n')}${more}\nOpen one with canvas_open and its source; a LifeOS document or a .tcdoc also reads with doc_read.`)
 }
 
-export const docTools: WorkTool[] = [
+const tools: WorkTool[] = [
   {
     name: 'doc_find',
     description:
@@ -459,7 +460,8 @@ export const docTools: WorkTool[] = [
         const a = args as { title: string; markdown?: string; project?: string }
         const made = await makeDoc(ctx, a)
         ctx.touch?.(itemTouch(made.item, 'write'))
-        const wrote = a.markdown?.trim() ? await write(ctx, { item: made.item.id, markdown: a.markdown, because: 'own', revision: made.revision }) : null
+        // Another computer made it with its text already in it (docs/far.ts): what that write said is what is told.
+        const wrote = 'first' in made ? (made.first ? workText(made.first) : null) : a.markdown?.trim() ? await write(ctx, { item: made.item.id, markdown: a.markdown, because: 'own', revision: made.revision }) : null
         if (wrote?.isError) return fail(`Made ${made.where} and opened it as item ${made.item.id}, but its text was not written: ${(wrote.content[0] as { text: string }).text}`)
         return { ...workText(`Made ${made.where} and opened it in the canvas as item ${made.item.id}.${wrote ? ' ' + (wrote.content[0] as { text: string }).text : ''} Change it with doc_write.`), structuredContent: { item: made.item.id, source: made.item.source } }
       } catch (err) {
@@ -546,6 +548,22 @@ export const docTools: WorkTool[] = [
     }
   }
 ]
+
+/** A LifeOS document this host does not serve is read and changed by the host that does (docs/far.ts); every other call runs here. */
+export const docTools: WorkTool[] = tools.map((tool) =>
+  tool.name === 'doc_find' || tool.name === 'doc_create'
+    ? tool
+    : {
+        ...tool,
+        run: async (args, ctx) => {
+          try {
+            return (await askServer(ctx, tool.name as Parameters<typeof askServer>[1], args)) ?? (await tool.run(args, ctx))
+          } catch (err) {
+            return fail(errorText(err))
+          }
+        }
+      }
+)
 
 export const SHARED_COMMENT = "Others read this document's comments, so yours would reach them before the owner saw it. Tell him in the thread, or suggest the change with doc_suggest."
 

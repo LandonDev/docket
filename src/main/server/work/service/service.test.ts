@@ -47,7 +47,7 @@ interface Rig {
   dir: string
 }
 
-async function rig(o: { here?: boolean; links?: ServiceLink[]; dir?: string; convex?: FakeConvex; keys?: Awaited<ReturnType<typeof generateCollabKeys>>; origins?: ServiceOrigins; owner?: string; log?: (line: string) => void; sheetCommit?: (c: { key: string; rev: number }) => void } = {}): Promise<Rig> {
+async function rig(o: { here?: boolean; links?: ServiceLink[]; dir?: string; convex?: FakeConvex; keys?: Awaited<ReturnType<typeof generateCollabKeys>>; origins?: ServiceOrigins; owner?: string; log?: (line: string) => void; sheetCommit?: (c: { key: string; rev: number }) => void; fileStored?: (f: { path: string }) => void } = {}): Promise<Rig> {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'm18-svc-'))
   if (!o.dir) open.dirs.push(dir)
   const convex = o.convex ?? (await startFakeConvex())
@@ -75,7 +75,7 @@ async function rig(o: { here?: boolean; links?: ServiceLink[]; dir?: string; con
     ...(o.origins ? { origins: o.origins } : {}),
     ...(o.owner ? { owner: o.owner } : {})
   }
-  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: o.log ?? (() => {}), ...(o.sheetCommit ? { sheetCommit: o.sheetCommit } : {}) })
+  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: o.log ?? (() => {}), ...(o.sheetCommit ? { sheetCommit: o.sheetCommit } : {}), ...(o.fileStored ? { fileStored: o.fileStored } : {}) })
   open.services.push(service)
   const sign = await createCollabSigner({ privateJwk: keys.privateJwk, iss: 'tempcode:env_box' })
   return { keys, service, config, convex, sign, dir }
@@ -542,6 +542,25 @@ describe('a sheet the service holds', () => {
       { key: `tcsheet:${path}`, rev: 1 },
       { key: `tcsheet:${path}`, rev: 2 }
     ])
+  })
+})
+
+describe('a file the service writes itself', () => {
+  it('is told to main once it is on disk: a document’s store and a sheet’s cells, never a read', async () => {
+    const { TcsheetBackend } = await import('../sheets/host/backends')
+    const { fileDocName } = await import('work-kit/collab-server')
+    const stored: string[] = []
+    const r = await rig({ fileStored: ({ path }) => stored.push(path) })
+    const sheet = join(r.dir, 'Budget.tcsheet')
+    const doc = join(r.dir, 'Plan.tcdoc')
+    TcsheetBackend.create(sheet, 'Budget')
+    await r.service.collab.writeMarkdown(fileDocName(doc), 'owner', 'Words', { path: doc })
+    await r.service.collab.flush()
+    await r.service.collab.read(fileDocName(doc), { path: doc })
+    expect((await call(r.config.socketPath, '/internal/sheet/range', { sheet: { tcsheet: sheet }, range: 'A1' })).status).toBe(200)
+    expect(stored).toEqual([doc])
+    expect((await call(r.config.socketPath, '/internal/sheet/cells', { sheet: { tcsheet: sheet }, cells: [{ at: 'A1', v: 1 }], by: 'owner' })).status).toBe(200)
+    expect(stored).toEqual([doc, sheet])
   })
 })
 

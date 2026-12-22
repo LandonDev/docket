@@ -62,6 +62,36 @@ box). Asked on another host, `work.docs.open` and `token` answer "served
 elsewhere: <environment id>", and the canvas opens the document on that
 host's link instead.
 
+### From another computer
+
+A thread on a computer that does not serve LifeOS's documents (a Mac beside
+the box) has the same document tools (docs/far.ts). On a LifeOS document,
+`doc_read`, `doc_write`, `doc_format`, `doc_suggest`, `doc_comment` and
+`doc_create` are run by the box: its own tool, on its own live text, by the
+mode his window set there, so the thread hears what a thread at home hears.
+A `.tcdoc` is served where it lies, so its calls stay on the thread's computer.
+
+- **The way there** is the job folder's single-use ticket (files/jobLink.ts
+  `JOB_DOCS`; work-files.md "The job folder on its home"). The box takes the
+  request back from the thread's computer over the registered link. It checks
+  that the computer is his, that the job lives where the request says, and that
+  both are signed in to one LifeOS account. It holds the tool to that job's
+  sector. A thread on the job's own home asks the same way, since the box
+  serves its documents too.
+- **What crosses** is a tool's name, its arguments with the document's LifeOS
+  id, and whether the quote is his words (`said`): the thread's computer holds
+  the thread, so it looks them up. A path or a canvas item is refused. The
+  write is credited to the thread on its own computer.
+- **Making one** leaves no empty document. The box makes it, writes its first
+  text and only then answers; when any of it fails it takes the document away
+  (`makeLifeosDoc`). Where the box cannot be asked nothing is made, and the
+  refusal names `files_make`. When only the answer was lost the thread is told
+  that the document may be there, and to look with `doc_find` first.
+- **Not carried:** a chat of no job, `sheet_create` of a LifeOS sheet (refused
+  before anything is made) and the Word and PDF exports.
+
+Proof: docs/far.test.ts (two hosts, each with its own service).
+
 ## The socket
 
 His updates the service has not answered applied are kept on this computer as they go up (`keepDrafts`, `asUpdate`

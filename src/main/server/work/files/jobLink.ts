@@ -10,10 +10,20 @@ import type { WorkPartDeps } from '../ctx'
 import { sameJob } from '../home/rule'
 import { standIns } from '../home/standIn'
 import type { WorkCtx } from '../modules'
-import { scopeFactsOf, workspaceOfSession } from '../scope'
+import { plainJobNow, scopeFactsOf, workspaceOfSession } from '../scope'
 
 export const JOB_FILES = 'jobFolder'
 export const TAKE_JOB_FILES = 'takeJobFolder'
+/** The same single-use ticket, for a LifeOS document that the box serves (docs/far.ts). */
+export const JOB_DOCS = 'jobDocuments'
+const docsDenied = 'Only a running thread of a job on one of your own computers can ask for its documents.'
+
+/** A call that did not come back. `sent`: the other computer took the request, so what it did is not known here. */
+export class DocsAway extends Error {
+  constructor(words: string, readonly sent: boolean) {
+    super(words)
+  }
+}
 const denied = 'Only a running thread of this job on one of your own computers can use its folder.'
 const check = (ok: unknown): void => { if (!ok) throw new Error(denied) }
 const id = z.string().min(1).max(200)
@@ -47,41 +57,63 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
   const pending = new Map<string, { host: string; take: () => Envelope | Promise<Envelope> }>()
   const peer = (host: string) => !!route?.ownHost?.() && (route.box ? !!route.ownedPeer?.(host)
     : route.link?.()?.id === host && !!route.link()?.connected)
-  const checkHome = (e: Envelope) => {
-    check(ctx.enabled() && route?.ownHost?.() && e.source !== e.home)
+  const checkHome = (e: Envelope, docs = false) => {
+    // A document is the box's to serve, also for a thread on the job's own home.
+    check(ctx.enabled() && route?.ownHost?.() && (docs || e.source !== e.home))
     if (!route?.box) return
     const row = ctx.db.prepare('SELECT home, sector_owner FROM work_job_homes WHERE sector=?').get(e.job.sector)
     check(row && row.home === e.home && (row.sector_owner ?? undefined) === e.job.sectorOwner)
     check(e.source === ctx.host || peer(e.source))
-    check(e.home === ctx.host || peer(e.home))
+    check(docs || e.home === ctx.host || peer(e.home))
   }
-  async function offer(host: string, take: () => Envelope | Promise<Envelope>) {
+  async function offer(host: string, take: () => Envelope | Promise<Envelope>, verb = JOB_FILES) {
     check(peer(host))
     const ticket = randomUUID()
     pending.set(ticket, { host, take })
     try {
-      const answer = await send(host, JOB_FILES, ticket)
+      const answer = await send(host, verb, ticket)
       check(peer(host))
       return answer
     } finally { pending.delete(ticket) }
   }
 
+  /** The thread's call as it stands now: its own live row, its job and that job's binding, checked at each look. */
+  const callOf = async (scope: WorkScope, home: string | null, request: unknown, signal?: AbortSignal): Promise<Envelope> => {
+    const docs = home === null
+    const no = docs ? docsDenied : denied
+    const thread = deps.registry.get(scope.sessionId)
+    const plain = !!thread && !fencedSession(thread)
+    if (signal?.aborted || !thread || thread.archived || thread.agentType === 'reviewer' || (plain && !docs)) throw new Error(no)
+    // A project runs in the code checkout. The home must confirm the
+    // grant again when it takes the ticket, before it sees the request.
+    const row = sessionScopeOf(thread) === 'work' ? workspaceOfSession(facts, thread)
+      : projectThread(thread) ? await deps.registry.projectSites?.confirm(thread) : plain ? plainJobNow(facts, thread) : null
+    if (signal?.aborted || !row || row.kind !== 'work' || row.id !== scope.workspaceId || (!docs && row.home !== home) ||
+        !row.sector || row.sector !== scope.sector) throw new Error(no)
+    const e = { source: ctx.host, session: thread.id, workspace: row.id, home: row.home ?? ctx.host, job: standIns(ctx).checkLocal(row), request }
+    checkHome(e, docs)
+    return e
+  }
+
   return {
-    async start(scope: WorkScope, home: string, request: unknown, signal?: AbortSignal) {
-      const current = async () => {
-        const thread = deps.registry.get(scope.sessionId)
-        if (signal?.aborted || !thread || thread.archived || !fencedSession(thread) || thread.agentType === 'reviewer') throw new Error(denied)
-        // A project runs in the code checkout. The home must confirm the
-        // grant again when it takes the ticket, before it sees the request.
-        const row = sessionScopeOf(thread) === 'work' ? workspaceOfSession(facts, thread)
-          : projectThread(thread) ? await deps.registry.projectSites?.confirm(thread) : null
-        if (signal?.aborted || !row || row.kind !== 'work' || row.id !== scope.workspaceId || row.home !== home ||
-            !row.sector || row.sector !== scope.sector) throw new Error(denied)
-        const job = standIns(ctx).checkLocal(row)
-        const e = { source: ctx.host, session: thread.id, workspace: row.id, home, job, request }
-        checkHome(e)
-        return e
+    /** Asks the box, which serves LifeOS's documents, to run a document tool for this thread. */
+    async docs(scope: WorkScope, server: string, request: unknown, signal?: AbortSignal) {
+      let sent = false
+      try {
+        const before = await callOf(scope, null, request, signal)
+        if (route?.box || route?.link?.()?.id !== server) throw new Error(docsDenied)
+        return await offer(server, async () => {
+          const now = await callOf(scope, null, request, signal)
+          check(sameJob(before.job, now.job))
+          sent = true
+          return now
+        }, JOB_DOCS)
+      } catch (err) {
+        throw new DocsAway(err instanceof Error ? err.message : String(err), sent)
       }
+    },
+    async start(scope: WorkScope, home: string, request: unknown, signal?: AbortSignal) {
+      const current = () => callOf(scope, home, request, signal)
       try {
         const before = await current()
         const next = route?.box ? home : route?.link?.()?.id
@@ -106,6 +138,15 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
         if (!entry || entry.host !== from) throw new Error(denied)
         pending.delete(raw)
         return entry.take()
+      }
+      if (verb === JOB_DOCS) {
+        // The box alone serves LifeOS's documents, and it alone knows whose computer asks and where the job lives.
+        check(route?.box)
+        const e = envelope.parse(await send(from, TAKE_JOB_FILES, raw))
+        check(peer(from) && e.source === from)
+        checkHome(e, true)
+        const { serveDocs } = await import('../docs/far')
+        return serveDocs(ctx, { source: e.source, session: e.session, sector: e.job.sector }, e.request)
       }
       check(verb === JOB_FILES)
       const e = envelope.parse(await send(from, TAKE_JOB_FILES, raw))

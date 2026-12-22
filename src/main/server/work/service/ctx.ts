@@ -141,6 +141,8 @@ export const servicePart: CtxPart<'service'> = (ctx, deps) => {
 
   return {
     service: {
+      lifeosServer: lifeos,
+
       url(route) {
         running()
         if (!route.startsWith('/')) throw new Error('a route starts with /')

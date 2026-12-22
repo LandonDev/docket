@@ -336,6 +336,8 @@ export interface WorkCtx {
     get(id: string): HeldItem | null
     /** `asHeld`: the act's words as the thread wrote them, when the host kept them (outbox/earned.ts `wordsOf`); null otherwise */
     onDecided(fn: (item: HeldItem, asHeld: unknown) => void): () => void
+    /** Takes away an item still waiting that a newer one from the same caller replaces; its thread is not told. Absent in a test's context. */
+    withdraw?(id: string, reason: string): Promise<void>
   }
   /** milestone 14 */
   results: {
@@ -384,6 +386,8 @@ export interface WorkCtx {
     url(route: string): string
     token(claims: CollabClaims): Promise<string>
     internal(route: string, body: unknown): Promise<unknown>
+    /** which host serves LifeOS's documents (service/config.ts `lifeosServerOf`); absent in a test that brings no service, which serves them itself */
+    lifeosServer?(): import('./service/wire').LifeosServer
   }
   /** milestone 15 */
   convert(job: ConvertJob): Promise<ConvertResult>

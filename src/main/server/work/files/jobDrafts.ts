@@ -8,7 +8,6 @@ import { JOB_FILES } from './jobLink'
 import { jobResult } from './jobTools'
 import type { JobReply } from './jobFolder'
 import { readWhole } from './save'
-import { outboxHostOf } from '../outbox/ctx'
 import { readEntry, readZip } from '../sheets/patch/zip'
 
 // Track each open version before handing it to the canvas. A crash between
@@ -74,6 +73,7 @@ export function trackCopy(ctx: WorkCtx, row: Draft) {
 export function tracked(ctx: WorkCtx, disk: string) {
   return drafts(ctx).prepare('SELECT * FROM work_job_open WHERE disk=?').get(disk) as Draft | undefined
 }
+export const trackedDisks = (ctx: WorkCtx) => drafts(ctx).prepare('SELECT disk FROM work_job_open').all().map(row => String(row.disk))
 export function draftById(ctx: WorkCtx, workspace: string, id: string) {
   const row = drafts(ctx).prepare('SELECT * FROM work_job_open WHERE id=? AND workspace=?').get(id, workspace) as Draft | undefined
   if (!row) throw new Error(missing)
@@ -128,14 +128,6 @@ export function unsent(ctx: ToolCtx, home: string) {
 export const waitingDrafts = (ctx: WorkCtx) =>
   drafts(ctx).prepare('SELECT d.* FROM work_job_open d JOIN sessions s ON s.id=d.thread WHERE d.dirty=1 AND s.archived=0').all() as unknown as Draft[]
 
-/** A newer proposal holds all an older one of the same copy did, so the older card goes: two would be one change asked twice. */
-async function supersede(ctx: WorkCtx, id: string) {
-  const outbox = outboxHostOf(ctx)?.outbox
-  if (outbox?.itemNow({ at: 'host', id })?.state !== 'held') return
-  await outbox.discard({ at: 'host', id }, 'host', { reason: 'A newer save of this file takes its place.', quiet: () => true })
-    .catch(err => ctx.log(`Job file: an older proposal stayed. ${err instanceof Error ? err.message : err}`))
-}
-
 export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Promise<Sent> {
   const active = flights.get(ctx.db) ?? new Map<string, Promise<Sent>>()
   flights.set(ctx.db, active)
@@ -166,7 +158,9 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     settle()
     const older = row.held
     row.held = reply.held ? String(result.structuredContent?.held) : undefined
-    if (older) await supersede(ctx, older)
+    // The newer proposal holds all the older one did: two cards would be one change asked twice.
+    if (older) await ctx.held.withdraw?.(older, 'A newer save of this file takes its place.')
+      .catch(err => ctx.log(`Job file: an older proposal stayed. ${err instanceof Error ? err.message : err}`))
     return row.held ? 'held' : 'home'
   }
   const settle = () => {

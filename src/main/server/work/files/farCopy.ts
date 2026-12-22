@@ -4,7 +4,7 @@ import { fileDocName } from 'work-kit/collab-server'
 import { workText, type WorkToolResult } from '@shared/work'
 import { COPY_ACROSS_MAX, seatOf } from '@shared/work/files'
 import { jobName } from '../../jobAuthority'
-import { copiesRoot, digestOf, draftById, markDirty, NotSent, releaseCopy, saving, sendDraft, trackCopy, tracked, waitingDrafts, type Draft, type Sent } from './jobDrafts'
+import { copiesRoot, digestOf, draftById, markDirty, NotSent, releaseCopy, saving, sendDraft, trackCopy, tracked, trackedDisks, waitingDrafts, type Draft, type Sent } from './jobDrafts'
 import type { JobReply } from './jobFolder'
 import { JOB_FILES } from './jobLink'
 import type { FileDone, FileRef } from '@shared/contract-work-files'
@@ -275,7 +275,9 @@ export async function homeToo(ctx: WorkCtx, result: WorkToolResult, wrote: Reado
 
 /** A window asked for its document to be stored (work.docs.send `stored`): stored means on the job's home too. */
 export async function jobDocStored(ctx: WorkCtx, name: string): Promise<void> {
-  for (const [path, copy] of copies.get(ctx.db) ?? []) if (/\.tcdoc$/i.test(path) && fileDocName(path) === name) await copy.save()
+  const path = trackedDisks(ctx).find((disk) => /\.tcdoc$/i.test(disk) && fileDocName(disk) === name)
+  const copy = path && copyAt(ctx, path)
+  if (copy) await saveCopyNow(ctx, copy)
 }
 
 /** A window can edit an open item locally. This never grants a peer or a
