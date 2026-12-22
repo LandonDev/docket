@@ -189,6 +189,39 @@ describe('the reminder after a commit', () => {
     await expect.poll(() => sends.at(-1)).toContain('<turn-pass>')
   })
 
+  it('a paused pass still preparing when the next turn settles cannot swallow or repeat its replacement', async () => {
+    registry.setTurnPass('ws1', { verify: true, build: false, commit: 'off' })
+    const id = await startThread()
+    const host = registry as unknown as {
+      rebootIfStale(id: string): Promise<void>
+      runTurnPass(id: string, pass: unknown): Promise<void>
+    }
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const passes = vi.spyOn(host, 'runTurnPass')
+    vi.spyOn(host, 'rebootIfStale').mockReturnValueOnce(gate)
+    const finishEdit = (callId: string): void => {
+      running()
+      emit!({ type: 'tool-call', callId, name: 'Edit', input: { file_path: 'a.ts' } } as AgentEvent)
+      emit!({ type: 'tool-result', callId, output: 'ok' } as AgentEvent)
+      settle()
+    }
+    finishEdit('before')
+    expect(passes).toHaveBeenCalledTimes(1)
+    try {
+      await registry.pauseRun(id)
+      await registry.send(id, 'go on')
+      finishEdit('after')
+    } finally {
+      release()
+    }
+    await Promise.all(passes.mock.results.map(({ value }) => value))
+    expect(sends.map(t => t.includes('<turn-pass>'))).toEqual([false, false, true])
+    settle()
+    expect(passes).toHaveBeenCalledTimes(2)
+    expect(registry.eventsAfter(id, 0).filter(r => r.event.type === 'turn-pass')).toHaveLength(1)
+  })
+
   it("his Pause while the driver prepares the reminder's text: nothing goes, no marker; his Resume sends it, with no new turn (R2-S6)", async () => {
     const id = await startThread()
     let go!: () => void

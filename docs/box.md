@@ -1893,6 +1893,11 @@ marked on the transcript like a completed-turn pass ("Notes"); with a
 queued message waiting it rides ahead of that message instead, and a
 reminder is never repeated before the next user message.
 
+Pause or Stop returns a completed-turn pass that has not reached the driver
+to the pending list at once. The next allowed turn can finish and claim it
+even while the old pass is still preparing. Only the current pass can write
+its transcript marker or clear its claim.
+
 A line the app sends on its own (a notes reminder, the notes block, a
 `<dev-server>` line, a master pin notice) never starts a turn of its own.
 `SessionRegistry.whisper` hands it to `DriverHandle.whisper`, which puts it

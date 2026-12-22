@@ -1443,7 +1443,7 @@ export class SessionRegistry {
   private noticeReports = new Map<string, AgentReport[]>()
   /** Completed-turn pass state: armed at turn-complete, fired at idle. */
   private passPending = new Map<string, TurnPass>()
-  private passActive = new Set<string>()
+  private passActive = new Map<string, { pass: TurnPass; handed: boolean }>()
   /** Turns that emitted an error event (usage limit, execution failure) —
    *  such a turn is not a "completed turn", so the pass never runs on it.
    *  The status-level guard below misses these: drivers often emit the
@@ -4529,7 +4529,6 @@ export class SessionRegistry {
     const pass = this.passPending.get(id)
     if (pass) {
       this.passPending.delete(id)
-      this.passActive.add(id)
       void this.runTurnPass(id, pass)
     } else if (this.notesDue.has(id) && !this.notesReminderSent.has(id) && !this.notedRecently(id)) {
       this.notesDue.delete(id)
@@ -9995,7 +9994,16 @@ export class SessionRegistry {
     return this.pauses.get(sessionId) ?? 0
   }
   private noteHalt(sessionIds: readonly string[]): void {
-    for (const id of sessionIds) this.halts.set(id, this.haltsOf(id) + 1)
+    for (const id of sessionIds) {
+      this.halts.set(id, this.haltsOf(id) + 1)
+      // Give an unsent pass back now. Its preparation may outlive the next
+      // turn, whose settle must be free to take the pass exactly once.
+      const active = this.passActive.get(id)
+      if (active && !active.handed) {
+        this.passActive.delete(id)
+        this.passPending.set(id, active.pass)
+      }
+    }
   }
 
   /** The work each thread's continue is doing now: booting and nudging (`continueErroredSession`, `continueStops`). */
@@ -11067,7 +11075,6 @@ export class SessionRegistry {
           if ((this.queues.get(sessionId)?.length ?? 0) > 0) this.drainQueue(sessionId)
         } else if (pass) {
           this.passPending.delete(sessionId)
-          this.passActive.add(sessionId)
           void this.runTurnPass(sessionId, pass)
         } else if (this.notesDue.delete(sessionId) && !this.notesReminderSent.has(sessionId) && !this.notedRecently(sessionId)) {
           // A commit without a notes update: the reminder is its own short
@@ -13407,16 +13414,18 @@ export class SessionRegistry {
   private async runTurnPass(sessionId: string, pass: TurnPass): Promise<void> {
     if (this.closed) return
     if (this.isTreePaused(sessionId)) return
+    const active = { pass, handed: false }
+    this.passActive.set(sessionId, active)
+    const owns = (): boolean => this.passActive.get(sessionId) === active
     const asked = this.haltsOf(sessionId)
     // His Pause or Stop, read after the last wait here and again at the driver's own handoff (`still`), his Stop's mark
     // on disk too; the marker is written at the handoff alone, and a pass that does not go stays owed, with no claim on
     // it (R1-O6, R2-S6, R4-S3).
-    const standing = (): boolean => !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked && !this.stopMarked(sessionId)
-    let handed = false
+    const standing = (): boolean => owns() && !this.closed && !this.isTreePaused(sessionId) && this.haltsOf(sessionId) === asked && !this.stopMarked(sessionId)
     const hand = (): boolean => {
       if (!standing()) return false
-      if (!handed) {
-        handed = true
+      if (!active.handed) {
+        active.handed = true
         this.notesStreaks.delete(sessionId)
         this.append(sessionId, { type: 'turn-pass', actions: passActions(pass) })
         this.lastActivity.set(sessionId, Date.now())
@@ -13427,6 +13436,7 @@ export class SessionRegistry {
     let carried: AgentReport[] = []
     try {
       await this.rebootIfStale(sessionId)
+      if (!owns()) return
       const handle = await this.handleFor(sessionId)
       if (this.closed) return
       const meta = this.store.getSession(sessionId)
@@ -13493,6 +13503,7 @@ export class SessionRegistry {
       if (this.closed) return
       // His Pause or Stop during the prep above: read after its last wait, where the turn is chosen. The pass stays owed
       // for the next settle, and no marker is written (R1-O6).
+      if (!owns()) return
       if (!standing()) {
         this.passPending.set(sessionId, pass)
         this.passActive.delete(sessionId)
@@ -13521,8 +13532,9 @@ export class SessionRegistry {
       // Harness refused (gone, mid-restart), or his Pause or Stop at the handoff: settle back to normal flow, the pass
       // still owed when its text never went (R2-S6).
       this.parkReports(sessionId, carried)
+      if (!owns()) return
       this.passActive.delete(sessionId)
-      if (!handed) this.passPending.set(sessionId, pass)
+      if (!active.handed) this.passPending.set(sessionId, pass)
       this.drainSettled(sessionId)
     }
   }
