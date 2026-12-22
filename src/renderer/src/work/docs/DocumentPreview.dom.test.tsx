@@ -28,9 +28,18 @@ vi.mock("./host", () => ({
   }),
   servedBy: () => null,
 }));
-vi.mock("./threads", () => ({
-  docThreads: () => ({ adapter: { rows: () => opened.rows }, names: () => ({}), refresh: () => undefined }),
-}));
+vi.mock("./threads", () => {
+  const authors: string[] = [];
+  return {
+    docThreads: () => ({
+      adapter: { rows: () => opened.rows },
+      names: () => ({}),
+      refresh: () => undefined,
+      subscribe: () => () => undefined,
+      guestAuthors: () => authors,
+    }),
+  };
+});
 vi.mock("../../lib/connection", () => ({
   registry: {
     onLink: () => () => undefined,

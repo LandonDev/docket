@@ -669,15 +669,18 @@ describe('ThreadRows fold', () => {
       { id: 'env_box', name: 'box', routes: [], credentialRef: null }
     ]
     vi.spyOn(registry, 'environmentsSnapshot').mockReturnValue(envs)
-    vi.spyOn(registry, 'statusOf').mockImplementation((id) => ({
-      transport: id === 'env_box' ? 'offline' : 'open',
+    // A subscribed status keeps its identity until that host changes.
+    const local: ReturnType<typeof registry.statusOf> = {
+      transport: 'open',
       fresh: true,
       lastHello: null,
       lastError: null,
       nextRetryAt: null,
       route: null,
       attempts: 0
-    }))
+    }
+    const box = { ...local, transport: 'offline' as const }
+    vi.spyOn(registry, 'statusOf').mockImplementation((id) => id === 'env_box' ? box : local)
     const master: ThreadRow = {
       ...threadRow(meta('master', { isMaster: true }), {}),
       batch: [threadRow(meta('far', { masterId: 'master', environmentId: 'env_box', status: 'running', busySince: 5 }), {})]
