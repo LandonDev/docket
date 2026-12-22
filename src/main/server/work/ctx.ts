@@ -772,8 +772,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           if (patch.oneKind !== undefined || patch.keepThreads !== undefined) {
             // A peer socket that has not registered yet is a peer all the same (`peer: null`).
             mustPressOneKind({ ...callerOf(principal), ...(socket?.peer !== undefined ? { peer: socket.peer ?? 'unregistered' } : {}) })
-            // A withheld job has no switch either way: its stored value is never read.
-            if (ONE_KIND_WITHHELD.includes(knownWorkspace(workspaceId).sector ?? '')) throw new Error(ONE_KIND_WITHHELD_WORDS)
+            // A withheld job is never turned on; whatever is stored there is never read.
+            if (patch.oneKind && ONE_KIND_WITHHELD.includes(knownWorkspace(workspaceId).sector ?? '')) throw new Error(ONE_KIND_WITHHELD_WORDS)
           }
           // null clears a model back to the Work default; absent keeps what is set.
           const { model, reasoning, oneKind, keepThreads, ...rest } = patch

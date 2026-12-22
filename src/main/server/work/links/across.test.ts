@@ -344,7 +344,7 @@ describe('the fence a marked code thread runs inside', () => {
     const made = registry.get(into.threadId)!
     expect(made.cwd).not.toBe(project.cwd)
     expect(made.cwd).toContain(join('.temp-code', 'worktrees', `link-${made.id}`))
-    expect(await start(workThread.id, { workspaceId: project.workspaceId, provider: 'cursor', model: 'auto' })).toMatch(/not offered for Work/)
+    expect(await start(workThread.id, { workspaceId: project.workspaceId, provider: 'cursor', model: 'auto' })).toMatch(/not offered in a job/)
   })
 
   it('a marked thread with no project runs in its own worktree too: its report is never in the shared folder; a workspace that is no git checkout is refused (R1-O5)', async () => {

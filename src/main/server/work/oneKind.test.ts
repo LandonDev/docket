@@ -7,7 +7,7 @@ import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import { WorkspaceWorkSettingsWireSchema } from '@shared/wireSchemas'
 import { WorkCoreRequestSchemas } from '@shared/contract-work'
-import { codeToolsHidden, fencedSession, parseWorkspaceWorkSettings, projectPressRequired } from '@shared/work'
+import { codeToolsHidden, fencedSession, oneKindFor, oneKindOn, parseWorkspaceWorkSettings, projectPressRequired } from '@shared/work'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { NOT_A_PERSON } from '../ownerAccess'
 import { fenceWorkOptions, withRepoInstructions } from '../drivers/claude'
@@ -66,11 +66,17 @@ const by = (id: string): SessionMeta => facts.session(id)!
 const start = (startedBy: string, projectId: string) =>
   stampScope(facts, { asked: { threadType: 'implementation', startedBy }, project: facts.project(projectId), workspace: null, enabled: true })
 
-describe('the flip is his setting, off by default', () => {
-  it('reads off when absent, keeps what he set, and rides the patch and the wire', () => {
+describe('the switch is his setting, on by default', () => {
+  it('reads on when absent, off only where he stored off, never in a withheld job; keeps what he set, and rides the patch and the wire', () => {
     expect(parseWorkspaceWorkSettings(null).oneKind).toBeUndefined()
     expect(parseWorkspaceWorkSettings(JSON.stringify({ mayUseDesktop: [], voice: false })).oneKind).toBeUndefined()
     expect(parseWorkspaceWorkSettings(JSON.stringify({ mayUseDesktop: [], voice: false, oneKind: true })).oneKind).toBe(true)
+    // absent, broken or unread settings are the default, on; the stored false is his off
+    expect([null, undefined, {}, { oneKind: true }, parseWorkspaceWorkSettings('not json')].map((s) => oneKindOn(s))).toEqual([true, true, true, true, true])
+    expect(oneKindOn(parseWorkspaceWorkSettings(JSON.stringify({ mayUseDesktop: [], voice: false, oneKind: false })))).toBe(false)
+    expect([oneKindFor('cosmic', {}), oneKindFor('cosmic', { oneKind: false }), oneKindFor(null, null)]).toEqual([true, false, true])
+    for (const sector of ONE_KIND_WITHHELD) expect([oneKindFor(sector, {}), oneKindFor(sector, { oneKind: true })]).toEqual([false, false])
+    expect(ONE_KIND_WITHHELD).toEqual(['purdue'])
     const set = WorkCoreRequestSchemas.map((s) => s.safeParse({ id: '1', method: 'work.workspace.set', params: { workspaceId: 'w', patch: { oneKind: true } } })).find((r) => r.success)
     expect(set?.success).toBe(true)
     expect(WorkspaceWorkSettingsWireSchema.parse({ mayUseDesktop: [], voice: false, oneKind: true }).oneKind).toBe(true)

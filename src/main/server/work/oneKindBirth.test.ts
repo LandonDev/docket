@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,18 +13,27 @@ import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
+import { withSettings } from './home/settings'
+import { addLink, ensureLinksRows } from './links/store'
 import { oneKindInstructionsOf, oneKindOf } from './oneKind'
 import type { ScopeFacts } from './scope'
 
 /**
- * One kind of thread on a real registry and database (docs/agents/workspace-links.md): his flip through the Work
- * mount, and the kind a thread is born with, kept for good. Fake harnesses; made-up workspaces.
+ * One kind of thread on a real registry and database (docs/agents/workspace-links.md): his switch through the Work
+ * mount, the stamp a thread takes at birth, by the backfill and on arrival, and the kind read from his switch each
+ * time. Fake harnesses; made-up workspaces.
  */
 
+// The fake harnesses say when one was started and put down, and let a test end a turn.
+const harness = vi.hoisted(() => ({ started: [] as string[], disposed: [] as string[], emit: new Map<string, (event: unknown) => void>() }))
 vi.mock('../drivers', () => {
   const fake = (id: string) => ({
     id,
-    start: async (_ctx: DriverCtx): Promise<DriverHandle> => ({ confirmsSteers: true, send: async () => {}, interrupt: () => {}, alive: () => true, dispose: async () => {} })
+    start: async (ctx: DriverCtx): Promise<DriverHandle> => {
+      harness.started.push(ctx.session.id)
+      harness.emit.set(ctx.session.id, ctx.emit as (event: unknown) => void)
+      return { confirmsSteers: true, send: async () => {}, interrupt: () => {}, alive: () => true, dispose: async () => void harness.disposed.push(ctx.session.id) }
+    }
   })
   return { BUILT_IN_DRIVERS: { claude: fake('claude'), codex: fake('codex'), muse: fake('muse'), cursor: fake('cursor') } }
 })
@@ -42,6 +52,9 @@ const call = async <T>(method: string, params: unknown, principal: Principal = L
 const flip = (workspaceId: string, oneKind: boolean, principal?: Principal) => call('work.workspace.set', { workspaceId, patch: { oneKind } }, principal)
 
 beforeEach(() => {
+  harness.started.length = 0
+  harness.disposed.length = 0
+  harness.emit.clear()
   root = mkdtempSync(join(tmpdir(), 'tc-one-kind-birth-'))
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
@@ -58,18 +71,49 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const job = async (name: string): Promise<string> => {
+const job = async (name: string, home?: string): Promise<string> => {
   const path = join(root, 'Work', name)
   mkdirSync(path, { recursive: true })
-  return (await registry.createWorkspace(path, name, { kind: 'work', sector: name })).id
+  return (await registry.createWorkspace(path, name, { kind: 'work', sector: name, ...(home ? { home } : {}) })).id
 }
+const HOST = 'env_test'
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+/** A repo with a remote that holds a CLAUDE.md, linked to the job: where a project thread of the job runs. */
+const linkedRepo = async (jobId: string, sector: string): Promise<{ threadIn: { threadType: 'chat'; projectId: string; scope: 'work'; fromJob: { host: string; workspaceId: string } }; plain: { threadType: 'chat'; projectId: string } }> => {
+  vi.stubEnv('HOME', root)
+  const seed = join(root, 'seed')
+  mkdirSync(seed, { recursive: true })
+  git(seed, 'init', '-q', '-b', 'master')
+  writeFileSync(join(seed, 'CLAUDE.md'), 'Run the tests.')
+  git(seed, 'add', '-A')
+  git(seed, 'commit', '-qm', 'first')
+  execFileSync('git', ['clone', '-q', '--bare', seed, join(root, 'remote.git')])
+  const path = join(root, 'site')
+  execFileSync('git', ['clone', '-q', join(root, 'remote.git'), path])
+  const code = await registry.createWorkspace(path, 'Site')
+  const project = await registry.createProject(code.id, 'main', 'local')
+  ensureLinksRows(db)
+  addLink(db, { workHost: HOST, workWorkspaceId: jobId, workName: sector, workSector: sector, codeHost: HOST, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'Site' })
+  const plain = { threadType: 'chat' as const, projectId: project.id }
+  return { plain, threadIn: { ...plain, scope: 'work', fromJob: { host: HOST, workspaceId: jobId } } }
+}
+/** A thread as it was before the kind: its row, no stamp. */
+const unstamp = (...ids: string[]): void => {
+  for (const id of ids) db.prepare('DELETE FROM session_one_kind WHERE session_id = ?').run(id)
+}
+const live = (id: string): boolean => (registry as unknown as { scopeFacts(): ScopeFacts }).scopeFacts().oneKind!(id)
 
-describe('his flip, through the Work mount', () => {
-  it('his window sets it and reads it back; it is off until he does', async () => {
+describe('his switch, through the Work mount', () => {
+  it('nothing stored reads on: a thread is the kind with no press anywhere; his window turns it off and on again', async () => {
     const id = await job('cosmic')
     expect((await call<{ oneKind?: boolean }>('work.workspace.get', { workspaceId: id })).oneKind).toBeUndefined()
-    expect(await flip(id, true)).toMatchObject({ oneKind: true })
+    const s = await registry.create({ threadType: 'chat', workspaceId: id })
+    expect([store.isOneKind(s.id), oneKindOf(s.id)]).toEqual([true, true])
     expect(await flip(id, false)).toMatchObject({ oneKind: false })
+    expect(oneKindOf(s.id)).toBe(false)
+    expect(await flip(id, true)).toMatchObject({ oneKind: true })
+    expect(oneKindOf(s.id)).toBe(true)
   })
 
   it('a thread, a bare socket on this computer or another agent\'s key cannot set it, on or off', async () => {
@@ -117,20 +161,18 @@ describe('his limit on who reads a job\'s threads, through the Work mount', () =
 })
 
 describe('turning it off takes back what the kind adds', () => {
-  it('a thread born the kind acts as the older kind once he flips it off, and as the kind again when he flips it on', async () => {
+  it('a thread acts as the older kind once he turns it off, and as the kind again when he turns it on', async () => {
     const cosmic = await job('cosmic')
-    await flip(cosmic, true)
     const born = await registry.create({ threadType: 'chat', workspaceId: cosmic })
-    const live = (id: string): boolean => (registry as unknown as { scopeFacts(): ScopeFacts }).scopeFacts().oneKind!(id)
     expect(live(born.id)).toBe(true)
     await flip(cosmic, false)
     // its starts into a repo are the older marked thread (scope.ts reads `oneKind`), and its master's batch the older rule
     expect(live(born.id)).toBe(false)
-    // its new subagent is born the older kind
+    // its new subagent is the older kind too, while it is off
     const child = await registry.create({ parentId: born.id, cwd: born.cwd })
-    expect(store.isOneKind(child.id)).toBe(false)
+    expect([live(child.id), oneKindOf(child.id)]).toEqual([false, false])
     await flip(cosmic, true)
-    expect(live(born.id)).toBe(true)
+    expect([live(born.id), live(child.id)]).toEqual([true, true])
   })
 
   it('no module sets the flip through the store: only the handler past his press does', async () => {
@@ -142,7 +184,7 @@ describe('turning it off takes back what the kind adds', () => {
 })
 
 describe("Purdue's rules", () => {
-  it('his flip on is refused there, and a flip stored before is never read: its threads are born the older kind', async () => {
+  it('his switch on is refused there, and a value stored before is never read: its threads are born the older kind', async () => {
     const purdue = await job('purdue')
     await expect(flip(purdue, true)).rejects.toThrow(/keeps its own rules/)
     expect(await flip(purdue, false)).toMatchObject({ oneKind: false })
@@ -150,30 +192,45 @@ describe("Purdue's rules", () => {
     const s = await registry.create({ threadType: 'chat', workspaceId: purdue })
     expect(store.isOneKind(s.id)).toBe(false)
   })
+
+  it('on by default stops at Purdue: with nothing stored its threads are the older kind, at birth and after the backfill', async () => {
+    const purdue = await job('purdue')
+    const s = await registry.create({ threadType: 'chat', workspaceId: purdue })
+    const child = await registry.create({ parentId: s.id, cwd: s.cwd })
+    expect([s, child].map((t) => [store.isOneKind(t.id), oneKindOf(t.id), live(t.id)])).toEqual([[false, false, false], [false, false, false]])
+    expect(registry.backfillOneKind()).toBe(0)
+    registry.arrived([s.id, child.id])
+    expect([s, child].map((t) => store.isOneKind(t.id))).toEqual([false, false])
+    const row = registry.listWorkspaces().find((w) => w.id === purdue)!
+    expect([await registry.oneKindAt!(row), registry.oneKindNow!(purdue)]).toEqual([false, false])
+  })
 })
 
 describe('the kind a thread is born with', () => {
-  it('a Work thread of a flipped job is the one kind; of a job he did not flip, the older kind', async () => {
+  it('a Work thread of a job with nothing stored is the one kind; of a job he turned off, the older kind', async () => {
     const cosmic = await job('cosmic')
     const unify = await job('unify')
-    await flip(cosmic, true)
+    await flip(unify, false)
     const a = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     const b = await registry.create({ threadType: 'chat', workspaceId: unify })
-    expect([store.isOneKind(a.id), store.isOneKind(b.id)]).toEqual([true, false])
-    expect(oneKindOf(a.id)).toBe(true)
+    expect([oneKindOf(a.id), oneKindOf(b.id)]).toEqual([true, false])
+    expect([live(a.id), live(b.id)]).toEqual([true, false])
   })
 
-  it('keeps its stamp; a subagent is its parent\'s kind while the flip is on, the older kind while it is off', async () => {
+  it('a subagent takes the kind from his switch as it is now, never from a stamp its parent lacked', async () => {
     const cosmic = await job('cosmic')
-    await flip(cosmic, true)
     const born = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     await flip(cosmic, false)
     const after = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     const child = await registry.create({ parentId: born.id, cwd: born.cwd })
-    expect([born, after, child].map((s) => store.isOneKind(s.id))).toEqual([true, false, false])
+    expect([born, after, child].map((s) => oneKindOf(s.id))).toEqual([false, false, false])
     await flip(cosmic, true)
-    expect(store.isOneKind((await registry.create({ parentId: born.id, cwd: born.cwd })).id)).toBe(true)
-    expect(store.isOneKind((await registry.create({ parentId: after.id, cwd: after.cwd })).id)).toBe(false)
+    // every one of them, the thread born while it was off too
+    expect([born, after, child].map((s) => oneKindOf(s.id))).toEqual([true, true, true])
+    // a parent from before the kind (no stamp) no longer keeps its subagents the older kind
+    unstamp(after.id)
+    expect(oneKindOf(after.id)).toBe(false)
+    expect(oneKindOf((await registry.create({ parentId: after.id, cwd: after.cwd })).id)).toBe(true)
   })
 
   it("a subagent reads its root's repo instructions, stored once, and only while the chain is of the kind", async () => {
@@ -190,43 +247,75 @@ describe('the kind a thread is born with', () => {
     expect(oneKindInstructionsOf(older.id)).toBeNull()
   })
 
-  it('never a Work Chat, a reviewer or a thread outside the fence', async () => {
+  it('never a Work Chat, a reviewer, a thread under a reviewer or a thread outside the fence', async () => {
     const cosmic = await job('cosmic')
-    await flip(cosmic, true)
     const chat = await registry.create({ scope: 'work', threadType: 'chat', workspaceId: null })
     const repo = join(root, 'repo')
     mkdirSync(repo, { recursive: true })
     const code = await registry.create({ threadType: 'chat', workspaceId: (await registry.createWorkspace(repo)).id })
     const parent = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     const reviewer = await registry.create({ parentId: parent.id, cwd: parent.cwd, agentType: 'reviewer' })
-    expect([chat, code, reviewer].map((s) => store.isOneKind(s.id))).toEqual([false, false, false])
+    const under = await registry.create({ parentId: reviewer.id, cwd: parent.cwd })
+    expect([chat, code, reviewer, under].map((s) => store.isOneKind(s.id))).toEqual([false, false, false, false])
+    expect([chat, code, reviewer, under].map((s) => oneKindOf(s.id))).toEqual([false, false, false, false])
   })
 
-  it('a home that answers late leaves the thread the older kind, and the start goes on', async () => {
+  it('a thread a pillar narrows (a mail chat) is not the kind, whatever its stamp', async () => {
     const cosmic = await job('cosmic')
-    await flip(cosmic, true)
+    const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    expect(oneKindOf(s.id)).toBe(true)
+    registry.narrowingOf = (id) => (id === s.id ? ['Bash'] : [])
+    expect([oneKindOf(s.id), live(s.id)]).toEqual([false, false])
+  })
+
+  it('a stand-in whose home is silent for 3 s reads the default, on, and the start goes on', async () => {
+    const cosmic = await job('cosmic', 'far-home')
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const row = registry.listWorkspaces().find((w) => w.id === cosmic)!
-      ;(row as { home?: string }).home = 'far-home'
       registry.withJobSettings = () => new Promise(() => {})
       const asked = registry.oneKindAt!(row)
       await vi.advanceTimersByTimeAsync(3_000)
-      expect(await asked).toBe(false)
+      expect(await asked).toBe(true)
+      expect(registry.oneKindNow!(cosmic)).toBe(true)
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('a home that cannot say leaves the thread the older kind: the fence is the same, nothing is given', async () => {
+  it("a stand-in keeps its home's last word: his off there holds while the home is silent, and its answer on brings the kind back", async () => {
+    const cosmic = await job('cosmic', 'far-home')
+    const row = registry.listWorkspaces().find((w) => w.id === cosmic)!
+    const answers = (oneKind?: boolean) => ((_row: unknown, run: (missing?: Error) => unknown) =>
+      withSettings(cosmic, { mayUseDesktop: [], voice: false, ...(oneKind === undefined ? {} : { oneKind }) }, () => run())) as typeof registry.withJobSettings
+    const silent = ((_row: unknown, run: (missing?: Error) => unknown) => Promise.resolve(run(new Error('the home is away')))) as typeof registry.withJobSettings
+    // never heard: the default
+    registry.withJobSettings = silent
+    expect(await registry.oneKindAt!(row)).toBe(true)
+    registry.withJobSettings = answers(false)
+    expect([await registry.oneKindAt!(row), registry.oneKindNow!(cosmic)]).toEqual([false, false])
+    registry.withJobSettings = silent
+    expect([await registry.oneKindAt!(row), registry.oneKindNow!(cosmic)]).toEqual([false, false])
+    registry.withJobSettings = async () => {
+      throw new Error('the link dropped')
+    }
+    expect(await registry.oneKindAt!(row)).toBe(false)
+    registry.withJobSettings = answers()
+    expect([await registry.oneKindAt!(row), registry.oneKindNow!(cosmic)]).toEqual([true, true])
+  })
+
+  it('a home that cannot say leaves the thread on what this computer last knew: the fence is the same', async () => {
     const cosmic = await job('cosmic')
-    await flip(cosmic, true)
     registry.oneKindAt = async () => {
       throw new Error('the home is away')
     }
     const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
-    expect(store.isOneKind(s.id)).toBe(false)
+    expect([store.isOneKind(s.id), oneKindOf(s.id)]).toEqual([true, true])
     expect(registry.get(s.id)?.scope).toBe('work')
+    const unify = await job('unify')
+    store.setWorkspaceWorkSettings(unify, JSON.stringify({ mayUseDesktop: [], voice: false, oneKind: false }))
+    const off = await registry.create({ threadType: 'chat', workspaceId: unify })
+    expect(oneKindOf(off.id)).toBe(false)
   })
 
   it('on the wire the thread is what a Work thread is today: no field names its kind', async () => {
@@ -234,5 +323,128 @@ describe('the kind a thread is born with', () => {
     await flip(cosmic, true)
     const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
     expect(JSON.stringify(registry.get(s.id))).not.toMatch(/oneKind|one_kind/)
+  })
+})
+
+describe('every thread, not only new ones', () => {
+  it('the backfill stamps the threads from before once: Work and project threads of a job and their subagents, no other', async () => {
+    const cosmic = await job('cosmic')
+    const { threadIn, plain } = await linkedRepo(cosmic, 'cosmic')
+    const w = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const sub = await registry.create({ parentId: w.id, cwd: w.cwd })
+    const p = await registry.create(threadIn)
+    const chat = await registry.create({ scope: 'work', threadType: 'chat', workspaceId: null })
+    const reviewer = await registry.create({ parentId: w.id, cwd: w.cwd, agentType: 'reviewer' })
+    const own = await registry.create({ ...plain, fromJob: threadIn.fromJob })
+    const code = await registry.create(plain)
+    expect(registry.get(own.id)?.linkFrom?.by).toBe('owner')
+    const all = [w, sub, p, chat, reviewer, own, code]
+    unstamp(...all.map((s) => s.id))
+    expect(all.map((s) => oneKindOf(s.id))).toEqual(all.map(() => false))
+    expect(registry.backfillOneKind()).toBe(3)
+    expect(all.map((s) => store.isOneKind(s.id))).toEqual([true, true, true, false, false, false, false])
+    expect([w, sub, p].map((s) => [oneKindOf(s.id), store.oneKindJobOf(s.id)])).toEqual([[true, cosmic], [true, cosmic], [true, cosmic]])
+    // a second run, and the next boot's, stamp nothing and change nothing
+    const before = db.prepare('SELECT session_id, workspace_id, created_at FROM session_one_kind ORDER BY session_id').all()
+    expect(registry.backfillOneKind()).toBe(0)
+    expect(db.prepare('SELECT session_id, workspace_id, created_at FROM session_one_kind ORDER BY session_id').all()).toEqual(before)
+  })
+
+  it('Work mounting runs the backfill: a thread from before is the kind after boot, with no press', async () => {
+    const cosmic = await job('cosmic')
+    const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    unstamp(s.id)
+    work.close()
+    work = startWork({ db, store, registry, environmentId: HOST, dataDir: root, log: () => {} }, [])
+    expect([store.isOneKind(s.id), oneKindOf(s.id)]).toEqual([true, true])
+  })
+
+  it('a thread from before gains what the kind adds at its next turn: no turn in flight is cut, and its repo files are read once (F3)', async () => {
+    const cosmic = await job('cosmic')
+    const { threadIn } = await linkedRepo(cosmic, 'cosmic')
+    const p = await registry.create(threadIn)
+    // born the kind, it read its repo's files at birth
+    expect(oneKindInstructionsOf(p.id)).toContain('Run the tests.')
+    unstamp(p.id)
+    expect([oneKindOf(p.id), oneKindInstructionsOf(p.id)]).toEqual([false, null])
+    // a turn in flight, on a harness spawned as the older kind
+    await registry.send(p.id, 'first')
+    await vi.waitFor(() => expect(harness.started).toEqual([p.id]))
+    expect(registry.backfillOneKind()).toBe(1)
+    expect(oneKindOf(p.id)).toBe(true)
+    // the stamp came without the text, and nothing is put down while the turn runs
+    expect([store.oneKindTextDue(p.id), oneKindInstructionsOf(p.id)]).toEqual([true, null])
+    expect(harness.disposed).toEqual([])
+    expect((registry as unknown as { pendingReboot: Set<string> }).pendingReboot.has(p.id)).toBe(true)
+    // the turn ends: only now the old harness goes
+    harness.emit.get(p.id)!({ type: 'status', status: 'idle' })
+    await vi.waitFor(() => expect(harness.disposed).toEqual([p.id]))
+    // its next turn spawns afresh, and that spawn reads the repo's files from the remote's commit and keeps them
+    await registry.send(p.id, 'second')
+    await vi.waitFor(() => expect(harness.started).toEqual([p.id, p.id]))
+    expect(oneKindInstructionsOf(p.id)).toContain('Run the tests.')
+    expect(store.oneKindTextDue(p.id)).toBe(false)
+    // a later write never replaces them
+    store.setOneKindInstructions(p.id, 'something else')
+    expect(oneKindInstructionsOf(p.id)).toContain('Run the tests.')
+    // a subagent reads its root's
+    const child = await registry.create({ threadType: 'chat', projectId: threadIn.projectId, parentId: p.id })
+    expect(oneKindInstructionsOf(child.id)).toContain('Run the tests.')
+  })
+
+  it('his switch moving marks the live harnesses of that job alone for their next turn, and cuts none', async () => {
+    const cosmic = await job('cosmic')
+    const unify = await job('unify')
+    const a = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const b = await registry.create({ threadType: 'chat', workspaceId: unify })
+    for (const s of [a, b]) await registry.send(s.id, 'go')
+    await vi.waitFor(() => expect([...harness.started].sort()).toEqual([a.id, b.id].sort()))
+    const owed = (registry as unknown as { pendingReboot: Set<string> }).pendingReboot
+    await flip(cosmic, false)
+    expect([owed.has(a.id), owed.has(b.id)]).toEqual([true, false])
+    expect(harness.disposed).toEqual([])
+    // the same value again moves nothing
+    owed.clear()
+    await flip(cosmic, false)
+    expect(owed.size).toBe(0)
+  })
+})
+
+describe('every computer', () => {
+  it('a thread that moved here takes this computer\'s stamp on arrival, and is the kind (F4)', async () => {
+    const cosmic = await job('cosmic')
+    const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const child = await registry.create({ parentId: s.id, cwd: s.cwd })
+    // a move writes the rows itself and brings no stamp (sessionMove.ts), then tells the registry they arrived
+    unstamp(s.id, child.id)
+    registry.arrived([s.id, child.id])
+    expect([s, child].map((t) => [oneKindOf(t.id), store.oneKindJobOf(t.id)])).toEqual([[true, cosmic], [true, cosmic]])
+  })
+
+  it("a thread a relay starts on a stand-in is the kind there: its job's stand-in row, the home asked, a silent home read as on", async () => {
+    const cosmic = await job('cosmic', 'far-home')
+    registry.checkStandIn = async () => {}
+    registry.withJobSettings = ((_row: unknown, run: (missing?: Error) => unknown) => Promise.resolve(run(new Error('the home is away')))) as typeof registry.withJobSettings
+    const far = await registry.create({ workspaceId: cosmic, threadType: 'chat', startedBy: 'on-another-computer' }, { farWork: true, farStarter: 'clean' })
+    expect([oneKindOf(far.id), store.oneKindJobOf(far.id)]).toEqual([true, cosmic])
+    // where the home answers off, it is the older kind there too
+    registry.withJobSettings = ((_row: unknown, run: (missing?: Error) => unknown) =>
+      withSettings(cosmic, { mayUseDesktop: [], voice: false, oneKind: false }, () => run())) as typeof registry.withJobSettings
+    const off = await registry.create({ workspaceId: cosmic, threadType: 'chat', startedBy: 'on-another-computer' }, { farWork: true, farStarter: 'clean' })
+    expect([oneKindOf(off.id), oneKindOf(far.id)]).toEqual([false, false])
+  })
+
+  it("a project thread whose mark names its job's home is stamped under this computer's stand-in for that job, by sector", async () => {
+    const cosmic = await job('cosmic', 'far-home')
+    await job('unify', 'far-home')
+    const kindJobOf = (meta: unknown): { id: string } | null =>
+      (registry as unknown as { kindJobOf(meta: unknown, home: null): { id: string } | null }).kindJobOf(meta, null)
+    const mark = (projectSector: string, host = 'far-home') => ({ id: 'x', parentId: null, scope: 'code', linkFrom: { host, workspaceId: 'its-id-at-home', by: 'thread', projectSector } })
+    expect(kindJobOf(mark('cosmic'))?.id).toBe(cosmic)
+    // another home's job, a sector this computer holds no job for, and Purdue: none
+    expect(kindJobOf(mark('cosmic', 'another-home'))).toBeNull()
+    expect(kindJobOf(mark('hypixel'))).toBeNull()
+    await job('purdue', 'far-home')
+    expect(kindJobOf(mark('purdue'))).toBeNull()
   })
 })
