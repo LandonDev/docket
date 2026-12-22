@@ -371,6 +371,27 @@ describe('a computer whose work root is its home', () => {
     expect(sync.translationFor(PC, PC)).toEqual({ roots: {}, prefixes: { 'C:/Users/tc': box } })
   })
 
+  it('sends and takes a checkout whose name starts like a system folder, and asks its own work root about a name that could be either', async () => {
+    // `public-site` is a checkout: read as the folder Public/site of the home, the box held its memory back from the PC.
+    const rel = mem(join(work, 'public-site'), 'one.md')
+    put(box, rel, 'one')
+    mkdirSync(join(work, 'Desktop-site'))
+    const { sync } = receiver()
+    expect((await exchange(sync, [], 'env_pc', PC, PC)).push.map((f) => f.relPath)).toEqual([rel])
+    await finish(sync, { [rel]: sha('one') })
+    // The PC's notes: one in `public-site`, one in a checkout the box has as `Desktop-site`, one on the real Desktop.
+    const pcDir = (enc: string, file: string): string => `.claude/projects/C--Users-tc-${enc}/memory/${file}`
+    const theirs = [entry(pcDir('public-site', 'one.md'), 'one'), entry(pcDir('public-site', 'two.md'), 'two'), entry(pcDir('Desktop-site', 'three.md'), 'three'), entry(pcDir('Desktop-shots', 'four.md'), 'four')]
+    const answer = await exchange(sync, theirs, 'env_pc', PC, PC)
+    expect(answer.push).toEqual([])
+    expect(answer.pull.sort()).toEqual(theirs.slice(1).map((e) => e.relPath).sort())
+    await finish(sync, {}, [{ relPath: theirs[1]!.relPath, body: 'two' }, { relPath: theirs[2]!.relPath, body: 'three' }, { relPath: theirs[3]!.relPath, body: 'four' }])
+    expect(readFileSync(join(box, mem(join(work, 'public-site'), 'two.md')), 'utf8')).toBe('two')
+    expect(readFileSync(join(box, mem(join(work, 'Desktop-site'), 'three.md')), 'utf8')).toBe('three')
+    expect(readFileSync(join(box, mem(join(box, 'Desktop', 'shots'), 'four.md')), 'utf8')).toBe('four')
+    expect(existsSync(join(box, '.claude/projects', encodeProjectDir(join(box, 'public-site'))))).toBe(false)
+  })
+
   it('is not sent a file whose path there is another file\'s: two folders here that are one folder there cross once, not every round', async () => {
     // What the box held on 2026-12-22: each project under its work root, and again under its home.
     for (const base of [work, box]) for (const file of ['one.md', 'two.md']) put(box, mem(join(base, 'shop'), file), file)

@@ -192,22 +192,43 @@ export const HOME_FOLDERS: readonly string[] = ['Library', 'Applications', 'Desk
  * list of tools: a name that starts with a dot is the home's (`.claude`, `.codex`, `.bun`, `.npmrc`, `.gitconfig`,
  * `.zshrc`, `.cargo`, `.m2`, and whatever tool comes next: tools keep their settings and caches under dot-names in
  * the home, and a checkout is named for its repository, which starts with a letter), but for `PROJECT_DOT_NAMES`;
- * and so is a folder the system makes in every home (`HOME_FOLDERS`, any case: both systems ignore it). Any other
- * name is a checkout.
+ * and so is a folder the system makes in every home (`HOME_FOLDERS`, any case: both systems ignore it), unless this
+ * host has a checkout of that very name at the top of its own work root (`checkouts`). Any other name is a checkout.
  */
-export function livesInHome(name: string): boolean {
+export function livesInHome(name: string, checkouts: readonly string[] = []): boolean {
   const n = name.toLowerCase()
   if (n.startsWith('.')) return !PROJECT_DOT_NAMES.includes(n)
+  if (checkouts.includes(name)) return false
   return HOME_FOLDERS.some((folder) => folder.toLowerCase() === n)
 }
 
-/** The same question of an encoded project dir's part after the home (`-bun-cache`, `Desktop-site`, `shop`): a dot is
- *  encoded `-`, as every character but a letter or a digit is, so a part that starts with `-` had a dot-name first. */
-function encodedLivesInHome(rest: string): boolean {
+/**
+ * The same question of an encoded project dir's part after the home (`-bun-cache`, `Desktop-site`, `shop`). A dot is
+ * encoded `-`, as every character but a letter or a digit is, so a part that starts with `-` had a dot-name first.
+ * And every separator is `-` too: `Desktop-site` may be the folder `Desktop/site` or a checkout named `Desktop-site`,
+ * which a path in a text never leaves open. So here a system folder counts only in the system's own spelling
+ * (`Desktop-`, never `desktop-`: `public-site`, `music-app` and `links-api` are checkouts, as a text reads them), and
+ * a part that names a checkout this host has at the top of its work root, or a folder inside one, is that checkout.
+ * What stays open: `Desktop-site` on a host with no such checkout reads as `Desktop/site`.
+ */
+function encodedLivesInHome(rest: string, checkouts: readonly string[]): boolean {
   const starts = (name: string): boolean => rest === name || rest.startsWith(name + '-')
   if (rest.startsWith('-')) return !PROJECT_DOT_NAMES.some((name) => starts(encodeProjectDir(name)))
-  const lower = rest.toLowerCase()
-  return HOME_FOLDERS.some((folder) => lower === folder.toLowerCase() || lower.startsWith(folder.toLowerCase() + '-'))
+  if (checkouts.some((name) => !name.startsWith('.') && starts(encodeProjectDir(name)))) return false
+  return HOME_FOLDERS.some(starts)
+}
+
+/**
+ * The sender's one path, this host's home and its work root, when the sender's work root is its home and the pair
+ * is one `memoryTranslation` reads by the name after that path; null for every other pair.
+ */
+export function onePathSender(sender: { home: string; workRoot?: string }, here: { home: string; workRoot?: string }): { from: string; home: string; work: string } | null {
+  const home = pathKey(here.home)
+  const from = pathKey(sender.home)
+  if (!((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home))) return null
+  if (!sender.workRoot || !here.workRoot || pathKey(sender.workRoot) !== from) return null
+  const work = pathKey(here.workRoot)
+  return from === home || work === home || work === from ? null : { from, home, work }
 }
 
 /** What memory sync reads a sender's paths by. */
@@ -232,11 +253,13 @@ const ONE_PATH_RE = /\/\u0001one-path\u0001(?:\/([^/\s"'`<>|*?:\\]+))?/g
  * home, that PC's project folders landed beside the box's own under a second name, and the box sent the first set
  * back every round (2,767 files, 2026-12-22). So here the name after the one path decides (`livesInHome`): a
  * checkout's lands under this host's work root, the home's own under this host's home; the bare path is the work root.
+ * `checkouts`: the names at the top of this host's work root, which settle a name that could be either.
  */
 export function memoryTranslation(
   base: HistoryMapping,
   sender: { home: string; workRoot?: string },
-  here: { home: string; workRoot?: string }
+  here: { home: string; workRoot?: string },
+  checkouts: readonly string[] = []
 ): MemoryTranslation {
   const map = translationBetween(base, sender, here)
   let plain: Remapper | null = null
@@ -244,12 +267,9 @@ export function memoryTranslation(
     path: (relPath) => translateMemoryPath(relPath, map),
     text: (text) => (plain ??= remapper(map)).text(text)
   }
-  const home = pathKey(here.home)
-  const from = pathKey(sender.home)
-  if (!((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home))) return asMapped
-  if (!sender.workRoot || !here.workRoot || pathKey(sender.workRoot) !== from) return asMapped
-  const work = pathKey(here.workRoot)
-  if (from === home || work === home || work === from) return asMapped
+  const one = onePathSender(sender, here)
+  if (!one) return asMapped
+  const { from, home, work } = one
   const encFrom = encodeProjectDir(from)
   // A text in two passes: the map's own matcher finds the one path in any of its spellings and leaves a mark with the
   // rest of the path after it, `/` between its parts; then the first part after each mark says which folder it is.
@@ -260,14 +280,14 @@ export function memoryTranslation(
         if (encoded === encFrom) return encodeProjectDir(work)
         if (!encoded.startsWith(encFrom + '-')) return encoded
         const rest = encoded.slice(encFrom.length + 1)
-        return `${encodeProjectDir(encodedLivesInHome(rest) ? home : work)}-${rest}`
+        return `${encodeProjectDir(encodedLivesInHome(rest, checkouts) ? home : work)}-${rest}`
       }),
     text: (text) =>
       marker.text(text).replace(ONE_PATH_RE, (_mark, first?: string) => {
         if (first === undefined) return work
         // A path that ends a sentence carries its full stop or bracket: not part of the name.
         const name = first.replace(/[.,;)\]}]+$/, '') || first
-        return `${livesInHome(name) ? home : work}/${first}`
+        return `${livesInHome(name, checkouts) ? home : work}/${first}`
       })
   }
 }

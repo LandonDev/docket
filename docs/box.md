@@ -1573,7 +1573,12 @@ such a computer's path now decides (peerHomes.ts `memoryTranslation`,
 system makes in every home (`Desktop`, `Downloads`, `Library`, `AppData`
 and the like) land under this host's home, any other name is a checkout and
 lands under the work root, and so does the bare path. That goes for the
-encoded project folder and for the paths in a note's text.
+encoded project folder and for the paths in a note's text. An encoded folder
+name has `-` for every separator, so `Desktop-site` may be `Desktop/site` or
+a checkout of that name: there a system folder counts only in the system's
+own spelling (`public-site` and `music-app` are checkouts, as a text reads
+them), and a name this host has at the top of its own work root is a
+checkout.
 Harness sync and the skills store keep `translationBetween`, which reads
 that path as the home: what they carry lives in the home, and harness sync
 hashes its map, so a changed map would land every file that PC wrote again.

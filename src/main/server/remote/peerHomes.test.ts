@@ -78,7 +78,10 @@ describe('a home per computer', () => {
     expect(livesInHome('.github')).toBe(false)
     // The folders the system makes in every home, in any case; any other name is a checkout.
     for (const name of ['Desktop', 'Downloads', 'Documents', 'Library', 'AppData', 'desktop', 'APPDATA']) expect(livesInHome(name), name).toBe(true)
-    for (const name of ['shop', 'temp-code', 'tools', 'Desktops', 'IdeaProjects']) expect(livesInHome(name), name).toBe(false)
+    for (const name of ['shop', 'temp-code', 'tools', 'Desktops', 'IdeaProjects', 'public-site', 'music-app']) expect(livesInHome(name), name).toBe(false)
+    // A checkout this host has by that very name is a checkout; a dot-name stays the home's whatever the work root holds.
+    expect(livesInHome('Music', ['Music'])).toBe(false)
+    expect(livesInHome('.claude', ['.claude'])).toBe(true)
   })
 
   it('reads it for memory by that rule: a checkout under the work root, the home\'s own under the home', () => {
@@ -105,6 +108,23 @@ describe('a home per computer', () => {
     expect(here.path(dir('C--Users-name--claude-scratch'))).toBe(dir('-srv-agents-home--claude-scratch'))
     expect(here.path(dir('C--Users-name--bun-install'))).toBe(dir('-srv-agents-home--bun-install'))
     expect(here.path(dir('C--Users-name-Desktop-site'))).toBe(dir('-srv-agents-home-Desktop-site'))
+    expect(here.text('open C:\\Users\\name\\Desktop\\site')).toBe('open /srv/agents/home/Desktop/site')
+    // A checkout whose name starts like a system folder, in lower case, is a checkout: its folder and a path in its
+    // notes agree, and the box's folder for it comes back from the PC as itself, so it is sent.
+    for (const name of ['public-site', 'music-app', 'links-api', 'documents-service']) {
+      expect(here.path(dir(`C--Users-name-${name}`)), name).toBe(dir(`-srv-agents-work-${name}`))
+      expect(here.text(`cd C:\\Users\\name\\${name}\\src`), name).toBe(`cd /srv/agents/work/${name}/src`)
+      expect(here.path(there.path(dir(`-srv-agents-work-${name}`))), name).toBe(dir(`-srv-agents-work-${name}`))
+    }
+    // The names at the top of this host's work root settle what the encoded name leaves open.
+    const knows = memoryTranslation(MAP, flat, box, ['Desktop-site', 'Music', '.claude', 'shop'])
+    expect(knows.path(dir('C--Users-name-Desktop-site'))).toBe(dir('-srv-agents-work-Desktop-site'))
+    expect(knows.path(dir('C--Users-name-Desktop-site-src'))).toBe(dir('-srv-agents-work-Desktop-site-src'))
+    expect(knows.path(dir('C--Users-name-Desktop-other'))).toBe(dir('-srv-agents-home-Desktop-other'))
+    expect(knows.path(dir('C--Users-name-Music-x'))).toBe(dir('-srv-agents-work-Music-x'))
+    expect(knows.text('in C:\\Users\\name\\Music\\x and C:\\Users\\name\\Desktop-site\\src')).toBe('in /srv/agents/work/Music/x and /srv/agents/work/Desktop-site/src')
+    expect(knows.path(dir('C--Users-name--claude-scratch'))).toBe(dir('-srv-agents-home--claude-scratch'))
+    expect(knows.text('C:\\Users\\name\\.claude\\hooks')).toBe('/srv/agents/home/.claude/hooks')
     expect(here.path(dir('C--Users-name--github'))).toBe(dir('-srv-agents-work--github'))
     expect(here.path(dir('C--Users-other-shop'))).toBe(dir('C--Users-other-shop'))
     expect(here.path('.claude/plans/p.md')).toBe('.claude/plans/p.md')

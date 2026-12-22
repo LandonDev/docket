@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { lstat, open, rename } from 'node:fs/promises'
+import { lstat, open, rename, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,12 +11,13 @@ import { parseMapping } from '../pathMap'
 import { flushStallLog, recordSlowRequest, setStallLog, withRequestNotes } from '../stalls'
 import { MemorySync, copyHost, nudgeInTurn, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
 import { encodeProjectDir } from './memorySet'
+import { localWalker } from './memoryWalk'
 import { TOMBSTONE_MS } from './memoryMerge'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...fs, lstat: vi.fn(fs.lstat), open: vi.fn(fs.open), readFile: vi.fn(fs.readFile), rename: vi.fn(fs.rename) }
+  return { ...fs, lstat: vi.fn(fs.lstat), open: vi.fn(fs.open), readFile: vi.fn(fs.readFile), rename: vi.fn(fs.rename), unlink: vi.fn(fs.unlink) }
 })
 
 let root: string
@@ -227,6 +228,50 @@ it('tries a state write that failed again at the next round, and leaves no half-
   // The next round finds the same ledger in memory. It must still write it: a restart reads the file.
   await exchange([one, two])
   expect(rows()).toEqual([boxMem('one.md'), boxMem('two.md')])
+})
+
+it('does not reuse a walk that started before a file here was removed, so the deletion keeps its tombstone', async () => {
+  put(box, boxMem('one.md'), 'one', T0)
+  const inner = localWalker(join(root, 'box-data', 'memory-sync', 'hash-cache.json'))
+  let walks = 0
+  const receiver = new MemorySync({
+    environmentId: 'env_box',
+    store: store(),
+    peers: { get: () => undefined, all: () => [] },
+    dataDir: join(root, 'box-data'),
+    pathMap: () => parseMapping(JSON.stringify({ roots: { [join(mac, 'IdeaProjects/shop')]: join(work, 'shop') }, prefixes: {} })),
+    home: () => box,
+    workRoot: () => work,
+    hostName: () => 'box',
+    log: () => {},
+    walkReuseMs: 60_000,
+    walker: { ...inner, walk: (home) => (walks++, inner.walk(home)) }
+  })
+  let round = 0
+  const ask = (from: string, entries: unknown[], tombstones: unknown[] = []) =>
+    receiver.handleExchange({ from, name: from, home: mac, workRoot: join(mac, 'IdeaProjects'), generation: `g${++round}`, entries, tombstones } as never)
+  const one = { relPath: macMem('one.md'), sha256: createHash('sha256').update('one').digest('hex'), size: 3, mode: 0o644, mtime: T0 }
+  await ask('env_mac', [one])
+  // The Mac deleted the note. While the box removes its copy, a status read asks for a walk, which still finds the file.
+  const actual = vi.mocked(unlink).getMockImplementation()!
+  let status: Promise<unknown> | undefined
+  vi.mocked(unlink).mockImplementationOnce(async (path) => {
+    status = receiver.conflicts()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    return actual(path)
+  })
+  // The deletion is a second old: a tombstone is kept 30 days by the clock.
+  await ask('env_mac', [], [{ relPath: macMem('one.md'), at: Date.now() - 1_000 }])
+  await status
+  expect(has(box, boxMem('one.md'))).toBe(false)
+  const tombstones = (): string[] => Object.keys((JSON.parse(read(join(root, 'box-data'), 'memory-sync/state.json')) as { tombstones: Record<string, unknown> }).tombstones)
+  expect(tombstones()).toEqual([boxMem('one.md')])
+  // A computer that never had the note syncs within the reuse window. A walk from before the removal would list the
+  // note, the tombstone would go, and a third computer's copy would bring the note back.
+  const before = walks
+  expect((await ask('env_other', [])).push).toEqual([])
+  expect(walks).toBe(before + 1)
+  expect(tombstones()).toEqual([boxMem('one.md')])
 })
 
 describe('manifest hashes', () => {

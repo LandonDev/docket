@@ -37,7 +37,7 @@ import {
   stripConflict
 } from './memorySet'
 import type { Peers } from './peers'
-import { PeerHomes, mappableHome, memoryTranslation, pcSyncRefusal, syncKindHere, translationBetween, type MemoryTranslation, type PeerHome } from './peerHomes'
+import { PeerHomes, mappableHome, memoryTranslation, onePathSender, pcSyncRefusal, syncKindHere, translationBetween, type MemoryTranslation, type PeerHome } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
 
@@ -654,12 +654,13 @@ export class MemorySync {
 
   /** How memory's own files and folder names land here: under a home that is also the work root a checkout reads as
    *  under the work root, and what lives in a home as under the home (peerHomes.ts memoryTranslation). */
-  private memoryMapFor(senderHome: string, senderWorkRoot?: string): MemoryTranslation {
-    return memoryTranslation(
-      this.deps.pathMap(),
-      { home: senderHome, ...(senderWorkRoot ? { workRoot: senderWorkRoot } : {}) },
-      { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
-    )
+  private async memoryMapFor(senderHome: string, senderWorkRoot?: string): Promise<MemoryTranslation> {
+    const sender = { home: senderHome, ...(senderWorkRoot ? { workRoot: senderWorkRoot } : {}) }
+    const here = { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
+    // For a sender whose one path is home and work root, the names at the top of this host's work root settle a
+    // folder name that could be a checkout or a folder of the home (`Desktop-site`). One listing a round.
+    const checkouts = here.workRoot && onePathSender(sender, here) ? await readdir(here.workRoot).catch(() => [] as string[]) : []
+    return memoryTranslation(this.deps.pathMap(), sender, here, checkouts)
   }
 
   /** The map a sender's paths land under (peerHomes.ts translationBetween): the skills store's text map reads it. */
@@ -716,8 +717,11 @@ export class MemorySync {
     try {
       const st = await lstat(dest.path)
       if (!st.isFile() && !st.isSymbolicLink()) return false
-      await this.dropHash(dest.path)
+      // Its real spelling while it is there, and the drop only once it is gone: a walk that starts before the file
+      // goes may still list it, and must not count as a walk from after the change (`manifest`'s reuse).
+      const real = await realSpellingOf(dest.path)
       await unlink(dest.path)
+      this.dropReal(real)
       // The dirs it leaves empty go too, up to its root (harnessSet.ts `pruneEmptyDirs`, off the loop).
       for (let dir = dirname(dest.path); within(dir, dest.root) && dir !== dest.root; dir = dirname(dir)) {
         if ((await readdir(dir)).length > 0) break
@@ -737,7 +741,11 @@ export class MemorySync {
   }
 
   private async dropHash(path: string): Promise<void> {
-    const real = await realSpellingOf(path)
+    this.dropReal(await realSpellingOf(path))
+  }
+
+  /** A file this host wrote or removed, by its real path: its kept hash goes, and no walk from before is reused. */
+  private dropReal(real: string): void {
     this.changes++
     this.walker.drop(real)
   }
@@ -869,7 +877,7 @@ export class MemorySync {
       const { landed, removed, written } = await this.serial(async () => {
         // Land and remove in order, without interleaving another incoming commit.
         if (answer.home.startsWith('/')) this.notePeerHome(environmentId, answer.home, answer.workRoot)
-        const mapping = this.memoryMapFor(answer.home, answer.workRoot)
+        const mapping = await this.memoryMapFor(answer.home, answer.workRoot)
         const landed: Record<string, string> = {}
         let written = 0
         const slice = slicer()
@@ -991,7 +999,7 @@ export class MemorySync {
     const state = await this.loadState(params.from)
     await slice()
     this.notePeerHome(params.from, params.home, params.workRoot)
-    const mapping = this.memoryMapFor(params.home, params.workRoot)
+    const mapping = await this.memoryMapFor(params.home, params.workRoot)
     // How the driver lands this host's files, to tell a path that folds there (the `push` case below: a path that
     // does not come back as itself is not sent).
     const toDriver = memoryTranslation(
