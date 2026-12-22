@@ -18,6 +18,8 @@ const NEVER_IN_SHELL = ['src/main/server/index.ts', 'src/main/serverMain.ts', 's
 /** Work's files the host imports statically: small helpers with no pillar under them (94 kB of source, 2026-11-26). */
 const HOST_READS_OF_WORK = [
   'src/main/server/work/files/places/winDir.ts',
+  // Why a job's thread cannot start yet: one error class and its words, a type its one import.
+  'src/main/server/work/home/jobWait.ts',
   // Workspace links: pure rules and words over a row type (crossHostThreads.ts, scope.ts), and the rows' one read,
   // which runs nothing at import and catches its own failure; the writers stay in links/store.ts behind load.ts.
   'src/main/server/work/links/rows.ts',
