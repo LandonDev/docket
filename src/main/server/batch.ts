@@ -1886,8 +1886,8 @@ export class Batches {
       // Known before anything moves: a thread the batch could not take back there stays where it is.
       const carried = wireJobOf(this.facts(), master)
       if (!carried || ONE_KIND_WITHHELD.includes(carried.sector)) return refused(`refused: "${m.title}" stays where it is: ${carried ? 'the threads of this job stay on their computer' : 'a thread in no job has none another computer could take it back into your batch by'}; he moves it from its menu`)
-      if (to !== here && !this.deps.remote?.offers?.(to, JOB_ADOPT_FEATURE)) return refused(`refused: "${m.title}" stays where it is: ${this.deps.remote?.hostName?.(to) ?? to} is out of reach, or runs an older Docket that could not give it back to your batch; update it`)
       if (m.local && !sameJob(this.facts(), master, m.local)) return refused(`refused: "${m.title}" is not a thread of your job`)
+      if (to !== here && !this.deps.remote?.offers?.(to, JOB_ADOPT_FEATURE)) return refused(`refused: "${m.title}" stays where it is: ${this.deps.remote?.hostName?.(to) ?? to} is out of reach, or runs an older Docket that could not give it back to your batch; update it`)
     }
     if (!job && m.local && (projectPressRequired(m.local) || m.local.farStarter === 'project' || m.local.linkFrom?.by === 'thread'))
       return refused('refused: only the person can move a protected thread from a window')
@@ -3505,7 +3505,7 @@ export class Batches {
         const fixes = out.filter((o) => o.branch !== stopped?.branch)
         const next = [
           fixes.length ? `${fixes.length === 1 ? 'Its thread puts it right' : 'Each thread puts its own right'} as the reason says (a rebase, or its access or link back) and calls merge_branch again; the batch finishes once every thread is done.` : '',
-          stopped ? `The pass stopped at ${stopped.branch}: put that right in ${stopped.cwd || project.cwd} (the push, or the state of ${stopped.target}), then set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.${untried.length ? ` Not tried, still held: ${untried.join(', ')}.` : ''}` : ''
+          stopped ? `The pass stopped at ${stopped.branch}: put that right in ${(work && stopped.cwd) || project.cwd} (the push, or the state of ${stopped.target}), then set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.${untried.length ? ` Not tried, still held: ${untried.join(', ')}.` : ''}` : ''
         ]
           .filter(Boolean)
           .join(' ')
