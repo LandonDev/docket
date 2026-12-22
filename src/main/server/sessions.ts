@@ -267,7 +267,7 @@ import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -5419,17 +5419,18 @@ export class SessionRegistry {
     return reachConfirmed(this.scopeFacts(), { session: reader }, thread, this.linkPull)
   }
 
-  /** What an explicit read gives (work/scope.ts `readAnswer`), and why it gives nothing: for the thread reads alone.
-   *  `pull`: a list's or a search's one pull of a job's host (work/scope.ts `pullOnce`). */
-  readAnswerOf(reader: SessionMeta, thread: SessionMeta, pull = this.linkPull): Promise<ReadAnswer> {
-    return readAnswer(this.scopeFacts(), { session: reader }, thread, pull)
+  /** What an explicit read gives (work/scope.ts `readAnswer`), and why it gives nothing: for the thread reads alone. */
+  readAnswerOf(reader: SessionMeta, thread: SessionMeta): Promise<ReadAnswer> {
+    return this.readPass(reader)(thread)
+  }
+  /** The same for every thread of one list or search: the workspaces read once, each job's host asked once. */
+  readPass(reader: SessionMeta): (thread: SessionMeta) => Promise<ReadAnswer> {
+    const facts = oncePass(this.scopeFacts())
+    const pull = pullOnce(this.linkPull)
+    return (thread) => readAnswer(facts, { session: reader }, thread, pull)
   }
   async readReachOf(reader: SessionMeta, thread: SessionMeta): Promise<Reach> {
     return (await this.readAnswerOf(reader, thread)).reach
-  }
-  /** One pull of each job's host for a whole list or search. */
-  onePull(): SessionRegistry['linkPull'] {
-    return pullOnce(this.linkPull)
   }
 
   /** The rows Work's scope rule reads (work/scope.ts). */

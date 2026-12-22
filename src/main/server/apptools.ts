@@ -710,8 +710,7 @@ export async function appListThreads(reg: SessionRegistry, caller: SessionMeta, 
 
 /** The threads of `candidates` the reader may read, with what it reads of each, and a line a job for the ones kept from it. */
 async function judged(reg: SessionRegistry, reader: SessionMeta, candidates: readonly SessionMeta[]): Promise<{ seen: [SessionMeta, Exclude<Reach, 'state'>][]; kept: string[] }> {
-  const pull = reg.onePull()
-  const answers = await Promise.all(candidates.map((s) => reg.readAnswerOf(reader, s, pull)))
+  const answers = await Promise.all(candidates.map(reg.readPass(reader)))
   return {
     seen: answers.flatMap((a, i): [SessionMeta, Exclude<Reach, 'state'>][] => (a.reach === 'state' ? [] : [[candidates[i]!, a.reach]])),
     kept: keptLines(answers)

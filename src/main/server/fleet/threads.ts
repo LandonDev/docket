@@ -17,7 +17,7 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
-import { jobOfThread, pullOnce, readAnswer, readRefusal, routineMayRun, workHomeOfSession, type ReadAnswer, type Reach, type ScopeFacts } from '../work/scope'
+import { jobOfThread, oncePass, pullOnce, readAnswer, readRefusal, routineMayRun, workHomeOfSession, type ReadAnswer, type Reach, type ScopeFacts } from '../work/scope'
 import { canPropose, linkRows, refusesProposal } from '../linkProposal'
 import { readGate, type KeptJob } from './keptJobs'
 
@@ -284,7 +284,7 @@ export class FleetThreads {
    * stand, however many of its threads are judged.
    */
   private async seen(reader: FleetReader, linkId: string | null, limit = Infinity): Promise<{ seen: (readonly [SessionMeta, Reach])[]; kept: string[] }> {
-    const facts = this.deps.facts()
+    const facts = oncePass(this.deps.facts())
     const pull = pullOnce(this.deps.pull())
     const seen: (readonly [SessionMeta, Reach])[] = []
     const out: ReadAnswer[] = []

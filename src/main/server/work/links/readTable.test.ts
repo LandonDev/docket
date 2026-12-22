@@ -231,14 +231,14 @@ describe('only an explicit read asks it', () => {
         const at = join(dir, e.name)
         if (e.isDirectory()) walk(at)
         else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) {
-          const n = readFileSync(at, 'utf8').match(/\bread(Answer|AnswerOf|Reach|ReachOf)\(/g)?.length ?? 0
+          const n = readFileSync(at, 'utf8').match(/\bread(Answer|AnswerOf|Pass|Reach|ReachOf)\(/g)?.length ?? 0
           if (n) asks[relative(root, at)] = n
         }
       }
     }
     walk(join(root, 'src/main'))
-    // The rule's own definition; the registry's two and what each asks; app_list_threads with its search, and
+    // The rule's own definition; the registry's three and what each asks; app_list_threads with its search, and
     // app_read_thread; thread.fleet's read for another computer; thread.events, app_read_thread's far route; a master's sister.
-    expect(asks).toEqual({ 'src/main/server/work/scope.ts': 1, 'src/main/server/sessions.ts': 4, 'src/main/server/apptools.ts': 2, 'src/main/server/fleet/threads.ts': 1, 'src/main/server/remote/crossHostThreads.ts': 1, 'src/main/server/index.ts': 1 })
+    expect(asks).toEqual({ 'src/main/server/work/scope.ts': 1, 'src/main/server/sessions.ts': 6, 'src/main/server/apptools.ts': 2, 'src/main/server/fleet/threads.ts': 1, 'src/main/server/remote/crossHostThreads.ts': 1, 'src/main/server/index.ts': 1 })
   })
 })

@@ -381,6 +381,13 @@ export async function reachConfirmed(
   return found === 'linked' ? reached : 'state'
 }
 
+/** The facts for one list or search: the workspaces read once, however many threads are judged. The links stay live,
+ *  since a pull may bring new ones while it waits. */
+export function oncePass(facts: ScopeFacts): ScopeFacts {
+  let rows: WorkspaceMeta[] | undefined
+  return { ...facts, workspaces: () => (rows ??= facts.workspaces()) }
+}
+
 /** One pull of a job's host, shared by every thread one list or search judges. */
 export function pullOnce(ask: ((host: string) => Promise<readonly { host: string }[] | null>) | null): typeof ask {
   if (!ask) return null
