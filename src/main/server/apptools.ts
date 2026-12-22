@@ -38,7 +38,7 @@ import { canPropose, proposalWords, refusesProposal, resolveProposal } from './l
 import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { balanceOn } from '@shared/hostOrder'
 import { isTrial } from './modelTests/fence'
-import { CROSS_HOST_MAX_PER_THREAD } from './crossHostAgents'
+import { CROSS_HOST_MAX_PER_THREAD, TAKEN_OUT_WORDS } from './crossHostAgents'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
@@ -1137,9 +1137,12 @@ export function planStartCheck(master: SessionMeta, t: PlanThread, pick: RolePic
   const named = args.environmentId && args.environmentId !== ANY_HOST_ALIAS && args.environmentId !== MAC_HOST_ALIAS ? args.environmentId : undefined
   const view = hostCatalogView(master.id, named)
   if (typeof view === 'string') return view
+  // Set to this computer with a need: this computer must have it, said when the plan is proposed, not at Start.
+  const lacks = args.here && args.needs?.length ? crossHost?.lacksHere?.(args.needs) : null
+  if (lacks) return `refused: ${lacks}, and the thread is set to this computer: name a computer that has it.`
   const checked = startRefusal({ ...args, environmentId: named }, view)
   if (typeof checked !== 'string') return args.master && args.environmentId ? MASTER_HERE_ONLY : null
-  if (!named && (args.environmentId || args.needs?.length) && args.model && hostServing(args.model)) return null
+  if (!named && !args.here && (args.environmentId || args.needs?.length) && args.model && hostServing(args.model)) return null
   return checked
 }
 
@@ -1194,6 +1197,8 @@ async function startThreadAs(
     // its catalog came, a link that fell) is no refusal of the call. The start runs here, as if never placed.
     const there = await startThreadAs(reg, caller, { ...wanted, environmentId: balanced.environmentId, placedBy: balanced.placed }, binding)
     if (typeof there !== 'string') return there
+    // Taken out of the batch while its answer was on the way: that was his word, and it stays out.
+    if (there.includes(TAKEN_OUT_WORDS)) return there
     console.log(`[placement] a start placed on ${balanced.environmentId} was not taken there (${there.replace(/\s+/g, ' ').slice(0, 200)}); starting it here`)
     return startThreadAs(reg, caller, { ...wanted, here: true }, binding)
   }

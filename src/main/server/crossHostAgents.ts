@@ -276,6 +276,9 @@ const isMarked = (session: SessionMeta): boolean => !isWork(session) && session.
 
 /** How long one answer of the box's `hosts.facts` stands for placement by load: under the quick facts' 15 s read. */
 export const FLEET_ASK_MS = 10_000
+/** How a start's refusal begins when he (or the master) took the thread out while its answer was on the way: the
+ *  thread is gone by his word, so nothing starts it again anywhere (apptools.ts, a start the app placed). */
+export const TAKEN_OUT_WORDS = 'it was taken out of the batch before'
 /** How long a pick counts against a computer's free slots when its `threads` fact has not moved: four quick reads. */
 export const PICKED_KEPT_MS = 60_000
 
@@ -1624,7 +1627,7 @@ export class CrossHostAgents {
     }
     // Taken out (archive_threads) while its answer was on the way: it stays out, and its host has the tombstone.
     if (childId && 'masterId' in membership && !this.pointers(membership.masterId).some((p) => p.environmentId === host && p.sessionId === childId))
-      throw new Error(`it was taken out of the batch before ${this.deps.hostName?.(host) ?? host} answered its start; that host sends it no brief or archives it, and nothing of it is kept here`)
+      throw new Error(`${TAKEN_OUT_WORDS} ${this.deps.hostName?.(host) ?? host} answered its start; that host sends it no brief or archives it, and nothing of it is kept here`)
     if (rules && 'masterId' in membership) this.rulesSent.set(`${membership.masterId}|${host}`, JSON.stringify(rules))
     // A host from before `childId` picked its own id: the record is the thread it started, and the pending one goes.
     if (childId && 'masterId' in membership && result.sessionId !== childId) this.dropPending(session.id, membership.masterId, host, childId, false)
