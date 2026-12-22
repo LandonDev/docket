@@ -2099,12 +2099,12 @@ describe('the cap on threads held on other hosts', () => {
 
   it('a thread started again elsewhere is waited for as the one that goes on with its work, here or there, however often', () => {
     const { agents } = full([rec('first', { masterId: 'master-1', status: 'running' }), rec('second', { masterId: 'master-1', status: 'running' })])
-    expect(agents.nowAs('master-1', 'first')).toBe('first')
+    expect(agents.nowAs('master-1', 'first')).toEqual({ id: 'first' })
     agents.forgetReplaced('master-1', encodeAgentId(BOX2, 'first'), encodeAgentId(BOX2, 'second'))
-    expect(agents.nowAs('master-1', 'first')).toBe('second')
-    expect(agents.recordOf('master-1', agents.nowAs('master-1', 'first'))!.status).toBe('running')
+    expect(agents.nowAs('master-1', 'first')).toEqual({ id: 'second' })
+    expect(agents.recordOf('master-1', agents.nowAs('master-1', 'first').id)!.status).toBe('running')
     agents.forgetReplaced('master-1', encodeAgentId(BOX2, 'second'), 'here-1')
-    expect(agents.nowAs('master-1', 'first')).toBe('here-1')
+    expect(agents.nowAs('master-1', 'first')).toEqual({ id: 'here-1', here: true })
   })
 
   it('his cap on subagents in total still counts one archived; a thread that left the batch was never one', async () => {

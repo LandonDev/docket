@@ -4211,7 +4211,7 @@ export async function startServer(
     now: () => Date.now(),
     pickOf: runPlanPickOf,
     runFact: (masterId, run) => {
-      const id = crossHostAgents.nowAs(masterId, run.sessionId)
+      const { id, here } = crossHostAgents.nowAs(masterId, run.sessionId)
       const local = registry.get(id)
       if (local) {
         const owes = batchRuns.owesChecks(masterId, local)
@@ -4221,7 +4221,7 @@ export async function startServer(
       const far = crossHostAgents.recordOf(masterId, id)
       // A thread of this host with no row is deleted: gone. One started on another computer with no record here is
       // not known gone (this host's record may lag a boot or a prune): it never frees a wait.
-      if (!far) return run.host === 'here' ? { at: 'gone' } : undefined
+      if (!far) return here || run.host === 'here' ? { at: 'gone' } : undefined
       const lands = canLand(farFacts(far))
       const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
       const stale = !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)

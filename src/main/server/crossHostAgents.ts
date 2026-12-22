@@ -738,10 +738,12 @@ export class CrossHostAgents {
     return this.children(parentId).find(mine) ?? this.records(PAST_PREFIX, parentId).findLast(mine)
   }
 
-  /** The thread a far thread's work goes on in: itself, or the one it was started again as, here or elsewhere. */
-  nowAs(parentId: string, sessionId: string): string {
+  /** The thread a far thread's work goes on in: itself, or the one it was started again as, elsewhere or on this host
+   *  (`here`: with no row, that one is deleted). */
+  nowAs(parentId: string, sessionId: string): { id: string; here?: true } {
     const again = this.recordOf(parentId, sessionId)?.again
-    return again ? this.nowAs(parentId, isRemoteAgentId(again) ? decodeAgentId(again)!.sessionId : again) : sessionId
+    if (!again) return { id: sessionId }
+    return isRemoteAgentId(again) ? this.nowAs(parentId, decodeAgentId(again)!.sessionId) : { id: again, here: true }
   }
 
   /** Far threads that count toward his cap on a thread's subagents in total: those it holds, and every one it ever
