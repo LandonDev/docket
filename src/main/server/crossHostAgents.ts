@@ -276,6 +276,8 @@ const isMarked = (session: SessionMeta): boolean => !isWork(session) && session.
 
 /** How long one answer of the box's `hosts.facts` stands for placement by load: under the quick facts' 15 s read. */
 export const FLEET_ASK_MS = 10_000
+/** How long a pick counts against a computer's free slots when its `threads` fact has not moved: four quick reads. */
+export const PICKED_KEPT_MS = 60_000
 
 export interface CrossHostAgentsDeps {
   /** This host's own environment id. */
@@ -390,6 +392,11 @@ export class CrossHostAgents {
   private readonly collectedSeq = new Map<string, number>()
   constructor(private readonly deps: CrossHostAgentsDeps) {
     this.log = deps.log ?? ((line) => console.log(`[cross-host] ${line}`))
+  }
+
+  /** This computer's own environment id: a start that names it is a start here (orchestration.ts `pinsHere`). */
+  get environmentId(): string {
+    return this.deps.environmentId
   }
 
   private get macs(): MacChoice {
@@ -549,10 +556,22 @@ export class CrossHostAgents {
     const holds = (h: HostEntry): boolean => !!h.facts.checkouts?.rows.some((r) => r.project === start.project && !r.notGit)
     const rows = table.hosts.filter((h) => h.environmentId === self || (reach.has(h.environmentId) && !this.deps.links.refusal(h.environmentId) && holds(h) && start.serves(h.environmentId)))
     if (rows.length < 2) return null
-    const placed = pickHost({ asker: true, balance: true }, rows, table.order, self)
+    // A burst of starts: each pick since a computer last said its threads counts against its free slots, so ten
+    // starts in one turn do not all read the same stale "free" and land on one computer.
+    const counted = rows.map((h) => {
+      const t = h.facts.threads
+      const since = t ? (this.picked.get(h.environmentId) ?? []).filter((at) => at > t.at).length : 0
+      return since && t ? { ...h, facts: { ...h.facts, threads: { ...t, free: Math.max(0, t.free - since) } } } : h
+    })
+    const placed = pickHost({ asker: true, balance: true }, counted, table.order, self)
     if (!placed.host) return null
+    const now = this.now()
+    this.picked.set(placed.host, [...(this.picked.get(placed.host) ?? []).filter((at) => now - at < PICKED_KEPT_MS), now])
     return { host: placed.host, why: placed.why, ...(placed.host === self ? { here: true as const } : {}) }
   }
+
+  /** When placement by load last picked each computer, kept until its `threads` fact is newer (or `PICKED_KEPT_MS`). */
+  private readonly picked = new Map<string, number[]>()
 
   /** `any`: placement among every computer of his reachable from here and this one (lane G6). */
   private pickAny(needs: readonly string[]): { host: string; why: string; here?: true } {

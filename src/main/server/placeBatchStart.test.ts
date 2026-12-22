@@ -1,26 +1,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { HostSettings } from '@shared/hostOrder'
+import { CATALOG } from '@shared/catalog'
+import type { RolePick } from '@shared/standingRules'
 import { appStartThread, placeBatchStart, setAppCrossHost, type StartThreadArgs } from './apptools'
-import { setCrossHostAgents, setPeerCatalogs } from './orchestration'
+import { placeStart, setCrossHostAgents, setPeerCatalogs } from './orchestration'
 import type { SessionRegistry } from './sessions'
 
 // Placement by load at the start itself (docs/agents/several-computers.md "Placement by load"): which starts the app
 // places, and what it leaves exactly as it was.
 
 const MINI = `env_${'a'.repeat(22)}`
+const SELF = `env_${'b'.repeat(22)}`
+/** The model a Claude start with none named runs on here. */
+const HERE_DEFAULT = CATALOG.claude.defaultModel
 const WHY = 'Mac mini: The box is at 97% memory and 700 ms behind'
 
 const master = { id: 'master-1', provider: 'claude', isMaster: true, projectId: 'p1', cwd: '/srv/agents/work/docket', permission: 'ask', title: 'Round eleven' } as unknown as SessionMeta
 const member = { id: 'member-1', provider: 'claude', masterId: master.id, projectId: 'p1', cwd: '/srv/agents/work/docket', permission: 'ask', title: 'A build' } as unknown as SessionMeta
+/** A build thread of the batch that carries a plan: what it starts inherits that plan, a file of this computer. */
+const planned = { ...member, id: 'member-planned', threadType: 'implementation', planPath: '.temp-code/plan-r11.md' } as unknown as SessionMeta
 const loner = { id: 'loner-1', provider: 'claude', projectId: 'p1', cwd: '/srv/agents/work/docket', permission: 'ask' } as unknown as SessionMeta
 /** A Work master, and a master a job's thread started (marked). */
 const workMaster = { ...master, id: 'master-work', scope: 'work' } as unknown as SessionMeta
 const markedMaster = { ...master, id: 'master-marked', linkFrom: { host: 'env_box', workspaceId: 'w', by: 'thread' } } as unknown as SessionMeta
 
-function world(o: { settings?: HostSettings | null; linkId?: string | null; serves?: boolean; pick?: { host: string; why: string; here?: true } | null } = {}) {
-  const rows = new Map<string, SessionMeta>([master, member, loner, workMaster, markedMaster].map((s) => [s.id, s]))
+function world(o: { settings?: HostSettings | null; linkId?: string | null; serves?: boolean; pick?: { host: string; why: string; here?: true } | null; recipe?: RolePick; farDefault?: string; pending?: boolean } = {}) {
+  const rows = new Map<string, SessionMeta>([master, member, planned, loner, workMaster, markedMaster].map((s) => [s.id, s]))
   const notices: { id: string; message: string }[] = []
+  const whispers: { id: string; text: string }[] = []
   const created: Record<string, unknown>[] = []
   const reg = {
     get: (id: string) => rows.get(id) ?? null,
@@ -28,6 +36,8 @@ function world(o: { settings?: HostSettings | null; linkId?: string | null; serv
     getHostSettings: () => (o.settings === undefined ? null : o.settings),
     selfPin: () => null,
     append: (id: string, event: { message: string }) => notices.push({ id, message: event.message }),
+    whisper: (id: string, text: string) => whispers.push({ id, text }),
+    masterRules: { pickFor: () => o.recipe },
     startWith: async (params: Record<string, unknown>) => {
       created.push(params)
       return { id: 'here-1', title: 'a thread' }
@@ -36,6 +46,7 @@ function world(o: { settings?: HostSettings | null; linkId?: string | null; serv
   const asked: { project: string | null; served: boolean }[] = []
   const started: Record<string, unknown>[] = []
   const far = {
+    environmentId: SELF,
     hostsOnline: () => [{ id: MINI, name: 'Mac mini', alias: 'mac' }],
     resolveHost: (_s: string, env?: string | null) => env ?? MINI,
     place: (_s: string, env?: string | null) => ({ host: env ?? MINI, why: null }),
@@ -46,7 +57,7 @@ function world(o: { settings?: HostSettings | null; linkId?: string | null; serv
     }),
     startThread: async (_caller: SessionMeta, host: string, args: Record<string, unknown>) => {
       started.push({ host, ...args })
-      return { threadId: `${MINI}:t1`, title: String(args.title ?? 't'), host: MINI }
+      return { threadId: `${MINI}:t1`, title: String(args.title ?? 't'), host: MINI, ...(o.pending ? { pending: 'its computer has not taken it yet' } : {}) }
     }
   }
   setAppCrossHost(far as never)
@@ -55,13 +66,13 @@ function world(o: { settings?: HostSettings | null; linkId?: string | null; serv
   setPeerCatalogs({
     get: (id: string) =>
       id === MINI && o.serves !== false
-        ? { claude: { id: 'claude', label: 'Claude', defaultModel: 'claude-fable-5-2', models: [{ id: 'claude-fable-5-2', label: 'Fable 5.2', reasoning: ['high', 'xhigh', 'max'], defaultReasoning: 'high' }] } }
+        ? { claude: { id: 'claude', label: 'Claude', defaultModel: o.farDefault ?? HERE_DEFAULT, models: [...new Set([o.farDefault ?? HERE_DEFAULT, HERE_DEFAULT, 'claude-fable-5-2'])].map((id) => ({ id, label: id, reasoning: ['high', 'xhigh', 'max'], defaultReasoning: 'high' })) } }
         : id === MINI
           ? { codex: { id: 'codex', label: 'Codex', defaultModel: 'gpt-x', models: [{ id: 'gpt-x', label: 'GPT X', reasoning: ['high'] }] } }
           : null,
     probedRows: () => []
   } as never)
-  return { reg, far, asked, started, notices, created }
+  return { reg, far, asked, started, notices, whispers, created }
 }
 
 const build: StartThreadArgs = { threadType: 'implementation', provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', title: 'Build the mover', firstMessage: 'go' }
@@ -129,6 +140,24 @@ describe('placeBatchStart', () => {
     expect(unlinked.far.placeBalanced).not.toHaveBeenCalled()
   })
 
+  it("a build started by a thread that has a plan stays: it inherits the plan, a file of this computer", async () => {
+    const w = world()
+    expect(await placeBatchStart(w.reg, planned, build)).toBeNull()
+    expect(w.far.placeBalanced).not.toHaveBeenCalled()
+  })
+
+  it('another computer takes the start only as the same start: never its own default model in place of this one', async () => {
+    // No model named: here it runs on this computer's default. A computer whose default is another model is not it.
+    const { model: _model, ...unnamed } = build
+    const other = world({ farDefault: 'claude-far-default' })
+    expect(await placeBatchStart(other.reg, master, unnamed)).toBeNull()
+    expect(other.asked).toEqual([{ project: 'link-docket', served: false }])
+    // The same default there: placed.
+    expect(await placeBatchStart(world().reg, master, unnamed)).toEqual({ environmentId: MINI, placed: WHY })
+    // An effort the far model lacks is not the same start either.
+    expect(await placeBatchStart(world().reg, master, { ...build, reasoning: 'low' as never })).toBeNull()
+  })
+
   it('a computer that does not serve the model is never the pick', async () => {
     const w = world({ serves: false })
     expect(await placeBatchStart(w.reg, master, build)).toBeNull()
@@ -151,6 +180,30 @@ describe('app_start_thread, placed by load', () => {
     const w = world()
     await appStartThread(w.reg, member, build)
     expect(w.notices).toEqual([{ id: master.id, message: `Started "Build the mover" on ${WHY}.` }])
+  })
+
+  it("the master's model hears the line too, at its next turn, and a start not yet taken is said as asked for", async () => {
+    const w = world()
+    await appStartThread(w.reg, member, build)
+    expect(w.whispers).toEqual([{ id: master.id, text: `Started "Build the mover" on ${WHY}.` }])
+    const slow = world({ pending: true })
+    await appStartThread(slow.reg, member, build)
+    expect(slow.whispers).toEqual([{ id: master.id, text: `Asked for "Build the mover" on ${WHY}.` }])
+    expect(slow.notices[0].message).toBe(`Asked for "Build the mover" on ${WHY}.`)
+  })
+
+  it('`here`, or this computer\'s own id, pins the start to this computer whatever the load', async () => {
+    for (const environmentId of ['here', SELF, ' here ']) {
+      const w = world()
+      const answer = await appStartThread(w.reg, master, { ...build, environmentId })
+      expect(answer, environmentId).toMatchObject({ threadId: 'here-1' })
+      expect(w.far.placeBalanced).not.toHaveBeenCalled()
+      expect(w.started).toEqual([])
+    }
+    const hosts = { environmentId: SELF, place: () => ({ host: MINI, why: null }) }
+    expect(placeStart(hosts as never, 's', 'here', undefined)).toEqual({ environmentId: undefined })
+    expect(placeStart(hosts as never, 's', SELF, ['xcode'])).toEqual({ environmentId: undefined })
+    expect(placeStart(hosts as never, 's', MINI, ['xcode'])).toEqual({ environmentId: MINI })
   })
 
   it('with Balance off the same start runs here', async () => {

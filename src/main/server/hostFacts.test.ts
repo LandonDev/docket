@@ -113,6 +113,35 @@ describe('HostFactsCollector', () => {
     expect(facts.snapshot()).toMatchObject({ load: { tight: ['cpu'] }, pressure: { what: ['lag'] } })
   })
 
+  it('judges each measure by itself: memory steady at 97% is said while the loop comes and goes', () => {
+    let lagMs = 8
+    const { facts, set, later } = make({ lagMs: () => lagMs })
+    set({ memory: { budgetMB: 16_384, reserveMB: 2_048, perProcessMB: 600, freeMB: 512, floorMB: 1_024 } })
+    const said: string[] = []
+    // The loop over and under its line at alternate reads: no two reads agree on it, memory agrees at every one.
+    for (const lag of [700, 8, 700, 8, 700, 8]) {
+      lagMs = lag
+      later()
+      facts.tick()
+      said.push(((facts.snapshot().pressure as { what: string[] }).what ?? []).join('+'))
+    }
+    expect(said).toEqual(['', 'memory', 'memory', 'memory', 'memory', 'memory'])
+    expect(facts.snapshot().load?.tight).toEqual(['memory'])
+    // Two reads behind in a row: the loop's word joins, and leaves after two reads back.
+    for (const lag of [700, 700]) {
+      lagMs = lag
+      later()
+      facts.tick()
+    }
+    expect(facts.snapshot().pressure).toMatchObject({ what: ['memory', 'lag'] })
+    for (const lag of [8, 8]) {
+      lagMs = lag
+      later()
+      facts.tick()
+    }
+    expect(facts.snapshot().pressure).toMatchObject({ what: ['memory'] })
+  })
+
   it('an older computer that reads no load average, loop or swap says none of them', () => {
     const { facts } = make()
     const { load, pressure } = facts.snapshot()

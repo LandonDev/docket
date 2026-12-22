@@ -481,6 +481,19 @@ describe('CrossHostAgents: placement (E2)', () => {
       expect(await quiet.agents.placeBalanced({ project: P, serves: all })).toBeNull()
     })
 
+    it('a burst of starts counts its own picks: the box\'s two free slots take two, the third goes to the mini', async () => {
+      const two = { ...box(), facts: { ...box().facts, threads: { at: 1, running: 6, waiting: 0, cap: 8, free: 2 } } }
+      const rows = [two, mini(), book()]
+      const { agents } = balanced(rows)
+      const picks = []
+      for (let i = 0; i < 3; i++) picks.push((await agents.placeBalanced({ project: P, serves: all }))?.host)
+      expect(picks).toEqual([BOX, BOX, MINI])
+      expect((await agents.placeBalanced({ project: P, serves: all }))?.why).toBe('Mac mini: The box has no free slot')
+      // The box says its threads again (a newer stamp): its own count stands, and the picks before it no longer count.
+      rows[0] = { ...two, facts: { ...two.facts, threads: { at: Date.now() + 1_000, running: 7, waiting: 0, cap: 8, free: 1 } } }
+      expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
+    })
+
     it('check_agent says why a thread the app placed is where it is', async () => {
       const { agents } = setup()
       const started = await agents.startThread(parent, MAC, { threadType: 'implementation', provider: 'claude', firstMessage: 'go', cwd: '/x', projectId: null })

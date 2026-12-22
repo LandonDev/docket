@@ -297,8 +297,9 @@ His Macs sat idle.
 
 One table says when a computer is tight (src/shared/hostPressure.ts
 `PRESSURE`, pure, tested in hostPressure.test.ts). The computer reads it
-of itself at each 15 s read (`pressureOf`), says a change once two reads in
-a row agree, and sends it in `load.tight` (two words every Docket reads)
+of itself at each 15 s read (`pressureOf`), says or unsays each measure once
+two reads in a row agree on that measure (so memory steady at 97% is said
+while the loop's word comes and goes), and sends it in `load.tight` (two words every Docket reads)
 and in the `pressure` part (its own words and the numbers).
 
 | Measure | Tight at | Room below | That night |

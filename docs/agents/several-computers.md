@@ -1108,25 +1108,31 @@ build thread that names no computer and no need is placed by the app, not by the
 
 - **Which starts.** `placeBatchStart` (apptools.ts), asked by `app_start_thread` before `placeStart`: an
   `implementation` thread started by a master or a thread of its batch on this host, in a linked project, with
-  nothing that only this computer has (`planPath`, a planning thread's own plan, `seedThreadIds`, `after`, `from`,
-  `master`, `workspaceId`). Never a job's thread, a marked or protected one, a model test's, or one a far master
+  nothing that only this computer has (`planPath`, a plan its starter carries and it would inherit, `seedThreadIds`,
+  `after`, `from`, `master`, `workspaceId`). `environmentId: "here"`, or this computer's own id, pins a start to
+  this computer whatever the load (`pinsHere`, read by `placeStart` for `app_start_thread` and `spawn_agent` alike). Never a job's thread, a marked or protected one, a model test's, or one a far master
   owns: those start as before. A plan, a report and a look stay with their master, which reads their file here. A
   helper (`spawn_agent` with nothing named) stays with its parent, whose worktree it reads; on a host short of
   memory the running cap holds it ("Waiting for memory").
 - **Among which computers.** `CrossHostAgents.placeBalanced`: this computer, and each of his own reachable from here
-  whose `checkouts` fact holds the project's link id and whose catalog serves the start as it would run there
-  (`startRefusal` over the master's recipe; a computer that sent no catalog is never picked). The box reads its own
+  whose `checkouts` fact holds the project's link id and whose catalog serves the same start: the start is resolved
+  here first (the master's recipe laid on it), and another computer takes it only with that provider, model, effort
+  and window (`startRefusal` on both; never the far computer's own default in its place; a computer that sent no
+  catalog is never picked). The box reads its own
   table; a desktop asks the one box it links to (`fleetTable`, one ask for ten seconds of starts, 2.5 s at most) and
   stays on itself when the box does not answer.
 - **The pick.** `pickHost` with `balance`: his order, and where he set none `defaultOrder` (a computer with no
   screen first, the box; then those he is not at; then the one he is at; no name is written anywhere). The first
-  that is open (a free slot and nothing tight, host-load.md "Tight, measured"). None open: no pick, and the start
-  stays where it was asked, where the running cap may hold it.
+  that is open (a free slot and nothing tight, host-load.md "Tight, measured"). Each pick counts against that
+  computer's free slots until it says its threads again (or a minute, `PICKED_KEPT_MS`), so a burst of starts in one
+  turn does not land on one stale "free". None open: no pick, and the start stays where it was asked, where the
+  running cap may hold it.
 - **What still checks it.** The far computer judges the start exactly as one sent by name: its link and kind
   (`mayAct`), its fence, its project by the link, its cap. A start the pick sent wrong is refused there and said.
 - **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
   the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one notice in its
-  master's transcript. `list_hosts` gives each computer's `load.why`.
+  master's transcript and the same line to the master's model at its next turn (`whisper`, which starts no turn),
+  "Asked for" in place of "Started" while its computer has not taken it. `list_hosts` gives each computer's `load.why`.
 - **His switch.** "Balance across my computers" (Settings › New threads › Computers; `hosts.balance`, beside his
   order in the `hosts` set the box keeps and every computer follows; `balanceOn`). On unless he turns it off; off, a
   start with nothing named stays on its starter's computer, as before.
