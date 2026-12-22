@@ -98,9 +98,9 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
 
   return {
     /** Asks the box, which serves LifeOS's documents, to run a document tool for this thread. */
-    async docs(scope: WorkScope, server: string, ask: object, signal?: AbortSignal) {
+    async docs(scope: WorkScope, server: string, ask: unknown, signal?: AbortSignal) {
       let sent = false
-      const request = { ...ask, account: accountTag(ctx) }
+      const request = { ...(ask as object), account: accountTag(ctx) }
       try {
         const before = await callOf(scope, null, request, signal)
         if (route?.box || route?.link?.()?.id !== server) throw new Error(docsDenied)
