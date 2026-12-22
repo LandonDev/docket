@@ -235,7 +235,7 @@ function changeOps(
       const brief = briefOf(arg, title)
       if (brief) briefs.push({ itemId: id, text: brief.text })
       const w = after(arg, title)
-      const ops: PlanOp[] = [{ op: 'set', id, fields: { ...draftOf(arg), ...(brief ? { brief: { sha: brief.sha, chars: brief.chars } } : {}), ...(w ? { after: w } : {}) } }]
+      const ops: PlanOp[] = [{ op: 'set', id, fields: { ...draftOf(arg), ...(brief ? { brief: { sha: brief.sha, chars: brief.chars } } : {}), ...(w ? { after: w } : {}) }, again: true }]
       if (arg.round) ops.push({ op: 'move', id, round: arg.round })
       return ops
     }
