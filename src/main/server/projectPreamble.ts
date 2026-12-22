@@ -85,21 +85,25 @@ export function decidePreamble(input: DecideInput): PreambleStamp | null {
 function projectPreamble(input: DecideInput): string | null {
   const { store, session } = input
   if (input.optOut || !session.projectId) return null
-  const project = store.getProject(session.projectId)
-  if (!project) return null
   if (session.parentId) {
     const parent = store.getSession(session.parentId)
     // A parent whose stamp is a master's rules alone opened without the project's.
     const opened = parent ? store.firstUserPreamble(parent.id) : null
     if (parent && (!opened || ownHeaded(opened.text))) return null
   }
-  const workspace = store.listWorkspaces().find((w) => w.id === project.workspaceId) ?? null
+  return houseRules({ ...input, projectId: session.projectId, title: session.title.trim() || input.text.trim().split('\n')[0] })
+}
+
+/** The rules a project's threads open with, its own or its workspace's, for a thread of this title; null when none apply. */
+export function houseRules(input: Pick<DecideInput, 'workspaceProjectRules' | 'host'> & { store: Pick<Store, 'getProject' | 'listWorkspaces'>; projectId: string; title: string }): string | null {
+  const project = input.store.getProject(input.projectId)
+  if (!project) return null
+  const workspace = input.store.listWorkspaces().find((w) => w.id === project.workspaceId) ?? null
   const extra = project.preambleEnabled === false ? undefined : input.workspaceProjectRules?.(project)
   const template = effectivePreamble(project, workspace)
   if (!template && !extra) return null
-  const title = session.title.trim() || input.text.trim().split('\n')[0]
   const vars = {
-    worktree: worktreeSlug(title),
+    worktree: worktreeSlug(input.title),
     project: project.name,
     host: input.host ?? hostname()
   }

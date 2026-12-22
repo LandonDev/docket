@@ -472,7 +472,9 @@ export function projectContext(
   reportsRoot: string = session.cwd,
   /** whether a report's thread is out of this reader's reach, by its id: inside the Work fence for a reader outside
    *  it, another job's marked thread for a marked reader (R1-O4) */
-  fencedReport: (sessionId: string) => boolean = () => false
+  fencedReport: (sessionId: string) => boolean = () => false,
+  /** the thread belongs elsewhere and opened this project's repo (`repo_open`) */
+  opened = false
 ): string {
   // A sibling inside the Work fence (a marked build) has no transcript here, and a thread outside the fence hears
   // nothing of it from this block (A R8-S1): its words reach a reader only through `reach`.
@@ -495,7 +497,7 @@ export function projectContext(
   // A fenced thread's report, one an older version wrote into the shared folder, is no reader's outside the fence (A R9-S5).
   const reports = reportLines(reportsRoot, fencedReport)
   // a Work thread hears of no branch, plan files or merges: a job's work is its mail, files and documents
-  const work = sessionScopeOf(session) === 'work'
+  const work = sessionScopeOf(session) === 'work' && !opened
   const where = [
     workspaceName ? `workspace "${workspaceName}"` : null,
     project.branch && !work ? `branch ${project.branch}` : null
@@ -503,17 +505,20 @@ export function projectContext(
     .filter(Boolean)
     .join(', ')
 
+  const job = fencedSession(session)
+  // Named whole: a thread in a worktree of its own has no .temp-code, and a line it wrote there nobody would read.
+  const shared = join(project.cwd, '.temp-code')
   return `<project-context>
-This thread belongs to project "${project.name}"${where ? ` (${where})` : ''}.
-Shared context lives in .temp-code/ — FIND what you need, never bulk-read:
+${opened ? 'The repo you opened is' : 'This thread belongs to'} project "${project.name}"${where ? ` (${where})` : ''}.
+Shared context lives in ${shared}/ — FIND what you need, never bulk-read:
 - threads/INDEX.md — one line per thread: date · type · title · status · files touched · transcript path. Grep it by file path or topic to find the threads that touched what you're working on.
 - threads/<id>-<slug>.md — transcripts. Frontmatter and ## Outcome at the top summarize each one; read just the head (~40 lines) first, and the full body only when the outcome says it is the right thread.
 - PROJECT.md — the journal: one dated line per durable outcome. Skim the tail of ## Log for recent state; PROJECT-archive.md has older entries.
 ${work ? '' : '- plan-*.md — plan documents.\n'}${reports.length ? `- ${reportsDirFor(reportsRoot)}/ — research reports (and their angle files under <id>/), citable by any thread:\n${reports.join('\n')}\n` : ''}${threads}
 Every file you open costs context — open transcripts one at a time, only when INDEX.md or the journal points there.
 
-When this thread produces a durable outcome (${work ? 'a decision, a document or file finished, an approach abandoned' : 'a decision, a plan written, work merged, an approach abandoned'}), append ONE line to PROJECT.md under ## Log:
+When this thread produces a durable outcome (${work ? 'a decision, a document or file finished, an approach abandoned' : 'a decision, a plan written, work merged, an approach abandoned'}), append ONE line to ${join(shared, 'PROJECT.md')} under ## Log:
 - <YYYY-MM-DD> — <what and where, ≤200 chars, naming the key files>
-One line, no sub-bullets. Never rewrite others' entries. Transcripts, outcomes, and INDEX.md are written by the app — you never maintain them.
+One line, no sub-bullets. Never rewrite others' entries.${job && !work ? " The project's other threads read it: put nothing of the job's mail, files or people there." : ''} Transcripts, outcomes, and INDEX.md are written by the app — you never maintain them.
 </project-context>`
 }

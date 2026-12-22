@@ -1,4 +1,5 @@
-import type { PreambleStamp, OpenedRepo, SessionRepo } from '@shared/events'
+import { join } from 'node:path'
+import type { PreambleStamp, SessionRepo } from '@shared/events'
 import type { WorkScope } from '@shared/work'
 import type { WorkModule } from './modules'
 
@@ -84,12 +85,15 @@ export function workPreambleHead(facts: WorkPreambleFacts): string {
 
 export const REPO_SEND_RULE = 'Only Docket’s send tools wait for the owner’s approval. Sends through raw servers or the shell do not.'
 
-export function repoNotice(repo: OpenedRepo | SessionRepo, id: string, work: boolean): string {
-  const branch = 'branch' in repo ? repo.branch : `tc/link-${id}`
+/** What a thread reads of a repo it opened, on every message. `helper`: a thread above this one opened it, and lands it. */
+export function repoNotice(repo: SessionRepo, work: boolean, helper = false): string {
+  const { branch } = repo
   return [
     branch ? `Use the private worktree at ${repo.cwd} on ${branch}. Leave the main checkout alone.`
-      : `Read ${repo.workspaceId} at ${repo.cwd}. This detached copy cannot land. Open in write mode for a separate branch.`,
-    ...(branch ? [`Call merge_branch with repo "${repo.workspaceId}" to land into ${repo.target} at full access under the project's checks.`] : []),
+      : `Read ${repo.workspaceId} at ${repo.cwd}. This detached copy cannot land.${helper ? '' : ' Open in write mode for a separate branch.'}`,
+    ...(!branch ? [] : helper ? ['The thread you help opened it and lands it. Commit there and never call merge_branch.']
+      : [`Call merge_branch with repo "${repo.workspaceId}" to land into ${repo.target} at full access under the project's checks.`]),
+    ...(repo.projectId ? [`Its journal is ${join(repo.base, '.temp-code', 'PROJECT.md')}.${helper ? '' : ' repo_open again reads its house rules.'}`] : []),
     work ? 'From now on, every send by this thread or its children waits for the owner’s approval.' : REPO_SEND_RULE,
     PROJECT_MATERIAL_RULE
   ].join('\n')

@@ -693,6 +693,41 @@ it('an unmarked repo thread needs a unique source job and cannot cross into the 
   } finally { vi.unstubAllEnvs() }
 })
 
+it('gives a thread that opened a repo its house rules, journal and past threads, and its helper the same checkout', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const { tree, ws, thread } = await linkedRepo()
+    const { registry } = peer
+    const project = await registry.createProject(ws.id, 'Site build', 'local')
+    registry.setProjectPreamble(project.id, 'Run the gate on {{project}}.', true)
+    const past = await registry.create({ projectId: project.id, threadType: 'chat', title: 'Old fix' }, { eager: false })
+    const open = () => peer.work.tools.call(thread, 'repo_open', { workspaceId: ws.id }, new AbortController().signal)
+    const text = (await open()).content[0]!.text!
+    expect(text).toContain('Run the gate on Site build.')
+    expect(text).toContain('skip a step that makes one')
+    expect(text).toContain('The repo you opened is project "Site build"')
+    expect(text).toContain(past.title)
+    expect(text).toContain(join(tree, '.temp-code', 'PROJECT.md'))
+    // A compaction may drop it: the same call reads it again, and every later message says so without the text.
+    expect((await open()).content[0]!.text).toContain('Run the gate on Site build.')
+    await registry.send(thread.id, 'Fix it.')
+    const mine = String(sent.mock.calls.at(-1)?.[0])
+    expect(mine).toContain('repo_open again reads its house rules.')
+    expect(mine).not.toContain('Run the gate on Site build.')
+    const { cwd, branch } = registry.rowOf(thread.id)!.openedRepos![0]!
+    const helper = await registry.create({ parentId: thread.id }, { eager: false })
+    await registry.send(helper.id, 'Do part of it.')
+    const first = String(sent.mock.calls.at(-1)?.[0])
+    expect(first).toContain(`Use the private worktree at ${cwd} on ${branch}.`)
+    expect(first).toContain('never call merge_branch')
+    expect(first).toContain('Run the gate on Site build.')
+    await registry.send(helper.id, 'Go on.')
+    const second = String(sent.mock.calls.at(-1)?.[0])
+    expect(second).toContain(cwd)
+    expect(second).not.toContain('Run the gate on Site build.')
+  } finally { vi.unstubAllEnvs() }
+})
+
 it('rejects a malformed grant from the home before making a worktree', async () => {
   const { call, tree, link, thread } = await linkedRepo()
   const before = localGit(tree, 'worktree', 'list', '--porcelain')
