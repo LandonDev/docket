@@ -207,7 +207,7 @@ test ! -L "$C/work/Work/$folder"
 ( set -C; printf 'Private file check\n' > "$C/work/Work/$folder/proof.txt" )
 script='[{"tool":"files_places"},{"tool":"files_list","args":{"place":"folder"}}]'
 "$P" drive "$NAME" box "$job" "$script" > "$E/home.json"
-jq -e '.results[1].result.structuredContent.entries | tostring | contains("proof.txt")' "$E/home.json"
+jq -e '.results[1].result.content | tostring | contains("proof.txt")' "$E/home.json"
 "$P" drive "$NAME" far - '[]' > "$E/far-chat.json"
 jq -e '.peer and .scope=="work" and .servers==["app"] and (.tools|index("files_places")!=null)' "$E/far-chat.json"
 ```
@@ -220,7 +220,7 @@ Work scope and sector on the peer. Only the peer runs the requested script.
 ```bash
 if "$P" drive "$NAME" far "$job" "$script" > "$E/far-job.json"; then
   jq -e '.peer and .scope=="work" and .servers==["app"] and
-    (.results[1].result.structuredContent.entries|tostring|contains("proof.txt"))' "$E/far-job.json"
+    (.results[1].result.content|tostring|contains("proof.txt"))' "$E/far-job.json"
 else
   jq '.error // .results' "$E/far-job.json"
 fi
