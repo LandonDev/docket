@@ -224,7 +224,8 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
           const paneOk = pane !== null && pane === scope.workspaceId && facts.workspaces().some((w) => w.id === pane && workspaceKindOf(w) === 'work')
           const session = paneOk ? null : deps.registry.get(scope.sessionId)
           if (module === 'files' && verb === JOB_FILES && session) return folders.start(scope, host, args, signal)
-          if (!paneOk && (!session || !jobOf(facts, session))) throw new Error(`thread ${scope.sessionId} carries no job`)
+          const job = session ? jobOf(facts, session) : null
+          if (!paneOk && (!job || (typeof job !== 'string' && job.id !== scope.workspaceId))) throw new Error(`thread ${scope.sessionId} carries no job`)
           // The workspace's own say: "May use this Mac".
           const allowed = scope.workspaceId ? ctx.settings.workspace(scope.workspaceId).mayUseDesktop : []
           if (!allowed.includes(host))

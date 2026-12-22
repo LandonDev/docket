@@ -167,7 +167,11 @@ repo stands. Null for any other, and from the next ask after he removes the
 link. The job's files (canvas/store.ts), a watch's or a press's wake
 (work/threads.ts `resume`), the job's things on his other computers
 (work/peer.ts), its search and its digest ask it; `scopeOf` and the add-on
-scope are built on it. What only lists or draws a thread (its Results, its
+scope are built on it. A stand-in of another computer's job keeps no links,
+so there what hands the job to a thread also asks its home: a tool call, a
+wake (`confirmJob`) and the house rules before a message or in a running
+turn (home/guidance.ts `stands`). His search and digest on that computer go
+by the stand-in's row. What only lists or draws a thread (its Results, its
 head, its items' pane) reads the row's stamp, `carriesJob`
 (src/shared/work/sessionScope.ts), so what a thread made stays on it after
 the link is gone. The hold on its sends asks `fencedSession`, which also

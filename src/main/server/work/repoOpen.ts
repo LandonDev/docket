@@ -52,15 +52,28 @@ export class JobRepos {
     return { code, from: { host, workspaceId: job.id }, links: [{ ...link, workHost: host, workWorkspaceId: job.id }] }
   }
 
+  /** Whether a thread's job still holds it: true for one that needs no link. Throws when the job's home does not answer. */
+  async stands(session: SessionMeta): Promise<boolean> {
+    if (!projectThread(session)) return true
+    return !!(await this.jobOver(session))
+  }
+
   async confirm(session: SessionMeta) {
     if (!projectThread(session)) return
+    const job = await this.jobOver(session)
+    if (!job) throw new Error(changed)
+    return job
+  }
+
+  /** The job of a project thread as its home says it now; null once its link to the repo is gone. */
+  private async jobOver(session: SessionMeta): Promise<WorkspaceMeta | null> {
     const { registry, environmentId } = this.deps
     const from = session.linkFrom!
     const job = registry.listWorkspaces().find(w => w.id === from.workspaceId && w.kind === 'work')
     const workspaceId = session.projectId ? registry.getProject(session.projectId)?.workspaceId : session.workspaceId
     const code = registry.listWorkspaces().find(w => w.id === workspaceId)
     if (!job || !code || from.host !== environmentId || job.sector !== from.projectSector ||
-        !(await this.homes.repoLinks(job)).some(l => this.matches(l, code))) throw new Error(changed)
+        !(await this.homes.repoLinks(job)).some(l => this.matches(l, code))) return null
     return job
   }
 

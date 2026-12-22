@@ -8,7 +8,7 @@ import type { CtxPart } from './ctx'
 import { WORK_MODULES, type WorkCtx } from './modules'
 import { fileUnder } from './projects/mirrors'
 import { modulePreambles } from './preamble'
-import { askedUp, jobOf, scopeFactsOf } from './scope'
+import { askedUp, confirmJob } from './scope'
 import { rowOf } from './sessionRow'
 
 /**
@@ -261,7 +261,7 @@ export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
         const thread = registry.get(sessionId)
         if (!thread) throw new Error(`unknown thread: ${sessionId}`)
         // A job's thread in a repo is woken as the job's own threads are; one whose link he removed no longer is.
-        if (!jobOf(scopeFactsOf(registry), thread)) throw new Error(`thread ${sessionId} carries no job`)
+        await confirmJob(registry, thread)
         // The app's own line, delivered as a report is: never a row that reads as the owner's message.
         registry.deliverAgentReport(sessionId, { agentId: 'work', title: 'Work', status: 'notice', text: maskGuestAddresses(notice) })
       },

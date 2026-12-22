@@ -17,7 +17,8 @@ export class StandInGuidance {
   private again = false
   private closed = false
 
-  constructor(private deps: WorkDeps, private service: StandIns, private rowOf: (id: string) => WorkspaceMeta | undefined) {}
+  /** `stands`: whether the job still holds the thread, asked of its home for a thread in a repo (repoOpen.ts `stands`): a stand-in keeps no links. */
+  constructor(private deps: WorkDeps, private service: StandIns, private rowOf: (id: string) => WorkspaceMeta | undefined, private stands: (id: string) => Promise<boolean>) {}
 
   close(): void {
     this.closed = true
@@ -41,21 +42,35 @@ export class StandInGuidance {
     }
   }
 
+  /** The rules for one thread; null once his link to its repo is gone. */
+  private async readFor(sessionId: string, row: WorkspaceMeta): Promise<string | null> {
+    try {
+      if (!(await this.stands(sessionId))) return null
+    } catch {
+      return this.unavailable(row)
+    }
+    return this.read(row)
+  }
+
   async prepare(sessionId: string, text: string, first: boolean): Promise<string> {
     const row = this.rowOf(sessionId)
     if (!row?.home || this.closed) return text
-    const reply = this.read(row)
+    const reply = this.readFor(sessionId, row)
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 3000) })
+    const timeout = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 3000) })
     const result = await Promise.race([reply, timeout]).finally(() => clearTimeout(timer))
     if (this.closed || this.rowOf(sessionId)?.id !== row.id) return text
+    if (result === null) {
+      this.watching.delete(sessionId)
+      return text
+    }
     const part = result ?? this.unavailable(row)
     const seen = { id: row.id, digest: digest(part) }
     this.watching.set(sessionId, seen)
     // A slow reply may belong to an earlier turn or precede an edit. Use it
     // to trigger a fresh read, never to overwrite newer guidance.
-    if (result === null) void reply.then(late => {
-      if (this.watching.get(sessionId) === seen && digest(late) !== seen.digest) this.refresh()
+    if (result === undefined) void reply.then(late => {
+      if (this.watching.get(sessionId) === seen && (late === null || digest(late) !== seen.digest)) this.refresh()
     })
     // Desktop homes have no direct push to another desktop. Check only
     // while a turn is running, once per job even with several readers.
@@ -99,7 +114,10 @@ export class StandInGuidance {
       }
       const reply = reads.get(row.id) ?? this.read(row)
       reads.set(row.id, reply)
-      checking.push(reply.then(part => {
+      // A home that does not say leaves this pass out; one that says the link is gone ends the watch.
+      checking.push(Promise.all([reply, this.stands(session).catch(() => undefined)]).then(([part, stands]) => {
+        if (stands === false && this.watching.get(session) === seen) this.watching.delete(session)
+        if (!stands) return
         const next = digest(part)
         if (this.closed || this.again || next === seen.digest || this.watching.get(session) !== seen ||
             !running(session) || this.rowOf(session)?.id !== seen.id) return

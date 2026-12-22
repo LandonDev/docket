@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { carriesJob } from "@shared/work/sessionScope";
 import type { SessionMeta } from "@shared/events";
-import { sessionStore } from "./tcserver/store";
+import { sessionStore, useSessionMetaValue } from "./tcserver/store";
 import { useWorkspaces } from "./tcserver/workspaces";
 
 // Whether a row is Work's, read from the row, never the Work switch: every surface that hides a code part asks here.
@@ -30,6 +30,6 @@ export function useWorkSessionId(id: string | null | undefined): boolean {
 /** `isJobThread` by id, a draft in a Work workspace included, without asking for the thread's rows. */
 export function useJobSessionId(id: string | null | undefined): boolean {
   const work = useWorkSessionId(id);
-  const job = useSyncExternalStore(sessionStore.subscribe, () => isJobThread(id ? sessionStore.metaOf(id) : undefined));
+  const job = useSessionMetaValue(id, isJobThread) === true;
   return work || job;
 }

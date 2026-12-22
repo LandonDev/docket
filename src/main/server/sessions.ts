@@ -6997,7 +6997,7 @@ export class SessionRegistry {
       const starter = [meta.startedBy, meta.parentId].map((id) => (id ? this.store.getSession(id) : null)).find((s) => !!s)
       const head = linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), fromThread: !!(meta.startedBy || meta.parentId) })
       // The job's house rules and the lines about its tools, for the thread that holds those tools (none once its link is gone).
-      return [head, ...this.workPartsOf(meta)].join('\n\n')
+      return [head, ...(projectThread(meta) ? this.workPartsOf(meta) : [])].join('\n\n')
     }
     if (sessionScopeOf(meta) !== 'work') return null
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.

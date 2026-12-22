@@ -552,6 +552,13 @@ it.each([true, false])('starts a project through its home and confirms calls aft
     const list = () => peer.work.tools.call(thread, 'files_list', {}, new AbortController().signal)
     await expect(list()).resolves.toHaveProperty('content')
     await peer.registry.projectSites!.confirm(thread)
+    // The job's rules reach the thread in the repo, and its watch wakes it, while the job's home says the link stands.
+    addRule(box.db, owner.id, 'Keep headings short.')
+    const rules = () => peer.registry.jobGuidance!.prepare(thread.id, 'Go on.', false)
+    expect(await rules()).toContain('Keep headings short.')
+    const woke = vi.spyOn(peer.registry, 'deliverAgentReport').mockImplementation(() => undefined as never)
+    await peer.work.ctx.threads.resume(thread.id, 'Your watch fired.')
+    expect(woke).toHaveBeenCalledOnce()
     const lookup = vi.spyOn(peer.registry, 'rowOf').mockReturnValue(null)
     try { await expect(list()).rejects.toThrow(/verify this thread/) } finally { lookup.mockRestore() }
     const follow = await peer.registry.create({ workspaceId: standIn.id, startedBy: thread.id, threadType: 'chat' }, { eager: false })
@@ -560,6 +567,10 @@ it.each([true, false])('starts a project through its home and confirms calls aft
     dropLink(box.db, link)
     await expect(list()).rejects.toThrow(/link/)
     await expect(peer.registry.projectSites!.confirm(thread)).rejects.toThrow(/link/)
+    expect(await rules()).toBe('Go on.')
+    await expect(peer.work.ctx.threads.resume(thread.id, 'New mail.')).rejects.toThrow(/link/)
+    expect(woke).toHaveBeenCalledOnce()
+    woke.mockRestore()
   } finally { vi.unstubAllEnvs() }
 })
 

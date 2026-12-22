@@ -349,7 +349,8 @@ export class TurnIndex {
 export const THREADS_SQL = (column: string): string => `AND ${column} IN (SELECT value FROM json_each(?))`
 
 /** Whether a `sessions` row says it carries a job (`carriesJob`, src/shared/work/sessionScope.ts): the row's own stamp, never a workspace's kind. */
-export const JOB_ROW_SQL = (alias: string): string => `(${alias}.scope = 'work' OR ${alias}.link_from LIKE '%"projectSector":%')`
+export const JOB_ROW_SQL = (alias: string): string => 
+  `(${alias}.scope = 'work' OR CASE WHEN json_valid(${alias}.link_from) THEN json_extract(${alias}.link_from, '$.by') = 'thread' AND json_extract(${alias}.link_from, '$.projectSector') IS NOT NULL END)`
 /** A search held to those threads. */
 export const WORK_ROWS_SQL = `AND ${JOB_ROW_SQL('s')}`
 

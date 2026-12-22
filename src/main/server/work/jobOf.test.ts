@@ -10,7 +10,8 @@ import { SessionRegistry } from '../sessions'
 import { ensureCanvasTables } from './canvas/store'
 import { makeDoc } from './docs/create'
 import { dropLink } from './links/store'
-import type { ToolCtx } from './modules'
+import { WORK_MODULES, type ToolCtx } from './modules'
+import { office } from './office'
 import { here, linkedRig, pair } from './projectThreadsRig'
 import { jobOf, scopeFactsOf } from './scope'
 
@@ -19,8 +20,8 @@ vi.mock('../drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 
 /** One question, one function (docs/agents/work-scope.md "Which job a thread carries"): a job's thread in a repo has the job's files, wakes, rules and records. */
 
-const rigWithThread = async () => {
-  const { rig, db, thread } = await linkedRig()
+const rigWithThread = async (withOffice = false) => {
+  const { rig, db, thread } = await linkedRig(withOffice)
   const t = thread('claude')
   const { ctx } = rig.work
   ensureCanvasTables(db)
@@ -42,6 +43,7 @@ describe('jobOf', () => {
       // An older marked thread names no sector: it holds no job of its own.
       expect(job(rig.thread('old', { workspaceId: 'ws-code', linkFrom: { host: here, workspaceId: 'ws-purdue', by: 'thread' } } as never))).toBeNull()
       expect(job(rig.thread('reviewer', { ...t, agentType: 'reviewer' } as never))).toBeNull()
+      expect(job(rig.thread('work-reviewer', { scope: 'work', workspaceId: 'ws-purdue', agentType: 'reviewer' } as never))).toBeNull()
       cut()
       expect(job(t)).toBeNull()
       // The row still says what it was made for: lists and screens keep showing what it did.
@@ -106,6 +108,33 @@ describe("a job's thread in a repo", () => {
       cut()
       await expect(at.peer('env_mac').call('office', 'rangeRead', {})).rejects.toThrow(/carries no job/)
     } finally {
+      await rig.close()
+    }
+  })
+
+  it("is told what the job's own modules say, and the Microsoft sign-ins that need him, until its link is gone", async () => {
+    const real = office.health
+    office.health = { check: async () => [{ id: 'browser.site:outlook', title: 'Outlook on the web', state: 'needs-you' }] } as never
+    const { rig, t, cut } = await rigWithThread(true)
+    // The registry's preamble reads the host's own module list, which a test fills itself.
+    WORK_MODULES.push(office)
+    try {
+      const parts = (s: SessionMeta) => rig.deps.registry.workPreambleParts!(s)
+      expect(parts(t)).toEqual(parts(rig.sessions.get('t-work')!))
+      expect(parts(t).length).toBeGreaterThan(0)
+      const old = rig.thread('old', { workspaceId: 'ws-code', linkFrom: { host: here, workspaceId: 'ws-purdue', by: 'thread' } } as never)
+      expect(parts(old)).toEqual([])
+      expect(await rig.work.tools.firstNotice!(old)).toBeNull()
+      expect(await rig.work.tools.firstNotice!(rig.sessions.get('t-code')!)).toBeNull()
+      const said = await rig.work.tools.firstNotice!(t)
+      expect(said).toContain('These need his sign-in now')
+      expect(said).toEqual(await rig.work.tools.firstNotice!(rig.sessions.get('t-work')!))
+      cut()
+      expect(parts(t)).toEqual([])
+      expect(await rig.work.tools.firstNotice!(t)).toBeNull()
+    } finally {
+      WORK_MODULES.splice(WORK_MODULES.lastIndexOf(office), 1)
+      office.health = real
       await rig.close()
     }
   })

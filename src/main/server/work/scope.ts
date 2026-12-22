@@ -630,11 +630,25 @@ export function workHomeOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 
 /**
  * Which job a thread carries, read now: a Work thread's home (`chat` for a Work Chat, `orphan` for one whose
  * workspace is no job), or the job of a project thread while his link to its repo stands. Null for a thread that
- * carries none, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules, search and
- * Results ask this, never the scope alone.
+ * carries none and for a reviewer, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules,
+ * search and Results ask this, never the scope alone. A stand-in of another computer's job keeps no links: what hands
+ * the job to a thread there asks its home as well (`confirmJob`).
  */
 export function jobOf(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | 'chat' | 'orphan' | null {
+  if (session.agentType === 'reviewer') return null
   return sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : projectJob(facts, session)
+}
+
+/**
+ * Throws unless the thread carries a job now, asking the job's home where this computer holds a stand-in of it: a
+ * link he removed there, or a home that does not answer, is a no.
+ */
+export async function confirmJob(registry: Parameters<typeof scopeFactsOf>[0] & { projectSites?: { confirm(session: SessionMeta): Promise<unknown> } }, session: SessionMeta): Promise<void> {
+  const job = jobOf(scopeFactsOf(registry), session)
+  if (!job) throw new Error(`thread ${session.id} carries no job`)
+  if (typeof job === 'string' || !job.home || !projectThread(session)) return
+  if (!registry.projectSites) throw new Error(`thread ${session.id}: its job's home could not be asked`)
+  await registry.projectSites.confirm(session)
 }
 
 /** The add-on scope key of a thread: its Work workspace, `WORK_HOME` for a Work Chat, `WORK_ORPHAN` for one with no Work home; null for a code thread (addons/scope.ts). */
