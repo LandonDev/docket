@@ -132,7 +132,11 @@ describe('what a thread is handed', () => {
     configureOpenServers(deps())
     noteOwnServers('claude', [{ name: 'docs', status: 'needs-auth' }, { name: 'app', status: 'needs-auth' }, { name: 'local', status: 'connected' }, 'junk'])
     // each row says which apps name it: a thread of another app has no such server
-    expect(ownServerRows(job)).toEqual([{ name: 'docs', apps: ['claude'], on: true, held: null, signIn: 'all' }, { name: 'local', apps: ['claude'], on: true, held: 'computer', signIn: null }])
+    expect(ownServerRows(job)).toEqual([{ name: 'docs', apps: ['claude'], failed: false, on: true, held: null, signIn: 'all' }, { name: 'local', apps: ['claude'], failed: false, on: true, held: 'computer', signIn: null }])
+    // one that failed to start says so, until it next answers
+    noteOwnServers('claude', [{ name: 'local', status: 'failed' }])
+    expect(ownServerRows(job)[1]).toMatchObject({ name: 'local', failed: true })
+    noteOwnServers('claude', [{ name: 'local', status: 'connected' }])
     // named by both apps, signed in for one: the row names the app that asks, and a later sign-in clears it
     writeFileSync(join(dir, 'config.toml'), '[mcp_servers.docs]\nurl = "https://docs.example/mcp"\n')
     noteOwnServers('claude', [{ name: 'docs', status: 'connected' }])
