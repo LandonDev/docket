@@ -4,6 +4,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { registry } from "../../../lib/connection";
 import { JobSwitches } from "./JobSwitches";
 
+let transport = "open";
+vi.mock("../../../lib/connection", async (original) => ({
+  ...(await original<typeof import("../../../lib/connection")>()),
+  useEnvironmentStatuses: () => new Map([["home", { transport }]]),
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -44,7 +50,7 @@ it("Purdue shows the limit alone, on from the start, and asks once before it ope
   expect(isOn(keep)).toBe(true);
   expect(screen.queryByRole("switch", { name: KIND })).toBeNull();
   fireEvent.click(keep);
-  fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Open School’s threads?" })).getByRole("button", { name: "Cancel" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Turn off Keep threads to this job?" })).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(isOn(keep)).toBe(true);
   expect(request).toHaveBeenCalledTimes(1);
@@ -71,8 +77,20 @@ it("a home on an older version says what to do, and the switch goes back", async
   mount(vi.fn().mockResolvedValue(settings()));
   const keep = await toggle(KEEP);
   fireEvent.click(keep);
-  expect((await screen.findByRole("alert")).textContent).toBe("Update the computer this project lives on first.");
+  expect((await screen.findByRole("alert")).textContent).toBe("Update its home computer first.");
   expect(isOn(keep)).toBe(false);
+});
+
+it("a read that failed asks again by itself as the home comes back", async () => {
+  transport = "closed";
+  const request = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(settings({ keepThreads: true }));
+  vi.spyOn(registry, "link").mockReturnValue({ connected: true, request } as never);
+  const job = () => <JobSwitches environmentId="home" workspaceId="ws" sector="cosmic" name="School" />;
+  const { rerender } = render(job());
+  await screen.findByRole("button", { name: "Retry" });
+  transport = "open";
+  rerender(job());
+  expect(isOn(await toggle(KEEP))).toBe(true);
 });
 
 it("a read that fails is one line with one Retry, and a retry reads again", async () => {

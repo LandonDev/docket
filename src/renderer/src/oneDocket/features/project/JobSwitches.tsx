@@ -16,7 +16,7 @@ import { putOneKind } from "./oneKind";
 type Job = { environmentId: string; workspaceId: string; sector: string; name: string; jobKey?: JobKey };
 type Settings = Pick<WorkspaceWorkSettings, "oneKind" | "keepThreads">;
 
-const OLD_HOME = "Update the computer this project lives on first.";
+const OLD_HOME = "Update its home computer first.";
 
 function homeLink(env: string) {
   const link = registry.link(env);
@@ -67,14 +67,14 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
   const ownRules = ONE_KIND_WITHHELD.includes(sector);
   if (failed) return (
     <div className="flex min-h-9 items-center justify-between gap-2">
-      <span role="alert">Couldn’t read this project’s switches.</span>
+      <span role="alert">Couldn’t read these switches.</span>
       <Button size="sm" variant="secondary" onClick={() => retry(n => n + 1)}>Retry</Button>
     </div>
   );
   return (
     <div className="grid gap-2">
       {!ownRules && (
-        <Row setting={PROJECT_ONE_KIND} on={settings && settings.oneKind === true} line="New threads do work and code"
+        <Row setting={PROJECT_ONE_KIND} on={settings && settings.oneKind === true} line={on => on ? "New threads do work and code" : "New threads do work or code"}
           set={oneKind => set({ oneKind })} />
       )}
       <Row setting={PROJECT_KEEP_THREADS} on={settings && keepsThreads(settings, sector)}
@@ -83,8 +83,8 @@ function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
         before={on => on || !ownRules ? true : new Promise<boolean>(answer => ask(() => answer))}
         set={keepThreads => set({ keepThreads })} />
       {opening && (
-        <ConfirmDialog title={`Open ${name}’s threads?`}
-          body="Every thread can then read them, quoted mail included."
+        <ConfirmDialog title={`Turn off ${PROJECT_KEEP_THREADS.title}?`}
+          body={`Every thread can then read ${name}’s threads, quoted mail included.`}
           confirmLabel="Turn off" onCancel={() => { opening(false); ask(undefined); }}
           onConfirm={() => {}} onDone={() => { opening(true); ask(undefined); }} />
       )}
@@ -96,7 +96,8 @@ function Row({ setting, on, line, before, set }: {
   setting: SettingEntry;
   /** As the home last confirmed it; undefined while it is read. */
   on: boolean | undefined;
-  line: string | ((on: boolean) => string);
+  /** What holds with it on, and off. */
+  line(on: boolean): string;
   before?(on: boolean): boolean | Promise<boolean>;
   set(on: boolean): Promise<void>;
 }) {
@@ -125,7 +126,7 @@ function Row({ setting, on, line, before, set }: {
           <div className="flex min-h-9 items-center gap-3">
             <span className="grid min-w-0 flex-1 [overflow-wrap:anywhere]">
               <span>{title}</span>
-              <span id={described} className="text-xs text-muted-foreground">{typeof line === "string" ? line : line(value)}</span>
+              <span id={described} className="text-xs text-muted-foreground">{line(value)}</span>
             </span>
             <SaveMark state={saved.state} />
             <Switch aria-label={title} aria-describedby={described} checked={value}
