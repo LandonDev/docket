@@ -24,7 +24,7 @@ export interface KeptJob {
   sector: string | null
 }
 
-/** What the read rule (work/scope.ts `readReach`) asks of this computer beyond the rows. */
+/** What the read rule (work/scope.ts `readAnswer`) asks of this computer beyond the rows. */
 export interface ReadGate {
   /** Whether the job keeps its threads to itself; null: its home did not say. */
   keeps(job: KeptJob): Promise<boolean | null>
@@ -32,9 +32,16 @@ export interface ReadGate {
   keptNow(job: KeptJob): boolean | null
   /** Whether a thread is a mail chat, or works under one. */
   mailChat(sessionId: string): boolean
-  /** Whether the computer that started a thread here said no routine stands above it. */
-  startedClean(sessionId: string): boolean
+  /** What is kept of the line above a thread whose starter is not on this computer (`LINE_PREFIX`); null: nothing. */
+  lineKept(sessionId: string): KeptLine | null
 }
+
+/** Whether a routine stands above a thread's starter, as the starter's computer said it at the start or a later call
+ *  (remote/crossHostThreads.ts), or as it stood when the starter was deleted here (sessions.ts `delete`). */
+export type KeptLine = 'clean' | 'routine'
+/** `<prefix><thread id>`: a thread's `KeptLine`. */
+export const LINE_PREFIX = 'reach.line.'
+export const keptLineOf = (raw: string | null): KeptLine | null => (raw === 'clean' || raw === 'routine' ? raw : null)
 
 export interface KeptJobsDeps {
   environmentId: string
@@ -49,7 +56,7 @@ export interface KeptJobsDeps {
   /** The answer of `host` (thread.fleet `keptJob`); one that is no answer throws. */
   ask(host: string, job: KeptJob, ms: number): Promise<boolean>
   mailChat(sessionId: string): boolean
-  startedClean(sessionId: string): boolean
+  lineKept(sessionId: string): KeptLine | null
   now?(): number
 }
 
@@ -62,8 +69,8 @@ export class KeptJobs implements ReadGate {
   mailChat(sessionId: string): boolean {
     return this.deps.mailChat(sessionId)
   }
-  startedClean(sessionId: string): boolean {
-    return this.deps.startedClean(sessionId)
+  lineKept(sessionId: string): KeptLine | null {
+    return this.deps.lineKept(sessionId)
   }
 
   private now(): number {

@@ -755,14 +755,14 @@ export async function appListFleetThreads(reg: SessionRegistry, caller: SessionM
 
 /**
  * app_list_threads with `query` (lane N2): the words of threads on this host and on his other computers, one hit a thread, its
- * best row. A thread the caller may not read is never searched.
+ * best row. A thread the caller may not read is never searched, and each job that kept its threads out is named.
  */
 export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta, query: string): Promise<Record<string, unknown>> {
   const q = query.trim()
   if (!q) return { hits: [] }
   if (!fleet) return { hits: [], notReached: ['search is not ready on this host'] }
   const reader = reg.get(caller.id) ?? caller
-  const { seen } = await judged(reg, reader, reg.list().filter((s) => !s.parentId && !s.archived))
+  const { seen, kept } = await judged(reg, reader, reg.list().filter((s) => !s.parentId && !s.archived))
   const byId = new Map(seen.map(([s, r]) => [s.id, { s, r }]))
   const [found, far] = await Promise.all([
     fleet.searchHere(q, [...byId.keys()]),
@@ -772,10 +772,11 @@ export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta
     const at = byId.get(h.sessionId)
     return at ? [{ threadId: at.s.id, title: at.s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof at.r === 'object' ? { material: materialLineOf(at.r.job) } : {}) }] : []
   })
-  if (typeof far === 'string') return { hits: here, notReached: [far] }
+  if (typeof far === 'string') return { hits: here, notReached: [far], ...(kept.length ? { notSearched: kept } : {}) }
   const hits = far.op === 'search' ? far.hits.map((h) => ({ threadId: h.threadId, computer: h.hostName, title: h.title, snippet: h.snippet, at: h.at, ...(h.job ? { material: h.job } : {}) })) : []
   const missed = far.op === 'search' ? far.missed : []
-  return { hits: [...here, ...hits], ...(missed.length ? { notReached: missedRows(missed) } : {}) }
+  const notSearched = [...new Set([...kept, ...(far.op === 'search' ? (far.kept ?? []) : [])])]
+  return { hits: [...here, ...hits], ...(missed.length ? { notReached: missedRows(missed) } : {}), ...(notSearched.length ? { notSearched } : {}) }
 }
 
 /** A thread's digest as a thread reads it: a guest link's address in it (one he pasted) reads as its chip. */

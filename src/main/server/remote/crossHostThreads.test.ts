@@ -1837,28 +1837,28 @@ describe('CrossHostThreads: a far read of a Work thread a code thread started ac
     // An older box says nothing of a routine: the links alone.
     await expect(events(svc, sessionId)).rejects.toThrow(/^refused: thread .* is outside what a thread under a routine reads \(it is in Purdue\)/)
     let kept = false
-    setReadGate({ keeps: async () => kept, keptNow: () => kept, mailChat: () => false, startedClean: () => false })
+    setReadGate({ keeps: async () => kept, keptNow: () => kept, mailChat: () => false, lineKept: () => null })
     const his = { ...reader, fenced: false, routine: false }
     expect((await events(svc, sessionId, his)).material).toBe(MATERIAL)
     kept = true
     await expect(events(svc, sessionId, his)).rejects.toThrow(/^refused: thread .* is in Purdue, and "Keep threads to this job" is on/)
   })
 
-  it("keeps its starter's word that no routine runs above it, at the start or at a later call, and no other thread's", async () => {
+  it("keeps its starter's word on whether a routine runs above it, at the start or at a later call, and no other thread's", async () => {
     const { svc, registry, settings } = service()
     const start = async (who: typeof caller) => ((await svc.handle('thread.start', { caller: who, args: startArgs }, ctx)) as { sessionId: string }).sessionId
-    const clean = (id: string) => settings.get(`crossHost.cleanStart.${id}`) ?? null
+    const clean = (id: string) => settings.get(`reach.line.${id}`) ?? null
     const said = await start({ ...caller, routine: false })
-    expect(clean(said)).toBe('1')
+    expect(clean(said)).toBe('clean')
     const silent = await start(caller)
     const routine = await start({ ...caller, routine: true })
-    expect([clean(silent), clean(routine)]).toEqual([null, null])
+    expect([clean(silent), clean(routine)]).toEqual([null, 'routine'])
     expect(registry.get(silent)!.startedBy ?? registry.get(silent)!.parentId).toBe(caller.sessionId)
     // Another thread of that computer reads it: its line is not this thread's.
     await events(svc, silent, { ...caller, sessionId: 'another', routine: false })
     expect(clean(silent)).toBeNull()
     await events(svc, silent, { ...caller, routine: false })
-    expect(clean(silent)).toBe('1')
+    expect(clean(silent)).toBe('clean')
   })
 
   it('a code thread read over the link carries no line; a reader inside the fence reads a Work thread as it is (A R6-S1)', async () => {

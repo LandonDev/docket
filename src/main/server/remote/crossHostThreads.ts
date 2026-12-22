@@ -112,6 +112,7 @@ import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
+import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
 import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach, type Reader } from '../work/scope'
 import { briefAllowed, taskChip, notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
@@ -159,9 +160,6 @@ import { completedTurn } from '../masterNews'
 /** What a settle's reply carries at most (CrossHostSettledSchema): the reply's tail, then a prototype's looks. */
 const SETTLE_REPLY_MAX = 2_000
 export const OWNER_PREFIX = 'crossHost.owner.'
-/** `<prefix><thread id>` is set once the computer that started a thread here said no routine stands above its starter
- *  (work/scope.ts `routineMayRun`): the starter's line cannot be followed from this host. */
-export const CLEAN_START_PREFIX = 'crossHost.cleanStart.'
 export const STARTED_PREFIX = 'crossHost.started.'
 /** A batch's start this host took and has not made yet, by its id: its caller and its brief, kept from the moment it
  *  arrives until the thread exists, so a restart in between makes it all the same. One refused in placement is kept
@@ -736,14 +734,17 @@ export class CrossHostThreads {
     this.deps.store.setSetting(`${OWNER_PREFIX}${sessionId}`, caller.environmentId)
     const list = this.startedBy(caller)
     if (!list.includes(sessionId)) this.deps.store.setSetting(this.startedKey(caller), JSON.stringify([...list, sessionId].slice(-200)))
-    this.noteCleanStart(caller, this.deps.registry.get(sessionId))
+    this.keepLine(caller, this.deps.registry.get(sessionId))
   }
 
-  /** Its starter's own word, at the start and at any later call it makes on the thread (one started before this was kept, or moved here). */
-  private noteCleanStart(caller: CrossHostCaller, meta: SessionMeta | null | undefined): void {
-    if (caller.routine !== false || !meta || (meta.startedBy !== caller.sessionId && meta.parentId !== caller.sessionId)) return
-    const key = `${CLEAN_START_PREFIX}${meta.id}`
-    if (this.deps.store.getSetting(key) === null) this.deps.store.setSetting(key, '1')
+  /** Whether a routine stands above a thread's starter, in that starter's own word: its line cannot be followed from
+   *  here (work/scope.ts `routineMayRun`). Kept at the start, and at any later call it makes on the thread (one started
+   *  before this was kept, or moved here). */
+  private keepLine(caller: CrossHostCaller, meta: SessionMeta | null | undefined): void {
+    if (caller.routine === undefined || !meta || (meta.startedBy !== caller.sessionId && meta.parentId !== caller.sessionId)) return
+    const key = `${LINE_PREFIX}${meta.id}`
+    const line: KeptLine = caller.routine ? 'routine' : 'clean'
+    if (this.deps.store.getSetting(key) !== line) this.deps.store.setSetting(key, line)
   }
 
   /**
@@ -1236,7 +1237,7 @@ export class CrossHostThreads {
       throw new Error(`${sessionId} is not a thread this host started on the Mac`)
     const meta = this.deps.registry.get(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
-    this.noteCleanStart(caller, meta)
+    this.keepLine(caller, meta)
     return meta
   }
 

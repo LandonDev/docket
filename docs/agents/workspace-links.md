@@ -630,14 +630,16 @@ the thread; the table of every reader against every thread, before and after, is
   word stands ten minutes (`KEPT_HEARD_MS`, in memory); after that, or with none, the thread is read as a kept job's
   is and the refusal says the home did not answer.
 - **A refusal is in plain words** (`readRefusal`): the job and the switch by name, or that the thread is a mail chat,
-  or that a routine may sit above the reader. A list ends with a line for each job that kept threads out of it.
+  or that a routine may sit above the reader. A list ends with a line for each job that kept threads out of it; a search says the same (`notSearched`).
 - **A mail chat** (work/narrowing.ts `narrowedAbove`, and everything under it) reads strangers' text: it reads no
   thread, here or on another computer (its own computer refuses the ask, since no other knows it is one), and is read
   as a kept job's thread is.
-- **A routine's thread** keeps the older reach. `routineMayRun` follows parent and starter; a line this computer cannot
-  follow counts as a routine's. A thread another computer started is followed there: that computer says so on each call
-  (`CrossHostCaller.routine`), and the word is kept with the thread (`CLEAN_START_PREFIX`), at the start and at any later call
-  its starter makes on it.
+- **A routine's thread** keeps the older reach. `routineMayRun` follows parent and starter. A thread another computer
+  started is followed there: that computer says so on each call (`CrossHostCaller.routine`), and the word is kept with the
+  thread (`LINE_PREFIX`), at the start and at any later call its starter makes on it. A starter deleted here leaves the
+  same word on the threads it started, so a deleted master costs them no read. A line that is still lost (a starter deleted
+  before this was kept) counts as a routine's for a thread inside the fence alone: a routine starts Work threads, and what
+  they start is fenced.
 - **Titles.** A line the host writes by itself (a settle, news, a moved time, a run record) says the title of a thread
   its reader may read (`readsNow`, from what is known without asking; a far thread's host says `open`), and never its
   words: those keep `wordsReach` above. One it may not read is `FENCED_TITLE`, "A thread kept to its job", and its id.

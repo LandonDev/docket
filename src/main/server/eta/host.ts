@@ -21,7 +21,7 @@ import { causeWords, clockWords, durationWords, etaLine, etaMoveWords, etaWords,
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { landsBranch, type LandFacts } from '@shared/openedRepos'
 import { isSettleReport } from '@shared/session-lifecycle'
-import { FENCED_TITLE, fencedSession, sessionScopeOf, wordsReach } from '@shared/work/ids'
+import { FENCED_TITLE, fencedSession, sessionScopeOf, titleInLine, wordsReach } from '@shared/work/ids'
 import { earliest, moved, settle, threadEta, type KnownWaits, type Shown, type Told } from './estimate'
 import { budgeted, FORECAST_BUDGET_MS, ForecastStopped, pass } from './bound'
 import { notePlan, whyMoved, type ScheduleGlance as Glance, PLAN_HOLD_MAX_MS, planShape, stands } from './schedule'
@@ -3111,8 +3111,9 @@ export class Etas {
       if (!eta) continue
       const line = this.tell(masterId, child.id, child.title, eta, this.glance(child, eta), now, zone)
       // A title is a word too: a thread its master may not read is named by its id, his timeline by its title (A R9-S4).
-      const hidden = !!master && !wordsReach(master, fencedSession(child)) && this.deps.names?.(masterId, child.id) !== true
-      if (line) lines.push(hidden ? `${FENCED_TITLE} (${child.id})${line.slice(child.title.length)}` : line)
+      const material = !!master && !wordsReach(master, fencedSession(child))
+      const name = this.deps.names?.(masterId, child.id) === true ? titleInLine(child.title) : FENCED_TITLE
+      if (line) lines.push(material ? `${name} (${child.id})${line.slice(child.title.length)}` : line)
     }
     if (batch.finish) {
       const line = this.tell(masterId, '', '', batch.finish, { limited: false, redGates: 0, redOpen: false, reviewRound: 0, steps: look.children.length + batch.coming.length, estimatedAt: 0, gateAhead: 0, late: !!batch.finish.slip }, now, zone)

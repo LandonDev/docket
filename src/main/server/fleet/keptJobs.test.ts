@@ -14,7 +14,7 @@ function host(environmentId: string, over: Partial<KeptJobsDeps> = {}) {
   const kept = new KeptJobs({
     environmentId, isBox: () => environmentId === 'env_box', box: () => (environmentId === 'env_box' ? null : 'env_box'),
     workspaces: () => [], settings: (id) => set.get(id) ?? null, kindOf: (h) => kinds[h] ?? null, ask: () => Promise.reject(new Error('offline')),
-    mailChat: () => false, startedClean: () => false, now: () => clock.at, ...over
+    mailChat: () => false, lineKept: () => null, now: () => clock.at, ...over
   })
   return { kept, set, clock }
 }

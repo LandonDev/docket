@@ -145,7 +145,7 @@ describe("a code thread on one computer and the box's threads", () => {
     expect(rows.find((r) => r.threadId === on(boxThreads.code))).toMatchObject({ computer: 'The box', title: 'Box build' })
     expect(rows.find((r) => r.threadId === on(boxThreads.hypixel))).toMatchObject({ computer: 'The box', title: 'Hypixel plan', material: HYPIXEL_LINE })
     expect(ids(rows)).not.toContain(on(boxThreads.purdue))
-    expect(rows.at(-1)).toEqual({ note: expect.stringMatching(/^1 thread not listed: each is in purdue, and "Keep threads to this job" is on/) })
+    expect(rows.at(-1)).toEqual({ note: expect.stringMatching(/^1 thread left out: each is in purdue, and "Keep threads to this job" is on/) })
   })
 
   it("searches and reads them, and is told the job and the switch for one that is kept", async () => {

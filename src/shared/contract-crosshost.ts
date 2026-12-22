@@ -567,7 +567,7 @@ export type LinkCatalog = { op: 'linkRows'; hosts: LinkRows[]; missed: string[] 
 export type FleetAnswer =
   | LinkCatalog
   | { op: 'list'; rows: FleetThreadRow[]; missed: FleetMissed[]; kept?: string[] }
-  | { op: 'search'; hits: FleetHit[]; missed: FleetMissed[] }
+  | { op: 'search'; hits: FleetHit[]; missed: FleetMissed[]; kept?: string[] }
   | { op: 'read'; title: string; digest: string; material?: string }
   | { op: 'keptJob'; kept: boolean }
 

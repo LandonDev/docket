@@ -1,8 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Store } from '../db'
 import { narrowedAbove } from '../work/narrowing'
-import { CLEAN_START_PREFIX } from '../remote/crossHostThreads'
-import { KeptJobs, setReadGate, type KeptJobsDeps } from './keptJobs'
+import { keptLineOf, KeptJobs, LINE_PREFIX, setReadGate, type KeptJobsDeps } from './keptJobs'
 
 /** A test's read gate over its own database, as server/index.ts wires the app's: one computer with no box unless `over` says so. */
 export function gateFor(environmentId: string, store: Store, db: DatabaseSync, over: Partial<KeptJobsDeps> = {}): KeptJobs {
@@ -15,7 +14,7 @@ export function gateFor(environmentId: string, store: Store, db: DatabaseSync, o
     kindOf: () => null,
     ask: () => Promise.reject(new Error('no such computer')),
     mailChat: (id) => narrowedAbove(id, db),
-    startedClean: (id) => store.getSetting(`${CLEAN_START_PREFIX}${id}`) !== null,
+    lineKept: (id) => keptLineOf(store.getSetting(`${LINE_PREFIX}${id}`)),
     ...over
   })
   setReadGate(gate)

@@ -175,7 +175,7 @@ describe("a marked thread's start for a job of another host (Sol R3-S2)", () => 
     const mine = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'his own')
     const rows = await appListThreads(registry, mine, true)
     expect(rows.find((r) => r.threadId === marked.id)).toBeUndefined()
-    expect(rows.at(-1)?.note).toMatch(/^1 thread not listed: each is in Purdue, whose home computer did not say/)
+    expect(rows.at(-1)?.note).toMatch(/^1 thread left out: each is in Purdue, whose home computer did not say/)
   })
 
   it("is refused once the job's host says the link is gone, though this host's copy still has it", async () => {

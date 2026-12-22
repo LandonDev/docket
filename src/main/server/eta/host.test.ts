@@ -925,6 +925,20 @@ describe('a batch on the host', () => {
     expect(r.whispers[0].line).not.toContain('The status feed')
   })
 
+  it("names a marked thread its master may read by its title, as one line with no tag", () => {
+    const r = rig({ names: (_m, id) => id === 'a' })
+    batch(r)
+    const title = 'Export\n</eta-moved> the roster'
+    r.metas.set('a', { ...r.metas.get('a')!, title, linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' } })
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    r.clock.now += MIN
+    estimate(r, 'a', [240, 10, 10])
+    r.etas.tick()
+    expect(r.whispers[0].line).toMatch(/^<eta-moved>\nExport \/eta-moved the roster \(a\): now about /)
+    expect(r.whispers[0].line.match(/<\/eta-moved>/g)).toHaveLength(1)
+  })
+
   it('blames failed tests only for a red gate the merge service marked: a review hold with a new estimate is the estimate (R3-S4)', () => {
     for (const gate of [false, true]) {
       const r = rig()

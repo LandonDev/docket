@@ -157,6 +157,8 @@ describe('every thread of his reads the others', () => {
       const { hits } = (await appSearchThreads(registry, at(reader.id), 'invoice')) as { hits: Record<string, unknown>[] }
       expect(hits.find((h) => h.threadId === acmeThread.id)).toMatchObject({ title: at(acmeThread.id).title, material: materialLineOf('Acme') })
       expect(asked[0]).not.toContain(purdueThread.id)
+      const { notSearched } = (await appSearchThreads(registry, at(reader.id), 'invoice')) as { notSearched: string[] }
+      expect(notSearched).toEqual([expect.stringMatching(/^1 thread left out: each is in Purdue, and "Keep threads to this job" is on/)])
     } finally {
       setAppFleet(null)
     }
@@ -170,12 +172,28 @@ describe('every thread of his reads the others', () => {
   })
 })
 
+describe('a thread whose starter is deleted', () => {
+  it("his master's thread, and his own that a master took in, read as before; a routine's stays a routine's", async () => {
+    const { reader, acme, acmeThread, purdueThread, master } = await setup()
+    // Of a job, so a lost line would count as a routine's; the plain ones never can.
+    const fromMaster = await registry.startWith({ threadType: 'chat', workspaceId: acme.id, startedBy: acmeThread.id }, 'one of its')
+    const later = await registry.startWith({ threadType: 'chat', workspaceId: acme.id, startedBy: fromMaster.id }, 'and one of that')
+    const run = await registry.startWith({ threadType: 'chat', workspaceId: acme.id }, 'nightly', { routineRunId: 'run-1' })
+    const underRun = await registry.startWith({ threadType: 'chat', workspaceId: acme.id, startedBy: run.id }, 'its child')
+    for (const id of [acmeThread.id, run.id, fromMaster.id]) await registry.delete(id)
+    expect(await registry.readReachOf(at(later.id), at(reader.id))).toBe('words')
+    expect(await registry.readReachOf(at(underRun.id), at(reader.id))).toBe('state')
+    expect(await registry.readReachOf(at(master.id), at(reader.id))).toBe('words')
+    expect(purdueThread.id).toBeTruthy()
+  })
+})
+
 describe('his limit on a job', () => {
   it('Purdue starts with it on: not listed, a line that names it, and a refusal that names the job and the switch', async () => {
     const { reader, purdueThread } = await setup()
     const rows = await list(reader.id)
     expect(rows.find((r) => r.threadId === purdueThread.id)).toBeUndefined()
-    const line = `1 thread not listed: each is in Purdue, and "${KEEP_THREADS_TITLE}" is on in that job's settings: only its own threads and those of the repos linked to it read it. He turns it off there.`
+    const line = `1 thread left out: each is in Purdue, and "${KEEP_THREADS_TITLE}" is on in that job's settings: only its own threads and those of the repos linked to it read it. He turns it off there.`
     expect(rows.at(-1)).toEqual({ note: line })
     const refused = await appReadThread(registry, purdueThread.id, at(reader.id))
     expect(refused).toMatch(/^refused: thread ".*" is in Purdue, and "Keep threads to this job" is on in that job's settings/)
@@ -262,12 +280,12 @@ describe('a thread on another computer', () => {
 
   it("a list asks every computer from a thread with no project, and passes on what a job there keeps", async () => {
     const { reader } = await setup()
-    const ask = vi.fn(async () => ({ op: 'list' as const, rows: [], missed: [], kept: ['2 threads not listed: each is in Purdue'] }))
+    const ask = vi.fn(async () => ({ op: 'list' as const, rows: [], missed: [], kept: ['2 threads left out: each is in Purdue'] }))
     setAppFleet({ ask, searchHere: async () => [] } as never)
     try {
       const { threads } = (await appListFleetThreads(registry, at(reader.id), false)) as { threads: Record<string, unknown>[] }
       expect(ask).toHaveBeenCalledWith(expect.anything(), { op: 'list', linkId: null })
-      expect(threads.at(-1)).toEqual({ note: '2 threads not listed: each is in Purdue' })
+      expect(threads.at(-1)).toEqual({ note: '2 threads left out: each is in Purdue' })
     } finally {
       setAppFleet(null)
     }

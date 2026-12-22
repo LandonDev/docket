@@ -441,14 +441,17 @@ export async function readAnswer(
  * `wordsReach`; the title of a thread the reader may open is said.
  */
 export function readsNow(facts: ScopeFacts, reader: SessionMeta, thread: SessionMeta): boolean {
-  const gate = readGate()
-  if (gate?.mailChat(reader.id)) return false
-  if (!fencedSession(thread)) return true
+  if (readGate()?.mailChat(reader.id)) return false
+  const fence = fencedSession(reader)
+  const routine = routineMayRun(facts, reader.id)
+  if (!fencedSession(thread)) return !fence || !routine || withinFence(facts, reader, thread, 'read')
   const its = jobOfThread(facts, thread)
-  const own = readerOf(facts, { session: reader }).job
-  if (own && its.job && sameKeptJob(own, its.job)) return true
-  if (routineMayRun(facts, reader.id)) return false
-  return opensNow(facts, thread) || (!fencedSession(reader) && !!its.job && its.job.host === hostOf(facts) && reach(facts, { session: reader }, thread) !== 'state')
+  const own = fence ? jobOfThread(facts, reader).job : null
+  if (own ? its.job && sameKeptJob(own, its.job) : fence && sessionScopeOf(reader) === 'work' && sameScope(facts, reader, thread)) return true
+  if (!routine && opensNow(facts, thread)) return true
+  // The older reach. A link of a job on another computer is this one's copy, which a line cannot wait to confirm.
+  if ((fence && !routine) || (routine && UNATTENDED_WITHHELD.includes(its.job?.sector ?? ''))) return false
+  return its.job?.host === hostOf(facts) && reach(facts, { session: reader }, thread) !== 'state'
 }
 
 /** Whether his threads read `thread` with no link, as last heard (`readsNow`): what its host tells the one that started it (`CrossHostThreadState.open`). */
@@ -491,18 +494,24 @@ export function jobOfThread(facts: ScopeFacts, thread: SessionMeta): { job: Kept
 }
 
 /**
- * Whether a routine may run above a thread: its own run, one above it by parent or starter, or a line this host cannot
- * follow. A thread another computer started is followed there, and its word is kept here (`ReadGate.startedClean`).
+ * Whether a routine may run above a thread: its own run, one above it by parent or starter, or a line that cannot be
+ * followed to its end. Where the starter is on another computer, or was deleted here, what was kept of its line answers
+ * (`ReadGate.lineKept`). With nothing kept, only a thread inside the fence may have one above it: a routine starts Work
+ * threads, and what a fenced thread starts is fenced (`scopeAtBirth`).
  */
 export function routineMayRun(facts: Pick<ScopeFacts, 'session'>, sessionId: string): boolean {
   let at = facts.session(sessionId)
+  if (!at) return true
   for (let hops = 0; hops <= 32; hops++) {
-    if (!at || at.routineRunId) return true
-    if (readGate()?.startedClean(at.id)) return false
+    if (at.routineRunId) return true
+    const kept = readGate()?.lineKept(at.id)
+    if (kept) return kept === 'routine'
     if (!at.parentId && at.farStarter) return at.farStarter !== 'clean'
     const up = at.parentId ?? at.startedBy
     if (!up) return false
-    at = facts.session(up)
+    const above = facts.session(up)
+    if (!above) return fencedSession(at)
+    at = above
   }
   return true
 }

@@ -44,7 +44,7 @@ const gate: ReadGate = {
   keeps: async (job: KeptJob) => (silent ? null : kept.has(job.sector ?? '')),
   keptNow: (job: KeptJob) => (silent ? null : kept.has(job.sector ?? '')),
   mailChat: (id) => id === 'cosmic-mail',
-  startedClean: (id) => id === 'far-clean'
+  lineKept: (id) => (id === 'far-clean' ? 'clean' : id === 'far-routine' ? 'routine' : null)
 }
 beforeEach(() => {
   kept = new Set(['purdue'])
@@ -190,7 +190,7 @@ describe('a line the host writes by itself', () => {
   it('says the title of every thread its reader may read as last heard, and of no other', async () => {
     for (const r of SOURCES)
       for (const s of SOURCES)
-        if (r !== s && !(by(r).routineRunId && s !== 'plain')) expect([r, s, readsNow(facts, by(r), by(s))]).toEqual([r, s, cell(AFTER[r]!, s) !== '.'])
+        if (r !== s) expect([r, s, readsNow(facts, by(r), by(s))]).toEqual([r, s, cell(AFTER[r]!, s) !== '.'])
     silent = true
     expect(readsNow(facts, by('plain-other'), by('life-work'))).toBe(false)
     expect(opensNow(facts, by('life-work'))).toBe(false)
@@ -211,14 +211,14 @@ describe('a title in a line the host writes', () => {
 
 describe('whether a routine may run above a thread', () => {
   const lines = (rows: Partial<SessionMeta>[]) => ({ session: (id: string) => (rows.find((r) => r.id === id) as SessionMeta | undefined) ?? null })
-  it('his own thread and what it starts are clean; a run, a line that is lost or a loop is not; a start from another computer is what that computer said', () => {
+  it('his own thread and what it starts are clean; a run, a loop, or a fenced thread whose line is lost is not; a start from another computer is what that computer said', () => {
     const f = lines([
       { id: 'his' }, { id: 'built', startedBy: 'his' }, { id: 'helper', parentId: 'built' },
-      { id: 'run', routineRunId: 'r' }, { id: 'under', startedBy: 'run' }, { id: 'lost', startedBy: 'gone' }, { id: 'loop', startedBy: 'loop' },
+      { id: 'run', routineRunId: 'r' }, { id: 'under', startedBy: 'run' }, { id: 'lost', startedBy: 'gone', scope: 'work' }, { id: 'lost-marked', startedBy: 'gone', linkFrom: { host: 'h', workspaceId: 'w', by: 'thread' } }, { id: 'lost-plain', startedBy: 'gone' }, { id: 'far-routine', startedBy: 'on-another-computer' }, { id: 'loop', startedBy: 'loop' },
       { id: 'far-clean', startedBy: 'on-another-computer' }, { id: 'its-helper', parentId: 'far-clean' }, { id: 'far-stamped', startedBy: 'x', farStarter: 'clean' }, { id: 'far-unknown', startedBy: 'x', farStarter: 'project' }
     ])
-    expect(['his', 'built', 'helper', 'far-clean', 'its-helper', 'far-stamped'].filter((id) => routineMayRun(f, id))).toEqual([])
-    expect(['run', 'under', 'lost', 'loop', 'far-unknown', 'nobody'].filter((id) => !routineMayRun(f, id))).toEqual([])
+    expect(['his', 'built', 'helper', 'far-clean', 'its-helper', 'far-stamped', 'lost-plain'].filter((id) => routineMayRun(f, id))).toEqual([])
+    expect(['run', 'under', 'lost', 'lost-marked', 'far-routine', 'loop', 'far-unknown', 'nobody'].filter((id) => !routineMayRun(f, id))).toEqual([])
   })
 })
 

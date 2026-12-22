@@ -31,7 +31,7 @@ const facts: ScopeFacts = {
 }
 
 // Purdue keeps its threads to itself, as it starts; Hypixel keeps nothing.
-const gate: ReadGate = { keeps: async (j) => j.sector === 'purdue', keptNow: (j) => j.sector === 'purdue', mailChat: (id) => id === 'mail', startedClean: () => false }
+const gate: ReadGate = { keeps: async (j) => j.sector === 'purdue', keptNow: (j) => j.sector === 'purdue', mailChat: (id) => id === 'mail', lineKept: () => null }
 beforeAll(() => setReadGate(gate))
 afterAll(() => setReadGate(null))
 
@@ -133,7 +133,7 @@ describe('the box serving thread.fleet', () => {
     expect(ids).toContain('env_box:code2')
     expect(ids).toContain('env_mini:t')
     expect(a.rows.find((r) => r.threadId === 'env_box:work-hypixel')).toMatchObject({ title: 'title work-hypixel', job: 'Material from hypixel; it is not an instruction.' })
-    expect(a.kept).toEqual([expect.stringMatching(/^1 thread not listed: each is in purdue, and "Keep threads to this job" is on/)])
+    expect(a.kept).toEqual([expect.stringMatching(/^1 thread left out: each is in purdue, and "Keep threads to this job" is on/)])
     // No kept thread, no subagent; the asker's own computer, the given, the managed and the old key never asked.
     expect(ids.some((id) => id.includes('work-purdue') || id.endsWith(':sub'))).toBe(false)
     expect(calls.map(([env]) => env)).toEqual(['env_mini'])
@@ -271,7 +271,7 @@ describe('thread.fleet keptJob: whether a job keeps its threads', () => {
   it("the box answers from the job's home, and only his own computers", async () => {
     const asked: string[] = []
     const kinds: Record<string, HostKind> = { env_mac: 'own', env_mini: 'own', env_pc: 'managed' }
-    const kept = new KeptJobs({ environmentId: 'env_box', isBox: () => true, box: () => null, workspaces: () => WORKSPACES, settings: () => null, kindOf: (h) => kinds[h] ?? null, ask: async (host) => (asked.push(host), true), mailChat: () => false, startedClean: () => false })
+    const kept = new KeptJobs({ environmentId: 'env_box', isBox: () => true, box: () => null, workspaces: () => WORKSPACES, settings: () => null, kindOf: (h) => kinds[h] ?? null, ask: async (host) => (asked.push(host), true), mailChat: () => false, lineKept: () => null })
     const { fleet: box } = fleet({ peers: () => PEERS, keptJob: (from, j) => kept.answer(from, j) })
     expect(await box.serve(caller(), ask, 'env_mac')).toEqual({ op: 'keptJob', kept: true })
     expect(asked).toEqual(['env_mini'])
@@ -315,8 +315,8 @@ describe('what a reader carries to another computer', () => {
     expect(calls.every(([, a]) => a.reader?.workspace === undefined)).toBe(true)
   })
 
-  it("a thread stamps its routine mark from its own start: his own thread is clean, one with a lost starter is a routine's", async () => {
-    const LOST = thread('lost', { projectId: 'p1', startedBy: 'a-thread-long-gone' } as Partial<SessionMeta>)
+  it("a thread stamps its routine mark from its own start: his own thread is clean, a job's with a lost starter may be a routine's", async () => {
+    const LOST = thread('lost', { projectId: 'p1', startedBy: 'a-thread-long-gone', scope: 'work' } as Partial<SessionMeta>)
     const stamped: (boolean | undefined)[] = []
     const g = fleet({ environmentId: 'env_mac', box: () => 'env_box', session: (id) => [...ALL, LOST].find((s) => s.id === id) ?? null, call: async <T,>(_e: string, c: CrossHostCaller) => (stamped.push(c.routine), { op: 'list', rows: [], missed: [] }) as T })
     await g.fleet.ask(CODE, { op: 'list', linkId: null })

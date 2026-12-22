@@ -53,7 +53,7 @@ export async function fleetSees(
   return readAnswer(facts, { host: reader.host, fenced: reader.fenced, job, ...(reader.workspace ? { workspace: reader.workspace } : {}), ...(reader.routine !== undefined ? { routine: reader.routine } : {}) }, thread, pull)
 }
 
-/** What a list leaves out, a line a job and never a thread: the job and why its threads are not there (work/scope.ts `readRefusal`). */
+/** What a list or a search leaves out, a line a job and never a thread: the job and why its threads are not there (work/scope.ts `readRefusal`). */
 export function keptLines(answers: readonly ReadAnswer[]): string[] {
   const jobs = new Map<string, { n: number; line: string }>()
   for (const a of answers) {
@@ -62,7 +62,7 @@ export function keptLines(answers: readonly ReadAnswer[]): string[] {
     if (had) had.n++
     else jobs.set(a.job, { n: 1, line: readRefusal(a) })
   }
-  return [...jobs.values()].map(({ n, line }) => `${n === 1 ? '1 thread' : `${n} threads`} not listed: each ${line}.`)
+  return [...jobs.values()].map(({ n, line }) => `${n === 1 ? '1 thread' : `${n} threads`} left out: each ${line}.`)
 }
 
 /** The column a reader reads in: a box thread is his, as the giver's window is. */
@@ -266,7 +266,7 @@ export class FleetThreads {
       const { seen, kept } = await this.seen(reader, args.linkId, FLEET_LIST_MAX)
       return { op: 'list', rows: seen.map(([s, r]) => this.row(s, r)), missed: [], ...(kept.length ? { kept } : {}) }
     }
-    const { seen } = await this.seen(reader, null)
+    const { seen, kept } = await this.seen(reader, null)
     const byId = new Map(seen.map(([s, r]) => [s.id, [s, r] as const]))
     const found = byId.size ? await this.deps.search(args.query, [...byId.keys()]) : []
     const hits = found.slice(0, FLEET_HITS_MAX).flatMap((h): FleetHit[] => {
@@ -275,7 +275,7 @@ export class FleetThreads {
       const [s, r] = got
       return [{ threadId: this.id(s), host: this.deps.environmentId, hostName: this.deps.hostName(this.deps.environmentId), title: s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof r === 'object' ? { job: materialLineOf(r.job) } : {}) }]
     })
-    return { op: 'search', hits, missed: [] }
+    return { op: 'search', hits, missed: [], ...(kept.length ? { kept } : {}) }
   }
 
   /**
@@ -349,12 +349,12 @@ export class FleetThreads {
         }
       })
     ])
+    const kept = [...new Set(answers.flatMap((a) => (a?.op === 'list' || a?.op === 'search' ? (a.kept ?? []) : [])))]
     if (args.op === 'list') {
       const rows = answers.flatMap((a) => (a?.op === 'list' ? a.rows : []))
-      const kept = [...new Set(answers.flatMap((a) => (a?.op === 'list' ? (a.kept ?? []) : [])))]
       return { op: 'list', rows: rows.sort((a, b) => b.updated.localeCompare(a.updated)), missed, ...(kept.length ? { kept } : {}) }
     }
     const hits = answers.flatMap((a) => (a?.op === 'search' ? a.hits : []))
-    return { op: 'search', hits: hits.sort((a, b) => b.at.localeCompare(a.at)).slice(0, FLEET_HITS_MAX * 2), missed }
+    return { op: 'search', hits: hits.sort((a, b) => b.at.localeCompare(a.at)).slice(0, FLEET_HITS_MAX * 2), missed, ...(kept.length ? { kept } : {}) }
   }
 }

@@ -193,7 +193,7 @@ import { LinkStart } from './remote/linkStart'
 import type { HardwareSaid, IdentityCheck } from '@shared/hardware'
 import { handlePeerPull, macWriteStages } from './macWriteStage'
 import { MacBridge, handleMacBridge } from './remote/macBridge'
-import { CLEAN_START_PREFIX, CrossHostThreads } from './remote/crossHostThreads'
+import { CrossHostThreads } from './remote/crossHostThreads'
 import { hostOffers } from './remote/hostOffers'
 import { LINK_STEPS, LinkRefusals, badRequestWords, methodWord } from './remote/linkRefusals'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
@@ -260,7 +260,7 @@ import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
 import { FleetThreads, boundBoxOf, type FleetPeer } from './fleet/threads'
-import { KeptJobs, setReadGate } from './fleet/keptJobs'
+import { keptLineOf, KeptJobs, LINE_PREFIX, setReadGate } from './fleet/keptJobs'
 import { BranchClaimer, FleetClaims } from './fleet/claims'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
@@ -2109,7 +2109,7 @@ export async function startServer(
       return answer.kept
     },
     mailChat: (id) => narrowedAbove(id, db),
-    startedClean: (id) => store.getSetting(`${CLEAN_START_PREFIX}${id}`) !== null
+    lineKept: (id) => keptLineOf(store.getSetting(`${LINE_PREFIX}${id}`))
   })
   setReadGate(keptJobs)
   const fleetClaims = isHeadless() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null

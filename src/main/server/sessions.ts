@@ -266,7 +266,8 @@ import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
+import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -6694,8 +6695,8 @@ export class SessionRegistry {
         // A seed a thread picked (app_start_thread's seedThreadIds) is what the reach rule gives THIS thread, its
         // recipient (work/scope.ts `reach`): its state alone writes nothing and names nothing; a Work thread's words
         // come under the material line. His own attachments keep the owner's rule.
-        // A grant for a job on another host is confirmed with that host first (A R9-S2). Read every Work thread gives
-        // no seed: the starter chose it, and a starter without the switch would carry Work words in through it.
+        // A grant for a job on another host is confirmed with that host first (A R9-S2). It asks the links alone, not the
+        // wider read rule (`readAnswer`): the starter chose the seed, not this thread.
         const seen = opts?.by?.kind === 'thread' ? await reachConfirmed(this.scopeFacts(), { session: meta }, refMeta, this.linkPull) : 'words'
         if (this.closed) return 'failed'
         if (seen === 'state') {
@@ -8863,6 +8864,7 @@ export class SessionRegistry {
       this.passActive.delete(id)
       this.stopping.delete(id)
       this.store.setSetting(`${STOP_MARK}${id}`, null)
+      this.store.setSetting(`${LINE_PREFIX}${id}`, null)
       this.stopBooting.delete(id)
       this.pendingReboot.delete(id)
       this.pendingApprovals.delete(id)
@@ -8930,6 +8932,21 @@ export class SessionRegistry {
     return () => this.movedListeners.delete(listener)
   }
 
+  /** Before a tree goes: each thread it leaves behind that one of its threads started keeps whether a routine stood
+   *  above that starter (work/scope.ts `routineMayRun`), so a deleted master costs its threads no read. */
+  private keepLines(all: readonly SessionMeta[], sessionId: string): void {
+    const going = new Set([sessionId])
+    for (let size = 0; size !== going.size; ) {
+      size = going.size
+      for (const s of all) if (s.parentId && going.has(s.parentId)) going.add(s.id)
+    }
+    for (const s of all) {
+      if (going.has(s.id) || !s.startedBy || !going.has(s.startedBy)) continue
+      const line: KeptLine = routineMayRun(this.scopeFacts(), s.startedBy) ? 'routine' : 'clean'
+      this.store.setSetting(`${LINE_PREFIX}${s.id}`, line)
+    }
+  }
+
   async delete(sessionId: string): Promise<void> {
     // Same Stop-first rule as archive: interrupt the whole subtree while
     // the rows still exist, so no harness keeps executing (or spawning)
@@ -8946,6 +8963,7 @@ export class SessionRegistry {
     const all = this.store.listSessions()
     const root = all.find((s) => s.id === sessionId)
     if (root) await this.keepResources(sessionId, !!root.isMaster)
+    if (root) this.keepLines(all, sessionId)
     const ids = this.store.deleteSessionTree(sessionId)
     this.store.clearResumeAfterBoot(ids)
     this.store.setSetting(masterDeclinedKey(sessionId), null)
