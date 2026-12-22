@@ -620,11 +620,8 @@ export function wireJobOf(facts: ScopeFacts, session: SessionMeta): { sector: st
 /** Whether two threads inside the fence carry the very same job, or are both Work Chats, in none (`oneJob` tells two
  *  marked threads apart, and no more: the rest of its line is the fence's). */
 export function sameJob(facts: ScopeFacts, a: SessionMeta, b: SessionMeta): boolean {
-  if (!fencedSession(a) || !fencedSession(b)) return false
-  const [x, y] = [jobOfThread(facts, a).job, jobOfThread(facts, b).job]
-  if (x && y) return sameKeptJob(x, y)
   const chat = (s: SessionMeta): boolean => sessionScopeOf(s) === 'work' && workHomeOfSession(facts, s) === 'chat'
-  return !x && !y && chat(a) && chat(b)
+  return sameJobThreads(facts, a, b) || (chat(a) && chat(b))
 }
 
 /** Why a Work thread may not reach `other`, in the words a model reads. */
