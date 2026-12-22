@@ -1088,7 +1088,7 @@ describe('PushCoalescer: a second of status pushes', () => {
         c.push({ push: 'session', session: meta(id, { status: 'running', activity: moved ? `Step ${ms}` : `Step ${ms - 70}` }) })
       }
       // A board line every 25 ms, as a window on a master's board gets: it goes at once and flushes what waits.
-      if (ms % 25 === 0) c.push({ push: 'board-seen', masterId: 'm', seen: ms })
+      if (ms % 25 === 0) c.push({ push: 'board-seen', masterId: 'm', seen: { at: ms, lookedAt: ms } })
       // A status row of one thread now and then: its meta rides ahead of it.
       if (ms % 130 === 0) c.push({ push: 'event', row: { sessionId: 't0', seq: ms + 1, ts: ms, event: { type: 'status', status: 'running' } } })
       vi.advanceTimersByTime(1)
