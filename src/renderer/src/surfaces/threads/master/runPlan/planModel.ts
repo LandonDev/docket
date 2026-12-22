@@ -179,7 +179,8 @@ export function placedByLoad(thread: PlanThread): boolean {
 }
 
 function threadRow(thread: PlanThread, host: HostThread | undefined, byId: ReadonlyMap<string, PlanThread>, facts: PlanFacts): ThreadRow {
-  const ran = thread.runs?.at(-1)?.host ?? thread.starting?.host;
+  // Where it runs is known once it has run: a start under way has not been placed yet.
+  const ran = thread.runs?.at(-1)?.host;
   const waits = (thread.after ?? []).flatMap((id) => {
     const other = byId.get(id);
     return other && live(other) ? [other.title] : [];
@@ -207,7 +208,7 @@ function threadRow(thread: PlanThread, host: HostThread | undefined, byId: Reado
 }
 
 /** What a master's change moved on a thread he approved, each with the value he approved, in words. */
-function changedWords(thread: PlanThread, facts: PlanFacts): string[] {
+export function changedWords(thread: PlanThread, facts: PlanFacts): string[] {
   const mark = thread.changed;
   if (!mark) return ["changed since your Start"];
   const was = mark.was as Record<string, unknown>;

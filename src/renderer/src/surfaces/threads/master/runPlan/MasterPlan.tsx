@@ -30,13 +30,16 @@ export function computerNamer(
   masterHost: string,
   environments: readonly { id: string; name: string; platform?: string }[],
   balance = false,
+  /** The window's environment a computer's real id names (store.ts `attachedEnvironmentFor`): this window's own
+   *  computer is listed as `local`, and a build the app placed on it is recorded under its real id. */
+  attached: (hostId: string) => string | undefined = () => undefined,
 ): (computer: string | undefined, placed?: boolean) => Computer {
   return (computer, placed) => {
     if (computer === "any" || (balance && placed && !computer)) return { key: "any", name: "Docket picks", glyph: null };
     if (computer === "mac") return { key: "mac", name: "A Mac", glyph: "mac" };
     // `here` is the master's own computer, as naming none is.
     const id = !computer || computer === "here" || computer === "box" ? (computer === "box" ? (environments.find((e) => hostKind(e.platform) === "server")?.id ?? masterHost) : masterHost) : computer;
-    const env = environments.find((e) => e.id === id);
+    const env = environments.find((e) => e.id === id) ?? environments.find((e) => e.id === attached(id));
     return { key: id, name: env?.name ?? "Another computer", glyph: env ? hostKind(env.platform) : null };
   };
 }
@@ -63,7 +66,7 @@ export function MasterPlan({ master, masterHost, steps, held, expected }: { mast
       const status = statusOf.get(sessionId);
       return status ? liveOf(threadStateOf(status as SessionStatus, { settled: true })) : null;
     };
-    return { recipe: rules?.recipe ?? {}, review: rules?.review ?? null, steps, computerOf: computerNamer(masterHost, environments, balance), stateOf };
+    return { recipe: rules?.recipe ?? {}, review: rules?.review ?? null, steps, computerOf: computerNamer(masterHost, environments, balance, (id) => sessionStore.attachedEnvironmentFor(id)), stateOf };
   }, [master, steps, masterHost, environments, sessions, states, balance]);
   if (!master) return null;
   return <RunPlanCard store={store} facts={facts} held={held} expected={expected} />;
