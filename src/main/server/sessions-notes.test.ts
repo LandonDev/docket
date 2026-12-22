@@ -186,8 +186,7 @@ describe('the reminder after a commit', () => {
     await flush()
     edit('e2')
     settle()
-    await flush()
-    expect(sends.at(-1)).toContain('<turn-pass>')
+    await expect.poll(() => sends.at(-1)).toContain('<turn-pass>')
   })
 
   it("his Pause while the driver prepares the reminder's text: nothing goes, no marker; his Resume sends it, with no new turn (R2-S6)", async () => {

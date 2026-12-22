@@ -302,6 +302,22 @@ describe('WipRefs', () => {
     expect(ran.some((a) => a.includes('pack-objects'))).toBe(true)
   })
 
+  it('two first snapshots set up the shared mirror once', async () => {
+    let starts = 0
+    const mirror = new WipMirror({
+      root: join(root, 'data', 'wip'),
+      checkoutOf: () => box,
+      git: (cwd, args, opts) => {
+        if (args[0] === 'rev-parse') starts++
+        return wipGit(cwd, args, opts)
+      }
+    })
+    const paths = await Promise.all([mirror.mirrorOf('proj'), mirror.mirrorOf('proj')])
+    expect(paths).toEqual([mirrorRepo(), mirrorRepo()])
+    expect(starts).toBe(1)
+    expect(inMirror('config', 'gc.pruneExpire')).toBe('1.day.ago')
+  })
+
   it(`runs at most ${WIP_AT_ONCE} snapshots at once, and every settle is still sent`, async () => {
     write(join(work, 'a.txt'), 'two\n')
     const mirror = mirrorFor()

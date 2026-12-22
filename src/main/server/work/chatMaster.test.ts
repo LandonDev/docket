@@ -30,6 +30,8 @@ const emits = new Map<string, (e: AgentEvent) => void>()
 const sends = new Map<string, string[]>()
 /** Host lines the registry put into a live turn (DriverHandle.whisper). */
 const whispers = new Map<string, string[]>()
+// A generated chat title otherwise starts a real CLI that can outlive the scratch home.
+vi.mock('../drivers/title', () => ({ generateTitle: async () => null }))
 vi.mock('../drivers', () => {
   const fake = (id: string) => ({
     id,

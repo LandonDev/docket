@@ -9529,7 +9529,7 @@ export class SessionRegistry {
       if (this.store.getSetting(QUIET_AWAY_PREFIX + id) !== null) this.store.setSetting(QUIET_AWAY_PREFIX + id, null)
       this.setUnreported(id, false)
       this.unreportedIds.delete(id)
-      for (const facts of [this.awayToldAs, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
+      for (const facts of [this.awayToldAs, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.plainTold, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
       const meta = all.find((s) => s.id === id)
       if (meta) removeMirror(this, meta) // mirrors die with the thread
       if (meta) sweepThreadAttachments(meta) // and so do its uploaded attachments

@@ -393,7 +393,7 @@ describe('room the host can vouch for', () => {
     expect(continues().map((s) => s.id)).toEqual([id])
   })
 
-  it('a Fable stop goes on as Opus 5.5 only after a read of the Opus route made after the stop (R2-O3)', async () => {
+  it('a Fable stop goes on as Opus 5.6 only after a read of the Opus route made after the stop (R2-O3)', async () => {
     windows = { a: [{ label: '5h', usedPercent: 10 }, { label: 'Weekly', usedPercent: 40 }, { label: 'Fable', usedPercent: 100, resetsAt: 1_800_000_000_000 + 99 * HOUR }] }
     await open(['a'])
     const id = await started('claude-fable-5-1')
@@ -413,7 +413,7 @@ describe('room the host can vouch for', () => {
     await svc.rebuildNow()
     await registry.resumer.tick()
     await settle()
-    expect(registry.get(id)?.model).toBe('claude-opus-5-5')
+    expect(registry.get(id)?.model).toBe('claude-opus-5-6')
     expect(continues().map((s) => s.id)).toEqual([id])
   })
 

@@ -94,6 +94,9 @@ beforeEach(async () => {
   marked = []
   refusing = new Set()
   now = Date.UTC(2026, 11, 18, 16, 29)
+  // Failure classification and the words the master hears use the wall clock too.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(now)
   root = await mkdtemp(join(tmpdir(), 'tc-dec18-'))
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
@@ -104,6 +107,7 @@ beforeEach(async () => {
   registry.setLimitSettings({ resume: true, fableFallback: false })
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await registry.close()
   db.close()
   await rm(root, { recursive: true, force: true })
@@ -219,6 +223,7 @@ describe('a resume that does not go in', () => {
     expect(registry.resumesItself(b.id)).toBe(true)
     // The next try, its clock run, takes SPARE, and goes in.
     now += 10 * 60_000
+    vi.setSystemTime(now)
     await registry.resumer.tick()
     await sleep(50)
     expect(registry.get(b.id)!.account).toBe(SPARE)

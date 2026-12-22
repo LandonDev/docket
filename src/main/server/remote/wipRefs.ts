@@ -230,6 +230,7 @@ export class WipMirror {
   private readonly outgoing = new Map<string, Outgoing>()
   /** Each project's mirror as last made, by the checkout it borrows from: a settle asks no git to find it again. */
   private readonly mirrors = new Map<string, { checkout: string; dir: string }>()
+  private readonly preparing = new Map<string, Promise<string | null>>()
   private readonly git: WipGit
 
   constructor(private readonly deps: WipMirrorDeps) {
@@ -243,10 +244,27 @@ export class WipMirror {
 
   /** The mirror's path for a project, made (or its alternates refreshed) now; null when the box has no checkout of it. */
   async mirrorOf(project: string): Promise<string | null> {
+    // Two first snapshots can race git init and its config lock. Only setup
+    // needs to wait. Check the current checkout again once the writer finishes.
+    const pending = this.preparing.get(project)
+    if (pending) {
+      await pending
+      return this.mirrorOf(project)
+    }
     const checkout = this.deps.checkoutOf(project)
     if (!checkout || !existsSync(checkout)) return null
     const known = this.mirrors.get(project)
     if (known?.checkout === checkout && existsSync(join(known.dir, 'HEAD'))) return known.dir
+    const making = this.prepareMirror(project, checkout)
+    this.preparing.set(project, making)
+    try {
+      return await making
+    } finally {
+      this.preparing.delete(project)
+    }
+  }
+
+  private async prepareMirror(project: string, checkout: string): Promise<string | null> {
     const common = await maybe(this.git, checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
     if (!common) return null
     const dir = join(this.deps.root, `${project.replace(/[^A-Za-z0-9_-]/g, '_')}.git`)

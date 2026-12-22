@@ -650,12 +650,16 @@ describe('the mirror is a read (A R8-S1)', () => {
     }
     // b's folder refuses the removal.
     chmodSync(join(b, '.temp-code', 'threads'), 0o555)
+    const real = vi.mocked(readdir).getMockImplementation()!
+    let go!: () => void
+    const gate = new Promise<void>((r) => (go = r))
     try {
       // a's first folder read waits for the test: its clearing is still under way.
-      let go!: () => void
-      const gate = new Promise<void>((r) => (go = r))
-      const real = vi.mocked(readdir).getMockImplementation()!
-      vi.mocked(readdir).mockImplementationOnce((async (...args: Parameters<typeof readdir>) => (await gate, real(...args))) as never)
+      // Either checkout can finish its initial stat first.
+      vi.mocked(readdir).mockImplementation((async (...args: Parameters<typeof readdir>) => {
+        if (String(args[0]) === join(a, '.temp-code', 'threads')) await gate
+        return real(...args)
+      }) as never)
       const pass = clearFencedMirrors(reg as never)
       // A start while the pass runs waits on its checkout: past its wait, it is refused, naming that checkout.
       expect(await fencedClearOf([a], 10)).toMatch(new RegExp(`^refused: ${a} still holds old Work copies`))
@@ -672,6 +676,8 @@ describe('the mirror is a read (A R8-S1)', () => {
       expect(await fencedClearOf([b])).toBeNull()
       expect(existsSync(join(b, '.temp-code', 'threads', 'mark2-export.md'))).toBe(false)
     } finally {
+      go()
+      vi.mocked(readdir).mockImplementation(real)
       chmodSync(join(b, '.temp-code', 'threads'), 0o755)
     }
   })

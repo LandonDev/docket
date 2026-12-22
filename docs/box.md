@@ -7466,7 +7466,9 @@ waiting or watching into idle, done, error, stopped or paused, after 2 s
 of quiet), its host sends the box the thread's tree as it stands, kept as
 `refs/docket/wip/<thread>` in one bare mirror per linked project under the
 box's data folder (`<dataDir>/wip/<linkId>.git`; a box thread's own
-project by its id). A thread on the box writes its mirror directly; a Mac
+project by its id). Concurrent snapshots of one project share the first
+mirror setup so only one writes its Git config. A thread on the box writes
+its mirror directly; a Mac
 or PC sends over the peer link with `wip.put`, which the box takes only
 from the socket the sender registered on (src/main/server/remote/wipRefs.ts,
 src/shared/contract-wip.ts). Nothing goes to origin. A thread whose

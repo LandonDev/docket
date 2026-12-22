@@ -120,6 +120,7 @@ describe("a subagent's brief on the spawn path", () => {
     const sent: { title?: string; task: string }[] = []
     setCrossHostAgents({
       children: () => [],
+      spawnedTotal: () => 0,
       spawn: async (_caller: SessionMeta, _env: string, specs: { title?: string; task: string }[]) => (sent.push(...specs), specs.map((s, i) => ({ agentId: `far${i}`, title: s.title ?? '', cwd: '/x', host: 'box' })))
     } as unknown as CrossHostAgents)
     await spawn({ task: 'Build it there.', title: 'Build the importer (25m)', environmentId: `env_${'b'.repeat(22)}` })
