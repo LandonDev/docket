@@ -176,6 +176,10 @@ describe.skipIf(process.platform === 'win32')('the driver\'s seam', () => {
     const r = claudeSkillRootFor({ workspaceId: 'w1', projectId: null, cwd: tmp })!
     expect(r).toEqual({ dir: join(root, CLAUDE_ROOTS, 'ws-w1'), workspaceId: 'w1' })
     expect(readdirSync(join(r.dir, 'skills'))).toEqual(['alpha'])
+    // a Work thread's root and a job's thread's root of the same scope
+    const fenced = (['work', 'job'] as const).map((kind) => claudeSkillRootFor({ workspaceId: 'w1', projectId: null, cwd: tmp, scope: 'work' }, kind)!.dir)
+    expect(fenced).toEqual([join(root, 'claude-config-work', 'ws-w1'), join(root, 'claude-config-job', 'ws-w1')])
+    for (const dir of fenced) expect(readdirSync(join(dir, 'skills')), dir).toEqual(['alpha'])
     expect(claudeSkillsGeneration('w1')).toBe(gen)
     expect(claudeGenerationOfRoot(r.dir)).toBe(gen)
     expect(claudeGenerationOfRoot('/elsewhere/ws-w1')).toBeNull()
@@ -183,6 +187,8 @@ describe.skipIf(process.platform === 'win32')('the driver\'s seam', () => {
     gen = join(root, 'claude', 'ws-w1@bbbbbbbbbbbb')
     moved!('claude', 'ws-w1', gen)
     expect(readdirSync(join(r.dir, 'skills')).sort()).toEqual(['alpha', 'beta'])
+    // a skill added reaches a running thread on either fenced root too
+    for (const dir of fenced) expect(readdirSync(join(dir, 'skills')).sort(), dir).toEqual(['alpha', 'beta'])
     // Another provider's move relinks nothing.
     pointAt('ws-w1', 'ws-w1@cccccccccccc', ['alpha'])
     moved!('codex', 'ws-w1', gen)

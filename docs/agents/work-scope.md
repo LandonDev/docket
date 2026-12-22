@@ -415,8 +415,9 @@ the thread mounts is in the options:
   thread's own servers lists that tool by its whole name, read from the
   server's live registry, and it denies `WORK_DENIED_TOOLS`: `CronCreate`,
   `CronDelete`, `CronList`, `RemoteTrigger`, `ScheduleWakeup`,
-  `SendMessage`, `ListAgents`. A hook runs in every permission mode. It
-  does not rest on the configuration above.
+  `SendMessage`, `ListAgents`; a job's thread keeps the four timers of
+  that list ("The settings folder" below). A hook runs in every
+  permission mode. It does not rest on the configuration above.
 - The same built-ins in `disallowedTools`.
 - `WORK_STANDING_RULE` appended to the system prompt.
 

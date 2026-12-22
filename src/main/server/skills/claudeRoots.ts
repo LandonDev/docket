@@ -76,8 +76,8 @@ export const CLAUDE_WORK_SETTINGS = { disableClaudeAiConnectors: true } as const
 // works there, a rule he allowed or denied holds, and his word on commit
 // trailers is read. What a tool or an instruction could ride in on stays out
 // as before: his hooks, his plugins (and their servers), his env and every
-// MCP key. A narrowed thread (a mail chat), a reviewer and a thread whose job
-// cannot be named keep the bare Work root.
+// MCP key. A narrowed thread (a mail chat), a reviewer, a review seat, a
+// model-test attempt and the sister keep the bare Work root.
 
 /** Where the job roots live, one per skills scope. */
 export const CLAUDE_JOB_ROOTS = 'claude-config-job'
@@ -399,7 +399,7 @@ export function configureClaudeSkillRoots(cfg: ClaudeSkillRootsConfig | null): v
   const off = cfg.pointers.onMoved((provider, scope) => {
     if (provider !== 'claude') return
     try {
-      for (const base of [CLAUDE_ROOTS, CLAUDE_WORK_ROOTS]) relinkClaudeSkills(join(cfg.root, base, scope), join(cfg.root, 'claude', SCOPE_DIR, scope), undefined, cfg.log)
+      for (const base of [CLAUDE_ROOTS, CLAUDE_WORK_ROOTS, CLAUDE_JOB_ROOTS]) relinkClaudeSkills(join(cfg.root, base, scope), join(cfg.root, 'claude', SCOPE_DIR, scope), undefined, cfg.log)
     } catch (err) {
       ;(cfg.log ?? defaultLog)(`claude ${scope}: relink failed: ${err instanceof Error ? err.message : String(err)}`)
     }
