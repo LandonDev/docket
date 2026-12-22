@@ -5523,6 +5523,29 @@ export class SessionRegistry {
     return stamped
   }
 
+  /**
+   * Whether a Work thread of the kind can start a project thread in the repo it names, here and now: what a project
+   * thread's birth and every later spawn ask (`projectSites.confirm`: the job's row, its sector, its live link to the
+   * repo, and this computer signed in for the job). False where that fails, so the start is the older marked thread,
+   * as it was before the kind, and an unlinked repo is refused by the same rule as before. True where the start is no
+   * Work thread's into a repo, and where nothing here confirms project threads (Work's stand-in calls not mounted).
+   */
+  private async kindStartReady(starterId: string, project: ProjectMeta | null, workspace: WorkspaceMeta | null): Promise<boolean> {
+    const starter = this.store.getSession(starterId)
+    if (!starter || sessionScopeOf(starter) !== 'work' || !this.projectSites) return true
+    const facts = this.scopeFacts()
+    const job = workHomeOfSession(facts, starter)
+    const named = project ? this.store.listWorkspaces().find((w) => w.id === project.workspaceId) : workspace
+    if (typeof job === 'string' || !job.sector || !named || workspaceKindOf(named) === 'work') return true
+    const born = { ...starter, scope: 'code' as const, projectId: project?.id ?? null, workspaceId: named.id, linkFrom: { host: hostOf(facts), workspaceId: job.id, by: 'thread' as const, projectSector: job.sector } }
+    try {
+      await this.projectSites.confirm(born)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /** His switch for a job moved (his press at its home, or a stand-in hearing a new word): what a live harness of its
    *  threads took at spawn follows at its next turn start, never mid-turn (`pendingReboot`). */
   kindChanged(jobId: string): void {
@@ -5751,8 +5774,11 @@ export class SessionRegistry {
       facts.host = site.from.host
       facts.links = () => site.links
     }
-    // A start from a thread of the kind reads his flip afresh first: turned off, the start is the older marked thread.
-    if (params.startedBy && !params.parentId) await this.kindLiveNow(params.startedBy)
+    // A start from a thread of the kind reads his switch afresh first: turned off, the start is the older marked thread.
+    // So is one whose job this computer cannot answer for now (`kindStartReady`): the kind refuses no start the older
+    // kind made. Only this create reads the kind as off; the starter stays what it is.
+    if (params.startedBy && !params.parentId && (await this.kindLiveNow(params.startedBy)) && !(await this.kindStartReady(params.startedBy, project ?? null, workspace ?? null)))
+      facts.oneKind = () => false
     const stamped = stampScope(facts, {
       inherited: internal.linkFrom,
       asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },

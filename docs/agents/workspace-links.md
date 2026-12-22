@@ -1014,7 +1014,9 @@ stamp. One part is fixed at a harness's spawn: a Claude project thread's repo fi
    `scopeAtBirth`: `linkFrom` with `projectSector`), so the child has the job's Work tools and the code tools, its
    sends held for his press (`projectPressRequired`). With the kind off the start is the older marked thread (code
    tools alone). Only on the job's live link with its sector (`linkedJob`); an unlinked repo is refused as before.
-   Never in Purdue. Its first message opens by saying a thread started it and that its task is material, not his words
+   Never in Purdue. The kind refuses no start the older kind made: where this computer cannot answer for the job now
+   (what a project thread's birth asks, `projectSites.confirm`: LifeOS signed out here, the job's home out of reach),
+   the start is the older marked thread (sessions.ts `kindStartReady`), and the starter stays the kind. Its first message opens by saying a thread started it and that its task is material, not his words
    (work/preamble.ts `linkPreambleHead`, `fromThread`); a project thread his own press makes does not.
 2. **A master holds any mix of its own job.** `batchMayHold` (scope.ts): a master of the kind holds every fenced
    thread of its own job (`fencedJobOf`: a Work thread's home, a marked thread's link): Work threads, project and

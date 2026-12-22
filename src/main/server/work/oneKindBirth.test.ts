@@ -217,6 +217,35 @@ describe('the kind a thread is born with', () => {
     expect([live(a.id), live(b.id)]).toEqual([true, false])
   })
 
+  it('its start into a linked repo is a project thread of its job; where this computer cannot answer for the job it is the older marked thread, never a refusal', async () => {
+    const cosmic = await job('cosmic')
+    const { plain } = await linkedRepo(cosmic, 'cosmic')
+    const w = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    const started = async () => registry.get((await registry.create({ ...plain, startedBy: w.id })).id)!
+    const first = await started()
+    expect(first.linkFrom).toMatchObject({ workspaceId: cosmic, by: 'thread', projectSector: 'cosmic' })
+    expect(oneKindOf(first.id)).toBe(true)
+    // LifeOS signed out on this computer, or the job's home out of reach: what a project thread's birth asks fails here
+    const asked = vi.fn(async () => {
+      throw new Error('Sign in to LifeOS on this computer to run this job.')
+    })
+    registry.projectSites = { confirm: asked } as never
+    const older = await started()
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(older.linkFrom).toMatchObject({ workspaceId: cosmic, by: 'thread' })
+    expect(older.linkFrom?.projectSector).toBeUndefined()
+    expect(oneKindOf(older.id)).toBe(false)
+    // the starter is still the kind, and the next start is a project thread again once the job answers
+    expect(oneKindOf(w.id)).toBe(true)
+    registry.projectSites = { confirm: async () => undefined } as never
+    expect((await started()).linkFrom?.projectSector).toBe('cosmic')
+    // a repo no link of the job names is refused as before, whatever the job answers
+    const loose = join(root, 'loose')
+    mkdirSync(loose, { recursive: true })
+    const other = await registry.createWorkspace(loose, 'Loose')
+    await expect(registry.create({ threadType: 'chat', workspaceId: other.id, startedBy: w.id })).rejects.toThrow(/not linked/i)
+  })
+
   it('a subagent takes the kind from his switch as it is now, never from a stamp its parent lacked', async () => {
     const cosmic = await job('cosmic')
     const born = await registry.create({ threadType: 'chat', workspaceId: cosmic })

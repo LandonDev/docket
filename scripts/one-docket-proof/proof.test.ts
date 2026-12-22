@@ -66,6 +66,38 @@ describe('box proof', () => {
     for (const n of [NaN, 0, minimum - 1]) expect(() => space(n, 0, 0)).toThrow()
   })
 
+  it("moves a thread's own mark to the copy's id with the links, and leaves another computer's mark alone", () => {
+    const db = new DatabaseSync(':memory:')
+    pendingDatabase(db)
+    db.exec(`ALTER TABLE sessions ADD COLUMN link_from TEXT;
+      UPDATE sessions SET link_from='{"host":"box","workspaceId":"job","by":"thread","projectSector":"garden"}' WHERE status='idle';
+      UPDATE sessions SET link_from='{"host":"mac","workspaceId":"job","by":"thread"}' WHERE status='running';`)
+    settle(db, 'box', 'copy')
+    const hosts = db.prepare("SELECT json_extract(link_from,'$.host') host, json_extract(link_from,'$.projectSector') sector, count(*) n FROM sessions WHERE link_from IS NOT NULL GROUP BY 1,2 ORDER BY 1").all()
+    expect(hosts).toEqual([
+      { host: 'copy', sector: 'garden', n: 1 },
+      { host: 'mac', sector: null, n: 1 }
+    ])
+    db.close()
+  })
+
+  it('closes a review that was mid-round or waiting when the copy was taken: none parks a report at boot', () => {
+    const db = new DatabaseSync(':memory:')
+    pendingDatabase(db)
+    db.exec(`CREATE TABLE reviews (id TEXT PRIMARY KEY, state TEXT NOT NULL, ended_at INTEGER);
+      INSERT INTO reviews VALUES ('reading', 'reading', NULL), ('waiting', 'waiting', NULL), ('passed', 'passed', 5), ('stopped', 'stopped', 6);`)
+    settle(db, 'box', 'copy')
+    const rows = db.prepare('SELECT id, state, ended_at IS NOT NULL ended FROM reviews ORDER BY id').all()
+    expect(rows).toEqual([
+      { id: 'passed', state: 'passed', ended: 1 },
+      { id: 'reading', state: 'stopped', ended: 1 },
+      { id: 'stopped', state: 'stopped', ended: 1 },
+      { id: 'waiting', state: 'stopped', ended: 1 }
+    ])
+    expect(db.prepare("SELECT ended_at FROM reviews WHERE id = 'passed'").get()).toEqual({ ended_at: 5 })
+    db.close()
+  })
+
   it('removes pending work, strips copied secrets and maps only local links', () => {
     const db = new DatabaseSync(':memory:')
     const clear = pendingDatabase(db)
