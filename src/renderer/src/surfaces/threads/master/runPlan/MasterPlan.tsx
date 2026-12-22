@@ -23,7 +23,8 @@ export function computerNamer(masterHost: string, environments: readonly { id: s
   return (computer) => {
     if (computer === "any") return { key: "any", name: "Docket picks", glyph: null };
     if (computer === "mac") return { key: "mac", name: "A Mac", glyph: "mac" };
-    const id = !computer || computer === "box" ? (computer === "box" ? (environments.find((e) => hostKind(e.platform) === "server")?.id ?? masterHost) : masterHost) : computer;
+    // `here` is the master's own computer, as naming none is.
+    const id = !computer || computer === "here" || computer === "box" ? (computer === "box" ? (environments.find((e) => hostKind(e.platform) === "server")?.id ?? masterHost) : masterHost) : computer;
     const env = environments.find((e) => e.id === id);
     return { key: id, name: env?.name ?? "Another computer", glyph: env ? hostKind(env.platform) : null };
   };
