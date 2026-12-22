@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { CanvasSource } from './canvas'
 import type { HostId, SectorKey } from './ids'
+import { ONE_KIND_WITHHELD } from './oneKind'
 
 /**
  * What a Work thread may reach: its workspace, its sector and its host.
@@ -62,18 +63,10 @@ export interface WorkspaceWorkSettings {
    */
   keepThreads?: boolean
 }
-/** The jobs whose threads are never the one kind, whose switch is not offered and whose stored value is never read: in
- *  Purdue only his own press makes a project thread (main work/scope.ts, the `fromJob` start), and the kind would let a
- *  thread start one. A rule of the university's, kept by sector. */
-export const ONE_KIND_WITHHELD: readonly string[] = ['purdue']
+export { ONE_KIND_WITHHELD, oneKindFor, oneKindOn } from './oneKind'
 /** Whether a job keeps its threads to itself: his choice, else on for a job with its own rules (Purdue) alone. */
 export const keepsThreads = (settings: Pick<WorkspaceWorkSettings, 'keepThreads'>, sector: string | null | undefined): boolean =>
   settings.keepThreads ?? ONE_KIND_WITHHELD.includes(sector ?? '')
-/** Whether one kind of thread is on in a job's settings: on unless he stored off. Settings that could not be read are the default. */
-export const oneKindOn = (settings: Pick<WorkspaceWorkSettings, 'oneKind'> | null | undefined): boolean => settings?.oneKind !== false
-/** `oneKindOn` for a job by its sector: never in a withheld one. */
-export const oneKindFor = (sector: string | null | undefined, settings: Pick<WorkspaceWorkSettings, 'oneKind'> | null | undefined): boolean =>
-  !ONE_KIND_WITHHELD.includes(sector ?? '') && oneKindOn(settings)
 export const WorkspaceWorkSettingsSchema = z.object({
   mayUseDesktop: z.array(z.string()).default([]),
   model: z.string().optional(),

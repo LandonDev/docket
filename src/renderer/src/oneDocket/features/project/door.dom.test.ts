@@ -4,7 +4,7 @@ import { registry } from "../../../lib/connection";
 import { workStartPort, workSwitch } from "../../../lib/workSwitch";
 import { workspaceIdentity } from "../../identity";
 import { flippedJob, oneDoor, startThread } from "./door";
-import { putOneKind, readOneKind, subscribeOneKind } from "./oneKind";
+import { putOneKind, readOneKind, resetOneKindForTest, subscribeOneKind } from "./oneKind";
 
 // The one door of a flipped workspace (docs/agents/one-docket.md) and the flip it reads.
 
@@ -22,18 +22,33 @@ afterEach(() => {
   workSwitch.reset();
 });
 
-it("holds the flip across a reload of the window and tells who listens", () => {
+it("is on until he turns it off, holds his off across a reload of the window and tells who listens", () => {
+  resetOneKindForTest();
   const heard = vi.fn();
   const stop = subscribeOneKind(heard);
+  // No answer read yet, nothing stored: the default, on.
+  expect(readOneKind("job:lab")).toBe(true);
+  putOneKind("job:lab", false);
+  putOneKind("job:lab", false);
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem("docket.oneDocket.oneKind.v1.job:lab")).toBe("0");
+  // A reload of the window: his off is read back from storage.
+  resetOneKindForTest();
   expect(readOneKind("job:lab")).toBe(false);
   putOneKind("job:lab", true);
-  putOneKind("job:lab", true);
-  expect(heard).toHaveBeenCalledTimes(1);
-  expect(localStorage.getItem("docket.oneDocket.oneKind.v1.job:lab")).toBe("1");
+  expect(localStorage.getItem("docket.oneDocket.oneKind.v1.job:lab")).toBeNull();
   stop();
 });
 
-it("leaves New thread to today's door while the workspace is not flipped", () => {
+it("never reads on for a withheld job, whatever its home answered", () => {
+  resetOneKindForTest();
+  expect(readOneKind("job:purdue")).toBe(false);
+  putOneKind("job:purdue", true);
+  expect(readOneKind("job:purdue")).toBe(false);
+});
+
+it("leaves New thread to today's door where he turned one kind of thread off", () => {
+  putOneKind("job:lab", false);
   expect(flippedJob(identity, "job:lab")).toBeUndefined();
   expect(oneDoor(identity, route)).toBe(false);
   putOneKind("job:lab", true);

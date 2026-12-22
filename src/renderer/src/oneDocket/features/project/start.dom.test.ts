@@ -254,18 +254,19 @@ it("gives a job's own draft and a Work Chat no project", async () => {
   }
 });
 
-it("names no project in a thread's head until the workspace is flipped, and tells the head when that changes", async () => {
+it("names no project in a thread's head where he turned one kind of thread off, and tells the head when that changes", async () => {
   const { putOneKind } = await import("./oneKind");
   const { sessionStore } = await import("../../../lib/tcserver/store");
   vi.spyOn(sessionStore, "metaOf").mockReturnValue({ workspaceId: "team", environmentId: "box", projectId: null } as never);
   const p = policy();
   const heard = vi.fn();
   const stop = p.subscribePlace!(heard);
+  putOneKind("job:team", false);
+  expect(heard).toHaveBeenCalledTimes(1);
   expect(p.projectName!("s")).toBeUndefined();
   putOneKind("job:team", true);
-  expect(heard).toHaveBeenCalled();
-  // Flipped, a thread in no project names none: the head keeps the job.
+  expect(heard).toHaveBeenCalledTimes(2);
+  // On, a thread in no project names none: the head keeps the job.
   expect(p.projectName!("s")).toBeUndefined();
-  putOneKind("job:team", false);
   stop();
 });
