@@ -16,7 +16,7 @@ vi.mock("./gitGutter", () => ({ attachGitGutter: () => () => {} }));
 vi.mock("./lsp/idea", () => ({ ensureForModel: () => {} }));
 vi.mock("./DiffSurface", () => ({ DiffSurface: (p: object) => (h.diff(p), null) }));
 vi.mock("./theme", () => ({ monacoReady: async () => {} }));
-vi.mock("./models", () => ({ openFile: async () => ({ model: h.any, state: { pending: false, conflict: null }, onState: () => () => {}, release: () => {} }), saveNow: vi.fn(), saveExplicit: vi.fn(), resolveConflict: vi.fn() }));
+vi.mock("./models", () => ({ openFile: async () => ({ model: h.any, state: { pending: false, conflict: null }, onState: () => () => {}, onExternalChange: () => () => {}, release: () => {} }), saveNow: vi.fn(), saveExplicit: vi.fn(), resolveConflict: vi.fn() }));
 vi.mock("./keys", () => ({ trackEditor: () => () => {} }));
 vi.mock("./monaco", () => ({
   EDITOR_OPTIONS: {},
