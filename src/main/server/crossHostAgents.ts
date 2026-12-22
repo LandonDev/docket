@@ -65,6 +65,7 @@ import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from '
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, placeable, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
+import { numbersOf, pressureWords } from '@shared/hostPressure'
 import { projectPressUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
 
 /**
@@ -579,7 +580,15 @@ export class CrossHostAgents {
     // Only his own computers are ever rows here (`placeable`), before anything is asked of them: a given or managed
     // one is not counted, named or offered.
     const rows = table.hosts.filter((h) => h.environmentId === self || (placeable(h.kind) && reach.has(h.environmentId) && !this.deps.links.refusal(h.environmentId) && holds(h) && start.serves(h.environmentId)))
-    if (rows.length < 2) return null
+    if (rows.length < 2) {
+      // No other computer of his can take it. Said only when this one is itself tight or full: the start stays, and
+      // its answer says the load was seen and why it was not moved.
+      const own = table.hosts.find((h) => h.environmentId === self)
+      if (!own || isOpen(own.facts)) return null
+      const numbers = numbersOf(own.facts)
+      const short = (numbers && pressureWords(numbers)) || 'full'
+      return { host: self, why: `this computer: it is ${short}, and no other computer of his can take this start`, here: true, stays: true }
+    }
     // A burst of starts: each pick counts against a computer's free slots while its threads fact still carries the
     // stamp it had at the pick (it has not said its threads again), a minute at most. The stamp is that computer's
     // own clock and is only ever compared with itself; the minute is this computer's.

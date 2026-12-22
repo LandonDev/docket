@@ -1194,13 +1194,22 @@ async function startThreadAs(
   const balanced = binding ? null : await placeBatchStart(reg, caller, wanted)
   if (balanced?.environmentId) {
     // The app chose that computer, not the caller: a start it refuses (its cap, its fence, a model it dropped since
-    // its catalog came, a link that fell) is no refusal of the call. The start runs here, as if never placed.
-    const there = await startThreadAs(reg, caller, { ...wanted, environmentId: balanced.environmentId, placedBy: balanced.placed }, binding)
-    if (typeof there !== 'string') return there
-    // Taken out of the batch while its answer was on the way: that was his word, and it stays out.
-    if (there.includes(TAKEN_OUT_WORDS)) return there
-    console.log(`[placement] a start placed on ${balanced.environmentId} was not taken there (${there.replace(/\s+/g, ' ').slice(0, 200)}); starting it here`)
-    return startThreadAs(reg, caller, { ...wanted, here: true }, binding)
+    // its catalog came, a link that fell) is no refusal of the call. The next open computer is asked once; then the
+    // start runs here, and its answer says who did not take it.
+    const refusedBy: string[] = []
+    let pick: Awaited<ReturnType<typeof placeBatchStart>> = balanced
+    for (let tries = 0; tries < 2 && pick?.environmentId; tries++) {
+      const there = await startThreadAs(reg, caller, { ...wanted, environmentId: pick.environmentId, placedBy: pick.placed ?? '' }, binding)
+      // Taken out of the batch while its answer was on the way: that was his word, and it stays out.
+      if (typeof there !== 'string' || there.includes(TAKEN_OUT_WORDS)) return there
+      console.log(`[placement] a start placed on ${pick.environmentId} was not taken there (${there.replace(/\s+/g, ' ').slice(0, 200)})`)
+      refusedBy.push(pick.environmentId)
+      pick = tries === 0 ? await placeBatchStart(reg, caller, wanted, refusedBy) : null
+    }
+    const online = crossHost?.hostsOnline?.() ?? []
+    const names = refusedBy.map((id) => online.find((h) => h.id === id)?.name ?? id).join(' and ')
+    const here = await startThreadAs(reg, caller, { ...wanted, here: true }, binding)
+    return typeof here === 'string' ? here : { ...here, placed: `this computer: ${names} did not take the start` }
   }
   const at = wanted.placedBy
     ? { environmentId: wanted.environmentId, placed: wanted.placedBy }
@@ -1254,10 +1263,15 @@ async function startThreadAs(
 export async function placeBatchStart(
   reg: SessionRegistry,
   caller: SessionMeta,
-  wanted: StartThreadArgs
+  wanted: StartThreadArgs,
+  /** Computers that already refused this start: never picked again for it. */
+  except: readonly string[] = []
 ): Promise<{ environmentId: string | undefined; placed?: string } | null> {
   if (!crossHost?.placeBalanced || wanted.here || wanted.placedBy || wanted.environmentId?.trim() || wanted.needs?.length) return null
   if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
+  // Computer use works the screen of the computer its starter is on (a Mac master's computer thread on the box
+  // would have no screen to work): a need of its own, though the call names none.
+  if (wanted.role === 'computer') return null
   if (!balanceOn(reg.getHostSettings?.())) return null
   const callerNow = reg.get(caller.id) ?? caller
   // A build inherits its starter's plan (startThread's `planPath` default), and that file is here.
@@ -1285,7 +1299,7 @@ export async function placeBatchStart(
     const there = startRefusal(filled, view)
     return typeof there !== 'string' && there.provider === asHere.provider && there.model === asHere.model && there.reasoning === asHere.reasoning && !!filled.context1m === !!filledHere.context1m
   }
-  const picked = await crossHost.placeBalanced({ project: project.linkId, serves }).catch(() => null)
+  const picked = await crossHost.placeBalanced({ project: project.linkId, serves: (host) => !except.includes(host) && serves(host) }).catch(() => null)
   if (!picked) return null
   // Every computer that fits is tight or full: it starts here, and the answer says why it was not spread.
   if (picked.here) return picked.stays ? { environmentId: undefined, placed: picked.why } : null

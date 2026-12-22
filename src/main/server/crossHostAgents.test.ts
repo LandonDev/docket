@@ -451,8 +451,15 @@ describe('CrossHostAgents: placement (E2)', () => {
     })
 
     it('stays where it was asked when no other computer fits, when none is open, or with no linked project', async () => {
+      // Alone and tight: it stays, and the answer says the load was seen. Alone with room: nothing to say.
       const alone = balanced([box(NIGHT)])
-      expect(await alone.agents.placeBalanced({ project: P, serves: all })).toBeNull()
+      expect(await alone.agents.placeBalanced({ project: P, serves: all })).toEqual({
+        host: BOX,
+        here: true,
+        stays: true,
+        why: 'this computer: it is at 97% memory and 700 ms behind, and no other computer of his can take this start'
+      })
+      expect(await balanced([box()]).agents.placeBalanced({ project: P, serves: all })).toBeNull()
       // Others fit and none is open: it stays here, and the answer says what is short on each.
       const tight = balanced([box(NIGHT), mini({ used: 0.95, what: ['memory'] }), book({ lagMs: 300, what: ['lag'] })])
       expect(await tight.agents.placeBalanced({ project: P, serves: all })).toEqual({
@@ -553,7 +560,13 @@ describe('CrossHostAgents: placement (E2)', () => {
     it('never a given or managed computer, however free', async () => {
       const rows = [box(NIGHT), loaded(MINI, { kind: 'given', here: false }), loaded(MAC, { kind: 'managed', here: false })]
       const { agents } = balanced(rows)
-      expect(await agents.placeBalanced({ project: P, serves: all })).toBeNull()
+      // The tight box keeps the start: a given or managed computer is no row at all, neither offered nor named.
+      expect(await agents.placeBalanced({ project: P, serves: all })).toEqual({
+        host: BOX,
+        here: true,
+        stays: true,
+        why: 'this computer: it is at 97% memory and 700 ms behind, and no other computer of his can take this start'
+      })
     })
   })
 
