@@ -1,5 +1,5 @@
 {
-  "n": 556,
-  "notes": "Your own servers load in every thread of a workspace, with a switch per server; a thread in a linked repo records its job; Today's dead buttons work; the box answers faster under load.",
-  "ts": 1797941954561
+  "n": 557,
+  "notes": "Any thread of a job starts threads anywhere in it and reaches your computers; a job's master has reviews, the gate and release, moves, and plans that start by themselves; the box keeps its share of the processor under load.",
+  "ts": 1797945556164
 }
