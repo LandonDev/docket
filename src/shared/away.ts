@@ -93,8 +93,8 @@ export const mergeAway = (current: AwayState, incoming: AwayState): AwayState =>
   awayStateFrom(mergeAwayRecords(awayRecordsOf(current), awayRecordsOf(incoming)))
 
 /**
- * The fence a thread's cards are judged by (`awayVerdict`), from its row: a Work thread is stamped
- * `scope: 'work'`; every other thread is Code. Which switch a thread follows is its workspace's
+ * The kind of Away switch a row's scope names: a Work thread is stamped `scope: 'work'`; every other
+ * thread is Code. What a thread's cards are judged by is `awayVerdict`'s, never this. Which switch a thread follows is its workspace's
  * (src/shared/workspaceKey.ts), never this.
  */
 export const awayKindOf = (scope: string | null | undefined): AwayKind => (scope === 'work' ? 'work' : 'code')

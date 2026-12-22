@@ -62,7 +62,7 @@ export function computerHarness(
     setSetting: (k: string, v: string | null) => void (v === null ? rows.delete(k) : rows.set(k, v)),
     settingsWithPrefix: (p: string) => new Map([...rows].filter(([k]) => k.startsWith(p)))
   }
-  const metas = new Map<string, { status: SessionStatus; permission: PermissionPolicy; provider?: string; model?: string; scope?: SessionScope }>()
+  const metas = new Map<string, { status: SessionStatus; permission: PermissionPolicy; provider?: string; model?: string; scope?: SessionScope; linkFrom?: SessionMeta['linkFrom'] }>()
   const cards: Card[] = []
   const codeCards: CodeCard[] = []
   let away = false
@@ -104,7 +104,7 @@ export function computerHarness(
     ...(opts.via ? { via: opts.via } : {})
   })
   if (opts.makeGate) gate = opts.makeGate({ service, sessions })
-  const set = (threadId: string, meta: Partial<{ status: SessionStatus; permission: PermissionPolicy; provider: string; model: string; scope: SessionScope }>): void => {
+  const set = (threadId: string, meta: Partial<{ status: SessionStatus; permission: PermissionPolicy; provider: string; model: string; scope: SessionScope; linkFrom: SessionMeta['linkFrom'] }>): void => {
     const next = { status: 'running' as SessionStatus, permission: 'auto' as PermissionPolicy, ...metas.get(threadId), ...meta }
     metas.set(threadId, next)
     sessions.onMeta({ id: threadId, archived: false, ...next } as unknown as SessionMeta)

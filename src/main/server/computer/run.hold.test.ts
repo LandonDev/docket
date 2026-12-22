@@ -2,7 +2,7 @@ import { ComputerRpcError } from './connection'
 import { existsSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cutValue } from '@shared/computer/observation'
-import { configureComputerHold, configureOwnerDrives, FORMS_OPEN_REFUSED, FORMS_STEP_REFUSED, HELD_PARTIAL, HELD_STALE, HELD_UNAVAILABLE, HELD_UNPLACED, HELD_UNREAD, type HeldComputerCall } from './run'
+import { AWAY_PASSWORD, configureComputerHold, configureOwnerDrives, FORMS_OPEN_REFUSED, FORMS_STEP_REFUSED, HELD_PARTIAL, HELD_STALE, HELD_UNAVAILABLE, HELD_UNPLACED, HELD_UNREAD, type HeldComputerCall } from './run'
 import type { ComputerToolOutcome } from './result'
 import { computerHarness, type ComputerHarness } from './runHarness'
 import { IDLE_CLOSE_MS } from './sessions'
@@ -190,6 +190,14 @@ describe('a Work thread under full access', () => {
     h.set('t1', { permission: 'auto', linkFrom: { host: 'env_box', workspaceId: 'job', by: 'owner' } })
     await click(h, SEND)
     expect(acts(h)).toBe(1)
+  })
+
+  it("denies that thread's text into a password field under Away, as a Work thread's", async () => {
+    const h = make({ env: { FAKE_PASSWORD: '1' } })
+    h.set('t1', { permission: 'auto', linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread', projectSector: 'purdue' } })
+    await h.run('computer_observe', { app: 'TextEdit' })
+    h.setAway(true)
+    expect(await h.run('computer_act', { app: 'TextEdit', action: 'type', text: 'hunter2' })).toMatchObject({ isError: true, body: expect.stringContaining(AWAY_PASSWORD) })
   })
 
   it('runs a click on an element with no outward name, and does not call the hold', async () => {

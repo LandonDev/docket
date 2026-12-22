@@ -11925,7 +11925,8 @@ export class SessionRegistry {
    * No thread can let Away or Full access approve a server change.
    */
   private awayAllows(sessionId: string, toolName: string): boolean {
-    return awayVerdict({ what: 'tool', tool: toolName }, this.get(sessionId)?.scope) === 'allow'
+    const meta = this.row(sessionId)
+    return awayVerdict({ what: 'tool', tool: toolName }, meta && fencedSession(meta) ? 'work' : 'code') === 'allow'
   }
 
   /**

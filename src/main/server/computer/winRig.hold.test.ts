@@ -125,10 +125,11 @@ d('a flagged submit in Edge on a Windows PC, held in the Outbox until his press'
     rig.thread('t-repo', { workspaceId: 'ws-code', linkFrom: { host: 'env_box', workspaceId: 'ws-purdue', by: 'thread', projectSector: 'purdue' } } as never)
     const repoRun = (tool: string, args: Record<string, unknown>) => vmSessions.run({ threadId: 't-repo', permission: () => 'auto' }, tool, args)
     const read = await repoRun('computer_observe', { app: 'msedge.exe' })
+    const submitted = (body: string | undefined): string => /Submitted \d+/.exec(body ?? '')?.[0] ?? 'none'
     const held = await repoRun('computer_act', { app: 'msedge.exe', action: 'left_click', element: idOf(read.body!, /button "Submit expense"/) })
     expect(held.body).toMatch(/^Held as item \d+/)
     await sleep(1000)
-    expect((await repoRun('computer_observe', { app: 'msedge.exe' })).body).not.toMatch(/Submitted 2/)
+    expect(submitted((await repoRun('computer_observe', { app: 'msedge.exe' })).body)).toBe(submitted(read.body))
     expect((await rig.waiting()).filter((i) => i.sessionId === 't-repo')).toHaveLength(1)
   }, 120_000)
 
