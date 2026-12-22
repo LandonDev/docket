@@ -28,8 +28,8 @@ export interface WorkThread {
 export interface SearchHost {
   /** The live Work threads, newest first; `archived` the archived ones alone. Never a code thread. */
   threads(archived?: boolean): WorkThread[]
-  /** One Work thread by id; null for a code thread or an unknown id. */
-  thread(id: string): WorkThread | null
+  /** For the hits of one search: a thread as it is now, by id; null for one that carries no job or an unknown id. */
+  look(): (id: string) => WorkThread | null
   /**
    * The transcript index and the threads' notes, held to Work threads and to `within` (the threads in reach), one row
    * a thread: best first, the live threads' first; the archived ones fill what room is left, their logs in the cold
@@ -73,9 +73,12 @@ export function makeSearchHost(deps: SearchHostDeps): SearchHost {
         .flatMap((s) => threadOf(s, repoJob) ?? [])
         .sort((a, b) => b.updatedAt - a.updatedAt)
     },
-    thread(id) {
-      const s = deps.session(id)
-      return s ? threadOf(s, deps.repoJobs()) : null
+    look() {
+      const repoJob = deps.repoJobs()
+      return (id) => {
+        const s = deps.session(id)
+        return s ? threadOf(s, repoJob) : null
+      }
     },
     // One row a Work thread, its best, among the threads in reach: the index ranks rows and knows no job, and neither
     // one long thread nor another job's many threads may fill the read. The live threads are read first, from the hot

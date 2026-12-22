@@ -55,11 +55,13 @@ export const threadWords: SearchSource = {
     const seen = new Set<string>()
     // A subagent's thread is found by its words, so it is in the list; an archived one too, marked.
     const within = [...host.threads(), ...host.threads(true)].filter((t) => inReach(ask.reach, t.workspaceId)).map((t) => t.id)
-    for (const row of await host.words(ask.text, WORDS_THREADS, within)) {
+    const rows = await host.words(ask.text, WORDS_THREADS, within)
+    const now = host.look()
+    for (const row of rows) {
       // A thread's notes and its best row both answer: the first of them is the thread's hit.
       if (seen.has(row.sessionId)) continue
       seen.add(row.sessionId)
-      const t = host.thread(row.sessionId)
+      const t = now(row.sessionId)
       // The host's query is held to a job's threads; the thread's job is read again here all the same.
       if (!t || !inReach(ask.reach, t.workspaceId)) continue
       out.push(hitOf(t, { snippet: row.snippet, at: row.ts, open: { to: 'thread', sessionId: t.id, ...(row.seq > 0 ? { seq: row.seq } : {}) } }))

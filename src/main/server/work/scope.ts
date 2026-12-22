@@ -612,14 +612,12 @@ export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getP
   host: linkSource.host
 })
 
-/** The same facts read once each, for a pass over many threads: the workspaces and links are read at the first ask, each project once. */
+/** `oncePass` with the links and each project read once too, at the first ask: for a pass that pulls nothing while it runs. */
 export function factsOnce(facts: ScopeFacts): ScopeFacts {
-  let workspaces: ReturnType<ScopeFacts['workspaces']> | undefined
   let links: ReturnType<typeof linksOf> | undefined
   const projects = new Map<string, ReturnType<ScopeFacts['project']>>()
   return {
-    ...facts,
-    workspaces: () => (workspaces ??= facts.workspaces()),
+    ...oncePass(facts),
     links: () => (links ??= linksOf(facts)),
     project: (id) => {
       if (!projects.has(id)) projects.set(id, facts.project(id))
@@ -648,7 +646,8 @@ export function workHomeOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 
  * workspace is no job), or the job of a project thread while his link to its repo stands. Null for a thread that
  * carries none and for a reviewer, so a removed link cuts the job at the next ask. A job's tools, files, wakes, rules,
  * search and Results ask this, never the scope alone. A stand-in of another computer's job keeps no links: what hands
- * the job to a thread there asks its home as well (`confirmJob`).
+ * the job to a thread there asks its home as well (`confirmJob`). Who reads a thread's words is another question, with
+ * or without a link: `jobOfThread`.
  */
 export function jobOf(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | 'chat' | 'orphan' | null {
   if (session.agentType === 'reviewer') return null
