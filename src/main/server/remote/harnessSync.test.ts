@@ -841,7 +841,7 @@ function fleet() {
   })
   let seq = 0
   /** `pc`: a PC's home as its manifests name it (`C:\\Users\\tc`); its files live in a folder here. */
-  const computer = (id: string, opts: { holds?: boolean; kind?: 'own' | 'given' | 'managed' | null; policy?: () => 'off' | 'follow' | 'edit'; pc?: string; exists?: (path: string) => boolean } = {}) => {
+  const computer = (id: string, opts: { holds?: boolean; kind?: 'own' | 'given' | 'managed' | null; policy?: () => 'off' | 'follow' | 'edit'; pc?: string; /** Its work root is its home. */ flat?: boolean; exists?: (path: string) => boolean } = {}) => {
     kinds[id] = opts.kind ?? null
     const home = join(root, `${id}-home`)
     mkdirSync(home, { recursive: true })
@@ -853,7 +853,7 @@ function fleet() {
       connected: true,
       request: async <T,>(method: string, params?: unknown): Promise<T> => {
         sent.push(method)
-        const spelled = opts.pc && method === 'harness.manifest' ? { ...(params as object), home: opts.pc, workRoot: `${opts.pc}\\IdeaProjects` } : params
+        const spelled = opts.pc && method === 'harness.manifest' ? { ...(params as object), home: opts.pc, workRoot: opts.flat ? opts.pc : `${opts.pc}\\IdeaProjects` } : params
         const req = ClientRequestSchema.parse(JSON.parse(JSON.stringify({ id: `r${++seq}`, method, params: spelled })))
         const out = await handleHarness(req, hub)
         if (!out.handled) throw new Error(`unhandled ${method}`)
@@ -870,7 +870,7 @@ function fleet() {
       holds: () => opts.holds ?? false,
       policy: opts.policy,
       home: () => home,
-      ...(opts.pc ? { platform: 'win32' as const, workRoot: () => join(home, 'IdeaProjects') } : {}),
+      ...(opts.pc ? { platform: 'win32' as const, workRoot: () => (opts.flat ? home : join(home, 'IdeaProjects')) } : {}),
       ...(opts.exists ? { exists: opts.exists } : {}),
       log: (l) => log.push(l)
     })
@@ -1122,6 +1122,30 @@ describe('his computers through the box (C3)', () => {
     await giver.round()
     await pc.round()
     expect(read(pc.home, '.claude/commands/ship.md')).toBe(`run ${pc.home}/bin/ship`)
+  })
+
+  it('a PC whose work root is its home: its hook, config and ~/.claude.json paths land under each home, never under a work root', async () => {
+    // Its one path stands for the home here. Memory sync reads the same path as the work root for its project
+    // folders (peerHomes.ts memoryTranslationBetween); that reading must never reach these files.
+    const f = fleet()
+    const giver = f.computer('env_giver')
+    const pc = f.computer('env_pc', { kind: 'own', pc: 'C:\\Users\\tc', flat: true })
+    put(pc.home, '.claude/hooks/x.sh', 'echo hi')
+    put(pc.home, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'bash C:\\Users\\tc\\.claude\\hooks\\x.sh' }] }] } }, null, 2))
+    put(pc.home, '.codex/config.toml', 'notify = ["C:\\\\Users\\\\tc\\\\.codex\\\\bin\\\\notify"]\n')
+    put(pc.home, '.claude.json', JSON.stringify({ mcpServers: { fs: { command: 'C:\\Users\\tc\\.claude\\bin\\mcp-fs' } } }))
+    await pc.round()
+    const hookOf = (home: string): string => (JSON.parse(read(home, '.claude/settings.json')) as { hooks: { Stop: { hooks: { command: string }[] }[] } }).hooks.Stop[0]!.hooks[0]!.command
+    expect(hookOf(box)).toBe(`bash ${box}/.claude/hooks/x.sh`)
+    expect(read(box, '.codex/config.toml')).toBe(`notify = ["${box}/.codex/bin/notify"]\n`)
+    expect(JSON.parse(read(box, '.claude.json')).mcpServers).toEqual({ fs: { command: `${box}/.claude/bin/mcp-fs` } })
+    expect(read(box, '.claude/settings.json')).not.toContain(work)
+    await giver.round()
+    expect(hookOf(giver.home)).toBe(`bash ${giver.home}/.claude/hooks/x.sh`)
+    expect(JSON.parse(read(giver.home, '.claude.json')).mcpServers).toEqual({ fs: { command: `${giver.home}/.claude/bin/mcp-fs` } })
+    // The map's hash for that PC is the one origin/master gave: a changed hash lands every file it wrote again.
+    const map = f.hub.translationFor('C:\\Users\\tc', 'C:\\Users\\tc', { roots: {}, prefixes: {} })
+    expect(JSON.stringify(map)).toBe(JSON.stringify({ roots: {}, prefixes: { 'C:/Users/tc': box } }))
   })
 
   it('a PC joined after boot turns on when the giver makes it his own: the default is read at each ask (G3)', () => {

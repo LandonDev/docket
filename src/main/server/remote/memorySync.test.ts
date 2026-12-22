@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { lstat, open } from 'node:fs/promises'
+import { lstat, open, rename } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...fs, lstat: vi.fn(fs.lstat), open: vi.fn(fs.open), readFile: vi.fn(fs.readFile) }
+  return { ...fs, lstat: vi.fn(fs.lstat), open: vi.fn(fs.open), readFile: vi.fn(fs.readFile), rename: vi.fn(fs.rename) }
 })
 
 let root: string
@@ -205,6 +206,27 @@ it('writes scan, hash and reconciliation notes on both slow-request lines', asyn
   } finally {
     setStallLog(null)
   }
+})
+
+it('tries a state write that failed again at the next round, and leaves no half-written file', async () => {
+  put(box, boxMem('one.md'), 'one', T0)
+  const { link } = pair()
+  const statePath = join(root, 'box-data', 'memory-sync', 'state.json')
+  const rows = (): string[] => Object.keys((JSON.parse(readFileSync(statePath, 'utf8')) as { peers: Record<string, { files: Record<string, unknown> }> }).peers.env_mac.files)
+  const one = { relPath: macMem('one.md'), sha256: createHash('sha256').update('one').digest('hex'), size: 3, mode: 0o644, mtime: T0 }
+  const two = { relPath: macMem('two.md'), sha256: createHash('sha256').update('two').digest('hex'), size: 3, mode: 0o644, mtime: T0 }
+  const exchange = (entries: unknown[]) => link.request('memory.exchange', { from: 'env_mac', home: mac, generation: 'g1', entries, tombstones: [] })
+  await exchange([one])
+  expect(rows()).toEqual([boxMem('one.md')])
+  // The disk is full for one write: the round fails, and the file on disk is the old one.
+  put(box, boxMem('two.md'), 'two', T0)
+  vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }))
+  await expect(exchange([one, two])).rejects.toThrow('ENOSPC')
+  expect(rows()).toEqual([boxMem('one.md')])
+  expect(readdirSync(dirname(statePath)).filter((name) => name.startsWith('state.json.'))).toEqual([])
+  // The next round finds the same ledger in memory. It must still write it: a restart reads the file.
+  await exchange([one, two])
+  expect(rows()).toEqual([boxMem('one.md'), boxMem('two.md')])
 })
 
 describe('manifest hashes', () => {

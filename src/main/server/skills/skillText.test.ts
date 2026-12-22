@@ -44,6 +44,15 @@ describe('skillTextMap', () => {
     expect(localizeSkillText(`cd ${WORK}/x and ${BOX}/notes`, ctx({ home: MAC, textMap: macMap }))).toBe(`cd ${MAC}/IdeaProjects/x and ${MAC}/notes`)
   })
 
+  it('reads a PC whose work root is its home as the home, as before: a skill names what lives in a home', () => {
+    const onBox = memorySyncOn(BOX, WORK)
+    const map = skillTextMap({ platform: 'linux', base, peers: [{ environmentId: 'env_pc', home: 'C:\\Users\\tc', workRoot: 'C:\\Users\\tc' }], translate: (h, w) => onBox.translationFor(h, w) })
+    expect(map.prefixes['C:/Users/tc']).toBe(BOX)
+    expect(localizeSkillText('bash C:\\Users\\tc\\.claude\\hooks\\x.sh', ctx({ textMap: map }))).toBe(`bash ${BOX}/.claude/hooks/x.sh`)
+    // A skill's own path is the home's first, and only so becomes the view's folder.
+    expect(localizeSkillText('run C:\\Users\\tc\\.claude\\skills\\alpha\\scripts\\go', ctx({ textMap: map }))).toBe('run /data/harness/claude/global/skills/alpha/scripts/go')
+  })
+
   it('merges every heard peer\'s map', () => {
     const map = skillTextMap({
       platform: 'linux',

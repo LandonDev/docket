@@ -1536,7 +1536,9 @@ slot for it. The checks are unchanged: harnessSet's walk and its link rule,
 - `state.json` (a ledger per computer, 9 MB on the box) is read once, on the
   thread, as one JSON text per computer. A computer's text is parsed when it
   first syncs, and the file is written only when that computer's ledger or
-  the tombstones changed: an idle round writes nothing.
+  the tombstones changed: an idle round writes nothing. What was written is
+  remembered once the file is in place, so a write that failed is tried
+  again by the next round.
 - The receiver's pass over the driver's entries gives the loop a turn every
   8 ms, so no stretch passes 20 ms (`MEMORY_LOOP_BUDGET_MS`).
 - A round that changed no file here answers `memory.files` with the count
@@ -1561,9 +1563,16 @@ to the driver's spelling and back). On 2026-12-22 the box read and sent
 its home, so the box's `-srv-agents-work-<project>` and
 `-srv-agents-home-<project>` both land there as `C--Users-<name>-<project>`,
 which the box read back as the home's. It had made the second set itself
-that way, and sent the first again each round. Such a computer's path now
-stands for the work root (peerHomes.ts `translationBetween`), and the file
-whose path folds is held back and logged once. The copies under
+that way, and sent the first again each round. For memory such a computer's
+path now stands for the work root, where its projects are, and each of
+`HOME_NAMES` under it (`.claude`, `.codex`, `.config`, `Library` and the
+like) for the same name under this host's home (peerHomes.ts
+`memoryTranslationBetween`): a project folder and a project's path in a
+note land under the work root, a hook's or a config's path under the home.
+Harness sync and the skills store keep `translationBetween`, which reads
+that path as the home: what they carry lives in the home, and harness sync
+hashes its map, so a changed map would land every file that PC wrote again.
+A file whose path folds is held back and logged once. The copies under
 `-srv-agents-home-<project>` made before then are still on the box and the
 Macs; nothing removes them.
 

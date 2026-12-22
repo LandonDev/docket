@@ -152,10 +152,7 @@ export function translationBetween(
   if ((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home)) {
     const prefixes: Record<string, string> = {}
     if (sender.workRoot && here.workRoot && pathKey(sender.workRoot) !== pathKey(here.workRoot)) prefixes[pathKey(sender.workRoot)] = pathKey(here.workRoot)
-    // A computer whose work root is its home (a PC set up from nothing) has one path for both: it stands for the
-    // work root, where its projects are. Read as the home, its project folders landed beside the box's own under a
-    // second name, and the box sent the first set back every round (2,767 files, 2026-12-22).
-    if (from !== home && !(from in prefixes)) prefixes[from] = home
+    if (from !== home) prefixes[from] = home
     return { roots: {}, prefixes }
   }
   const rebased = rebaseMacHome(base, macHomeOf(from, home))
@@ -177,4 +174,37 @@ export function translationBetween(
   }
   add(from, home)
   return { roots: { ...mapped.roots }, prefixes }
+}
+
+/**
+ * What lives in a home whatever else does: the harnesses' own folders and files, the app's, the per-user folders of
+ * macOS and Windows. Under a home that is also the work root these still read as the home (`memoryTranslationBetween`).
+ */
+export const HOME_NAMES: readonly string[] = ['.claude', '.claude.json', '.codex', '.config', '.agents', '.temp-code', '.docket', '.aliax', '.local', '.cache', '.ssh', 'Library', 'AppData']
+
+/**
+ * The map memory sync reads a sender's paths by: `translationBetween`, but for a sender whose work root is its home
+ * (a PC set up from nothing), between a PC or two Macs and another computer. Such a sender has one path for both.
+ * `translationBetween` reads it as the home, which is right for what harness sync and the skills store carry (hook,
+ * plugin and config paths, all in the home), and they keep that reading. Memory is kept by project: the folder
+ * `.claude/projects/<encoded cwd>/memory` names a checkout, and a note's paths are mostly a checkout's. Read as the
+ * home, that PC's project folders landed beside the box's own under a second name, and the box sent the first set
+ * back every round (2,767 files, 2026-12-22). So here the one path stands for the work root, where the projects
+ * are, and each of `HOME_NAMES` under it for the same name under this host's home.
+ */
+export function memoryTranslationBetween(
+  base: HistoryMapping,
+  sender: { home: string; workRoot?: string },
+  here: { home: string; workRoot?: string }
+): HistoryMapping {
+  const map = translationBetween(base, sender, here)
+  const home = pathKey(here.home)
+  const from = pathKey(sender.home)
+  if (!((MAC_HOME.test(from) && MAC_HOME.test(home)) || windowsPath(from) || windowsPath(home))) return map
+  if (!sender.workRoot || !here.workRoot || pathKey(sender.workRoot) !== from) return map
+  const work = pathKey(here.workRoot)
+  if (from === home || work === home || work === from) return map
+  const prefixes: Record<string, string> = { ...map.prefixes, [from]: work }
+  for (const name of HOME_NAMES) prefixes[`${from}/${name}`] = `${home}/${name}`
+  return { roots: map.roots, prefixes }
 }

@@ -38,7 +38,7 @@ import {
   translateMemoryPath
 } from './memorySet'
 import type { Peers } from './peers'
-import { PeerHomes, mappableHome, pcSyncRefusal, syncKindHere, translationBetween, type PeerHome } from './peerHomes'
+import { PeerHomes, mappableHome, memoryTranslationBetween, pcSyncRefusal, syncKindHere, translationBetween, type PeerHome } from './peerHomes'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
 
@@ -592,22 +592,32 @@ export class MemorySync {
     return state
   }
 
-  /** Write the state when `peer`'s ledger or the tombstones changed in this round; an idle round writes nothing. */
+  /**
+   * Write the state when `peer`'s ledger or the tombstones changed in this round; an idle round writes nothing. What
+   * was written is remembered only once the file is in place: a write that failed (a full disk) is tried again by the
+   * next round, which would otherwise find nothing changed and leave the old ledger on disk for a restart to read.
+   */
   private async saveState(state: State, peer: string): Promise<void> {
     const kept = await this.kept
     if (!kept) return
     const text = JSON.stringify(state.peers[peer] ?? { files: {} })
     const tombs = JSON.stringify(state.tombstones)
     if (kept.raw.get(peer) === text && kept.tombs === tombs) return
-    kept.raw.set(peer, text)
-    kept.tombs = tombs
     // The other peers' ledgers go as the texts they were read as: only this peer's is made again.
-    const peers = [...kept.raw].map(([id, json]) => `${JSON.stringify(id)}:${json}`).join(',')
-    await mkdir(this.syncDir, { recursive: true, mode: 0o700 })
+    const next = new Map(kept.raw).set(peer, text)
+    const peers = [...next].map(([id, json]) => `${JSON.stringify(id)}:${json}`).join(',')
     const path = join(this.syncDir, 'state.json')
     const tmp = `${path}.${randomBytes(4).toString('hex')}`
-    await writeFile(tmp, `{"version":${STATE_VERSION},"peers":{${peers}},"tombstones":${tombs}}`, { mode: 0o600 })
-    await rename(tmp, path)
+    try {
+      await mkdir(this.syncDir, { recursive: true, mode: 0o700 })
+      await writeFile(tmp, `{"version":${STATE_VERSION},"peers":{${peers}},"tombstones":${tombs}}`, { mode: 0o600 })
+      await rename(tmp, path)
+    } catch (err) {
+      await rm(tmp, { force: true }).catch(() => {})
+      throw err
+    }
+    kept.raw.set(peer, text)
+    kept.tombs = tombs
   }
 
   private ledgerOf(state: State, peer: string): Record<string, LedgerRow> {
@@ -643,7 +653,17 @@ export class MemorySync {
     for (const relPath of Object.keys(state.tombstones)) if (present.has(relPath)) delete state.tombstones[relPath]
   }
 
-  /** The map a sender's paths land under (peerHomes.ts translationBetween). */
+  /** The map memory's own files and folder names land under: a home that is also the work root reads as the work
+   *  root, but for what lives in a home (peerHomes.ts memoryTranslationBetween). */
+  private memoryMapFor(senderHome: string, senderWorkRoot?: string): HistoryMapping {
+    return memoryTranslationBetween(
+      this.deps.pathMap(),
+      { home: senderHome, ...(senderWorkRoot ? { workRoot: senderWorkRoot } : {}) },
+      { home: this.home(), ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
+    )
+  }
+
+  /** The map a sender's paths land under (peerHomes.ts translationBetween): the skills store's text map reads it. */
   translationFor(senderHome: string, senderWorkRoot?: string): HistoryMapping {
     return translationBetween(
       this.deps.pathMap(),
@@ -850,7 +870,7 @@ export class MemorySync {
       const { landed, removed, written } = await this.serial(async () => {
         // Land and remove in order, without interleaving another incoming commit.
         if (answer.home.startsWith('/')) this.notePeerHome(environmentId, answer.home, answer.workRoot)
-        const mapping = this.translationFor(answer.home, answer.workRoot)
+        const mapping = this.memoryMapFor(answer.home, answer.workRoot)
         const landed: Record<string, string> = {}
         let written = 0
         const slice = slicer()
@@ -972,9 +992,9 @@ export class MemorySync {
     const state = await this.loadState(params.from)
     await slice()
     this.notePeerHome(params.from, params.home, params.workRoot)
-    const mapping = this.translationFor(params.home, params.workRoot)
+    const mapping = this.memoryMapFor(params.home, params.workRoot)
     // The map the driver lands this host's files under, to tell a path that folds there (`foldsAt` below).
-    const toDriver = translationBetween(
+    const toDriver = memoryTranslationBetween(
       this.deps.pathMap(),
       { home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) },
       { home: params.home, ...(params.workRoot ? { workRoot: params.workRoot } : {}) }

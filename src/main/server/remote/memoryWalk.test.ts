@@ -283,11 +283,15 @@ describe('a computer whose work root is its home', () => {
       await finish(sync)
     }
     expect(existsSync(join(box, '.claude/projects', encodeProjectDir(join(box, 'shop'))))).toBe(false)
-    // The PC's own new note lands in the project under the work root.
+    // The PC's own new note lands in the project under the work root. In its text a project's path lands under the
+    // work root, and what lives in a home (a hook, a config) under the home.
     const mine = pcMem('pc-note.md')
-    expect((await exchange(sync, [entry(pcMem('one.md'), 'one'), entry(mine, 'from the pc')], 'env_pc', PC, PC)).pull).toEqual([mine])
-    await finish(sync, {}, [{ relPath: mine, body: 'from the pc' }])
-    expect(readFileSync(join(box, mem(join(work, 'shop'), 'pc-note.md')), 'utf8')).toBe('from the pc')
+    const body = 'Build in C:\\Users\\tc\\shop\\src. The hook is C:\\Users\\tc\\.claude\\hooks\\x.sh, the config C:\\Users\\tc\\.codex\\config.toml.\n'
+    expect((await exchange(sync, [entry(pcMem('one.md'), 'one'), entry(mine, body)], 'env_pc', PC, PC)).pull).toEqual([mine])
+    await finish(sync, {}, [{ relPath: mine, body }])
+    expect(readFileSync(join(box, mem(join(work, 'shop'), 'pc-note.md')), 'utf8')).toBe(`Build in ${work}/shop/src. The hook is ${box}/.claude/hooks/x.sh, the config ${box}/.codex/config.toml.\n`)
+    // The skills store's map reads this object's public map, which keeps the home reading (skills/skillText.ts).
+    expect(sync.translationFor(PC, PC)).toEqual({ roots: {}, prefixes: { 'C:/Users/tc': box } })
   })
 
   it('is not sent a file whose path there is another file\'s: two folders here that are one folder there cross once, not every round', async () => {
