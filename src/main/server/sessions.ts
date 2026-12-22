@@ -8840,6 +8840,8 @@ export class SessionRegistry {
         throw new WorkRefused(`refused: this Work thread stays here: ${refusal}`)
       }
     }
+    // The threads it leaves here keep its line, as a delete's do: its rows go with it.
+    this.keepLines(this.store.listSessions(), rootId)
     for (const id of ids) await this.dropHandle(id)
     // A child removed from the queue (its start cancelled) owes nothing the move can carry: the start is dropped and the
     // row goes as archived and idle, so a Restore there brings back an idle thread. One that still holds queued words
@@ -8932,7 +8934,7 @@ export class SessionRegistry {
     return () => this.movedListeners.delete(listener)
   }
 
-  /** Before a tree goes: each thread it leaves behind that one of its threads started keeps whether a routine stood
+  /** Before a tree goes, deleted or moved: each thread it leaves behind that one of its threads started keeps whether a routine stood
    *  above that starter (work/scope.ts `routineMayRun`), so a deleted master costs its threads no read. */
   private keepLines(all: readonly SessionMeta[], sessionId: string): void {
     const going = new Set([sessionId])
@@ -13131,7 +13133,8 @@ export class SessionRegistry {
     if (fencedSession(reader))
       return items.map((item) => {
         const source = item.settle ? this.store.getSession(item.agentId) : null
-        return source && !oneJob(reader, source) ? { ...item, text: statusOnlyReport({ id: item.agentId, status: item.status }) } : item
+        if (!source || oneJob(reader, source)) return item
+        return { ...item, text: statusOnlyReport({ id: item.agentId, status: item.status, ...(readsNow(this.scopeFacts(), reader, source) ? { name: source.title } : {}) }) }
       })
     return items.map((item) => {
       if (!item.settle || item.fenced === false) return item

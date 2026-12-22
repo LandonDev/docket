@@ -11,7 +11,7 @@ import { appListFleetThreads, appListThreads, appReadThread, appSearchThreads, a
 import type { CrossHostAgents } from '../../crossHostAgents'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
-import { setReadGate } from '../../fleet/keptJobs'
+import { LINE_PREFIX, setReadGate } from '../../fleet/keptJobs'
 import { gateFor } from '../../fleet/readGate.fixture'
 import { cancelMirrors } from '../../mirror'
 import { orchSpawnAgent, setOrchestrationRegistry } from '../../orchestration'
@@ -186,6 +186,16 @@ describe('a thread whose starter is deleted', () => {
     expect(await registry.readReachOf(at(master.id), at(reader.id))).toBe('words')
     expect(purdueThread.id).toBeTruthy()
   })
+})
+
+it('a starter that moves to another computer leaves its line on the threads it started, as a deleted one does', async () => {
+  const { acme, siteThread } = await setup()
+  const started = await registry.startWith({ threadType: 'chat', workspaceId: acme.id, startedBy: siteThread.id }, 'in the job')
+  emits.get(siteThread.id)?.({ type: 'turn-complete' } as AgentEvent)
+  emits.get(siteThread.id)?.({ type: 'status', status: 'idle' })
+  await new Promise((r) => setTimeout(r, 0))
+  await registry.freezeForMove(siteThread.id, () => {})
+  expect(store.getSetting(`${LINE_PREFIX}${started.id}`)).toBe('clean')
 })
 
 describe('his limit on a job', () => {

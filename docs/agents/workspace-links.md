@@ -636,8 +636,10 @@ the thread; the table of every reader against every thread, before and after, is
   as a kept job's thread is.
 - **A routine's thread** keeps the older reach. `routineMayRun` follows parent and starter. A thread another computer
   started is followed there: that computer says so on each call (`CrossHostCaller.routine`), and the word is kept with the
-  thread (`LINE_PREFIX`), at the start and at any later call its starter makes on it. A starter deleted here leaves the
-  same word on the threads it started, so a deleted master costs them no read. A line that is still lost (a starter deleted
+  thread (`LINE_PREFIX`), at the start and at any later call its starter makes on it. A starter deleted or moved from here leaves the
+  same word on the threads it started, so a deleted master costs them no read. A thread that moves without its starter
+  does not carry the word (an older computer would refuse the move): a job's thread reads as a routine's until its
+  starter next checks, waits on or writes to it. A line that is still lost (a starter deleted
   before this was kept) counts as a routine's for a thread inside the fence alone: a routine starts Work threads, and what
   they start is fenced.
 - **Titles.** A line the host writes by itself (a settle, news, a moved time, a run record) says the title of a thread
