@@ -14,6 +14,7 @@ import {
   FileVersionStore,
   type CollabServer,
   type ConvexCall,
+  type DocStore,
   type TrustedIssuer
 } from 'work-kit/collab-server'
 import { WebSocketServer } from 'ws'
@@ -35,7 +36,7 @@ import { hostOf } from './routes/public'
 // By its path, as every module this process reaches: the service's bundle and its boundary test follow relative imports.
 import { projectionLists } from '../../../../shared/work/guestProjection'
 import { guestOf } from '../../../../shared/work/guestAccess'
-import type { DocRevision, GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent } from './wire'
+import type { DocRevision, FileStored, GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent } from './wire'
 import { queuedHistory } from '../history/hostQueue'
 
 /**
@@ -58,6 +59,8 @@ export interface ServiceIo {
   jwt(): Promise<string>
   log(line: string): void
   docRevision?(notice: DocRevision): void
+  /** the service wrote a file it holds (wire.ts `FileStored`) */
+  fileStored?(notice: FileStored): void
   /** an op landed on a sheet this service holds */
   sheetCommit?(notice: SheetCommit): void
   /** who is on a sheet changed (wire.ts `SheetPresent`) */
@@ -151,7 +154,16 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   const jwt = cachedJwt(io)
   const convex: ConvexCall = convexHttp(config.lifeos.url, jwt)
   const lifeosStore = new ConvexDocStore(convex)
-  const fileStore = new FileDocStore()
+  const files = new FileDocStore()
+  // Every store of a .tcdoc is said to main, whoever asked for it: an editor's, an agent's, a compaction's.
+  const fileStore: DocStore = {
+    kind: files.kind,
+    load: (name, file) => files.load(name, file),
+    async store(name, state, text, file) {
+      await files.store(name, state, text, file)
+      if (file) io.fileStored?.({ path: file.path })
+    }
+  }
   const notServed = config.lifeos.here ? null : notServedWords(config.lifeos.host)
 
   const projects = new Map<string, ServiceProject>()
@@ -285,7 +297,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   compacting.unref()
   // Yjs updates are small; an import's bulk comes through the internal routes, never a socket.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 })
-  const ctx: RouteCtx = { config: () => config, collab, history, fileBranches: fileVersions, convex, links: () => links, projects: () => projects, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, overrule: (name, on) => boundFiles.overrule(name, on), log: io.log }
+  const ctx: RouteCtx = { config: () => config, collab, history, fileBranches: fileVersions, convex, links: () => links, projects: () => projects, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, overrule: (name, on) => boundFiles.overrule(name, on), fileStored: (path) => io.fileStored?.({ path }), log: io.log }
 
   // Every op that lands on a sheet, whoever wrote it, is told to main: his open desktop grid on that sheet asks for it.
   if (io.sheetCommit) {

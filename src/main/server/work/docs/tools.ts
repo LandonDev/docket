@@ -16,6 +16,7 @@ import { revisionOf } from './revision'
 import { EDITED_WITHIN, FIND_BY, FIND_KINDS, FIND_KIND_WORDS, FIND_SORTS, FIND_WHERE, FIND_WHERE_WORDS, findIn, type FindEntry, type FindFilter } from '@shared/work/docFind'
 import { hisZone, instantIn } from '../clock'
 import { suggestedIn } from '../outbox/words'
+import { isJobCopy } from '../files/farCopy'
 
 /**
  * The tools a Work thread reads and changes a document with
@@ -526,6 +527,8 @@ export const docTools: WorkTool[] = [
         const { t, shared, fence } = await resolve(ctx, a, true)
         // A comment on a shared document reaches its other readers at once, with no press of his (milestone 50's hold review, finding 7).
         if (shared) return fail(SHARED_COMMENT)
+        // Its words are kept on this computer, not in the file: they would never reach the job.
+        if (t.at === 'file' && isJobCopy(ctx, t.path)) return fail(COPY_COMMENT)
         const principal = agentPrincipal(ctx.host, ctx.sessionId)
         const made = (await changeThread(ctx, t, { op: 'create', body: commentBody(a.body), quote: a.quote }, principal)) as { thread?: { publicId: string } }
         const threadId = made.thread?.publicId
@@ -545,6 +548,8 @@ export const docTools: WorkTool[] = [
 ]
 
 export const SHARED_COMMENT = "Others read this document's comments, so yours would reach them before the owner saw it. Tell him in the thread, or suggest the change with doc_suggest."
+
+export const COPY_COMMENT = "This is a working copy of a document on the job's home, and a comment here would not reach it. Say it to the owner in the thread, or write the change with doc_write."
 
 /** A comment's body as the editor keeps it: BlockNote block JSON. */
 export const commentBody = (text: string): string =>

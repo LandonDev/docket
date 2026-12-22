@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createCollabSigner, generateCollabKeys, TEMPCODE_COLLAB_AUDIENCE, type CollabSigner, type TrustedIssuer } from 'work-kit/collab-server'
-import type { DocRevision, FromService, GuestAsk, LifeosServer, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent, ToService } from './wire'
+import type { DocRevision, FileStored, FromService, GuestAsk, LifeosServer, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent, ToService } from './wire'
 
 /**
  * Main's side of the Work service (docs/agents/work-service.md): forks the
@@ -49,6 +49,7 @@ const MAX_BACKOFF = 30_000
 
 export class ServiceSupervisor {
   private readonly docListeners = new Set<(notice: DocRevision) => void>()
+  private readonly fileListeners = new Set<(notice: FileStored) => void>()
   private readonly sheetListeners = new Set<(notice: SheetCommit) => void>()
   private readonly presenceListeners = new Set<(notice: SheetPresent) => void>()
   private guestAsks: ((ask: GuestAsk) => Promise<unknown>) | null = null
@@ -152,6 +153,12 @@ export class ServiceSupervisor {
     return () => void this.docListeners.delete(listener)
   }
 
+  /** Hears each file the service itself wrote (wire.ts `FileStored`); returns its off. */
+  onFileStored(listener: (notice: FileStored) => void): () => void {
+    this.fileListeners.add(listener)
+    return () => void this.fileListeners.delete(listener)
+  }
+
   /** Who answers what the service asks of a guest link's own item (the guests pillar); none: every ask is refused. */
   setGuestAsks(answer: ((ask: GuestAsk) => Promise<unknown>) | null): void {
     this.guestAsks = answer
@@ -214,6 +221,8 @@ export class ServiceSupervisor {
       } else if (m.t === 'doc-revision' && this.child === child && this.wanted) {
         const { doc, rev, loaded } = m
         for (const listener of this.docListeners) listener({ doc, rev, loaded })
+      } else if (m.t === 'file-stored' && this.child === child && this.wanted) {
+        for (const listener of this.fileListeners) listener({ path: m.path })
       } else if (m.t === 'guest-ask') {
         const reply = (answer: ToService): void => {
           if (epoch !== this.epoch) return

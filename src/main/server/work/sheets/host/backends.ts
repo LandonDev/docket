@@ -330,7 +330,9 @@ export class TcsheetBackend implements SheetBackend {
    */
   constructor(
     readonly path: string,
-    private side?: string
+    private side?: string,
+    /** hears each write of the file, by its real path, once it is on disk */
+    private wrote?: (path: string) => void
   ) {}
 
   static create(path: string, title: string): void {
@@ -458,6 +460,7 @@ export class TcsheetBackend implements SheetBackend {
     this.stamp = stampOf(at)
     // (the side file names the archive as it now stands)
     if (this.proposed?.length) this.keep(this.proposed)
+    this.wrote?.(at)
   }
 
   /** The file's own id, made and written when a file from before the rule has none. */

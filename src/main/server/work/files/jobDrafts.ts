@@ -8,6 +8,8 @@ import { JOB_FILES } from './jobLink'
 import { jobResult } from './jobTools'
 import type { JobReply } from './jobFolder'
 import { readWhole } from './save'
+import { outboxHostOf } from '../outbox/ctx'
+import { readEntry, readZip } from '../sheets/patch/zip'
 
 // Track each open version before handing it to the canvas. A crash between
 // the editor's rename and fileWritten must not turn a draft into a clean copy.
@@ -21,11 +23,40 @@ export interface Draft {
   version: string
   confirmed: string
   dirty: number
+  /** The held item a proposal of this copy waits as, while this host runs. */
+  held?: string
+}
+
+/** What a send came to: the job's own file holds the copy, or a shared file's change waits for his press. */
+export type Sent = 'home' | 'held'
+
+/** A send that did not land. `away`: the home did not answer, so it is sent again once it does; else the home said no. */
+export class NotSent extends Error {
+  constructor(words: string, readonly why: string, readonly away: boolean) {
+    super(words)
+  }
 }
 
 export const copiesRoot = (ctx: WorkCtx) => join(ctx.dataDir, 'work-job-open')
 export const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-const flights = new WeakMap<WorkCtx['db'], Map<string, Promise<void>>>()
+/**
+ * What a copy holds, as one word. A `.tcdoc` is judged by its entries and not by its bytes: the service writes the zip
+ * again, with new times, for the same text, and cuts a version into it before an edit or for a suggestion alone.
+ * Neither is a change to send; the versions go along with the next edit that is.
+ */
+export function digestOf(path: string, bytes: Buffer): string {
+  if (!/\.tcdoc$/i.test(path)) return hash(bytes)
+  try {
+    const zip = readZip(new Uint8Array(bytes))
+    const all = createHash('sha256')
+    for (const entry of zip.entries.filter(e => !e.name.startsWith('versions/')).sort((a, b) => (a.name < b.name ? -1 : 1)))
+      all.update(entry.name).update('\0').update(hash(Buffer.from(readEntry(zip, entry.name))))
+    return all.digest('hex')
+  } catch {
+    return hash(bytes)
+  }
+}
+const flights = new WeakMap<WorkCtx['db'], Map<string, Promise<Sent>>>()
 const missing = 'This working copy is no longer available.'
 
 function drafts(ctx: WorkCtx) {
@@ -73,7 +104,7 @@ export function releaseCopy(ctx: WorkCtx, row: Draft, discard = false) {
   if (existsSync(row.disk)) {
     try {
       verify(ctx, row.disk)
-      if (!discard && hash(readFileSync(row.disk)) !== row.confirmed) return markDirty(ctx, row)
+      if (!discard && digestOf(row.disk, readFileSync(row.disk)) !== row.confirmed) return markDirty(ctx, row)
       unlinkSync(row.disk)
       try { rmdirSync(dirname(row.disk)) } catch { /* The editor left a side file. */ }
     } catch (err) {
@@ -93,19 +124,37 @@ export function unsent(ctx: ToolCtx, home: string) {
   }))
 }
 
-export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean) {
-  const active = flights.get(ctx.db) ?? new Map<string, Promise<void>>()
+/** Every copy that holds an edit its home does not, whichever thread's that still runs: no other may send it. */
+export const waitingDrafts = (ctx: WorkCtx) =>
+  drafts(ctx).prepare('SELECT d.* FROM work_job_open d JOIN sessions s ON s.id=d.thread WHERE d.dirty=1 AND s.archived=0').all() as unknown as Draft[]
+
+/** A newer proposal holds all an older one of the same copy did, so the older card goes: two would be one change asked twice. */
+async function supersede(ctx: WorkCtx, id: string) {
+  const outbox = outboxHostOf(ctx)?.outbox
+  if (outbox?.itemNow({ at: 'host', id })?.state !== 'held') return
+  await outbox.discard({ at: 'host', id }, 'host', { reason: 'A newer save of this file takes its place.', quiet: () => true })
+    .catch(err => ctx.log(`Job file: an older proposal stayed. ${err instanceof Error ? err.message : err}`))
+}
+
+export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Promise<Sent> {
+  const active = flights.get(ctx.db) ?? new Map<string, Promise<Sent>>()
   flights.set(ctx.db, active)
-  const run = async () => {
+  const run = async (): Promise<Sent> => {
     const scope = ctx.scopeOf(row.thread)
     if (!scope || scope.workspaceId !== row.workspace) throw new Error(missing)
     verify(ctx, row.disk)
-    const { data, sha256 } = await readWhole(row.disk, COPY_ACROSS_MAX)
+    const { data } = await readWhole(row.disk, COPY_ACROSS_MAX)
     verify(ctx, row.disk)
+    const holds = digestOf(row.disk, data)
+    // The home has (or holds for his press) what this copy says: nothing to send twice.
+    if (holds === row.confirmed) {
+      settle()
+      return row.held ? 'held' : 'home'
+    }
     const live: ToolCtx = { ...ctx, scope, sessionId: row.thread, signal: AbortSignal.timeout(30_000) }
     const reply = await live.peer(row.home).call('files', JOB_FILES, {
       tool: 'save', path: row.path, version: row.version, data: data.toString('base64')
-    }) as JobReply
+    }).catch(err => { throw Object.assign(err instanceof Error ? err : new Error(String(err)), { away: true }) }) as JobReply
     const result = jobResult(live, row.home, reply)
     const next = result.structuredContent?.version
     // A shared proposal counts as delivered once the home holds its bytes
@@ -113,14 +162,22 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean) {
     if (result.isError || (!reply.held && typeof next !== 'string'))
       throw new Error(result.content.find(c => c.type === 'text')?.text ?? missing)
     if (typeof next === 'string') row.version = next
-    row.confirmed = sha256
+    row.confirmed = holds
+    settle()
+    const older = row.held
+    row.held = reply.held ? String(result.structuredContent?.held) : undefined
+    if (older) await supersede(ctx, older)
+    return row.held ? 'held' : 'home'
+  }
+  const settle = () => {
     row.dirty = active.get(row.id) === sent ? 0 : 1
     ctx.db.prepare('UPDATE work_job_open SET version=?,confirmed=?,dirty=? WHERE id=?')
       .run(row.version, row.confirmed, row.dirty, row.id)
   }
   const previous = active.get(row.id)
-  const sent: Promise<void> = (previous ?? Promise.resolve()).catch(() => {}).then(run).catch(err => {
-    throw new Error(`Not saved to ${jobName(ctx.db, row.home)}. Save again. ${err instanceof Error ? err.message : ''}`)
+  const sent: Promise<Sent> = Promise.resolve(previous).catch(() => {}).then(run).catch(err => {
+    const why = err instanceof Error ? err.message : ''
+    throw new NotSent(`Not saved to ${jobName(ctx.db, row.home)}. Save again. ${why}`, why, !!(err as { away?: boolean })?.away)
   }).finally(() => {
     if (active.get(row.id) !== sent) return
     active.delete(row.id)

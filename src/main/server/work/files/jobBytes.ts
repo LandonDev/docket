@@ -11,6 +11,9 @@ import { admitChange } from './handle'
 import { consume, historyBytes, journal } from './jobHistory'
 import { jobPath, type JobReply } from './jobFolder'
 import { saveFile, versionWord } from './save'
+import { fileDocName } from 'work-kit/collab-server'
+import { modeOf } from '../docs/state'
+import { othersOpen } from '../docs/target'
 
 const old = 'This file changed on its home. Open it again before saving.'
 const payload = z.discriminatedUnion('tool', [
@@ -91,6 +94,17 @@ export async function jobBytes(ctx: ToolCtx, root: string, request: unknown, che
   return replace(ctx, root, p.path, p.version, Buffer.from(p.data, 'base64'), check, 'save')
 }
 
+/**
+ * Why a save from another computer waits for his press though the file lies where only he can open it: a guest link
+ * shows it, Save As carries it to a file others open, or he set the document to take an agent's changes as suggestions.
+ * The thread's own computer knows none of these, so its tool wrote straight into the copy.
+ */
+function asksFirst(ctx: ToolCtx, path: string): string | null {
+  const doc = fileDocName(path)
+  if (othersOpen(ctx, { at: 'file', doc, path, source: { at: 'file', host: ctx.host, path } }, null)) return 'Others see what this file says.'
+  return /\.tcdoc$/i.test(path) && modeOf(ctx, doc) === 'suggests' ? 'You set this document to take an agent’s changes as suggestions.' : null
+}
+
 async function replace(ctx: ToolCtx, root: string, path: string, version: string, data: Buffer, check: () => void,
   how: 'save' | 'press' | 'undo'): Promise<JobReply> {
   if (data.length > BYTES_MAX) throw new Error('This file is too large to save across computers.')
@@ -104,7 +118,9 @@ async function replace(ctx: ToolCtx, root: string, path: string, version: string
     return { result: { ...workText('The home already has these bytes.'), structuredContent: { version: before.version } } }
   if (before.version !== version) throw new Error(old)
   const ref = { at: 'file' as const, host: ctx.host, path: disk }
-  const verdict = admitChange(ctx, { kind: 'model', sessionId: ctx.sessionId, caps: [] }, 'edit', { workspaceId, refs: [ref] }, 'work.files.writeBack')
+  const asks = asksFirst(ctx, disk)
+  const admitted = admitChange(ctx, { kind: 'model', sessionId: ctx.sessionId, caps: [] }, 'edit', { workspaceId, refs: [ref] }, 'work.files.writeBack')
+  const verdict = asks ? 'hold' : admitted
   const name = basename(disk)
   if (verdict === 'hold') {
     if (how === 'undo') throw new Error('Others can open this file. Ask the owner to undo the change.')
@@ -119,7 +135,7 @@ async function replace(ctx: ToolCtx, root: string, path: string, version: string
         jobFolder: 'edit', verb: 'copy', host: ctx.host, workspaceId, op, digest: before.sha256,
         request: { refs: [ref] }, things: [{ key: path, version, name, shared: true }],
         from: { name: 'Job folder', place: 'job', trail: path.split('/').slice(0, -1) },
-        audience: 'Others can open this file.'
+        audience: admitted === 'hold' ? 'Others can open this file.' : asks!
       } }
     }
   } else if (how === 'press') throw new Error('Who can open this file changed. Open it again.')

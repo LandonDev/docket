@@ -66,7 +66,7 @@ parent.on('message', (event: { data: unknown }) => {
   if (m.t === 'config') {
     if (running || starting) return
     starting = true
-    startWorkService(m.config, { jwt, log: (line) => send({ t: 'log', line }), docRevision: (notice) => send({ t: 'doc-revision', ...notice }), sheetCommit: (notice) => send({ t: 'sheet-commit', ...notice }), sheetPresence: (notice) => send({ t: 'sheet-presence', ...notice }), guestAsk }).then(
+    startWorkService(m.config, { jwt, log: (line) => send({ t: 'log', line }), docRevision: (notice) => send({ t: 'doc-revision', ...notice }), fileStored: (notice) => send({ t: 'file-stored', ...notice }), sheetCommit: (notice) => send({ t: 'sheet-commit', ...notice }), sheetPresence: (notice) => send({ t: 'sheet-presence', ...notice }), guestAsk }).then(
       (service) => {
         running = service
         if (heldLinks) service.setLinks(heldLinks)

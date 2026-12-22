@@ -35,7 +35,7 @@ export function hostOf(ctx: RouteCtx): SheetHost {
     const dir = ctx.config().dataDir
     return dir ? join(dir, 'sheets', 'suggestions') : undefined
   }
-  if (made?.ctx !== ctx) made = { host: new SheetHost((ref) => ('lifeos' in ref ? new LifeosBackend(ctx.convex, ref.lifeos) : new TcsheetBackend(ref.tcsheet, side()))), ctx }
+  if (made?.ctx !== ctx) made = { host: new SheetHost((ref) => ('lifeos' in ref ? new LifeosBackend(ctx.convex, ref.lifeos) : new TcsheetBackend(ref.tcsheet, side(), ctx.fileStored))), ctx }
   return made.host
 }
 

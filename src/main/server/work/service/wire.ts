@@ -101,6 +101,12 @@ export type ToService =
 export type DocRevision = { doc: string; rev: string; loaded?: true }
 
 /**
+ * The service itself wrote a file it holds (a `.tcdoc`'s store, a `.tcsheet`'s write), by its path. Main says it as any
+ * editor's save (files/save.ts `fileWritten`), so a job's working copy is sent to its home (files/farCopy.ts).
+ */
+export type FileStored = { path: string }
+
+/**
  * An op landed on a sheet the service holds, whoever wrote it (a guest's page, his phone's, main itself): the host's
  * key for the sheet (`lifeos:<id>` or `tcsheet:<path>`, sheets/host/host.ts `refKey`) and the revision it is at now.
  * Main tells his open canvases on that sheet, which then ask for what they miss.
@@ -184,6 +190,7 @@ export type FromService =
   /** `mark`: a random value this run of the service made at its start, what `/w/healthz` answers */
   | { t: 'ready'; port: number; mark?: string }
   | ({ t: 'doc-revision' } & DocRevision)
+  | ({ t: 'file-stored' } & FileStored)
   | ({ t: 'sheet-commit' } & SheetCommit)
   | ({ t: 'sheet-presence' } & SheetPresent)
   /** answered with `guest-answer` of the same id */

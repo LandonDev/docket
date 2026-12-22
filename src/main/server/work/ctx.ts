@@ -71,6 +71,7 @@ import { allLinks, onLinksChange } from './links/store'
 import { setLinkRunner } from './links/host'
 import { serveLinkAsk } from './links/index'
 import { hostReadOf } from './peer'
+import { homeToo } from './files/farCopy'
 import { carriesJob, projectThread } from '@shared/work/ids'
 import { rowOf } from './sessionRow'
 import { WORK_PROVIDERS } from '@shared/work/providers'
@@ -594,7 +595,10 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       // The caller's signal (the harness's cancel, the bridge's socket) or Work turning off, whichever comes first.
       // What the call did to its thing, as the tool says it once true (work/working.ts): kept for a Work subagent alone.
       // A report never fails the call it is about.
+      // The files the call wrote: a job's working copy among them is sent home before the thread is answered.
+      const wrote = new Set<string>()
       const touch: ToolCtx['touch'] = (thing, where) => {
+        if (thing.effect === 'write' && thing.source.at === 'file') wrote.add(thing.source.path)
         try {
           ctx.working.touch(session.id, thing, where)
         } catch (err) {
@@ -607,7 +611,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       const row = { hold: (line: string | null) => deps.registry.setToolHold?.(session.id, line, 'work') }
       const since = Date.now()
       try {
-        return maskDeep(await inToolCall({ key: session.id, row, long: () => longLine(name, timeIn(hisZone(ctx), since)) }, () => tool.run(parsed.data, toolCtx)))
+        return maskDeep(await inToolCall({ key: session.id, row, long: () => longLine(name, timeIn(hisZone(ctx), since)) }, async () => homeToo(ctx, await tool.run(parsed.data, toolCtx), wrote)))
       } catch (err) {
         throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : new Error(maskGuestAddresses(String(err)))
       }

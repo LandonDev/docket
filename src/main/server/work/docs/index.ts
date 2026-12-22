@@ -12,6 +12,7 @@ import { docTools } from './tools'
 import { guestNameOf } from '../guests/store'
 import { fetchedItemOfPath } from '../canvas/fetch'
 import { NEEDS_PRESS, pressesFor } from '../files/policy'
+import { jobDocStored } from '../files/farCopy'
 import type { RelaySink } from './relay'
 
 /**
@@ -153,7 +154,10 @@ export const docs: WorkModule = {
         // A tab's close waits for this: the file holds what the window sent before anything judges it.
         // Its answer names when the service stored it: the save line's Saved time is that receipt, never the window's guess.
         if (req.params.stored) {
-          const got = (await ctx.service.internal('/internal/docs/stored', { name: await s.relay.sent(req.params.socket), fence: { sectors: 'all' } })) as { at?: number; merged?: boolean } | undefined
+          const name = await s.relay.sent(req.params.socket)
+          const got = (await ctx.service.internal('/internal/docs/stored', { name, fence: { sectors: 'all' } })) as { at?: number; merged?: boolean } | undefined
+          // A thread's working copy of a job's document is saved once the job's own file holds it (files/farCopy.ts).
+          await jobDocStored(ctx, name)
           return handled({ ok: true as const, stored: typeof got?.at === 'number' ? got.at : Date.now(), ...(got?.merged ? { merged: true as const } : {}) })
         }
         return handled({ ok: true as const })

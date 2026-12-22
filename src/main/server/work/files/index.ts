@@ -8,7 +8,8 @@ import { adoptWordCopies, wordFollowed, wordImportPlace, wordsLeft } from './wor
 import { stayFollowed, staysLeft } from './copyStays'
 import { settleWordStore } from './wordStore'
 import { closeFilesState, filesHandle, filesState, itemsGone, removeWorkspace } from './handle'
-import { onFileSaved } from './save'
+import { fileWritten, onFileSaved } from './save'
+import { sendWaitingCopies } from './farCopy'
 import { registerFileMoved, registerImportPlace } from './hooks'
 import { repointLinks } from './places/lifeos'
 import { setThreadsMayWrite } from './policy'
@@ -23,6 +24,7 @@ import { copyOriginal } from './tabs'
 import { forgetVmLists } from './places/teams'
 import { forgetAcross, reachChanged } from './across'
 import { hostReadOf } from '../peer'
+import { serviceOf } from '../service/ctx'
 
 // A tab's copy of another computer's file keeps its marks by the original, so the next copy of it finds them.
 setStandsFor(copyOriginal)
@@ -118,6 +120,8 @@ export const files: WorkModule = {
       ctx.log(`files: the copies could not be settled: ${err instanceof Error ? err.message : String(err)}`)
     }
     const offSaved = onFileSaved((path) => copySaved(ctx, path))
+    // The Work service writes a document and a sheet itself: that is a save as any editor's (service/wire.ts `FileStored`).
+    const offStored = serviceOf(ctx)?.onFileStored(({ path }) => fileWritten(path))
     // A Word file's document and "before" copy an older build kept in the workspace's folder move to the hidden Word
     // store (wordStore.ts), once every pillar's start has registered what follows a moved file.
     const storing = setTimeout(() => {
@@ -139,6 +143,7 @@ export const files: WorkModule = {
     const waiting = setInterval(() => {
       try {
         retryWaiting(ctx)
+        if (hostReadOf(ctx)?.hosts().length) sendWaitingCopies(ctx)
       } catch (err) {
         ctx.log(`files: the copies that wait were not sent: ${err instanceof Error ? err.message : String(err)}`)
       }
@@ -149,6 +154,7 @@ export const files: WorkModule = {
     const offReach = hostReadOf(ctx)?.onReach?.((host) => {
       try {
         retryWaiting(ctx)
+        if (hostReadOf(ctx)?.hosts().length) sendWaitingCopies(ctx)
         reachChanged(ctx, host)
       } catch (err) {
         ctx.log(`files: a desktop's link changed and was not told: ${err instanceof Error ? err.message : String(err)}`)
@@ -159,6 +165,7 @@ export const files: WorkModule = {
       resetStaged()
       offMoved()
       offSaved()
+      offStored?.()
       clearTimeout(storing)
       offPlace()
       offFollowed()

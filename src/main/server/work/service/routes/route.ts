@@ -45,6 +45,8 @@ export interface RouteCtx {
   stores?: StoreBook
   /** his Replace on a file document's store that stopped at a change there: its next store goes over (docs/fileBound.ts); absent in a test's context */
   overrule?(name: string, on?: boolean): void
+  /** says to main that the service wrote this file (wire.ts `FileStored`); absent in a test's context */
+  fileStored?(path: string): void
   log(line: string): void
 }
 
