@@ -225,10 +225,10 @@ describe('his limit on a job', () => {
     const { reader, purdueThread } = await setup()
     const rows = await list(reader.id)
     expect(rows.find((r) => r.threadId === purdueThread.id)).toBeUndefined()
-    const line = `1 thread left out: each is in Purdue, and "${KEEP_THREADS_TITLE}" is on in that job's settings: only its own threads and those of the repos linked to it read it. He turns it off there.`
+    const line = `1 thread left out: each is in Purdue, and "${KEEP_THREADS_TITLE}" is on in its Project settings: only its own threads and those of the repos linked to it read it. He turns it off there.`
     expect(rows.at(-1)).toEqual({ note: line })
     const refused = await appReadThread(registry, purdueThread.id, at(reader.id))
-    expect(refused).toMatch(/^refused: thread ".*" is in Purdue, and "Keep threads to this job" is on in that job's settings/)
+    expect(refused).toMatch(/^refused: thread ".*" is in Purdue, and "Keep threads to this job" is on in its Project settings/)
     expect(refused).not.toContain(at(purdueThread.id).title)
   })
 

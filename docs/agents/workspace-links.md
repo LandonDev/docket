@@ -619,9 +619,9 @@ the thread; the table of every reader against every thread, before and after, is
 - **What carries a job.** A Work thread, and a code thread a job's thread or his press started (marked, project
   threads). Two threads carry one job by its sector (one home a sector), else by its home and its id there
   (`jobOfThread`), so a project thread and its job's Work threads read each other on any computer.
-- **Keep threads to this job** (`work_settings.keepThreads`, One Docket's job sheet, `KeepThreadsSwitch.tsx`, map row
+- **Keep threads to this job** (`work_settings.keepThreads`, One Docket's Project settings, `JobSwitches.tsx`, map row
   `job.keepThreads`). Off until he turns it on; Purdue starts with it on (`keepsThreads`, `ONE_KIND_WITHHELD`) and he
-  may turn it off. On, the job's threads are read only by its own and by those of the repos he linked to it. It lives
+  may turn it off (asked once, there alone). On, the job's threads are read only by its own and by those of the repos he linked to it. It lives
   on the job's home and is his press alone, as `oneKind` is (`mustPressOneKind`; `setWorkspace` drops it from any
   module). It limits who reads the job's threads, never what they read.
 - **Asked of the home** (fleet/keptJobs.ts `KeptJobs`). A computer that holds a thread of a job whose home is
@@ -890,7 +890,7 @@ a job, behind the fence, with both tool sets.
 ### The flip
 
 `work_settings.oneKind` on the job's home (src/shared/work/scope.ts), off when absent. He sets it in One Docket's
-project sheet (oneDocket/features/project/OneKindSwitch.tsx, map row `job.oneKind`), which sends
+project sheet (oneDocket/features/project/JobSwitches.tsx, map row `job.oneKind`), which sends
 `work.workspace.set {patch: {oneKind}}` to the job's home. The home takes it from his press alone
 (work/oneKind.ts `mustPressOneKind`: his window, or a client key of his with `admin` talking straight to this host;
 never a thread's socket, a bare socket, a peer (a socket still waiting to register counts), a relayed lane (`via`), one
@@ -978,4 +978,4 @@ Claude thread deferred, as for any project thread.
 ### Tests
 
 work/oneKind.test.ts (the press, the stamp rules, the master's mix, the instruction files and the fence),
-work/oneKindBirth.test.ts (a real registry and the Work mount), OneKindSwitch.dom.test.tsx, promptBudget.test.ts.
+work/oneKindBirth.test.ts (a real registry and the Work mount), JobSwitches.dom.test.tsx, promptBudget.test.ts.

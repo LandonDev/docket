@@ -498,7 +498,7 @@ SplitShell `chatToggle={false}`.
 ## One kind of thread
 
 - `work_settings.oneKind` (src/shared/work/scope.ts), set by `work.workspace.set` on the job's home, his press
-  alone (`mustPressOneKind`, work/oneKind.ts); One Docket's switch `OneKindSwitch.tsx` (over `JobSwitch.tsx`), map row `job.oneKind`
+  alone (`mustPressOneKind`, work/oneKind.ts); One Docket's switches `JobSwitches.tsx`, map row `job.oneKind`
   (`PROJECT_ONE_KIND`).
 - `session_one_kind` (db.ts `markOneKind`, `isOneKind`, `oneKindInstructions`); sessions.ts `oneKindJob`,
   `registry.oneKindAt` (work/ctx.ts, `ONE_KIND_ASK_MS`); `ScopeFacts.oneKind`; `setOneKindSource`, `oneKindOf`,

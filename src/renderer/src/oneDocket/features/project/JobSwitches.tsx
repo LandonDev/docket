@@ -1,0 +1,143 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { keepsThreads, ONE_KIND_WITHHELD, type WorkspaceWorkSettings } from "@shared/work";
+import { ConfirmDialog, ErrorLine } from "../../../chrome/ConfirmDialog";
+import { Bones } from "../../../components/bones";
+import { Button } from "../../../components/ui/button";
+import { Switch } from "../../../components/ui/switch";
+import { registry, useEnvironmentStatuses } from "../../../lib/connection";
+import { useLinkMay } from "../../../lib/linkMayCore";
+import { PROJECT_KEEP_THREADS, PROJECT_ONE_KIND, type SettingEntry } from "../../../lib/settings/map";
+import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
+import { useSaved } from "../../../surfaces/settings/parts/useSaved";
+import type { JobKey } from "../../identity";
+import { putOneKind } from "./oneKind";
+
+/** `name` as he knows the job; `jobKey` names the job whose screens follow its flip (oneKind.ts). */
+type Job = { environmentId: string; workspaceId: string; sector: string; name: string; jobKey?: JobKey };
+type Settings = Pick<WorkspaceWorkSettings, "oneKind" | "keepThreads">;
+
+const OLD_HOME = "Update the computer this project lives on first.";
+
+function homeLink(env: string) {
+  const link = registry.link(env);
+  if (!link?.connected) throw new Error("Workspace offline");
+  return link;
+}
+
+/**
+ * A job's switches (docs/agents/workspace-links.md): one kind of thread, and who reads its threads. Both are read once
+ * from the job's home and set there (`work.workspace.get`, `.set`), which takes them from his press alone. Drawn only
+ * where this window's key may set them.
+ */
+export function JobSwitches(job: Job) {
+  const may = useLinkMay(job.environmentId, "work.workspace.set");
+  return may ? <Switches {...job} /> : null;
+}
+
+function Switches({ environmentId, workspaceId, sector, name, jobKey }: Job) {
+  // What the home last confirmed: the read, then each change it took.
+  const [settings, confirm] = useState<Settings>();
+  const [failed, fail] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [opening, ask] = useState<(yes: boolean) => void>();
+  const transport = useEnvironmentStatuses().get(environmentId)?.transport;
+  const read = settings !== undefined;
+  useEffect(() => {
+    if (read) return;
+    let current = true;
+    fail(false);
+    void (async () => homeLink(environmentId).request<Settings>("work.workspace.get", { workspaceId }, { retry: false }))()
+      .then(answer => {
+        if (!current) return;
+        confirm(answer ?? {});
+        if (jobKey) putOneKind(jobKey, answer?.oneKind === true);
+      }, () => { if (current) fail(true); });
+    return () => { current = false; };
+    // A read that failed asks again as the home comes back.
+  }, [environmentId, workspaceId, jobKey, read, transport, attempt]);
+
+  async function set(patch: Settings) {
+    const answer = await homeLink(environmentId).request<Settings>("work.workspace.set", { workspaceId, patch }, { retry: false });
+    // A home on an older version answers without the setting it did not know.
+    if (Object.entries(patch).some(([key, value]) => answer?.[key as keyof Settings] !== value)) throw new Error(OLD_HOME);
+    confirm(answer);
+    if (jobKey) putOneKind(jobKey, answer.oneKind === true);
+  }
+
+  const ownRules = ONE_KIND_WITHHELD.includes(sector);
+  if (failed) return (
+    <div className="flex min-h-9 items-center justify-between gap-2">
+      <span role="alert">Couldn’t read this project’s switches.</span>
+      <Button size="sm" variant="secondary" onClick={() => retry(n => n + 1)}>Retry</Button>
+    </div>
+  );
+  return (
+    <div className="grid gap-2">
+      {!ownRules && (
+        <Row setting={PROJECT_ONE_KIND} on={settings && settings.oneKind === true} line="New threads do work and code"
+          set={oneKind => set({ oneKind })} />
+      )}
+      <Row setting={PROJECT_KEEP_THREADS} on={settings && keepsThreads(settings, sector)}
+        line={on => on ? "Only this job and its linked repos read them" : "Every thread can read them"}
+        // Turned off for a job with its own rules, it opens what those rules kept: asked once.
+        before={on => on || !ownRules ? true : new Promise<boolean>(answer => ask(() => answer))}
+        set={keepThreads => set({ keepThreads })} />
+      {opening && (
+        <ConfirmDialog title={`Open ${name}’s threads?`}
+          body="Every thread can then read them, quoted mail included."
+          confirmLabel="Turn off" onCancel={() => { opening(false); ask(undefined); }}
+          onConfirm={() => {}} onDone={() => { opening(true); ask(undefined); }} />
+      )}
+    </div>
+  );
+}
+
+function Row({ setting, on, line, before, set }: {
+  setting: SettingEntry;
+  /** As the home last confirmed it; undefined while it is read. */
+  on: boolean | undefined;
+  line: string | ((on: boolean) => string);
+  before?(on: boolean): boolean | Promise<boolean>;
+  set(on: boolean): Promise<void>;
+}) {
+  const described = useId();
+  const [asked, show] = useState<boolean>();
+  const saved = useSaved();
+  // Only the newest press owns the thumb: when it ends, what the home confirmed stands.
+  const press = useRef(0);
+  async function change(next: boolean) {
+    const mine = ++press.current;
+    if (!(await (before?.(next) ?? true)) || mine !== press.current) return;
+    show(next);
+    await saved.run(() => set(next));
+    if (mine === press.current) show(undefined);
+  }
+  const { id, title } = setting;
+  const value = asked ?? on;
+  return (
+    <section data-setting={id} aria-label={title} className="min-w-0 shrink-0">
+      {value === undefined ? (
+        <Bones label="Loading setting">
+          <div className="py-2">{title}</div>
+        </Bones>
+      ) : (
+        <>
+          <div className="flex min-h-9 items-center gap-3">
+            <span className="grid min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <span>{title}</span>
+              <span id={described} className="text-xs text-muted-foreground">{typeof line === "string" ? line : line(value)}</span>
+            </span>
+            <SaveMark state={saved.state} />
+            <Switch aria-label={title} aria-describedby={described} checked={value}
+              aria-busy={saved.state === "saving" || saved.state === "slow"} onCheckedChange={next => void change(next)} />
+          </div>
+          {saved.error && (
+            <div role="alert">
+              <ErrorLine error={saved.error} />
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

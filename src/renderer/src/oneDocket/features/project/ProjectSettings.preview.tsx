@@ -2,8 +2,7 @@ import type { WorkspaceLink } from "@shared/contract-work-links";
 import { workspaceIdentity } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
 import { registry } from "../../../lib/connection";
-import { KeepThreadsSwitch } from "./KeepThreadsSwitch";
-import { OneKindSwitch } from "./OneKindSwitch";
+import { JobSwitches } from "./JobSwitches";
 import { SettingsSheet, UnusedStandIn } from "./ProjectSettings";
 import type { Homes } from "./homes";
 
@@ -54,10 +53,7 @@ export function ProjectSettingsPreview({ scene = "owner" }: { scene?: Scene }) {
       homes={homes} links={model} close={idle} onAdded={idle}>
       {scene === "standIn" && <UnusedStandIn name={name} onRemove={async () => {}} done={idle} />}
       {switches.includes(scene) && (
-        <div className="grid gap-2">
-          {scene !== "purdue" && <OneKindSwitch environmentId={computer} workspaceId={sector} />}
-          <KeepThreadsSwitch environmentId={computer} workspaceId={sector} sector={scene === "purdue" ? "purdue" : sector} />
-        </div>
+        <JobSwitches environmentId={computer} workspaceId={sector} sector={scene === "purdue" ? "purdue" : sector} name={name} />
       )}
     </SettingsSheet>
   );

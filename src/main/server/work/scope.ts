@@ -530,9 +530,9 @@ export const KEEP_THREADS_TITLE = 'Keep threads to this job'
 export function readRefusal(a: ReadWhy): string {
   switch (a.why) {
     case 'kept':
-      return `is in ${a.job}, and "${KEEP_THREADS_TITLE}" is on in that job's settings: only its own threads and those of the repos linked to it read it. He turns it off there`
+      return `is in ${a.job}, and "${KEEP_THREADS_TITLE}" is on in its Project settings: only its own threads and those of the repos linked to it read it. He turns it off there`
     case 'unasked':
-      return `is in ${a.job}, whose home computer did not say whether "${KEEP_THREADS_TITLE}" is on in that job's settings. Try again once that computer is back`
+      return `is in ${a.job}, whose home computer did not say whether "${KEEP_THREADS_TITLE}" is on in its Project settings. Try again once that computer is back`
     case 'mail-chat':
       return `is a mail chat in ${a.job}; a mail chat is read only inside its job`
     case 'mail-chat-reader':

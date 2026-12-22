@@ -21,13 +21,13 @@ const identity = workspaceIdentity({
 });
 const job = identity.groups.get("job:purdue") as JobGroup;
 const links: WorkspaceLinks = { identity, links: [], retry: vi.fn(), add: vi.fn(), remove: vi.fn(), state: () => "readonly" };
-function mount(row: Home, over: Partial<Homes> = {}, failRead = false) {
+function mount(row: Home, over: Partial<Homes> = {}, failRead = false, state: "readonly" | "ready" = "readonly") {
   const homes: Homes = { list: { homes: [row], copies: [] }, loading: false, local: "local", own: false, releaseOn: "box", reload: vi.fn(), ...over };
   const close = vi.fn();
   const request = vi.fn(async () => ({ released: true, removed: true, folded: true, addons: [{ id: "old", name: "notes" }] }));
   if (failRead) request.mockRejectedValueOnce(new Error("Offline"));
   const link = vi.spyOn(registry, "link").mockReturnValue({ connected: true, request } as never);
-  render(<ProjectSettings name="School" sector={row.sector} job={job} links={links} homes={homes} onAdded={vi.fn()} close={close} />);
+  render(<ProjectSettings name="School" sector={row.sector} job={job} links={{ ...links, state: () => state }} homes={homes} onAdded={vi.fn()} close={close} />);
   return { close, request, link };
 }
 
@@ -176,4 +176,14 @@ it.each([true, false])("keeps retained folders and orphaned drafts out of remova
   } } });
   expect(screen.queryByText("Unused stand-in")).toBeNull();
   expect(screen.getByText(kept ? /original folder/ : "/here/edit.docx")).toBeTruthy();
+});
+
+it("Purdue's sheet holds the limit on who reads its threads and no flip, only once its links are read", async () => {
+  mount(home, {}, false, "ready");
+  expect((await screen.findByRole("switch", { name: "Keep threads to this job" })).getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("switch", { name: "One kind of thread" })).toBeNull();
+  cleanup();
+  mount(home);
+  await screen.findByText("Lives on the box");
+  expect(screen.queryByRole("switch")).toBeNull();
 });

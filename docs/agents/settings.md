@@ -25,7 +25,8 @@ The list is grouped by what a row in the group changes (`SETTINGS_GROUPS` and `S
   job (`ws:<id>`).
 - **Code workspaces**: each code workspace (`ws:<id>`). **Archive** stands last, alone, under no heading.
 - **A project** in a flipped workspace (One Docket) has no page of its own: its ship steps live in its sheet (the
-  heading's menu, Project settings…); servers, tool rules and the flip itself (`work_settings.oneKind`) live on its
+  heading's menu, Project settings…); servers, tool rules, the flip itself (`work_settings.oneKind`) and who reads its threads
+  (`keepThreads`, `PROJECT_KEEP_THREADS`) live on its
   workspace's page (`ws:<id>`).
 
 At `/ui` This browser holds General, Appearance, Editor and Shortcuts, and the one computer serving the page has its
@@ -650,3 +651,5 @@ a notice setting for code threads; the phone's End Show confirm; a press that tu
 `PROJECT_SERVERS` in the settings map belongs to Pages → Project settings.
 The One Docket sheet renders it directly. Classic search has no route to
 this sheet. See [workspace servers](add-ons.md#workspace-servers).
+`PROJECT_ONE_KIND` and `PROJECT_KEEP_THREADS` are the sheet's two switches (`JobSwitches`), kept off Classic's
+search the same way.

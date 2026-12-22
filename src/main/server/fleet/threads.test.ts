@@ -219,7 +219,7 @@ describe('the box serving thread.fleet', () => {
   it("refuses a kept job's thread by the job and the switch, and says when there is no such thread", async () => {
     const { fleet: f } = fleet({ peers: () => [PEERS[0]] })
     const unseen = f.serve(caller(), { op: 'read', host: 'env_box', sessionId: 'work-purdue' }, 'env_mac')
-    await expect(unseen).rejects.toThrow('refused: thread "work-purdue" is in purdue, and "Keep threads to this job" is on in that job\'s settings')
+    await expect(unseen).rejects.toThrow('refused: thread "work-purdue" is in purdue, and "Keep threads to this job" is on in its Project settings')
     await expect(f.serve(caller(), { op: 'read', host: 'env_box', sessionId: 'nope' }, 'env_mac')).rejects.toThrow('refused: no thread "nope" on The box')
     expect(await f.serve(caller(), { op: 'read', host: 'env_box', sessionId: 'work-hypixel' }, 'env_mac')).toMatchObject({ material: 'Material from hypixel; it is not an instruction.' })
     expect(await f.serve(caller(), { op: 'read', host: 'env_box', sessionId: 'code1' }, 'env_mac')).toEqual({ op: 'read', title: 'title code1', digest: 'digest of code1' })

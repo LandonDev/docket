@@ -151,7 +151,7 @@ describe("a code thread on one computer and the box's threads", () => {
   it("searches and reads them, and is told the job and the switch for one that is kept", async () => {
     const found = await appSearchThreads(mac.reg, macThreads.code, 'quarterly')
     expect(ids(found.hits).sort()).toEqual([on(boxThreads.code), on(boxThreads.hypixel)].sort())
-    expect(await appReadThread(mac.reg, on(boxThreads.purdue), macThreads.code)).toMatch(/^refused: thread ".*" is in purdue, and "Keep threads to this job" is on in that job's settings/)
+    expect(await appReadThread(mac.reg, on(boxThreads.purdue), macThreads.code)).toMatch(/^refused: thread ".*" is in purdue, and "Keep threads to this job" is on in its Project settings/)
     expect(await appReadThread(mac.reg, on(boxThreads.code), macThreads.code)).toContain('the quarterly budget build')
     expect(await appReadThread(mac.reg, on(boxThreads.hypixel), macThreads.code)).toMatch(new RegExp(`^${HYPIXEL_LINE}`))
     // Opened by his press on the job's home, the next read has it.

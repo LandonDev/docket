@@ -1795,8 +1795,10 @@ permission, the Project view explains why and offers only Cancel.
 ### Workspace servers in Project settings
 
 The job’s Project settings sheet shows [Servers](add-ons.md#workspace-servers)
-below Code for a window that can change the home’s settings. The switch
-changes access to that job alone. Open a server to search all tools and
+below Code for a window that can change the home’s settings. Between them
+stand two switches of the job, One kind of thread and Keep threads to this
+job ([workspace-links.md](workspace-links.md) "Who reads what"); Purdue has
+the second alone. A server’s switch changes access to that job alone. Open a server to search all tools and
 review their shared rules. Each row shows failures, changed tools and
 calls waiting in this job. The editor names other jobs sharing the rules.
 Save rules applies only the edits made in the dialog. Closing a draft
@@ -1823,7 +1825,7 @@ off, or in Classic, nothing looks or acts differently.
 
 - **The flip in the window.** `oneKind.ts` holds each job's flip as last read from its home (`work.workspace.get`,
   read while a sidebar or settings sheet is mounted) and keeps it across launches, so the first frame matches.
-  `OneKindSwitch` puts the answer of its own read and save there too.
+  `JobSwitches` puts the answer of its own read and save there too.
 - **One door.** In a flipped workspace, the window's New thread (Frame.tsx → `oneDoor`) starts in the project of
   the thread on screen, or at the workspace when it is in none, and never asks code or Work. Its tip and
   accessible name say where (`useDoorLabel`): "New thread in Launch", or plain "New thread" at the workspace. A project with a repo

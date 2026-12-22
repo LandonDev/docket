@@ -156,7 +156,7 @@ describe('who reads what', () => {
     expect(await near('plain-other')).toBe('WWW-W.....LLLWW.')
     const a = await readAnswer(facts, { session: by('plain-other') }, by('life-work'), null)
     expect(a).toEqual({ reach: 'state', why: 'unasked', job: 'life' })
-    expect(readRefusal(a as never)).toBe(`is in life, whose home computer did not say whether "${KEEP_THREADS_TITLE}" is on in that job's settings. Try again once that computer is back`)
+    expect(readRefusal(a as never)).toBe(`is in life, whose home computer did not say whether "${KEEP_THREADS_TITLE}" is on in its Project settings. Try again once that computer is back`)
   })
 
   it('with no gate (Work did not come up), a thread of a job is opened to nobody by it', async () => {
@@ -166,7 +166,7 @@ describe('who reads what', () => {
 
   it('a refusal names the job and the switch, or what is a mail chat or a routine, in plain words', async () => {
     const words = async (reader: string, thread: string) => readRefusal((await readAnswer(facts, { session: by(reader) }, by(thread), null)) as never)
-    expect(await words('plain', 'purdue-work')).toBe(`is in purdue, and "Keep threads to this job" is on in that job's settings: only its own threads and those of the repos linked to it read it. He turns it off there`)
+    expect(await words('plain', 'purdue-work')).toBe(`is in purdue, and "Keep threads to this job" is on in its Project settings: only its own threads and those of the repos linked to it read it. He turns it off there`)
     expect(await words('plain-other', 'cosmic-mail')).toBe('is a mail chat in cosmic; a mail chat is read only inside its job')
     expect(await words('cosmic-mail', 'plain')).toBe('is not for a mail chat to read: it reads no other thread')
     expect(await words('routine-plain', 'life-work')).toBe('is outside what a thread under a routine reads (it is in life): its own job, and what he linked to it')
