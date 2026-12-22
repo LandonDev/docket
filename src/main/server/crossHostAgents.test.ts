@@ -64,6 +64,8 @@ function setup(
     /** The box's list of his computers, read by the way through the box (lane E4); `carrier` names the box that carries. */
     roster?: RelayRoster
     carrier?: string
+    /** what the linked hosts say they take */
+    features?: string[]
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
@@ -127,6 +129,7 @@ function setup(
       offer: CROSS_HOST_OFFER,
       link: (id) => linked[id] ?? null,
       linkIds: () => Object.keys(linked),
+      ...(opts.features ? { features: () => opts.features! } : {}),
       ...(opts.roster ? { features: () => ['threads.forward'], self: BOX, listed: (b: string) => opts.roster!.rows(b) } : {})
     }),
     ...(opts.carrier ? { carrier: (from: string) => from === opts.carrier } : {}),
@@ -1183,9 +1186,14 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
   it('a job\'s master names its job, which the thread\'s own host checks; one that carries none asks for nothing', async () => {
     const job = { ...master, linkFrom: { by: 'thread', host: 'h', workspaceId: 'job', projectSector: 'cosmic' } } as typeof master
     const box = linkedBox()
-    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: job, jobOf: () => ({ sector: 'cosmic' }) })
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: job, jobOf: () => ({ sector: 'cosmic' }), features: ['threads.adoptJob'] })
     expect((await agents.adopt(job, [encodeAgentId(BOX2, 'loose')])).adopted).toEqual([encodeAgentId(BOX2, 'loose')])
     expect(box.seen[0]).toMatchObject({ method: 'thread.adopt', params: { caller: { fenced: true }, args: { sessionId: 'loose', job: { sector: 'cosmic' } } } })
+    // An older host would drop the job unread and give it any plain thread: it is not asked.
+    const older = linkedBox()
+    const before = setup({ linked: { [BOX2]: older.request }, parent: job, jobOf: () => ({ sector: 'cosmic' }), features: ['threads.projectMove'] })
+    expect(await before.agents.adopt(job, [encodeAgentId(BOX2, 'loose')])).toMatchObject({ adopted: [], refused: [{ why: expect.stringMatching(/The box .* older Docket/) }] })
+    expect(older.seen).toEqual([])
     const none = linkedBox()
     const old = setup({ linked: { [BOX2]: none.request }, parent: job })
     expect((await old.agents.adopt(job, [encodeAgentId(BOX2, 'loose')])).refused[0].why).toMatch(/carries no job another computer could check/)

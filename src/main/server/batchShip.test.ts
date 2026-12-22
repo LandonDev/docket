@@ -408,6 +408,16 @@ describe('after the security review', () => {
     }
   })
 
+  it('a job\'s master owes the project\'s each-landing step from its first landing, which names the project', async () => {
+    const p1 = repo('first')
+    const w = world([meta('a', { masterId: 'm', projectId: 'p1', status: 'running' })], { p1 }, { p1: { id: 'wp1', name: 'Game', order: 1, steps: [{ ...shell('dev', 'echo deployed'), when: 'each-landing' }] } })
+    w.sessions.set('m', meta('m', { isMaster: true, scope: 'work', projectId: null }))
+    const b = w.make()
+    b.landed(w.landed('a'))
+    await until(() => w.shells.length === 1)
+    expect(w.shells).toEqual([{ run: 'echo deployed', cwd: p1 }])
+  })
+
   it('a job\'s master he started takes the steps of the repo it landed in, and gives them back once it has landed in a second', async () => {
     const [p1, p2] = [repo('one'), repo('two')]
     const w = world([meta('a', { masterId: 'm', projectId: 'p1' }), meta('b', { masterId: 'm', projectId: 'p2' })], { p1, p2 }, {

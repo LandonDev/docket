@@ -29,7 +29,8 @@ automatically". So a plan begins as it is filed, for every master alike, with a 
   (`approved.by: 'host'`, via `itself`), additions and changes among them, but never one he pressed Start on himself: a
   change of the master's to that one waits for his next Start. Rounds, `after`, `atOnce`, the running cap
   and the queue then run as after his Start. A round the master set to begin on his word still waits for his word. A
-  start that failed is left for the master's fix, never tried again in a loop.
+  start that failed is left for the master's fix, never tried again in a loop; set as it stands, it is tried once more.
+  While it waits for the batch above, no Needs you is raised: it waits for nothing of his.
 - **What stays the master's:** what the host let go it may still move, change or drop until it begins. A thread he
   pressed Start on it may still `set`, never move, and the change waits for his next Start.
 - **A plan filed before this** carries no `itself` mark and waits for his Start, so an update starts nothing old.
