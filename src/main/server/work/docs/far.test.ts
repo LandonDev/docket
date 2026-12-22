@@ -1,3 +1,4 @@
+import { LOCAL_PRINCIPAL } from '@shared/capabilities'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -320,6 +321,14 @@ describe("a job's document opened on another computer", () => {
 
 describe('a LifeOS document from a computer that does not serve them', () => {
   const made = () => [...convex.docs.values()].map((d) => ({ title: (d as { title?: string }).title, markdown: d.markdown }))
+
+  it("tells a bridge's harness in words what its data alone held: the document's own id", async () => {
+    const params = { sessionId: thread.id, token: desk.work.tools.tokenFor(thread.id), call: 1, tool: 'doc_create', args: { title: 'Shown', markdown: 'Two' } }
+    const answer = await desk.work.handle({ id: '1', method: 'app.workCall', params }, LOCAL_PRINCIPAL)
+    const said = (answer as { result: WorkToolResult }).result.content.map((c) => (c.type === 'text' ? c.text : ''))
+    expect(said[0]).toMatch(/^Made a LifeOS document .* Change it with doc_write\.$/)
+    expect(JSON.parse(said[1]!)).toEqual({ source: { at: 'lifeos', table: 'docs', id: expect.any(String) } })
+  })
 
   it('is made and written by the box, and opens beside the thread', async () => {
     const done = await call('doc_create', { title: 'Notes', markdown: '# One\n\nTwo' })
