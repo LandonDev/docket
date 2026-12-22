@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
 const SessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]+$/, 'Invalid session id')
-const session = z.object({ sessionId: SessionIdSchema })
+/** `repos`: count the repos the thread opened too, and of a job's thread those alone (checkpointRepos.ts). */
+const session = z.object({ sessionId: SessionIdSchema, repos: z.boolean().optional() })
 const oneOrAll = session.extend({ relative: z.string().nullish() })
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })

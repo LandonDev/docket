@@ -1,7 +1,7 @@
 import type { ClientRequest } from '@shared/contract'
 import * as fs from './fspaths'
 import { fsMedia } from './media'
-import { compare } from './git'
+import { compareWithRemote } from './git'
 import * as git from './gitops'
 import * as gh from './github'
 
@@ -30,7 +30,7 @@ export async function handleFsGit(req: ClientRequest, ownerSecret?: (real: strin
     case 'git.diffStats': return result(await git.gitDiffStats(req.params.cwd))
     case 'git.diffIndex': return result(await git.gitDiffIndexCached(req.params.cwd))
     case 'git.fileDiff': return result(await git.gitFileDiff(req.params.cwd, req.params.relative, req.params.base))
-    case 'git.compare': return result(await compare(req.params.cwd, git.gitRef(req.params.target)))
+    case 'git.compare': return result(await compareWithRemote(req.params.cwd, git.gitRef(req.params.target)))
     case 'git.fileMedia': return result(await git.gitFileMedia(req.params.cwd, req.params.relative, req.params.base))
     case 'git.stagedContext': return result(await git.gitStagedContext(req.params.cwd))
     case 'git.rangeContext': return result(await git.gitRangeContext(req.params.cwd))

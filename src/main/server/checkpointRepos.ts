@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import type { CheckpointStatus } from '@shared/contract-checkpoint'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { openedReposOf } from '@shared/openedRepos'
@@ -15,28 +16,47 @@ const repoId = (sessionId: string, linkId: string): string => `${sessionId}${SEP
 /** The thread a checkpoint's push is for. */
 export const checkpointThread = (id: string): string => id.split(SEP, 1)[0]!
 
-type Row = Pick<SessionMeta, 'id' | 'cwd' | 'scope' | 'openedRepo' | 'openedRepos'>
+type Row = Pick<SessionMeta, 'id' | 'cwd' | 'scope' | 'openedRepo' | 'openedRepos'> & Partial<Pick<SessionMeta, 'parentId'>>
+type Kept = { id: string; cwd: string }
+
+const keptOf = (row: Row): Kept[] => openedReposOf(row).filter((r) => r.mode === 'write').map((r) => ({ id: repoId(row.id, r.linkId), cwd: r.cwd }))
 
 /** The row a checkpoint id stands for: the thread, or one repo it opened with that checkout as its cwd. */
 export function checkpointRow(id: string, get: (sessionId: string) => Row | null | undefined): { cwd?: string } | null {
   const row = get(checkpointThread(id))
   if (!row || !id.includes(SEP)) return row ?? null
-  return openedReposOf(row).find((repo) => repoId(row.id, repo.linkId) === id) ?? null
+  return keptOf(row).find((repo) => repo.id === id) ?? null
 }
+
+const NOTHING: CheckpointStatus = { files: [] }
+const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => ({ files: all.flatMap((s) => s.files) })
 
 export class RepoCheckpoints {
   constructor(
     private readonly turns: Pick<CheckpointTurns, 'ensure' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
+    private readonly store: { discard(id: string): Promise<void> },
     private readonly get: (sessionId: string) => Row | null | undefined
   ) {}
 
-  private repos(sessionId: string): { id: string; cwd: string }[] {
+  /** The checkpoints of the repos a thread opened itself. */
+  private kept(sessionId: string): Kept[] {
     const row = this.get(sessionId)
-    return row ? openedReposOf(row).filter((r) => r.mode === 'write').map((r) => ({ id: repoId(sessionId, r.linkId), cwd: r.cwd })) : []
+    return row ? keptOf(row) : []
+  }
+
+  /** Those its writes may land in: a helper works in the checkouts of the threads above it, whose checkpoints hold them. */
+  private reached(sessionId: string): Kept[] {
+    const out: Kept[] = []
+    const seen = new Set<string>()
+    for (let row = this.get(sessionId); row && !seen.has(row.id); row = row.parentId ? this.get(row.parentId) : null) {
+      seen.add(row.id)
+      out.push(...keptOf(row))
+    }
+    return out
   }
 
   async ensure(sessionId: string, cwd: string): Promise<void> {
-    await Promise.all([this.turns.ensure(sessionId, cwd), ...this.repos(sessionId).map((r) => this.turns.ensure(r.id, r.cwd))])
+    await Promise.all([this.turns.ensure(sessionId, cwd), ...this.kept(sessionId).map((r) => this.turns.ensure(r.id, r.cwd))])
   }
 
   /** A checkout opened mid-turn: nothing in it is the thread's yet. */
@@ -51,41 +71,50 @@ export class RepoCheckpoints {
   /** Each checkout's own checkpoint takes the paths under it, and settles with the turn. */
   async observe(row: EventRow): Promise<void> {
     const { type } = row.event
-    const repos = type === 'tool-call' || type === 'turn-complete' || type === 'status' ? this.repos(row.sessionId) : []
+    const repos = type === 'tool-call' || type === 'turn-complete' || type === 'status' ? this.reached(row.sessionId) : []
     await Promise.all([this.turns.observe(row), ...repos.map((r) => this.turns.observe({ ...row, sessionId: r.id }))])
   }
 
-  private targets(sessionId: string): string[] {
-    const repos = this.repos(sessionId).map((r) => r.id)
-    return repos.length && this.get(sessionId)?.scope === 'work' ? repos : [sessionId, ...repos]
+  /** The thread is swept into the archive: its checkpoint goes, and each repo's. */
+  async discard(sessionId: string): Promise<void> {
+    await Promise.all([sessionId, ...this.kept(sessionId).map((r) => r.id)].map((id) => this.store.discard(id)))
   }
 
-  async status(sessionId: string): Promise<CheckpointStatus> {
-    return merged(await Promise.all(this.targets(sessionId).map((id) => this.turns.status(id))))
+  /** `repos`: the caller draws the repos a thread opened (One Docket). Without it the thread's own checkout alone, as before. */
+  private targets(sessionId: string, repos?: boolean): Kept[] {
+    const row = this.get(sessionId)
+    const own = { id: sessionId, cwd: row?.cwd ?? '' }
+    if (!repos || !row) return [own]
+    return row.scope === 'work' ? keptOf(row) : [own, ...keptOf(row)]
   }
 
-  undo(sessionId: string, relative?: string | null): Promise<CheckpointStatus> {
-    return this.act(sessionId, relative, (id) => this.turns.undo(id, relative))
+  async status(sessionId: string, repos?: boolean): Promise<CheckpointStatus> {
+    return merged(await Promise.all(this.targets(sessionId, repos).map((t) => this.turns.status(t.id))))
   }
 
-  keep(sessionId: string, relative?: string | null): Promise<CheckpointStatus> {
-    return this.act(sessionId, relative, (id) => this.turns.keep(id, relative))
+  undo(sessionId: string, file?: string | null, repos?: boolean): Promise<CheckpointStatus> {
+    return this.act('undo', sessionId, file, repos)
   }
 
-  /** One path is the first checkout's that lists it; none named is every checkout. */
-  private async act(sessionId: string, relative: string | null | undefined, run: (id: string) => Promise<CheckpointStatus>): Promise<CheckpointStatus> {
-    const ids = this.targets(sessionId)
-    if (ids.length === 1) return run(ids[0]!)
-    if (relative == null) {
+  keep(sessionId: string, file?: string | null, repos?: boolean): Promise<CheckpointStatus> {
+    return this.act('keep', sessionId, file, repos)
+  }
+
+  /** `file`: its whole path, which names its checkout, or a relative one where a single checkout can mean it. None: every checkout. */
+  private async act(verb: 'undo' | 'keep', sessionId: string, file: string | null | undefined, repos?: boolean): Promise<CheckpointStatus> {
+    const targets = this.targets(sessionId, repos)
+    if (!targets.length) return NOTHING
+    if (file == null) {
       const done: CheckpointStatus[] = []
-      for (const id of ids) done.push(await run(id))
+      for (const t of targets) done.push(await this.turns[verb](t.id))
       return merged(done)
     }
-    const lists = await Promise.all(ids.map((id) => this.turns.status(id)))
-    const at = Math.max(0, lists.findIndex((s) => s.files.some((f) => f.relative === relative)))
-    lists[at] = await run(ids[at]!)
+    if (targets.length === 1 && !isAbsolute(file)) return this.turns[verb](targets[0]!.id, file)
+    const lists = await Promise.all(targets.map((t) => this.turns.status(t.id)))
+    const hits = lists.flatMap((list, at) => list.files.filter((f) => (isAbsolute(file) ? f.path : f.relative) === file).map((f) => ({ at, relative: f.relative })))
+    if (hits.length > 1) throw new Error('More than one repo has a changed file of that name. Name its whole path.')
+    const hit = hits[0]
+    if (hit) lists[hit.at] = await this.turns[verb](targets[hit.at]!.id, hit.relative)
     return merged(lists)
   }
 }
-
-const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => ({ files: all.flatMap((s) => s.files) })

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addProjectWorktree, compare, COMPARE_TTL_MS, defaultTarget } from './git'
+import { addProjectWorktree, compare, compareWithRemote, COMPARE_TTL_MS, defaultTarget } from './git'
 
 let dir: string
 const git = (...args: string[]): string =>
@@ -55,6 +55,20 @@ describe('the compare target', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("reads a private checkout against its target as origin has it, not his own checkout's stale branch", async () => {
+    expect(await compareWithRemote(dir, 'master')).toMatchObject({ target: 'master', ahead: 0 })
+    // Origin moved past the local branch, and the checkout was cut from there.
+    git('checkout', '-q', '-b', 'tc/link-t')
+    git('commit', '-q', '--allow-empty', '-m', 'theirs')
+    git('update-ref', 'refs/remotes/origin/master', 'HEAD')
+    await writeFile(join(dir, 'b.txt'), 'two\n')
+    git('add', 'b.txt')
+    git('commit', '-q', '-m', 'mine')
+    const read = await compareWithRemote(dir, 'master')
+    expect(read).toMatchObject({ target: 'origin/master', ahead: 1, behind: 0 })
+    expect(read!.files.map((f) => f.path)).toEqual(['b.txt'])
   })
 
   it('defaults to another branch when one exists', async () => {
