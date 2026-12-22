@@ -107,7 +107,7 @@ export function journal(ctx: Disk & { sessionId: string; scope: { workspaceId: s
       const sha256 = digest(bytes)
       return {
         cancel,
-        publish(kind: 'undo' | 'edit', path: string, version: string) {
+        publish(kind: 'undo' | 'edit', path: string, version: string, shared = true) {
           // Use insertion order to break ties between saves in the same millisecond.
           const rows = db.prepare(`SELECT id,thread,json_extract(spec,'$.path') AS path,json_extract(spec,'$.size') AS size
             FROM work_job_file_changes WHERE workspace=? AND kind='undo' ORDER BY created DESC,rowid DESC`).all(workspace)
@@ -116,7 +116,7 @@ export function journal(ctx: Disk & { sessionId: string; scope: { workspaceId: s
             if (row.thread === sessionId && row.path === path) remove(String(row.id))
             else if ((total += Number(row.size)) > cap) remove(String(row.id))
           }
-          insert(id, kind, { path, version, sha256, size: bytes.length })
+          insert(id, kind, { path, version, sha256, size: bytes.length, ...(shared ? {} : { shared }) })
           release()
           return id
         }

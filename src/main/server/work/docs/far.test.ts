@@ -28,6 +28,7 @@ import { servicePaths } from '../service/config'
 import type { LifeosServer } from '../service/wire'
 import { readEntry, readZip } from '../sheets/patch/zip'
 import { docs } from './index'
+import * as guestStore from '../guests/store'
 import { modeOf, setMode } from './state'
 
 /*
@@ -283,12 +284,22 @@ describe("a job's document opened on another computer", () => {
     const item = await open('Plan.tcdoc')
     expect((await write({ item }, 'My idea.')).text).toContain('waits for the owner’s press.')
     expect(held()[0]!.payload).toMatchObject({ audience: expect.stringContaining('suggestions'), things: [{ shared: false }] })
-    expect(held()[0]!.summary).not.toContain('Others')
+    expect(`${held()[0]!.summary} ${held()[0]!.effect}`).not.toMatch(/others/i)
     expect(atHome('Plan.tcdoc')).not.toContain('My idea.')
+    // Shared since the card was made: it said nothing of others, so its press sends them nothing.
+    const linked = vi.spyOn(guestStore, 'fileLinked').mockReturnValue(true)
+    const [card] = held()
+    expect((await outboxHostOf(desk.ctx)!.outbox.send(card!.ref)).state).toBe('failed')
+    linked.mockRestore()
+    expect(atHome('Plan.tcdoc')).not.toContain('My idea.')
+    // The next save takes that card's place too, and its bytes at the home.
+    expect((await write({ item }, 'My second idea.')).text).toContain('waits for the owner’s press.')
+    expect(outboxHostOf(desk.ctx)!.outbox.itemNow(card!.ref)?.state).toBe('discarded')
+    expect(box.db.prepare("SELECT count(*) AS n FROM work_job_file_changes WHERE kind='edit'").get()).toEqual({ n: 1 })
     // Switched back since: his press still stands.
     setMode(box.ctx, fileDocName(join(folder, 'Plan.tcdoc')), 'writes')
     expect((await outboxHostOf(desk.ctx)!.outbox.send(held()[0]!.ref)).state).toBe('sent')
-    expect(atHome('Plan.tcdoc')).toContain('My idea.')
+    expect(atHome('Plan.tcdoc')).toContain('My second idea.')
   })
 
   it('sends nothing for a suggestion, and refuses a comment that would stay here', async () => {

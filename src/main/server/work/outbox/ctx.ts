@@ -389,7 +389,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       },
       onDecided: (fn) => outbox.onDecided(fn),
       async withdraw(id, reason) {
-        if (store.get(id)?.state === 'held') await outbox.discard({ at: 'host', id }, 'host', { reason, quiet: () => true })
+        // One whose press failed still stands with its Try again.
+        if (['held', 'failed'].includes(store.get(id)?.state ?? '')) await outbox.discard({ at: 'host', id }, 'host', { reason, quiet: () => true })
       }
     }
   }

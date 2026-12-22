@@ -22,7 +22,9 @@ const payload = z.discriminatedUnion('tool', [
   z.object({ tool: z.literal('save'), path: z.string().min(1).max(4096), version: z.string().max(200),
     data: z.string().max(Math.ceil(BYTES_MAX / 3) * 4),
     /** What the copy held at sends whose answer was lost (`digestOf`). */
-    tried: z.array(z.string().max(64)).max(200).optional() }).strict(),
+    tried: z.array(z.string().max(64)).max(200).optional(),
+    /** The proposal this save replaces: its bytes are kept no longer. */
+    replaces: z.string().uuid().optional() }).strict(),
   z.object({ tool: z.literal('undoEdit'), op: z.string().uuid() }).strict()
 ])
 
@@ -64,10 +66,10 @@ export function takeChange(ctx: ToolCtx, root: string, op: string, check: () => 
     check()
     if (saved.kind === 'change') return execute(FileActSchema.parse(JSON.parse(saved.spec)))
     if (saved.kind !== 'edit') throw new Error(old)
-    const { path, version } = JSON.parse(saved.spec)
+    const { path, version, shared = true } = JSON.parse(saved.spec)
     const bytes = await historyBytes(ctx, op, saved)
     check()
-    return replace(ctx, root, path, version, bytes, check, 'press')
+    return replace(ctx, root, path, version, bytes, check, shared ? 'press' : 'pressPrivate')
   })
 }
 
@@ -94,7 +96,9 @@ export async function jobBytes(ctx: ToolCtx, root: string, request: unknown, che
     return done
   }
   if (p.tool !== 'save') throw new Error(old)
-  return replace(ctx, root, p.path, p.version, Buffer.from(p.data, 'base64'), check, 'save', p.tried)
+  const reply = await replace(ctx, root, p.path, p.version, Buffer.from(p.data, 'base64'), check, 'save', p.tried)
+  if (p.replaces) journal(ctx).drop(p.replaces)
+  return reply
 }
 
 /**
@@ -109,7 +113,7 @@ function asksFirst(ctx: ToolCtx, path: string): { why: string; others: boolean }
 }
 
 async function replace(ctx: ToolCtx, root: string, path: string, version: string, data: Buffer, check: () => void,
-  how: 'save' | 'press' | 'undo', tried: readonly string[] = []): Promise<JobReply> {
+  how: 'save' | 'press' | 'pressPrivate' | 'undo', tried: readonly string[] = []): Promise<JobReply> {
   if (data.length > BYTES_MAX) throw new Error('This file is too large to save across computers.')
   const workspaceId = ctx.scope.workspaceId!
   const disk = jobPath(root, path)
@@ -127,7 +131,10 @@ async function replace(ctx: ToolCtx, root: string, path: string, version: string
   const asks = asksFirst(ctx, disk)
   const admitted = admitChange(ctx, { kind: 'model', sessionId: ctx.sessionId, caps: [] }, 'edit', { workspaceId, refs: [ref] }, 'work.files.writeBack')
   const verdict = asks ? 'hold' : admitted
+  const others = admitted === 'hold' || !!asks?.others
   const name = basename(disk)
+  // His card said whether others see the change: one made as his alone never reaches them.
+  if (how === 'pressPrivate' && others) throw new Error('Who can open this file changed. Open it again.')
   if (verdict === 'hold') {
     if (how === 'undo') throw new Error(`${admitted === 'hold' ? 'Others can open this file.' : asks!.why} Ask the owner to undo the change.`)
     if (how === 'save') {
@@ -135,17 +142,17 @@ async function replace(ctx: ToolCtx, root: string, path: string, version: string
       let op: string
       try {
         check()
-        op = stored.publish('edit', path, version)
+        op = stored.publish('edit', path, version, others)
       } catch (err) { stored.cancel(); throw err }
       return { result: workText(''), held: {
         jobFolder: 'edit', verb: 'copy', host: ctx.host, workspaceId, op, digest: before.sha256,
-        request: { refs: [ref] }, things: [{ key: path, version, name, shared: admitted === 'hold' || asks!.others }],
+        request: { refs: [ref] }, things: [{ key: path, version, name, shared: others }],
         from: { name: 'Job folder', place: 'job', trail: path.split('/').slice(0, -1) },
         audience: admitted === 'hold' ? 'Others can open this file.' : asks!.why
       } }
     }
-    // A document he has since set to take an agent's changes at once keeps the press he made.
-  } else if (how === 'press' && !/\.tcdoc$/i.test(disk)) throw new Error('Who can open this file changed. Open it again.')
+    // (A document set since to take an agent's changes at once keeps a press made on a private card.)
+  } else if (how === 'press') throw new Error('Who can open this file changed. Open it again.')
   const stored = how === 'save' ? await journal(ctx).stage(before.data) : null
   try {
     check()

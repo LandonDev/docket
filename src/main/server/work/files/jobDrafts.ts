@@ -170,8 +170,10 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     // Named before it goes: a host that stops in the middle does not know either whether the home took it.
     row.tried = [...tried.filter(t => t !== holds), holds].slice(-TRIED_MAX)
     keepSent(ctx, row)
+    const card = row.held ? ctx.held.get(row.held) : null
+    const replaces = card && card.state !== 'sent' ? (card.payload as { op?: string }).op : undefined
     const reply = await live.peer(row.home).call('files', JOB_FILES, {
-      tool: 'save', path: row.path, version: row.version, data: data.toString('base64'), ...(known.length ? { tried: known } : {})
+      tool: 'save', path: row.path, version: row.version, data: data.toString('base64'), ...(known.length ? { tried: known } : {}), ...(replaces ? { replaces } : {})
     }).catch(err => {
       if (!(err instanceof FolderAway && err.sent)) row.tried = tried
       keepSent(ctx, row)
@@ -190,11 +192,13 @@ export function sendDraft(ctx: WorkCtx, row: Draft, isOpen: () => boolean): Prom
     // A proposal is made over the file as the home found it, which may be this copy's own words he pressed before.
     const base = reply.held?.things[0]?.version ?? next
     if (typeof base === 'string') row.version = base
+    // The press on the older card may have landed without saying so (it failed, its answer lost).
+    const maybe = card?.state === 'failed' ? [row.confirmed] : []
     row.confirmed = holds
     settle()
     const older = row.held
     row.held = reply.held ? String(result.structuredContent?.held) : null
-    row.tried = []
+    row.tried = maybe
     keepSent(ctx, row)
     // The newer proposal holds all the older one did: two cards would be one change asked twice.
     if (older) await ctx.held.withdraw?.(older, 'A newer save of this file takes its place.')
