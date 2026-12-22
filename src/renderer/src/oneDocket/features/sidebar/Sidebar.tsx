@@ -241,7 +241,9 @@ function List({
     // In a tab a thread that needs him stands in the group at the top and nowhere else: its master says Needs you
     // only for itself. Chats have no group, so a folded master there still speaks for its batch.
     const needs = !col && !item.row.needsYou && !shown && stateOf(item) === "Needs you";
-    const clear = item.row.needsYou || needs ? clearTargets(item, needs) : null;
+    // In Chats nothing is lifted, so a folded row stands for what it hides, its own need or not.
+    const hides = nested && !col && !shown;
+    const clear = item.row.needsYou || needs ? clearTargets(item, needs || hides) : null;
     clears.set(ref.sessionId, clear);
     const env = hosts.get(ref.host)?.environmentId;
     if (!provisional(ref.host)) refs.push(ref);
