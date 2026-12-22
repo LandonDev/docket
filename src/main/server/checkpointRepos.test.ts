@@ -156,6 +156,12 @@ it('holds nothing of a Resume or a helper whose turn never opened', async () => 
   await status('running')
   writeFileSync(join(one.cwd, 'theirs.ts'), '1\n')
   await status('idle')
+  // A Continue that stood down, his edit, then a message within the minute: its `starting` looks again.
+  await send()
+  writeFileSync(join(one.cwd, 'his-too.ts'), 'mine\n')
+  await status('starting')
+  await send()
+  await status('idle')
   await vi.waitFor(async () => expect(await shown()).toEqual(['theirs.ts']))
 })
 

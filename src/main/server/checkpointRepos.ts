@@ -71,9 +71,10 @@ export class RepoCheckpoints {
    * looks tell his changes from theirs: as a turn begins with nobody at work in the repo, what is dirty there is his;
    * as any turn that reaches it ends, what is dirty and not his is the thread's. Nothing is taken for his between.
    */
-  private begin(sessionId: string): Promise<unknown> {
+  private begin(sessionId: string, status: string): Promise<unknown> {
     if (!this.live.has(sessionId)) {
-      if (Date.now() - (this.armed.get(sessionId) ?? 0) > ARMED_MS) this.lookAbove(sessionId)
+      // `starting` is written before anything reaches the harness, so a look there takes nothing of the turn's.
+      if (status === 'starting' || Date.now() - (this.armed.get(sessionId) ?? 0) > ARMED_MS) this.lookAbove(sessionId)
       this.armed.delete(sessionId)
       this.live.add(sessionId)
     }
@@ -115,7 +116,7 @@ export class RepoCheckpoints {
 
   /** A status the registry wrote past its event listeners (his Pause, a Stop of a paused turn: sessions.ts `appendStatus`). */
   async edge(sessionId: string, status: string): Promise<void> {
-    if (IN_TURN.has(status)) return void (await this.begin(sessionId))
+    if (IN_TURN.has(status)) return void (await this.begin(sessionId, status))
     if (this.over(sessionId)) await Promise.all(this.reached(sessionId).map((r) => this.turns.claim(r.id)))
   }
 
@@ -148,7 +149,7 @@ export class RepoCheckpoints {
   /** A turn's edges, and the paths its write tools name: those are the thread's at once, even over a file he had changed. */
   async observe(row: EventRow): Promise<void> {
     const { event, sessionId } = row
-    if (event.type === 'status' && IN_TURN.has(event.status)) return void (await this.begin(sessionId))
+    if (event.type === 'status' && IN_TURN.has(event.status)) return void (await this.begin(sessionId, event.status))
     const over = event.type === 'turn-complete' || event.type === 'status'
     const repos = over || event.type === 'tool-call' ? this.reached(sessionId) : []
     // Marked and queued in this one step: the next turn's first look stands behind this turn's last.
