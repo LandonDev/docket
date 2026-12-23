@@ -308,24 +308,29 @@ describe('a Work thread and the hold (docs/agents/work-outbox.md)', () => {
     }
   })
 
-  it("a code thread's addon_call names itself too, as a code thread, and asks exactly as before", async () => {
+  it("a code thread's addon_call names itself too, as a code thread: it asks exactly as before, and no card where it carries a job and the call will be held", async () => {
     const s = setup({ permission: 'edits' })
     const row = s.store.set({ name: 'slack', workspaceId: 'ws1', spec: stdio }, person)
     s.ready(row.id, [tool('slack', 'post', 'Post'), tool('slack', 'search', 'Search', true)])
     const seen: unknown[] = []
+    // the gate's own answer for a thread of no job is `run` (work/plainJobTools.test.ts)
+    let verdict: 'run' | 'hold' = 'run'
     s.deps.host = {
       call: async (_id, toolName, _args, opts) => {
         seen.push({ tool: toolName, sessionId: opts?.sessionId, work: opts?.work })
         return { content: [] }
       },
-      verdict: () => 'hold'
+      verdict: () => verdict
     }
     await appAddonCall(s.deps, s.child, { tool: 'slack__search' })
     await appAddonCall(s.deps, s.child, { tool: 'slack__post' })
-    // the catch's verdict is never asked for a code thread: the card comes as it did
     expect(s.cards.map((c) => c.toolName)).toEqual(['slack__post'])
+    verdict = 'hold'
+    await appAddonCall(s.deps, s.child, { tool: 'slack__post' })
+    expect(s.cards).toHaveLength(1)
     expect(seen).toEqual([
       { tool: 'search', sessionId: 'child', work: false },
+      { tool: 'post', sessionId: 'child', work: false },
       { tool: 'post', sessionId: 'child', work: false }
     ])
   })
