@@ -91,6 +91,7 @@ export function jobPages(workspaceKey: TabKey): Item[] {
 /** His playbook page (features/playbook): listed with the workspace in front, else with Docket's own pages; once. */
 export const yourWays = action("yourWays", "Your ways", BookOpen);
 
+/** The mounted flags default to the doors as they stand now; a component passes what its hooks read (useDirectory.ts). */
 export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted(), ways = yourWaysMounted(), asks = asksMounted(), models = modelTestsMounted()): Group[] {
   const groups: Group[] = [];
   if (work) {
@@ -164,7 +165,8 @@ export function selected(item: Item, route: Route) {
 }
 
 /** Qualify repo rows in joined projects so they never shadow a Work page. */
-export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
+/** `reviewsPage`: a Reviews page is mounted. A component passes what its hook read: a door read here is read once. */
+export function projectPages(tab: WorkspaceTab, web = isWebMode(), reviewsPage = reviewsMounted()): Item[] {
   const items = tab.job ? jobPages(tab.job.key) : [];
   // Review projects stands after the job's Projects page: "projects" in the field finds both.
   if (tab.job) items.splice(items.findIndex(item => item.id === "projects") + 1 || items.length, 0, reviewProjects);
@@ -186,6 +188,6 @@ export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
     }
   }
   // A workspace's Reviews, while a page is mounted to answer it.
-  const reviews = reviewsMounted() ? [action("reviews", "Reviews", BadgeCheck)] : [];
+  const reviews = reviewsPage ? [action("reviews", "Reviews", BadgeCheck)] : [];
   return [...items, resources, ...reviews, workspaceChats(tab.key)];
 }

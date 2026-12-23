@@ -26,6 +26,7 @@ import { addedRoute } from "./project";
 import { RepoChanges } from "./RepoChanges";
 import { projectPages, matches, markRead, selected, type Item } from "./directory";
 import { useDirectory } from "./useDirectory";
+import { useReviewsMounted } from "../reviews/door";
 import { PageControls } from "./PageControls";
 import { FavoriteStar, useFavorites, usePageLayout } from "./favorites";
 import { reviewsProjects } from "../workspaceMenu/actions";
@@ -38,6 +39,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   usePageLayout(ports);
   useProjectPolicy(ports);
   const model = useDirectory(ports);
+  const reviewsPage = useReviewsMounted();
   const marks = usePageMarks();
   const [added, setAdded] = useState<{ project: JobKey; repo: CodeKey } | null>(null);
   useLayoutEffect(() => {
@@ -60,7 +62,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const list = useRef<HTMLDivElement>(null);
   const other = model.jobs.find((c) => c.key === chosen);
   const across = model.groups.slice(model.current ? 1 : 0);
-  const groups = other ? [{ name: other.name, items: projectPages(other.tab) }, ...across] : model.groups;
+  const groups = other ? [{ name: other.name, items: projectPages(other.tab, undefined, reviewsPage) }, ...across] : model.groups;
   const stars = useFavorites(other ?? model.current);
   const job = (other ?? model.job)?.tab.job;
   const links = ports.workspaceLinks;
@@ -95,7 +97,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
         (job) =>
           job !== model.job &&
           ((job.name + " pages").toLowerCase().includes(filter.trim().toLowerCase()) ||
-            (!model.job && projectPages(job.tab).some((item) => matches(item, filter)))),
+            (!model.job && projectPages(job.tab, undefined, reviewsPage).some((item) => matches(item, filter)))),
       );
 
   const showRead = matches(markRead, query);
@@ -112,7 +114,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
     setChosen(key);
     if (list.current) list.current.scrollTop = 0;
     const job = model.jobs.find((c) => c.key === key);
-    if (!job || !projectPages(job.tab).some((item) => matches(item, filter))) setFilter("");
+    if (!job || !projectPages(job.tab, undefined, reviewsPage).some((item) => matches(item, filter))) setFilter("");
     field.current?.focus();
   }
   // Review projects is of the job whose pages are listed: the one in front, or the one he browsed to.

@@ -15,12 +15,12 @@ import { shell } from "../../../stores/shell";
 import { ownerTab, type CodeKey, type MemberRef, type WorkspaceKey } from "../../identity";
 import { consumeCoveredCommand } from "../../../lib/paneCover";
 import type { FramePorts, RailActions } from "../../ports";
-import { openAwayHistory } from "../awayHistory/door";
+import { openAwayHistory, useAwayHistoryMounted } from "../awayHistory/door";
 import { openResources } from "../resources/place";
 import { openAllChats, useAllChatsMounted } from "../footer/door";
-import { openModelTests } from "../modelTests/door";
-import { openAsks } from "../asks/door";
-import { openReviews } from "../reviews/door";
+import { openModelTests, useModelTestsMounted } from "../modelTests/door";
+import { openAsks, useAsksMounted } from "../asks/door";
+import { openReviews, useReviewsMounted } from "../reviews/door";
 import { openYourWays, useYourWaysMounted } from "../../../lib/yourWaysPort";
 import { directory, projectPages, yourWays, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
@@ -67,9 +67,14 @@ export function useDirectory(ports: FramePorts) {
   const groups: Group[] = [];
   // Your ways opens on the workspace in front, so it is listed with that workspace's pages; with none, among Docket's.
   const ways = useYourWaysMounted();
-  if (current) groups.push({ name: current.name, items: [...projectPages(current.tab), ...(ways ? [yourWays] : [])] });
+  // Each page mounts after Pages has drawn, and the compiled build reads a plain call once: Pages listens for each.
+  const reviewsPage = useReviewsMounted();
+  if (current) groups.push({ name: current.name, items: [...projectPages(current.tab, undefined, reviewsPage), ...(ways ? [yourWays] : [])] });
   const allChats = useAllChatsMounted();
-  groups.push(...directory(hosts.size > 0, undefined, undefined, allChats, ways && !current));
+  const away = useAwayHistoryMounted();
+  const asks = useAsksMounted();
+  const models = useModelTestsMounted();
+  groups.push(...directory(hosts.size > 0, undefined, away, allChats, ways && !current, asks, models));
 
   function unavailable(item: Item) {
     if (item.to !== "terminal") return;

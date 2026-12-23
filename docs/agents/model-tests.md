@@ -364,6 +364,8 @@ One Docket only: `src/renderer/src/oneDocket/features/modelTests/`. Its
 `entry.ts` fills the frame's `modelTests` slot (`owners` in ports/index.ts),
 and the page opens from Pages → Docket → Models and from the frame's Pages
 menu, listed only while the slot is mounted (`modelTestsMounted`, door.ts).
+Pages draws before the page mounts and the compiled build reads a plain call once, so Pages listens
+(`useModelTestsMounted`; Away history, Asks and Reviews the same): after release 562 the row was gone.
 It covers the pane the way Away history does (`data-show-models`,
 `coverFrame`), with its own Back. Classic imports nothing from it.
 
