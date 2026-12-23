@@ -152,15 +152,43 @@ async function sessionForFrame(p: ActPage, frame: string): Promise<string | null
   return read.frames.find((c) => c.key === frame)?.sid ?? null
 }
 
-/** A call on the element itself, in its own frame's session. */
+/** A call on the element itself, in its own frame's session; a promise it answers is waited for. */
 async function onNode<T>(p: ActPage, ref: number, fn: string, args: unknown[] = []): Promise<T> {
   const node = nodeOf(p, ref)
   const sid = await sessionForFrame(p, node.frame)
   if (sid === null) return refuse('stale_element', `stale: [${ref}] is gone; read again`, { element: ref, reason: 'gone' })
   const { object } = await p.link.send<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: node.backend }, sid)
-  const r = await p.link.send<{ result: { value?: T }; exceptionDetails?: { text: string } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: fn, arguments: args.map((value) => ({ value })), returnByValue: true }, sid)
+  const r = await p.link.send<{ result: { value?: T }; exceptionDetails?: { text: string } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: fn, arguments: args.map((value) => ({ value })), returnByValue: true, awaitPromise: true }, sid)
   if (r.exceptionDetails) refuse('action_unsupported', `[${ref}]: ${r.exceptionDetails.text}`, { element: ref })
   return r.result.value as T
+}
+
+/** How long a page has to take a drop, once it was told of one. */
+const DROP_WAIT_MS = 1_000
+
+/**
+ * The files dropped at a point, as a drag from his file manager would: the page hears dragenter, dragover and drop, and
+ * reads them from the event. No pointer moves and no window comes forward. Answers how many files the page took: none
+ * when nothing there takes a drop (the browser sends no drop event then, and the page stays as it was).
+ */
+async function dropFiles(p: ActPage, ref: number, point: [number, number], files: string[]): Promise<number> {
+  const taken = onNode<number>(
+    p,
+    ref,
+    `function (ms) {
+      ${ELEMENT}
+      const w = el.ownerDocument.defaultView
+      return new Promise((done) => {
+        w.addEventListener('drop', (e) => done(e.isTrusted && e.dataTransfer ? e.dataTransfer.files.length : 0), { capture: true, once: true })
+        setTimeout(() => done(0), ms)
+      })
+    }`,
+    [DROP_WAIT_MS]
+  )
+  const at = { x: point[0], y: point[1], data: { items: [], files, dragOperationsMask: 1 } }
+  // a page decides on a drop as it hears of the drag over it: twice, since some only ask for it on the second
+  for (const type of ['dragEnter', 'dragOver', 'dragOver', 'drop']) await p.link.send('Input.dispatchDragEvent', { type, ...at }, p.sid)
+  return await taken
 }
 
 /** A lone move is answered at most this late: past it the event is in flight and the act goes on. */
@@ -402,7 +430,11 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
       await mouse(p, point, 'left', 1)
       const chooser = await opening
       if (signal?.aborted) return refuse('cancelled', 'cancelled')
-      if (!chooser) return refuse('action_unsupported', `[${s.ref}] opened no file chooser`, { element: s.ref })
+      if (!chooser) {
+        // no chooser: a drop zone, which takes its files dropped on it
+        if (await dropFiles(p, s.ref, await centreOf(p, s.ref), files)) return `upload [${s.ref}] ${names}, dropped on it`
+        return refuse('action_unsupported', `[${s.ref}] opened no file chooser and took no file dropped on it; give the page's file field, its choose-file button or its drop zone`, { element: s.ref })
+      }
       await p.link.send('DOM.setFileInputFiles', { files, backendNodeId: chooser.backend }, chooser.sid || p.sid)
       return `upload [${s.ref}] ${names}`
     }
