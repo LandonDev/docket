@@ -320,6 +320,30 @@ public struct LiveFocus {
     }
 }
 
+/// The other window a drag ends in (`ComputerAction.to`, docs/computer-protocol.md §5.7), resolved by the shell on that
+/// app's own worker.
+public struct DropTarget: @unchecked Sendable {
+    public let pid: pid_t
+    public let app: String
+    public let windowID: UInt32
+    /// screen points
+    public let windowFrame: ComputerProtocol.Rect
+    public let window: AXUIElement
+    /// what the action's `coordinate` means there
+    public let space: CoordinateSpace
+    public let element: ResolvedElement?
+
+    public init(pid: pid_t, app: String, windowID: UInt32, windowFrame: ComputerProtocol.Rect, window: AXUIElement, space: CoordinateSpace, element: ResolvedElement?) {
+        self.pid = pid
+        self.app = app
+        self.windowID = windowID
+        self.windowFrame = windowFrame
+        self.window = window
+        self.space = space
+        self.element = element
+    }
+}
+
 /// What an action acts on: the shell resolves it, Input acts on it.
 public struct InputTarget {
     public let pid: pid_t
@@ -367,6 +391,11 @@ public struct InputTarget {
     public var commitExpected: (@Sendable (ComputerAction) -> Bool)?
     /// another step of the batch follows: a `front` step may leave its hold open for it (decision 4, §26.2)
     public var keepFrontOpen: Bool = false
+    /// a `left_click_drag` that ends in another window; the action's `element` and `coordinate` are that window's
+    public var drop: DropTarget?
+    /// the pid this session holds the left button down in, when it is not `pid`: a `mouse_move` takes it into this
+    /// window and a `left_mouse_up` lets it go (§5.7)
+    public var heldIn: pid_t?
 
     public init(pid: pid_t, windowID: UInt32, windowFrame: ComputerProtocol.Rect, window: AXUIElement, space: CoordinateSpace, element: ResolvedElement?, startElement: ResolvedElement?, cursor: [Int]?, cancelled: @escaping @Sendable () -> Bool = { false }, pasteQuietMs: Int? = nil, ignored: IgnoredRoutes? = nil, callToken: Int? = nil, personIdleMs: Int? = nil, chromium: Bool = false, expectFocus: ResolvedElement? = nil, briefOf: @escaping (AXUIElement) -> ElementBrief? = { _ in nil }) {
         self.pid = pid

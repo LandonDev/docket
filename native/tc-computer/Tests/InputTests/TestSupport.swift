@@ -157,6 +157,8 @@ final class FakeHost: SessionHost {
     var apps: [Int32: AppBrief] = [7: AppBrief(pid: 7, bundleId: "com.apple.TextEdit", name: "TextEdit"), 1: AppBrief(pid: 1, bundleId: "com.apple.Terminal", name: "Terminal")]
     /// called before each write, to let a test trip the watch mid-activation
     var beforeWrite: ((String) -> Void)?
+    /// what covers a point of a window, by app name (`covering`)
+    var covers: ((ScreenPoint, Int) -> String?)?
 
     func screenLocked() -> Bool { locked }
     func secureInputOn() -> Bool { secure }
@@ -187,6 +189,7 @@ final class FakeHost: SessionHost {
         front = app
         return true
     }
+    func covering(_ p: ScreenPoint, window: Int, windowID: UInt32, pid: Int32) -> String? { covers?(p, window) }
     func warpPointer(to p: ScreenPoint) { log.append("warp \(p.x),\(p.y)"); pointerAt = p }
     func focusedElement(pid: Int32) -> Int? { focusedElements[pid] }
     func sameElement(_ e: Int, pid: Int32) -> Bool { focusedElements[pid] == e }

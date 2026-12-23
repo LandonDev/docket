@@ -26,6 +26,8 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
     /// the listen-only key monitor its quiet wait reads (§26.5), on while any computer session is open
     let keys = KeyMonitor()
     private let sweeper: DispatchSourceTimer
+    /// the window each held button went down in, for a move that takes it into another app's (§5.7)
+    private let pressed = PressedWindows()
 
     public init(clipboardLock: MacLock, sessionLock: MacLock,
                 recentForeignCopy: @escaping @Sendable (_ withinMs: Int) -> Bool = { _ in false },
@@ -99,7 +101,14 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
             throw ComputerFailure(refusal)
         }
         let facts = elementFacts(action, target)
-        let held = core.held.heldTier(pid: target.pid)
+        if target.drop != nil, core.held.hold(pid: target.pid) != nil || target.heldIn != nil {
+            throw ComputerFailure(.actionUnsupported, "The left button is already down; send left_mouse_up first.")
+        }
+        if action.action == .leftMouseUp, let heldIn = target.heldIn, core.held.heldTier(pid: heldIn) != .session {
+            throw ComputerFailure(.actionUnsupported, "The button is down in another app and has not come here; mouse_move to the drop point in this app first, then left_mouse_up.")
+        }
+        // a button held in another app comes into this window by the pointer, whatever tier its press went in at
+        let held = target.heldIn != nil ? .session : core.held.heldTier(pid: target.pid)
         let live = LiveRoutes(engine: self, action: action, target: target)
         // §25.9: keys with no element in a Chromium window go where the read said, or nowhere
         try checkFocus(action, target: target)
@@ -506,6 +515,7 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
                 try ProcessTier.requireKeyWindow(pid: target.pid, window: target.window)
             }
         }
+        if tier == .session, target.drop != nil || target.heldIn != nil { return try crossWindows(action, target: target, modifiers: modifiers) }
         let fresh = tier == .session
         let (at, change, last) = try core.step(tier: tier, pid: target.pid, windowID: target.windowID, window: target.window, keys: Self.isKeyVerb(name), call: target.sessionCall, cancelled: target.cancelled) { ctx -> ScreenPoint? in
             // activation may move the focus: the element taken again, or the keys checked again, before any event
@@ -518,11 +528,13 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
                 let count = name == .doubleClick ? 2 : name == .tripleClick ? 3 : 1
                 try core.click(&ctx, button, count: count, at: point(.end, action, target, fresh: fresh), modifiers: modifiers, duration: action.duration)
             case .leftClickDrag:
-                try core.drag(&ctx, from: point(.start, action, target, fresh: fresh), to: point(.end, action, target, fresh: fresh), modifiers: modifiers)
+                try core.drag(&ctx, from: point(.start, action, target, fresh: fresh), to: point(.end, action, target, fresh: fresh), modifiers: modifiers,
+                              pace: tier == .front ? .quick : .of(action, else: .quick))
             case .mouseMove:
                 try core.move(&ctx, to: point(.end, action, target, fresh: fresh))
             case .leftMouseDown:
                 try core.mouseDown(&ctx, at: point(.end, action, target, fresh: fresh))
+                pressed.set(target)
             case .leftMouseUp:
                 // at the agent cursor when there is one, else where the button is
                 let p: ScreenPoint? = try target.cursor == nil ? nil : point(.end, action, target, fresh: fresh)
@@ -542,6 +554,44 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
         let cursor = at.map { toSpace($0, frame: frame, space: target.space) } ?? target.cursor
         let clickAt = ClickMark.eventPoint(name, at: at, frame: frame, space: target.space)
         return InputOutcome(tier: tier, via: nil, clipboard: nil, cursor: cursor, session: change, lastInputAt: last, clickAt: clickAt)
+    }
+
+    /// A step whose drag starts in one window and goes into another (§5.7): the whole drag, or the move and the up of
+    /// one made in steps.
+    private func crossWindows(_ action: ComputerAction, target: InputTarget, modifiers: Modifiers) throws -> InputOutcome {
+        let heldIn = target.heldIn
+        let from: DragEnd<AXUIElement>
+        let to: DragEnd<AXUIElement>
+        if let drop = target.drop {
+            from = DragEnd(pid: target.pid, window: target.window, windowID: target.windowID, app: appName(target.pid)) { try self.point(.start, action, target, fresh: true) }
+            to = DragEnd(pid: drop.pid, window: drop.window, windowID: drop.windowID, app: drop.app) { try self.point(.end, action, target.landing(in: drop), fresh: true) }
+        } else {
+            guard let heldIn, let h = core.held.hold(pid: heldIn), let press = pressed.of(heldIn) else {
+                throw ComputerFailure(.actionUnsupported, "The left button is not down; send left_mouse_down first.")
+            }
+            from = DragEnd(pid: heldIn, window: press.window, windowID: press.id, app: appName(heldIn)) { h.at }
+            to = DragEnd(pid: target.pid, window: target.window, windowID: target.windowID, app: appName(target.pid)) { try self.point(.end, action, target, fresh: true) }
+        }
+        let pace = DragPace.of(action, else: DragPace(ms: InputTiming.crossDragMs, dwellMs: InputTiming.crossDwellMs))
+        let (at, change, last) = try core.step(tier: .session, pid: target.pid, windowID: target.windowID, window: target.window, keys: false, activate: false, heldBy: heldIn, call: target.sessionCall, cancelled: target.cancelled) { ctx -> ScreenPoint? in
+            if target.drop != nil {
+                try core.cross(&ctx, from: from, to: to, modifiers: modifiers, pace: pace)
+            } else if action.action == .leftMouseUp, let heldIn {
+                try core.dropHeld(&ctx, heldBy: heldIn)
+            } else {
+                try core.carryHeld(&ctx, from: from, to: to, pace: pace)
+                pressed.set(target)
+            }
+            return ctx.at
+        }
+        // the agent cursor is one window's: a drag that ended in another leaves this window's where it was
+        let frame = AX.frame(target.window) ?? target.windowFrame
+        let cursor = target.drop == nil && action.action == .mouseMove ? at.map { toSpace($0, frame: frame, space: target.space) } : target.cursor
+        return InputOutcome(tier: .session, via: nil, clipboard: nil, cursor: cursor, session: change, lastInputAt: last)
+    }
+
+    private func appName(_ pid: pid_t) -> String {
+        NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
     }
 
     /// An `ax` click's mark: the element's frame from the tree, clipped to its scroll area's visible frame
@@ -582,4 +632,21 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
 extension InputTarget {
     /// The call a session step is in, as the person guard reads it.
     var sessionCall: SessionCall { SessionCall(token: callToken, personIdleMs: personIdleMs) }
+}
+
+extension InputTarget {
+    /// The same step aimed at the window its drag ends in.
+    func landing(in drop: DropTarget) -> InputTarget {
+        InputTarget(pid: drop.pid, windowID: drop.windowID, windowFrame: drop.windowFrame, window: drop.window, space: drop.space,
+                    element: drop.element, startElement: nil, cursor: nil, cancelled: cancelled, callToken: callToken, personIdleMs: personIdleMs)
+    }
+}
+
+/// The window each pid's held button went down in, kept while it may still be held.
+private final class PressedWindows: @unchecked Sendable {
+    private let lock = NSLock()
+    private var windows: [pid_t: (window: AXUIElement, id: UInt32)] = [:]
+
+    func set(_ target: InputTarget) { lock.withLock { windows[target.pid] = (target.window, target.windowID) } }
+    func of(_ pid: pid_t) -> (window: AXUIElement, id: UInt32)? { lock.withLock { windows[pid] } }
 }

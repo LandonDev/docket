@@ -25,6 +25,9 @@ struct Poster {
     /// throws `cancelled` or `interrupted`
     let check: () throws -> Void
     private(set) var lastInputAt: UInt64?
+    /// what is dragged goes over other windows: a drag that stops before its end is called off with Escape before the
+    /// button goes up, so nothing is dropped on whatever lies under the pointer then (§5.7)
+    var callsOffDrag = false
     private var buttons: [(MouseButton, ScreenPoint)] = []
     private var keys: [UInt16] = []
     private var modifiers: [UInt16] = []
@@ -70,6 +73,7 @@ struct Poster {
 
     /// Posts the ups for every button and key still down, last pressed first.
     mutating func releasePressed() {
+        if callsOffDrag, !buttons.isEmpty { callOffDrag(sink, clock: clock, route: route) }
         for (b, p) in buttons.reversed() { sink.post(.up(b, p, clickState: 1, flags: []), route: route) }
         for k in keys.reversed() { sink.post(.key(k, down: false, flags: []), route: route) }
         for m in modifiers.reversed() { sink.post(.modifier(m, down: false, flags: []), route: route) }
@@ -81,6 +85,11 @@ struct Poster {
 
     /// Whether the plan so far left anything down.
     var pressing: Bool { !buttons.isEmpty || !keys.isEmpty || !modifiers.isEmpty }
+
+    /// Takes over a button an earlier call pressed: the plan's now, let go like its own.
+    mutating func adopt(_ b: MouseButton, at p: ScreenPoint) {
+        buttons.append((b, p))
+    }
 
     /// Forgets what is down without posting ups: a hold that outlives the plan is HeldInput's now.
     mutating func handOver() {
@@ -101,4 +110,11 @@ struct Poster {
         default: break
         }
     }
+}
+
+/// Escape ends a drag of the system's with nothing dropped; the button's up after it lands nowhere.
+func callOffDrag(_ sink: EventSink, clock: InputClock, route: EventRoute) {
+    sink.post(.key(KeyCodes.escape, down: true, flags: []), route: route)
+    sink.post(.key(KeyCodes.escape, down: false, flags: []), route: route)
+    clock.sleep(ms: InputTiming.dragCancelMs)
 }

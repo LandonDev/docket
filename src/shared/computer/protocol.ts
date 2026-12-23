@@ -236,7 +236,7 @@ export const FRONT = {
 } as const
 
 /** What a host or a service can speak beyond protocol 1 (§3, `initialize`); each side sends a field only when the other listed it. */
-export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video', 'ax-timeout', 'wait-until', 'screen'] as const
+export const COMPUTER_FEATURES = ['front', 'commit', 'save_as', 'video', 'ax-timeout', 'wait-until', 'screen', 'drag-to'] as const
 export type ComputerFeature = (typeof COMPUTER_FEATURES)[number]
 
 /**
@@ -538,7 +538,12 @@ export const COMPUTER_ACTION_SHAPE = {
   /** a menu-bar item by its path, `File > Save…`, picked over AX with no menu open (§27.10) */
   menu: z.string().min(1).max(MENU_PATH_MAX).optional(),
   /** `wait`: end when this happens, not when the window settles (§7.1) */
-  until: WaitUntilSchema.optional()
+  until: WaitUntilSchema.optional(),
+  /**
+   * `left_click_drag`: the drag ends in this window, of another app or the same one, and `element` or `coordinate` is
+   * there (§5.7). The tools take `to_app` and `to_window` (stepLines.ts `StepMarks`); the host sends the pid it checked.
+   */
+  to: z.object({ pid: int().positive(), window: WindowRefSchema.optional() }).optional()
 }
 export type ActionParam = Exclude<keyof typeof COMPUTER_ACTION_SHAPE, 'action'>
 
@@ -563,7 +568,7 @@ export const ACTION_PARAMS: Record<
   triple_click: { required: [], optional: [...CLICK] },
   left_click_drag: {
     required: [],
-    optional: ['start_element', 'start_coordinate', 'element', 'coordinate', 'text', 'duration', 'dwell'],
+    optional: ['start_element', 'start_coordinate', 'element', 'coordinate', 'text', 'duration', 'dwell', 'to'],
     oneOf: [
       ['start_element', 'start_coordinate'],
       ['element', 'coordinate']
