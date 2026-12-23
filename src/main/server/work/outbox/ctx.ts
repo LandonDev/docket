@@ -302,7 +302,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const row = addons.get(p.addonId)
       if (!row?.enabled || !item.sessionId || specDigest(row.spec) !== p.specDigest) return false
       const access = await authorize(item.sessionId, row, p.tool, true).catch(() => null)
-      return !!access && gate.peek({ row, tool: p.tool, args: p.arguments, work: true, sessionId: item.sessionId, ...access }) === 'run'
+      return !!access && gate.peek({ row, tool: p.tool, args: p.arguments, sessionId: item.sessionId, ...access }) === 'run'
     }
     kinds.register(addonCallKind({ addons, async check(row, tool, sessionId) {
       if (!sessionId) throw new ActStale('The thread is no longer available.')
