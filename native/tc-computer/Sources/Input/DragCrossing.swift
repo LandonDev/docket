@@ -1,7 +1,7 @@
 import ComputerCore
 import ComputerProtocol
 
-// A drag from one window into another (docs/computer-protocol.md §5.7): a file from Finder onto a page in a
+// A drag from one window into another (docs/computer-protocol.md §5.4): a file from Finder onto a page in a
 // browser. The system carries what is dragged from window to window by the real pointer alone, so it runs at
 // `session`. Each window comes forward when its end of the drag needs it to show, and the button never goes up
 // over a window that is not the one named: a drag that cannot end there is called off.

@@ -162,7 +162,10 @@ src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, by
   sign-in file (`.env`, `.envrc`, `.pem`, `Cookies`, `Login Data`, `*-wal`, `id_*_sk`, `.ssh/`, `.git/`…), never a hard
   link (`nlink > 1`), 10 files, 100 MB each; the box's `browser_act` takes the same step by the same rule
   (`browser/box/uploads.ts`), but in a job with rules of its own he has not opened (Purdue); a file chooser no step asked for is answered
-  with nothing.
+  with nothing. The step's `ref` is a file field (set directly), a button that opens a chooser (pressed, the chooser
+  answered) or a drop zone: when the press opens no chooser within 2 s, the files are dropped there by path
+  (`dropFiles`, reader/act.ts, `Input.dispatchDragEvent`), with no pointer and no window in front. A place that takes
+  no drop is refused in words and the page stays as it was.
 - **Memory**: each page's renderer from `app.getAppMetrics()`, shown by `browser_pages`; past 1.5 GB for all awake
   pages, hidden pages sleep, least recently used first.
 - **His address field** (`browser-view:go`): any address, a server by its port, a path on the only server, or his own

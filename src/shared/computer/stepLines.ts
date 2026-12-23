@@ -25,7 +25,7 @@ export const STEP_SEPARATOR = ' · '
  * The thread's own marks on a step, beside the wire's fields (docs/computer-protocol.md "No secret in a record"):
  * `secret` keeps a type's, paste's or set_value's text out of every line, card and record; `code` asks the person
  * for a one-time code on a card, which the host types into the field (run.ts). `to_app` and `to_window` name the window
- * a `left_click_drag` ends in, as the thread knows it; the host finds that app and sends its pid as `to` (§5.7). None
+ * a `left_click_drag` ends in, as the thread knows it; the host finds that app and sends its pid as `to` (§5.4). None
  * of them reaches the service.
  */
 export interface StepMarks {
@@ -244,12 +244,15 @@ export const WAIT_UNTIL_IN_BATCH = 'wait with until runs alone: send it as compu
 /** A service that does not speak `wait-until`: an older Mac service, the Windows service, the box's browser (§7.1). */
 export const WAIT_UNTIL_UNSERVED = "this computer's service cannot wait for a thing yet. Use wait without until: it waits for the window to settle."
 
-/** A service that does not speak `drag-to`: an older Mac service, the Windows service, the box's browser (§5.7). */
+/** A service that does not speak `drag-to`: an older Mac service, the Windows service, the box's browser (§5.4). */
 export const DRAG_TO_UNSERVED =
   "refused: this computer cannot drag into another app's window. To give a web page a file, open the page with browser_open and send an upload step, or press the page's own choose-file button and pick the file."
-/** A job's thread, and a drop that would wait for his press: a held act is one window's, and this one has two. */
-export const DRAG_TO_HELD =
-  "refused: a drag into another app's window cannot be kept for the owner's press, so nothing was dropped. Do not reach the same effect another way; say what is ready to go and carry on with the rest."
+/** A job's thread, and a drop that waits for his press (a file into a chat): he is shown one act, and what is dragged is found again by its element. */
+export const DRAG_TO_ALONE =
+  "refused: this drop sends, so it waits for the owner's press, and it can be kept only alone: send it as computer_act, one left_click_drag with to_app, and start_element naming what is dragged. Nothing was dropped."
+/** The same drop made in steps: the move that would take what is held into the window that sends it. */
+export const CARRY_HELD =
+  "refused: letting go there would send what you are dragging, which waits for the owner's press. Let go with left_mouse_up, then make it one left_click_drag with to_app as computer_act, and it is kept for him."
 
 /** The row's held line while a `wait` with `until` runs: `Waiting until "Signed in" shows, up to 2m`. */
 export function waitingUntilLine(action: Pick<ComputerAction, 'until' | 'named' | 'duration'>): string {

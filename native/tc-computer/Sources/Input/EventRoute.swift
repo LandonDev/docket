@@ -26,7 +26,7 @@ struct Poster {
     let check: () throws -> Void
     private(set) var lastInputAt: UInt64?
     /// what is dragged goes over other windows: a drag that stops before its end is called off with Escape before the
-    /// button goes up, so nothing is dropped on whatever lies under the pointer then (§5.7)
+    /// button goes up, so nothing is dropped on whatever lies under the pointer then (§5.4)
     var callsOffDrag = false
     private var buttons: [(MouseButton, ScreenPoint)] = []
     private var keys: [UInt16] = []

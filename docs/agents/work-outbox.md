@@ -141,6 +141,9 @@ send as well, and then it waits: `uploadSends`
 - The window or page is a chat's (`CHAT_APP_BUNDLES`, `CHAT_HOSTS`): some
   send a file as it lands, and the host cannot tell which. A mail's is not:
   its file waits in the draft, whose Send is held.
+- A drag from one app's window into another's is judged by the window it lands
+  in ([computer-protocol.md](../computer-protocol.md) §5.4): a Finder file on a
+  page runs, on a chat it waits.
 - The flag's own words say it: "Uploads a.pdf and posts it in #general"
   (`askedFlag`, src/shared/computer/policy.ts).
 

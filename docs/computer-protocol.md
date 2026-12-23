@@ -319,8 +319,8 @@ One flat object, the same on the wire, in `computer_act` and in each `computer_b
 | `screenshot` | none | the focus window; sets the session's space (§6) |
 | `zoom` | `region` | the region at full resolution, scaled to fit `maxEdge`; the space does not change |
 | `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click` | `element?` or `coordinate?`, `text?` (modifiers), `duration?` (seconds, 0 < d ≤ 10) | neither: at the agent cursor; `duration` keeps the button down that long before the release, which `ax` cannot express |
-| `left_click_drag` | `start_element?` or `start_coordinate?`, `element?` or `coordinate?`, `text?`, `duration?` (seconds the move takes), `dwell?` (seconds over the drop) | press, drag, release; Windows paces it (§29.4.3) |
-| `mouse_move` | `element?` or `coordinate?` | hover |
+| `left_click_drag` | `start_element?` or `start_coordinate?`, `element?` or `coordinate?`, `text?`, `duration?` (seconds the move takes), `dwell?` (seconds over the drop), `to?` (the window it ends in, §5.4) | press, a few short moves that pick up what was pressed, drag, rest, release; Windows paces it too (§29.4.3) |
+| `mouse_move` | `element?` or `coordinate?` | hover; with the button held it drags, into another app's window too (§5.4) |
 | `left_mouse_down`, `left_mouse_up` | none | at the agent cursor |
 | `cursor_position` | none | `X=<x>, Y=<y>` |
 | `scroll` | `scroll_direction` (`up`, `down`, `left`, `right`), `scroll_amount` (wheel clicks, 1..50), `element?` or `coordinate?`, `text?` | |
@@ -376,6 +376,25 @@ The paste runs under the **clipboard lock**, one per Mac (`flock` on `$TMPDIR/tc
 A call that carries `pasteQuietMs` (the tier scheduler sends `RECENT_COPY_MS`, 5 s, with every acting call) holds a paste off for the person's own copy: right before any paste (the `paste` verb and every route of `type` that pastes), once it holds the lock and before it reads or writes the pasteboard, the service asks its pasteboard watch whether a foreign change came within that window (`watchingSince` counted as one, as `clipboard.state` reads it). The watch reads the change count at that moment rather than waiting for its 250 ms poll, and the clipboard lock reads it as each hold begins and ends, so a copy made while the paste waited for the lock, or between two pastes, is never taken for the service's own. If so it lets the lock go and fails the step `clipboard_busy { reason: 'recent-copy' }`, the pasteboard untouched; the host waits (§20.5) and runs the call again from that step.
 
 Reading a `password` value is never possible; typing into one is.
+
+### 5.4 A drag into another window
+
+A file from a Finder window onto a web page, a picture from one app into another.
+
+**The tool.** `left_click_drag` takes `to_app` and `to_window`, in `computer_act` and in a batch: the call's `app` and `window` hold the start, and `element` or `coordinate` is then in the window named (`element` needs a read of that app in the thread). In steps, name each window's own app: `mouse_move` and `left_mouse_down` in the first, `mouse_move` and `left_mouse_up` in the second. Several files go in one drag: select them first (`key super+a` on the list, or clicks with `super`), then drag any of them.
+
+**The host** finds `to_app` as it finds the call's own app and judges it the same way (a refused app is refused as a drop too), and sends `to: { pid, window }` only to a service that lists `drag-to`; to the Windows service, the box's browser and an older Mac service the call is refused in words that say what to do instead (`DRAG_TO_UNSERVED`). The box sends such a call only to a Mac that offers `computer-drag-to`, since an older one would take the drop point for one in the first window. The step asks the gate for `session` up front and teaches the app's verdict nothing.
+
+**In a job's thread** a drop is judged on the window it lands in, never on the one it starts in (run.ts `dropRead`). Whether it sends is said by `uploadSends` (outward.ts), the one place every way of giving a file reads ([work-outbox.md](agents/work-outbox.md) "An upload"): on a browser's page it is an upload and runs, flagged or not; on a chat's window or page, or on a control named for a send, it is a send and is held. In an app's own window that is no page, a drop writes there as pasted text does, so a document others edit and a command line are held too. A Forms page and a screen of another machine take none. The held row names, shows and is bound to the window it lands in (`Send in Slack, window "general" (drag image "a.pdf" into Slack …)`), and what is dragged is found again by its element (`restageDrop`); such a drag is sent alone, as `computer_act` with `start_element` (`DRAG_TO_ALONE`), and after a restart it is out of date. In steps, the `mouse_move` that would bring the file over such a place is refused before it moves (`CARRY_HELD`), since the `left_mouse_up` after it names nothing.
+
+**The service** (`DragCrossing.swift`) runs it at `session` alone. In order: the target window forward and its point looked at, before anything is pressed; the first window forward and the start looked at; the press; four moves of 2 pt; the target forward again, under what is dragged, so the two windows may cover each other; the travel (`duration`, 0.6 s); the rest (`dwell`, 0.3 s, moving by a point, since a target hears of a drag only while it moves); one more look; the release. Its effect is judged on the target window, and a call that ends with it reads that window.
+
+- **The short first moves** are for every drag, in one window too. Finder drags the item under the pointer when the drag begins, not the one under the press: with the old first step of a twelfth of the way it took the file beside it, or none (measured on macOS 27).
+- **A look at a point** (`SessionHost.covering`): the window list's first ordinary window there, then the system's hit test for a banner, a panel or a prompt above it. Something else there fails the step by name: `Notification Center covers the drop point in Safari, so nothing was dropped`.
+- **A drag that stops** (the person's touch, a cancel, a window that came over the point) is called off with Escape before the button goes up, so nothing falls on what lies under the pointer then. A button carried into another window and not let go within 30 s ends the same way.
+- **In steps**, the press goes to its app in the background, as any does. The first `mouse_move` in another app needs `session`: it lets that press go where it was made (one click there), makes it again with the pointer, and carries it over. The button is the second app's from then on. `left_mouse_up` straight away in the second app is refused: nothing has come there yet.
+
+**No quieter way.** A drop in another app's window cannot be made without the pointer. macOS carries what is dragged by its own drag session, which follows the real button: one begun by the service with its own events, posted to itself alone, ended at its first move with nothing dropped, every time, since the button was not down (measured on macOS 27, 2026-12-23). The calls that would reach a drop target directly are private, and private calls that act are not allowed here (native/tc-computer/README.md). A page's file field in another browser is no quieter: it opens the system's file panel, which goes to a folder only on a real Return (§26.7, measured on the save panel). Docket's own browser needs none of this: its `upload` step gives a page a file by path in the background (docs/agents/browser.md).
 
 ## 6. Coordinates and capture
 
@@ -2770,7 +2789,10 @@ own up or its clock. On the VM one thread holds the machine at a time
 (lease.ts), so two sessions meet only in a proof.
 
 `duration` and `dwell` on `left_click_drag` are in the shared contract; the
-Mac's service and the box browser's take them and keep their own pace. The
+Mac's service paces a drag by them at `process` and `session` (at `front` it
+keeps its own 180 ms, inside the hold's bound), and the box browser's takes
+them and keeps its own pace. A drag that ends in another app's window (§5.4)
+is not built here: the host refuses it in words. The
 rig proof is `winRig.drag.test.ts` (TC_WIN_RIG=1).
 
 #### 29.4.4 Capture

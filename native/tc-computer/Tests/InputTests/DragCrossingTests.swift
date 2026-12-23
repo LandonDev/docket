@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import Input
 
-/// A drag from one window into another (docs/computer-protocol.md §5.7): Finder is pid 7, window 70; the browser pid 9, window 90.
+/// A drag from one window into another (docs/computer-protocol.md §5.4): Finder is pid 7, window 70; the browser pid 9, window 90.
 @Suite struct DragCrossingTests {
     static let start = pt(300, 500), drop = pt(1400, 460)
     let rig = Rig()

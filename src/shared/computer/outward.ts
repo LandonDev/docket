@@ -702,7 +702,7 @@ export function mirrorPage(screen: Screen | null): boolean {
 export const isBrowserApp = (app: Screen['app']): boolean => isBrowser(app)
 
 /** The deepest element whose frame holds a point: what a click by position lands on. */
-function elementAt(screen: Screen, point: readonly number[]): number | null {
+export function elementAt(screen: Screen, point: readonly number[]): number | null {
   const [x, y] = point as [number, number]
   let best: ScreenElement | null = null
   for (const e of screen.elements.values()) {

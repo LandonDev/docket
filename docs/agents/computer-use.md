@@ -136,6 +136,18 @@ The service uses physical pixels for window geometry and input at every Windows 
   `computer.tiers.<bundleId>`, probed once per app. Stop on the Computer
   section's session row (`computer.stop`; the Activity row's where Activity
   still lists the session) ends computer use for the turn.
+- **A drag into another app's window** (docs/computer-protocol.md §5.4,
+  2026-12-23): `left_click_drag` with `to_app` and `to_window`, or the three
+  steps with each window's own app, such as a file from Finder onto a web
+  page. By the pointer alone, so `session`: a touch stops it, and a drag that
+  stops drops nothing (Escape before the button goes up). It looks at both
+  points before it presses and once more before it lets go, and names what
+  covers one. In a job's thread the window it lands in decides: a page is
+  an upload and runs, a chat is a send and is held (`dropRead`). Mac only (`drag-to`); macOS has no way to do it without the
+  pointer. A page in Docket's own browser takes a file by path with `upload`
+  ([browser.md](browser.md)), which is quieter: prefer it. Code:
+  native/tc-computer Input/DragCrossing.swift, run.ts (`dragsAway`),
+  run.dragTo.test.ts, DragCrossingTests.
 - **A code on a card, and typed secrets** (§17.6, CU B8, 2026-12-08). A
   field asking for a one-time code is `computer_act` `type` with its
   `element`, `code: true` and no text: the host shows him a card naming the

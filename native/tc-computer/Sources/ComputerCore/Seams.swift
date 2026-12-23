@@ -320,7 +320,7 @@ public struct LiveFocus {
     }
 }
 
-/// The other window a drag ends in (`ComputerAction.to`, docs/computer-protocol.md §5.7), resolved by the shell on that
+/// The other window a drag ends in (`ComputerAction.to`, docs/computer-protocol.md §5.4), resolved by the shell on that
 /// app's own worker.
 public struct DropTarget: @unchecked Sendable {
     public let pid: pid_t
@@ -394,7 +394,7 @@ public struct InputTarget {
     /// a `left_click_drag` that ends in another window; the action's `element` and `coordinate` are that window's
     public var drop: DropTarget?
     /// the pid this session holds the left button down in, when it is not `pid`: a `mouse_move` takes it into this
-    /// window and a `left_mouse_up` lets it go (§5.7)
+    /// window and a `left_mouse_up` lets it go (§5.4)
     public var heldIn: pid_t?
 
     public init(pid: pid_t, windowID: UInt32, windowFrame: ComputerProtocol.Rect, window: AXUIElement, space: CoordinateSpace, element: ResolvedElement?, startElement: ResolvedElement?, cursor: [Int]?, cancelled: @escaping @Sendable () -> Bool = { false }, pasteQuietMs: Int? = nil, ignored: IgnoredRoutes? = nil, callToken: Int? = nil, personIdleMs: Int? = nil, chromium: Bool = false, expectFocus: ResolvedElement? = nil, briefOf: @escaping (AXUIElement) -> ElementBrief? = { _ in nil }) {

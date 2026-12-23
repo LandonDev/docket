@@ -541,7 +541,7 @@ export const COMPUTER_ACTION_SHAPE = {
   until: WaitUntilSchema.optional(),
   /**
    * `left_click_drag`: the drag ends in this window, of another app or the same one, and `element` or `coordinate` is
-   * there (§5.7). The tools take `to_app` and `to_window` (stepLines.ts `StepMarks`); the host sends the pid it checked.
+   * there (§5.4). The tools take `to_app` and `to_window` (stepLines.ts `StepMarks`); the host sends the pid it checked.
    */
   to: z.object({ pid: int().positive(), window: WindowRefSchema.optional() }).optional()
 }

@@ -446,7 +446,7 @@ function activeStep(ctx, action, tiers, result, fail) {
 }
 function step(ctx, action, tiers, index, pasteQuietMs, ignored) {
   const fail = (error) => ({ index, action: action.action, status: 'failed', error })
-  // §5.7: a drag that ends in another app's window: by the pointer alone, and the call reads that window after it
+  // §5.4: a drag that ends in another app's window: by the pointer alone, and the call reads that window after it
   if (action.to) {
     if (!tiers.includes('session')) return fail(failure('needs_tier', 'left_click_drag needs the session tier, which is not allowed now.', { needed: 'session' }))
     ctx.landing = target({ session: ctx.session, app: { pid: action.to.pid }, window: action.to.window })

@@ -3,6 +3,7 @@ import {
   AX_WALK,
   COMPUTER_WAIT,
   NO_INPUT_ACTIONS,
+  SERVICE,
   actionElements,
   waitActionWait,
   type AppRef,
@@ -33,7 +34,7 @@ import { clipboardHeldLine } from '@shared/computer/scheduleRules'
 import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
-import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
+import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, elementAt, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
@@ -76,7 +77,7 @@ import { isFormsUrl } from '@shared/work/msforms'
 import { computerActStays } from '@shared/work/leaves'
 import { OS_APP_NAME } from '@shared/appName'
 import { CODE_LINES, codeCardTitle, type CodeCardInput } from '@shared/computer/codeCard'
-import { DRAG_TO_HELD, DRAG_TO_UNSERVED, WAIT_UNTIL_IN_BATCH, WAIT_UNTIL_UNSERVED, dragsAway, dropApp, dropWindow, ownHalf, waitingUntilLine, type StepMarks } from '@shared/computer/stepLines'
+import { CARRY_HELD, DRAG_TO_ALONE, DRAG_TO_UNSERVED, WAIT_UNTIL_IN_BATCH, WAIT_UNTIL_UNSERVED, dragsAway, dropApp, dropWindow, ownHalf, waitingUntilLine, type StepMarks } from '@shared/computer/stepLines'
 import { askForCode } from './codeAsk'
 import { parseElementLine, parseObservation } from '@shared/computer/observation'
 
@@ -321,6 +322,50 @@ export interface AppState {
   book: ElementBook
 }
 
+/** The window a drag into another app ends in, as a job's thread's drop is judged on it (§5.4). */
+interface Landing {
+  step: number
+  app: { pid: number; bundleId: string | null; name: string }
+  obs: Observation
+  screen: Screen
+  /** what the drop does as him there, or null when it is an upload or a move of a file */
+  read: OutwardRead | null
+  /** it sends the file: a chat's window, or a control named for a send */
+  sends: boolean
+}
+
+/** A held button the service lets go by itself 30 s after its press: past this no move carries anything. */
+const CARRY_KEPT_MS = SERVICE.heldInputReleaseMs + 5_000
+
+/**
+ * What letting go of a dragged file at a step's target does in the window it lands in. Whether it sends is said in one
+ * place for every way a file is given (outward.ts `uploadSends`). A page takes it as an upload, which runs. In an app's
+ * own window a drop writes there, as pasted text does: a document others edit and a command line wait as that does.
+ */
+function dropRead(s: ComputerAction, screen: Screen, step: number): Pick<Landing, 'read' | 'sends'> {
+  const sent = uploadSends(screen, s.element ?? (s.coordinate ? elementAt(screen, s.coordinate) : null))
+  const read = sent ?? (isBrowserApp(screen.app) ? null : readOutward([{ action: 'paste', text: 'file' }], screen))
+  return { read: read && { ...read, step }, sends: sent !== null }
+}
+
+/** The half of a drag that lands in the other window, as the press there that finds its place again. */
+const dropPlace = (s: ComputerAction): ComputerAction => ({ action: 'left_click', ...(s.element !== undefined ? { element: s.element } : { coordinate: s.coordinate }) })
+
+/** What a held drag must still find when he presses: what is dragged, in its own window, and where it lands, in the other. */
+function dropTargets(s: ComputerAction, from: Screen | null, to: Screen): HeldTarget[] | null {
+  const start = from ? heldTargets([ownHalf(s)], from) : null
+  const end = heldTargets([dropPlace(s)], to)
+  return start && end && [...start, ...end]
+}
+
+/** His press on a held drag: the window it lands in still holds what he was shown, and both ends are found again; null when not. */
+function restageDrop(s: ComputerAction, held: { targets: readonly HeldTarget[]; mark: string }, from: Screen, to: Screen): ComputerAction[] | null {
+  const start = restage([ownHalf(s)], held.targets.filter((x) => x.param === 'start_element'), screenMark(from), from)
+  const end = restage([dropPlace(s)], held.targets.filter((x) => x.param !== 'start_element'), held.mark, to)
+  if (!start || !end) return null
+  return [{ ...s, start_element: start[0]!.start_element, ...(end[0]!.element !== undefined ? { element: end[0]!.element } : {}) }]
+}
+
 export interface ThreadComputer {
   threadId: string
   serviceSession: string
@@ -356,6 +401,8 @@ export interface ThreadComputer {
   pendingFront: string[]
   /** where the thread's last pointer step left the pointer: a later press with no target lands there (outward.ts) */
   pointer?: PointerAt
+  /** the app the thread's left button went down in, and when it last pressed or moved it: a move into another app's window carries what was pressed (§5.4) */
+  pressedIn?: { pid: number; at: number } | null
 }
 
 export interface RunHost {
@@ -682,7 +729,7 @@ async function runChecked(
     tool === 'computer_observe' ? (args.element !== undefined ? [args.element as number] : []) : steps.map(ownHalf).flatMap(actionElements)
   for (const s of steps) {
     const to = dropApp(s)
-    if (to !== undefined && s.element !== undefined && !lookupApp(t, to)) return refused('no_observation', noObservationLine(s.element, to))
+    if (!ctx.pressed && to !== undefined && s.element !== undefined && !lookupApp(t, to)) return refused('no_observation', noObservationLine(s.element, to))
   }
   // (a call the owner pressed reads the window itself and finds its targets again, below: the thread's session may have closed since it was held)
   if (!ctx.pressed && named.length && !app()) return refused('no_observation', noObservationLine(named[0], args.app!))
@@ -895,23 +942,17 @@ async function runChecked(
     return await withReader(() => send(method, params))
   }
 
-  /**
-   * A drop in a job's thread, judged on the window it lands in as text put there would be: a Forms page and another
-   * machine's screen are refused, and one the hold would keep (a document others edit, a command line) is not made,
-   * since a held act is one window's. Null when the drop may go on.
-   */
-  const dropHeld = async (app: { pid: number; bundleId: string | null; name: string }, window: { title: string } | { id: number } | undefined): Promise<ComputerToolOutcome | null> => {
+  /** The window a drag ends in, read for a job's thread: a drop is judged where it lands, never where it starts. */
+  const readLanding = async (step: number, app: Landing['app'], picture = false): Promise<Landing | null> => {
+    const s = steps[step]!
     const obs = await call('state.get', {
-      session: t.serviceSession, app: { pid: app.pid }, ...(window ? { window } : {}), launch: false, tabs: 'background', mode: 'full', geometry: true, screenshot: 'never', wait: COMPUTER_WAIT.observe
+      session: t.serviceSession, app: { pid: app.pid }, ...(s.to?.window ? { window: s.to.window } : {}), launch: false, tabs: 'background', mode: 'full', geometry: true,
+      screenshot: picture ? 'always' : 'never', wait: COMPUTER_WAIT.observe
     })
     const st = [...t.apps.values()].find((a) => a.pid === app.pid)
     if (st) st.needsFull = true
     const screen = screenOfObservation(obs.text, { bundleId: app.bundleId, name: app.name })
-    if (!screen) return refusal(HELD_UNREAD)
-    if (formsPageHost(screen)) return refusal(FORMS_STEP_REFUSED)
-    if (mirrorPage(screen)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
-    const read = readOutward([{ action: 'paste', text: 'file' }], screen)
-    return read && !stays(read, null) ? refusal(DRAG_TO_HELD) : null
+    return screen && { step, app, obs, screen, ...dropRead(s, screen, step) }
   }
 
   const errCtx: ErrorContext = {
@@ -972,7 +1013,8 @@ async function runChecked(
     note.person = person
     const offLimits = refusedTarget(pin.app, steps.some(sendsInput) ? 'act' : 'read', process.pid, work)
     if (offLimits) return refusalOf(offLimits)
-    // §5.7: a drag that ends in another app's window acts there too, so that app is found and judged as the call's own
+    // §5.4: a drag that ends in another app's window acts there too, so that app is found and judged as the call's own
+    const landings: Landing[] = []
     if (dragsAway(args)) {
       if (host.service.serves?.('drag-to') !== true) return refusal(DRAG_TO_UNSERVED)
       for (const [i, s] of steps.entries()) {
@@ -987,8 +1029,11 @@ async function runChecked(
         const window = title !== undefined ? { title } : used ? { id: used.id } : undefined
         steps[i] = { ...s, to: { pid: end.app.pid, ...(window ? { window } : {}) } }
         if (work) {
-          const held = await dropHeld(end.app, window)
-          if (held) return held
+          const landing = await readLanding(i, end.app)
+          if (!landing) return refusal(HELD_UNREAD)
+          if (formsPageHost(landing.screen)) return refusal(FORMS_STEP_REFUSED)
+          if (mirrorPage(landing.screen)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
+          landings.push(landing)
         }
       }
     }
@@ -1083,7 +1128,8 @@ async function runChecked(
           // A browser's tabs: another tab of the one window bearing that title may show the same screen (the same form,
           // the same values, the same controls) in another session, and no browser or service keeps a tab's identity
           // across a restart. So the step is out of date, and the thread stages it again on the tab it reads.
-          if (isBrowserApp(identity)) return { ...refusal(HELD_STALE), stale: true }
+          // (nor is a drag's other window known by its title, §5.4)
+          if (isBrowserApp(identity) || landings.length) return { ...refusal(HELD_STALE), stale: true }
           // After a restart only its title says which window he was shown. The service takes a title loosely (a part
           // of one, the first of several), so the host asks first: exactly one window of the app bears exactly this
           // title, or the step is out of date.
@@ -1099,9 +1145,10 @@ async function runChecked(
         // A page that has become a Forms page since he was shown it is no place to press
         if (formsPageHost(read)) return refusal(FORMS_STEP_REFUSED)
         if (mirrorPage(read)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
-        const staged = screen ? restage(steps, ctx.pressed.targets, ctx.pressed.mark, screen, t.pointer ?? null) : null
+        const staged = !screen ? null : landings.length ? restageDrop(steps[0]!, ctx.pressed, screen, landings[0]!.screen) : restage(steps, ctx.pressed.targets, ctx.pressed.mark, screen, t.pointer ?? null)
         if (!obs || !staged) return { ...refusal(HELD_STALE), stale: true }
-        pressedOn = screen
+        // (a dialog that opens after a drop is the other window's)
+        pressedOn = landings.length ? null : screen
         remember(t, args.app!, obs)
         lookupApp(t, args.app!)!.needsFull = true
         steps.splice(0, steps.length, ...staged)
@@ -1136,25 +1183,37 @@ async function runChecked(
         if (acting && screen && namedKeysUnplaced(steps, screen)) return refusal(HELD_UNPLACED)
         // a fresh read carries its window's title, which tells the Run box and Task Manager's "Create new task" from the rest of their apps (consoleRead)
         // his code going into the field he was shown is his own act: nothing of it is held, and no copy of it kept
-        const read = acting && !coded ? readOutward(own, screen, pointer) : null
-        flag = askedFlag(given, !!screen && uploadSends(screen) !== null)
+        // What is dragged from another app and dropped here is judged as a drop here, before the move that brings it
+        if (t.pressedIn && t.pressedIn.pid !== pin.app.pid && host.now() - t.pressedIn.at < CARRY_KEPT_MS && steps.some((s) => s.action === 'mouse_move')) {
+          const now = await fresh(false)
+          const here = now ? screenOfObservation(now.text, identity) : null
+          if (!here) return refusal(HELD_UNREAD)
+          if (steps.some((s, i) => s.action === 'mouse_move' && ((r) => r && !stays(r, null))(dropRead(s, here, i).read))) return refusal(CARRY_HELD)
+        }
+        const read = acting && !coded ? (readOutward(own, screen, pointer) ?? landings.find((l) => l.read)?.read ?? null) : null
+        flag = askedFlag(given, landings.length ? landings.some((l) => l.sends) : !!screen && uploadSends(screen) !== null)
         if ((read || flag) && !stays(read, flag?.kind ?? null)) {
           // Kept for the owner's press: nothing of the call runs.
-          if (dragsAway(args)) return refusal(DRAG_TO_HELD)
+          // A drop is shown and bound by the window it lands in; what is dragged, by its own element (`restageDrop`).
+          if (landings.length && (tool !== 'computer_act' || steps[0]!.start_element === undefined)) return refusal(DRAG_TO_ALONE)
           const rerun = ctx.rerun
           // A thread of another host (a box thread on this Mac) keeps its acts in its own host's Outbox; one whose host
           // cannot, or with no hold set here, has nothing to keep it: refused before anything more is read.
           const keep = keeperOf(ctx)
           if (!keep || !rerun) return refusal(HELD_UNAVAILABLE)
           // He is shown the window as it is now.
-          const obs = await fresh(true)
-          const now = (obs ? screenOfObservation(obs.text, identity) : null) ?? screen ?? { app: identity, focused: null, elements: new Map() }
+          const landing = landings.length ? await readLanding(0, landings[0]!.app, true) : null
+          if (landings.length && !landing) return refusal(HELD_UNREAD)
+          const shownApp = landing?.app ?? identity
+          const obs = landing?.obs ?? (await fresh(true))
+          const now = landing?.screen ?? (obs ? screenOfObservation(obs.text, identity) : null) ?? screen ?? { app: identity, focused: null, elements: new Map() }
           // A long field is bound whole: one that cannot be read so is no binding at all.
           // (the numbers it holds are the read's own: the window's just now, else the one the call was judged on)
-          const shown = await wholeFields(now, obs?.epoch ?? app()?.epoch)
+          // (a drop leaves the window's own fields where they are: their text as read is enough)
+          const shown = landing ? now : await wholeFields(now, obs?.epoch ?? app()?.epoch)
           if (!shown) return refusal(HELD_PARTIAL)
           // Every step's target is kept by what it is, so the press runs on what he was shown or not at all.
-          const targets = heldTargets(steps, shown, pointer) ?? (screen ? heldTargets(steps, screen, pointer) : null)
+          const targets = landing ? dropTargets(steps[0]!, screen, shown) : heldTargets(steps, shown, pointer) ?? (screen ? heldTargets(steps, screen, pointer) : null)
           if (!targets) return refusal(HELD_UNPLACED)
           let picture: HeldComputerCall['picture'] = null
           if (obs?.shot) {
@@ -1177,14 +1236,14 @@ async function runChecked(
               threadId,
               tool,
               args: { ...args },
-              app: identity,
+              app: { name: shownApp.name, bundleId: shownApp.bundleId },
               // The title the window really bears, as read now: a call may name it by `#id` or by a part of its title,
               // which say nothing after a restart.
               window: obs?.window.title ?? titleCtx().window,
-              ...(obs ? { windowId: obs.window.id } : {}),
+              ...(obs && !landing ? { windowId: obs.window.id } : {}),
               why: read ? 'screen' : 'flag',
               label: read?.label ?? CONFIRM_KIND_INFO[flag!.kind].label,
-              title: computerHeldTitle(tool, args, titleCtx(), read?.label ?? null, flag),
+              title: computerHeldTitle(tool, args, landing ? { ...titleCtx(), appName: shownApp.name, window: obs?.window.title ?? null } : titleCtx(), read?.label ?? null, flag),
               read,
               mark,
               targets,
@@ -1432,6 +1491,12 @@ async function runChecked(
       result = await actsWith(`${threadId}:${++callSeq}`)
     }
     if (result.observationError) note.unread = result.observationError
+    for (const s of result.steps) {
+      if (s.status !== 'ok') continue
+      if (s.action === 'left_mouse_down') t.pressedIn = { pid: pin.app.pid, at: host.now() }
+      else if (s.action === 'left_mouse_up') t.pressedIn = null
+      else if (s.action === 'mouse_move' && t.pressedIn) t.pressedIn.at = host.now()
+    }
     for (const s of result.steps) if (s.status === 'failed') noteMissing(s.error)
     for (const [i, s] of result.steps.entries()) if (s.status === 'ok' && s.shot) await land(s.shot, `step ${i + 1}`, i + 1)
     await take(result.observation)
@@ -1853,7 +1918,7 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
     if (!sendsInput(a)) continue
     // the verdict alone says session, or front where the call did not offer it (§26.6)
     const needed =
-      // (a drag into another window goes by the pointer alone, §5.7)
+      // (a drag into another window goes by the pointer alone, §5.4)
       !admitted.session && (a.to || host.verdicts.needsSession(bundleOf(), a))
         ? 'session'
         : served && !admitted.front && host.verdicts.needsFront(bundleOf(), a)

@@ -115,7 +115,7 @@ interface ThreadState {
   threadId: string
   /** a session-tier left_mouse_down ran with no up yet: the thread keeps the slot */
   heldDown: boolean
-  /** a left_mouse_down of any tier ran with no up yet: a session-tier mouse_move after it has the button with it (§5.7) */
+  /** a left_mouse_down of any tier ran with no up yet: a session-tier mouse_move after it has the button with it (§5.4) */
   pressed: boolean
   /** the service lets go of a held button by itself SERVICE.heldInputReleaseMs after its down */
   heldExpiresAt: number

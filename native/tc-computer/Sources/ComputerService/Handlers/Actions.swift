@@ -28,7 +28,7 @@ private struct StepRun {
     var windowsBefore: [Int] = []
     /// the two above were read (a closed menu's item reached again reads neither)
     var focusRead = false
-    /// the other window the step's drag ended in (§5.7): its effect is judged there, and a call that ends with it reads it
+    /// the other window the step's drag ended in (§5.4): its effect is judged there, and a call that ends with it reads it
     var landing: Resolved?
     /// the step failed or was cancelled
     var stops: Bool { if case .ok = step { return false } else { return true } }
@@ -394,7 +394,7 @@ extension ComputerService {
             return StepRun(step: .failed(FailedStep(index: index, action: .saveAs, error: error)))
         }
         let readDocument = documentReader
-        // §5.7: the window a drag ends in, and the app a button is held in when this step's app is not it
+        // §5.4: the window a drag ends in, and the app a button is held in when this step's app is not it
         var landing: Landing?
         defer { landing?.lease?.release() }
         if let to = action.to {
@@ -529,7 +529,7 @@ extension ComputerService {
         }
     }
 
-    /// §5.7: the window a drag ends in, found on its own app's worker, with that app's slot held while the drag runs so no
+    /// §5.4: the window a drag ends in, found on its own app's worker, with that app's slot held while the drag runs so no
     /// other session acts there. The element is one of that app's last read, or the action aims by coordinate.
     private func land(_ to: ComputerAction.To, element: Int?, from target: Resolved, ctx: RequestContext) async throws -> Landing {
         let window = try await resolveTarget(session: target.session, app: AppRef(pid: to.pid), window: to.window, launch: false, ctx: ctx)
