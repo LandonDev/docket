@@ -86,6 +86,33 @@ public final class LiveSessionHost: SessionHost, @unchecked Sendable {
         return FocusedWindow.isOrSheetOf(focused, w, same: { AX.same($0, $1) }, role: { AX.string($0, "AXRole") }, parent: { AX.element($0, "AXParent") })
     }
 
+    /// The window list says which ordinary window is on top at the point, and the system's own hit test which banner,
+    /// panel or prompt floats over it: full-screen layers that take no mouse (the Dock's, Notification Center's) are
+    /// in the list everywhere and answer the hit test only where they show something.
+    public func covering(_ p: ScreenPoint, window: AXUIElement, windowID: UInt32, pid: Int32) -> String? {
+        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let top = rows.first { row in
+            guard row[kCGWindowLayer as String] as? Int == 0, (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let bounds = row[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: bounds) else { return false }
+            return r.contains(p.cg)
+        }
+        guard let top, let owner = top[kCGWindowOwnerPID as String] as? Int else { return "The desktop" }
+        let ownerName = top[kCGWindowOwnerName as String] as? String ?? "Another app"
+        var hit: AXUIElement?
+        let answered = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &hit) == .success
+        if answered, let hit, AXHit.inWindow(hit, window) { return nil }
+        if owner != Int(pid) { return ownerName }
+        let sameWindow = top[kCGWindowNumber as String] as? Int == Int(windowID)
+        if answered, let hit {
+            var hitPid: pid_t = 0
+            AXUIElementGetPid(hit, &hitPid)
+            // web content answers from a process of its own, whose window is still this one
+            if hitPid != pid, let w = AX.element(hit, "AXWindow") { AXUIElementGetPid(w, &hitPid) }
+            if hitPid != pid { return NSRunningApplication(processIdentifier: hitPid)?.localizedName ?? "Another app" }
+        }
+        return sameWindow ? nil : "Another window of \(ownerName)"
+    }
+
     public func activate(_ app: AppBrief) -> Bool {
         guard isRunning(pid: app.pid) else { return false }
         GiveFront.give(pid: pid_t(app.pid))

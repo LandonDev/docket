@@ -1253,6 +1253,13 @@ impl ComputerActionUntil {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ComputerActionTo {
+    pub pid: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ComputerAction {
     pub action: ComputerActionName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1301,6 +1308,8 @@ pub struct ComputerAction {
     pub menu: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<ComputerActionUntil>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<ComputerActionTo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

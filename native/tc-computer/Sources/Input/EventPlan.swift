@@ -32,6 +32,25 @@ public enum SyntheticEvent: Equatable, Sendable {
     }
 }
 
+/// How long a drag's move takes and how long it rests over the drop point.
+public struct DragPace: Equatable, Sendable {
+    public var ms: Int
+    public var dwellMs: Int
+
+    public init(ms: Int, dwellMs: Int = 0) {
+        self.ms = ms
+        self.dwellMs = dwellMs
+    }
+
+    /// a drag inside one window with no `duration` or `dwell`
+    public static let quick = DragPace(ms: InputTiming.dragMs)
+
+    /// The step's `duration` and `dwell` over a default.
+    public static func of(_ action: ComputerAction, else pace: DragPace) -> DragPace {
+        DragPace(ms: action.duration.map { Int(($0 * 1000).rounded()) } ?? pace.ms, dwellMs: action.dwell.map { Int(($0 * 1000).rounded()) } ?? pace.dwellMs)
+    }
+}
+
 /// Plans of synthetic events for each kind of input, pure: the tiers post them.
 public enum EventPlans {
     /// The modifier key-downs, the flags cumulative, in print order.
@@ -70,21 +89,46 @@ public enum EventPlans {
         return out + modifierUps(modifiers)
     }
 
-    /// The moves of a drag from `a` to `b` with the left button down: `dragSteps` points on a straight line, the last on `b`.
-    public static func dragPath(from a: ScreenPoint, to b: ScreenPoint) -> [ScreenPoint] {
-        let n = InputTiming.dragSteps
-        return (1 ... n).map { i in
-            let t = Double(i) / Double(n)
+    /// The first moves of a drag: a few points toward `b`, so what lies under the press is picked up and not what the
+    /// first long move would land on; none for a drag too short to need them.
+    public static func dragTake(from a: ScreenPoint, to b: ScreenPoint) -> [ScreenPoint] {
+        let reach = Double(InputTiming.dragTakeSteps) * InputTiming.dragTakeStepPt
+        let distance = a.distance(to: b)
+        guard distance > reach * 2 else { return [] }
+        return (1 ... InputTiming.dragTakeSteps).map { i in
+            let t = Double(i) * InputTiming.dragTakeStepPt / distance
             return ScreenPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
         }
     }
 
-    /// A drag: down at the start, the path's moves over `dragMs`, up at the end.
-    public static func drag(from a: ScreenPoint, to b: ScreenPoint, modifiers: Modifiers) -> [SyntheticEvent] {
-        let gap = InputTiming.dragMs / InputTiming.dragSteps
+    /// `dragTake`'s moves, paced.
+    static func takeUp(from a: ScreenPoint, to b: ScreenPoint) -> [SyntheticEvent] {
+        dragTake(from: a, to: b).flatMap { [.pause(ms: InputTiming.dragTakeStepMs), .move($0, dragging: .left)] }
+    }
+
+    /// The button's travel from `a` to `b` in `ms`, held down all the way, then `dwellMs` over `b`, ending on it.
+    static func travel(from a: ScreenPoint, to b: ScreenPoint, pace: DragPace) -> [SyntheticEvent] {
+        let steps = max(InputTiming.dragSteps, pace.ms / InputTiming.dragPaceMs)
+        var out: [SyntheticEvent] = (1 ... steps).flatMap { i -> [SyntheticEvent] in
+            let t = Double(i) / Double(steps)
+            return [.pause(ms: pace.ms / steps), .move(ScreenPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), dragging: .left)]
+        }
+        let ticks = (pace.dwellMs + InputTiming.dragDwellTickMs - 1) / InputTiming.dragDwellTickMs
+        for i in 0 ..< ticks {
+            // the last tick rests on the drop point itself
+            let x = (ticks - i).isMultiple(of: 2) ? b.x - 1 : b.x
+            out += [.pause(ms: InputTiming.dragDwellTickMs), .move(ScreenPoint(x: x, y: b.y), dragging: .left)]
+        }
+        return out
+    }
+
+    /// A drag: down at the start, the short moves that pick up what was pressed, the path over `pace.ms`, a rest over
+    /// the end, up there.
+    public static func drag(from a: ScreenPoint, to b: ScreenPoint, modifiers: Modifiers, pace: DragPace = .quick) -> [SyntheticEvent] {
         var out = modifierDowns(modifiers)
         out.append(.down(.left, a, clickState: 1, flags: modifiers))
-        for p in dragPath(from: a, to: b) { out += [.pause(ms: gap), .move(p, dragging: .left)] }
+        out += takeUp(from: a, to: b)
+        out += travel(from: dragTake(from: a, to: b).last ?? a, to: b, pace: pace)
         out.append(.up(.left, b, clickState: 1, flags: modifiers))
         return out + modifierUps(modifiers)
     }

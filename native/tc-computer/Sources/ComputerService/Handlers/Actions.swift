@@ -28,11 +28,22 @@ private struct StepRun {
     var windowsBefore: [Int] = []
     /// the two above were read (a closed menu's item reached again reads neither)
     var focusRead = false
+    /// the other window the step's drag ended in (§5.7): its effect is judged there, and a call that ends with it reads it
+    var landing: Resolved?
     /// the step failed or was cancelled
     var stops: Bool { if case .ok = step { return false } else { return true } }
 
     /// the wait's verdict, unless Input read the step's effect itself
     func effect(_ waited: StepEffect) -> StepEffect { inputEffect ?? waited }
+}
+
+/// The other window a drag ends in, held from the look at it until its input is done.
+private struct Landing {
+    let window: Resolved
+    let drop: DropTarget
+    let signature0: UInt64
+    /// the other app's slot; nil for a window of the same app, whose slot the call holds
+    let lease: SlotLease?
 }
 
 private struct Performed: Sendable {
@@ -220,7 +231,7 @@ extension ComputerService {
             if case .ok(let ok) = run.step { routes.append(ok.tier) }
             if !run.stops && !isLast, let t0 = run.t0, case .ok(let ok) = run.step {
                 // §27.3: a step that went in at `ax` takes the axStep row; a `front` step is not one, its wait runs after the restore
-                let waited = await waitAfter(current, options: rows.between(tier: ok.tier), t0: t0, inputFrom: run.inputFrom, signature0: run.signature0, pasteboard: WaitRule.readsPasteboard(action), cancel: ctx.cancel)
+                let waited = await waitAfter(run.landing ?? current, options: rows.between(tier: ok.tier), t0: t0, inputFrom: run.inputFrom, signature0: run.signature0, pasteboard: WaitRule.readsPasteboard(action), cancel: ctx.cancel)
                 let opened = await openedDuring(current, step: index)
                 var judged = ok.with(effect: run.effect(waited.effect(thin: book.lastThin(session, pid: target.pid), opened: opened)), waited: waited.report)
                 if let check = run.check, !ctx.cancel.isSet { judged = await committed(judged, check, current) }
@@ -254,7 +265,7 @@ extension ComputerService {
         var waited = WaitRule.skipped()
         var windowGone = false
         if let last, let t0 = last.t0, !ctx.cancel.isSet {
-            waited = await waitAfter(current, options: rows.last(tiers: routes), t0: t0, inputFrom: last.inputFrom, signature0: last.signature0, pasteboard: lastAction.map(WaitRule.readsPasteboard) ?? false, cancel: ctx.cancel)
+            waited = await waitAfter(last.landing ?? current, options: rows.last(tiers: routes), t0: t0, inputFrom: last.inputFrom, signature0: last.signature0, pasteboard: lastAction.map(WaitRule.readsPasteboard) ?? false, cancel: ctx.cancel)
             if waited.report.reason != .cancelled, !waited.appLeft {
                 // an app that quit just after the wait ended counts as one that quit during it
                 windowGone = inventory.isRunning(target.pid) ? await windowClosed(current) : true
@@ -296,7 +307,7 @@ extension ComputerService {
             if windowGone || followed { knobs.mode = .full }
             knobs.closingMenus = true
             knobs.openedMenus = true
-            let shown = windowGone ? try await windowAfterClose(current) : current
+            let shown = windowGone ? try await windowAfterClose(current) : last?.landing ?? current
             let switched = selection.flatMap { TabPlan.selectedTab(switched: $0.switched, title: $0.title) }
             let frontAllowed = tiers.contains(.front)
             let observation: Observation
@@ -383,6 +394,16 @@ extension ComputerService {
             return StepRun(step: .failed(FailedStep(index: index, action: .saveAs, error: error)))
         }
         let readDocument = documentReader
+        // §5.7: the window a drag ends in, and the app a button is held in when this step's app is not it
+        var landing: Landing?
+        defer { landing?.lease?.release() }
+        if let to = action.to {
+            do { landing = try await land(to, element: action.element, from: target, ctx: ctx) } catch {
+                return StepRun(step: failed(index, action, error, or: .windowNotFound))
+            }
+        }
+        let drop = landing?.drop
+        let heldIn = action.action == .mouseMove || action.action == .leftMouseUp ? held.button(of: target.session, besides: pid) : nil
         // §26.11: an item of a pop-up, menu button or context menu this session's last call closed
         if let item = action.element, MenuCloser.pressesItem(action) {
             do {
@@ -436,7 +457,7 @@ extension ComputerService {
                     if let refusal = FocusPlan.error(verdict, focused: live.brief, line: live.brief.line) { throw refusal }
                     if !focus.browserField { planned = live.element }
                 }
-                let element = try input.element.map { try reader.resolve($0) }
+                let element = drop == nil ? try input.element.map { try reader.resolve($0) } : nil
                 let start = try input.start_element.map { try reader.resolve($0) }
                 // §25.9: the focus the model's latest read showed, on the one step it binds; gone is `stale_element`
                 let expectFocus = try expected.map { try reader.resolve($0) }
@@ -450,6 +471,8 @@ extension ComputerService {
                 inputTarget.refusesSecure = planned != nil || action.named != nil
                 // decision 4: another step follows, so a `front` step may leave its hold open for it
                 inputTarget.keepFrontOpen = next != nil
+                inputTarget.drop = drop
+                inputTarget.heldIn = heldIn
                 // a front hold's settle: the app's tree changed after its last input (§26.2)
                 let changes = ChangeBox(signal: reader.changes)
                 inputTarget.changedSince = { changes.signal.lastChange > $0 }
@@ -490,7 +513,8 @@ extension ComputerService {
                 cursor: outcome.cursor, text: isCursor ? outcome.cursor.map { "X=\($0[0]), Y=\($0[1])" } : nil,
                 session: outcome.session, front: outcome.front, disk: outcome.disk, resolved: done.resolved
             )
-            var run = StepRun(step: .ok(ok), t0: isCursor ? nil : (outcome.lastInputAt ?? done.returnedAt), signature0: done.signature0, inputEffect: outcome.effect, check: done.check)
+            var run = StepRun(step: .ok(ok), t0: isCursor ? nil : (outcome.lastInputAt ?? done.returnedAt), signature0: landing?.signature0 ?? done.signature0, inputEffect: outcome.effect, check: done.check)
+            run.landing = landing?.window
             run.inputFrom = run.t0 == nil ? nil : WaitRule.inputWindow(tier: outcome.tier, startedAt: done.startedAt)
             run.focusBefore = done.focusBefore
             run.windowsBefore = done.windowsBefore
@@ -505,6 +529,36 @@ extension ComputerService {
         }
     }
 
+    /// §5.7: the window a drag ends in, found on its own app's worker, with that app's slot held while the drag runs so no
+    /// other session acts there. The element is one of that app's last read, or the action aims by coordinate.
+    private func land(_ to: ComputerAction.To, element: Int?, from target: Resolved, ctx: RequestContext) async throws -> Landing {
+        let window = try await resolveTarget(session: target.session, app: AppRef(pid: to.pid), window: to.window, launch: false, ctx: ctx)
+        if let tab = window.tab, !tab.selected {
+            throw ComputerError(kind: .actionUnsupported, message: "\(window.app.name)'s tab \"\(tab.title)\" is not the one showing; read it first, which selects it, then drag again.")
+        }
+        if window.pid == target.pid, window.windowID == target.windowID {
+            throw ComputerError(kind: .actionUnsupported, message: "The drag starts and ends in the same window; leave out to_app and to_window.")
+        }
+        var lease: SlotLease?
+        if window.pid != target.pid {
+            lease = await slots.slot(window.pid).acquire(.exclusive(session: target.session), timeout: env.timing.appSlotWait)
+            if lease == nil {
+                throw ctx.cancel.isSet ? Router.cancelledError : ComputerError(kind: .appBusy, message: "\(window.app.name) is busy with another session's action; try again.")
+            }
+        }
+        let info = window.info, windowID = window.windowID, pid = window.pid, app = window.app.name
+        let space = book.space(target.session, window: windowID)
+            ?? capture.space(windowID: windowID, frame: info.frame, maxEdge: ComputerDefaults.Shot.defaultMaxEdge)
+        let (drop, signature0) = try await window.worker.run { state -> (DropTarget, UInt64) in
+            guard let reader = state.reader, let found = state.windows[windowID] else {
+                throw ComputerError(kind: .windowNotFound, message: "The window is gone.")
+            }
+            let resolved = try element.map { try reader.resolve($0) }
+            return (DropTarget(pid: pid, app: app, windowID: windowID, windowFrame: info.frame, window: found, space: space, element: resolved), reader.changes.signature())
+        }
+        return Landing(window: window, drop: drop, signature0: signature0, lease: lease)
+    }
+
     /// After a step's wait (§27.5, §27.7b, §27.8): the stop rule hears its effect; focus that moved during it, not by a
     /// navigation key, is its `focusTo`; a window it opened is its `opened`, and the call's steps and closing read act
     /// there. The step as reported, and the window the call now acts in when it moved.
@@ -513,7 +567,8 @@ extension ComputerService {
     private func afterStep(_ index: Int, _ action: ComputerAction, _ run: StepRun, target: Resolved, original: Resolved, facts: inout CallFacts) async -> (StepResult, Resolved?) {
         guard case .ok(let ok) = run.step else { return (run.step, nil) }
         facts.tracker.ran(index, action, effect: ok.effect)
-        facts.targeted += [action.element, action.start_element, ok.resolved].compactMap { $0 }
+        // a drag into another app's window names its end in that app's read
+        facts.targeted += [action.to == nil ? action.element : nil, action.start_element, ok.resolved].compactMap { $0 }
         let source = modules.windows
         let pid = target.pid
         let read = try? await target.worker.run { state -> (Int?, Int?) in

@@ -72,12 +72,12 @@ final class InputCore<Host: SessionHost>: @unchecked Sendable {
     /// driver at the HID tap at `session`. The body resolves its points itself (at the session
     /// tier, after activation moved things). Returns the body's value, the session change and
     /// the last input time.
-    func step<T>(tier: Tier, pid: Int32, windowID: UInt32, window: Host.Window, keys: Bool, activate: Bool = true, call: SessionCall = SessionCall(), cancelled: @escaping @Sendable () -> Bool, body: (inout StepContext) throws -> T) throws -> (T, SessionChange?, UInt64?) {
+    func step<T>(tier: Tier, pid: Int32, windowID: UInt32, window: Host.Window, keys: Bool, activate: Bool = true, heldBy: Int32? = nil, call: SessionCall = SessionCall(), cancelled: @escaping @Sendable () -> Bool, body: (inout StepContext) throws -> T) throws -> (T, SessionChange?, UInt64?) {
         do {
             switch tier {
             case .session:
                 let last = LastInput()
-                let (value, change) = try driver.run(pid: pid, window: window, keys: keys, activate: activate, call: call, cancelled: cancelled, holding: { held.holdsSession }, lastInput: { last.ticks }) { check in
+                let (value, change) = try driver.run(pid: pid, window: window, keys: keys, activate: activate, heldBy: heldBy, call: call, cancelled: cancelled, holding: { held.holdsSession }, lastInput: { last.ticks }) { check in
                     var ctx = StepContext(tier: .session, pid: pid, route: .hid, poster: Poster(sink: sink, clock: clock, route: .hid, check: check))
                     defer { last.ticks = ctx.poster.lastInputAt }
                     return try body(&ctx)
@@ -92,7 +92,10 @@ final class InputCore<Host: SessionHost>: @unchecked Sendable {
             }
         } catch {
             // a cancel or the person lets go of everything the pid holds, from earlier calls too
-            if let kind = (error as? ComputerFailure)?.error.kind, kind == .cancelled || kind == .interrupted { held.releaseAll(pid: pid) }
+            if let kind = (error as? ComputerFailure)?.error.kind, kind == .cancelled || kind == .interrupted {
+                held.releaseAll(pid: pid)
+                if let heldBy { held.releaseAll(pid: heldBy) }
+            }
             throw error
         }
     }
@@ -111,7 +114,7 @@ final class InputCore<Host: SessionHost>: @unchecked Sendable {
     // MARK: the verbs
 
     /// A pointer verb at the session tier moves the real pointer there first.
-    private func lead(_ ctx: StepContext, _ p: ScreenPoint) -> [SyntheticEvent] {
+    func lead(_ ctx: StepContext, _ p: ScreenPoint) -> [SyntheticEvent] {
         ctx.tier == .session ? [.move(p, dragging: nil), .pause(ms: InputTiming.moveSettleMs)] : []
     }
 
@@ -122,16 +125,21 @@ final class InputCore<Host: SessionHost>: @unchecked Sendable {
         ctx.at = p
     }
 
-    func drag(_ ctx: inout StepContext, from a: ScreenPoint, to b: ScreenPoint, modifiers: Modifiers) throws {
-        let plan = lead(ctx, a) + EventPlans.drag(from: a, to: b, modifiers: modifiers)
+    func drag(_ ctx: inout StepContext, from a: ScreenPoint, to b: ScreenPoint, modifiers: Modifiers, pace: DragPace = .quick) throws {
+        let plan = lead(ctx, a) + EventPlans.drag(from: a, to: b, modifiers: modifiers, pace: pace)
         try heldAround(ctx, button: .left, modifiers: modifiers, at: a, recorded: true) { try ctx.poster.run(plan) }
         ctx.at = b
     }
 
     func move(_ ctx: inout StepContext, to p: ScreenPoint) throws {
-        let dragging = held.hold(pid: ctx.pid) != nil
-        try ctx.poster.run([.move(p, dragging: dragging ? .left : nil)])
-        if dragging { held.moved(pid: ctx.pid, to: p) }
+        if let h = held.hold(pid: ctx.pid) {
+            // a drag in steps travels: one jump would pick up what lies where it lands (EventPlans.dragTake)
+            let take = h.moved ? [] : EventPlans.dragTake(from: h.at, to: p)
+            try ctx.poster.run((h.moved ? [] : EventPlans.takeUp(from: h.at, to: p)) + EventPlans.travel(from: take.last ?? h.at, to: p, pace: .quick))
+            held.moved(pid: ctx.pid, to: p)
+        } else {
+            try ctx.poster.run([.move(p, dragging: nil)])
+        }
         ctx.at = p
     }
 

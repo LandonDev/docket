@@ -419,6 +419,15 @@ public struct ComputerAction: Codable, Hashable, Sendable {
             }
         }
     }
+    public struct To: Codable, Hashable, Sendable {
+        public let pid: Int
+        public let window: WindowRef?
+
+        public init(pid: Int, window: WindowRef? = nil) {
+            self.pid = pid
+            self.window = window
+        }
+    }
 
     public let action: ComputerActionName
     public let coordinate: Point?
@@ -444,8 +453,9 @@ public struct ComputerAction: Codable, Hashable, Sendable {
     public let named: String?
     public let menu: String?
     public let until: Until?
+    public let to: To?
 
-    public init(action: ComputerActionName, coordinate: Point? = nil, element: Int? = nil, start_coordinate: Point? = nil, start_element: Int? = nil, text: String? = nil, prefix: String? = nil, suffix: String? = nil, place: Placement? = nil, format: PasteFormat? = nil, region: Region? = nil, scroll_direction: ScrollDirection? = nil, scroll_amount: Int? = nil, `repeat`: Int? = nil, duration: Double? = nil, dwell: Double? = nil, value: String? = nil, name: String? = nil, range: [Int]? = nil, path: String? = nil, replace: Bool? = nil, named: String? = nil, menu: String? = nil, until: Until? = nil) {
+    public init(action: ComputerActionName, coordinate: Point? = nil, element: Int? = nil, start_coordinate: Point? = nil, start_element: Int? = nil, text: String? = nil, prefix: String? = nil, suffix: String? = nil, place: Placement? = nil, format: PasteFormat? = nil, region: Region? = nil, scroll_direction: ScrollDirection? = nil, scroll_amount: Int? = nil, `repeat`: Int? = nil, duration: Double? = nil, dwell: Double? = nil, value: String? = nil, name: String? = nil, range: [Int]? = nil, path: String? = nil, replace: Bool? = nil, named: String? = nil, menu: String? = nil, until: Until? = nil, to: To? = nil) {
         self.action = action
         self.coordinate = coordinate
         self.element = element
@@ -470,6 +480,7 @@ public struct ComputerAction: Codable, Hashable, Sendable {
         self.named = named
         self.menu = menu
         self.until = until
+        self.to = to
     }
 }
 

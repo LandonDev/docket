@@ -14,6 +14,22 @@ public enum InputTiming {
     public static let moveSettleMs = 30
     public static let dragSteps = 12
     public static let dragMs = 180
+    /// a drag's first moves stay this close to its start, so the app picks up what was pressed: Finder takes the
+    /// item under the pointer when the drag begins, not under the press (macOS 27, §5.7)
+    public static let dragTakeSteps = 4
+    public static let dragTakeStepPt = 2.0
+    public static let dragTakeStepMs = 10
+    /// a move of a paced drag at most this far apart in time
+    public static let dragPaceMs = 16
+    /// over the drop point the pointer moves by a point this often: a drop target hears of a drag only while it moves
+    public static let dragDwellTickMs = 50
+    /// a drag into another window, when the call names no `duration` or `dwell`
+    public static let crossDragMs = Int(ComputerDefaults.ActionLimits.dragDurationDefaultSeconds * 1000)
+    public static let crossDwellMs = Int(ComputerDefaults.ActionLimits.dragDwellDefaultSeconds * 1000)
+    /// what was picked up travels as a drag of the system's before its target comes forward
+    public static let dragTakenMs = 60
+    /// after Escape ends a drag, before the button goes up
+    public static let dragCancelMs = 60
     /// between wheel clicks
     public static let scrollGapMs = 15
 

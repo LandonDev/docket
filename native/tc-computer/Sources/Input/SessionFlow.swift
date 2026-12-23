@@ -51,6 +51,8 @@ public protocol SessionHost: SessionHostBase {
     func raise(_ w: Window) throws
     /// the app's AXFocusedWindow is this window
     func isFocusedWindow(_ w: Window, pid: Int32) -> Bool
+    /// what lies over the window at a screen point, by its app's name; nil when a drop there reaches the window
+    func covering(_ p: ScreenPoint, window: Window, windowID: UInt32, pid: Int32) -> String?
     /// restore: brings the recorded app back in front (GiveFront, so an app with no window comes back too)
     func activate(_ app: AppBrief) -> Bool
     /// restore: puts the pointer back without an event
@@ -63,6 +65,7 @@ public protocol SessionHost: SessionHostBase {
 
 extension SessionHost {
     public func sessionIdleSeconds() -> Double { secondsSinceInput() }
+    public func covering(_ p: ScreenPoint, window: Window, windowID: UInt32, pid: Int32) -> String? { nil }
 }
 
 /// What the person guard recorded when it armed: the app in front and its focused element.
@@ -313,8 +316,10 @@ final class SessionDriver<Host: SessionHost>: @unchecked Sendable {
     /// `holding` says, on every exit, whether session-tier input stays held, so the lock and the watch stay.
     /// `lastInput` is the step's last posted event (ticks), read once the body has returned or thrown:
     /// with the moment the watch armed it is the step's span on its change.
+    /// `heldBy`: the pid whose held button this step takes into its own window (`left_mouse_down` in one app, the move in
+    /// another): the lock that hold keeps is this step's, and `pid`'s from then on.
     /// `call`: the call the step is in; a call the person tripped the guard during answers `interrupted` before it arms.
-    func run<T>(pid: Int32, window: Host.Window, keys: Bool, activate: Bool = true, call: SessionCall = SessionCall(), cancelled: @escaping () -> Bool, holding: () -> Bool, lastInput: () -> UInt64? = { nil }, body: (_ check: @escaping () throws -> Void) throws -> T) throws -> (T, SessionChange) {
+    func run<T>(pid: Int32, window: Host.Window, keys: Bool, activate: Bool = true, heldBy: Int32? = nil, call: SessionCall = SessionCall(), cancelled: @escaping () -> Bool, holding: () -> Bool, lastInput: () -> UInt64? = { nil }, body: (_ check: @escaping () throws -> Void) throws -> T) throws -> (T, SessionChange) {
         // the person came back during this call: nothing raises the app again (§14.9.5)
         if let t = call.token, state.withLock({ life.isMarked(t) }) { throw interruptedByPerson() }
         if host.screenLocked() { throw sessionUnavailable(.locked, "The screen is locked; the session tier can't use the keyboard or mouse.") }
@@ -323,7 +328,7 @@ final class SessionDriver<Host: SessionHost>: @unchecked Sendable {
         }
         let deadline = clock.seconds() + InputTiming.sessionLockWaitS
         let tripsAtStart = state.withLock { trips }
-        let mine = { self.state.withLock { self.lockHold == nil || self.holdOwner == nil || self.holdOwner == pid } }
+        let mine = { self.state.withLock { self.lockHold == nil || self.holdOwner == nil || self.holdOwner == pid || self.holdOwner == heldBy } }
         // a lock kept for another app's held session input: wait for its release as for another
         // holder's, outside the step mutex and the running state, so the person's trip meanwhile
         // still lets that button go (the watch stays armed while it is held)
@@ -375,7 +380,10 @@ final class SessionDriver<Host: SessionHost>: @unchecked Sendable {
             if activate { try self.activate(pid: pid, window: window, check: check) }
             let value = try body(check)
             let after = (host.frontmost(), host.pointer())
-            state.withLock { ledger.stepEnded(frontmost: after.0, pointer: after.1, now: clock.seconds(), interrupted: false) }
+            state.withLock {
+                ledger.stepEnded(frontmost: after.0, pointer: after.1, now: clock.seconds(), interrupted: false)
+                if heldBy != nil { holdOwner = pid }
+            }
             let span = SessionSpan.of(arm: arm, idleSeconds: idleAtArm, lastTicks: lastInput())
             return (value, SessionLedger.change(before: before, after: after, restorable: true, span: span))
         } catch {

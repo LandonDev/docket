@@ -57,9 +57,27 @@ private func clickStates(_ plan: [SyntheticEvent]) -> [Int] {
         #expect(plan.first == .down(.left, a, clickState: 1, flags: []))
         #expect(plan.last == .up(.left, b, clickState: 1, flags: []))
         let moves = plan.compactMap { if case .move(let q, .left?) = $0 { q } else { nil } }
-        #expect(moves.count == InputTiming.dragSteps)
+        #expect(moves.count == InputTiming.dragTakeSteps + InputTiming.dragSteps)
         #expect(moves.last == b)
         #expect(zip(moves, moves.dropFirst()).allSatisfy { $0.x < $1.x && $0.y < $1.y })
+    }
+
+    /// Finder picks up what lies under the pointer when the drag begins, so the first moves stay by the press.
+    @Test func aDragPicksUpWhatWasPressed() {
+        let a = pt(100, 100), b = pt(1300, 100)
+        let first = EventPlans.dragTake(from: a, to: b)
+        #expect(first == [pt(102, 100), pt(104, 100), pt(106, 100), pt(108, 100)])
+        #expect(EventPlans.dragTake(from: a, to: pt(110, 100)).isEmpty)
+        let moves = EventPlans.drag(from: a, to: b, modifiers: []).compactMap { if case .move(let q, .left?) = $0 { q } else { nil } }
+        #expect(Array(moves.prefix(4)) == first)
+    }
+
+    @Test func aPacedDragTakesItsTimeAndRestsOnTheDropPoint() {
+        let plan = EventPlans.drag(from: pt(0, 0), to: pt(400, 0), modifiers: [], pace: DragPace(ms: 800, dwellMs: 300))
+        let ms = plan.reduce(0) { if case .pause(let n) = $1 { $0 + n } else { $0 } }
+        #expect((1_050 ... 1_200).contains(ms))
+        #expect(plan.last == .up(.left, pt(400, 0), clickState: 1, flags: []))
+        #expect(plan.dropLast().last == .move(pt(400, 0), dragging: .left))
     }
 
     @Test func scrollSignsAndAxes() {

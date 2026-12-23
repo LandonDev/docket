@@ -10,6 +10,10 @@ struct Hold {
     var at: ScreenPoint
     /// monotonic seconds of the down
     var since: Double
+    /// it moved since the down, so what was pressed is picked up
+    var moved = false
+    /// it crossed into another window: let go by anything but `left_mouse_up`, the drag is called off first
+    var crossed = false
 }
 
 /// Held input across calls: the per-pid button, its release by every releaser, the
@@ -83,7 +87,10 @@ final class HeldInput: @unchecked Sendable {
 
     /// A drag while held moves where the button is.
     func moved(pid: Int32, to p: ScreenPoint) {
-        lock.withLock { holds[pid]?.at = p }
+        lock.withLock {
+            holds[pid]?.at = p
+            holds[pid]?.moved = true
+        }
     }
 
     /// Takes the hold out (for `left_mouse_up`, which posts its own up).
@@ -94,6 +101,7 @@ final class HeldInput: @unchecked Sendable {
     /// Posts the up for the pid's button at its tier and tells the ledger; a session hold's lock goes with it.
     func releaseAll(pid: Int32) {
         guard let h = take(pid: pid) else { return }
+        if h.crossed { callOffDrag(sink, clock: clock, route: h.route) }
         sink.post(.up(.left, h.at, clickState: 1, flags: []), route: h.route)
         released(pid: pid, kind: .button)
         if h.tier == .session { onSessionReleased?() }
