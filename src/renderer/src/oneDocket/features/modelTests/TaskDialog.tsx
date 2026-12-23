@@ -13,6 +13,7 @@ import { Textarea } from "../../../components/ui/textarea";
 import { dayShort } from "../../../lib/duration";
 import { gitLog, type GitLogEntry } from "../../../lib/fs";
 import { refusalWords } from "../../../lib/settingsHome";
+import { FailLine } from "../../../surfaces/FailLine";
 import type { WorkspaceIdentity } from "../../identity";
 import { fenceChoice, keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
 import { ModelName, SwitchRow } from "./parts";
@@ -46,7 +47,7 @@ const SAMPLE_SEATS: Seat[] = Array.from({ length: 12 }, (_, i) => ({ provider: i
  * brief: pasted words may be someone else's. His own press on the switch
  * wins from then on.
  */
-export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask | null; identity: WorkspaceIdentity; kinds: readonly string[]; onClose: () => void }) {
+export function TaskDialog({ task, identity, kinds, onStarted, onClose }: { task: TestTask | null; identity: WorkspaceIdentity; kinds: readonly string[]; /** Its run began. */ onStarted?: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [workspace, setWorkspace] = useState<string>(task?.workspace ?? "");
   const [kind, setKind] = useState(task?.kind ?? "");
@@ -126,6 +127,7 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
       if (what === "start") {
         keepLineup(picks, offered);
         await startRun([saved.id], lineup);
+        onStarted?.();
       }
       onClose();
     } catch (err) {
@@ -242,10 +244,12 @@ export function TaskDialog({ task, identity, kinds, onClose }: { task: TestTask 
             </Loaded>
           </div>
         )}
+        {/* Read whole: a refusal is a sentence, and the footer's note is one cut line. */}
+        {error ? <FailLine words={error} className="text-pretty" /> : null}
       </ModalBody>
       <DialogFooter
         onCancel={onClose}
-        note={error || problem || (!task && lineup.length < 2 ? "Pick two models or more." : undefined)}
+        note={problem || (!task && lineup.length < 2 ? "Pick two models or more." : undefined)}
         start={
           task ? (
             <Button variant="ghost" disabled={pending !== null} onClick={() => void remove()}>

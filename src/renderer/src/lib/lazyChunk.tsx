@@ -250,6 +250,8 @@ interface BoundaryProps {
   failed?: (retry: () => void, error: unknown, name: string) => ReactNode;
   /** True while Retry can only reload the window: the button then says so. */
   stuck?: () => boolean;
+  /** What is shown, for a boundary that outlives it: another shown is tried afresh, so a failed one never holds its place. */
+  shows?: string;
   children: ReactNode;
 }
 
@@ -259,8 +261,13 @@ interface BoundaryProps {
  * what `failed` draws; with no fallback and no `failed`, the fail line alone, a row
  * where the surface stands. Retry asks the owner to replace the lazy, then remounts the children.
  */
-export class ChunkBoundary extends Component<BoundaryProps, { failed: boolean; attempt: number; error: unknown }> {
-  state = { failed: false, attempt: 0, error: null as unknown };
+export class ChunkBoundary extends Component<BoundaryProps, { failed: boolean; attempt: number; error: unknown; shows?: string }> {
+  state = { failed: false, attempt: 0, error: null as unknown, shows: this.props.shows };
+
+  static getDerivedStateFromProps(props: BoundaryProps, state: { failed: boolean; attempt: number; shows?: string }) {
+    if (props.shows === state.shows) return null;
+    return { shows: props.shows, ...(state.failed ? { failed: false, attempt: state.attempt + 1 } : null) };
+  }
 
   static getDerivedStateFromError(error: unknown): Partial<{ failed: boolean; error: unknown }> {
     return { failed: true, error };

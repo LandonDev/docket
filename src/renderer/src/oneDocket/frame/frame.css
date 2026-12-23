@@ -12,6 +12,10 @@
 .one-window > .app-shell[data-parked] {
   content-visibility: hidden;
 }
+/* A page that threw covers the pane as the page did (PageGuard.tsx). */
+.one-window[data-show-failed] > :is(.app-shell, .one-side, [aria-label="Overview"]) {
+  visibility: hidden;
+}
 .one-window .one-compact {
   display: none;
 }

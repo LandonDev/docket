@@ -10,6 +10,7 @@ import { ChoiceSelect } from "../../../components/choice-select";
 import { clockTime } from "../../../lib/duration";
 import { cn } from "../../../lib/cn";
 import { refusalWords } from "../../../lib/settingsHome";
+import { FailLine } from "../../../surfaces/FailLine";
 import { keepLineup, seatsFor, useOfferedSeats, usePicks } from "./lineup";
 import { ModelName } from "./parts";
 import { ask, estimate, startRun } from "./store";
@@ -138,10 +139,12 @@ export function RunSheet({ taskIds, fenced = false, fencedTitles = [], onClose, 
             {(g) => <Estimate guess={g} atOnce={Number(atOnce)} />}
           </Loaded>
         ) : null}
+        {/* Read whole: a refusal is a sentence, and the footer's note is one cut line. */}
+        {error ? <FailLine words={error} className="text-pretty" /> : null}
       </ModalBody>
       <DialogFooter
         onCancel={onClose}
-        note={error || (lineup.length < 2 ? "Pick two models or more." : undefined)}
+        note={(lineup.length < 2 ? "Pick two models or more." : undefined)}
         confirmLabel="Start"
         pending={pending}
         disabled={lineup.length < 2}

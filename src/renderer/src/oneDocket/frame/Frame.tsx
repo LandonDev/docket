@@ -6,11 +6,13 @@ import { registerDrawer } from "../features/doors/activityCommand";
 import { openAwayHistory } from "../features/awayHistory/door";
 import { allChatsMounted, openAllChats } from "../features/footer/door";
 import { openAsks } from "../features/asks/door";
+import { openReviews } from "../features/reviews/door";
+import { closeResources, placeNow } from "../features/resources/place";
 import { openYourWays } from "../../lib/yourWaysPort";
 import { openModelTests } from "../features/modelTests/door";
 import { shell, useShell } from "../../stores/shell";
 import { useVisitNav } from "../../hooks/useVisitNav";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { Blocks, ChevronLeft, ChevronRight, Inbox, Layers, Activity, Plus, Search, Settings } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { IconButton, TrafficLightSpacer } from "../../chrome/TitleBar";
@@ -53,6 +55,7 @@ import { usePlaces } from "../navigation/usePlaces";
 import type { FramePorts, SlotName, Store } from "../ports";
 import { useFeatures } from "../ports/useFeatures";
 import { Boundary, type FrameProps } from "./Mount";
+import { PageGuard } from "./PageGuard";
 import { inWorkspaceOrder, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { RunningMark } from "../RunningMark";
 import { WorkspaceRow } from "./WorkspaceRow";
@@ -609,9 +612,25 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     getRoute: () => (overview ? overviewRoute : route),
     openThread: (thread, anchor) => navigate({ version: 2, kind: "thread", thread, anchor }),
   };
+  // The slots that are pages over the pane: one that throws shows its own failed state, and he can leave or retry it.
+  const guarded: Partial<Record<SlotName, Omit<ComponentProps<typeof PageGuard>, "children">>> = {
+    awayHistory: { label: "Away history", reopen: openAwayHistory },
+    asks: { label: "Asks", reopen: openAsks },
+    reviewsPage: { label: "Reviews", reopen: () => active && openReviews(active) },
+    yourWays: { label: "Your ways", reopen: () => openYourWays(active ?? null) },
+    modelTests: { label: "Models", reopen: openModelTests },
+    resources: { label: "Resources", leave: closeResources, isOpen: () => !!placeNow() },
+  };
   function slot(name: SlotName, fallback: ReactNode = null) {
     if (name === "returnControls" && (!returnTo || covered || fallbackOverview || failure)) return fallback;
     const Component = name === "overview" && fallbackOverview ? undefined : slots[name];
+    const page = guarded[name];
+    if (Component && page)
+      return (
+        <PageGuard key={name} {...page}>
+          <Component ports={ports} />
+        </PageGuard>
+      );
     return Component ? (
       <Boundary key={name} fallback={fallback}>
         <Component ports={name === "returnControls" ? { ...ports, getRoute: () => displayed } : ports} />

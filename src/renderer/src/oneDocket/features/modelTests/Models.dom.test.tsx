@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CATALOG } from "@shared/catalog";
-import { FENCE_NO_NETWORK_LINE, FENCE_OFF_RISK_LINE, FENCE_PROVIDERS_LINE, type RunSettings } from "@shared/modelTests";
+import { FENCE_NO_NETWORK_LINE, FENCE_OFF_RISK_LINE, FENCE_PROVIDERS_LINE, RUN_DEFAULTS, type RunSettings } from "@shared/modelTests";
+import type { RunAnswer } from "@shared/contract-modelTests";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { cancelConfirms, headConfirm } from "../../../chrome/confirmQueue";
 import { directory } from "../pages/directory";
@@ -374,4 +375,59 @@ it("is listed under Pages only while a view answers the door", () => {
   expect(ids()).toContain("modelTests");
   off();
   expect(ids()).not.toContain("modelTests");
+});
+
+/** One test by six models, three at work and three waiting, as a start of his answers (Dec 22). */
+const SIX = [["claude", "claude-fable-5-2"], ["claude", "claude-opus-5-6"], ["claude", "claude-opus-5-5"], ["claude", "muse-wonder-1.0"], ["codex", "gpt-6.3-astra"], ["antigravity", "gemini-4-neon"]].map(([provider, model]) => ({ provider: provider!, model: model!, reasoning: "high" as const }));
+async function startSix(start: (answer: RunAnswer) => Promise<unknown>) {
+  const run = { id: "six", title: "1 task by 6 models", taskIds: ["made0"], lineup: SIX, settings: RUN_DEFAULTS, state: "running", skipped: [], roomAtStart: {}, createdAt: 1, endedAt: null } as RunAnswer["run"];
+  const seats = SIX.map((seat, i) => ({ seat, total: 1, done: 0, failed: 0, live: i < 3 ? 1 : 0, waiting: i < 3 ? 0 : 1, workedMs: null, tokens: null, roomUsed: null, roomAtThisRate: null }));
+  const answer: RunAnswer = { run, progress: { blind: true, total: 6, done: 0, failed: 0, live: 3, waiting: 3, minutesLeft: null, seats }, tasks: [{ taskId: "made0", title: "Plan page", total: 6, done: 0, failed: 0, live: 3, waiting: 3 }], hold: { why: "at-once" } };
+  const host = fixtureHost("empty");
+  let began = false;
+  answerWith(async (method, params) => {
+    if (method === "tests.run.start") {
+      const said = await start(answer);
+      began = true;
+      return said;
+    }
+    // The list of runs is slow: the page does not wait on it to show the start.
+    if (method === "tests.run.list" && began) return new Promise(() => {});
+    if (method === "tests.run.get") return answer;
+    return host(method, params);
+  });
+  render(
+    <TooltipProvider>
+      <Live />
+    </TooltipProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "New test…" }));
+  const dialog = await screen.findByRole("dialog", { name: "New test" });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Title" }), { target: { value: "Plan page" } });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Brief" }), { target: { value: "Draw it." } });
+  fireEvent.click(within(dialog).getByRole("combobox", { name: "Kind of work" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Web screen" }));
+  await within(dialog).findByText("Gemini 4 Neon");
+  await waitFor(() => expect((within(dialog).getByRole("button", { name: "Start test" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Start test" }));
+}
+
+it("shows a start as a run at work the moment it is answered, every model by its name", async () => {
+  await startSix(async (answer) => answer);
+  expect(await screen.findByRole("tab", { name: /^Running/, selected: true })).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(await screen.findByText("0 of 6 done")).toBeTruthy();
+  // Three at work of the three he allows is work, not a wait.
+  expect(screen.queryByText(/As many at once/)).toBeNull();
+  for (const name of ["Fable 5.2", "Opus 5.6", "Opus 5.5", "Muse Wonder 1.0", "GPT-6.3 Astra", "Gemini 4 Neon"]) expect(await screen.findByText(name)).toBeTruthy();
+});
+
+it("says whole why a test did not start, and keeps what he wrote", async () => {
+  const why = "Plan page: GPT-6.3 Astra is not signed in on this Mac, and no other computer of yours that is awake runs it";
+  await startSix(async () => {
+    throw new Error(`refused: ${why}`);
+  });
+  const line = await screen.findByText(why);
+  expect(line.closest("[data-footer-note]")).toBeNull();
+  expect((screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement).value).toBe("Plan page");
 });

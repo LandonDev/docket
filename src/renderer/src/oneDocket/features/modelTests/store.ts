@@ -140,9 +140,11 @@ export async function removeTask(id: string): Promise<void> {
 }
 
 export async function startRun(taskIds: string[], lineup: Seat[], atOnce?: number): Promise<string> {
-  const answer = await ask<RunAnswer>("tests.run.start", { taskIds, lineup, ...(atOnce ? { settings: { atOnce } } : {}) });
+  const { run, progress } = await ask<RunAnswer>("tests.run.start", { taskIds, lineup, ...(atOnce ? { settings: { atOnce } } : {}) });
+  // In the list from its own answer, so the page shows the run as the dialog goes, not once every run is read again.
+  publish({ runs: [{ ...run, progress }, ...(snapshot.runs ?? []).filter((r) => r.id !== run.id)] });
   void reload();
-  return answer.run.id;
+  return run.id;
 }
 
 export async function stopRun(runId: string): Promise<void> {

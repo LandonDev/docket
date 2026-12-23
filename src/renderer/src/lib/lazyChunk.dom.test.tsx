@@ -592,3 +592,21 @@ describe("the one preload queue", () => {
     }
   });
 });
+
+it("tries another shown afresh, so a pane that threw never holds the place of the next thing he opens", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const Thread = ({ id }: { id: string }) => {
+    if (id === "broken") throw new Error("a row");
+    return <p>{id}</p>;
+  };
+  const pane = (id: string) => (
+    <ChunkBoundary name="pane" fallback={<></>} shows={id} onRetry={() => {}}>
+      <Thread id={id} />
+    </ChunkBoundary>
+  );
+  const view = render(pane("broken"));
+  expect(view.getByRole("alert").textContent).toContain("Couldn't load");
+  view.rerender(pane("next"));
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.getByText("next")).toBeTruthy();
+});

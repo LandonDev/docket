@@ -221,6 +221,7 @@ export function ModelsView({
           task={editing === "new" ? null : editing}
           identity={identity}
           kinds={tasks.map((t) => t.kind)}
+          onStarted={() => setView("running")}
           onClose={() => setEditing(null)}
         />
       ) : null}

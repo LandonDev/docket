@@ -326,6 +326,8 @@ import {
   turnReport,
   turnUserRequest,
 } from "../lib/secondOpinion";
+import { ChunkBoundary } from "../lib/lazyChunk";
+import { tagRendererError } from "../lib/rendererErrors";
 import { PaneTree } from "../surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "../surfaces/threadChat";
 import { ProjectTerminalDock } from "../surfaces/ProjectTerminalDock";
@@ -3890,6 +3892,8 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
                   className={`${tab.id !== shownTabId || workViewShown ? "tab-parked " : ""}absolute inset-0 flex h-full min-h-0 flex-col`}
                 >
                   <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+                    {/* A pane that throws holds its own place alone: the rail, the tabs and the next thing opened go on. */}
+                    <ChunkBoundary name="pane" fallback={<></>} shows={tab.focusedId} onRetry={() => {}} onError={(error) => tagRendererError(error, { page: "pane" })}>
                     <PaneTree
                       tabId={tab.id}
                       // Live under a Work view too, parked by CSS alone: hidden panes freeze, and the way back would
@@ -3910,6 +3914,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
                       onMovePane={onMovePane}
                       onTerminalMetaChange={onTerminalMetaChange}
                     />
+                    </ChunkBoundary>
                   </div>
                 </div>
               ))}

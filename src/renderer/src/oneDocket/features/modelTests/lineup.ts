@@ -86,6 +86,16 @@ export function useCatalogName(provider: string, model: string, wanted: boolean)
   return names.get(`${provider}:${model}`);
 }
 
+/** The names read so far, for a line that names several models; it asks nothing itself. */
+export function useCatalogNames(): (provider: string, model: string) => string | undefined {
+  const version = useSyncExternalStore(subscribeNames, () => namesVersion);
+  // A new function per version: the compiler would hold an answer read through a fixed one.
+  return useMemo(() => {
+    void version;
+    return (provider, model) => names.get(`${provider}:${model}`);
+  }, [version]);
+}
+
 /** For a test: forget every name read. */
 export function forgetNames(): void {
   names.clear();

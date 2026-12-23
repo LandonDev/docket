@@ -9,7 +9,7 @@ import { asHarness } from "../../../lib/tcserver/store";
 import { modelVendor } from "../../../lib/threads/agents";
 import { modelMarkName } from "../../../surfaces/threads/ModelMark";
 import type { Mark } from "./judgeKeys";
-import { useCatalogName } from "./lineup";
+import { useCatalogName, useCatalogNames } from "./lineup";
 
 /**
  * A model's plain name ("Fable 5.2"), never its id: the window's own word for it, else the label a catalog gave
@@ -19,6 +19,15 @@ export function useModelName(provider: string, model: string): string {
   const own = modelMarkName(provider, model);
   const read = useCatalogName(provider, model, own === model);
   return own === model ? (read ?? own) : own;
+}
+
+/** `useModelName` for a line that names several: the rows beside it ask the catalogs, and this reads what they answered. */
+export function useModelNamer(): (provider: string, model: string) => string {
+  const read = useCatalogNames();
+  return (provider, model) => {
+    const own = modelMarkName(provider, model);
+    return own === model ? (read(provider, model) ?? own) : own;
+  };
 }
 
 /** A model as the page names it: the provider's mark and the model's plain name. */

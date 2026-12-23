@@ -8,7 +8,7 @@ import { cn } from "../../../lib/cn";
 import { clockTime } from "../../../lib/duration";
 import { modelMarkName } from "../../../surfaces/threads/ModelMark";
 import { useConfirm } from "../../../chrome/confirmQueue";
-import { ModelName } from "./parts";
+import { ModelName, useModelNamer } from "./parts";
 import { ask, stopRun } from "./store";
 
 /**
@@ -78,16 +78,18 @@ function RunBlock({ runId, title, stamp, tasks, where }: { runId: string; title:
 /** The run's state on one line, and under it on the same edge about how long is left: neither is cut at a phone's width. */
 function HoldLine({ answer }: { answer: RunAnswer }) {
   const { progress, hold } = answer;
-  if (hold) return <StatusMark state="queued" word="Waiting" detail={holdWords(hold, answer)} />;
+  const nameOf = useModelNamer();
+  // As many at work as he allows is a run at work, not one that waits.
+  if (hold && !(hold.why === "at-once" && progress.live)) return <StatusMark state="queued" word="Waiting" detail={holdWords(hold, answer, nameOf)} />;
   return (
     <>
       <StatusMark state="working" still={progress.live === 0} detail={`${progress.done + progress.failed} of ${progress.total} done`} />
-      {progress.minutesLeft !== null ? <span className="text-xs text-muted-foreground">About {minutes(progress.minutesLeft)} left</span> : null}
+      {progress.minutesLeft ? <span className="text-xs text-muted-foreground">About {minutes(progress.minutesLeft)} left</span> : null}
     </>
   );
 }
 
-export function holdWords(hold: RunHold, answer: Pick<RunAnswer, "run">): string {
+export function holdWords(hold: RunHold, answer: Pick<RunAnswer, "run">, nameOf: (provider: string, model: string) => string = modelMarkName): string {
   switch (hold.why) {
     case "at-once":
       return "As many at once as you allow";
@@ -101,7 +103,7 @@ export function holdWords(hold: RunHold, answer: Pick<RunAnswer, "run">): string
     case "computer":
       return "for a computer that is away";
     case "room": {
-      const seats = answer.run.lineup.filter((s) => hold.seats?.includes(seatKey(s))).map((s) => modelMarkName(s.provider, s.model));
+      const seats = answer.run.lineup.filter((s) => hold.seats?.includes(seatKey(s))).map((s) => nameOf(s.provider, s.model));
       const back = hold.opensAt ? `, back ${clockTime(hold.opensAt)}` : "";
       return `${seats.join(", ") || "Every model"} out of room${back}`;
     }
