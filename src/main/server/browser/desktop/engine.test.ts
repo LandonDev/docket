@@ -172,6 +172,7 @@ beforeEach(() => {
 const fakeWindow = () => ({
   contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
   webContents: { send: vi.fn(), focus: vi.fn(), isFocused: () => false },
+  getContentSize: () => [1500, 950],
   isDestroyed: () => false
 })
 /** ⌘W on a Mac, Ctrl+W elsewhere: Docket's own, played to the window when he presses it in a page. */
@@ -586,15 +587,27 @@ describe('the desktop engine', () => {
     await e.openTool('t1', { url: 'https://example.com/' })
     expect(win.contentView.addChildView).toHaveBeenCalledTimes(1)
     expect(e.pagesOf('t1')[0]!.state).not.toBe('failed')
-    // it draws first beneath the window's own page, where nothing of it shows, and is hidden a moment after it loaded
-    expect(win.contentView.addChildView).toHaveBeenCalledWith(expect.anything(), 0)
     const view = h.views.at(-1)!
     expect(view.visible).toBe(true)
+    // While it first draws, one pixel of it stands in the window's far corner: a child view lies above the window's own
+    // page, so one laid at the top left covers the whole app and takes every click (Dec 22: "it just went blank").
+    expect(view.bounds).toEqual({ x: 1499, y: 949, width: 1280, height: 800 })
+    // under a page his pane shows
+    expect(win.contentView.addChildView).toHaveBeenCalledWith(expect.anything(), 0)
     await new Promise((done) => setTimeout(done, 200))
     expect(view.visible).toBe(false)
-    expect(view.bounds).toEqual({ x: 0, y: 0, width: 1280, height: 800 })
+    expect(view.bounds).toEqual({ x: 1499, y: 949, width: 1280, height: 800 })
     // out of sight: the book does not count it as shown, so it can sleep and its picture stays hidden
     expect(e.book.get('p1')!.shown).toBe(false)
+  })
+
+  it('leaves nothing of a page in his window when the page is gone before it was hidden', async () => {
+    const win = fakeWindow()
+    const e = engine({ hostWindow: () => win as never })
+    await e.openTool('t1', { url: 'https://example.com/' })
+    ;(h.made[0] as unknown as { close(): void }).close()
+    await new Promise((done) => setTimeout(done, 200))
+    expect(win.contentView.removeChildView).toHaveBeenCalledWith(h.views.at(-1))
   })
 
   it("masks what a thread typed into a password field on every page it opens in that jar, not only the one it typed on", async () => {

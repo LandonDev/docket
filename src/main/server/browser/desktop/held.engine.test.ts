@@ -125,7 +125,7 @@ d("a job's thread at a page of the pane", () => {
       '/upload': '<title>Upload</title><input type="file" aria-label="Choose file" onchange="fetch(\'/uploaded\', { method: \'POST\' })">'
     })
     h.port = Number(new URL(site.url).port)
-    engine = new DesktopBrowser(() => null, null, { roots: () => [root], pictures: () => join(root, 'pictures'), hostWindow: () => ({ isDestroyed: () => false, contentView: { addChildView: () => {}, removeChildView: () => {} }, webContents: { isFocused: () => false, focus: () => {} } }) as never })
+    engine = new DesktopBrowser(() => null, null, { roots: () => [root], pictures: () => join(root, 'pictures'), hostWindow: () => ({ isDestroyed: () => false, getContentSize: () => [1500, 950], contentView: { addChildView: () => {}, removeChildView: () => {} }, webContents: { isFocused: () => false, focus: () => {} } }) as never })
   }, 30_000)
 
   beforeEach(() => {

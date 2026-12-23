@@ -37,6 +37,11 @@ import { landShotBytes, nextShotNumber } from '../../computer/shots'
 
 /** A page's own size while no window shows it: reads and acts lay it out as a desktop window would. */
 const HIDDEN_BOUNDS: Rectangle = { x: 0, y: 0, width: 1280, height: 800 }
+/** A page's own size, its top left pixel on the window's bottom right one: the most of it a person could see. */
+const atEdge = (win: BrowserWindow): Rectangle => {
+  const [width, height] = win.getContentSize()
+  return { ...HIDDEN_BOUNDS, x: width - 1, y: height - 1 }
+}
 /** After an act: the page still for this long, at most this long (§9: an act with its settle p50 ≤ 300 ms). */
 const ACT_SETTLE = { minMs: 0, quietMs: 120, maxMs: 1_500 }
 /** The first read after an open waits for the page to load, at most this long. */
@@ -53,7 +58,7 @@ const GRANT_MS = 2_000
 const AFTER_ACT_MS = 3_000
 /** a window or a file a page asks for while he holds it is his only this soon after a press of his */
 const HIS_PRESS_MS = 1_000
-/** How long a loaded page draws off the edge before it is hidden: a frame or two. */
+/** How long a loaded page draws at the window's edge (`atEdge`) before it is hidden: a frame or two. */
 const PARK_MS = 150
 /** a page that never stops loading is parked anyway, by then */
 const PARK_MAX_MS = 3_000
@@ -857,7 +862,7 @@ export class DesktopBrowser extends EventEmitter {
     const live = await this.wake(entry)
     if (typeof live === 'string') return
     if (live.window && live.window !== win) this.detach(live)
-    // added, or raised above the window's own page, beneath which a page draws until it is first shown (`hosted`)
+    // added, or raised above the window's other pages
     if (live.window !== win || !entry.shown) win.contentView.addChildView(live.view)
     live.window = win
     if (live.emulated) await this.hiddenSize(live, false)
@@ -1164,21 +1169,23 @@ export class DesktopBrowser extends EventEmitter {
   /**
    * Out of sight in one of his windows, never in none. On macOS a page in no window, or one hidden before it first drew,
    * drops a click that comes without a drawn frame and gives no picture, while one hidden after it drew takes both. So a
-   * page first draws visibly beneath the window's own page, where nothing of it shows (a page drawn off the window's
-   * edge counts as never drawn), and once it has loaded and drawn it is hidden in place, unless the pane shows it by
-   * then. Showing it raises it above the window's page.
+   * page first draws at its whole size with one pixel of it inside the window (`atEdge`), and once it has loaded and
+   * drawn it is hidden in place, unless the pane shows it by then. It never lies over the window: a child view draws
+   * above the window's own page at any index, so a page laid at its top left covered the app and took every click.
    */
   private hosted(live: Live, id: string): boolean {
     if (live.window && !live.window.isDestroyed()) return true
     const win = this.facts.hostWindow()
-    if (!win || win.isDestroyed()) return false
-    live.view.setBounds(HIDDEN_BOUNDS)
+    // A page that closed while it opened goes in no window: nothing would take its empty view out again.
+    if (!win || win.isDestroyed() || this.live.get(id) !== live || live.view.webContents.isDestroyed()) return false
+    live.view.setBounds(atEdge(win))
+    // index 0: under a page his pane shows
     win.contentView.addChildView(live.view, 0)
     live.window = win
     const park = (): void => {
-      if (live.window !== win || this.book.get(id)?.shown || live.view.webContents.isDestroyed()) return
-      live.view.setVisible(false)
-      live.view.setBounds(HIDDEN_BOUNDS)
+      if (live.window !== win || this.book.get(id)?.shown) return
+      if (live.view.webContents.isDestroyed()) this.detach(live)
+      else live.view.setVisible(false)
     }
     const later = (): void => void setTimeout(park, PARK_MS).unref?.()
     if (live.view.webContents.isLoading()) {
