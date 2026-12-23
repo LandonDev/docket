@@ -47,7 +47,7 @@ const SAMPLE_SEATS: Seat[] = Array.from({ length: 12 }, (_, i) => ({ provider: i
  * brief: pasted words may be someone else's. His own press on the switch
  * wins from then on.
  */
-export function TaskDialog({ task, identity, kinds, onStarted, onClose }: { task: TestTask | null; identity: WorkspaceIdentity; kinds: readonly string[]; /** Its run began. */ onStarted?: () => void; onClose: () => void }) {
+export function TaskDialog({ task, identity, kinds, onStarted, onClose }: { task: TestTask | null; identity: WorkspaceIdentity; kinds: readonly string[]; /** Its run began. */ onStarted: () => void; onClose: () => void }) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [workspace, setWorkspace] = useState<string>(task?.workspace ?? "");
   const [kind, setKind] = useState(task?.kind ?? "");
@@ -127,7 +127,7 @@ export function TaskDialog({ task, identity, kinds, onStarted, onClose }: { task
       if (what === "start") {
         keepLineup(picks, offered);
         await startRun([saved.id], lineup);
-        onStarted?.();
+        onStarted();
       }
       onClose();
     } catch (err) {
