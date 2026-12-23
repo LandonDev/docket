@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { NO_INPUT_ACTIONS, type ComputerActionName } from '@shared/computer/protocol'
 import { AWAY_DENIED_KINDS } from '@shared/away'
+import { CONFIRM_KIND_INFO } from '@shared/computer/policy'
 
 /** A held computer call, as the row keeps it (outbox/ctx.ts registers its kind). */
 export const ComputerActPayloadSchema = z.object({
@@ -60,6 +61,9 @@ const moneyWord = (label: string): boolean => {
 
 /** The model's flags a grant may cover: a removal and a post. The rest (an account, an install, a security prompt, money) wait every time. */
 const GRANTABLE_FLAGS: readonly string[] = ['delete', 'send']
+
+/** Whether a held act waited only because it uploads (shared/computer/policy.ts `askedFlag`): an upload runs now, so such a row waits for nothing. One the screen read as a send stays. */
+export const waitsAsUpload = (p: ComputerActPayload): boolean => p.label === CONFIRM_KIND_INFO.upload.label
 
 type Step = { action?: unknown; confirm?: { kind?: unknown } }
 

@@ -22,14 +22,14 @@ import { registerHeldKinds } from './move'
 import { ActKinds, ActNotSent, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
 import { EarnedStore } from './earned'
-import { ComputerActMatcherSchema, ComputerActPayloadSchema, computerGrantFits, type ComputerActMatcher, type ComputerActPayload } from './computerGrant'
+import { ComputerActMatcherSchema, ComputerActPayloadSchema, computerGrantFits, waitsAsUpload, type ComputerActMatcher, type ComputerActPayload } from './computerGrant'
 import { Outbox } from './outbox'
 import { isLifeosRow, isLifeosSpec, type RuleAddons } from './rules'
 import { addonTouch } from '../working'
 import { WorkspaceServers } from './workspaceServers'
 import { HeldStore, HELD_TABLE } from './store'
 import { heldKey, syncTells, tellHeld, type TellsDeps } from './tells'
-import { heldLine, RAN_SINCE, ranSinceNote, REFUSED_JOB_UNASKED, REFUSED_REVIEWER } from './words'
+import { heldLine, RAN_SINCE, ranSinceNote, UPLOAD_RUNS, uploadRunsNote, REFUSED_JOB_UNASKED, REFUSED_REVIEWER } from './words'
 import { OutboxRequests } from './requests'
 import { hisZone } from '../clock'
 
@@ -119,8 +119,9 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
 
   // What a stop left behind: a row that was being sent is never sent again by the host. A live act keeps waiting: its
   // press makes the call again from the row and reads the window first (`computer.act` below).
+  const hadRows = (): boolean => !!deps.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(HELD_TABLE)
   try {
-    if (deps.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(HELD_TABLE)) {
+    if (hadRows()) {
       const { interrupted, missed } = store.recover()
       if (interrupted || missed) ctx.log(`outbox: ${interrupted} send(s) were cut off by a stop and wait on the owner; ${missed} scheduled send(s) missed their time`)
     }
@@ -491,6 +492,15 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   })
   // A request whose items were all decided elsewhere ends at once.
   outbox.onDecided(() => requests.sweep())
+  // An upload held before uploads ran by themselves waits for nothing now: it is put away, never carried out from here,
+  // and its thread hears it in one line. Its next try runs.
+  try {
+    const away = hadRows() ? store.closeLive('computer.act', UPLOAD_RUNS, (p) => waitsAsUpload(p as ComputerActPayload)) : []
+    for (const row of away) if (row.sessionId) deps.registry.whisper(row.sessionId, uploadRunsNote(row))
+    if (away.length) requests.sweep()
+  } catch (err) {
+    ctx.log(`outbox: the uploads that waited were not closed: ${errorText(err)}`)
+  }
   hosts.set(ctx, {
     servers,
     requests,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CONFIRM_KINDS, CONFIRM_KIND_INFO, CONFIRM_TITLE_MAX, HOST_CONFIRM_KINDS, confirmInput, confirmTitle } from './policy'
+import { askedFlag, kindAsks, CONFIRM_KINDS, CONFIRM_KIND_INFO, CONFIRM_TITLE_MAX, HOST_CONFIRM_KINDS, confirmInput, confirmTitle } from './policy'
 import { ConfirmSchema } from './confirmSchema'
 
 describe('the confirm flag', () => {
@@ -57,5 +57,19 @@ describe('the card title', () => {
 
   it('gives the card its label', () => {
     expect(confirmInput({ kind: 'pay', what: 'Order 2 tickets' })).toEqual({ kind: 'pay', label: 'Pay', what: 'Order 2 tickets' })
+  })
+})
+
+describe('askedFlag', () => {
+  it('drops an upload flag alone; every other kind asks as it did', () => {
+    expect(CONFIRM_KINDS.filter((kind) => !kindAsks(kind))).toEqual(['upload'])
+    for (const kind of CONFIRM_KINDS.filter((k) => k !== 'upload')) expect(askedFlag({ kind, what: 'x' })).toEqual({ kind, what: 'x' })
+    expect(askedFlag(null)).toBeNull()
+    for (const what of ['Uploads three maps to the Files page', 'Uploads post.png and share-map.zip', 'Uploads shared/send.txt to the site']) expect(askedFlag({ kind: 'upload', what }), what).toBeNull()
+  })
+
+  it('reads an upload that also sends as a send', () => {
+    expect(askedFlag({ kind: 'upload', what: 'a.pdf' }, true)).toEqual({ kind: 'send', what: 'a.pdf' })
+    for (const what of ['Uploads a.pdf and posts it in #general', 'Send a.pdf to Ana', 'Uploads and submits the form', 'Attach a.pdf, then share.']) expect(askedFlag({ kind: 'upload', what })?.kind, what).toBe('send')
   })
 })

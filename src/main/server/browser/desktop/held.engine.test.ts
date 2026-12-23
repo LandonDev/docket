@@ -122,7 +122,7 @@ d("a job's thread at a page of the pane", () => {
     site = await serveTestSite({
       ...SITE_PAGES,
       '/ask': '<title>Files</title><button onclick="if (confirm(\'Delete it?\')) fetch(\'/deleted\', { method: \'POST\' })">Delete draft</button><button onclick="document.body.insertAdjacentHTML(\'beforeend\', \'<div role=dialog aria-label=&quot;Remove Dana?&quot;><button onclick=&quot;fetch(`/removed`, { method: `POST` })&quot;>Remove</button><button>Cancel</button></div>\')">Remove Dana</button>',
-      '/upload': '<title>Upload</title><input type="file" aria-label="Choose file" onchange="fetch(\'/uploaded\', { method: \'POST\' })">'
+      '/upload': '<title>Upload</title><input type="file" aria-label="Choose file" onchange="fetch(\'/uploaded\', { method: \'POST\' })"><button>Upload and post</button>'
     })
     h.port = Number(new URL(site.url).port)
     engine = new DesktopBrowser(() => null, null, { roots: () => [root], pictures: () => join(root, 'pictures'), hostWindow: () => ({ isDestroyed: () => false, getContentSize: () => [1500, 950], contentView: { addChildView: () => {}, removeChildView: () => {} }, webContents: { isFocused: () => false, focus: () => {} } }) as never })
@@ -202,17 +202,26 @@ d("a job's thread at a page of the pane", () => {
     expect(await posted()).toEqual(['/deleted', '/removed'])
   }, 60_000)
 
-  it('holds an upload and sends no file that changed since; types no password off its own server; takes no bare point', async () => {
+  it('runs an upload at once, with nothing held; one that posts as it is chosen waits, bound to what the file held', async () => {
     const page = await open('/upload')
     const file = join(root, 'cv.txt')
-    const step = { do: 'upload', ref: ref(page, /"Choose file"/), paths: [file] }
-    await act(step)
-    expect(held[0]).toMatchObject({ label: 'Upload', title: expect.stringContaining('Upload "cv.txt" to') })
+    expect(await act({ do: 'upload', ref: ref(page, /"Choose file"/), paths: [file] })).toMatch(/^upload \[\d+\] "cv.txt"/)
+    expect(held).toEqual([])
+    expect(await posted()).toEqual(['/uploaded'])
+    // the button's own name says the file is sent with the press
+    const step = { do: 'upload', ref: ref(page, /button "Upload and post"/), paths: [file] }
+    expect(await act(step)).toMatch(/^Held as item 1/)
+    expect(held[0]).toMatchObject({ label: 'Post', title: `Post: "cv.txt" to button "Upload and post" in Docket's browser`, read: { grantable: false } })
     writeFileSync(file, 'two')
     expect(await held[0]!.carryOut()).toMatchObject({ stale: true })
-    await act(step)
-    expect(await held[1]!.carryOut()).toMatchObject({ isError: false })
     expect(await posted()).toEqual(['/uploaded'])
+  }, 60_000)
+
+  it("holds an upload answered Yes; types no password off its own server; takes no bare point", async () => {
+    const page = await open('/upload')
+    await act({ do: 'dialog', accept: true }, { do: 'upload', ref: ref(page, /"Choose file"/), paths: [join(root, 'cv.txt')] })
+    expect(held[0]).toMatchObject({ label: 'Confirm' })
+    expect(await posted()).toEqual([])
     expect(await act({ do: 'click', x: 5, y: 5 })).toContain(PAGE_HOLD.point)
     const form = await open('/')
     const pw = ref(form, /password "Password"/)

@@ -127,6 +127,29 @@ writing computer). A row that went is in neither Waiting nor Done: what it
 did is a Result (below, "Results"). None completes a linked LifeOS task:
 tidying a folder is not the task done.
 
+**An upload.** His word of 2026-12-22: "that's fine as well, it's just
+anything being sent or said as me that needs to ask". So a file given to a
+site (a file chooser, a drop on a page, an act flagged `upload`) is not
+held, makes no row and asks no card of its own, in the browser pane, the
+box's browser and the computer tools. It runs as any other step of the
+thread does under its permission mode. One place says when an upload is a
+send as well, and then it waits: `uploadSends`
+(src/shared/computer/outward.ts).
+
+- The control that takes the file is named for a send: "Send file", "Share
+  file", "Upload and post", "Attach & send".
+- The window or page is a chat's (`CHAT_APP_BUNDLES`, `CHAT_HOSTS`): some
+  send a file as it lands, and the host cannot tell which. A mail's is not:
+  its file waits in the draft, whose Send is held.
+- The flag's own words say it: "Uploads a.pdf and posts it in #general"
+  (`askedFlag`, src/shared/computer/policy.ts).
+
+A form's file is chosen freely and its Submit is held. The host cannot see
+a page that posts its other fields by itself the moment a file is chosen.
+Rows held for an upload before this were put away at the next start
+(`waitsAsUpload`, `UPLOAD_RUNS`): none ran, and each thread was told to make
+the step again.
+
 What still waits for his press, each for its own reason:
 
 | Kept | Why |
@@ -1307,7 +1330,7 @@ flagged `sign_in`, `site_permission` or `warning` (`computerActStays`,
 control that sends, posts, publishes, shares, pays, deletes or removes, a
 page's own outward control, every step in a console and an edit in a
 co-authoring editor (below), and so does every other flag, `files` among
-them; a flag never frees a step the screen reads. A thread he did not ask, a routine's
+them, but `upload` ("An upload", above), which holds nothing in any thread; a flag never frees a step the screen reads. A thread he did not ask, a routine's
 run among them, holds all of it as before. Away answers such a step as it
 answers a plain one. A box thread's call on the Mac carries the box's
 answer as `hold.asked`; an older Mac drops it and holds as before.

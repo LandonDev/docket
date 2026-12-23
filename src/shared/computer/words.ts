@@ -7,7 +7,7 @@
 import type { PermissionPolicy } from '../events'
 import { COMPUTER_RESULT_TOOL } from './heldCalls'
 import { parseElementLine, parseKeyCombo, type Modifier } from './observation'
-import { confirmInput, confirmTitle, type Confirm, type ConfirmNeed, type HostConfirmKind } from './policy'
+import { askedFlag, confirmInput, confirmTitle, type Confirm, type ConfirmNeed, type HostConfirmKind } from './policy'
 import type { ComputerAction, ComputerActionName, ElementBrief } from './protocol'
 import { COMPUTER_ACTION_NAMES, NO_INPUT_ACTION_NAMES as NO_INPUT_ACTIONS } from './protocolValues'
 import { isSecretStep, menuPathSegments, parseStepLine } from './stepLines'
@@ -79,7 +79,7 @@ export interface ApprovalNeed {
 /**
  * Does this call need a card? An act or batch that sends input asks in safe
  * and edits; a flagged one (`confirm`) asks in every mode, full access
- * included; so does the host's own need (`password`), which takes the card
+ * included, unless the flag is an upload's (policy.ts `askedFlag`); so does the host's own need (`password`), which takes the card
  * whole: the model's words may hold the very text, so they never show.
  * apps with `open` changes what an app holds, so it asks as an act does and
  * takes the flag; a bare launch and observe never ask.
@@ -93,7 +93,8 @@ export function needsApproval(tool: ComputerToolName, args: ToolArgs, permission
         ? (args.actions ?? []).some(sendsInput)
         : opens
   const flagged = tool === 'computer_act' || tool === 'computer_batch' || opens
-  const flag = flagged && args.confirm ? { kind: args.confirm.kind as HostConfirmKind, what: args.confirm.what } : null
+  const asked = flagged ? askedFlag(args.confirm) : null
+  const flag = asked ? { kind: asked.kind as HostConfirmKind, what: asked.what } : null
   const confirm = hostNeed ?? flag
   return { ask: confirm !== null || (acts && permission !== 'auto'), confirm }
 }

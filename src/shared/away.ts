@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { type AwayKind } from './awayKinds'
+import { kindAsks } from './computer/policy'
 import { MAX_AWAY_SPACES, anySpaceAway, awayRecordsOf, awayStateFrom, mergeAwayRecords } from './awaySpaces'
 import { isWindowKey } from './workspaceLayoutMerge'
 
@@ -159,8 +160,8 @@ const bare = (tool: string): string => tool.replace(/^mcp__app__/, '')
  * computer acts the model flagged `pay` or `subscribe`.
  *
  * A thread that carries a job decides and carries on, and nothing it does leaves: a
- * computer act the host reads as outward, or the model flagged at all, is
- * held for the owner's press; text into a password field is denied; adding
+ * computer act the host reads as outward, or the model flagged (an upload
+ * aside, which sends nothing as him), is held for the owner's press; text into a password field is denied; adding
  * or removing an add-on is denied; every other card (a file edit, a shell
  * command, an add-on's tool, which the hold's catch judges for itself) is
  * allowed. Away never releases a held act and never makes a grant: neither
@@ -169,7 +170,7 @@ const bare = (tool: string): string => tool.replace(/^mcp__app__/, '')
 export function awayVerdict(ask: AwayAsk, scope: 'code' | 'work' | null | undefined): AwayVerdict {
   if (ask.what === 'tool') return (AWAY_WORK_DENIED_TOOLS as readonly string[]).includes(bare(ask.tool)) ? 'deny' : 'allow'
   if (scope !== 'work') return (AWAY_DENIED_KINDS as readonly string[]).includes(ask.kind ?? '') ? 'deny' : 'allow'
-  if (ask.outward || ask.kind) return 'hold'
+  if (ask.outward || kindAsks(ask.kind)) return 'hold'
   if (ask.password) return 'deny'
   return 'allow'
 }

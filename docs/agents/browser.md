@@ -160,7 +160,8 @@ src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, by
   folder, and while he holds the page a toast says it landed (Show in folder) or why not. **Uploads** (`vetUpload`): an `upload` step's paths must be real files inside the
   thread's project or workspace folder, its attachments or its downloads, every link followed first, never a key or
   sign-in file (`.env`, `.envrc`, `.pem`, `Cookies`, `Login Data`, `*-wal`, `id_*_sk`, `.ssh/`, `.git/`…), never a hard
-  link (`nlink > 1`), 10 files, 100 MB each; a file chooser no step asked for is answered
+  link (`nlink > 1`), 10 files, 100 MB each; the box's `browser_act` takes the same step by the same rule
+  (`browser/box/uploads.ts`), but in a job with rules of its own he has not opened (Purdue); a file chooser no step asked for is answered
   with nothing.
 - **Memory**: each page's renderer from `app.getAppMetrics()`, shown by `browser_pages`; past 1.5 GB for all awake
   pages, hidden pages sleep, least recently used first.
@@ -178,8 +179,11 @@ runs nothing and waits in the Outbox as a `computer.act` (`via: 'page'`), and th
 what he was shown; else the row reads stale. A dialog of the page's own that asks the same is confirmed with it
 (`confirmOf`).
 
-- **More that waits**: an upload, always, bound to each file's contents; and `dialog {accept: true}`, held together
-  with the step after it, since nobody sees the question before it is asked. Neither takes a grant.
+- **An upload** runs at once, with no card and no Outbox item. One that is a send too waits, bound to each file's
+  contents ("Send file", "Upload and post", a chat's page: outward.ts `uploadSends`, [work-outbox.md](work-outbox.md)
+  "An upload").
+- **More that waits**: `dialog {accept: true}`, held together with the step after it, an upload too, since nobody sees
+  the question before it is asked. It takes no grant.
 - **Refused in words**: a click by `x`,`y` (use a ref); text into a password field on the web (`browser_needs_you`, or
   `browser_sign_in`, whose card is his press); on the thread's own dev server a password runs. His mailbox, Microsoft
   Forms and pages that show another machine open for no thread of a job (`closedHosts.ts`, one list with the box).

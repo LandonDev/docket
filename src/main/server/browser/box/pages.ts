@@ -3,6 +3,8 @@ import { diffObservation } from '@shared/computer/diff'
 import { fencedSession } from '@shared/work/ids'
 import { projectThread, sessionScopeOf } from '@shared/work/sessionScope'
 import { isTempCodeOrigin, type TempCodeOrigins } from '../../remote/tempcodeOrigins'
+import type { ComputerToolOutcome } from '../../computer/result'
+import { PAGE_HOLD } from '../desktop/held'
 import { BROWSER_WORDS as words } from '../words'
 import { agentPressRefusal } from '../ownKeys'
 import { capSecrets, maskValues } from '../mask'
@@ -15,7 +17,9 @@ import { BoxContexts } from './contexts'
 import { denied, previewGrant, type PreviewGrant } from './fence'
 import { carrierOnly, closedToAgents } from './service'
 import type { BoxSpaces, WorkspaceHost } from './spaces'
+import { giveFiles, holdUpload } from './uploads'
 import { workStep } from './workSteps'
+import { ownRulesAtStart } from '../../openServers'
 
 interface Args {
   page?: string
@@ -137,7 +141,8 @@ export class BoxPages {
         if (info.type !== 'iframe') return
         const child = String(params.sessionId)
         page.oopifs.set(info.targetId, child)
-        void this.enable(page.link, child).catch(() => {})
+        // a frame's file choosers are taken at its own gate too: one never opens on the box's screen
+        void this.enable(page.link, child).then(() => page.link.send('Page.setInterceptFileChooserDialog', { enabled: true }, child)).catch(() => {})
       })
       link.on('Target.detachedFromTarget', (params) => {
         if (params.sessionId === sid) void this.close(page, true)
@@ -208,6 +213,25 @@ export class BoxPages {
     const result = (this.queues.get(root) ?? Promise.resolve('')).then(run, run)
     this.queues.set(root, result)
     try { return await result } finally { if (this.queues.get(root) === result) this.queues.delete(root) }
+  }
+
+  /** His press on a step a page keeps, in its thread's own queue: a page closed since is out of date, and one he drives is his. */
+  private async pressed(p: Page, run: () => Promise<ComputerToolOutcome>): Promise<ComputerToolOutcome> {
+    const no = (body: string, why: 'stale' | 'notSent'): ComputerToolOutcome => ({ steps: [], shots: [], body, isError: true, [why]: true })
+    const turn = (this.queues.get(p.root) ?? Promise.resolve('')).then(async () => {
+      if (this.pages.get(p.id) !== p) return no(PAGE_HOLD.closed, 'stale')
+      if (this.work.driving(p.root)) return no(PAGE_HOLD.hisHands, 'notSent')
+      p.host.scope.busy++
+      try {
+        return await run()
+      } finally {
+        p.host.scope.busy--
+        if (p.host.browser.running) p.host.browser.touch()
+      }
+    })
+    const queued = turn.then(() => '', () => '')
+    this.queues.set(p.root, queued)
+    try { return await turn } finally { if (this.queues.get(p.root) === queued) this.queues.delete(p.root) }
   }
 
   /** Read history on demand. Only the boolean leaves Chromium's history, never its URLs. */
@@ -288,11 +312,22 @@ export class BoxPages {
           const why = agentPressRefusal(step.key, 'linux')
           if (why) throw new Error(why)
         }
-        if (work && step.do !== 'wait') {
-          // A job's thread, in the job or in a repo of it, has the job's Outbox to keep a send in; a marked one that
-          // carries no job has none, and its outward step is refused.
-          const row = this.spaces.wiring.registry.get(thread)
-          const held = await workStep(h, thread, target, book, step, !row || (sessionScopeOf(row) !== 'work' && !projectThread(row)), check, signal)
+        // A job's thread, in the job or in a repo of it, has the job's Outbox to keep a send in; a marked one that
+        // carries no job has none, and its outward step is refused.
+        const row = this.spaces.wiring.registry.get(thread)
+        const noOutbox = !row || (sessionScopeOf(row) !== 'work' && !projectThread(row))
+        if (step.do === 'upload') {
+          // a job with rules of its own he has not opened (Purdue) has no upload here, as before
+          if (work && (!row || ownRulesAtStart(row))) throw new Error('This thread uploads nothing from the box browser.')
+          const held = work ? await holdUpload(p, thread, step, noOutbox, (run) => this.pressed(p, run)) : null
+          if (held) {
+            this.work.held(thread, root, h)
+            return bounded(words.untrusted + '\n' + maskValues(held, p.secrets), 12_000)
+          }
+          await guard()
+          output.push(await giveFiles(p, step, signal))
+        } else if (work && step.do !== 'wait') {
+          const held = await workStep(h, thread, target, book, step, noOutbox, check, signal)
           if (held) {
             this.work.held(thread, root, h)
             return bounded(words.untrusted + '\n' + maskValues(held, p.secrets), 12_000)

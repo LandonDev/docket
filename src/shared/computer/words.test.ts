@@ -58,6 +58,10 @@ describe('needsApproval', () => {
     const confirm = { kind: 'send', what: 'Reply to Ana' } as const
     expect(needsApproval('computer_act', { action: 'left_click', confirm }, 'auto')).toEqual({ ask: true, confirm })
     expect(needsApproval('computer_batch', { actions: [{ action: 'left_click' }], confirm }, 'auto')).toEqual({ ask: true, confirm })
+    // an upload's flag asks nothing of its own: the mode decides, as for an unflagged act
+    const upload = { kind: 'upload' as const, what: 'Uploads a.pdf to the form' }
+    expect(needsApproval('computer_act', { action: 'left_click', confirm: upload }, 'auto')).toEqual({ ask: false, confirm: null })
+    expect(needsApproval('computer_act', { action: 'left_click', confirm: upload }, 'safe')).toEqual({ ask: true, confirm: null })
   })
   it("the host's password need asks in every mode and takes the card whole, never the model's words", () => {
     const password = { kind: 'password', what: '' } as const

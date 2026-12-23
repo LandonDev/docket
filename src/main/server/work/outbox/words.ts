@@ -63,6 +63,10 @@ export const grantedLine = (row: Pick<HeldRow, 'n' | 'summary'>, label: string):
 export const RAN_SINCE = 'This tool no longer waits for a press, and the thread has made the call since.'
 export const ranSinceNote = (row: Pick<HeldRow, 'n' | 'summary'>): string => `Held item ${row.n} (${row.summary}) is closed: the same call ran without the owner's press. Nothing waits on him for it.`
 
+/** Why an upload that waited is put away when this app starts (computerGrant.ts `waitsAsUpload`): an upload needs no press now. */
+export const UPLOAD_RUNS = 'An upload no longer waits for your press.'
+export const uploadRunsNote = (row: Pick<HeldRow, 'n' | 'summary'>): string => `Held item ${row.n} (${row.summary}) is closed and was not carried out: an upload no longer waits for the owner's press. If it is still needed, make the step again.`
+
 export const REFUSED_OFF = 'The owner turned this tool off. It was not called. Carry on without it.'
 export const REFUSED_NO_HOLD = 'refused: the Outbox on this host could not hold this act for the owner, so nothing was carried out and nothing waits. Tell the owner the hold failed; do not try another way.'
 

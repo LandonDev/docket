@@ -28,12 +28,12 @@ import { errorLine, isFocusRefusal, type ErrorContext } from '@shared/computer/e
 import { hostErrorLine, noObservationLine, noReadForTextLine, sessionRefusedLine } from '@shared/computer/hostErrors'
 import { FAILED_WORDS, maskedTexts, planWords, plannedSteps, readSummary, scrubReadText, settledSteps, startSteps, type PlannedStep } from '@shared/computer/historyWords'
 import { approvalLine } from '@shared/approvalLine'
-import { CONFIRM_KIND_INFO, type ConfirmNeed } from '@shared/computer/policy'
+import { CONFIRM_KIND_INFO, askedFlag, type ConfirmNeed } from '@shared/computer/policy'
 import { clipboardHeldLine } from '@shared/computer/scheduleRules'
 import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
-import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
+import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
@@ -790,7 +790,9 @@ async function runChecked(
       ...(ctx.reader ? { reader: ctx.reader } : {})
     }
   }
-  const flag = (tool !== 'computer_observe' ? (args.confirm as { kind: ConfirmNeed['kind']; what: string } | undefined) : undefined) ?? null
+  /** the model's flag as it gave it; an upload's asks nothing unless the act sends (policy.ts `askedFlag`), which the window says once it is read */
+  const given = (tool !== 'computer_observe' ? (args.confirm as { kind: ConfirmNeed['kind']; what: string } | undefined) : undefined) ?? null
+  let flag = askedFlag(given)
   const need = coded ? { ask: false, confirm: null } : needsApproval(tool, work ? ({ ...args, confirm: undefined } as typeof args) : args, permission, hostNeed)
   /** The card, where the call needs one: null to go on, else the answer of a call that was not allowed. */
   const askCard = async (): Promise<ComputerToolOutcome | null> => {
@@ -898,6 +900,7 @@ async function runChecked(
   try {
     if (tool === 'computer_apps') {
       if (work && !ctx.pressed) {
+        flag = askedFlag(given, typeof args.launch === 'string' && uploadSends({ app: { name: args.launch, bundleId: args.launch }, focused: null, elements: new Map() }) !== null)
         // Opening items into an app that the model flagged is kept as any flagged act is; an unflagged open asks its card as before.
         if (flag && !stays(null, flag.kind)) {
           const rerun = ctx.rerun
@@ -1088,6 +1091,7 @@ async function runChecked(
         // a fresh read carries its window's title, which tells the Run box and Task Manager's "Create new task" from the rest of their apps (consoleRead)
         // his code going into the field he was shown is his own act: nothing of it is held, and no copy of it kept
         const read = acting && !coded ? readOutward(steps, screen, pointer) : null
+        flag = askedFlag(given, !!screen && uploadSends(screen) !== null)
         if ((read || flag) && !stays(read, flag?.kind ?? null)) {
           // Kept for the owner's press: nothing of the call runs.
           const rerun = ctx.rerun

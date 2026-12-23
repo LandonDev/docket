@@ -31,7 +31,10 @@ describe('awayVerdict', () => {
   describe('a Work thread: it decides and carries on, and nothing leaves', () => {
     it('never allows a computer act the host read as outward, or the model flagged: it is held', () => {
       expect(awayVerdict({ what: 'computer', outward: true }, 'work')).toBe('hold')
-      for (const kind of HOST_CONFIRM_KINDS.filter((k) => k !== 'password')) expect(awayVerdict({ what: 'computer', kind }, 'work'), kind).toBe('hold')
+      for (const kind of HOST_CONFIRM_KINDS.filter((k) => k !== 'password' && k !== 'upload')) expect(awayVerdict({ what: 'computer', kind }, 'work'), kind).toBe('hold')
+      // an upload is nothing sent or said as him
+      expect(awayVerdict({ what: 'computer', kind: 'upload' }, 'work')).toBe('allow')
+      expect(awayVerdict({ what: 'computer', kind: 'upload', outward: true }, 'work')).toBe('hold')
       // a money act is held too, never run and never silently dropped
       expect(awayVerdict({ what: 'computer', kind: 'pay', outward: true }, 'work')).toBe('hold')
     })

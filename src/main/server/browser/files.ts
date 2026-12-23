@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, sep } from 'node:path'
 
@@ -82,5 +84,12 @@ export async function vetUpload(paths: readonly string[], roots: readonly string
   }
   return { files }
 }
+
+/** What a file holds, as he was shown it: a held upload is bound to it. */
+export const digestOf = (path: string): Promise<string> =>
+  new Promise((done, fail) => {
+    const h = createHash('sha256')
+    createReadStream(path).on('error', fail).on('data', (d) => h.update(d)).on('end', () => done(h.digest('hex')))
+  })
 
 export const sizeWords = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)

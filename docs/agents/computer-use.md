@@ -241,7 +241,11 @@ The service uses physical pixels for window geometry and input at every Windows 
   window and each action; reads never ask. Away allows every card but a
   `pay` or `subscribe` act's (`confirm: { kind, what }`), which it denies;
   Full access allows the same cards unasked and asks him the money act
-  (`decideAsk`, docs/agents/new-thread-access.md). Every call's app is pinned to a pid
+  (`decideAsk`, docs/agents/new-thread-access.md). An upload needs no flag,
+  and a flag of kind `upload` asks nothing of its own in any thread
+  (`askedFlag`): the act follows the thread's permission mode, and in a
+  job's thread it is not held unless it is a send too
+  ([work-outbox.md](work-outbox.md) "An upload"). Every call's app is pinned to a pid
   first (`TargetResolver`), and Docket itself and the system's password
   and Touch ID prompts are refused (`refused_app`); for a Work thread, so
   is a screen of another machine or a phone (iPhone Mirroring, Simulator,

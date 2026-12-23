@@ -26,6 +26,7 @@ import {
   screenMark,
   screenOfBook,
   screenOfObservation,
+  uploadSends,
   type BookLike,
   type Screen
 } from './outward'
@@ -1696,5 +1697,32 @@ describe('confirmOf: a click and the confirm dialog it opens are one act', () =>
     [8] button "Remove" disabled`), 'Remove')).toBeNull()
     expect(confirmOf(base, opened(`  [7] dialog "Save changes?"
     [8] button "Save"`), 'Save')).toBeNull()
+  })
+})
+
+describe('uploadSends: the one place that says when giving a file is a send', () => {
+  const page = (url: string, control: string): Screen =>
+    screen(`app "Google Chrome" · window "x" · 1280×800\n[1] window "x"\n  [2] input "Address and search bar" = ${JSON.stringify(url)}\n  [3] web area\n    [4] ${control}`, CHROME)
+
+  it('lets a file go to a page, whatever takes it', () => {
+    for (const control of ['button "Choose file"', 'button "Upload"', 'button "Upload files"', 'group "Drop maps here or browse"', 'button "Attach"', 'button "Add file"'])
+      expect(uploadSends(page('https://admin.example.com/files', control), 4), control).toBeNull()
+    expect(uploadSends(page('https://admin.example.com/files', 'button "Send"'))).toBeNull()
+  })
+
+  it('reads a control that sends the file as it takes it', () => {
+    for (const [control, label] of [['button "Send file"', 'Send'], ['button "Upload and post"', 'Post'], ['button "Attach & send"', 'Send'], ['button "Share file"', 'Share'], ['button "Submit homework"', 'Submit']] as const)
+      expect(uploadSends(page('https://x.example.com/', control), 4), control).toMatchObject({ label, grantable: false })
+    expect(outwardVerb('Upload and post')).toBe('post')
+    expect(outwardVerb('Upload a post image')).toBeNull()
+    expect(outwardVerb('Add a comment')).toBeNull()
+    // the same names on a plain click
+    expect(readOutward([step({ action: 'left_click', element: 4 })], page('https://x.example.com/', 'button "Upload and post"'))).toMatchObject({ label: 'Post' })
+  })
+
+  it("reads a file given to a chat as a send; a mail's attachment waits in its draft", () => {
+    expect(uploadSends(page('https://app.slack.com/client/T1', 'button "Attach"'), 4)).toMatchObject({ label: 'Send', on: 'a file in app.slack.com' })
+    expect(uploadSends(chatBox(MESSAGES))).toMatchObject({ label: 'Send', on: 'a file in Messages' })
+    expect(uploadSends(page('https://mail.google.com/mail/u/0/', 'button "Attach files"'), 4)).toBeNull()
   })
 })

@@ -3,7 +3,8 @@
  * model's words"): the kinds of act the person approves first, which of them
  * the person's own words may pre-approve, and the card's title. The model
  * flags an act with `confirm: { kind, what }` on `computer_act` or
- * `computer_batch`; the host then asks in every permission mode. `password`
+ * `computer_batch`; the host then asks in every permission mode, an upload
+ * aside (`kindAsks`). `password`
  * is the host's own kind: it asks before text goes into a password field,
  * whatever the model flagged.
  */
@@ -54,7 +55,7 @@ export const CONFIRM_KIND_INFO: Readonly<Record<HostConfirmKind, ConfirmKindInfo
   sign_in: { label: 'Sign in', preApprovable: true, word: 'signing in' },
   site_permission: { label: 'Allow a site permission', preApprovable: true, word: 'site permissions' },
   warning: { label: 'Accept a warning', preApprovable: true, word: 'warnings' },
-  upload: { label: 'Upload', preApprovable: true, word: 'uploads' },
+  upload: { label: 'Upload', preApprovable: true, word: 'upload' },
   files: { label: 'Move or rename files', preApprovable: true, word: 'file moves' },
   personal_data: { label: 'Share personal data', preApprovable: true, word: 'personal data' },
   password: { label: 'Type into a password field', preApprovable: false, word: 'passwords' }
@@ -67,6 +68,25 @@ export const CONFIRM_WHAT_MAX = 200
 export interface Confirm {
   kind: ConfirmKind
   what: string
+}
+
+/**
+ * Whether a kind asks him at all. An upload does not (his word of 2026-12-22: only what is sent or said as him needs his
+ * press): it runs as an unflagged act does, by the thread's own permission mode. The kind stays, since threads still
+ * flag it.
+ */
+export const kindAsks = (kind: string | null | undefined): boolean => !!kind && kind !== 'upload'
+
+/** Words that say an act flagged an upload also sends: "Uploads a.pdf and posts it in #general". Never a part of a file's name. */
+const SAYS_SEND = /(?<![\w./-])(?:send|post|publish|share|submit|reply|message|email|tweet|comment)(?:s|es|ing)?(?![\w/-]|\.\w)/i
+
+/**
+ * The model's flag as the host takes it: an upload's is none, so nothing is held or asked for it, unless the act also
+ * sends (its own words say so, or `sends`, the host's reading of the window: outward.ts `uploadSends`). Then it is a send.
+ */
+export function askedFlag<T extends { kind: string; what: string }>(confirm: T | null | undefined, sends = false): T | null {
+  if (!confirm || kindAsks(confirm.kind)) return confirm ?? null
+  return sends || SAYS_SEND.test(confirm.what) ? { ...confirm, kind: 'send' } : null
 }
 
 /** What a card asks for: a model's flag, or the host's own password rule (whose `what` is empty: the steps say it). */

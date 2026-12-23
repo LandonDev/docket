@@ -2,8 +2,6 @@ import { EventEmitter } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { appendFile, mkdir, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { WebContentsView, type BrowserWindow, type DownloadItem, type Rectangle, type WebContents } from 'electron'
 import { parseTarget, type BrowserTarget } from '@shared/browserAddress'
 import { diffObservation, MORE_BELOW } from '@shared/computer/diff'
@@ -12,7 +10,7 @@ import { lookEndpointOf, lookServersOf, refreshLookEndpoints, setLookScheme, typ
 import { IndexBook } from '../box/ax'
 import { BrowserControlInterrupted, SessionControl } from '../control'
 import { classOfAddress, isLocalName, navigationRefusal } from '../fence'
-import { FILE_LIMITS, freeName, safeName, sizeWords, vetUpload } from '../files'
+import { digestOf, FILE_LIMITS, freeName, safeName, sizeWords, vetUpload } from '../files'
 import { consoleText, LOG_KINDS, PageLog, type LogKind } from '../logs'
 import { capSecrets, maskValues } from '../mask'
 import { agentPressRefusal, leaveKey, windowKey } from '../ownKeys'
@@ -199,12 +197,6 @@ interface PagePress {
 }
 /** A page with a step that waits for him is not put to sleep for this long: asleep, its form is gone. */
 const HELD_MAX_MS = 24 * 3_600_000
-
-const digestOf = (path: string): Promise<string> =>
-  new Promise((done, fail) => {
-    const h = createHash('sha256')
-    createReadStream(path).on('error', fail).on('data', (d) => h.update(d)).on('end', () => done(h.digest('hex')))
-  })
 
 /** The one-shot answer to a page's next confirm or prompt, put on by a `dialog` step; it says what was asked. */
 const ARM = (accept: boolean, text: string | undefined): string => `(() => {
@@ -1314,7 +1306,7 @@ export class DesktopBrowser extends EventEmitter {
       if (typeof vetted === 'string') return `${BROWSER_WORDS.refused}: ${vetted}`
       files = await Promise.all(vetted.files.map(digestOf))
     }
-    const kept = heldStep({ by: job, page: entry.id, screen, read, action })
+    const kept = heldStep({ by: job, page: entry.id, screen, read, action, step })
     if (!kept) return PAGE_HOLD.unplaced
     const held: HeldPageStep = { step, dialog, action, targets: kept.targets, mark: kept.mark, label: read.label, files }
     const at = Date.now()

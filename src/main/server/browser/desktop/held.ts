@@ -1,6 +1,6 @@
 import type { ComputerAction, ElementBrief } from '@shared/computer/protocol'
 import { formatLine } from '@shared/computer/observation'
-import { heldTargets, readOutward, restage, screenMark, type HeldTarget, type OutwardRead, type Screen } from '@shared/computer/outward'
+import { heldTargets, readOutward, restage, screenMark, uploadSends, type HeldTarget, type OutwardRead, type Screen } from '@shared/computer/outward'
 import { computerHeldTitle } from '@shared/computer/words'
 import type { HeldComputerCall } from '../../computer/run'
 import { withChrome, type IndexBook, type ReadTree } from '../box/ax'
@@ -82,18 +82,19 @@ const named = (screen: Screen, index: number): string => {
   return e ? (e.name !== undefined ? `${e.role} ${JSON.stringify(e.name)}` : e.role) : 'the page'
 }
 
-/** What the host reads a step as doing, or null when it leaves nothing: a file goes out as it is chosen, and a question is answered before anyone sees it. */
+const fileNames = (paths: readonly string[]): string => paths.map((p) => JSON.stringify(p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1))).join(', ')
+
+/** What the host reads a step as doing, or null when it sends nothing as him: an upload runs unless it is a send too (outward.ts `uploadSends`), and a question answered Yes before anyone sees it waits. */
 export function readStep(step: Step, action: ComputerAction, screen: Screen, accepts: boolean): OutwardRead | null {
-  if (step.do === 'upload')
-    return { step: 0, why: 'control', label: 'Upload', on: `${step.paths.map((p) => JSON.stringify(p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1))).join(', ')} to ${named(screen, step.ref)}`, grantable: false }
-  const read = readOutward([action], screen)
+  const sent = step.do === 'upload' ? uploadSends(screen, step.ref) : readOutward([action], screen)
+  const read = sent && step.do === 'upload' ? { ...sent, on: `${fileNames(step.paths)} to ${named(screen, step.ref)}` } : sent
   if (!accepts) return read
   const on = `${read?.on ?? (action.element !== undefined ? named(screen, action.element) : 'the page')}, answering Yes to the question it asks`
   return { ...(read ?? { step: 0, why: 'control' as const, label: 'Confirm' }), on, grantable: false }
 }
 
 /** What a held step keeps, or null when its target cannot be placed on the page. */
-export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read: OutwardRead; action: ComputerAction }): Omit<HeldComputerCall, 'carryOut' | 'picture'> | null {
+export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read: OutwardRead; action: ComputerAction; step: Step }): Omit<HeldComputerCall, 'carryOut' | 'picture'> | null {
   const { screen, read, action } = o
   const targets = heldTargets([action], screen)
   if (!targets) return null
@@ -111,7 +112,7 @@ export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read:
     window,
     why: 'screen',
     label: read.label,
-    title: read.label === 'Upload' ? `Upload ${read.on} in ${PAGE_APP.name}`.slice(0, 200) : computerHeldTitle('computer_act', args, { appName: PAGE_APP.name, window, element }, read.label),
+    title: o.step.do === 'upload' ? `${read.label}: ${read.on} in ${PAGE_APP.name}`.slice(0, 200) : computerHeldTitle('computer_act', args, { appName: PAGE_APP.name, window, element }, read.label),
     read,
     mark: screenMark(screen),
     targets,

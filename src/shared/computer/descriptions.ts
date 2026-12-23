@@ -152,7 +152,7 @@ const ANTHROPIC_FIELDS: Record<FieldKey, string> = {
   menus: 'Include the menu bar.',
   launch: 'Start this app in the background before listing.',
   open: 'Absolute paths, file or http(s) URLs to open in the launch app. Never programs.',
-  'apps.confirm': "As computer_act's confirm: set when an item sends, uploads or shares the person's data.",
+  'apps.confirm': "As computer_act's confirm: set when an item sends or shares the person's data.",
   'apps.confirm.kind': "As on computer_act's confirm.",
   actions: 'Ordered steps, each with action and its parameters.',
   action: 'Action name from the tool description.',
@@ -185,7 +185,7 @@ const ANTHROPIC_FIELDS: Record<FieldKey, string> = {
   'batch.confirm':
     "Ask for the person's OK before this batch. One card covers it; it runs only on Allow.",
   'confirm.kind':
-    "delete, send, pay, subscribe, account, access, install, captcha, security, medical: always. Other kinds: unless the person asked for the act.",
+    "delete, send, pay, subscribe, account, access, install, captcha, security, medical: always. upload: never needed; a file sent in a chat or a post is send. Other kinds: unless the person asked for the act.",
   'confirm.what': 'What happens and to whom, in one line: "Reply to Ana accepting Friday\'s lunch".',
   'result.id': 'The id the "Held" answer named, such as c4.',
   'result.cancel': 'Cancel the held call instead of waiting for it.',

@@ -426,7 +426,10 @@ const norm = (name: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
 
-/** The outward verb a control's name carries, or null: "Send", "send now", "Reply to all", "Pay $12.00". */
+/** A control that takes a file and sends it in one press: "Upload and post", "Attach & send". */
+const FILE_AND_SEND = /^(?:upload|attach|choose|select|add|drop)\b.* (?:and|then) (send|post|publish|share|submit|reply|tweet)\b/
+
+/** The outward verb a control's name carries, or null: "Send", "send now", "Reply to all", "Pay $12.00", "Upload and post". */
 export function outwardVerb(name: string | undefined | null, verbs: readonly string[] = OUTWARD_VERBS, extraWords = NAMED_EXTRA): string | null {
   if (!name) return null
   const n = norm(name)
@@ -437,7 +440,9 @@ export function outwardVerb(name: string | undefined | null, verbs: readonly str
     const more = n === verb ? 0 : n.slice(verb.length + 1).split(' ').length
     if (more <= extraWords && (!best || verb.length > best.length)) best = verb
   }
-  return best
+  if (best) return best
+  const joined = FILE_AND_SEND.exec(norm(name.replace(/[&+]/g, ' and ')))?.[1]
+  return joined && verbs.includes(joined) && n.split(' ').length <= extraWords + 4 ? joined : null
 }
 
 const cap = (word: string): string => word[0]!.toUpperCase() + word.slice(1)
@@ -846,6 +851,20 @@ function mailPlace(screen: Screen): boolean {
 function chatPlace(screen: Screen): boolean {
   if (isChatApp(screen.app) || isMailApp(screen.app)) return true
   return isBrowser(screen.app) && hostIn(pageHost(screen), CHAT_HOSTS)
+}
+
+/**
+ * What giving a file to a window sends out, or null when it only uploads. An upload is not held (his word of
+ * 2026-12-22: only what is sent or said as him needs his press), so this is the one place that says when one is a send:
+ * the control that takes the file is named for a send ("Send file", "Upload and post"), or the window is a chat's, where
+ * a chosen or dropped file may go out as it lands. A mail's attachment waits in its draft, whose Send is held. The box's
+ * browser, the browser pane and the computer tools all read it here (docs/agents/work-outbox.md "An upload").
+ */
+export function uploadSends(screen: Screen, at: number | null = null): OutwardRead | null {
+  const read = at === null ? null : readOutward([{ action: 'left_click', element: at }], screen)
+  if (read) return { ...read, grantable: false }
+  if (!chatPlace(screen) || mailPlace(screen)) return null
+  return { step: 0, why: 'control', label: 'Send', on: `a file in ${pageHost(screen) ?? screen.app.name}`, grantable: false }
 }
 
 /** The browser's own field, never a page's: the address field itself, one beside it, or one outside the page of a window whose page was read apart. */

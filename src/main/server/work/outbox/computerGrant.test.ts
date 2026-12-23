@@ -4,6 +4,7 @@ import { configureHeldComputer, type HeldComputer } from '../../computer/run'
 import { computerGrantFits, computerMatcherOf, type ComputerActPayload } from './computerGrant'
 import { EARN_AT_COMPUTER, earnedOf } from './earned'
 import { cast, makeRig, type Rig } from './rig'
+import { UPLOAD_RUNS } from './words'
 
 /**
  * A grant on a computer act (docs/agents/work-outbox.md "Offered grants"): the case he met was 21 role-member removals
@@ -139,3 +140,35 @@ async function until(ok: () => boolean): Promise<void> {
   for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 5))
   expect(ok()).toBe(true)
 }
+
+describe('uploads that waited when an upload came to need no press', () => {
+  it('are put away at the start, never run, each told to its thread once; a send that carries a file still waits', async () => {
+    let rig = await makeRig()
+    cast(rig)
+    const hold = (n: number, payload: ComputerActPayload) =>
+      rig.host.store.insert({ workspaceId: 'ws-purdue', sessionId: 't-work', sector: 'purdue', kind: 'computer.act', origin: 'computer', why: 'flag', state: 'live', summary: `${payload.label} ${n}`, verb: payload.label, payload, runKey: `r${n}` } as never)
+    const flagged = remove({ why: 'flag', read: null, label: 'Upload', via: undefined, args: { app: 'Google Chrome', action: 'left_click_drag', confirm: { kind: 'upload', what: 'Three maps to the Files page' } } })
+    hold(1, flagged)
+    hold(2, remove({ via: 'page', label: 'Upload', read: { step: 0, why: 'control', label: 'Upload', on: '"cv.txt" to button "Choose file"', grantable: false } }))
+    hold(3, remove({ why: 'screen', label: 'Send', args: flagged.args }))
+    const ran: string[] = []
+    const { dir } = rig
+    await rig.close({ keep: true })
+    configureHeldComputer('host', { unavailable: () => null, run: async (_t, tool) => (ran.push(tool), { steps: [], shots: [], body: 'ok', isError: false }) })
+    try {
+      for (const told of [2, 0]) {
+        rig = await makeRig({ reuse: { dir } })
+        cast(rig)
+        expect((await rig.waiting()).map((i) => i.verb)).toEqual(['Send'])
+        expect(rig.whispers.map((w) => [w.sessionId, /was not carried out: an upload no longer waits/.test(w.text)])).toEqual(Array.from({ length: told }, () => ['t-work', true]))
+        await rig.close({ keep: true })
+      }
+      rig = await makeRig({ reuse: { dir } })
+      expect(rig.host.store.byNumber(1)).toMatchObject({ state: 'stale', error: UPLOAD_RUNS, dismissedBy: 'host' })
+      expect(ran).toEqual([])
+    } finally {
+      configureHeldComputer('host', null)
+      await rig.close()
+    }
+  })
+})

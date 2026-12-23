@@ -30,7 +30,7 @@ function call(pages: BoxPages, thread: string, tool: string, args: unknown, sign
   if ('steps' in parsed.data) {
     for (const s of parsed.data.steps) {
       if ((s.do === 'fill' && !s.ref) || ((s.do === 'type' || s.do === 'fill') && s.text === undefined) ||
-          (s.do === 'press' && !s.key) || (s.do === 'select' && (!s.ref || !s.values?.length))) {
+          (s.do === 'press' && !s.key) || (s.do === 'select' && (!s.ref || !s.values?.length)) || (s.do === 'upload' && (!s.ref || !s.paths?.length))) {
         return Promise.resolve('refused: missing step arguments')
       }
     }

@@ -523,6 +523,47 @@ describe('what stays with him, in a thread he asked for the job', () => {
     expect(h.requests().filter((r) => r.method === 'apps.launch')).toHaveLength(0)
   })
 
+  it('runs an act flagged `upload`, asked or not: nothing held, no card in full access, the plain card in safe', async () => {
+    const upload = { confirm: { kind: 'upload', what: 'Uploads three maps to the Files page' } }
+    for (const asked of [true, false]) {
+      useAskedHold(asked)
+      const { h } = await thread('work')
+      expect((await click(h, PLAIN, upload)).isError).toBe(false)
+      expect((await h.run('computer_apps', { launch: 'Preview', open: ['/tmp/a.pdf'], ...upload })).isError).toBe(false)
+      expect(held).toEqual([])
+      expect(h.cards).toHaveLength(0)
+    }
+    const { h: safe } = await thread('work', 'safe')
+    const act = click(safe, PLAIN, upload)
+    await until(() => safe.cards.length === 1)
+    safe.cards[0].decide(true)
+    expect((await act).isError).toBe(false)
+    expect(held).toEqual([])
+    // a code thread's flagged upload asks no card of its own either
+    const { h: code } = await thread('code')
+    await click(code, PLAIN, upload)
+    expect(code.cards).toHaveLength(0)
+  })
+
+  it('holds an upload that is a send too: on a Send, in a chat app or page, and by the words of the flag', async () => {
+    const flag = (what: string) => ({ confirm: { kind: 'upload', what } })
+    for (const [show, element, what] of [
+      [{ send: true }, SEND, 'a.pdf'],
+      [{ chat: true }, PLAIN, 'a.pdf'],
+      [{ address: 'https://app.slack.com/client/T1/C1' }, PLAIN, 'a.pdf'],
+      [{}, PLAIN, 'Uploads a.pdf and posts it in #general']
+    ] as [Showing, number, string][]) {
+      useAskedHold(true)
+      const { h, app } = await thread('work', 'auto', show)
+      expect(await click(h, element, flag(what), app), JSON.stringify(show)).toMatchObject({ body: 'Held as item 1' })
+      expect(held[0]!.label).toBe('Send')
+      expect(acts(h)).toBe(0)
+    }
+    useAskedHold(true)
+    const { h } = await thread('work')
+    expect(await h.run('computer_apps', { launch: 'Slack', open: ['/tmp/a.pdf'], ...flag('a.pdf') })).toMatchObject({ body: 'Held as item 1' })
+  })
+
   it('holds a step in a console, even flagged `sign_in`', async () => {
     useAskedHold(true)
     const { h, app } = await thread('work', 'auto', { console: true })

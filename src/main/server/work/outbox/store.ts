@@ -744,6 +744,12 @@ export class HeldStore {
     return Number(done.changes) === 1 ? this.told(id) : null
   }
 
+  /** Live rows of one kind that `same` says need no press any more, put away with why. Never one that failed: what became of it is his to read. */
+  closeLive(kind: string, why: string, same: (payload: unknown) => boolean): HeldRow[] {
+    const rows = (this.db.prepare(`${SELECT} WHERE kind = ? AND state = 'live'`).all(kind) as unknown as Row[]).map(decode)
+    return rows.flatMap((row) => (same(row.payload) ? (this.stale(row.id, why) ?? []) : []))
+  }
+
   /** A scheduled LifeOS mail LifeOS took back for a removed thread: put away, never to go. */
   putAwayScheduled(id: string, why: string): HeldRow | null {
     const at = this.now()

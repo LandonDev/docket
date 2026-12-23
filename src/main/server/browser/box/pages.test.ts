@@ -14,6 +14,7 @@ import { BOX_TOOL_NAMES } from '../shapes'
 import { findChromium } from './chromium'
 import { boxDriveChanged, boxPageTools, boxSpaces, LEGACY_BOX_TOOLS, setBoxBrowser, wireBoxBrowser, type BoxRegistry, type BoxBrowserHost } from './index'
 import { bounded } from './pages'
+import { configureOpenServers, type OpenServersDeps } from '../../openServers'
 import { SITE_PAGES, serveTestSite, type TestSite } from './testSite'
 
 it('cuts a page on a UTF-8 boundary', () => {
@@ -44,6 +45,7 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
     site = await serveTestSite({
       ...SITE_PAGES,
       '/mask': '<title>Sign in</title><input type="password" aria-label="Password" value="mock-typed-secret"><p>mock-typed-secret</p><script>document.title="mock-typed-secret"</script>',
+      '/files': '<title>Files</title><input type="file" aria-label="Choose file" onchange="fetch(\'/uploaded\', { method: \'POST\', body: this.files[0] })"><button onclick="p.click()">Upload and post</button><input id="p" type="file" hidden onchange="fetch(\'/posted\', { method: \'POST\' })"><button onclick="q.click()">Add maps</button><input id="q" type="file" hidden onchange="fetch(\'/mapped\', { method: \'POST\' })">',
       '/shop': '<title>Checkout</title><label>Coupon <input id="c"></label><button onclick="if(c.value===\'SPRING20\')t.textContent=\'Total $64.00\'">Apply</button><p id="t">Total $80.00</p>'
     })
     port = Number(new URL(site.url).port)
@@ -93,6 +95,47 @@ describe.runIf(process.platform === 'linux' && !!findChromium())('the tools on a
       expect(site.posts).toEqual(['/done'])
     }
     rig.away.enabled = false
+  }, 60000)
+
+  it('runs an upload at once with nothing held, for a job and a code thread; one that posts as it is chosen waits for his press', async () => {
+    const file = join(rig.dir, 'map.txt')
+    writeFileSync(file, 'one')
+    writeFileSync(join(rig.dir, '.env'), 'KEY=1')
+    const facts = browserHooks.facts
+    browserHooks.facts = { workspaceKey: () => undefined, own: () => false, roots: () => [rig.dir], downloads: () => '', pictures: () => join(rig.dir, 'pictures') }
+    try {
+      // the rig's job is Purdue, whose fence he has not opened: no upload here, as before
+      const shut = await run('browser_open', { port, path: '/files' })
+      expect(await run('browser_act', { steps: [{ do: 'upload', ref: ref(shut, 'Choose file'), paths: [file] }] })).toContain('uploads nothing')
+      configureOpenServers({ jobOf: () => ({ id: 'ws-1', sector: 'cosmic' }), settings: () => ({}) } as unknown as OpenServersDeps)
+      site.posts.length = 0
+      const settled = async () => (await new Promise((r) => setTimeout(r, 300)), site.posts)
+      const waited = (await rig.waiting()).length
+      for (const thread of [work, code]) {
+        const call = (args: Record<string, unknown>) => browserHooks.box!.call(thread, 'browser_act', args)
+        const read = await browserHooks.box!.call(thread, 'browser_open', { port, path: '/files' })
+        expect(await call({ steps: [{ do: 'upload', ref: ref(read, 'Choose file'), paths: [file] }, { do: 'upload', ref: ref(read, 'Add maps'), paths: [file] }] })).toMatch(/upload \[\d+\] "map.txt"/)
+        expect(await settled()).toEqual(['/uploaded', '/mapped'])
+        expect(await call({ steps: [{ do: 'upload', ref: ref(read, 'Choose file'), paths: [join(rig.dir, '.env')] }] })).toContain('a file that holds a key or a sign-in is never uploaded')
+        site.posts.length = 0
+        await browserHooks.box!.call(thread, 'browser_pages', { close: /p\d+/.exec(read)![0] })
+      }
+      expect(await rig.waiting()).toHaveLength(waited)
+      const read = await run('browser_open', { port, path: '/files' })
+      const step = { do: 'upload', ref: ref(read, 'Upload and post'), paths: [file] }
+      expect(await run('browser_act', { steps: [step] })).toMatch(/Held as item \d+: Post: "map.txt" to button "Upload and post"/)
+      expect(await settled()).toEqual([])
+      writeFileSync(file, 'two')
+      const first = (await rig.waiting()).at(0)!
+      expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: first.ref })).toMatchObject({ state: 'stale' })
+      expect(await run('browser_act', { steps: [step] })).toMatch(/Held as item/)
+      const second = (await rig.waiting()).at(0)!
+      expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: second.ref })).toMatchObject({ state: 'sent' })
+      expect(await settled()).toEqual(['/posted'])
+    } finally {
+      browserHooks.facts = facts
+      configureOpenServers(null)
+    }
   }, 60000)
 
   it('limits Work reviewers to the root’s already open pages while its Work grant lasts', async () => {
