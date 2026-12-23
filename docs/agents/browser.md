@@ -59,8 +59,12 @@ diff after an act; ours does.
 - `desktop/engine.ts` `DesktopBrowser`: each page is a `WebContentsView` owned by main, in its workspace's sign-in jar
   behind the web fence ("The open web" below), its debugger held for its life (another debugger closes it). Never the
   default session. `devTools: false` on every page. Every page is parked out of sight in one of his windows from the
-  moment it opens (`hosted`): on macOS a page in no window drops a click that comes without a drawn frame and gives no
-  picture, while one hidden in a window takes both.
+  moment it opens (`hosted`): on macOS a page in no window, or one hidden before it first drew, drops a click that
+  comes without a drawn frame and gives no picture, while one hidden after it drew takes both. So it first draws for
+  150 ms after its load (3 s at most) with one pixel of it inside the window's bottom right corner (`atEdge`), then it
+  is hidden. **Never lay an unseen page over the window**: a child view draws above the window's own page at any index
+  (measured on Linux and macOS, Electron 39.8.10), so until release 561 each page an unseen thread opened covered the
+  app and took every click. DevTools pictures show no native view: look at the screen itself.
 - Where pages open (`browser/refusal.ts`): nowhere headless (the box); not in an instance with a DevTools port or pipe,
   from the environment or the command line, unless a proof launches it with `TEMP_CODE_BROWSER_ON_DEBUG_PORT=1`; and
   **not until a One Docket window has bound its pane this launch** (`browser-view:bind`). The old layout never binds,

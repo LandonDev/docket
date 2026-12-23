@@ -401,12 +401,17 @@ async function startSix(start: (answer: RunAnswer) => Promise<unknown>) {
       <Live />
     </TooltipProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "New test…" }));
+  await screen.findByText("No tests yet");
+  fireEvent.click(screen.getByRole("button", { name: "New test…" }));
   const dialog = await screen.findByRole("dialog", { name: "New test" });
   fireEvent.change(within(dialog).getByRole("textbox", { name: "Title" }), { target: { value: "Plan page" } });
   fireEvent.change(within(dialog).getByRole("textbox", { name: "Brief" }), { target: { value: "Draw it." } });
   fireEvent.click(within(dialog).getByRole("combobox", { name: "Kind of work" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Web screen" }));
+  const web = await screen.findByRole("option", { name: "Web screen" });
+  await act(async () => {
+    fireEvent.pointerDown(web, { pointerType: "mouse" });
+    fireEvent.click(web);
+  });
   await within(dialog).findByText("Gemini 4 Neon");
   await waitFor(() => expect((within(dialog).getByRole("button", { name: "Start test" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(dialog).getByRole("button", { name: "Start test" }));
@@ -414,7 +419,7 @@ async function startSix(start: (answer: RunAnswer) => Promise<unknown>) {
 
 it("shows a start as a run at work the moment it is answered, every model by its name", async () => {
   await startSix(async (answer) => answer);
-  expect(await screen.findByRole("tab", { name: /^Running/, selected: true })).toBeTruthy();
+  expect((await screen.findAllByRole("tab", { name: /^Running/, selected: true })).length).toBeGreaterThan(0);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(await screen.findByText("0 of 6 done")).toBeTruthy();
   // Three at work of the three he allows is work, not a wait.

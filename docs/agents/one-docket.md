@@ -133,6 +133,16 @@ Still wrong, rewords, merges or deletes. The page is
 `features/asks/`, mounted in its own slot and covering the pane as Away
 history does. The long account is [asks-list.md](asks-list.md).
 
+**A page that throws.** Every page that covers the pane (Away history, Asks,
+Reviews, Your ways, Models, Resources) is mounted through `PageGuard`
+(`frame/PageGuard.tsx`, by `slot` in Frame.tsx). Thrown, it shows its own
+header with Back, one red line and Retry; the top row and the tabs go on, any
+press there leaves it, and it can be opened again. A new page of the frame
+gets its row in `guarded`. A pane that throws is held the same way in both
+layouts by the `ChunkBoundary` round `PaneTree` (AppShell.tsx), which tries
+again when another thread or tab is shown (`shows`). Each is named in
+stalls.log (`page=Models`).
+
 `navigation/routes.ts` defines version 2. A workspace or page carries
 `workspaceKey`. A workspace can also name a code project by `projectId`.
 A `repoKey` on a job must still belong to that job. A thread keeps its

@@ -398,7 +398,8 @@ reload reads them again when the link is back.
   as the host last answered it and says so on one line over Rank ("Not
   saved", the host's reason, Retry). Results that could not be read say so,
   with Retry, in place of the pane.
-- **Running.** Each run at work: its state line (`holdWords`: why it waits;
+- **Running.** Each run at work: its state line (Working while as many are at
+  work as he allows at once; else `holdWords`: why it waits;
   for the `computer` hold the line reads "Waiting for a computer that is
   away"), then its tests with how many attempts have ended, then its models with how
   many of their tests have ended. While the run is blind (a test of it is not
@@ -433,7 +434,9 @@ New test… (`TaskDialog.tsx`): Title, Workspace (the synced key), Kind of
 work, Brief, Starts from (nothing, or the workspace's checkout on the box at
 one of its last twenty commits, with a command to run first), Fence attempts,
 Models. Save keeps the test; Start test keeps it and starts a run of it on
-the models.
+the models, and the page goes to Running with that run in it, from the start's
+own answer. A start or a save the host refuses is read whole over the dialog's
+foot, and what he wrote stays.
 
 Fence attempts is one switch (`SwitchRow` in parts.tsx: the name, the switch
 at the row's end, its line under the name, read whole). The line is the one
