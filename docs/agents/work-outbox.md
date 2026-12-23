@@ -193,7 +193,20 @@ or earn a grant offer. The job’s home holds those settings.
 | any act held in a job he set to "Approve everything automatically" (his press alone turns it on) | goes as it is held, through the same claim and run his press makes, decided by `auto`; a failure or an out-of-date item waits on him as before. Below: "Approve everything automatically" | `outbox.ts` `hold`, `offer`, `setAuto` |
 | shell | **not caught.** The owner accepted this; the Work preamble is the rule there | |
 
-A code thread is outside all of it: its add-on calls, cards, Away and
+**A thread he starts in a repo of a job is held as the job's own thread is,
+on every add-on call it makes** (his words, 2026-12-22: "only sending things
+requires my approval"): the job's add-ons, its repo's and his global ones. A
+read runs, his rule for a tool stands, and with no rule anything else is a
+card in the job's Outbox, for his press alone: "Approve everything
+automatically" and Away release none. In a repo of two jobs the card goes
+under the job that owns the add-on, else the one the call names (`job`,
+`sector` or `workspace`), else the one the thread was opened from, else the
+first by name, and its words say which ("Send message with Slack for
+Cosmic: …"). `jobFor` and `plain` in ctx.ts; more in
+[workspace-links.md](workspace-links.md#what-is-held). His own servers from
+his own config keep their switch.
+
+Any other code thread is outside all of it: its add-on calls, cards, Away and
 computer use are what they were. The catch reads the thread's row
 (`scope: 'work'`, or any thread above it), never the Work switch: with the
 switch off a Work thread's call is still held, and only the `work.outbox.*`
@@ -461,7 +474,7 @@ and shown on the card. They decide only a tool he has not ruled on.
   appears later starts as its hints say. A tool the server stops listing keeps a Held or
   Off rule, never Runs: its calls are held, and a watch's refused.
 - The card is data: `work.outbox.rules` answers each add-on a Work thread
-  can reach with its tools, their hints, the class the hints suggest
+  can reach, and each a repo linked to a job owns, with its tools, their hints, the class the hints suggest
   (`suggestedRule`) and the standing rule. `work.outbox.setRules` (admin) sets
   them; `work.outbox.setForWork` (admin) marks a global add-on for Work.
 - A pillar's `outward(addon, tool, args)` may hold or refuse what he let

@@ -25,8 +25,9 @@ import { autoLine, grantedLine, heldLine, REFUSED_NO_HOLD, REFUSED_OFF } from '.
  * bridge's `addon_call` both pass, so no harness reaches a downstream
  * server around it.
  *
- *  - A code thread's call runs, as before Work, but for an add-on a job owns, which a plain thread in that job's repo
- *    has beside its own (addons/scope.ts `REPO_SCOPE`): that is held as in the job's own threads.
+ *  - A plain repo thread that carries a job (work/scope.ts `plainJobsOf`) is judged as a thread of that job is, for
+ *    every add-on it has: the job's, its repo's and his global ones (`CatchDeps.plain`). Any other code thread's call
+ *    runs, as before Work.
  *  - A Work thread's call runs when the owner set that tool to Runs, or,
  *    with no rule of his, when its server lists it as read-only and not
  *    destructive (`suggestedRule`). Set to Off it is refused. Anything
@@ -83,11 +84,11 @@ const firstText = (args: Record<string, unknown>): string | null => {
 }
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 
-/** An add-on call in the owner's words: "Send message with Slack: “Standup moved to 10”". Never a raw tool name. */
-export function addonCallWords(p: Pick<AddonCallPayload, 'words' | 'addon' | 'arguments' | 'hints'>): { summary: string; verb: string } {
+/** An add-on call in the owner's words: "Send message with Slack: “Standup moved to 10”", "… with Slack for Cosmic: …" where the thread's repo has several jobs. Never a raw tool name. */
+export function addonCallWords(p: Pick<AddonCallPayload, 'words' | 'addon' | 'arguments' | 'hints'>, job?: string): { summary: string; verb: string } {
   const detail = firstText(p.arguments)
   const read = suggestedRule(p.hints as ToolHints | undefined) === 'runs'
-  return { summary: `${p.words} with ${addonTitle(p.addon)}${detail ? `: “${cut(detail, 80)}”` : ''}`, verb: read ? 'Run' : 'Send' }
+  return { summary: `${p.words} with ${addonTitle(p.addon)}${job ? ` for ${job}` : ''}${detail ? `: “${cut(detail, 80)}”` : ''}`, verb: read ? 'Run' : 'Send' }
 }
 
 export interface CatchDeps {
@@ -101,6 +102,12 @@ export interface CatchDeps {
   isWorkScope(workspaceId: string): boolean
   /** where a thread's LifeOS drafts say they came from: the host's own stamp */
   originOf(sessionId: string, of?: { workspaceId?: string | null; sector?: string | null }): LifeosOrigin | null
+  /**
+   * What a thread in a repo is to a job: `job`, it carries one, so every add-on call it makes is judged as that job's
+   * own thread's; words, a call that would wait is refused with them, since it carries none here to hold it under (a
+   * reviewer, a job whose home has not answered); null, no job's.
+   */
+  plain(sessionId: string): 'job' | { refuse: string } | null
   modules(): readonly WorkModule[]
   /** what a module's `callRefusal` is asked with */
   ctx: WorkCtx
@@ -175,7 +182,9 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     // The host's own call for Work (a watch) on a row no Work thread reaches now, a global add-on no longer For Work:
     // outside Work's scope no rule of his stands, and with nobody to hold it for it is refused.
     if (host && call.work && !worksRow(call.row)) return { verdict: 'hold', why: 'rule', lifeos: false }
-    if (!call.work && (host ? !worksRow(call.row) : !workCaller(call) && !ownedByJob(call.row))) return run
+    // (his own server on this add-on's sign-in keeps his own servers' rule in such a thread)
+    const plain = host || call.work || call.own || workCaller(call) || ownedByJob(call.row) ? null : deps.plain(call.sessionId!)
+    if (!call.work && !plain && (host ? !worksRow(call.row) : !workCaller(call) && !ownedByJob(call.row))) return run
     const rule = call.own && call.homeUnset ? null : (call.homeRule ?? effectiveRule(deps.store, deps.addons, call.row, call.tool))
     // With no rule of his, a tool its server lists as read-only and not destructive runs; any other is held.
     // His own server on this add-on's sign-in runs as his own servers do: with no rule of his only a send waits.
@@ -198,6 +207,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
         why = 'pillar'
       }
     }
+    if (verdict === 'hold' && plain && plain !== 'job') return { verdict: 'refuse', why, lifeos: false, refusal: plain.refuse }
     return { verdict, why, lifeos: false }
   }
 
@@ -221,7 +231,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     }
     try {
       const made = deps.outbox.hold({ kind: 'addon.call', sessionId: call.sessionId, payload, why, waits: call.workspaceGrant, origin: `addon:${call.row.id}/${call.tool}`, inline: true })
-      if (!made.released) return { run: false, result: { content: [{ type: 'text', text: heldLine(made.row) }] } }
+      if (!made.released) return { run: false, result: { content: [{ type: 'text', text: heldLine(made.row, deps.outbox.jobNamed(made.row)) }] } }
       // A standing grant of the owner's fit: the call went now, once, and the model reads what came back.
       const end = await made.released
       // Let go at once by a standing grant of his, or by his "Approve everything automatically" for the job.

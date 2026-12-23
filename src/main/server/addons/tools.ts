@@ -345,9 +345,8 @@ export async function appAddonCall(
   // A marked code thread's call is held to the same rule (fencedSession, docs/agents/workspace-links.md).
   const work = fencedSession(caller)
   const by = { sessionId: caller.id, work }
-  // A call the catch will hold or refuse (a Work thread's, or a plain one's of an add-on a job owns) asks no card first: the hold is the stronger ask, and one ask is enough.
-  const ofJob = hit.row.workspaceId !== null && hit.row.workspaceId !== repoOfScope(workspaceId)
-  const verdict = work || ofJob ? (deps.host.verdict?.(hit.row.id, hit.tool.name, by) ?? 'run') : 'run'
+  // A call the catch will hold or refuse (a Work thread's, or a plain one's that carries a job) asks no card first: the hold is the stronger ask, and one ask is enough.
+  const verdict = deps.host.verdict?.(hit.row.id, hit.tool.name, by) ?? 'run'
   // In a Work thread a tool runs because the owner set it to Runs, never because its own server calls it read-only: only safe asks there.
   const asks = verdict === 'run' && (caller.permission === 'safe' || (!work && caller.permission === 'edits' && !hit.tool.readOnly))
   if (asks && !(await deps.sessions.requestApproval(caller.id, { toolName: hit.tool.exposed, title: `Use ${hit.tool.name} from ${hit.row.name}`, input })))

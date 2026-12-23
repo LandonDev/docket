@@ -1264,8 +1264,8 @@ reads.
 - **Outside an act `ctx.scopeOf` is null** for such a thread, and a caller with a row that says whose it is passes it:
   `ctx.scopeOf(id, { workspaceId })` or `{ sector }` (a LifeOS draft's sector, an Outbox row's job). Ask
   `carriesAnyJob` for "does it have a job at all". A thing he opens beside the thread himself is filed under no job.
-- **Add-ons and LifeOS's own tools take no `job`**: an add-on a job owns is that job's, and LifeOS's tools take a
-  sector or a row of one. A draft waits under the job of its sector.
+- **Add-ons and LifeOS's own tools take no `job`**: an add-on a job owns is that job's, any other's held call goes under
+  one of them ("What is held"), and LifeOS's tools take a sector or a row of one. A draft waits under the job of its sector.
 - **It is told**: `plainJobHead` names the jobs and says one call is for one job (`WHICH_JOB`); each job's house rules
   come under its name (`jobsPreambles`, preamble.ts).
 
@@ -1297,10 +1297,22 @@ reads.
 
 - Every act the tools make for the job goes through `ctx.held.create` inside the tool, whoever calls: a send, a
   post, a share, a booking, an edit to a file others can open. It waits in the job's Outbox.
-- A call of an add-on a job owns is judged by the job's rules, as in the job's own thread (`ownedByJob`,
-  work/outbox/catch.ts): Runs, Held or Off, and with no rule only a tool its server lists as read-only and not destructive runs. The repo's
-  link is asked at the call, of the job's home where another computer keeps it, and again at his press. The repo's own
-  add-ons, his global ones and his servers run as they did.
+- **Every add-on call it makes is judged as the job's own thread's is** (`judge`, work/outbox/catch.ts): of the add-ons a
+  job owns, its repo's own and his global ones, his Slack among them. Runs, Held or Off, and with no rule only a tool its
+  server lists as read-only and not destructive runs; anything else waits. The link is asked at the call and again at
+  his press: a card whose job lost the repo since sends nothing.
+  - An add-on a job owns: of the job's home too, where another computer keeps the job.
+  - Any other: of the links here. On a computer that stands in for the job his rule for a global add-on's tool is the
+    home's (`servers.check`, 3 seconds at most); a home that does not say leaves the rules kept here, since the thread's
+    work in its repo needs nothing of that home.
+- **Under which job, in a repo of two** (`jobFor`, work/outbox/ctx.ts): the one that owns the add-on; else the one the call
+  names in `job`, `sector` or `workspace`; else the one the thread was opened from (its record); else the first by name.
+  The item says which, and so does the thread's answer, since `outbox_request` takes it.
+- **With no job to hold under, a call that would wait is refused in words**, and reads run: a reviewer beside a job and
+  what works for it (`REFUSED_REVIEWER`), and a thread whose job's home has not answered here yet (`REFUSED_JOB_UNASKED`).
+- **As before:** a thread in a repo of no job (its permission mode decides, and there is no Outbox to hold in), of Purdue's,
+  or of a job he keeps apart; every thread with Work off; his own servers from his own config, with their switch; LifeOS,
+  which holds its own drafts.
 - **Only his press on the item releases it.** One rule, `pressOnlyLine` (work/scope.ts), asked by the Outbox
   (`needsProjectPress`, work/outbox/ctx.ts) and by the LifeOS-held mail and calendar items (lifeosHeld.ts): a
   project line or an unproven one (`projectPressUp`), or a line on this computer with a thread that is no Work
@@ -1395,6 +1407,7 @@ sister, a harness Work offers no tools (`WORK_PROVIDERS`), and every thread whil
 work/plainJobTools.test.ts (the real mount, Outbox and canvas): each family listed under the job, nothing lost, the
 withheld families; a send and a booking held, press-only under Away; his switch lets the job's own thread's send go
 and neither of the plain thread's; Purdue, no record, a reviewer, a removed link; the canvas;
-a repo of two jobs (each act's job, the hold under it, what is refused); a job's own add-ons on both lanes. In
+a repo of two jobs (each act's job, the hold under it, what is refused); every add-on's calls on both lanes, a press
+on one, his rules, two jobs, a reviewer, and a job whose home has not answered. In
 work/plainJob.test.ts (a real registry): the job for every asker, the first message, the rule in the prompt, the
 exclusions, his limit, and a thread at work when he links its repo.

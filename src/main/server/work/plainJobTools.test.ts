@@ -7,6 +7,7 @@ import { ensureCanvasTables } from './canvas/store'
 import { browser } from './browser'
 import { docs } from './docs'
 import { files } from './files'
+import type { HomeRoute } from './home'
 import { links } from './links'
 import { LINK_READ_TOOLS } from './links/reach'
 import { addLink, dropLink } from './links/store'
@@ -30,10 +31,10 @@ vi.mock('../drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 const here = 'env_box'
 const pair = (job: string, code: string, sector: string) => ({ workHost: here, workWorkspaceId: job, workName: job, workSector: sector, codeHost: here, codeWorkspaceId: code, codeLinkId: null, codeName: 'Site' })
 
-async function rigged() {
+async function rigged(homeRoute?: HomeRoute) {
   const outlook = new FakeOffice()
   setCarrier(() => outlook)
-  const rig = await makeRig({ modules: [outbox, files, mail, links, docs, office, browser] })
+  const rig = await makeRig({ modules: [outbox, files, mail, links, docs, office, browser], ...(homeRoute ? { homeRoute } : {}) })
   WORK_MODULES.push(office)
   rig.workspace('ws-cosmic', { kind: 'work', sector: 'cosmic' } as Partial<WorkspaceMeta>)
   rig.workspace('ws-unify', { kind: 'work', sector: 'unify' } as Partial<WorkspaceMeta>)
@@ -421,31 +422,149 @@ describe('a repo he linked to two jobs', () => {
   })
 })
 
-describe("the job's own add-ons", () => {
+describe('its add-ons', () => {
   const text = (r: { content?: unknown[] }): string => ((r.content ?? []) as { text?: string }[]).map((c) => c.text ?? '').join('\n')
 
-  it('are its plain threads\' too, on both lanes, held for his press as in the job; its own add-ons run as they did', async () => {
+  it('every one is judged as in the job, his global ones too: a read runs, a send waits on both lanes, and a press sends that one once', async () => {
     const { rig, plain, close } = await rigged()
     try {
-      const mine = await rig.addon('mine', 'ws-site')
+      const slack = await rig.addon('slack', null)
+      const own = await rig.addon('mine', 'ws-site')
+      const t = plain('p1', 'ws-site', 'ws-cosmic')
+      await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-cosmic', on: true, shown: [] })
+      rig.away.enabled = true
+      for (const name of ['slack', 'mine']) expect(text(await rig.bridgeCall(t.id, `${name}__read`, { key: 'k' }))).not.toMatch(/^Held/)
+      const reads = rig.downstream.length
+      expect(reads).toBe(2)
+      expect(text(await rig.bridgeCall(t.id, 'slack__echo', { text: 'one' }))).toMatch(/^Held as item 1: Echo with Slack: “one”\./)
+      expect(text(await rig.claudeCall(t.id, slack.id, 'echo', { text: 'two' }))).toMatch(/^Held/)
+      expect(text(await rig.bridgeCall(t.id, 'mine__echo', { text: 'three' }))).toMatch(/^Held/)
+      const waiting = await rig.waiting()
+      expect(waiting.map((i) => [i.workspaceId, i.sector, i.sessionId, i.pressOnly])).toEqual(Array(3).fill(['ws-cosmic', 'cosmic', 'p1', true]))
+      expect(rig.downstream).toHaveLength(reads)
+      const two = waiting.find((i) => i.summary.includes('two'))!
+      await Promise.all([rig.rpc('work.outbox.send', { ref: two.ref }), rig.rpc('work.outbox.send', { ref: two.ref })])
+      await vi.waitFor(() => expect(rig.downstream).toHaveLength(reads + 1))
+      expect((await rig.waiting()).map((i) => i.summary).sort()).toEqual(['Echo with Mine: “three”', 'Echo with Slack: “one”'])
+      // his rule for the tool stands here as in the job: Off refuses, Runs runs, and the like call that waited is put away
+      const rule = (rule: string) => rig.rpc('work.outbox.setRules', { addonId: slack.id, rules: { echo: rule } })
+      await rule('off')
+      expect(text(await rig.bridgeCall(t.id, 'slack__echo', { text: 'one' }))).toMatch(/turned this tool off/)
+      await rule('runs')
+      expect(text(await rig.bridgeCall(t.id, 'slack__echo', { text: 'one' }))).not.toMatch(/^Held/)
+      expect((await rig.waiting()).map((i) => i.summary)).toEqual(['Echo with Mine: “three”'])
+      // the repo's own is on the rules card with the rest
+      expect((await rig.rpc<{ addons: { addonId: string }[] }>('work.outbox.rules')).addons.map((a) => a.addonId)).toEqual(expect.arrayContaining([slack.id, own.id]))
+    } finally {
+      await close()
+    }
+  })
+
+  it('a repo of no job runs them as before, and so does a job he keeps apart, Purdue, and Work off', async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      const slack = await rig.addon('slack', null)
+      const runs = async (t: SessionMeta): Promise<void> => expect(text(await rig.claudeCall(t.id, slack.id, 'echo', { text: t.id })), t.id).toContain(t.id)
+      await runs(plain('p-loose', 'ws-loose', null))
+      await runs(plain('p-school', 'ws-school', 'ws-purdue'))
+      await rig.rpc('work.workspace.set', { workspaceId: 'ws-cosmic', patch: { oneKind: false } })
+      await runs(plain('p-apart', 'ws-site', 'ws-cosmic'))
+      await runs(plain('p-rev-apart', 'ws-site', null, { agentType: 'reviewer' } as Partial<SessionMeta>))
+      await rig.rpc('work.workspace.set', { workspaceId: 'ws-cosmic', patch: { oneKind: true } })
+      rig.work.settings.set({ enabled: false })
+      await runs(plain('p-off', 'ws-site', 'ws-cosmic'))
+    } finally {
+      await close()
+    }
+  })
+
+  it("of two jobs a send waits under the job it names, else the one its thread was opened from, else the first by name; the item says which", async () => {
+    const { rig, db, plain, close } = await rigged()
+    try {
+      const slack = await rig.addon('slack', null)
+      const every = plain('p-every', 'ws-shared', EVERY_JOB)
+      const from = plain('p-from', 'ws-shared', 'ws-unify')
+      const said = text(await rig.bridgeCall(every.id, 'slack__echo', { text: 'none' }))
+      expect(said).toMatch(/^Held as item 1: Echo with Slack for ws-cosmic: “none”\./)
+      expect(said).toContain('pass job as "ws-cosmic" to outbox_request')
+      await rig.bridgeCall(every.id, 'slack__echo', { text: 'named', workspace: 'Unify' })
+      await rig.bridgeCall(from.id, 'slack__echo', { text: 'opened' })
+      const waiting = await rig.waiting()
+      expect(waiting.map((i) => [i.workspaceId, i.summary]).sort()).toEqual([
+        ['ws-cosmic', 'Echo with Slack for ws-cosmic: “none”'], ['ws-unify', 'Echo with Slack for ws-unify: “named”'], ['ws-unify', 'Echo with Slack for ws-unify: “opened”']
+      ])
+      expect(rig.downstream).toEqual([])
+      // it asks for his press with the job it was told
+      expect((await rig.work.tools.call(every, 'outbox_request', { job: 'ws-cosmic', items: [{ ref: '#1', do: 'send' }] }, signal())).isError ?? false).toBe(false)
+      // an edit keeps the job in its words
+      const none = waiting.find((i) => i.summary.includes('none'))!
+      expect((await rig.rpc<{ summary: string }>('work.outbox.edit', { ref: none.ref, payload: { ...(none.payload as object), arguments: { text: 'changed' } } })).summary).toBe('Echo with Slack for ws-cosmic: “changed”')
+      // the job it was held under loses the repo: his press sends nothing, and never for the other job
+      dropLink(db, pair('ws-unify', 'ws-shared', 'unify'))
+      await rig.rpc('work.outbox.send', { ref: waiting.find((i) => i.summary.includes('named'))!.ref }).catch(() => {})
+      expect(rig.downstream).toEqual([])
+      expect(text(await rig.claudeCall(every.id, slack.id, 'echo', { text: 'after' }))).toMatch(/^Held as item \d+: Echo with Slack: “after”/)
+    } finally {
+      await close()
+    }
+  })
+
+  it('a reviewer beside a job, and a helper of one, reads with them and sends nothing: there is no Outbox of its own to hold in', async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      const slack = await rig.addon('slack', null)
+      const t = plain('p1', 'ws-site', 'ws-cosmic')
+      const reviewer = plain('p-rev', 'ws-site', null, { agentType: 'reviewer', parentId: t.id } as Partial<SessionMeta>)
+      const under = plain('p-under', 'ws-site', null, { parentId: reviewer.id } as Partial<SessionMeta>)
+      for (const who of [reviewer, under]) {
+        expect(text(await rig.claudeCall(who.id, slack.id, 'read', { key: 'k' })), who.id).not.toMatch(/^refused/)
+        expect(text(await rig.claudeCall(who.id, slack.id, 'echo', { text: 'x' })), who.id).toMatch(/^refused: a reviewer only reads/)
+      }
+      expect(rig.downstream).toHaveLength(2)
+      expect(await rig.waiting()).toEqual([])
+    } finally {
+      await close()
+    }
+  })
+
+  it("where the repo's job is kept on a computer that has not answered here, a read runs and a send is refused in words", async () => {
+    const { rig, db, plain, close } = await rigged({ box: false, ownHost: () => true } as unknown as HomeRoute)
+    try {
+      const slack = await rig.addon('slack', null)
+      addLink(db, { ...pair('ws-far', 'ws-loose', 'hypixel'), workHost: 'env_mac' })
+      const t = plain('p-far', 'ws-loose', null)
+      expect(text(await rig.claudeCall(t.id, slack.id, 'read', { key: 'k' }))).not.toMatch(/^refused/)
+      expect(text(await rig.claudeCall(t.id, slack.id, 'echo', { text: 'x' }))).toMatch(/^refused: this repo's job is kept on another of the owner's computers/)
+      expect(rig.downstream).toHaveLength(1)
+      // once this computer stands in for the job the thread takes it, and the send waits under it
+      rig.workspace('ws-stand', { kind: 'work', sector: 'hypixel', home: 'env_mac' } as Partial<WorkspaceMeta>)
+      plain('p-far', 'ws-loose', 'ws-stand')
+      expect(text(await rig.claudeCall(t.id, slack.id, 'echo', { text: 'x' }))).toMatch(/^Held/)
+      expect((await rig.waiting()).map((i) => i.workspaceId)).toEqual(['ws-stand'])
+    } finally {
+      await close()
+    }
+  })
+
+  it("a job's own are its plain threads' too, on both lanes, held for his press as in the job", async () => {
+    const { rig, plain, close } = await rigged()
+    try {
+      await rig.addon('mine', 'ws-site')
       const theirs = await rig.addon('tracker', 'ws-cosmic')
       const other = await rig.addon('books', 'ws-unify')
       const t = plain('p1', 'ws-site', 'ws-cosmic')
       const scope = addonScopeOf(rig.deps.registry, t)
       expect(visibleTools(rig.addons, scope).map(({ row }) => row.name)).toEqual(expect.arrayContaining(['mine', 'tracker']))
       expect(visibleAddons(rig.addons, scope).some((row) => row.id === other.id)).toBe(false)
-      // his own: no hold, as before
-      expect(text(await rig.bridgeCall(t.id, 'mine__echo', { text: 'own' }))).toContain('own')
-      expect(rig.downstream).toHaveLength(1)
       // the job's: held, under the job, for his press alone, whichever lane, his "Approve everything automatically" on
       await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-cosmic', on: true, shown: [] })
       expect(text(await rig.bridgeCall(t.id, 'tracker__echo', { text: 'one' }))).toMatch(/^Held/)
       expect(text(await rig.claudeCall(t.id, theirs.id, 'echo', { text: 'two' }))).toMatch(/^Held/)
-      expect(rig.downstream).toHaveLength(1)
+      expect(rig.downstream).toEqual([])
       const waiting = await rig.waiting()
       expect(waiting.map((i) => [i.kind, i.workspaceId, i.sessionId, i.pressOnly])).toEqual([['addon.call', 'ws-cosmic', 'p1', true], ['addon.call', 'ws-cosmic', 'p1', true]])
       await rig.rpc('work.outbox.send', { ref: waiting[0]!.ref })
-      await vi.waitFor(() => expect(rig.downstream.map((d) => d.addonId)).toEqual([mine.id, theirs.id]))
+      await vi.waitFor(() => expect(rig.downstream.map((d) => d.addonId)).toEqual([theirs.id]))
       // a job the repo is not linked to is no way in, by any id
       expect(text(await rig.claudeCall(t.id, other.id, 'echo', { text: 'no' }))).toBe('This workspace cannot use that server.')
     } finally {
@@ -464,8 +583,8 @@ describe("the job's own add-ons", () => {
       expect(rows.map((row) => [row.name, row.workspaceId])).toEqual([['tracker', 'ws-shared'], ['tracker-ws-cosmic', 'ws-cosmic'], ['tracker-ws-unify', 'ws-unify']])
       for (const job of ['ws-cosmic', 'ws-unify']) expect(text(await rig.bridgeCall(t.id, `tracker-${job}__echo`, { text: job }))).toMatch(/^Held/)
       expect((await rig.waiting()).map((i) => i.workspaceId).sort()).toEqual(['ws-cosmic', 'ws-unify'])
-      await rig.bridgeCall(t.id, 'tracker__echo', { text: 'own' })
-      expect(rig.downstream.map((d) => d.addonId)).toEqual([own.id])
+      // the repo's own belongs to neither job: under the first by name
+      expect(text(await rig.bridgeCall(t.id, 'tracker__echo', { text: 'own' }))).toMatch(/for ws-cosmic: “own”/)
       // with no add-on of that name of its own, still neither job's is the plain name
       rig.addons.remove(own.id)
       expect(visibleAddons(rig.addons, addonScopeOf(rig.deps.registry, t)).map((row) => row.name)).toEqual(['tracker-ws-cosmic', 'tracker-ws-unify'])
@@ -474,7 +593,7 @@ describe("the job's own add-ons", () => {
       expect(text(await rig.bridgeCall(t.id, 'tracker-ws-unify__echo', { text: 'x' }))).toMatch(/^No add-on tool/)
       const stale = (await rig.waiting()).find((i) => i.workspaceId === 'ws-unify')!
       await rig.rpc('work.outbox.send', { ref: stale.ref }).catch(() => {})
-      expect(rig.downstream).toHaveLength(1)
+      expect(rig.downstream).toEqual([])
     } finally {
       await close()
     }
@@ -494,9 +613,7 @@ describe("the job's own add-ons", () => {
     }
   })
 
-  it('its first message says which add-ons are held: the ones a job owns, and in the job\'s own thread each unreviewed one', () => {
-    const scope = { sector: 'cosmic', workspaceId: 'ws-cosmic' } as never
-    expect(outbox.preamble!(scope)).toContain('An add-on runs its reads and holds every other call whose tool the owner has not set to run')
-    expect(outbox.preamble!(scope, { plain: true })).toContain("Of this thread's add-ons only the ones a job owns are held (addon_list says where each is from): one of those runs its reads")
+  it('its first message says of them what a thread of the job is told', () => {
+    expect(outbox.preamble!({ sector: 'cosmic', workspaceId: 'ws-cosmic' } as never)).toContain('An add-on runs its reads and holds every other call whose tool the owner has not set to run')
   })
 })

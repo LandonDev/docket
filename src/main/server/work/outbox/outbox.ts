@@ -89,6 +89,8 @@ export interface OutboxDeps {
   /** A thread's grant scope: its Work workspace's id, `"~work"` for a Work Chat; null when it has none (a code thread, a Work thread with no Work home, a deleted thread). */
   /** `workspaceId`: the job the row names, for a thread whose repo has several (scope.ts `plainJobNow`) */
   scopeKeyOf(sessionId: string, workspaceId?: string | null): string | null
+  /** The name of the job a row is held under, where its thread's repo has several (scope.ts `plainJobsOf`): the item says which. Null: it has one. */
+  jobNamed?(sessionId: string, workspaceId: string | null): string | null
   /** Project threads and their delegates need the owner's press, even in a job with automatic approval. */
   needsProjectPress?(sessionId: string): boolean
   /** The routine a run belongs to, or null when no such run is known (the routines pillar keeps them). */
@@ -256,6 +258,11 @@ export class Outbox {
     return this.deps.store
   }
 
+  /** The job an item says it is for, where its thread's repo has several; undefined where there is nothing to tell apart. */
+  jobNamed(item: { sessionId: string | null; workspaceId: string | null }): string | undefined {
+    return (item.sessionId && this.deps.jobNamed?.(item.sessionId, item.workspaceId)) || undefined
+  }
+
   // ── holding ───────────────────────────────────────────────────────────
 
   /** The kind's definition, or the milestone that builds it. */
@@ -276,7 +283,7 @@ export class Outbox {
     if (def.store !== 'host') throw new Error(`${act.kind} is held in LifeOS, not by this host`)
     const payload = def.payload.parse(act.payload)
     const scope = act.sessionId ? this.deps.ctx.scopeOf(act.sessionId) : null
-    const words = def.words(payload)
+    const words = def.words(payload, this.jobNamed({ sessionId: act.sessionId, workspaceId: scope?.workspaceId ?? null }))
     const pressOnly = act.waits || this.store.standIn(scope?.workspaceId) || this.pressOnly(act)
     const row = this.store.insert({
       workspaceId: scope?.workspaceId ?? null,
@@ -953,7 +960,7 @@ export class Outbox {
     const def = this.def(row.kind)
     const parsed = def.payload.parse(KEEPS[row.kind] ? KEEPS[row.kind]!(row.payload, payload) : payload)
     const next = def.keep ? def.keep(def.payload.parse(row.payload), parsed) : parsed
-    const words = def.words(next)
+    const words = def.words(next, this.jobNamed(row))
     const edited = this.store.edit(row.id, { payload: next, summary: words.summary, verb: words.verb })
     if (!edited) throw new Error(row.state === 'live' ? 'An act read from a live screen is carried out as it was read; it cannot be changed.' : 'This item was already decided; it cannot be changed.')
     this.markEdited(edited.runKey, edited.updatedAt)

@@ -25,8 +25,8 @@ export const NOT_CHANGED = 'The file has not changed.'
 export const LIKE_ACTS =
   "If the job has more acts like this one (more removals, more invites), make each now the same way, without waiting for this one to run: each is held as its own item and runs against the window as it is when he presses. Ask for all of them together. A confirm dialog this step opens is answered as part of it; do not hold the confirm as a step of its own."
 
-/** The answer to the tool call that was held. */
-export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decidedBy?: string | null; kind?: string }): string {
+/** The answer to the tool call that was held. `job`: the job it waits under, where the thread's repo has several: `outbox_request` takes it. */
+export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decidedBy?: string | null; kind?: string }, job?: string): string {
   if (row.decidedBy === 'auto') return `Approved automatically by the owner's setting: item ${row.n} (${row.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
   if (row.decidedBy?.startsWith('grant:')) return `A standing grant of the owner's covers it: item ${row.n} (${row.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
   const why =
@@ -35,7 +35,7 @@ export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decided
       : row.why === 'screen'
         ? ' The app read this step on the screen as one that sends, posts, pays, deletes or the like.'
         : ''
-  return `Held as item ${row.n}: ${row.summary}. It waits for the owner's press.${why}${row.kind === 'computer.act' ? ` ${LIKE_ACTS}` : ''} ${CARRY_ON}`
+  return `Held as item ${row.n}: ${row.summary}. It waits for the owner's press.${why}${job ? ` It is held under ${job}: pass job as "${job}" to outbox_request.` : ''}${row.kind === 'computer.act' ? ` ${LIKE_ACTS}` : ''} ${CARRY_ON}`
 }
 
 /**
@@ -65,6 +65,10 @@ export const ranSinceNote = (row: Pick<HeldRow, 'n' | 'summary'>): string => `He
 
 export const REFUSED_OFF = 'The owner turned this tool off. It was not called. Carry on without it.'
 export const REFUSED_NO_HOLD = 'refused: the Outbox on this host could not hold this act for the owner, so nothing was carried out and nothing waits. Tell the owner the hold failed; do not try another way.'
+
+/** Why a call that would wait is refused in a thread that carries no job itself (ctx.ts `cannotHold`): there is no Outbox to hold it in. */
+export const REFUSED_REVIEWER = 'refused: a reviewer only reads. Nothing was sent. Say in your answer what you would have sent; the thread you work for can make this call, and it waits there for the owner.'
+export const REFUSED_JOB_UNASKED = "refused: this repo's job is kept on another of the owner's computers, which has not answered here yet, so nothing can hold this call for him. Nothing was sent. Reads run. Carry on, and make the call again later."
 
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 

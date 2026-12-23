@@ -82,9 +82,9 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
 - **The gate.** Every call from every harness passes `AddonHost.call`,
   which asks the hold's gate first (`setGate`, `AddonGate`): Claude's
   exposed tools and the bridge's `addon_call` both hand it the calling
-  thread. A code thread's call runs as before, but for an add-on a job
-  owns, which a plain thread of that job's repo has: that is judged as a
-  Work thread's call is. A Work thread's call runs
+  thread. A code thread's call runs as before, but in a repo linked to
+  a job: there a plain thread's every call is judged as a Work thread's is
+  (work-outbox.md "What is held, and what is not"). A Work thread's call runs
   when the owner set that tool to Runs, or, with no rule of his, when its
   server lists it as read-only and not destructive, open-world or not
   (`suggestedRule`); else it is held for his press or refused,

@@ -32,13 +32,13 @@ import { ensureRequestTables, requestTools } from './requests'
 
 export { NOT_A_PERSON } from './person'
 
-/** The add-ons a Work thread can reach: a Work workspace's own, Work Chats', and the global ones (marked for Work or not, so he can mark one). */
+/** The add-ons his rules decide: a Work workspace's own, Work Chats', a linked repo's own (its plain threads carry the job), and the global ones (marked for Work or not, so he can mark one). */
 function workAddons(host: OutboxHost, q: { addonId?: string; workspaceId?: string } = {}): AddonRow[] {
   const all = host.addons?.list() ?? []
   return all.filter((row) => {
     if (q.addonId && row.id !== q.addonId) return false
     if (q.workspaceId !== undefined && row.workspaceId !== q.workspaceId && row.workspaceId !== null) return false
-    return row.workspaceId === null || host.isWorkScope(row.workspaceId)
+    return row.workspaceId === null || host.isWorkScope(row.workspaceId) || (host.linkedRepo(row.workspaceId) && host.addons?.workMarks(row.id)?.role !== 'lifeos')
   })
 }
 
@@ -301,12 +301,11 @@ export const outbox: WorkModule = {
       ctx.push({ push: 'work.outbox', waiting, unreviewed, failed, ...(item ? { item: light(item) } : {}) }, { need: 'approve' })
     })
   },
-  preamble(scope, o) {
+  preamble(scope) {
     // What a held answer means, and when a thread may ask for his press, said once where every Work thread reads it.
-    // In his own plain thread only an add-on the job owns is held (catch.ts `ownedByJob`): the rest run as they did there.
     return scope
       ? 'A tool that answers "Held as item N" has put the act in the owner\'s Outbox. ' +
-          `${o?.plain ? "Of this thread's add-ons only the ones a job owns are held (addon_list says where each is from): one of those" : 'An add-on'} runs its reads and holds every other call whose tool the owner has not set to run: do not retry a held call. ` +
+          'An add-on runs its reads and holds every other call whose tool the owner has not set to run: do not retry a held call. ' +
           "Held items wait for the owner's press. Whenever something waits on him and he is in the conversation, call outbox_request with every item that waits, in the order they must run: he approves them on a card in this thread. It needs no words of his; never ask him to phrase a command, list numbers or go to the Outbox. It only asks: nothing goes until his press on the card."
       : null
   },

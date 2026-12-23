@@ -1,6 +1,7 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import type { AddonRow } from '@shared/contract-addons'
+import type { SessionMeta } from '@shared/events'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { errorResult } from '../../addons/downstream'
@@ -13,7 +14,8 @@ import type { ComputerToolOutcome } from '../../computer/result'
 import type { CtxPart } from '../ctx'
 import { lifeosAddress, lifeosSeamsFor } from '../lifeos/ctx'
 import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
-import { asJob, jobById, plainJobsOf, pressOnlyLine, scopeFactsOf, workAddonScope, WORK_ORPHAN, type JobHint } from '../scope'
+import { actingJob, asJob, besideJob, jobById, jobUnasked, plainJobsOf, pressOnlyLine, scopeFactsOf, standingJobsOf, workAddonScope, WORK_ORPHAN, WORK_PROVIDERS, type JobHint } from '../scope'
+import { ONE_KIND_ASK_MS } from '../oneKind'
 import { rowOf } from '../sessionRow'
 import { addonCallKind, makeAddonGate, sealAddonMatcher, stampOrigin, type AddonCallPayload } from './catch'
 import { registerHeldKinds } from './move'
@@ -27,7 +29,7 @@ import { addonTouch } from '../working'
 import { WorkspaceServers } from './workspaceServers'
 import { HeldStore, HELD_TABLE } from './store'
 import { heldKey, syncTells, tellHeld, type TellsDeps } from './tells'
-import { heldLine, RAN_SINCE, ranSinceNote } from './words'
+import { heldLine, RAN_SINCE, ranSinceNote, REFUSED_JOB_UNASKED, REFUSED_REVIEWER } from './words'
 import { OutboxRequests } from './requests'
 import { hisZone } from '../clock'
 
@@ -53,6 +55,8 @@ export interface OutboxHost {
   setForWork(addonId: string, forWork: boolean): boolean
   mcpUrl(): string
   isWorkScope(workspaceId: string): boolean
+  /** whether a workspace is a repo linked to a job here: its plain threads' calls of its own add-ons follow his rules */
+  linkedRepo(workspaceId: string): boolean
   /** whether a row is this host's own LifeOS add-on, marked and pointed at LifeOS */
   isLifeosRow(row: AddonRow): boolean
   /** One LifeOS call for a thread of a job here that runs on another of his computers, stamped with `origin`; its caller has checked the thread (lifeos/far.ts). Absent where no add-on runs. */
@@ -77,6 +81,13 @@ export const THREAD_GONE = 'Its thread was deleted or archived. Nothing was sent
 export const NO_WINDOW = 'The app restarted, and this step did not say which window it was read in. Ask the thread again. Nothing was sent.'
 /** The computer a held act was read on is not on this host now. */
 export const NO_COMPUTER = 'The computer this was held on is not running here now. Press again once it is running.'
+
+/** The answer, or undefined when it fails or takes longer than a thread's own work may wait on a job's home. */
+const soon = async <T>(run: Promise<T>): Promise<T | undefined> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ONE_KIND_ASK_MS)))
+  return Promise.race([run.catch(() => undefined), late]).finally(() => clearTimeout(timer))
+}
 
 const outcomeText = (out: ComputerToolOutcome): string => [...out.steps, ...(out.body ? [out.body] : [])].join('\n')
 
@@ -141,6 +152,11 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const key = session ? workAddonScope(facts, session, { workspaceId }) : null
       return key && key !== WORK_ORPHAN ? key : null
     },
+    jobNamed(sessionId, workspaceId) {
+      const session = workspaceId ? rowOf(deps.registry, sessionId) : null
+      const jobs = session ? plainJobsOf(facts, session) : []
+      return jobs.length > 1 ? (jobs.find((job) => job.id === workspaceId)?.name ?? null) : null
+    },
     // The routines pillar keeps its runs (milestone 32); until it does, no run is known and a routine's act takes no grant.
     routineOf(runId) {
       try {
@@ -191,7 +207,30 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const workspaceId = scope?.workspaceId ?? (root.projectId ? deps.registry.getProject(root.projectId)?.workspaceId : null) ?? root.workspaceId ?? null
       return { app: 'tempcode', threadId: root.id, host: ctx.host, ...(workspaceId ? { workspaceId } : {}), ...(routineRunOf(sessionId) ? { routineRunId: routineRunOf(sessionId)! } : {}) }
     }
-    const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
+    /** What a thread in a repo is to a job (catch.ts `CatchDeps.plain`). */
+    const plain = (sessionId: string): 'job' | { refuse: string } | null => {
+      const session = rowOf(deps.registry, sessionId)
+      if (!session || fencedSession(session) || !ctx.enabled()) return null
+      if (plainJobsOf(facts, session).length) return 'job'
+      // A reviewer, and whatever works for one, reads text that is not his: it carries no job, and sends nothing past the hold of the thread it reviews for.
+      for (let at: typeof session | null = session, hops = 0; at && hops < 32; hops++, at = at.parentId ? rowOf(deps.registry, at.parentId) : null)
+        if (at.agentType === 'reviewer') return besideJob(facts, session) ? { refuse: REFUSED_REVIEWER } : null
+      const asks = WORK_PROVIDERS.includes(session.provider) && deps.homeRoute?.ownHost?.()
+      return asks && jobUnasked(facts, session) ? { refuse: REFUSED_JOB_UNASKED } : null
+    }
+    /**
+     * The job a plain thread's call of an add-on no job owns is held under: the one the call names (its `job`,
+     * `sector` or `workspace`), else the one the thread was opened from (its record), else the first by name. Null for
+     * any other thread or add-on.
+     */
+    const jobFor = (session: SessionMeta, row: AddonRow, args: Record<string, unknown>): string | null => {
+      if (fencedSession(session) || (row.workspaceId !== null && isWorkScope(row.workspaceId)) || isLifeosRow(addons, row, mcpUrl())) return null
+      const jobs = ctx.enabled() ? plainJobsOf(facts, session) : []
+      const said = [args.job, args.sector, args.workspace].flatMap((word) => (typeof word === 'string' && word.trim() ? [word.trim().toLowerCase()] : []))
+      const named = jobs.find((job) => said.some((word) => word === job.name.toLowerCase() || word === job.sector || word === job.id.toLowerCase()))
+      return (named ?? jobs.find((job) => job.id === facts.carried?.(session.id)) ?? jobs[0])?.id ?? null
+    }
+    const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, plain, modules: () => WORK_MODULES, ctx, log: ctx.log })
     // A linked scope names the workspace whose LifeOS row it reads and, for a code thread a job's thread started,
     // that thread's own job (addons/scope.ts `LINKED_JOB`). A repo may be linked to several jobs: the grant, the
     // home asked and the tool's rule are this thread's own job's, never another's.
@@ -200,7 +239,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const id = named ? named.workspace : scope
       return { named, job: (named?.job ? jobById(facts, named.job) : null) ?? facts.workspaces().find(w => w.id === id && w.kind === 'work') }
     }
-    const authorize = async (sessionId: string, addon: AddonRow, tool: string, work: boolean) => {
+    const authorize = async (sessionId: string, addon: AddonRow, tool: string, work: boolean, own = false) => {
       const session = rowOf(deps.registry, sessionId)
       if (!session) throw new Error('Cannot verify this thread for an add-on call.')
       const scope = addonScopeOf(deps.registry, session)
@@ -231,6 +270,19 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
           if (!mine()) throw refused
         }
         return { work: true, workspaceGrant: true, homeRule: undefined }
+      } else if (!own && !fencedSession(session) && (scope?.startsWith(REPO_SCOPE) || actingJob(session.id)) && !isLifeosRow(addons, addon, mcpUrl())) {
+        // Its repo's own add-on or a global one of his, in a plain thread that carries a job: judged as that job's own
+        // thread's call is, under the job this act is for (`jobFor`), or the one it was held under at his press
+        // (gone, once he removed that link).
+        const job = plainJobsOf(facts, session).find(j => j.id === actingJob(session.id))
+        const now = addons.get(addon.id)
+        if (!job || !now || !deps.addons || specDigest(now.spec) !== specDigest(addon.spec) || !visibleAddons(deps.addons, scope).some(r => r.id === addon.id))
+          throw new Error('This workspace cannot use that server.')
+        // On a computer that stands in for the job his rule for the tool is the home's, as for the job's own threads
+        // there. The thread's work in its repo needs nothing of that home: one that does not say leaves the rules kept here.
+        const told = job.home && addon.workspaceId === null && !addons.workMarks(addon.id)?.forWork
+          ? await soon(servers.check(job, addon, tool)) : undefined
+        return { work: true, workspaceGrant: true, homeRule: told?.rule, homeUnset: told?.unset }
       }
       if (!work && !fencedSession(session) && !(scope && (isWorkScope(scope) || scope.startsWith(LINKED_SCOPE)))) return
       if (session.agentType === 'reviewer') throw new Error('Reviewers cannot use workspace grants.')
@@ -260,8 +312,11 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     }
     const door = deps.addonHost.setGate({ ...gate, async decide(call) {
       if (!call.sessionId) return gate.decide(call)
-      if (!rowOf(deps.registry, call.sessionId)) throw new Error('Cannot verify this thread for an add-on call.')
+      const session = rowOf(deps.registry, call.sessionId)
+      if (!session) throw new Error('Cannot verify this thread for an add-on call.')
       try {
+        const under = jobFor(session, call.row, call.args)
+        if (under) return await asJob([session.id, rootOf(session.id)], under, async () => gate.decide({ ...call, ...(await authorize(session.id, call.row, call.tool, call.work)) }))
         const scope = await authorize(call.sessionId, call.row, call.tool, call.work)
         // Held under the job that owns the add-on, where the thread's repo has several.
         const owner = call.row.workspaceId !== null && isWorkScope(call.row.workspaceId) ? call.row.workspaceId : null
@@ -272,7 +327,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     }, async own(call) {
       const session = call.sessionId ? rowOf(deps.registry, call.sessionId) : null
       if (!session) throw new Error('Cannot verify this thread for an add-on call.')
-      return gate.peek({ ...call, ...(await authorize(session.id, call.row, call.tool, call.work)), own: true })
+      return gate.peek({ ...call, ...(await authorize(session.id, call.row, call.tool, call.work, true)), own: true })
     }, async reask(sessionId) {
       const session = rowOf(deps.registry, sessionId)
       const { job } = jobIn(session ? workspaceIdOf(deps.registry, session) : null)
@@ -286,7 +341,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
         const report = call.work ? addonTouch(call.tool, result) : null
         if (report) ctx.working.touch(sessionId, report)
-      } else if (!result.isError && (call.work || (call.row.workspaceId !== null && isWorkScope(call.row.workspaceId)))) {
+      } else if (!result.isError && (call.work || (call.row.workspaceId !== null && isWorkScope(call.row.workspaceId)) || plain(sessionId) === 'job')) {
         // The same call its thread left waiting has now run with no press (his rule or the default lets it): that item
         // is put away, never sent, and the thread hears it in one line.
         const args = canonical(call.args)
@@ -301,7 +356,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const p = item.payload as AddonCallPayload
       const row = addons.get(p.addonId)
       if (!row?.enabled || !item.sessionId || specDigest(row.spec) !== p.specDigest) return false
-      const access = await authorize(item.sessionId, row, p.tool, true).catch(() => null)
+      const access = await asJob([item.sessionId, rootOf(item.sessionId)], item.workspaceId, () => authorize(item.sessionId!, row, p.tool, true)).catch(() => null)
       return !!access && gate.peek({ row, tool: p.tool, args: p.arguments, sessionId: item.sessionId, ...access }) === 'run'
     }
     kinds.register(addonCallKind({ addons, async check(row, tool, sessionId) {
@@ -446,6 +501,10 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     setForWork: (addonId, forWork) => deps.addons?.setWorkMarks(addonId, { forWork }) ?? false,
     mcpUrl,
     isWorkScope,
+    linkedRepo: (id) => {
+      const code = facts.workspaces().find((w) => w.id === id && workspaceKindOf(w) === 'code')
+      return !!code && standingJobsOf(facts, code).size > 0
+    },
     isLifeosRow: (row) => !!addons && isLifeosRow(addons, row, mcpUrl()),
     ...(farLifeos ? { farLifeos } : {}),
     forget(sessionIds) {

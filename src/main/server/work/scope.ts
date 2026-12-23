@@ -939,6 +939,20 @@ export function jobsLinkedTo(facts: ScopeFacts, code: WorkspaceMeta): WorkspaceM
 export const farJobRowsOf = (facts: ScopeFacts, code: WorkspaceMeta): WorkspaceLink[] =>
   jobRowsOfRepo(facts, code).filter((row) => row.workHost !== hostOf(facts) && !!row.workSector && !ONE_KIND_WITHHELD.includes(row.workSector))
 
+/** Whether a repo's thread sits beside a job's plain threads: his rows link its repo to a job this computer has, not
+ *  withheld, whose work and code he does not keep apart. For a reviewer, which carries no job itself. */
+export function besideJob(facts: ScopeFacts, session: SessionMeta): boolean {
+  const code = workspaceOfSession(facts, session)
+  return !!code && workspaceKindOf(code) === 'code' && [...standingJobsOf(facts, code).values()].some((job) => facts.given?.(job.id) !== false)
+}
+
+/** Whether a plain thread's repo is linked to a job another computer keeps, of which this one has no stand-in yet: its
+ *  home has not answered here, so the thread carries no job and nothing here can hold an act for him under it. */
+export function jobUnasked(facts: ScopeFacts, session: SessionMeta): boolean {
+  const code = plainRepoOf(facts, session)
+  return !!code && farJobRowsOf(facts, code).some((row) => !standInOf(facts, row))
+}
+
 /** A repo's job for a thread with no mark of its own: its one job where this computer has it, itself or by a stand-in,
  *  `'every'` where its rows name two or more, null where it has none or its one job is not here to record (Purdue, a job
  *  whose home has not been asked yet). */

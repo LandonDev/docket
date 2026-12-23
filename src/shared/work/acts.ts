@@ -153,8 +153,8 @@ export interface ActKindDefOf<P, M, C> {
   payload: ZodType<P>
   /** what a grant may fix: a recipient, a domain, a channel, a tool */
   matcher?: ZodType<M>
-  /** "Send to Dana Lee: Re: budget", "Send" */
-  words(p: P): { summary: string; verb: string }
+  /** "Send to Dana Lee: Re: budget", "Send". `job`: the job it is held under, where the thread's repo has several and nothing in the act says which. */
+  words(p: P, job?: string): { summary: string; verb: string }
   matches?(m: M, p: P): boolean
   /** An edit in the Outbox, with what it may not change put back: the fields the act's carrier fixes for itself, so what he edits is what goes. */
   keep?(old: P, next: P): P

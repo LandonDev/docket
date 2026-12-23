@@ -167,17 +167,17 @@ export function plainJobHead(facts: { jobs: readonly string[]; owner?: string | 
 }
 
 /** What each module adds for a scope, in module order. A module that throws is left out and said: the head never depends on a pillar. */
-export function modulePreambles(scope: WorkScope, modules: readonly Pick<WorkModule, 'id' | 'preamble'>[], log: (line: string) => void = (line) => console.error(`[work] ${line}`), plain = false): string[] {
-  return jobsPreambles([{ name: '', scope }], modules, log, plain)
+export function modulePreambles(scope: WorkScope, modules: readonly Pick<WorkModule, 'id' | 'preamble'>[], log: (line: string) => void = (line) => console.error(`[work] ${line}`)): string[] {
+  return jobsPreambles([{ name: '', scope }], modules, log)
 }
 
-/** The same for a plain thread of several jobs: a module's words once where they are the same for each, else each job's under its name. `plain`: his own thread in a repo reads them (`WorkModule.preamble`). */
-export function jobsPreambles(jobs: readonly { name: string; scope: WorkScope }[], modules: readonly Pick<WorkModule, 'id' | 'preamble'>[], log: (line: string) => void, plain = true): string[] {
+/** The same for a plain thread of several jobs: a module's words once where they are the same for each, else each job's under its name. */
+export function jobsPreambles(jobs: readonly { name: string; scope: WorkScope }[], modules: readonly Pick<WorkModule, 'id' | 'preamble'>[], log: (line: string) => void): string[] {
   const parts: string[] = []
   for (const module of modules) {
     try {
       const said = jobs.flatMap(({ name, scope }) => {
-        const text = module.preamble?.(scope, plain ? { plain } : undefined)?.trim()
+        const text = module.preamble?.(scope)?.trim()
         return text ? [{ name, text }] : []
       })
       if (said.length === jobs.length && said.every((s) => s.text === said[0]!.text)) parts.push(said[0]!.text)

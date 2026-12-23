@@ -100,8 +100,7 @@ export interface WorkModule {
   /** The kinds of thing Work search finds in this pillar (work-search.md "How a pillar registers"): each searches only within the ask's reach. A pillar with `mentions` and no `search` is found through them. */
   search?: SearchSource[]
   /** Joined, in module order, after the preamble's fixed head. */
-  /** `plain`: the words are for his own plain thread in a repo that has the job's things (docs/agents/workspace-links.md). */
-  preamble?(scope: WorkScope, o?: { plain?: boolean }): string | null
+  preamble?(scope: WorkScope): string | null
   /**
    * The pillar's say on one tool call of a thread, before it runs: words the model reads in place of the call's
    * answer, or null. Asked of every module by both funnels every call passes (narrowing.ts `callRefusalOf`): the
