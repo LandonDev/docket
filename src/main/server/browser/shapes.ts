@@ -156,7 +156,7 @@ export const BROWSER_DESCRIPTIONS: Record<BrowserToolName, string> = {
   browser_read: 'Read a page: the screen and near it, a `ref` subtree, or `full`. Refs die when it navigates or he hands it back.',
   browser_find: 'Find words on a page: up to 20 lines with refs, cheaper than a full read.',
   browser_act:
-    'Steps in order, then what changed since your last read. `do`: click, double_click, right_click, hover (`ref` or `x`,`y`); type (`text` into `ref` or the focus); fill (`ref`, `text` replaces); press (`key`: Return, Tab; never a ⌘ or Ctrl chord, those are his); scroll (`deltaY` px, + is down); select (`ref`, `values`); upload (`ref`, `paths` in your own folders); dialog (`accept`, `text`: answers a later prompt); wait (`text`, `gone`, `url`, `ms` ≤ 10 s); back, forward, reload. A failed step stops the rest.',
+    'Steps in order, then what changed since your last read. `do`: click, double_click, right_click, hover (`ref` or `x`,`y`); type (`text` into `ref` or the focus); fill (`ref`, `text` replaces); press (`key`: Return, Tab; never a ⌘ or Ctrl chord, those are his); scroll (`deltaY` px, + is down); select (`ref`, `values`); upload (`ref`: a file field, its button or a drop zone; `paths` in your own folders); dialog (`accept`, `text`: answers a later prompt); wait (`text`, `gone`, `url`, `ms` ≤ 10 s); back, forward, reload. A failed step stops the rest.',
   browser_look: 'A picture of the page or one `ref`, only when words will not do (a canvas, a chart, a layout); then click by `x`,`y`.',
   browser_logs: 'Console lines and errors since your last call; `kinds` adds requests (method, status, address; no header or body).',
   browser_pages: 'Your pages: id, title, address, state, who drives, files saved. `close` closes one.',
