@@ -654,7 +654,7 @@ export function refineAction(value: { action: ComputerActionName } & Partial<Rec
 export const ComputerActionSchema = z.object(COMPUTER_ACTION_SHAPE).superRefine(refineAction)
 export type ComputerAction = z.infer<typeof ComputerActionSchema>
 
-/** The element indices an action names. */
+/** The element indices an action names; with `to`, its `element` is one of that other window's app (`to.pid`). */
 export function actionElements(action: Pick<ComputerAction, 'element' | 'start_element'>): number[] {
   return [action.element, action.start_element].filter((i): i is number => i !== undefined)
 }

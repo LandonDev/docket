@@ -148,6 +148,10 @@ describe('actionWords', () => {
     expect(words({ action: 'triple_click' })).toBe('triple-click at the cursor')
     expect(words({ action: 'middle_click', element: 14, text: 'shift' })).toBe('middle-click button "Save" with shift')
     expect(words({ action: 'left_click_drag', start_element: 14, coordinate: [1, 2] })).toBe('drag button "Save" to 1,2')
+    // the end is in another app's window: its number is never read in this one's book
+    expect(words({ action: 'left_click_drag', start_element: 14, element: 14, to_app: 'Safari' } as ComputerAction)).toBe('drag button "Save" into Safari ([14])')
+    const zone = { index: 14, line: 'button "Drop files here"' }
+    expect(actionWords({ action: 'left_click_drag', start_element: 14, element: 14, to_app: 'Safari' } as ComputerAction, ctx({ elementIn: () => zone }))).toBe('drag button "Save" into Safari (button "Drop files here")')
     expect(words({ action: 'mouse_move', element: 14 })).toBe('point at button "Save"')
     expect(words({ action: 'mouse_move', coordinate: [3, 4] })).toBe('point at 3,4')
     expect(words({ action: 'left_mouse_down' })).toBe('press the mouse button')

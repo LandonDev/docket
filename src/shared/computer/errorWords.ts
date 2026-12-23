@@ -10,7 +10,7 @@ import type { ComputerAction, ComputerError, ComputerErrorKind, ErrorReason } fr
 import { hostWords, localComputerPlatform, type ComputerPlatform } from './descriptions'
 import { noReadForTextLine } from './hostErrors'
 import { openItemName } from './words'
-import { heldBackText, isSecretStep } from './stepLines'
+import { dropApp, heldBackText, isSecretStep } from './stepLines'
 import { OS_APP_NAME } from '../appName'
 
 /** What the model asked for: its `app` and `window` strings and the step that failed. */
@@ -176,9 +176,14 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
       : !e.needed || e.needed === 'session'
       ? "this needs the session tier (the real pointer and keyboard); see the step's tier line"
       : `this needs the ${e.needed} tier, which this step may not use now; see the step's tier line`,
-  out_of_bounds: (e) => {
+  out_of_bounds: (e, ctx) => {
     const at = e.coordinate ? `${e.coordinate[0]},${e.coordinate[1]}` : 'that point'
     const space = e.space ? `the window's ${e.space.width}×${e.space.height} picture` : "the window's picture"
+    // a point past the window's edge was often another app's window (a file meant for a page): the step that goes there
+    const drag = ctx.action?.action === 'left_click_drag' && dropApp(ctx.action) === undefined
+    const carry = ctx.action?.action === 'mouse_move'
+    if (drag) return `${at} is outside ${space}; to drop in another app's window give to_app, with element or coordinate in that window`
+    if (carry) return `${at} is outside ${space}; aim inside it, or name the app whose window it is in`
     return `${at} is outside ${space}; aim inside it or take a new screenshot`
   },
   invalid_key: (_e, ctx) =>

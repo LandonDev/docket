@@ -24,21 +24,43 @@ export const STEP_SEPARATOR = ' · '
 /**
  * The thread's own marks on a step, beside the wire's fields (docs/computer-protocol.md "No secret in a record"):
  * `secret` keeps a type's, paste's or set_value's text out of every line, card and record; `code` asks the person
- * for a one-time code on a card, which the host types into the field (run.ts). Neither reaches the service.
+ * for a one-time code on a card, which the host types into the field (run.ts). `to_app` and `to_window` name the window
+ * a `left_click_drag` ends in, as the thread knows it; the host finds that app and sends its pid as `to` (§5.7). None
+ * of them reaches the service.
  */
 export interface StepMarks {
   secret?: boolean
   code?: boolean
+  to_app?: string
+  to_window?: string
 }
 const marksOf = (action: ComputerAction): StepMarks => action as ComputerAction & StepMarks
+
+/** The app whose window a drag ends in, as the thread named it; undefined for a step that stays in the call's own window. */
+export const dropApp = (action: ComputerAction): string | undefined => marksOf(action).to_app
+export const dropWindow = (action: ComputerAction): string | undefined => marksOf(action).to_window
+
+/** Whether a computer_act's or computer_batch's arguments hold a drag into another window. */
+export const dragsAway = (args: { to_app?: unknown; actions?: unknown }): boolean =>
+  args.to_app !== undefined || (Array.isArray(args.actions) && args.actions.some((a: { to_app?: unknown }) => a?.to_app !== undefined))
+
+/**
+ * The half of a step that lands in the call's own window. A drag into another window keeps only its start: its
+ * `element` and `coordinate` are the other window's, and read on this one they would name something else.
+ */
+export function ownHalf(action: ComputerAction): ComputerAction {
+  if (dropApp(action) === undefined) return action
+  const { element: _element, coordinate: _coordinate, ...rest } = action
+  return rest
+}
 
 /** A step the thread marked secret, or one whose text the person gives on a code card. */
 export const isSecretStep = (action: ComputerAction): boolean => marksOf(action).secret === true || marksOf(action).code === true
 
 /** A step as the service takes it: the thread's marks taken off. */
 export function wireAction<A extends ComputerAction>(action: A): A {
-  if (!('secret' in action) && !('code' in action)) return action
-  const { secret: _secret, code: _code, ...rest } = action as A & StepMarks
+  if (!('secret' in action) && !('code' in action) && !('to_app' in action)) return action
+  const { secret: _secret, code: _code, to_app: _toApp, to_window: _toWindow, ...rest } = action as A & StepMarks
   return rest as A
 }
 
@@ -158,7 +180,7 @@ export function stepTarget(action: ComputerAction, brief?: ElementBrief, resolve
     case 'mouse_move':
       return withMods(at ?? 'at the cursor')
     case 'left_click_drag':
-      return withMods(`${el(action.start_element) ?? point(action.start_coordinate)} to ${at}`)
+      return withMods(`${el(action.start_element) ?? point(action.start_coordinate)} to ${at}${dropApp(action) !== undefined ? ` in ${dropApp(action)}` : ''}`)
     case 'scroll':
       return withMods(`${action.scroll_direction} ${action.scroll_amount}${at ? ` on ${at}` : ''}`)
     case 'type':
@@ -221,6 +243,13 @@ export function untilWords(action: Pick<ComputerAction, 'until' | 'named'>): str
 export const WAIT_UNTIL_IN_BATCH = 'wait with until runs alone: send it as computer_act, after the batch.'
 /** A service that does not speak `wait-until`: an older Mac service, the Windows service, the box's browser (§7.1). */
 export const WAIT_UNTIL_UNSERVED = "this computer's service cannot wait for a thing yet. Use wait without until: it waits for the window to settle."
+
+/** A service that does not speak `drag-to`: an older Mac service, the Windows service, the box's browser (§5.7). */
+export const DRAG_TO_UNSERVED =
+  "refused: this computer cannot drag into another app's window. To give a web page a file, open the page with browser_open and send an upload step, or press the page's own choose-file button and pick the file."
+/** A job's thread, and a drop that would wait for his press: a held act is one window's, and this one has two. */
+export const DRAG_TO_HELD =
+  "refused: a drag into another app's window cannot be kept for the owner's press, so nothing was dropped. Do not reach the same effect another way; say what is ready to go and carry on with the rest."
 
 /** The row's held line while a `wait` with `until` runs: `Waiting until "Signed in" shows, up to 2m`. */
 export function waitingUntilLine(action: Pick<ComputerAction, 'until' | 'named' | 'duration'>): string {

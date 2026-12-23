@@ -61,8 +61,10 @@ export const PER_VERB_DESCRIPTION_MAX = 400
  * save_as and its two fields (§26) joined computer_act and every batch step: about 300 more.
  * wait's until (§7.1) on computer_act, and one line on computer_observe: about 330 more (2026-12-08), cua's box
  * listing 15,822. A mode of wait, where a new action would have added its name to every step's list as well.
+ * to_app and to_window (§5.7) on computer_act and every batch step: about 270 more (2026-12-23), where a step of its
+ * own for a drag into another window would have cost as much again.
  */
-export const TOOLS_LIST_MAX = 15_900
+export const TOOLS_LIST_MAX = 16_200
 
 // ── the tools ───────────────────────────────────────────────────────────
 
@@ -141,7 +143,9 @@ export type FieldKey =
   | 'result.cancel'
   | 'secret'
   | 'code'
-  | ActionParam
+  | 'to_app'
+  | 'to_window'
+  | Exclude<ActionParam, 'to'>
 
 const ANTHROPIC_FIELDS: Record<FieldKey, string> = {
   app: 'App name or bundle id from computer_apps. An installed app starts in the background if it is not running.',
@@ -168,6 +172,8 @@ const ANTHROPIC_FIELDS: Record<FieldKey, string> = {
   duration:
     'Seconds. wait: max time for the window to settle; ends sooner if settled. hold_key: key hold time. Clicks: button hold time. left_click_drag: how long the move takes.',
   dwell: 'left_click_drag: seconds the pointer rests over the drop point before letting go.',
+  to_app: "left_click_drag: the app it ends in, as a file from Finder onto a page. element or coordinate is then in that app's window.",
+  to_window: "to_app's window, as window.",
   value: 'set_value: the new value, which replaces the old.',
   name: 'perform: an action word the element lists after "actions:", or one its role does by default: expand, collapse, increment, decrement, raise (a window, from the Dock too).',
   range: 'select_text: [start, end] in UTF-16 units, instead of text.',
@@ -217,7 +223,7 @@ const PER_VERB: Record<ComputerActionName, string> = {
   middle_click: 'Middle-clicks an element, or a point. element or coordinate; text holds modifiers.',
   double_click: 'Double-clicks an element, or a point. element or coordinate; text holds modifiers.',
   triple_click: 'Triple-clicks an element, or a point, to select a line. element or coordinate; text holds modifiers.',
-  left_click_drag: 'Drags from start_element or start_coordinate to element or coordinate, in one step that never leaves the button down; text holds modifiers. duration paces the move and dwell rests over the drop, for lists that need them.',
+  left_click_drag: 'Drags from start_element or start_coordinate to element or coordinate, in one step that never leaves the button down; text holds modifiers. duration paces the move and dwell rests over the drop. to_app and to_window end it in another window, such as a file from Finder onto a page.',
   mouse_move: 'Moves the pointer over an element or a point, to show its hover state. element or coordinate.',
   left_mouse_down: 'Presses the mouse button where the pointer is, for a drag in steps.',
   left_mouse_up: 'Lets go of the mouse button where the pointer is, whoever pressed it.',

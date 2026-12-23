@@ -76,7 +76,7 @@ import { isFormsUrl } from '@shared/work/msforms'
 import { computerActStays } from '@shared/work/leaves'
 import { OS_APP_NAME } from '@shared/appName'
 import { CODE_LINES, codeCardTitle, type CodeCardInput } from '@shared/computer/codeCard'
-import { WAIT_UNTIL_IN_BATCH, WAIT_UNTIL_UNSERVED, waitingUntilLine, type StepMarks } from '@shared/computer/stepLines'
+import { DRAG_TO_HELD, DRAG_TO_UNSERVED, WAIT_UNTIL_IN_BATCH, WAIT_UNTIL_UNSERVED, dragsAway, dropApp, dropWindow, ownHalf, waitingUntilLine, type StepMarks } from '@shared/computer/stepLines'
 import { askForCode } from './codeAsk'
 import { parseElementLine, parseObservation } from '@shared/computer/observation'
 
@@ -677,8 +677,13 @@ async function runChecked(
   const readFocus = app()?.book.focused ?? null
 
   // read first: an element, or text, needs a read of the app in this thread
+  // (a drag into another app's window names its end in that app's read, asked for below)
   const named =
-    tool === 'computer_observe' ? (args.element !== undefined ? [args.element as number] : []) : steps.flatMap(actionElements)
+    tool === 'computer_observe' ? (args.element !== undefined ? [args.element as number] : []) : steps.map(ownHalf).flatMap(actionElements)
+  for (const s of steps) {
+    const to = dropApp(s)
+    if (to !== undefined && s.element !== undefined && !lookupApp(t, to)) return refused('no_observation', noObservationLine(s.element, to))
+  }
   // (a call the owner pressed reads the window itself and finds its targets again, below: the thread's session may have closed since it was held)
   if (!ctx.pressed && named.length && !app()) return refused('no_observation', noObservationLine(named[0], args.app!))
   if (!ctx.pressed && steps.some((s) => s.action === 'type' || s.action === 'paste') && !app()) return refused('no_observation', noReadForTextLine(args.app!))
@@ -771,6 +776,7 @@ async function runChecked(
       window: tab?.window ?? args.window ?? a?.window?.title ?? null,
       ...(tab ? { tab: tab.title } : {}),
       element: (i) => a?.book.brief(i) ?? null,
+      elementIn: (query, i) => lookupApp(t, query)?.book.brief(i) ?? null,
       maskText: hostNeed !== null
     }
   }
@@ -801,7 +807,7 @@ async function runChecked(
     const bundleId = app()?.bundleId ?? null
     const session = steps.some(
       // a step with an ax route tries it first (§24.1): the card claims the session tier only for one without
-      (a) => sendsInput(a) && ((host.verdicts.needsSession(bundleId, a) && !mayRunAtAx(a)) || (a.action === 'perform' && a.name === 'raise'))
+      (a) => sendsInput(a) && (dropApp(a) !== undefined || (host.verdicts.needsSession(bundleId, a) && !mayRunAtAx(a)) || (a.action === 'perform' && a.name === 'raise'))
     )
     // a step whose class needs the app in front says so; an Allow covers the hold (§26.6)
     const front =
@@ -889,6 +895,25 @@ async function runChecked(
     return await withReader(() => send(method, params))
   }
 
+  /**
+   * A drop in a job's thread, judged on the window it lands in as text put there would be: a Forms page and another
+   * machine's screen are refused, and one the hold would keep (a document others edit, a command line) is not made,
+   * since a held act is one window's. Null when the drop may go on.
+   */
+  const dropHeld = async (app: { pid: number; bundleId: string | null; name: string }, window: { title: string } | { id: number } | undefined): Promise<ComputerToolOutcome | null> => {
+    const obs = await call('state.get', {
+      session: t.serviceSession, app: { pid: app.pid }, ...(window ? { window } : {}), launch: false, tabs: 'background', mode: 'full', geometry: true, screenshot: 'never', wait: COMPUTER_WAIT.observe
+    })
+    const st = [...t.apps.values()].find((a) => a.pid === app.pid)
+    if (st) st.needsFull = true
+    const screen = screenOfObservation(obs.text, { bundleId: app.bundleId, name: app.name })
+    if (!screen) return refusal(HELD_UNREAD)
+    if (formsPageHost(screen)) return refusal(FORMS_STEP_REFUSED)
+    if (mirrorPage(screen)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
+    const read = readOutward([{ action: 'paste', text: 'file' }], screen)
+    return read && !stays(read, null) ? refusal(DRAG_TO_HELD) : null
+  }
+
   const errCtx: ErrorContext = {
     app: args.app ?? (typeof args.launch === 'string' ? args.launch : undefined),
     window: args.window,
@@ -947,6 +972,26 @@ async function runChecked(
     note.person = person
     const offLimits = refusedTarget(pin.app, steps.some(sendsInput) ? 'act' : 'read', process.pid, work)
     if (offLimits) return refusalOf(offLimits)
+    // §5.7: a drag that ends in another app's window acts there too, so that app is found and judged as the call's own
+    if (dragsAway(args)) {
+      if (host.service.serves?.('drag-to') !== true) return refusal(DRAG_TO_UNSERVED)
+      for (const [i, s] of steps.entries()) {
+        const query = dropApp(s)
+        if (query === undefined) continue
+        const end = await pinApp(host, query, call, t.serviceSession, work)
+        if ('line' in end) return refusalOf(end.line)
+        const barred = refusedTarget(end.app, 'act', process.pid, work)
+        if (barred) return refusalOf(barred)
+        const title = dropWindow(s)
+        const used = lookupApp(t, query)?.window
+        const window = title !== undefined ? { title } : used ? { id: used.id } : undefined
+        steps[i] = { ...s, to: { pid: end.app.pid, ...(window ? { window } : {}) } }
+        if (work) {
+          const held = await dropHeld(end.app, window)
+          if (held) return held
+        }
+      }
+    }
     if (coded) {
       const asked = await askCodeCard(host, t, ctx, args, pin.app.pid, signal, holding)
       if ('line' in asked) return refusal(asked.line)
@@ -1072,11 +1117,12 @@ async function runChecked(
         // book knows only as of the thread's last read; and an app this thread never read has no book at all.
         // And a step that names an element the book lacks (one the host's own reads numbered and the model never saw)
         // is judged from a fresh read too: nothing acts on a control the host has not read.
-        const unread = !!screen && steps.some((s) => actionElements(s).some((i) => !screen!.elements.has(i)))
+        const own = steps.map(ownHalf)
+        const unread = !!screen && own.some((s) => actionElements(s).some((i) => !screen!.elements.has(i)))
         // Explorer and Task Manager own the boxes that run what is typed: their window's title is read now, never the book's
         const runBoxApp = RUN_BOX_EXES.includes(identity.bundleId?.toLowerCase() ?? '')
         // A browser's page is read now, never the book's: its address says whether the tab is on Forms now
-        if (acting && (!screen || unread || runBoxApp || isBrowserApp(identity) || needsFreshRead(steps, pointer, identity))) {
+        if (acting && (!screen || unread || runBoxApp || isBrowserApp(identity) || needsFreshRead(own, pointer, identity))) {
           const obs = await fresh(false)
           const now = obs ? screenOfObservation(obs.text, identity) : null
           // Never judged against a stale book or an empty screen: a read that failed holds nothing back, so nothing runs.
@@ -1090,10 +1136,11 @@ async function runChecked(
         if (acting && screen && namedKeysUnplaced(steps, screen)) return refusal(HELD_UNPLACED)
         // a fresh read carries its window's title, which tells the Run box and Task Manager's "Create new task" from the rest of their apps (consoleRead)
         // his code going into the field he was shown is his own act: nothing of it is held, and no copy of it kept
-        const read = acting && !coded ? readOutward(steps, screen, pointer) : null
+        const read = acting && !coded ? readOutward(own, screen, pointer) : null
         flag = askedFlag(given, !!screen && uploadSends(screen) !== null)
         if ((read || flag) && !stays(read, flag?.kind ?? null)) {
           // Kept for the owner's press: nothing of the call runs.
+          if (dragsAway(args)) return refusal(DRAG_TO_HELD)
           const rerun = ctx.rerun
           // A thread of another host (a box thread on this Mac) keeps its acts in its own host's Outbox; one whose host
           // cannot, or with no hold set here, has nothing to keep it: refused before anything more is read.
@@ -1156,7 +1203,7 @@ async function runChecked(
         const notAllowed = await askCard()
         if (notAllowed) return notAllowed
         // Where this call leaves the pointer: a later press with no target of its own lands there.
-        t.pointer = pointerAfter(steps, pointer)
+        t.pointer = pointerAfter(own, pointer)
       }
     }
     const a = app()
@@ -1170,7 +1217,8 @@ async function runChecked(
     /** the window the thread had bound before the call followed one */
     const original = a?.window ? { ...a.window } : null
     const expectFocus = steps.length ? a?.book.focused ?? undefined : undefined
-    const epoch = a?.epoch
+    const epoch = a?.epoch ?? steps.map((s) => (dropApp(s) !== undefined ? lookupApp(t, dropApp(s)!)?.epoch : undefined)).find((e) => e !== undefined)
+    const namesElement = named.length > 0 || steps.some((s) => actionElements(s).length > 0)
     const windowOf = (useBound: boolean): TargetBase['window'] =>
       followed ?? readOne ?? pinned ?? (args.window ? { title: args.window } : bound && useBound ? bound : undefined)
     const target = (useBound = true): TargetBase => {
@@ -1180,7 +1228,7 @@ async function runChecked(
         app: { pid: pin.app.pid },
         ...(window ? { window } : {}),
         launch: false,
-        ...((named.length || expectFocus !== undefined) && epoch ? { epoch } : {}),
+        ...((namesElement || expectFocus !== undefined) && epoch ? { epoch } : {}),
         // "Slow apps": an app seen slow waits longer from its first question, where the service speaks it
         ...(host.service.serves?.('ax-timeout') === true && host.verdicts.isSlow(pin.app.bundleId) ? { axTimeoutMs: AX_WALK.slowTimeoutMs } : {})
       }
@@ -1240,18 +1288,23 @@ async function runChecked(
       if (!asked.has(error.which)) notes.push(`${error.which === 'screenRecording' ? 'Screen Recording' : 'Accessibility'} is off: ${PERMISSION_SWITCH[error.which]}`)
       askOnce(error.which)
     }
+    /** The app a read is of, as the call named it: a call that ends with a drag into another app's window reads that window. */
+    const readOf = (obs: Observation): string => {
+      const to = obs.app.pid === pin.app.pid ? undefined : steps.find((s) => s.to?.pid === obs.app.pid)
+      return (to && dropApp(to)) ?? args.app!
+    }
     /** The model will not see the observation just taken: that app's next read is full. */
-    const discarded = (): void => {
-      const st = app()
-      if (st) {
-        st.needsFull = true
-        st.book.focused = readFocus
-      }
+    const discarded = (obs?: Observation): void => {
+      const query = obs ? readOf(obs) : args.app!
+      const st = lookupApp(t, query)
+      if (!st) return
+      st.needsFull = true
+      if (query === args.app) st.book.focused = readFocus
     }
     const take = async (obs: Observation | undefined): Promise<void> => {
       if (!obs) return
       note.observation = obs
-      remember(t, args.app!, obs)
+      remember(t, readOf(obs), obs)
       noteMissing(obs.shotError)
       if (obs.shot) await land(obs.shot, 'observation', 'observation')
     }
@@ -1327,9 +1380,9 @@ async function runChecked(
     const actions: ComputerAction[] = steps
     /** An observation the model will not see: the book takes it, and that app's next read is full. */
     const drop = (obs: Observation): void => {
-      const focused = app()?.book.focused ?? null
-      remember(t, args.app!, obs)
-      const st = lookupApp(t, args.app!)!
+      const focused = lookupApp(t, readOf(obs))?.book.focused ?? null
+      remember(t, readOf(obs), obs)
+      const st = lookupApp(t, readOf(obs))!
       st.book.focused = focused
       st.needsFull = true
     }
@@ -1351,6 +1404,7 @@ async function runChecked(
       },
       call,
       appOf: app,
+      readsFull: (last) => (last.to && dropApp(last) !== undefined ? (lookupApp(t, dropApp(last)!)?.needsFull ?? true) : app()?.needsFull === true),
       drop,
       gateCtx,
       wordsOf: (a) => actionWords(a, titleCtx()),
@@ -1399,7 +1453,7 @@ async function runChecked(
     const out = outcomeOf(actions, result, shots, result.hostLines, errCtx, person)
     if (result.requestLine) return { ...out, body: result.requestLine, isError: true }
     const stoppedLine = abortedLine(signal)
-    if (stoppedLine && result.observation) discarded()
+    if (stoppedLine && result.observation) discarded(result.observation)
     if (!stoppedLine && pressedOn && ctx.pressed?.confirm && result.steps.every((s) => s.status === 'ok')) {
       const confirmed = await confirmOpened(host, t, ctx, args, pressedOn, ctx.pressed.confirm, { pid: pin.app.pid, identity: { bundleId: pin.app.bundleId, name: pin.app.name } }, windowOf(true), followed !== null, call, signal)
       if (confirmed) return { ...out, steps: [...out.steps, ...notes, ...confirmed.steps], shots: [...out.shots, ...confirmed.shots], ...(confirmed.body ? { body: confirmed.body } : {}), isError: out.isError || confirmed.isError }
@@ -1699,6 +1753,8 @@ interface ActionsRun {
   follow: (opened: { id: number; title: string }) => void
   call: <M extends ComputerMethod>(method: M, params: ComputerParams<M>) => Promise<ComputerResult<M>>
   appOf: () => AppState | undefined
+  /** whether the read that closes a request ending with this step is full: its app's last one never reached the thread */
+  readsFull: (last: ComputerAction) => boolean
   drop: (obs: Observation) => void
   /** the gate's context for the call's current app and window */
   gateCtx: (classes: ActionClass[]) => TierGateContext
@@ -1797,7 +1853,8 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
     if (!sendsInput(a)) continue
     // the verdict alone says session, or front where the call did not offer it (§26.6)
     const needed =
-      !admitted.session && host.verdicts.needsSession(bundleOf(), a)
+      // (a drag into another window goes by the pointer alone, §5.7)
+      !admitted.session && (a.to || host.verdicts.needsSession(bundleOf(), a))
         ? 'session'
         : served && !admitted.front && host.verdicts.needsFront(bundleOf(), a)
           ? 'front'
@@ -1908,7 +1965,8 @@ async function runActions(host: RunHost, run: ActionsRun): Promise<StepsResult &
           opened = true
         }
       const appName = r.observation?.app.name ?? run.appOf()?.name
-      for (const [k, s] of r.steps.entries()) host.verdicts.learn(r.observation?.app.bundleId ?? bundleOf(), seg.actions[k], s, appName)
+      // (a drag into another window says nothing of how the app takes one of its own)
+      for (const [k, s] of r.steps.entries()) if (!seg.actions[k].to) host.verdicts.learn(r.observation?.app.bundleId ?? bundleOf(), seg.actions[k], s, appName)
       for (const s of r.steps) if (s.status === 'ok' && s.tier === 'session') gate.ran?.(gateCtx(classes), s.session)
       const fell = admitted.front ? r.steps.findIndex((s, k) => mayFall(at + k, s, r.steps.slice(k + 1))) : -1
       if (fell >= 0) {
@@ -2044,7 +2102,7 @@ async function runSegment(
   last: boolean,
   { ignored, expectFocus, tabsAny, prior, waits }: SegmentOptions
 ): Promise<StepsResult> {
-  const observe = last ? { mode: run.appOf()?.needsFull ? ('full' as const) : ('auto' as const), screenshot: shotPolicy(run.args.screenshot) } : { mode: 'none' as const }
+  const observe = last ? { mode: run.readsFull(actions[actions.length - 1]) ? ('full' as const) : ('auto' as const), screenshot: shotPolicy(run.args.screenshot) } : { mode: 'none' as const }
   const wait = last ? COMPUTER_WAIT.action : COMPUTER_WAIT.step
   const extras = (allowed: Tier[]) => ({
     // the service picks the ax rows for the steps that went in at ax (§27.3)
@@ -2091,7 +2149,7 @@ function needsKeyWindowFront(host: RunHost, bundleId: string | null, a: Computer
 async function probeOnce(host: RunHost, run: ActionsRun, actions: ComputerAction[]): Promise<void> {
   const a = run.appOf()
   if (!a?.bundleId || !host.verdicts.needsProbe(a.bundleId)) return
-  if (!actions.some((x) => sendsInput(x) && !COMPUTER_ACTIONS[x.action].axOnly)) return
+  if (!actions.some((x) => sendsInput(x) && !COMPUTER_ACTIONS[x.action].axOnly && !x.to)) return
   if (host.service.permissions()?.accessibility === false) return
   try {
     const report = await run.call('input.probe', { session: run.session, app: { pid: a.pid }, ...(a.window ? { window: { id: a.window.id } } : {}) })

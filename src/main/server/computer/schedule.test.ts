@@ -397,6 +397,23 @@ describe('restore', () => {
     expect(w.restores).toEqual([{}])
   })
 
+  it('none while a button pressed in the background is carried into another app, then one after its up', async () => {
+    const { w, s } = setup()
+    w.idleFor(200_000)
+    const all: Tier[] = ['ax', 'process', 'session']
+    await s.run(runOf(w, 't1', all, [{ action: 'left_mouse_down' }]), async () => single(ok('left_mouse_down', 'process')))
+    expect(s.admitted(ctxOf(w))).toBe(false)
+    await s.run(runOf(w, 't1', all, [{ action: 'mouse_move', coordinate: [5, 5] }]), async () => single(ok('mouse_move', 'session')))
+    expect(w.restores).toEqual([])
+    expect(s.admitted(ctxOf(w))).toBe(true)
+    await s.run(runOf(w, 't1', all, [{ action: 'left_mouse_up' }]), async () => single(ok('left_mouse_up', 'session')))
+    expect(w.restores).toEqual([{}])
+    // with no button down a move of the pointer holds nothing
+    await s.run(runOf(w, 't1', all, [{ action: 'mouse_move', coordinate: [5, 5] }]), async () => single(ok('mouse_move', 'session')))
+    expect(s.admitted(ctxOf(w))).toBe(false)
+    expect(w.restores).toEqual([{}, {}])
+  })
+
   it('a Stop with a button held restores and lets the slot go', async () => {
     const { w, s } = setup()
     w.idleFor(200_000)
