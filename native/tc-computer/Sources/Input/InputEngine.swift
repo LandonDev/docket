@@ -26,7 +26,7 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
     /// the listen-only key monitor its quiet wait reads (§26.5), on while any computer session is open
     let keys = KeyMonitor()
     private let sweeper: DispatchSourceTimer
-    /// the window each held button went down in, for a move that takes it into another app's (§5.7)
+    /// the window each held button went down in, for a move that takes it into another app's (§5.4)
     private let pressed = PressedWindows()
 
     public init(clipboardLock: MacLock, sessionLock: MacLock,
@@ -556,7 +556,7 @@ public final class InputEngine: InputPerforming, @unchecked Sendable {
         return InputOutcome(tier: tier, via: nil, clipboard: nil, cursor: cursor, session: change, lastInputAt: last, clickAt: clickAt)
     }
 
-    /// A step whose drag starts in one window and goes into another (§5.7): the whole drag, or the move and the up of
+    /// A step whose drag starts in one window and goes into another (§5.4): the whole drag, or the move and the up of
     /// one made in steps.
     private func crossWindows(_ action: ComputerAction, target: InputTarget, modifiers: Modifiers) throws -> InputOutcome {
         let heldIn = target.heldIn

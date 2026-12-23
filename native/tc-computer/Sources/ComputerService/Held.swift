@@ -75,7 +75,7 @@ final class HeldInput: @unchecked Sendable {
     /// The session that holds input on `pid`.
     func session(holding pid: Int32) -> String? { lock.withLock { holds[pid]?.session } }
 
-    /// The pid another app's left button is held down in by `session`, besides `pid` itself (§5.7).
+    /// The pid another app's left button is held down in by `session`, besides `pid` itself (§5.4).
     func button(of session: String, besides pid: Int32) -> Int32? {
         lock.withLock {
             if holds[pid]?.kinds.contains(.button) == true { return nil }

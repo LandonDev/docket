@@ -61,7 +61,7 @@ export const PER_VERB_DESCRIPTION_MAX = 400
  * save_as and its two fields (§26) joined computer_act and every batch step: about 300 more.
  * wait's until (§7.1) on computer_act, and one line on computer_observe: about 330 more (2026-12-08), cua's box
  * listing 15,822. A mode of wait, where a new action would have added its name to every step's list as well.
- * to_app and to_window (§5.7) on computer_act and every batch step: about 270 more (2026-12-23), where a step of its
+ * to_app and to_window (§5.4) on computer_act and every batch step: about 270 more (2026-12-23), where a step of its
  * own for a drag into another window would have cost as much again.
  */
 export const TOOLS_LIST_MAX = 16_200

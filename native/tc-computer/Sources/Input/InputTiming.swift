@@ -15,7 +15,7 @@ public enum InputTiming {
     public static let dragSteps = 12
     public static let dragMs = 180
     /// a drag's first moves stay this close to its start, so the app picks up what was pressed: Finder takes the
-    /// item under the pointer when the drag begins, not under the press (macOS 27, §5.7)
+    /// item under the pointer when the drag begins, not under the press (macOS 27, §5.4)
     public static let dragTakeSteps = 4
     public static let dragTakeStepPt = 2.0
     public static let dragTakeStepMs = 10

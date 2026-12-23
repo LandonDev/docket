@@ -331,7 +331,7 @@ public func planRoutes(_ action: ComputerAction, element: ElementFacts?, facts: 
     if let held, postsEvents(action.action) {
         return tiers.contains(held) ? .runs([RouteStep(held, .events)], needed: nil, menu: nil) : .needs(held, menu: nil)
     }
-    // a drag into another window: what is dragged crosses by the real pointer alone (§5.7)
+    // a drag into another window: what is dragged crosses by the real pointer alone (§5.4)
     if action.to != nil { return tiers.contains(.session) ? .runs([RouteStep(.session, .events)], needed: nil, menu: nil) : .needs(.session, menu: nil) }
     let allowed = Set(tiers.filter { tierRank[$0] != nil })
     var disabled: [String]?
