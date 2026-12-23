@@ -121,7 +121,7 @@ describe("the host's origin on a LifeOS tool", () => {
   })
 })
 
-/** With no rule of his, a tool its server lists as read-only runs; every other is held, and a rule he set stands (F-default-allow.md row 9). */
+/** With no rule of his, a tool its server lists as read-only and not destructive runs; every other is held, and a rule he set stands. */
 describe('an add-on tool he has not ruled on', () => {
   const row = { id: 'ad2', name: 'Linear', enabled: true, workspaceId: null, spec: { transport: 'stdio', command: 'linear-mcp', args: [] } } as unknown as AddonRow
   const tool = (name: string): AddonTool => ({ name, exposed: name, description: name, inputSchema: { type: 'object' } })
@@ -139,9 +139,9 @@ describe('an add-on tool he has not ruled on', () => {
   } as unknown as CatchDeps)
   const peek = (name: string) => gate.peek({ row, tool: name, sessionId: 't1', work: true })
 
-  it('runs a read-only tool and holds the rest: one that writes, one the server calls open-world or destructive, one it no longer lists', () => {
-    expect(peek('list_issues')).toBe('run')
-    for (const name of ['create_issue', 'search', 'wipe', 'gone']) expect(peek(name), name).toBe('hold')
+  it('runs a read-only tool, open-world or not, and holds the rest: one that writes, one the server calls destructive, one it no longer lists', () => {
+    for (const name of ['list_issues', 'search']) expect(peek(name), name).toBe('run')
+    for (const name of ['create_issue', 'wipe', 'gone']) expect(peek(name), name).toBe('hold')
   })
 
   it('lets his own server on its sign-in run as his own servers do, but for a send and a rule he set', () => {

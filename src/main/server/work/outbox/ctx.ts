@@ -7,7 +7,7 @@ import { errorResult } from '../../addons/downstream'
 import type { AddonCallResult } from '../../addons/addonWire'
 import { fencedSession } from '@shared/work/ids'
 import { addonScopeOf, LINKED_SCOPE, linkedScopeOf, REPO_SCOPE, repoOfScope, visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
-import { configureLifeosRow, specDigest } from '../../addonStore'
+import { canonical, configureLifeosRow, specDigest } from '../../addonStore'
 import { configureComputerHold, heldComputer, HELD_STALE, type HeldComputerCall } from '../../computer/run'
 import type { ComputerToolOutcome } from '../../computer/result'
 import type { CtxPart } from '../ctx'
@@ -15,7 +15,7 @@ import { lifeosAddress, lifeosSeamsFor } from '../lifeos/ctx'
 import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
 import { asJob, jobById, plainJobsOf, pressOnlyLine, scopeFactsOf, workAddonScope, WORK_ORPHAN, type JobHint } from '../scope'
 import { rowOf } from '../sessionRow'
-import { addonCallKind, makeAddonGate, sealAddonMatcher, stampOrigin } from './catch'
+import { addonCallKind, makeAddonGate, sealAddonMatcher, stampOrigin, type AddonCallPayload } from './catch'
 import { registerHeldKinds } from './move'
 import { ActKinds, ActNotSent, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
@@ -27,7 +27,7 @@ import { addonTouch } from '../working'
 import { WorkspaceServers } from './workspaceServers'
 import { HeldStore, HELD_TABLE } from './store'
 import { heldKey, syncTells, tellHeld, type TellsDeps } from './tells'
-import { heldLine } from './words'
+import { heldLine, RAN_SINCE, ranSinceNote } from './words'
 import { OutboxRequests } from './requests'
 import { hisZone } from '../clock'
 
@@ -181,6 +181,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   // ── the catch on every add-on call ──────────────────────────────────
   const addons: RuleAddons | null = deps.addons ?? null
   let farLifeos: OutboxHost['farLifeos']
+  let runsNow: ((item: OutboxItem) => Promise<boolean>) | undefined
   if (addons && deps.addonHost) {
     // An unknown run is stamped as it is, so a LifeOS draft from such a thread takes no grant either (milestone 50's hold re-review, 13).
     const origin = (sessionId: string, of?: JobHint): LifeosOrigin | null => {
@@ -278,12 +279,31 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       if (job?.home) await servers.refresh(job)
     } })
     farLifeos = (row, tool, args, origin, signal) => door.ungated(row.id, tool, stampOrigin(addons, { row, tool, args }, () => origin), { signal })
-    // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
     deps.addonHost.observe((call, result) => {
-      if (!call.work || !call.sessionId || !isLifeosRow(addons, call.row, mcpUrl())) return
-      const report = addonTouch(call.tool, result)
-      if (report) ctx.working.touch(call.sessionId, report)
+      const { sessionId } = call
+      if (!sessionId) return
+      if (isLifeosRow(addons, call.row, mcpUrl())) {
+        // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
+        const report = call.work ? addonTouch(call.tool, result) : null
+        if (report) ctx.working.touch(sessionId, report)
+      } else if (!result.isError && (call.work || (call.row.workspaceId !== null && isWorkScope(call.row.workspaceId)))) {
+        // The same call its thread left waiting has now run with no press (his rule or the default lets it): that item
+        // is put away, never sent, and the thread hears it in one line.
+        const args = canonical(call.args)
+        const same = (p: AddonCallPayload): boolean => p.addonId === call.row.id && p.tool === call.tool && canonical(p.arguments) === args
+        const away = requests.supersede(sessionId, 'addon.call', RAN_SINCE, (p) => same(p as AddonCallPayload))
+        for (const row of away) deps.registry.whisper(row.sessionId!, ranSinceNote(row))
+        if (away.length) requests.sweep()
+      }
     })
+    // Whether a call that waits would run if its thread made it again now: its card is not worth his press (requests.ts).
+    runsNow = async (item) => {
+      const p = item.payload as AddonCallPayload
+      const row = addons.get(p.addonId)
+      if (!row?.enabled || !item.sessionId || specDigest(row.spec) !== p.specDigest) return false
+      const access = await authorize(item.sessionId, row, p.tool, true).catch(() => null)
+      return !!access && gate.peek({ row, tool: p.tool, args: p.arguments, work: true, sessionId: item.sessionId, ...access }) === 'run'
+    }
     kinds.register(addonCallKind({ addons, async check(row, tool, sessionId) {
       if (!sessionId) throw new ActStale('The thread is no longer available.')
       const access = await authorize(sessionId, row, tool, true).catch(() => {
@@ -411,7 +431,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     atHome: async (sessionId, scope) => (await import('../lifeos/far')).waitingAtHome(ctx, deps.registry, sessionId, scope),
     // Its undecorated row (work/sessionRow.ts): `get` decorates a Work root, whose outcome reads the open requests, so a
     // request's placement read through it began the records' read again down to the stack's end (J82, 2026-12-03).
-    alive
+    alive,
+    ...(runsNow ? { runsNow } : {})
   })
   // A request whose items were all decided elsewhere ends at once.
   outbox.onDecided(() => requests.sweep())

@@ -15,7 +15,7 @@ import type { ActKindDef, WorkCtx, WorkModule } from '../modules'
 import { callRefusalOf } from '../narrowing'
 import { ActNotSent, ActStale } from './kinds'
 import { textOf, type Outbox } from './outbox'
-import { isLifeosRow, effectiveRule, toolDigest, type RuleAddons } from './rules'
+import { effectiveRule, hintsNow, isLifeosRow, toolDigest, type RuleAddons } from './rules'
 import type { HeldStore } from './store'
 import { autoLine, grantedLine, heldLine, REFUSED_NO_HOLD, REFUSED_OFF } from './words'
 
@@ -27,19 +27,18 @@ import { autoLine, grantedLine, heldLine, REFUSED_NO_HOLD, REFUSED_OFF } from '.
  *
  *  - A code thread's call runs, as before Work, but for an add-on a job owns, which a plain thread in that job's repo
  *    has beside its own (addons/scope.ts `REPO_SCOPE`): that is held as in the job's own threads.
- *  - A Work thread's call runs only when the owner set that tool to Runs.
- *    Set to Off it is refused. Anything else, a tool nobody reviewed
- *    included, is held: the row is written, the model is told so in the
- *    tool's own answer, and the turn goes on. Nothing reaches the server
- *    until his press.
+ *  - A Work thread's call runs when the owner set that tool to Runs, or,
+ *    with no rule of his, when its server lists it as read-only and not
+ *    destructive (`suggestedRule`). Set to Off it is refused. Anything
+ *    else is held: the row is written, the model is told so in the tool's
+ *    own answer, and the turn goes on. Nothing reaches the server until
+ *    his press.
  *  - The LifeOS add-on is never held here: its key cannot send and LifeOS
  *    holds its own drafts. The host stamps where a draft came from into its
  *    arguments, over anything the model put there, for every thread that
  *    calls it (a code thread of a linked workspace too).
- *  - The host's own call with no thread behind it (a watch) runs only a
- *    tool set to Runs.
- *
- * A server's hints decide none of this.
+ *  - The host's own call with no thread behind it (a watch) runs under the
+ *    same rule, and is refused where a thread's would be held.
  */
 
 /** LifeOS tools that take the origin of what they make. A tool whose listed input has an `origin` field takes it too. */
@@ -57,7 +56,7 @@ export const AddonCallPayloadSchema = z.object({
   specDigest: z.string(),
   /** the tool as the server listed it when the call was held (rules.ts `toolDigest`): carried out, and granted, only while it is listed the same */
   toolDigest: z.string().optional(),
-  /** what the server said of the tool, for the view; never decisive */
+  /** what the server said of the tool when the call was held, for the view */
   hints: z.record(z.string(), z.unknown()).optional()
 })
 export type AddonCallPayload = z.infer<typeof AddonCallPayloadSchema>
@@ -155,11 +154,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
   const worksRow = (row: AddonRow): boolean => (row.workspaceId === null ? (deps.addons.workMarks(row.id)?.forWork ?? false) : deps.isWorkScope(row.workspaceId))
 
   /** Whether the add-on lists this tool now with the hints of a read-only one (`suggestedRule`): what runs with no rule of his. */
-  const readOnlyListed = (row: AddonRow, tool: string): boolean => {
-    const listed = deps.addons.tools(row.id)?.tools.find((t) => t.name === tool)
-    if (!listed) return false
-    return suggestedRule({ ...(listed.readOnly !== undefined ? { readOnly: listed.readOnly } : {}), ...deps.addons.toolHints(row.id)[tool] }) === 'runs'
-  }
+  const readOnlyListed = (row: AddonRow, tool: string): boolean => suggestedRule(hintsNow(deps.addons, row.id, tool)) === 'runs'
   const judge = (call: Omit<GatedCall, 'args'>, args: Record<string, unknown> | undefined): Judged => {
     const run: Judged = { verdict: 'run', why: 'rule', lifeos: false }
     const lifeos = isLifeosRow(deps.addons, call.row, deps.mcpUrl())
@@ -182,7 +177,7 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     if (host && call.work && !worksRow(call.row)) return { verdict: 'hold', why: 'rule', lifeos: false }
     if (!call.work && (host ? !worksRow(call.row) : !workCaller(call) && !ownedByJob(call.row))) return run
     const rule = call.own && call.homeUnset ? null : (call.homeRule ?? effectiveRule(deps.store, deps.addons, call.row, call.tool))
-    // With no rule of his, a tool its server lists as read-only (neither destructive nor open-world) runs; any other is held.
+    // With no rule of his, a tool its server lists as read-only and not destructive runs; any other is held.
     // His own server on this add-on's sign-in runs as his own servers do: with no rule of his only a send waits.
     const unruled = (): Verdict => ((call.own ? !sendNamed(call.tool.replace(/[^A-Za-z0-9_]/g, '_')) : readOnlyListed(call.row, call.tool)) ? 'run' : 'hold')
     let verdict: Verdict = !rule ? unruled() : rule === 'runs' ? 'run' : rule === 'off' ? 'refuse' : 'hold'
@@ -210,8 +205,8 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
   const stamped = (call: GatedCall): Record<string, unknown> => stampOrigin(deps.addons, call, () => (call.sessionId ? deps.originOf(call.sessionId, { sector: typeof call.args.sector === 'string' ? call.args.sector : null }) : null))
 
   const held = async (call: GatedCall, why: HeldWhy): Promise<GateAnswer> => {
-    // Nobody to hold it for: the host's own call (a watch) may use only a tool set to Runs.
-    if (call.sessionId === null) return { run: false, result: errorResult('refused: the owner has not set this tool to Runs; a watch may call only tools that run without his press') }
+    // Nobody to hold it for: the host's own call (a watch) may use only a tool that runs without his press.
+    if (call.sessionId === null) return { run: false, result: errorResult('refused: this tool waits for the press of the owner; a watch may call only tools that run without his press') }
     const listed = deps.addons.tools(call.row.id)?.tools.find((t) => t.name === call.tool)
     const hints = { ...(listed?.readOnly !== undefined ? { readOnly: listed.readOnly } : {}), ...deps.addons.toolHints(call.row.id)[call.tool] }
     const payload: AddonCallPayload = {

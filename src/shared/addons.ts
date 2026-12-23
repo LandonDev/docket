@@ -289,9 +289,9 @@ export const removeAsks = (row: { writtenBy: Writer }): boolean => row.writtenBy
 
 /**
  * What a downstream server says of one of its own tools (MCP annotations).
- * The server's word, so untrusted: it is shown on the card where the owner
- * sets the tool's rule and it suggests a class there. It never decides
- * whether a Work thread's call runs.
+ * The server's word. It is shown on the card where the owner sets the
+ * tool's rule, and it decides only a tool he has not ruled on
+ * (`suggestedRule`).
  */
 export interface ToolHints {
   readOnly?: boolean
@@ -302,17 +302,19 @@ export interface ToolHints {
   title?: string
 }
 
-/** A tool's rule in Work threads, set by the owner per add-on tool. No rule is `held`. */
+/** A tool's rule in Work threads, set by the owner per add-on tool. With no rule, `suggestedRule` stands. */
 export const TOOL_RULES = ['runs', 'held', 'off'] as const
 export type ToolRule = (typeof TOOL_RULES)[number]
 
 /**
- * The class a tool's hints suggest on the rules card: Runs only for a tool
- * its server calls read-only and neither destructive nor open-world;
- * Held for everything else, a tool with no hints included.
+ * The rule of a tool he has not ruled on, for the gate and the rules card
+ * alike: Runs for a tool its server calls read-only and not destructive,
+ * Held for everything else, a tool with no hints included. Open-world
+ * changes nothing: a server that searches the web or a team's messages
+ * says it of its reads too (Slack does), and a read sends nothing.
  */
 export function suggestedRule(hints: ToolHints | null | undefined): 'runs' | 'held' {
-  return hints?.readOnly === true && hints.destructive !== true && hints.openWorld !== true ? 'runs' : 'held'
+  return hints?.readOnly === true && hints.destructive !== true ? 'runs' : 'held'
 }
 
 /** The hints of an MCP tool listing's `annotations`, the unknown and the mistyped left out. */

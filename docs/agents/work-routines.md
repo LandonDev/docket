@@ -244,12 +244,13 @@ the proposal names a time of day, the reply names its zone. The row keeps its zo
   enabled, no due time). It runs nothing; the Routines view lists it first
   with Dismiss and Add…, which opens the form filled ("Add routine"), and
   his Add makes it a routine.
-- `watch_create` (tool): only a tool he set to Runs and its server calls
-  read-only, in the thread's workspace or a global add-on allowed in Work;
+- `watch_create` (tool): only a tool its server calls read-only and not
+  destructive that he did not set Held or Off
+  ([the rule](work-outbox.md#add-on-tools-the-rule-he-sets)), in the thread's workspace or a global add-on allowed in Work;
   arguments fixed now; every 5 to 1440 minutes; ends on its day (at most 30
   days on) or at its first firing; at most 10 live per thread. It never
-  starts a model run. The owner's own form may watch any tool he set to
-  Runs.
+  starts a model run. The owner's own form may watch any tool that runs
+  without his press.
 - A routine's grant: `work.outbox.grant({routine: true})` from one of its
   own held acts (M10). Nothing is granted on the form.
 

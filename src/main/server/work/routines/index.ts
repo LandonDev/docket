@@ -88,7 +88,7 @@ function checked(trigger: Trigger, workspaceId: string, host: RoutinesHost, now:
   if (trigger.on === 'read') {
     const addon = host.addon(workspaceId, trigger.addon)
     if (!addon) refuse(`no add-on ${trigger.addon} in this workspace`)
-    if (!host.mayRead(addon!.id, trigger.tool)) refuse(`${addon!.name}'s ${trigger.tool} is not set to Runs: a watch reads only with tools that run without the owner's press`)
+    if (!host.mayRead(addon!.id, trigger.tool)) refuse(`${addon!.name}'s ${trigger.tool} waits for the owner's press: a watch reads only with tools that run without the owner's press`)
     if (trigger.everySec < 300) refuse('a read is watched every 5 minutes at most')
     return { trigger: { ...trigger, addon: addon!.id }, nextAt: now, cursor: {} }
   }
@@ -186,7 +186,7 @@ const DAY_CODES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 const WatchInput = z.object({
   name: z.string().trim().min(1).max(120).describe('What it waits for, in a few words: "Reply from events booking"'),
   addon: z.string().describe('The add-on to read, by name'),
-  tool: z.string().describe('A read-only tool of that add-on the owner set to Runs'),
+  tool: z.string().describe('A read-only tool of that add-on that runs without his press'),
   arguments: z.record(z.string(), z.unknown()).optional().describe('Fixed now; every read uses exactly these'),
   fire: z.enum(['changed', 'non-empty']).optional().describe('changed (default): when the answer differs from the last read; non-empty: when it has anything in it'),
   everyMinutes: z.number().int().min(5).max(1440).optional().describe('How often to read; default 15'),
@@ -208,7 +208,7 @@ function tools(scope: WorkScope): WorkTool[] {
     {
       name: 'watch_create',
       description:
-        'Starts a watch now, with no model and nothing for the owner to approve: the host reads an add-on tool every few minutes and wakes this thread with the answer when it changes. Only read-only tools the owner set to Runs; the arguments are fixed now. Use it to wait on a reply, a status or a file instead of checking by hand. For work that runs on a schedule, use routine_propose.',
+        'Starts a watch now, with no model and nothing for the owner to approve: the host reads an add-on tool every few minutes and wakes this thread with the answer when it changes. Only read-only tools that run without his press; the arguments are fixed now. Use it to wait on a reply, a status or a file instead of checking by hand. For work that runs on a schedule, use routine_propose.',
       input: WatchInput,
       readOnly: false,
       async run(raw, tc) {

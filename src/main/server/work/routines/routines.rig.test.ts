@@ -63,13 +63,13 @@ afterEach(async () => {
 })
 
 describe('watch_create', () => {
-  it('takes only a tool he set to Runs, then reads it as the host with no thread and wakes the thread that set it', async () => {
+  it('takes only a tool that runs without his press, then reads it as the host with no thread and wakes the thread that set it', async () => {
     const outlook = await rig.addon('outlook', 'ws-purdue')
     // with no rule of his, a read-only tool runs (F-default-allow row 9): Held is set by his hand
     await rig.rpc('work.outbox.setRules', { addonId: outlook.id, rules: { read: 'held' } })
     const refused = await call('t-work', 'watch_create', { name: 'Reply from events booking', addon: 'outlook', tool: 'read', arguments: { key: 'events' } })
     expect(refused.isError).toBe(true)
-    expect(text(refused)).toMatch(/is not set to Runs/)
+    expect(text(refused)).toMatch(/waits for the owner's press/)
     expect(await list()).toEqual([])
 
     await rig.rpc('work.outbox.setRules', { addonId: outlook.id, rules: { read: 'runs' } })

@@ -86,7 +86,8 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   owns, which a plain thread of that job's repo has: that is judged as a
   Work thread's call is. A Work thread's call runs
   when the owner set that tool to Runs, or, with no rule of his, when its
-  server lists it as read-only; else it is held for his press or refused,
+  server lists it as read-only and not destructive, open-world or not
+  (`suggestedRule`); else it is held for his press or refused,
   and nothing reaches the server. A server's hints are kept beside the
   tool cache (`AddonStore.toolHints`) for the card where he sets the rules,
   and decide only a tool he has not ruled on. A call to the app's LifeOS

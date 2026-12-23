@@ -531,7 +531,7 @@ export class HeldStore {
     return ref.at === 'host' ? this.get(ref.id) : this.byRunKey(lifeosRunKey(ref.table, ref.id))
   }
 
-  list(q: { show?: 'waiting' | 'decided' | 'all'; workspaceId?: string | null; sessionId?: string; limit?: number } = {}): HeldRow[] {
+  list(q: { show?: 'waiting' | 'decided' | 'all'; workspaceId?: string | null; sessionId?: string; kind?: ActKind; limit?: number } = {}): HeldRow[] {
     const show = q.show ?? 'waiting'
     const where: string[] = []
     const args: (string | number)[] = []
@@ -548,6 +548,10 @@ export class HeldStore {
     if (q.sessionId !== undefined) {
       where.push('session_id = ?')
       args.push(q.sessionId)
+    }
+    if (q.kind !== undefined) {
+      where.push('kind = ?')
+      args.push(q.kind)
     }
     // What waits reads oldest first, the order he must act in; what was decided reads newest first.
     const order = show === 'waiting' ? 'created_at ASC, rowid ASC' : 'updated_at DESC, rowid DESC'

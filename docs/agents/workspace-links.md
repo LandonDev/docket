@@ -1298,7 +1298,7 @@ reads.
 - Every act the tools make for the job goes through `ctx.held.create` inside the tool, whoever calls: a send, a
   post, a share, a booking, an edit to a file others can open. It waits in the job's Outbox.
 - A call of an add-on a job owns is judged by the job's rules, as in the job's own thread (`ownedByJob`,
-  work/outbox/catch.ts): Runs, Held or Off, and with no rule only a tool its server lists as read-only runs. The repo's
+  work/outbox/catch.ts): Runs, Held or Off, and with no rule only a tool its server lists as read-only and not destructive runs. The repo's
   link is asked at the call, of the job's home where another computer keeps it, and again at his press. The repo's own
   add-ons, his global ones and his servers run as they did.
 - **Only his press on the item releases it.** One rule, `pressOnlyLine` (work/scope.ts), asked by the Outbox

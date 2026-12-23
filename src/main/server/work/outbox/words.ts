@@ -31,7 +31,7 @@ export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decided
   if (row.decidedBy?.startsWith('grant:')) return `A standing grant of the owner's covers it: item ${row.n} (${row.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
   const why =
     row.why === 'unreviewed'
-      ? " The owner has not yet said which of this add-on's tools may run by themselves, so every call to it is held until then."
+      ? " The owner has not said this tool may run by itself, so each call to it waits for him."
       : row.why === 'screen'
         ? ' The app read this step on the screen as one that sends, posts, pays, deletes or the like.'
         : ''
@@ -58,6 +58,10 @@ export const autoLine = (row: Pick<HeldRow, 'n' | 'summary'>): string => `Approv
 /** The answer when a standing grant let the act go at once. */
 export const grantedLine = (row: Pick<HeldRow, 'n' | 'summary'>, label: string): string =>
   `Item ${row.n} (${row.summary}) went at once under the owner's standing grant "${label}".`
+
+/** Why a held call is put away once its thread made the same call and it ran (ctx.ts): his Outbox shows it, and the thread is told. */
+export const RAN_SINCE = 'This tool no longer waits for a press, and the thread has made the call since.'
+export const ranSinceNote = (row: Pick<HeldRow, 'n' | 'summary'>): string => `Held item ${row.n} (${row.summary}) is closed: the same call ran without the owner's press. Nothing waits on him for it.`
 
 export const REFUSED_OFF = 'The owner turned this tool off. It was not called. Carry on without it.'
 export const REFUSED_NO_HOLD = 'refused: the Outbox on this host could not hold this act for the owner, so nothing was carried out and nothing waits. Tell the owner the hold failed; do not try another way.'

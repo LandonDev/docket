@@ -306,7 +306,7 @@ export const outbox: WorkModule = {
     // In his own plain thread only an add-on the job owns is held (catch.ts `ownedByJob`): the rest run as they did there.
     return scope
       ? 'A tool that answers "Held as item N" has put the act in the owner\'s Outbox. ' +
-          `${o?.plain ? "Of this thread's add-ons only the ones a job owns are held (addon_list says where each is from): one of those" : 'An add-on'} whose tools the owner has not reviewed yet holds every call: name that add-on in your report and do not retry. ` +
+          `${o?.plain ? "Of this thread's add-ons only the ones a job owns are held (addon_list says where each is from): one of those" : 'An add-on'} runs its reads and holds every other call whose tool the owner has not set to run: do not retry a held call. ` +
           "Held items wait for the owner's press. Whenever something waits on him and he is in the conversation, call outbox_request with every item that waits, in the order they must run: he approves them on a card in this thread. It needs no words of his; never ask him to phrase a command, list numbers or go to the Outbox. It only asks: nothing goes until his press on the card."
       : null
   },

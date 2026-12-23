@@ -3,7 +3,7 @@
  * (plan-L1Vrd-CMiZJ7.md section 10). Runs under node (type stripping) or
  * bun, over stdio or http:
  *
- *   fakeMcpServer.ts --stdio [--log <file>] [--many <n>]
+ *   fakeMcpServer.ts --stdio [--log <file>] [--many <n>] [--slack]
  *   fakeMcpServer.ts --http <port> [--sse <port>] [--require <Header>=<value>] [--log <file>]
  *
  * http listens on 127.0.0.1 and prints one JSON line `{"http":<port>,"sse":<port>}`
@@ -19,6 +19,8 @@
  * throws FAKE_TOKEN as it was at the call), fail (an isError result; `token: true` names FAKE_TOKEN in it), big (`bytes` of text), structured, fail (isError),
  * printtoken (writes FAKE_TOKEN to stderr and throws it), add_tool (adds a
  * tool and sends tools/list_changed). tools/list pages eight at a time.
+ * `--slack` lists the names and hints of Slack's own server in their place:
+ * every one is open-world, its reads too.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
@@ -64,6 +66,13 @@ const tools: ToolDef[] = [
 ]
 // The phone's work proof set (scripts/lib/ios-work-seeds.ts) asks for a mail tool; the add-on tests count the default list.
 if (argv.includes('--mail')) tools.push({ name: 'send_mail', description: 'Send a mail (a stand-in that only records it)', inputSchema: obj({ to: { type: 'string' }, subject: { type: 'string' }, text: { type: 'string' } }, ['to', 'text']) })
+if (argv.includes('--slack')) {
+  const hints = (readOnlyHint: boolean, destructiveHint = false) => ({ readOnlyHint, destructiveHint, openWorldHint: true, idempotentHint: readOnlyHint })
+  const reads = ['search_public', 'search_public_and_private', 'search_channels', 'search_users', 'read_channel', 'read_thread', 'read_canvas', 'read_user_profile', 'list_channel_members', 'list_user_channels']
+  const writes = ['send_message', 'schedule_message', 'create_canvas', 'update_canvas', 'send_message_draft']
+  const slack = (name: string, annotations: Record<string, unknown>): ToolDef => ({ name: `slack_${name}`, description: `Slack: ${name.replaceAll('_', ' ')}`, inputSchema: obj({ query: { type: 'string' }, channel_id: { type: 'string' }, message: { type: 'string' } }), annotations })
+  tools.splice(0, tools.length, ...reads.map((name) => slack(name, hints(true))), ...writes.map((name) => slack(name, hints(false, name === 'update_canvas'))))
+}
 for (let i = 0; i < Number(flag('--many') ?? 0); i++) tools.push({ name: `t${String(i).padStart(3, '0')}`, description: `Filler ${i}`, inputSchema: obj() })
 
 function makeServer(headerValue: () => string | undefined): Server {

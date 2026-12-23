@@ -13,13 +13,14 @@ import { refusal } from '../../computer/result'
 import { VM_ASLEEP } from '../winvm/vm'
 import { CHANGED_SINCE, MAY_HAVE_GONE, NO_GRANT_FROM_FORM_LINK } from './outbox'
 import { INTERRUPTED } from './store'
-import { REFUSED_OFF } from './words'
+import { ASK_RUNS } from './requests'
+import { RAN_SINCE, ranSinceNote, REFUSED_OFF } from './words'
 
 /**
  * The hold, as an attacker meets it (docs/agents/work-outbox.md): a Work
  * thread's add-on call reaches no server until the owner's press, whichever
- * harness made it, whatever the server says of its own tool, and whether or
- * not anyone is at the computer.
+ * harness made it, and whether or not anyone is at the computer. Only a tool
+ * its server calls read-only, or one he set to Runs, goes without it.
  */
 
 let rig: Rig
@@ -77,6 +78,52 @@ describe("a Work thread's add-on call", () => {
     await setRules(notes.id, { read: 'held' })
     expect(text(await rig.claudeCall('t-work', notes.id, 'read', { key: 'k' }))).toMatch(/^Held as item 2:/)
     expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
+  })
+
+  it("on Slack, whose server calls every tool open-world: each search and read runs with no card, each write is held, and a rule of his stands over both", async () => {
+    const slack = await rig.addon('slack', 'ws-purdue', { args: ['--slack'] })
+    const { addons } = await rig.rpc<{ addons: ToolRulesCard[] }>('work.outbox.rules', { addonId: slack.id })
+    const tools = addons[0]!.tools
+    const reads = tools.filter((x) => x.hints.readOnly).map((x) => x.tool)
+    const writes = tools.filter((x) => !x.hints.readOnly).map((x) => x.tool)
+    expect([reads.length, writes.length, tools.every((x) => x.hints.openWorld)]).toEqual([10, 5, true])
+    // the card suggests what the gate does
+    expect(tools.map((x) => x.suggested)).toEqual(tools.map((x) => (x.hints.readOnly ? 'runs' : 'held')))
+    for (const tool of reads) expect(text(await rig.claudeCall('t-work', slack.id, tool, { query: 'q' })), tool).toBe(tool)
+    expect(text(await rig.bridgeCall('t-work', 'slack__slack_search_public', { query: 'q' }))).toBe('slack_search_public')
+    expect(await rig.waiting()).toEqual([])
+    rig.downstream.length = 0
+    for (const tool of writes) expect(text(await rig.claudeCall('t-work', slack.id, tool, { message: 'm' })), tool).toMatch(/^Held as item \d+:/)
+    expect(rig.downstream).toEqual([])
+    await setRules(slack.id, { slack_read_channel: 'held', slack_search_users: 'off' })
+    expect(text(await rig.claudeCall('t-work', slack.id, 'slack_read_channel', {}))).toMatch(/^Held as item 6:/)
+    expect(text(await rig.claudeCall('t-work', slack.id, 'slack_search_users', {}))).toBe(REFUSED_OFF)
+    expect(rig.downstream).toEqual([])
+  })
+
+  it('that waits is put away, never sent, once the thread makes the same call and it runs; an ask for its card says to call again', async () => {
+    const slack = await rig.addon('slack', 'ws-purdue', { args: ['--slack'] })
+    await setRules(slack.id, { slack_search_public: 'held' })
+    const ask = (n: number) => rig.work.tools.call(rig.sessions.get('t-work')!, 'outbox_request', { items: [{ ref: `#${n}`, do: 'send' }] }, new AbortController().signal)
+    await rig.claudeCall('t-work', slack.id, 'slack_search_public', { query: 'launch', channel_id: 'C1' })
+    await rig.claudeCall('t-work', slack.id, 'slack_search_public', { query: 'another' })
+    await rig.claudeCall('t-work', slack.id, 'slack_send_message', { message: 'hello' })
+    expect((await ask(1)).isError).toBeUndefined()
+    // his rule went back to Runs, as the default now has it: nothing that waits runs by that
+    await setRules(slack.id, { slack_search_public: 'runs' })
+    expect(rig.downstream).toEqual([])
+    expect((await rig.waiting()).map((i) => i.n)).toEqual([1, 2, 3])
+    const again = await ask(2)
+    expect([again.isError, text(again)]).toEqual([true, ASK_RUNS('#2')])
+    // the send still waits for his press, and may be asked for
+    rig.whispers.length = 0
+    expect(text(await rig.claudeCall('t-work', slack.id, 'slack_search_public', { channel_id: 'C1', query: 'launch' }))).toBe('slack_search_public')
+    expect((await rig.waiting()).map((i) => i.n)).toEqual([2, 3])
+    expect(rig.host.store.byNumber(1)).toMatchObject({ state: 'stale', error: RAN_SINCE, decidedBy: null })
+    expect(rig.whispers.map((w) => w.text)).toEqual([ranSinceNote(rig.host.store.byNumber(1)!)])
+    expect(rig.host.requests.open()).toEqual([])
+    expect((await ask(3)).isError).toBeUndefined()
+    expect(rig.downstream.map((d) => d.tool)).toEqual(['slack_search_public'])
   })
 
   it('runs once he set its tool to Runs, is refused once he set it Off, and is held for a tool he set Held', async () => {

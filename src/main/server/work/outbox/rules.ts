@@ -8,7 +8,7 @@ import type { HeldStore, StoredRule } from './store'
 /**
  * The rule the owner set for each add-on tool (docs/agents/work-outbox.md):
  * Runs, Held or Off. A tool with no rule runs when its server lists it as
- * read-only (`suggestedRule`, catch.ts) and is Held otherwise. A server's own
+ * read-only and not destructive (`suggestedRule`) and is Held otherwise. A server's own
  * hints (`readOnlyHint` and the rest) are shown on the card; over a rule of
  * his they decide nothing.
  *
@@ -26,6 +26,12 @@ export interface RuleAddons {
   tools(id: string): { tools: AddonTool[] } | null
   toolHints(id: string): Record<string, ToolHints>
   workMarks(id: string): AddonWorkMarks | null
+}
+
+/** What a server says of one of its tools as it lists it now; null for a tool it does not list. */
+export function hintsNow(addons: Pick<RuleAddons, 'tools' | 'toolHints'>, addonId: string, name: string): ToolHints | null {
+  const listed = addons.tools(addonId)?.tools.find((t) => t.name === name)
+  return listed ? { ...(listed.readOnly !== undefined ? { readOnly: listed.readOnly } : {}), ...addons.toolHints(addonId)[name] } : null
 }
 
 /** A tool as it was listed, as one string: what a rule was set for. */

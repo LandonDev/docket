@@ -179,7 +179,7 @@ or earn a grant offer. The job’s home holds those settings.
 
 | A Work thread's… | What happens | Where |
 |---|---|---|
-| add-on call | runs if he set that tool to Runs, or, with no rule of his, if its server lists it as read-only (neither destructive nor open-world); set to Off it is refused; anything else is held | `work/outbox/catch.ts`, the gate of `AddonHost.call` |
+| add-on call | runs if he set that tool to Runs, or, with no rule of his, if its server lists it as read-only and not destructive; set to Off it is refused; anything else is held | `work/outbox/catch.ts`, the gate of `AddonHost.call` |
 | LifeOS add-on call | never held by the host: the key cannot send and LifeOS holds its own drafts. The host stamps where a draft came from | `catch.ts` `stamped` |
 | mail or calendar draft in LifeOS | listed with the host's own held rows, sent only by his press through the host | `work/outbox/lifeosHeld.ts` |
 | computer act the host reads as outward, or the model flagged | kept as a live hold: nothing of the call runs. In a thread he asked, what stays with him runs (below, "What stays with him") | `computer/run.ts`, `shared/computer/outward.ts`, `shared/work/leaves.ts` |
@@ -439,13 +439,21 @@ open, every way an agent's change is seen or taken asks it:
 
 A server's hints (`readOnlyHint` and the rest) are its own word. They are
 kept beside the tool cache (`addon_tool_cache.hints`, `AddonStore.toolHints`)
-and shown on the card; they decide nothing.
+and shown on the card. They decide only a tool he has not ruled on.
 
 - Each tool has a rule: **Runs**, **Held** or **Off**. With no rule, a tool
-  its server lists now as read-only, neither destructive nor open-world
-  (`suggestedRule`), runs, and every other is Held (the master thread's
-  ruling of 2026-12-04, F-default-allow.md row 9). A rule he sets stands
-  over that either way.
+  its server lists now as read-only and not destructive runs, and every
+  other is Held, one with no hints too. One function says so
+  (`suggestedRule`, src/shared/addons.ts) for the gate, the card, a watch
+  and a home's word to his other computers. A rule he sets stands over it
+  either way.
+- Open-world counts for nothing there (his words, 2026-12-22: "That should
+  be done automatically - only sending things requires my approval"). Until
+  then an open-world read was held, and Slack calls all its tools
+  open-world, so each search waited for his press.
+- **The default trusts the server's word for a read.** A server that calls
+  a sending tool read-only is believed until he sets that tool Held or Off.
+  A read still carries its query to the server.
 - A rule is bound to the add-on's spec digest and to a digest of the tool
   as it was listed (description and input schema). Point the add-on at
   another server, or let the server redefine the tool, and the rule no
@@ -454,13 +462,19 @@ and shown on the card; they decide nothing.
   Off rule, never Runs: its calls are held, and a watch's refused.
 - The card is data: `work.outbox.rules` answers each add-on a Work thread
   can reach with its tools, their hints, the class the hints suggest
-  (`suggestedRule`: Runs only for read-only and neither destructive nor
-  open-world) and the standing rule. `work.outbox.setRules` (admin) sets
+  (`suggestedRule`) and the standing rule. `work.outbox.setRules` (admin) sets
   them; `work.outbox.setForWork` (admin) marks a global add-on for Work.
 - A pillar's `outward(addon, tool, args)` may hold or refuse what he let
   run. It can never run what he holds.
+- **A call that waits when its tool begins to run** (he set it to Runs, or
+  the default changed) is never sent by that. When its thread makes the
+  same call again (tool and arguments) and it runs, the item is put away as
+  out of date (`RAN_SINCE`, ctx.ts `observe`), its card goes with it, and
+  the thread hears one line. An `outbox_request` for such an item of its own
+  answers `ASK_RUNS`: make the call again. He can still press Send on it.
 - The host's own call with no thread behind it (a watch) runs a Work
-  add-on's tool only when its rule is Runs. A call made for Work (`work:
+  add-on's tool under the same rule, and is refused where a thread's call
+  would be held. A call made for Work (`work:
   true`) on an add-on no Work thread reaches now (a global one no longer
   For Work) is refused: no rule of his stands outside Work.
 - In a Work thread the bridge's `addon_call` asks its card only in `safe`
@@ -622,7 +636,8 @@ whenever something waits on him and he is in the conversation, bring up
 the card; never ask him to phrase a command, list numbers or go to the
 Outbox. The only refusals are facts: an unknown ref (another job's reads
 the same), an item listed twice, one not waiting, one out of date asked
-for anything but a discard, an old guest-link request, a kind that cannot
+for anything but a discard, an old guest-link request, an add-on call of its
+own that needs no press any more (`ASK_RUNS`), a kind that cannot
 be sent later, and a later send with no time ahead (`ASK_NO_TIME`). A later
 send goes at the time the thread proposes (`at`); the card shows it on the
 row, and he presses it as asked or sends it now (`now` on decide).

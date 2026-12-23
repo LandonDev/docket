@@ -1,8 +1,10 @@
+import { suggestedRule } from '@shared/addons'
 import type { AddonRow } from '@shared/contract-addons'
 import { writtenByOwner, type SessionMeta } from '@shared/events'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { AddonCallResult } from '../../addons/addonWire'
 import type { WorkPartDeps } from '../ctx'
+import { hintsNow } from '../outbox/rules'
 
 /**
  * What the routines engine needs of the host that `WorkCtx` does not carry:
@@ -101,10 +103,6 @@ export function routinesHostPart(deps: WorkPartDeps): void {
             ? [{ by: 'agent', text: event.text }]
             : []
       ),
-    readOnly(addonId, tool) {
-      const listed = deps.addons?.tools(addonId)?.tools.find((t) => t.name === tool)
-      const hints = deps.addons?.toolHints(addonId)[tool]
-      return (listed?.readOnly === true || hints?.readOnly === true) && hints?.destructive !== true
-    }
+    readOnly: (addonId, tool) => !!deps.addons && suggestedRule(hintsNow(deps.addons, addonId, tool)) === 'runs'
   }
 }

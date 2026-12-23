@@ -1,4 +1,4 @@
-import type { HeldStore } from './store'
+import type { HeldRow, HeldStore } from './store'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
@@ -38,6 +38,8 @@ export const ASK_NOT_WAITING = (ref: string): string => `Refused: item ${ref} is
 /** An old held guest link request: a thread makes the link itself now (docs/agents/work-guests.md "A thread's link"). */
 export const GUEST_SUPERSEDED = 'superseded by guest_link: make the link directly'
 export const ASK_GUEST_LINK = (ref: string): string => `Refused: item ${ref} is an old guest link request, ${GUEST_SUPERSEDED}. guest_link makes it now, with no press, and withdraws this request.`
+/** A held add-on call that waits for no press any more (its tool runs now): the thread makes it again, which puts the item away. */
+export const ASK_RUNS = (ref: string): string => `Refused: item ${ref} needs no press any more. Make the same call again now: it runs, and the item is put away.`
 export const ASK_STALE = (ref: string): string => `Refused: item ${ref} went out of date. Only a discard can be asked for it.`
 export const ASK_NO_LATER = (ref: string): string => `Refused: item ${ref} cannot be sent later.`
 export const ASK_TWICE = 'Refused: an item is listed twice.'
@@ -166,6 +168,8 @@ export interface RequestDeps {
   zone(): string
   /** for a thread whose job another computer keeps: what waits for it there (lifeos/far.ts `waitingAtHome`); null where the job is kept here */
   atHome?(sessionId: string, scope: 'thread' | 'workspace'): Promise<AtHome | null>
+  /** Whether a held add-on call would run now if its thread made it again (ctx.ts) */
+  runsNow?(item: OutboxItem): Promise<boolean>
   /** the thread is here and not archived */
   alive(sessionId: string): boolean
   now?(): number
@@ -217,18 +221,16 @@ export class OutboxRequests {
 
   /**
    * The thread tree's own still-held requests of one kind that `same` says it just did another way, withdrawn
-   * (`HeldStore.supersede`): out of his count, never run. Answers how many.
+   * (`HeldStore.supersede`): out of his count, never run. `why` is what his Outbox says of each. Answers the ones put away.
    */
-  supersede(sessionId: string, kind: OutboxItem['kind'], same: (payload: unknown) => boolean): number {
+  supersede(sessionId: string, kind: OutboxItem['kind'], why: string, same: (payload: unknown) => boolean): HeldRow[] {
     const store = this.deps.store
-    if (!store) return 0
+    if (!store) return []
     const root = this.deps.rootOf(sessionId)
-    let n = 0
-    for (const row of store.list({ show: 'waiting' })) {
-      if (row.kind !== kind || row.state !== 'held' || !row.sessionId || this.deps.rootOf(row.sessionId) !== root || !same(row.payload)) continue
-      if (store.supersede(row.id, `Withdrawn: ${GUEST_SUPERSEDED}. The thread made the link itself.`)) n++
-    }
-    return n
+    return store.list({ show: 'waiting', kind, limit: REACH_MAX }).flatMap((row) => {
+      if (row.state !== 'held' || !row.sessionId || this.deps.rootOf(row.sessionId) !== root || !same(row.payload)) return []
+      return store.supersede(row.id, why) ?? []
+    })
   }
 
   private listed(item: OutboxItem, own: boolean): ListedItem {
@@ -294,13 +296,14 @@ export class OutboxRequests {
     for (const a of args.items) {
       const hit = byTool.get(a.ref)
       if (!hit) return refuse(a.ref.includes(' on ') ? ASK_ELSEWHERE(a.ref) : ASK_UNKNOWN(a.ref))
-      const { item } = hit
+      const { item, own } = hit
       if (seen.has(refKey(item.ref))) return refuse(ASK_TWICE)
       seen.add(refKey(item.ref))
       if (auto && this.deps.outbox.autoReleases(item)) return refuse(ASK_AUTO)
       if (!needsHim(item)) return refuse(ASK_NOT_WAITING(a.ref))
       if (item.kind === 'share.guestLink') return refuse(ASK_GUEST_LINK(a.ref))
       if (item.state === 'stale' && a.do !== 'discard') return refuse(ASK_STALE(a.ref))
+      if (own && a.do === 'send' && item.kind === 'addon.call' && item.state === 'held' && (await this.deps.runsNow?.(item))) return refuse(ASK_RUNS(a.ref))
       if (a.do === 'later' && !LATER[item.kind]) return refuse(ASK_NO_LATER(a.ref))
       // A later send at the time the thread proposes: the card shows it on the row, and nothing is scheduled without his press.
       if (a.do === 'later' && (a.at === undefined || a.at <= this.now())) return refuse(ASK_NO_TIME(a.ref))
@@ -618,7 +621,7 @@ export class OutboxRequests {
     const items = asked.map((a) => this.itemOf(a.ref))
     // A request he pressed rows of ends answered once the rest were decided elsewhere; one he never pressed is void.
     if (!unknown && json<string[]>(row.answer, []).length && this.finishIfSettled(row.id)) return this.view(this.row(row.id)!)
-    if (!unknown && !json<string[]>(row.answer, []).length && items.every((i) => !i || !needsHim(i))) return this.view(this.void(row, 'Every item was decided elsewhere.'))
+    if (!unknown && !json<string[]>(row.answer, []).length && items.every((i) => !i || !needsHim(i))) return this.view(this.void(row, 'Every item was decided elsewhere.', false))
     return this.view(row)
   }
 

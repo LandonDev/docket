@@ -13,7 +13,7 @@ import { ActStale } from '../outbox/kinds'
 import { serviceOf } from '../service/ctx'
 import { GuestRuntime, TICK_MS } from './links'
 import { ensureGuestTables, fileLinkId } from './store'
-import { requestsOf } from '../outbox/requests'
+import { GUEST_SUPERSEDED, requestsOf } from '../outbox/requests'
 import { canonicalPath } from '../service/ctx'
 import { CODES_TELL, EDITED_TELL, OPENED_TELL } from './tells'
 import { ensureGuestCodeTables } from './codes'
@@ -163,7 +163,7 @@ export const guestsTools: WorkTool[] = [
         // Made at once: a link lets nobody in until its address reaches them, and only his Send carries it (the hold).
         const { link } = await rt.create({ ...ask, bySession: ctx.sessionId, by, downloads })
         // Its own tree's old request for this same link, still held from before threads made links, is withdrawn.
-        const withdrawn = requestsOf(ctx)?.supersede(ctx.sessionId, 'share.guestLink', (p) => sameAsk(p, link)) ?? 0
+        const withdrawn = requestsOf(ctx)?.supersede(ctx.sessionId, 'share.guestLink', `Withdrawn: ${GUEST_SUPERSEDED}. The thread made the link itself.`, (p) => sameAsk(p, link)).length ?? 0
         const gone = withdrawn ? ` ${withdrawn === 1 ? 'Its earlier request in his Outbox is' : `Its ${withdrawn} earlier requests in his Outbox are`} withdrawn.` : ''
         // Said with a Purdue job's link, as the Share sheet says it beside Create link: what the rule lets out.
         const purdue = ctx.scope.sector === PURDUE_SECTOR ? ` ${purdueLine(link.access)} Say so to him.` : ''

@@ -496,7 +496,7 @@ describe("the job's own add-ons", () => {
 
   it('its first message says which add-ons are held: the ones a job owns, and in the job\'s own thread each unreviewed one', () => {
     const scope = { sector: 'cosmic', workspaceId: 'ws-cosmic' } as never
-    expect(outbox.preamble!(scope)).toContain('An add-on whose tools the owner has not reviewed yet holds every call')
-    expect(outbox.preamble!(scope, { plain: true })).toContain("Of this thread's add-ons only the ones a job owns are held (addon_list says where each is from): one of those whose tools")
+    expect(outbox.preamble!(scope)).toContain('An add-on runs its reads and holds every other call whose tool the owner has not set to run')
+    expect(outbox.preamble!(scope, { plain: true })).toContain("Of this thread's add-ons only the ones a job owns are held (addon_list says where each is from): one of those runs its reads")
   })
 })
