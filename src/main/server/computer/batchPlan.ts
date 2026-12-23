@@ -32,10 +32,11 @@ export interface BatchSegment {
 const sameTiers = (a: Tier[], b: Tier[]): boolean => a.length === b.length && a.every((t, i) => t === b[i])
 
 /** A step that pauses inside its request: any step with a duration or a dwell (a timed wait, a held key, a held click,
- *  a slow drag). */
+ *  a slow drag), and a drag into another window. */
 const pauses = (a: ComputerAction): boolean => {
   const timed = a as { duration?: number; dwell?: number }
-  return !!timed.duration || !!timed.dwell
+  // a drag into another window paces itself
+  return !!timed.duration || !!timed.dwell || !!a.to
 }
 
 /**

@@ -115,6 +115,8 @@ interface ThreadState {
   threadId: string
   /** a session-tier left_mouse_down ran with no up yet: the thread keeps the slot */
   heldDown: boolean
+  /** a left_mouse_down of any tier ran with no up yet: a session-tier mouse_move after it has the button with it (§5.7) */
+  pressed: boolean
   /** the service lets go of a held button by itself SERVICE.heldInputReleaseMs after its down */
   heldExpiresAt: number
   heldTimer: AbortController | null
@@ -272,7 +274,7 @@ export class SessionScheduler implements SessionTierGate {
   private state(threadId: string): ThreadState {
     let st = this.threads.get(threadId)
     if (!st) {
-      st = { threadId, heldDown: false, heldExpiresAt: 0, heldTimer: null, inCall: false, interruptedInCall: false, restoring: null, line: null }
+      st = { threadId, heldDown: false, pressed: false, heldExpiresAt: 0, heldTimer: null, inCall: false, interruptedInCall: false, restoring: null, line: null }
       this.threads.set(threadId, st)
     }
     return st
@@ -307,9 +309,14 @@ export class SessionScheduler implements SessionTierGate {
     if (session && (!result || ctx.signal.aborted)) touched = true
     for (const s of steps) {
       const action = ctx.actions[s.index]?.action
-      if (s.status !== 'ok' || s.tier !== 'session') continue
-      if (action === 'left_mouse_down' && !interrupted) this.holdDown(ctx.threadId, st)
-      if (action === 'left_mouse_up') this.letGo(st)
+      if (s.status !== 'ok') continue
+      if (action === 'left_mouse_down') st.pressed = true
+      if (s.tier === 'session') {
+        // a button pressed in the background is the pointer's once a move takes it into another app's window
+        if ((action === 'left_mouse_down' || (action === 'mouse_move' && st.pressed && !st.heldDown)) && !interrupted) this.holdDown(ctx.threadId, st)
+        if (action === 'left_mouse_up') this.letGo(st)
+      }
+      if (action === 'left_mouse_up') st.pressed = false
     }
     // a touch, a cut-short call or a cancel (pause, Stop) lets go of held input: the service did, or will on the cancel
     if (interrupted || !result || ctx.signal.aborted) this.letGo(st)
@@ -342,6 +349,7 @@ export class SessionScheduler implements SessionTierGate {
       st.heldTimer = null
       if (!st.heldDown || st.inCall) return
       st.heldDown = false
+      st.pressed = false
       await this.restore(threadId, false)
       if (!st.inCall && !st.heldDown) this.slot.release(threadId)
     })
@@ -349,6 +357,7 @@ export class SessionScheduler implements SessionTierGate {
 
   private letGo(st: ThreadState): void {
     st.heldDown = false
+    st.pressed = false
     st.heldTimer?.abort()
     st.heldTimer = null
   }

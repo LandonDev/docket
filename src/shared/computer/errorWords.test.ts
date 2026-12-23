@@ -105,6 +105,10 @@ describe('the error words', () => {
       "Safari's window \"Safari\" is there, but could not be told apart from its other windows; try again, or name it by another part of its title"
     )
     expect(errorLine(err('out_of_bounds', SAMPLES.out_of_bounds))).toBe("1400,300 is outside the window's 1280×800 picture; aim inside it or take a new screenshot")
+    // a drag past the edge was meant for another app's window: the line says how to get there
+    expect(errorLine(err('out_of_bounds', SAMPLES.out_of_bounds), { action: { action: 'left_click_drag', start_coordinate: [1, 1], coordinate: [1400, 300] }, step: true })).toBe(
+      "1400,300 is outside the window's 1280×800 picture; to drop in another app's window give to_app, with element or coordinate in that window"
+    )
     expect(errorLine(err('permission_missing', { which: 'screenRecording' }))).toContain('Screen Recording')
     expect(errorLine(err('session_unavailable', { reason: 'secure-input' }))).toContain('secure input is on')
   })

@@ -43,6 +43,8 @@ extension InputCore {
             throw ComputerFailure(.actionUnsupported, "The left button is not down; send left_mouse_down first.")
         }
         ctx.at = h.at
+        // a press made again starts the 30 s of a held button again; one the pointer already made keeps its own
+        let since = h.tier == .session ? h.since : clock.seconds()
         if h.tier == .session {
             _ = held.take(pid: a.pid)
             ctx.poster.callsOffDrag = true
@@ -62,7 +64,7 @@ extension InputCore {
             held.released(pid: a.pid, kind: .button)
             held.pressing(held.record(pid: b.pid, tier: .session, kind: .button, at: at))
             ctx.poster.handOver()
-            held.keep(pid: b.pid, Hold(tier: .session, route: ctx.route, at: at, since: clock.seconds(), moved: true, crossed: true))
+            held.keep(pid: b.pid, Hold(tier: .session, route: ctx.route, at: at, since: since, moved: true, crossed: true))
             ctx.at = at
         } catch {
             letGo(&ctx, a.pid)

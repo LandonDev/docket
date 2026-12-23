@@ -13,6 +13,7 @@ import {
   ComputerPeerAnswerSchema,
   ComputerPeerProgressSchema,
   MAC_COMPUTER_CODE_OFFER,
+  MAC_COMPUTER_DRAG_TO_OFFER,
   MAC_COMPUTER_HOLD_OFFER,
   MAC_COMPUTER_KEEPS_OFFER,
   MAC_COMPUTER_OFFER,
@@ -43,6 +44,7 @@ import { isSoftCancel, type CallReader } from './pending'
 import { refusal, type ComputerToolOutcome, type LandedShot } from './result'
 import { abortedLine, AWAY_PASSWORD, canHold, checkComputerCall, HELD_UNAVAILABLE, holdForPress, ownerDrivesLine, threadAsked, type ComputerToolContext, type HeldComputerCall, type HeldMac } from './run'
 import { landShotBytes, nextShotNumber } from './shots'
+import { DRAG_TO_UNSERVED, dragsAway } from '@shared/computer/stepLines'
 import { bridgeLegs, bridgeOverhead, timingLine, type BridgeStamps } from '@shared/computer/bridgeTiming'
 import { currentLag, recordComputerSpan } from '../stalls'
 
@@ -399,6 +401,7 @@ export class ComputerBridge {
     // His one-time code is asked on the Mac's own card (remote/macComputer.ts askCode); a Mac without it is told nothing
     // it cannot do, and the thread asks him in words, as B8's refusal says.
     if (tool === 'computer_act' && args.code === true && !this.deps.calls.online(mac, MAC_COMPUTER_CODE_OFFER)) return refusal(CODE_LINES.bridged)
+    if (dragsAway(args) && !this.deps.calls.online(mac, MAC_COMPUTER_DRAG_TO_OFFER)) return refusal(DRAG_TO_UNSERVED)
     const call = { tool, args, threadId: id, permission } as ComputerToolCall
     const now = this.clock.now()
     t.macPeer = mac

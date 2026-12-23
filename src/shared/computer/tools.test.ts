@@ -19,6 +19,7 @@ import {
   TOOL_BATCH_MAX_ACTIONS,
   TierVerdictSchema,
   computerToolJsonSchema,
+  computerToolSpecs,
   diskWords,
   formatShotLine,
   formatStepLine,
@@ -31,6 +32,22 @@ import {
   stoppedLine,
   tierVerdictSetting
 } from './tools'
+
+describe('a drag into another window', () => {
+  const issues = (v: object): string[] => ComputerActInputSchema.safeParse({ app: 'Finder', ...v }).error?.issues.map((i) => i.message) ?? []
+  const drag = { action: 'left_click_drag', start_element: 3, element: 5 }
+  it('takes to_app and to_window on a drag alone, and never the wire field', () => {
+    expect(issues({ ...drag, to_app: 'Safari', to_window: 'Upload' })).toEqual([])
+    expect(issues({ ...drag, to_window: 'Upload' })).toEqual(['to_window needs to_app, the app that window is in'])
+    expect(issues({ action: 'left_click', element: 3, to_app: 'Safari' })).toEqual(['to_app goes with left_click_drag'])
+    expect(ComputerActInputSchema.parse({ app: 'Finder', ...drag, to: { pid: 4 } })).not.toHaveProperty('to')
+    for (const tool of computerToolSpecs('anthropic', 'per-verb')) {
+      const fields = Object.keys((computerToolJsonSchema(tool.input) as { properties: object }).properties)
+      expect(fields).not.toContain('to')
+      expect(fields.includes('to_app'), tool.name).toBe(tool.name === 'computer_left_click_drag')
+    }
+  })
+})
 
 describe('the four tools', () => {
   it('take the examples of the spec verbatim', () => {
@@ -161,6 +178,7 @@ describe('the result text', () => {
     expect(stepTarget({ action: 'left_click', coordinate: [500, 300], text: 'shift' })).toBe('500,300 with shift')
     expect(stepTarget({ action: 'left_click' })).toBe('at the cursor')
     expect(stepTarget({ action: 'left_click_drag', start_element: 3, coordinate: [9, 9] })).toBe('[3] to 9,9')
+    expect(stepTarget({ action: 'left_click_drag', start_element: 3, coordinate: [9, 9], to_app: 'Safari' } as ComputerAction)).toBe('[3] to 9,9 in Safari')
     expect(stepTarget({ action: 'scroll', scroll_direction: 'down', scroll_amount: 3, element: 5 })).toBe('down 3 on [5]')
     expect(stepTarget({ action: 'key', text: 'Tab', repeat: 4 })).toBe('Tab ×4')
     expect(stepTarget({ action: 'zoom', region: [100, 200, 400, 350] })).toBe('100,200 to 400,350')

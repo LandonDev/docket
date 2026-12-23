@@ -32,6 +32,11 @@ export const MAC_COMPUTER_KEEPS_OFFER = 'computer-keeps'
  * call with the code card's bridged refusal, as a Mac from before the card would.
  */
 export const MAC_COMPUTER_CODE_OFFER = 'computer-code'
+/**
+ * The offer of a Mac that reads a drag's `to_app` (docs/computer-protocol.md §5.7). An older one would take the drop
+ * point for one in the window the drag starts in, so the box sends it no such call.
+ */
+export const MAC_COMPUTER_DRAG_TO_OFFER = 'computer-drag-to'
 export const MAC_COMPUTER_PEER_METHODS = ['mac.computer', 'mac.computerEnd', 'mac.computerReader'] as const
 export type MacComputerPeerMethod = (typeof MAC_COMPUTER_PEER_METHODS)[number]
 export const isMacComputerPeerMethod = (m: string): m is MacComputerPeerMethod =>

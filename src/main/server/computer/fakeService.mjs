@@ -446,6 +446,13 @@ function activeStep(ctx, action, tiers, result, fail) {
 }
 function step(ctx, action, tiers, index, pasteQuietMs, ignored) {
   const fail = (error) => ({ index, action: action.action, status: 'failed', error })
+  // §5.7: a drag that ends in another app's window: by the pointer alone, and the call reads that window after it
+  if (action.to) {
+    if (!tiers.includes('session')) return fail(failure('needs_tier', 'left_click_drag needs the session tier, which is not allowed now.', { needed: 'session' }))
+    ctx.landing = target({ session: ctx.session, app: { pid: action.to.pid }, window: action.to.window })
+    ctx.landing.state.dirty = true
+    return { index, action: action.action, status: 'ok', tier: 'session', effect: 'changed' }
+  }
   for (const element of elements(action)) {
     if (element > ctx.state.maxIndex) return fail(failure('no_such_element', 'Read the app before using this element.', { element }))
   }
@@ -671,6 +678,7 @@ function actionResult(ctx, params, method, wasCancelled = false) {
   else if (closed) result.observation = observation({ ...ctx, window: ctx.app.windows[0] }, { ...params.observe, mode: 'full' }, 'action')
   else if (params.observe?.mode !== 'none' && ctx.app.name === 'Secret' && process.env.FAKE_SECRET_NO_OBS === '1') result.observationError = failure('window_minimized', 'Secret was minimized before its closing read.')
   // a window the call opened is read whole (§27.5)
+  else if (params.observe?.mode !== 'none' && ctx.landing && actions.at(-1).to) result.observation = observation(ctx.landing, params.observe, 'action')
   else if (params.observe?.mode !== 'none') result.observation = observation(ctx, ctx.opened.size ? { ...params.observe, mode: 'full' } : params.observe, 'action')
   return result
 }
@@ -718,7 +726,7 @@ function handle({ id, method, params = {} }) {
       dataDir = params.dataDir
       hostFeatures = new Set(params.features ?? [])
       // `video` only when there is a pipe for its bytes
-      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video', ...(process.env.FAKE_NO_SCREEN === '1' ? [] : ['screen'])] : []), 'ax-timeout', ...(process.env.FAKE_NO_WAIT_UNTIL === '1' ? [] : ['wait-until'])].filter((f) => hostFeatures.has(f))
+      const features = process.env.FAKE_NO_FEATURES === '1' ? [] : ['front', 'commit', 'save_as', ...(videoPipe ? ['video', ...(process.env.FAKE_NO_SCREEN === '1' ? [] : ['screen'])] : []), 'ax-timeout', ...(process.env.FAKE_NO_WAIT_UNTIL === '1' ? [] : ['wait-until']), ...(process.env.FAKE_NO_DRAG_TO === '1' ? [] : ['drag-to'])].filter((f) => hostFeatures.has(f))
       reply(id, { ...initial, protocol: 1, epoch, permissions, ...(features.length ? { features } : {}) })
       if (exiting) return
       if (process.env.FAKE_GARBAGE === '1') process.stdout.write('this is not json\n')

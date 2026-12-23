@@ -122,11 +122,15 @@ export const TOOL_BATCH_MAX_ACTIONS = 20
 
 type FieldText = Readonly<Record<FieldKey, string>>
 
-/** The wire's action fields, each described in one word shape; optional as the wire has them. */
-function describedActionShape(w: FieldText): typeof COMPUTER_ACTION_SHAPE {
+/** The wire's action fields a thread gives: `to` is the host's, found from `to_app` and `to_window` (stepLines.ts `StepMarks`). */
+const { to: _to, ...WIRE_FIELDS } = COMPUTER_ACTION_SHAPE
+const TOOL_ACTION_SHAPE = { ...WIRE_FIELDS, to_app: z.string().min(1).optional(), to_window: z.string().min(1).optional() }
+
+/** The action fields, each described in one word shape; optional as the wire has them. */
+function describedActionShape(w: FieldText): typeof TOOL_ACTION_SHAPE {
   return Object.fromEntries(
-    Object.entries(COMPUTER_ACTION_SHAPE).map(([k, s]) => [k, (s as z.ZodType).describe(w[k as FieldKey])])
-  ) as typeof COMPUTER_ACTION_SHAPE
+    Object.entries(TOOL_ACTION_SHAPE).map(([k, s]) => [k, (s as z.ZodType).describe(w[k as FieldKey])])
+  ) as typeof TOOL_ACTION_SHAPE
 }
 
 /** `open` goes into the app `launch` names; `confirm` flags an open, never a bare launch. */
@@ -135,9 +139,11 @@ function refineApps(v: { launch?: string; open?: string[]; confirm?: unknown }, 
   if (v.confirm && !v.open) ctx.addIssue({ code: 'custom', path: ['confirm'], message: 'confirm goes with open' })
 }
 
-/** The thread's marks beside the wire's fields (stepLines.ts `StepMarks`): `secret` on a text step, `code` on a `type` that asks the person. */
+/** The thread's marks beside the wire's fields (stepLines.ts `StepMarks`): `secret` on a text step, `code` on a `type` that asks the person, `to_app` and `to_window` on a drag into another window. */
 const SECRET_ACTIONS: readonly ComputerActionName[] = ['type', 'paste', 'set_value']
-function refineMarks(v: { action: ComputerActionName; secret?: boolean; code?: boolean; text?: unknown; element?: unknown; named?: unknown }, ctx: z.RefinementCtx): void {
+function refineMarks(v: { action: ComputerActionName; secret?: boolean; code?: boolean; to_app?: string; to_window?: string; text?: unknown; element?: unknown; named?: unknown }, ctx: z.RefinementCtx): void {
+  if (v.to_app !== undefined && v.action !== 'left_click_drag') ctx.addIssue({ code: 'custom', path: ['to_app'], message: 'to_app goes with left_click_drag' })
+  if (v.to_window !== undefined && v.to_app === undefined) ctx.addIssue({ code: 'custom', path: ['to_window'], message: 'to_window needs to_app, the app that window is in' })
   if (v.secret && !SECRET_ACTIONS.includes(v.action)) ctx.addIssue({ code: 'custom', path: ['secret'], message: 'secret goes with type, paste or set_value' })
   if (!v.code) return
   if (v.action !== 'type') ctx.addIssue({ code: 'custom', path: ['code'], message: 'code goes with type' })
@@ -147,9 +153,9 @@ function refineMarks(v: { action: ComputerActionName; secret?: boolean; code?: b
   else if (v.element === undefined) ctx.addIssue({ code: 'custom', path: ['element'], message: 'code needs element, the field from your latest read' })
 }
 /** An action's rules with the marks': a `code` step's text is the person's, so it is checked as if given. */
-function refineStep(v: { action: ComputerActionName; secret?: boolean; code?: boolean } & Partial<Record<ActionParam, unknown>>, ctx: z.RefinementCtx): void {
+function refineStep(v: { action: ComputerActionName; secret?: boolean; code?: boolean; to_app?: string; to_window?: string } & Partial<Record<ActionParam, unknown>>, ctx: z.RefinementCtx): void {
   refineMarks(v, ctx)
-  const { secret: _secret, code: _code, ...action } = v
+  const { secret: _secret, code: _code, to_app: _toApp, to_window: _toWindow, ...action } = v
   refineAction(v.code && v.action === 'type' && v.text === undefined ? { ...action, text: ' ' } : action, ctx)
 }
 
@@ -194,7 +200,7 @@ function toolInputs(w: FieldText) {
     batch: z.object({
       ...target,
       actions: z
-        .array(z.object({ ...COMPUTER_ACTION_SHAPE, action: actionShape.action, secret: z.boolean().optional() }).superRefine(refineStep))
+        .array(z.object({ ...TOOL_ACTION_SHAPE, action: actionShape.action, secret: z.boolean().optional() }).superRefine(refineStep))
         .min(1)
         .max(TOOL_BATCH_MAX_ACTIONS)
         .describe(w.actions),
@@ -314,8 +320,9 @@ export function perVerbTools(shape: WordsShape = 'anthropic', platform: Computer
   return COMPUTER_ACTION_NAMES.map((action) => {
     const { required, optional } = ACTION_PARAMS[action]
     const fields: Record<string, z.ZodType> = { ...target }
-    for (const p of optional) fields[p] = COMPUTER_ACTION_SHAPE[p].describe(w[p])
-    for (const p of required) fields[p] = (COMPUTER_ACTION_SHAPE[p] as z.ZodOptional<z.ZodType>).unwrap().describe(w[p])
+    for (const p of optional) if (p !== 'to') fields[p] = COMPUTER_ACTION_SHAPE[p].describe(w[p])
+    if (action === 'left_click_drag') Object.assign(fields, { to_app: TOOL_ACTION_SHAPE.to_app.describe(w.to_app), to_window: TOOL_ACTION_SHAPE.to_window.describe(w.to_window) })
+    for (const p of required) fields[p] = (COMPUTER_ACTION_SHAPE[p] as z.ZodOptional<z.ZodType>).unwrap().describe(w[p as FieldKey])
     if (!NO_INPUT_ACTIONS.includes(action)) fields.confirm = confirm
     if (SECRET_ACTIONS.includes(action)) fields.secret = z.boolean().optional().describe(w.secret)
     if (action === 'type') {

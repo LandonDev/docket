@@ -10,7 +10,7 @@ import { parseElementLine, parseKeyCombo, type Modifier } from './observation'
 import { askedFlag, confirmInput, confirmTitle, type Confirm, type ConfirmNeed, type HostConfirmKind } from './policy'
 import type { ComputerAction, ComputerActionName, ElementBrief } from './protocol'
 import { COMPUTER_ACTION_NAMES, NO_INPUT_ACTION_NAMES as NO_INPUT_ACTIONS } from './protocolValues'
-import { isSecretStep, menuPathSegments, parseStepLine } from './stepLines'
+import { dropApp, isSecretStep, menuPathSegments, parseStepLine } from './stepLines'
 import type { ComputerToolName, TierVerdict } from './tools'
 
 /**
@@ -107,6 +107,8 @@ export interface TitleContext {
   tab?: string
   /** the thread's book: an element's line, or null when it has none */
   element: (index: number) => ElementBrief | null
+  /** the same for another app's book: where a drag ends (`to_app`) */
+  elementIn?: (app: string, index: number) => ElementBrief | null
   /** text goes into a password field: steps say how long it is, never what */
   maskText?: boolean
 }
@@ -169,8 +171,13 @@ export function actionWords(action: ComputerAction, ctx: TitleContext): string {
   const click = CLICK_VERBS[action.action]
   if (click) return mods(`${click} ${landing(action, ctx)}`)
   switch (action.action) {
-    case 'left_click_drag':
-      return mods(`drag ${target(action, ctx, true) ?? 'from the cursor'} to ${at ?? 'the cursor'}`)
+    case 'left_click_drag': {
+      const from = `drag ${target(action, ctx, true) ?? 'from the cursor'}`
+      // its end is another app's: named from that app's book, `drag image "a.txt" into Safari (button "Drop files here")`
+      const app = dropApp(action)
+      if (app === undefined) return mods(`${from} to ${at ?? 'the cursor'}`)
+      return mods(`${from} into ${app} (${landing(action, { ...ctx, element: (i) => ctx.elementIn?.(app, i) ?? null })})`)
+    }
     case 'mouse_move': {
       const to = landing(action, ctx)
       return to.startsWith('at ') ? `point ${to}` : `point at ${to}`
