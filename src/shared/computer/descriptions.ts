@@ -185,7 +185,7 @@ const ANTHROPIC_FIELDS: Record<FieldKey, string> = {
   'batch.confirm':
     "Ask for the person's OK before this batch. One card covers it; it runs only on Allow.",
   'confirm.kind':
-    "delete, send, pay, subscribe, account, access, install, captcha, security, medical: always. upload: never needed; a file sent in a chat or a post is send. Other kinds: unless the person asked for the act.",
+    "delete, send, pay, subscribe, account, access, install, captcha, security, medical: always. upload: never; a file sent in chat is send. Other kinds: unless the person asked for the act.",
   'confirm.what': 'What happens and to whom, in one line: "Reply to Ana accepting Friday\'s lunch".',
   'result.id': 'The id the "Held" answer named, such as c4.',
   'result.cancel': 'Cancel the held call instead of waiting for it.',
