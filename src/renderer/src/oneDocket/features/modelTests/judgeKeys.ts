@@ -126,12 +126,12 @@ export function openPage(pages: readonly BlindPage[]): number {
   return index?.i ?? pages.length - 1;
 }
 
-/** Each page's name in the picker: one title used twice takes a number from its second use on. */
+/** Each page's name in the picker: a title used twice in its group (shown, files, drafts) takes a number from its second use on. */
 export function pageNames(pages: readonly BlindPage[]): string[] {
   const seen = new Map<string, number>();
-  return pages.map(({ title }) => {
-    const n = (seen.get(title) ?? 0) + 1;
-    seen.set(title, n);
+  return pages.map(({ title, from }) => {
+    const n = (seen.get(`${from} ${title}`) ?? 0) + 1;
+    seen.set(`${from} ${title}`, n);
     return n > 1 ? `${title} ${n}` : title;
   });
 }

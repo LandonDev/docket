@@ -322,7 +322,7 @@ function Pane({
         {parts.length > 1 ? (
           <div className="flex min-w-0 flex-1 items-center gap-2 max-lg:order-last max-lg:basis-full">
             <Tabs value={brief ? null : part} onValueChange={(next) => (setBrief(false), setPart(next as Part))}>
-              <TabsList className="-ms-0.5">
+              <TabsList>
                 {parts.map((p) => (
                   <TabsTrigger key={p} value={p} className="gap-1.5 px-2.5">
                     {p === "page" ? (pages.length > 1 ? "Pages" : "Page") : p === "files" ? "Files" : result?.reply || !result?.diff ? "Reply" : "Change"}
