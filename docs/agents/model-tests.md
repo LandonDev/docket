@@ -27,7 +27,8 @@ given computer's key holds no admin row of them.
 | `tests.run.estimate` | What a run would take, before it starts (`estimateRun`). Nothing is made. |
 | `tests.run.start` / `.list` / `.get` / `.stop` / `.skip` / `.remove` | Runs. `.get` gives counts by model (`progress.seats`) and counts by task (`tasks`), never both on one row. |
 | `tests.attempt.get` | One attempt with its model, its words and `did`, the record of what its thread did. Refused until he pressed Reveal on its task. |
-| `tests.judge.list` / `.get` | The blind read: letters, results scrubbed of every model's name, his latest judgement. |
+| `tests.judge.list` / `.get` | The blind read: letters, results scrubbed of every model's name, the pages and files each made, his latest judgement. |
+| `tests.judge.file` | One of a letter's files by its place in that list: its words, scrubbed, or (`from`) a piece of its bytes. |
 | `tests.judge.set` / `.history` | A judgement, part done or whole. Each save is a new revision. |
 | `tests.reveal` | Which model each letter was, with time and tokens, the computer that ran it, whether it was fenced and its attempt's id, for one task or the whole run. |
 
@@ -266,6 +267,7 @@ An attempt on another computer is that computer's own runner's work. The home as
 |---|---|
 | `start` | Makes a run of its own for the one attempt (`Runner.guestStart`: `TestRun.guestOf`, `guestTask`), in a scratch copy of its own checkout of the task's workspace, under its own queue rules. It refuses what it cannot do: a fenced attempt with no sandbox (one that has not yet looked for its sandbox takes the ask and lets the attempt wait), a model it does not run, a workspace it has no checkout of. It runs the task as sent, whatever task of its own shares the id. |
 | `get` | How it stands, and once it ended its kept words (`guestGet`). The home polls every 5 s, writes the result as a local capture writes it, and seals the letters. |
+| `piece` | 2 MB of a file it made or a page it showed, by its place in the result's lists (`guestPiece`, `bringHome` in made.ts). The home brings each home before it clears the attempt there; a link that drops on the way is asked again at the next look, 20 looks at most, and then the words are taken with each file listed as not kept. |
 | `stop` | Stops it and keeps what it did. The home takes the result only once the other computer says the attempt ended; until then it stays `capturing`, is told again at each look, and after ten minutes with no answer reads stopped with nothing kept (and is still owed a clear). |
 | `remove` | Clears the run, its thread and its folders. The home asks once it took the result, and again at Remove. |
 
@@ -277,8 +279,9 @@ An attempt on another computer is that computer's own runner's work. The home as
   thread cap (`guestCap`, `capOf`). It runs under this computer's own "at once", its own yield to real work when
   either side yields, and the fewer helpers of the two.
 - **What comes back is data.** The home reads the answer by a schema (`FarAttemptSchema`), writes only the files a
-  capture keeps and the result lists (`KEPT_PARTS`), and cuts each at a capture's size. An answer that does not read
-  fails the attempt. It gives a computer that may already
+  capture keeps and the result lists (`KEPT_PARTS`), and cuts each at a capture's size. The files and pages it made come the same way (`FarMadeSchema`): a path that is not
+  a plain one inside the folder refuses the answer, a file is taken only at the size the answer said, and this
+  computer's own caps hold. An answer that does not read fails the attempt. It gives a computer that may already
   start a full-access thread here nothing more: the setup and check commands are his test's, run as that thread
   could run them.
 - **A guest run is on no list.** `tests.run.list` leaves out a run with `guestOf`; it is judged where it was asked.
@@ -309,7 +312,7 @@ begun and then rested for 2 s with no helper at work. After a restart the runner
 what ended meanwhile, and sets an attempt cut in setup back to waiting. A time limit does not survive a restart.
 
 Capture (modelTests/capture.ts) keeps `reply.md`, `change.patch`, `file.md`, `check.txt` and `did.md` under
-`<userData>/trials/<run>/<attempt>/`. It counts worked time from running stretches, wall time, tokens over the
+`<userData>/trials/<run>/<attempt>/`, with what the attempt made beside them ("What it made"). It counts worked time from running stretches, wall time, tokens over the
 thread and its helpers (`tokensOf`), helpers and compactions. Then it drops the scratch folder, archives the thread,
 and seals the letters of every task whose attempts all ended (`sealLetters`).
 
@@ -322,6 +325,42 @@ accounts, and disk from the repo's size at the commit. It says "no history" and 
 `progressOf` restates the run from what its attempts cost. Until every task is revealed it is blind:
 `progress.blind`, and each seat says how far it is and nothing of its time, tokens, failures or room. Attempts never
 feed `eta_runs`.
+
+## What it made
+
+A reply says what was made; he judges the thing. So every attempt, fenced or not, with no switch, keeps the files it
+made and the pages it showed (modelTests/made.ts `keepMade`), before its folder goes and before the check runs.
+
+- **Files**, under `files/` by their own paths. A start of nothing keeps all it left; a repo start keeps what its
+  change adds or changes (`diffOf` names them, on a branch too). Left out: harness folders, `.git`, `node_modules`,
+  caches, and `dist`, `build`, `out` and the like where a build's own file (`package.json`, `pom.xml`) sits beside
+  them. A page in a plain `dist/` is the attempt's work. Links are neither followed nor kept.
+- **Pages**, under `pages/` in the order shown: each `html_render` of the thread and its helpers, copied from
+  `html-renders/<session>`, and each `html_preview` as a draft. A preview leaves no page of its own, so `htmlRender.ts`
+  writes one for a trial's threads alone (`setDraftKeeper`, `<id>.draft.html`). A preview that became a page, or was
+  drawn twice, is kept once. A file a page was shown from is that page and is not listed again.
+- **Caps** (`MADE_CAPS`): 200 files, 20 MB a file, 100 MB an attempt. A file over one is listed with its size and
+  "Not kept"; past 400 names only their count is kept.
+- The lists are the result's `made`. Remove takes the lot with the run's folder.
+- **A result from release 565 or older** has no `made`. The first read of its test takes its pages from its threads'
+  own `html-renders`, once (`Runner.recover`). Its files went with its folder: when its record shows it wrote some,
+  and no change holds them, `made.lost` says so. An attempt another computer ran left no thread, so no page either.
+
+**Nothing kept is ever run outside the fence.** A page reaches a window as its host wrote it for judging
+(modelTests/drawn.ts `drawPage`), in three steps:
+
+1. Names go. What he reads is scrubbed as a reply is. A script, a style and a tag's own parts go by `scrubCode`: a
+   maker's name becomes one plain word everywhere, so `.claude-card` still matches its class, and an everyday word
+   (`cursor`) goes only where it is written as a name. Comments go. Base64 is left alone. A picture's pixels and a
+   document's own bytes cannot be scrubbed.
+2. The kept files it names beside it (a stylesheet, a script, a picture) go in as data.
+3. The fence goes in first (`MADE_POLICY`): its own scripts run, and nothing is fetched or sent. This is stricter than
+   a thread's free page, which keeps its reach to the web.
+
+The frame is the transcript's (`HtmlRenderDocument`, `sandbox="allow-scripts allow-forms"`). The page's address is a
+token (`bytesUrl`, media.ts) that names no attempt, and a window on another computer reads it over its link as it
+reads any media. A file with no words (`other`) is copied to his Downloads. **Open** is offered only for a kind that
+shows and cannot run (`opensSafely`, shared/fileName.ts), and main opens only a file it saved itself (`openSaved`).
 
 ## Judging, blind
 
@@ -389,9 +428,7 @@ reload reads them again when the link is back.
   R goes to the reason, Enter reveals (on the grid's `aria-keyshortcuts` and in
   Reveal's tip; no key line in the pane). The result under the cursor fills the
   pane beside the table: Brief (and the letters, on a phone alone: on a desktop
-  the table's ring says which), the result (the check,
-  the reply and file as markdown, the change file by file, each under its
-  name and counts), then Rank as a toggle group, the test's Reason on the same
+  the table's ring says which), the result, then Rank as a toggle group, the test's Reason on the same
   label column, and Reveal. A press is kept at once
   (`tests.judge.set`, a revision each); the reason is kept after a pause in
   typing or on leaving the field. Reveal is off, with the reason in its tip,
@@ -400,6 +437,22 @@ reload reads them again when the link is back.
   as the host last answered it and says so on one line over Rank ("Not
   saved", the host's reason, Retry). Results that could not be read say so,
   with Retry, in place of the pane.
+  A result that made something has parts (`partsOf`, judgeKeys.ts): Page,
+  Reply (the check, the reply and file as markdown, the change file by file,
+  each under its name and counts) and Files. It opens on Page when its thread
+  showed one, on the last it showed, or when it left an HTML file and no
+  change was asked for (`openPart`, `openPage`). The part he picks holds from
+  letter to letter. A picker names the pages where there are several (Shown,
+  Files, Drafts). Files are rows: a picture, markdown and code open under
+  their row, a lone one is open as it stands, anything else has Open and
+  Reveal in Finder. "Its files were not kept." stands there for a run from
+  before. A page says its height as it loads; one that says nothing has
+  Retry. A page kept from something on the web says so under it.
+  **Open large** (`Large.tsx`) fills the window: ← → turn the letters, the
+  number keys, X and Backspace rank, Escape closes. A letter he has seen
+  stays drawn, so going back is instant. Inside a page he has pressed in, its
+  script passes on the arrows it did not use (`MADE_KEY_METHOD`), taken only
+  on his own press, and never a rank: a page cannot judge itself.
 - **Running.** Each run at work: its state line (Working while as many are at
   work as he allows at once; else `holdWords`: why it waits;
   for the `computer` hold the line reads "Waiting for a computer that is
@@ -518,7 +571,9 @@ sheet (the refund test is fenced, so ticking it shows the sheet's line);
 models it leaves out; `{"settings":true}` for the gear's popover (a still
 page cannot place a popover, so the preview sets it under the gear);
 `{"moment":"revealed","record":true}` for a letter's record, with
-`"letter":"D"` for the attempt that kept none. The made-up host answers
+`"letter":"D"` for the attempt that kept none; `{"part":"files"}` or
+`{"part":"page"}` for a test whose results made pages and files (a still page
+shows a frame's bones). The made-up host answers
 `catalog.get` and `rules.get` too (`FIXTURE_CATALOG`, `FIXTURE_ALLOWED`:
 Claude Code, Codex, Muse Code and Antigravity), and names its computers
 (`FIXTURE_COMPUTERS`) only on a revealed test.
@@ -536,4 +591,8 @@ could not be read, Remove…, Stop…, the fence switch (off by default, at his
 default, on after a paste and his to clear, a saved test's own), what a save
 sends (`fenced`, no `network`), the models a new test and a run are offered
 with the fence off and on and the one line that says why, the gear's switch,
-the `computer` hold's words and the Pages door.
+the `computer` hold's words and the Pages door, a page in the fenced frame,
+the part he picked from letter to letter, which files have Open, and the
+large view with its keys and a page that tries to rank itself.
+made.test.ts, drawn.test.ts and judge.test.ts hold what is kept, what a page
+becomes and what is said of it.

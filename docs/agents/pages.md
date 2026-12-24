@@ -147,6 +147,8 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   `:where()`, so any rule a page writes wins. `<html data-kit="off">` turns them off for a mock of a screen; a kit
   page (`data-kit="1"`) has its own.
 - **The column is 768px** (`HTML_RENDER_COLUMN_WIDTH`), measured at 320 to 768.
+- **A model test's page** is drawn for judging with less: scrubbed, and with nothing from the web
+  (model-tests.md "What it made"). Its previews are kept, where any other thread's are not.
 - **The check** (`lint.ts`): `LINT_SCRIPT` gathers facts in the page (plain JavaScript in a string, so no
   bundler renames what it reaches); `pageFindings` turns them into one line each. The hidden window
   (src/main/htmlPreview.ts) runs it after a preview's picture and after a publish's measuring: the full read in
