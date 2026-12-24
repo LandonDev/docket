@@ -12,8 +12,8 @@
  *      `touched`), the review omits it, and Undo all leaves it on disk
  *      while it removes the thread's files and drops the checkpoint.
  *   4. The git children the checkpoint spent on a turn are bounded: the
- *      ensure's diff, one ls-files, the HEAD lookups and one settle diff,
- *      never one per path; the second send's refresh is one diff more.
+ *      ensure's status, one ls-files, one HEAD lookup and the settle's
+ *      status, never one per path; the second turn spends the same.
  * Run: bun run script:e2e-checkpoint-turn
  */
 import { execFileSync } from 'node:child_process'
@@ -67,8 +67,8 @@ writeFileSync(join(repo, 'README.md'), '# scratch\n')
 git('add', '-A')
 git('commit', '-q', '-m', 'init')
 
-// Every git child the checkpoint path starts in this repo: checkpoint.ts and
-// gitops both run `git --no-pager -C <repo>`; livediff's own children do not.
+// Every git child the checkpoint path starts in this repo: checkpoint.ts runs
+// `git --no-pager -C <repo>`; livediff's own children do not.
 const children: string[][] = []
 const offSpawns = onBudgetedSpawn((file, args) => {
   if (file === 'git' && args[0] === '--no-pager' && args[1] === '-C' && args[2] === repo) children.push(args.slice(3))
@@ -123,7 +123,7 @@ check('the turn completed', end.type === 'turn-complete', end.type === 'status' 
 // turn; its write lands at most 5 s later. Then the queue must be empty.
 await sleep(8_000)
 await turns.written(s.id)
-// The turn's children end here: the status below runs a diff of its own.
+// The turn's children end here: the review below runs a diff of its own.
 const turnChildren = children.slice()
 check('both files exist', existsSync(join(repo, 'a.txt')) && existsSync(join(repo, 'b.txt')))
 check('the host saw the settled live edits', ['a.txt', 'b.txt'].every((p) => settledEdits.includes(p)), settledEdits.join(','))
@@ -141,20 +141,14 @@ check('the settle said checkpoint-changed', pushes.includes(s.id), `${pushes.len
 // ── the git children ──────────────────────────────────────────────────────
 console.log('\n[3] git children the checkpoint spent on the turn')
 const kind = (args: string[]): string =>
-  args.includes('ls-files') ? 'ls-files' : args.includes('ls-tree') ? 'ls-tree' : args.includes('--numstat') ? 'diff' : 'diff-info'
+  args.includes('ls-files') ? 'ls-files' : args.includes('ls-tree') ? 'ls-tree' : args.includes('status') ? 'status' : 'other'
 const counts = turnChildren.reduce<Record<string, number>>((n, args) => ({ ...n, [kind(args)]: (n[kind(args)] ?? 0) + 1 }), {})
 for (const args of turnChildren) console.log(`      git ${args.join(' ').slice(0, 110)}`)
-// One gitDiffIndex, measured alone, so the bound names its size.
-children.length = 0
-const { gitDiffIndex } = await import('../src/main/server/gitops')
-await gitDiffIndex(repo)
-const perDiff = children.length
-const bound = 2 * perDiff + 1 + 2
-console.log(`      ${turnChildren.length} children: ${JSON.stringify(counts)}; one index diff is ${perDiff}`)
-check('two index diffs: the ensure and the settle', counts.diff === 2, `${counts.diff ?? 0}`)
+console.log(`      ${turnChildren.length} children: ${JSON.stringify(counts)}`)
+check('two statuses: the ensure and the settle', counts.status === 2, `${counts.status ?? 0}`)
 check('at most one ls-files', (counts['ls-files'] ?? 0) <= 1, `${counts['ls-files'] ?? 0}`)
-check('at most two HEAD lookups (the settle\'s unknown paths, the sync\'s claims)', (counts['ls-tree'] ?? 0) <= 2, `${counts['ls-tree'] ?? 0}`)
-check(`bounded: ${turnChildren.length} ≤ 2 × ${perDiff} + 1 + 2`, turnChildren.length <= bound)
+check('at most one HEAD lookup (the settle\'s unknown paths)', (counts['ls-tree'] ?? 0) <= 1, `${counts['ls-tree'] ?? 0}`)
+check('no other child', !counts.other, `${counts.other ?? 0}`)
 
 // ── the person's file between the turns ───────────────────────────────────
 console.log('\n[4] a file made by hand between the turns, then a second turn')
@@ -179,8 +173,8 @@ const status2 = await turns.status(s.id)
 check('checkpoint.status lists the thread\'s three and omits the hand-made file', status2.files.map((f) => f.relative).join(',') === 'a.txt,b.txt,c.txt', status2.files.map((f) => f.relative).join(','))
 const counts2 = turn2Children.reduce<Record<string, number>>((n, args) => ({ ...n, [kind(args)]: (n[kind(args)] ?? 0) + 1 }), {})
 console.log(`      ${turn2Children.length} children: ${JSON.stringify(counts2)}`)
-check('two index diffs on the second turn: the refresh and the settle', counts2.diff === 2, `${counts2.diff ?? 0}`)
-check(`bounded: ${turn2Children.length} ≤ 2 × ${perDiff} + 1 + 3`, turn2Children.length <= 2 * perDiff + 1 + 3)
+check('two statuses on the second turn: the refresh and the settle', counts2.status === 2, `${counts2.status ?? 0}`)
+check(`bounded: ${turn2Children.length} ≤ 4`, turn2Children.length <= 4)
 
 // ── undo ──────────────────────────────────────────────────────────────────
 console.log('\n[5] undo all')

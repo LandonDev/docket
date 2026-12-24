@@ -5,21 +5,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, EventRow } from '@shared/events'
 
 /** No git here: the store's own children land in `children` and fail, and
- *  the index the settle's sync reads is whatever `dirty` says. */
+ *  the status a send and a settle's sync read (`diffs`) says whatever `dirty` does. */
 const git = vi.hoisted(() => ({ children: [] as string[][], dirty: [] as string[], diffs: 0 }))
 vi.mock('./spawnBudget', async (importOriginal) => {
   const real = await importOriginal<typeof import('./spawnBudget')>()
   return {
     ...real,
     execFileBudgeted: (_file: string, args: string[]) => {
+      if (args.includes('status')) {
+        git.diffs += 1
+        return Promise.resolve({ stdout: git.dirty.map((relative) => `? ${relative}\0`).join(''), stderr: '' })
+      }
       git.children.push(args)
       return Promise.reject(new Error('no git in this test'))
     }
   }
 })
 vi.mock('./gitops', () => ({
+  gitDirs: async () => null,
   gitDiffIndex: async (root: string) => {
-    git.diffs += 1
     const files = git.dirty.map((relative) => ({
       path: join(root, relative),
       relative,
@@ -51,7 +55,7 @@ function setup({ tracked = [] as string[], head = [] as string[], sinks = 1 } = 
   const base = mkdtempSync(join(tmpdir(), 'tc-cp-turns-'))
   roots.push(base)
   const dir = join(base, 'work')
-  mkdirSync(dir)
+  mkdirSync(join(dir, '.git'), { recursive: true })
   const store = new CheckpointStore(join(base, 'checkpoints'))
   const writes = vi.spyOn(CheckpointStore.prototype as unknown as { save: () => Promise<void> }, 'save')
   const listings: string[] = []

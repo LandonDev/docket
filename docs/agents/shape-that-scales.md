@@ -32,8 +32,9 @@ proof and the sizing rules; the pieces, by name:
   the expected-time look (`eta/host.ts` `outlookOf`) is the largest single
   cost of a busy minute.
 - Checkpoints are the host's (src/main/server/checkpointTurns.ts): every
-  send refreshes the baseline (`CheckpointStore.ensure`: one `git diff`
-  listing per send, none per path; a path that became dirty between turns
+  send refreshes the baseline (`CheckpointStore.ensure`: one `git status`
+  per send, none per path, and a send git does not answer takes nothing new for
+  the agent's; a path that became dirty between turns
   is the person's, snapshotted, never claimed by the settle's sync, never
   undone, and shown only once a write tool edits it, when Undo restores
   their bytes), a

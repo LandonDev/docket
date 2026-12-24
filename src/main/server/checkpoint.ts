@@ -4,7 +4,8 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path'
 import type { CheckpointFile, CheckpointStatus } from '@shared/contract-checkpoint'
 import type { GitChangedFile } from '@shared/contract-fsgit'
-import { gitDiffIndex } from './gitops'
+import { APP_DIR_PATHSPEC } from './appDir'
+import { gitDiffIndex, gitDirs } from './gitops'
 
 /**
  * Per-session undo checkpoints (port of the donor's checkpoint.rs).
@@ -13,8 +14,10 @@ import { gitDiffIndex } from './gitops'
  * every path already dirty against HEAD (its bytes, or its absence) so the
  * user's own edits survive an undo; each later time it refreshes that
  * baseline with the paths that became dirty since and that no turn touched,
- * which is what the person did by hand between turns (one `git diff`
- * listing per send, a snapshot per new path, no write when nothing is new).
+ * which is what the person did by hand between turns (one `git status`
+ * per send, `dirtyNow`, a snapshot per new path, no write when nothing is
+ * new). A send git gave no answer to has no baseline: a first one makes no
+ * checkpoint, a later one records only what the manifest already knew.
  * A baseline path is never shown and never undone unless a turn's write
  * tool edits it, and then Undo restores the person's bytes. `record` marks
  * the paths a turn touches (snapshotting only files that do not exist yet,
@@ -85,6 +88,9 @@ export class CheckpointStore {
    *  other sessions in the project have claimed; reading thousands of
    *  manifest dirs off disk for each answer was most of its cost. */
   private manifests: Promise<Map<string, IndexedManifest>> | null = null
+  /** Sessions whose last send could not list what was dirty: until a send
+   *  can, nothing new is taken for the agent's, since it may be the person's. */
+  private readonly unlooked = new Set<string>()
   constructor(readonly root: string) {}
 
   /** Before a turn: the session's baseline in this cwd, made at the first
@@ -96,9 +102,10 @@ export class CheckpointStore {
       const existing = await readManifest(dir)
       if (existing && (await sameCwd(existing.cwd, cwd))) return this.refresh(sessionId, dir, root, existing)
       if (existing) await this.drop(sessionId)
+      const now = await dirtyNow(root)
       await mkdir(join(dir, 'files'), { recursive: true })
       const manifest: Manifest = { cwd: root, files: new Map(), touched: new Set(), tracked: new Set() }
-      await snapshotBaseline(dir, root, manifest, await dirtyPaths(root))
+      await snapshotBaseline(dir, root, manifest, now, firstOf(now))
       await this.save(sessionId, manifest)
     })
   }
@@ -109,9 +116,12 @@ export class CheckpointStore {
    *  claims it and Undo never removes it; a send with nothing new writes
    *  nothing. */
   private async refresh(sessionId: string, dir: string, root: string, manifest: Manifest): Promise<void> {
-    const fresh = (await dirtyPaths(root)).filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative))
+    this.unlooked.add(sessionId)
+    const now = await dirtyNow(root)
+    const fresh = firstOf(now).filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative))
+    if (fresh.length) await snapshotBaseline(dir, root, manifest, now, fresh)
+    this.unlooked.delete(sessionId)
     if (fresh.length === 0) return
-    await snapshotBaseline(dir, root, manifest, fresh)
     await this.save(sessionId, manifest)
   }
 
@@ -133,7 +143,7 @@ export class CheckpointStore {
       const manifest = await this.loadMatching(sessionId, cwd)
       if (!manifest) return null
       const root = await projectRoot(cwd)
-      let dirty = await markTouched(root, manifest, touched)
+      let dirty = await markTouched(root, manifest, this.claimable(sessionId, manifest, touched))
       for (const relative of options.forget ?? []) {
         if (manifest.touched.delete(relative)) dirty = true
         if (manifest.files.get(relative) === 'missing' && manifest.files.delete(relative)) dirty = true
@@ -154,7 +164,7 @@ export class CheckpointStore {
       const relatives = [...new Set(paths.map((path) => relativeToRoot(root, path)))].filter((r): r is string => r !== null)
       const head = await inHeadMany(root, relatives)
       const touched = relatives.map((relative) => ({ relative, inHead: head.has(relative) }))
-      if (await markTouched(root, manifest, touched)) await this.save(sessionId, manifest)
+      if (await markTouched(root, manifest, this.claimable(sessionId, manifest, touched))) await this.save(sessionId, manifest)
     })
   }
 
@@ -162,24 +172,25 @@ export class CheckpointStore {
     await this.record(sessionId, cwd, [], { sync: true })
   }
 
+  /** What a record may mark: after a send that could not look (`unlooked`), only a path the manifest knows. */
+  private claimable(sessionId: string, manifest: Manifest, touched: readonly TouchedPath[]): readonly TouchedPath[] {
+    if (!this.unlooked.has(sessionId)) return touched
+    return touched.filter(({ relative }) => manifest.touched.has(relative) || manifest.files.has(relative))
+  }
+
   /** Claim the paths dirty now that were clean at the send (a baseline
    *  path is the person's), untouched so far and unclaimed by any other
-   *  session in the project. */
+   *  session in the project; none when git could not say what is dirty,
+   *  now or at the send. */
   private async claimDirty(sessionId: string, cwd: string, root: string, manifest: Manifest): Promise<boolean> {
-    const index = (await gitDiffIndex(root)).files
-    const foreign = await this.foreignTouchedPaths(cwd, sessionId)
-    const gitDirty = new Set(index.map((file) => file.relative))
-    const candidates: string[] = []
-    for (const file of index) {
-      const relative = tryRepoPath(file.relative)
-      // Dirty at a send (snapshotted as the baseline): only a record may mark these.
-      if (relative === null || foreign.has(relative) || manifest.files.has(relative)) continue
-      if (!manifest.touched.has(relative)) candidates.push(relative)
-    }
-    const head = await inHeadMany(
-      root,
-      candidates.filter((relative) => !manifest.tracked.has(relative))
-    )
+    if (this.unlooked.has(sessionId)) return false
+    const now = await dirtyNow(root).catch(() => null)
+    if (!now) return false
+    // Dirty at a send (snapshotted as the baseline): only a record may mark these.
+    const candidates = new Set([...now.keys()].filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative)))
+    await this.dropForeign(candidates, cwd, sessionId)
+    const gitDirty = new Set(now.keys())
+    const head = new Set([...candidates].filter((relative) => now.get(relative)))
     let dirty = false
     for (const relative of candidates) {
       if (manifest.touched.size >= MAX_SNAPSHOT_FILES) break
@@ -275,15 +286,15 @@ export class CheckpointStore {
     return manifest
   }
 
-  /** Paths already claimed by another live session in the same project. */
-  private async foreignTouchedPaths(cwd: string, exceptSessionId: string): Promise<Set<string>> {
-    const paths = new Set<string>()
+  /** Take out the paths another session in the same project has claimed. Each session's set is asked, never merged
+   *  into one: a checkout's threads have touched hundreds of thousands of paths between them. */
+  private async dropForeign(paths: Set<string>, cwd: string, exceptSessionId: string): Promise<void> {
     const root = expandHome(cwd.trim())
     for (const [sessionId, entry] of await this.index()) {
       if (sessionId === exceptSessionId || entry.root !== root) continue
-      for (const path of entry.touched) paths.add(path)
+      const [few, many] = entry.touched.size < paths.size ? [entry.touched, paths] : [paths, entry.touched]
+      for (const path of few) if (many.has(path)) paths.delete(path)
     }
-    return paths
   }
 
   private index(): Promise<Map<string, IndexedManifest>> {
@@ -312,6 +323,7 @@ export class CheckpointStore {
   }
 
   private async drop(sessionId: string): Promise<void> {
+    this.unlooked.delete(sessionId)
     await rm(this.sessionDir(sessionId), { recursive: true, force: true })
     ;(await this.index()).delete(sessionId)
   }
@@ -324,11 +336,21 @@ export class CheckpointStore {
  *  statuses share — ensure and record read the index fresh, since
  *  they run right after a write and must see it. */
 const indexInFlight = new Map<string, Promise<GitChangedFile[]>>()
+/** gitDiffIndex's files named from the project, whose folder may lie below the repository's top. */
+async function projectDiffIndex(root: string): Promise<GitChangedFile[]> {
+  const files = (await gitDiffIndex(root)).files
+  const prefix = await projectPrefix(root).catch(() => null)
+  if (prefix === null) return []
+  if (!prefix) return files
+  return files
+    .filter((file) => file.relative.startsWith(prefix))
+    .map((file) => ({ ...file, relative: file.relative.slice(prefix.length) }))
+    .map((file) => ({ ...file, path: join(root, file.relative) }))
+}
 function sharedDiffIndex(root: string): Promise<GitChangedFile[]> {
   const inFlight = indexInFlight.get(root)
   if (inFlight) return inFlight
-  const run = gitDiffIndex(root)
-    .then((index) => index.files)
+  const run = projectDiffIndex(root)
     .finally(() => {
       if (indexInFlight.get(root) === run) indexInFlight.delete(root)
     })
@@ -340,7 +362,7 @@ async function diffFromManifest(
   dir: string,
   root: string,
   manifest: Manifest,
-  readIndex: (root: string) => Promise<GitChangedFile[]> = async (r) => (await gitDiffIndex(r)).files
+  readIndex: (root: string) => Promise<GitChangedFile[]> = projectDiffIndex
 ): Promise<CheckpointStatus> {
   const index = await readIndex(root)
   const byRelative = new Map(index.map((file) => [file.relative, file]))
@@ -446,25 +468,58 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
   return dirty
 }
 
-/** The repo-relative paths dirty against HEAD, at most MAX_SNAPSHOT_FILES. */
-async function dirtyPaths(root: string): Promise<string[]> {
-  const paths: string[] = []
-  for (const file of (await gitDiffIndex(root)).files) {
-    if (paths.length >= MAX_SNAPSHOT_FILES) break
-    const relative = tryRepoPath(file.relative)
-    if (relative !== null) paths.push(relative)
+/**
+ * Every path dirty in the project now (a change against HEAD or the index, or an untracked file), in order, and whether
+ * HEAD has it, named from the project's folder: one `git status`, plus one `ls-tree` when files are in conflict and one
+ * `rev-parse` when the project is a folder inside its repository. Empty outside a repository. Throws when git did not
+ * answer in one: "nothing is dirty" would let a later claim take the person's own edits for the agent's.
+ */
+export async function dirtyNow(root: string): Promise<Map<string, boolean>> {
+  let out: string
+  let prefix: string
+  try {
+    out = await git(root, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all', '--', '.', APP_DIR_PATHSPEC], { GIT_LITERAL_PATHSPECS: '0' })
+    prefix = await projectPrefix(root)
+  } catch (error) {
+    if ((await gitDirs(root)) === null) return new Map()
+    throw error
   }
-  return paths
+  const paths = new Map<string, boolean>()
+  const conflicted: string[] = []
+  for (const field of out.split('\0')) {
+    const type = field.slice(0, 2)
+    if (type !== '? ' && type !== '1 ' && type !== 'u ') continue
+    // `1 XY sub mH mI mW hH hI path` and `u XY sub m1 m2 m3 mW h1 h2 h3 path`; a path may hold spaces.
+    const parts = field.split(' ')
+    const path = type === '? ' ? field.slice(2) : parts.slice(type === '1 ' ? 8 : 10).join(' ')
+    const relative = path.startsWith(prefix) ? tryRepoPath(path.slice(prefix.length)) : null
+    if (relative === null) continue
+    // A file taken out of the index but left on disk has two entries, the change and `?`: the change knows HEAD.
+    if (type === '? ' && paths.has(relative)) continue
+    paths.set(relative, type === '1 ' && !/^0+$/.test(parts[6]))
+    if (type === 'u ') conflicted.push(relative)
+  }
+  // A conflict's entry holds the three sides, not HEAD's.
+  for (const relative of await inHeadMany(root, conflicted)) if (paths.has(relative)) paths.set(relative, true)
+  return new Map([...paths].sort(([a], [b]) => (a < b ? -1 : 1)))
 }
 
+/** The project's folder below its repository's top (`app/`), '' at the top, where the `.git` says so with no child. */
+async function projectPrefix(root: string): Promise<string> {
+  if (await exists(join(root, '.git'))) return ''
+  return (await git(root, ['rev-parse', '--show-prefix'])).replace(/\r?\n$/, '')
+}
+
+/** The paths of a listing a baseline holds: at most MAX_SNAPSHOT_FILES. */
+const firstOf = (now: Map<string, boolean>): string[] => [...now.keys()].slice(0, MAX_SNAPSHOT_FILES)
+
 /** Snapshot `relatives` as the person's baseline (bytes, or their absence)
- *  and note which of them HEAD has, from one git child for all of them;
- *  the manifest holds at most MAX_SNAPSHOT_FILES snapshots. */
-async function snapshotBaseline(dir: string, root: string, manifest: Manifest, relatives: readonly string[]): Promise<void> {
-  const head = await inHeadMany(root, [...relatives])
+ *  and note which of them HEAD has, as `now` says; the manifest holds at
+ *  most MAX_SNAPSHOT_FILES snapshots. */
+async function snapshotBaseline(dir: string, root: string, manifest: Manifest, now: Map<string, boolean>, relatives: readonly string[]): Promise<void> {
   for (const relative of relatives) {
     if (manifest.files.size >= MAX_SNAPSHOT_FILES) break
-    if (head.has(relative)) manifest.tracked.add(relative)
+    if (now.get(relative)) manifest.tracked.add(relative)
     manifest.files.set(relative, await snapshotFile(dir, root, relative))
   }
 }
@@ -627,12 +682,12 @@ const exists = async (path: string): Promise<boolean> => (await stat(path).catch
 const isFile = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isFile() ?? false
 const isDir = async (path: string): Promise<boolean> => (await stat(path).catch(() => null))?.isDirectory() ?? false
 
-async function git(root: string, args: string[]): Promise<string> {
+async function git(root: string, args: string[], env: Record<string, string> = {}): Promise<string> {
   try {
     const { stdout } = await execFileBudgeted('git', ['--no-pager', '-C', root, ...args], {
       maxBuffer: 64 * 1024 * 1024,
       timeout: 120_000,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' }
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1', ...env }
     })
     return stdout
   } catch (error) {

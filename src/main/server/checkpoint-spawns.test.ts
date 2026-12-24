@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** Every git child the checkpoint store itself starts (`args`), and the
- *  ones gitops starts for it (`gitops`: the diffs ensure and sync read). */
+ *  ones gitops starts for it (`gitops`: the diff a status reads). */
 const spawned = vi.hoisted(() => ({ args: [] as string[][], gitops: [] as string[][] }))
 vi.mock('./spawnBudget', async (importOriginal) => {
   const real = await importOriginal<typeof import('./spawnBudget')>()
@@ -53,6 +53,8 @@ function setup(files: Record<string, string>) {
   return { repo, store: new CheckpointStore(join(base, 'checkpoints')) }
 }
 
+/** Every child, the store's own then gitops', by its git command. */
+const children = () => [...spawned.args, ...spawned.gitops].map((args) => args.find((a) => /^(status|ls-files|ls-tree|diff|rev-parse|rev-list|remote|symbolic-ref|show-ref)$/.test(a)))
 const headLookups = () => spawned.args.filter((a) => a.includes('ls-tree') || a.includes('cat-file'))
 
 describe('checkpoint store spawns', () => {
@@ -81,13 +83,13 @@ describe('checkpoint store spawns', () => {
     expect(lookups[0].filter((a) => a.startsWith('src/f'))).toHaveLength(40)
   })
 
-  it('ensure and capture each spend one HEAD lookup for many files', async () => {
+  it('ensure asks HEAD nothing more than its one listing, and capture one lookup, for many files', async () => {
     const files: Record<string, string> = {}
     for (let i = 0; i < 12; i++) files[`a${i}.txt`] = 'x\n'
     const { repo, store } = setup(files)
     for (const p of Object.keys(files)) writeFileSync(join(repo, p), 'user\n')
     await store.ensure('s1', repo)
-    expect(headLookups()).toHaveLength(1)
+    expect(children()).toEqual(['status'])
     spawned.args.length = 0
     for (let i = 0; i < 12; i++) writeFileSync(join(repo, `new${i}.txt`), 'n\n')
     await store.capture(
@@ -98,7 +100,7 @@ describe('checkpoint store spawns', () => {
     expect(headLookups()).toHaveLength(1)
   })
 
-  it('a later send refreshes the baseline with one listing and one HEAD lookup, none per path; nothing new costs the listing alone', async () => {
+  it('a later send refreshes the baseline with one git child, none per path, whether or not something is new', async () => {
     const { repo, store } = setup({ 'a.txt': 'a\n' })
     await store.ensure('s1', repo)
     spawned.args.length = 0
@@ -106,15 +108,10 @@ describe('checkpoint store spawns', () => {
     for (let i = 0; i < 12; i++) writeFileSync(join(repo, `hand${i}.txt`), 'hand\n')
     writeFileSync(join(repo, 'a.txt'), 'hand edit\n')
     await store.ensure('s1', repo)
-    expect(spawned.gitops.filter((args) => args.includes('--numstat'))).toHaveLength(1)
-    expect(headLookups()).toHaveLength(1)
-    expect(headLookups()[0].filter((a) => a.startsWith('hand') || a === 'a.txt')).toHaveLength(13)
-    expect(spawned.args).toHaveLength(1)
+    expect(children()).toEqual(['status'])
     spawned.args.length = 0
-    spawned.gitops.length = 0
     await store.ensure('s1', repo)
-    expect(spawned.gitops.filter((args) => args.includes('--numstat'))).toHaveLength(1)
-    expect(spawned.args).toEqual([])
+    expect(children()).toEqual(['status'])
     expect((await store.status('s1', repo)).files).toEqual([])
   })
 
@@ -154,11 +151,11 @@ describe('checkpoint store spawns', () => {
     expect((await store.status('s2', repo)).files.map((f) => f.relative)).toEqual(['a.txt'])
   })
 
-  it('a turn costs the ensure, one ls-files, one HEAD lookup and one settle diff, not a child per path', async () => {
+  it('a turn costs four git children, one a send, three a settle, not a child per path', async () => {
     const { repo, store } = setup({ 'a.txt': 'a\n', 'b.txt': 'b\n' })
     const turns = new CheckpointTurns({ store, session: () => ({ cwd: repo }), listTracked, inHeadMany, push: () => {} })
     await turns.ensure('s1', repo)
-    const ensured = { own: spawned.args.length, gitops: spawned.gitops.length }
+    expect(children()).toEqual(['status'])
     spawned.args.length = 0
     spawned.gitops.length = 0
 
@@ -174,13 +171,9 @@ describe('checkpoint store spawns', () => {
     expect([spawned.args, spawned.gitops]).toEqual([[], []])
     await turns.observe({ sessionId: 's1', seq: 1, ts: 0, event: { type: 'turn-complete' } })
 
-    // The listing answers a.txt and b.txt; the thirty it does not know share one ls-tree.
-    expect(spawned.args.map((args) => args.find((a) => a === 'ls-files' || a === 'ls-tree'))).toEqual(['ls-files', 'ls-tree'])
+    // The listing answers a.txt and b.txt; the thirty it does not know share one ls-tree; one status finds what the shell wrote.
+    expect(children()).toEqual(['ls-files', 'ls-tree', 'status'])
     expect(spawned.args[1].filter((a) => a.startsWith('src/f'))).toHaveLength(30)
-    // The settle's one diff reads the index the way ensure's did: the same children.
-    expect(spawned.gitops.filter((args) => args.includes('--numstat'))).toHaveLength(1)
-    expect(spawned.gitops.length).toBe(ensured.gitops)
-    expect(ensured.own).toBe(0)
     expect((await store.status('s1', repo)).files).toHaveLength(32)
   })
 })
