@@ -124,6 +124,18 @@ export const FsGitRequestSchemas = [
     method: z.literal('fs.readBase64'),
     params: z.object({ path: z.string() })
   }),
+  /** A file read in parts of one version, for a window that carries it to its own computer (server/fsCarry.ts). */
+  z.object({
+    id: z.string(),
+    method: z.literal('fs.readPart'),
+    params: z.object({ path: z.string(), offset: z.number().int().min(0), length: z.number().int().min(0), version: z.string().max(64).optional() })
+  }),
+  /** Every file under a folder, up to a count and a size (server/fsCarry.ts). */
+  z.object({
+    id: z.string(),
+    method: z.literal('fs.tree'),
+    params: z.object({ path: z.string(), files: z.number().int().min(1).max(50_000), bytes: z.number().min(0) })
+  }),
   z.object({
     id: z.string(),
     method: z.literal('fs.readText'),
@@ -287,6 +299,24 @@ export interface MediaRange {
   mtimeMs: number
 }
 
+/** `fs.readPart`: some of a file's bytes, and which version of it they are of. */
+export interface FsPart {
+  dataBase64: string
+  size: number
+  mtimeMs: number
+  version: string
+}
+
+/** `fs.tree`: what a folder holds, by relative name; `over` when it holds more than was asked for, with no rows. */
+export interface FsTree {
+  files: { relative: string; size: number; mtimeMs: number }[]
+  folders: string[]
+  bytes: number
+  /** links, devices, keys and sign-ins, and folders it could not read: not in the rows */
+  left: number
+  over: boolean
+}
+
 export interface FsPathInfo {
   path: string
   name: string
@@ -308,6 +338,8 @@ export interface FsPathResultMap {
   'fs.inspectPaths': FsPathInfo[]
   'fs.readBase64': string
   'fs.readText': string
+  'fs.readPart': FsPart
+  'fs.tree': FsTree
   'fs.media': FsMedia | null
   'fs.writeText': null
 }

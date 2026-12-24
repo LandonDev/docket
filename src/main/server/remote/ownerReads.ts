@@ -17,6 +17,7 @@ export const OWNER_READ_METHODS: ReadonlySet<string> = new Set([
   'fs.readText',
   'fs.readPreview',
   'fs.readBase64',
+  'fs.readPart',
   'fs.statFiles',
   'fs.inspectPaths',
   'fs.digest',

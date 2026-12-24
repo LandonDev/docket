@@ -296,6 +296,15 @@ const api = {
       part: (id: string, bytes: Uint8Array): Promise<void> => ipcRenderer.invoke('files:download-part', id, bytes),
       end: (id: string, keep: boolean): Promise<string | null> => ipcRenderer.invoke('files:download-end', id, keep),
     },
+    /** What a thread's links name (src/main/linkCopies.ts): a thing of this computer opened or shown in its folder, and one of another computer copied into Downloads/Docket part by part. */
+    links: {
+      open: (path: string): Promise<'opened' | 'shown'> => ipcRenderer.invoke('links:open', path),
+      kept: (of: { host: string; path: string; version: string }): Promise<string | null> => ipcRenderer.invoke('links:kept', of),
+      begin: (of: { host: string; path: string; version: string; name: string; folder: boolean; bytes: number }): Promise<string> => ipcRenderer.invoke('links:begin', of),
+      folder: (id: string, relative: string): Promise<void> => ipcRenderer.invoke('links:folder', id, relative),
+      part: (id: string, relative: string, bytes: Uint8Array, mtimeMs?: number): Promise<void> => ipcRenderer.invoke('links:part', id, relative, bytes, mtimeMs),
+      end: (id: string, keep: boolean): Promise<string | null> => ipcRenderer.invoke('links:end', id, keep),
+    },
     dockBadge: (count: number): Promise<void> => ipcRenderer.invoke('app:dock-badge', count),
     /** Main's navigation-only request for this window. */
     onReveal: (prepare: (token: string) => void, open: (token: string, navigation: RevealNavigation) => void, cancel: (token: string) => void): (() => void) => {

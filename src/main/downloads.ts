@@ -1,9 +1,11 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { link, open, rename, rm, writeFile, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { freeName, safeFileName } from '@shared/fileName'
+import { linkCopies, type CopyBegin, type CopyOf } from './linkCopies'
+import { xdgOpen } from './printOut'
 
 /**
  * Saving a file the window already holds into the person's Downloads folder
@@ -112,21 +114,37 @@ export function partWriter(dir: () => string): {
   }
 }
 
+/** The window's way to `linkCopies`: a linked thing of another computer copied into Downloads/Docket, and a thing of this one opened. */
+function registerLinkCopies(watching: (e: IpcMainInvokeEvent) => (gone: () => void) => () => void): void {
+  const copies = linkCopies({
+    root: () => join(app.getPath('downloads'), 'Docket'),
+    index: join(app.getPath('userData'), 'linked-copies.json'),
+    open: (path) => (process.platform === 'linux' ? xdgOpen(path) : shell.openPath(path)),
+    reveal: (path) => shell.showItemInFolder(path)
+  })
+  void copies.sweep()
+  ipcMain.handle('links:open', (_e, path: string) => copies.open(path))
+  ipcMain.handle('links:kept', (_e, of: CopyOf) => copies.kept(of))
+  ipcMain.handle('links:begin', (e, of: CopyBegin) => copies.begin(of, watching(e)))
+  ipcMain.handle('links:folder', (_e, id: string, relative: string) => copies.folder(id, relative))
+  ipcMain.handle('links:part', (_e, id: string, relative: string, bytes: Uint8Array, mtimeMs?: number) => copies.part(id, relative, bytes, mtimeMs))
+  ipcMain.handle('links:end', (_e, id: string, keep: boolean) => copies.end(id, keep === true))
+}
+
 export function registerDownloads(): void {
   const parts = partWriter(() => app.getPath('downloads'))
   // A window closed or reloaded mid-file takes its part-written file away.
-  ipcMain.handle('files:download-begin', (e, name: unknown) =>
-    parts.begin(name, (gone) => {
-      const sender = e.sender
-      sender.once('destroyed', gone)
-      sender.once('did-navigate', gone)
-      return () => {
-        if (sender.isDestroyed()) return
-        sender.off('destroyed', gone)
-        sender.off('did-navigate', gone)
-      }
-    })
-  )
+  const watching = (e: IpcMainInvokeEvent) => (gone: () => void): (() => void) => {
+    const sender = e.sender
+    sender.once('destroyed', gone)
+    sender.once('did-navigate', gone)
+    return () => {
+      if (sender.isDestroyed()) return
+      sender.off('destroyed', gone)
+      sender.off('did-navigate', gone)
+    }
+  }
+  ipcMain.handle('files:download-begin', (e, name: unknown) => parts.begin(name, watching(e)))
   ipcMain.handle('files:download-part', (_e, id: unknown, bytes: unknown) => parts.part(id, bytes))
   ipcMain.handle('files:download-end', (_e, id: unknown, keep: unknown) => parts.end(id, keep))
   ipcMain.handle('files:save-download', async (_e, name: unknown, bytes: unknown): Promise<string> => {
@@ -139,4 +157,5 @@ export function registerDownloads(): void {
     await writeFile(join(dir, file), data, { flag: 'wx' })
     return join(dir, file)
   })
+  registerLinkCopies(watching)
 }

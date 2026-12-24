@@ -459,7 +459,8 @@ function retypedDraft(session: Session, retype: DraftRetype): Session {
 
 /** The host a file tab reads from: decided once at open when a thread named the path (lib/pathHost.ts). */
 function fileHost(path: string, options?: OpenFileOptions): string | undefined {
-  return options?.environmentId ? hostOfPath(path, options.environmentId, options.bridgeMac) : undefined;
+  if (options?.onHost) return options.onHost;
+  return options?.environmentId ? hostOfPath(path, options.environmentId) : undefined;
 }
 
 function selectFileSurface(paneId: string, fileId: string) {
@@ -493,8 +494,9 @@ async function openWindowFile(
   const before = workViewNow();
   if (!destination.current()) return;
   // A file of a repo a thread opened: that checkout is its folder, on the thread's own host.
-  const checkout = openedCheckoutAt(path);
-  const resolved = (await resolveOpenablePath(checkout?.cwd ?? (parked ? folder : currentGitCwd()), path)) ?? path;
+  const opened = openedCheckoutAt(path);
+  const checkout = options?.onHost && opened?.environmentId !== options.onHost ? undefined : opened;
+  const resolved = options?.onHost ? path : ((await resolveOpenablePath(checkout?.cwd ?? (parked ? folder : currentGitCwd()), path)) ?? path);
   if (!destination.current()) return;
   if (mine !== undefined) {
     if (!stillChosen(mine, before, job?.id ?? "")) return;

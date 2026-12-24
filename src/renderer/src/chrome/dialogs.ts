@@ -13,6 +13,8 @@ export { ThreadBatchDialog } from "./ThreadBatchDialog";
 export { WhatsNewDialog } from "./WhatsNewDialog";
 export { NewProjectDialog, NewWorkspaceDialog, ProjectSettingsDialog, ProjectTeardownDialog } from "./ProjectDialogs";
 export { RemoteFolderDialog } from "./RemoteFolderDialog";
+// A link's folder, looked at where it lies (lib/links/folderLook.ts).
+export { FolderLookHost } from "./FolderLook";
 export { ThreadDefaultsDialog } from "./ThreadDefaultsDialog";
 export { PreambleDialog } from "./PreambleDialog";
 export { BatchAddDialog } from "../surfaces/threads/master/BatchAddDialogs";

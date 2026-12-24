@@ -47,7 +47,7 @@ import {
 } from "../lib/appearance";
 import { basename, revealPath } from "../lib/fs";
 import { isWebMode } from "../lib/nativeWeb";
-import { IS_MAC } from "../lib/platform";
+import { IS_MAC, REVEAL_LABEL } from "../lib/platform";
 import { projectName } from "../lib/paths";
 import {
   collectRailProjects,
@@ -148,12 +148,6 @@ export const ADD_WORKSPACE = "Add workspace";
 const RENAME = "rename";
 /** The workspace menu's rows that never reach its host: they stay live while the host is away. */
 const KEEP_WHEN_AWAY: ReadonlySet<string> = new Set(["pin", "unpin", "reveal", "move-up", "move-down"]);
-
-const REVEAL_LABEL = IS_MAC
-  ? "Reveal in Finder"
-  : typeof navigator !== "undefined" && /Win/.test(navigator.platform)
-    ? "Reveal in File Explorer"
-    : "Open containing folder";
 
 /** The project menu's rows after the label, colour and mascot: pin, reveal
  *  (in the desktop app only: a browser has no file manager), Mark all read,

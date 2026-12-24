@@ -77,7 +77,7 @@ describe("ActionRow", () => {
     expect(caret).not.toBeNull();
     expect(caret.getAttribute("class")).not.toContain("rotate-90");
     fireEvent.click(button);
-    expect(onOpenFile).toHaveBeenCalledWith("/repo/src/types.ts", { line: 41 }, undefined);
+    expect(onOpenFile).toHaveBeenCalledWith("/repo/src/types.ts", { line: 41 });
   });
 
   it("a run row starts closed with a caret and opens onto its body", async () => {

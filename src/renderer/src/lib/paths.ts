@@ -60,6 +60,52 @@ export function parseFileHref(href: string, cwd?: string): FileHref | undefined 
   return column ? { path, line, column } : { path, line };
 }
 
+export type LinkHref = FileHref & {
+  /** The computer the address names (`file://macbook-pro/Users/…`). */
+  computer?: string;
+};
+
+const LINE_TAIL = /(?::(\d+)(?::(\d+))?|#L(\d+)(?:-L\d+)?)$/;
+const decoded = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * A markdown link's address as the file it names, or undefined for any other address (http, mail, `#…`, a script). Every
+ * shape a thread writes is read: a whole path, `~/…`, `C:\…`, `file://…` with or without a computer's name, and a bare
+ * name against the thread's folder, each with its `:line`. The address comes as the parser encodes it (`%20`, `%5C`).
+ */
+export function parseLinkHref(href: string, cwd?: string): LinkHref | undefined {
+  const value = href.trim().replace(/^sandbox:/i, "");
+  const at = LINE_TAIL.exec(value);
+  let path = at ? value.slice(0, at.index) : value;
+  // A bare word and a number is another address (`tel:1`, `localhost:3000`), but for the files known by such a name.
+  if (at && value[at.index] === ":" && /^[^./\\~]+$/.test(path) && !/^(make|docker|gem|rake|proc)file$/i.test(path)) return undefined;
+  let computer: string | undefined;
+  const url = /^file:\/\/([^/\\]*)(.*)$/i.exec(path);
+  if (url) {
+    const host = decoded(url[1]!);
+    if (/^([a-z]:|~|\.{1,2})$/i.test(host)) path = host + url[2]!;
+    else {
+      path = url[2]!.replace(/^\/(?=~\/)/, "");
+      if (host && host.toLowerCase() !== "localhost") computer = host;
+    }
+  }
+  path = decoded(path).replace(/\\/g, "/").replace(/^\/(?=[a-z]:\/)/i, "");
+  if (!path || /^[#?]/.test(path) || path.includes("\0") || path.includes("://") || (/^[a-z][a-z0-9+.-]*:/i.test(path) && !/^[a-z]:\//i.test(path))) return undefined;
+  if (!/^(\/|~\/|~$|[a-z]:\/)/i.test(path)) {
+    if (!cwd) return undefined;
+    path = joinPath(cwd, path);
+  }
+  const line = at ? Number(at[1] ?? at[3]) : 0;
+  const column = at?.[2] ? Number(at[2]) : 0;
+  return { path, ...(line ? { line } : {}), ...(line && column ? { column } : {}), ...(computer ? { computer } : {}) };
+}
+
 /** Absolute path for a workspace file href, or `undefined` if it is not a local file. */
 export function resolveWorkspacePath(
   href: string,

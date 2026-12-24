@@ -29,12 +29,11 @@ import { cachedParse, restoreHast } from "../lib/markdownCache";
 import { createBlockSplitter, FILE_FRAGMENT, MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
 import { onRawLoaded, rawLoaded } from "../lib/rehypeRawLazy";
 import { StreamRevealContext, type StreamReveal } from "../lib/streamReveal";
-import { parseFileHref } from "../lib/paths";
+import { parseFileHref, parseLinkHref, type LinkHref } from "../lib/paths";
 import type { OpenFileFn } from "../lib/search";
 import { threadIdFromHref } from "../lib/threadMentions";
 import { useColorScheme } from "../hooks/useColorScheme";
 import { useTranscriptThread } from "./transcriptSession";
-import { underMacHome } from "../lib/pathHost";
 import { guestChipOf, lifeosLinkOf, type LifeosLink } from "./lifeosLink";
 import { guestChipChunk, lifeosChipChunk } from "./chunks";
 import { FileOpenContext, LinksOutContext, SelectSessionContext } from "./markdownContext";
@@ -85,24 +84,11 @@ const MARKDOWN_PLUGINS = { mermaid };
 const CACHED_REMARK_PLUGINS: PluggableList = [...MARKDOWN_REMARK_PLUGINS, cachedParse];
 const CACHED_REHYPE_PLUGINS: PluggableList = [...MARKDOWN_REHYPE_PLUGINS, restoreHast];
 
-/** Open a path the thread named on its host. A Mac home's file asks the thread's bridge first, so that code (lib/threadFile.ts) loads only then. */
-function openAt(
-  onOpenFile: OpenFileFn,
-  href: { path: string; line?: number; column?: number },
-  threadHost?: string,
-  sessionId?: string,
-) {
-  if (threadHost && sessionId && underMacHome(href.path)) {
-    void import("../lib/threadFile").then((m) => m.openThreadFile(onOpenFile, href, threadHost, sessionId));
-    return;
-  }
-  onOpenFile(
-    href.path,
-    href.line ? { line: href.line, column: href.column } : undefined,
-    threadHost ? { environmentId: threadHost } : undefined,
-  );
+/** Opens what a thread's link names, wherever it lies (lib/links/open.ts, loaded at the first press). A text with no thread (a note's preview) opens it as its own file. */
+function openAt(onOpenFile: OpenFileFn, href: LinkHref, thread: { cwd?: string; threadHost?: string; sessionId?: string }) {
+  if (thread.threadHost) return void import("../lib/links/open").then((m) => m.openLinked({ ...href, ...thread, onOpenFile }));
+  onOpenFile(href.path, href.line ? { line: href.line, column: href.column } : undefined);
 }
-
 
 const LANGUAGE_FROM_EXT: Record<string, string> = {
   sh: "bash",
@@ -142,12 +128,12 @@ export function MarkdownLink({
   const guest = guestChipOf(href);
   if (guest) return <GuestLinkChip id={guest}>{children}</GuestLinkChip>;
   const target = href?.startsWith(FILE_FRAGMENT) ? href.slice(FILE_FRAGMENT.length) : href;
-  const file = target && !threadId ? parseFileHref(target, cwd) : undefined;
+  const file = target && !threadId ? parseLinkHref(target, cwd) : undefined;
   if (file && onOpenFile) {
     return (
-      <FileRefMenu target={file.path} cwd={cwd} onOpenFile={onOpenFile}>
+      <FileRefMenu target={file.path} computer={file.computer} cwd={cwd} onOpenFile={onOpenFile}>
         <button type="button" role="link" className="focus-ring cursor-pointer text-link underline-offset-2 hover:underline"
-          onClick={() => openAt(onOpenFile, file, threadHost, sessionId)}>
+          onClick={() => openAt(onOpenFile, file, { cwd, threadHost, sessionId })}>
           {children}
         </button>
       </FileRefMenu>
@@ -198,7 +184,7 @@ function MarkdownCode({
     const { cwd, onOpenFile } = useContext(FileOpenContext);
     const { sessionId, threadHost } = useTranscriptThread();
     const file = fileName ? parseFileHref(text, cwd) : undefined;
-    const open = file && onOpenFile ? () => openAt(onOpenFile, file, threadHost, sessionId) : undefined;
+    const open = file && onOpenFile ? () => openAt(onOpenFile, file, { cwd, threadHost, sessionId }) : undefined;
     const code = (
       <code
         {...props}
@@ -447,7 +433,7 @@ function MarkdownCodePath({ path }: { path: string }) {
             variant="link"
             size="xs"
             className="markdown-code-path h-auto max-w-full justify-start px-0 font-normal text-muted-foreground hover:text-foreground"
-            onClick={() => openAt(onOpenFile, file, threadHost, sessionId)}
+            onClick={() => openAt(onOpenFile, file, { cwd, threadHost, sessionId })}
           />
         }
       >

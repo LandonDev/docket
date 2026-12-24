@@ -42,13 +42,13 @@ export type OpenFileOptions = {
   /** A search result already has an absolute path on this exact connection. */
   searchHost?: string;
   editor?: "monaco" | "codemirror";
+  /** The file was found on this computer: its tab reads there, whatever the path alone would say (lib/links/open.ts). */
+  onHost?: string;
   /** Show without edits, with a line above saying why (lib/openInEditor.ts). */
   readOnly?: true;
   note?: FileNote;
   /** The host of the thread that named the path (lib/pathHost.ts decides the file's host from it). */
   environmentId?: string;
-  /** The Mac that thread's bridge reaches, read with `environmentId` (lib/pathHost.ts). */
-  bridgeMac?: string;
 };
 
 export type OpenFileFn = (

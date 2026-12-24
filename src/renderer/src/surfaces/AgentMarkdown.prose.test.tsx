@@ -81,7 +81,7 @@ describe("AgentMarkdown prose", () => {
     expect(code.querySelector("svg, img")).toBeNull();
     expect(code.className).toContain("bg-muted");
     fireEvent.click(code);
-    expect(onOpenFile).toHaveBeenCalledWith("/repo/src/lib/a.ts", undefined, undefined);
+    expect(onOpenFile).toHaveBeenCalledWith("/repo/src/lib/a.ts", undefined);
   });
 
   it("an inline file link takes focus-ring, and the one ring names every link role", () => {
@@ -158,5 +158,5 @@ it.each([
   const view = render(<AgentMarkdown text={`[open](${href})`} cwd="/repo" onOpenFile={onOpenFile} />);
   expect(view.container.querySelector("a[href]")).toBeNull();
   fireEvent.click(view.getByRole("link", { name: "open" }));
-  expect(onOpenFile).toHaveBeenCalledWith(path, { line, column }, undefined);
+  expect(onOpenFile).toHaveBeenCalledWith(path, { line, column });
 });

@@ -146,6 +146,8 @@ const reads: Case[] = [
   { method: 'fs.projectFiles', outside: { cwd: outside }, inside: { cwd: workspace }, insideOk: true },
   { method: 'fs.readPreview', outside: { path: out('secret.txt'), maxLines: 20 }, inside: { path: inside('README.md'), maxLines: 20 }, insideOk: true },
   { method: 'fs.readText', outside: { path: out('secret.txt') }, inside: { path: inside('README.md') }, insideOk: true },
+  { method: 'fs.readPart', outside: { path: out('secret.txt'), offset: 0, length: 64 }, inside: { path: inside('README.md'), offset: 0, length: 64 }, insideOk: true },
+  { method: 'fs.tree', outside: { path: outside, files: 100, bytes: 1e6 }, inside: { path: workspace, files: 100, bytes: 1e6 }, insideOk: true },
   { method: 'fs.readBase64', outside: { path: out('secret.txt') }, inside: { path: inside('README.md') }, insideOk: true },
   { method: 'fs.statFiles', outside: { paths: [inside('README.md'), out('secret.txt')] }, inside: { paths: [inside('README.md')] }, insideOk: true },
   { method: 'fs.inspectPaths', outside: { paths: [out('secret.txt')] }, inside: { paths: [inside('README.md')] }, insideOk: true },

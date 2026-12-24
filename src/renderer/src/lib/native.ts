@@ -78,7 +78,9 @@ export type ServerCommand =
   | "notes_search"
   | "notes_upsert"
   | "read_file_base64"
+  | "read_file_part"
   | "read_file_preview"
+  | "read_tree"
   | "read_text_file"
   | "remove_project_logo"
   | "rename_path"
@@ -241,7 +243,9 @@ const serverMethods: Record<PassthroughCommand, string> = {
   notes_search: "notes.search",
   notes_upsert: "notes.upsert",
   read_file_base64: "fs.readBase64",
+  read_file_part: "fs.readPart",
   read_file_preview: "fs.readPreview",
+  read_tree: "fs.tree",
   read_text_file: "fs.readText",
   file_digest: "fs.digest",
   file_media: "fs.media",
@@ -678,6 +682,11 @@ export function saveDownload(name: string, bytes: Uint8Array): Promise<string> {
 /** A download written part by part into this computer's Downloads (src/main/downloads.ts `partWriter`); a browser's is its own download. */
 export function downloadParts(): typeof window.api.app.download {
   return api().app.download;
+}
+
+/** What a thread's links name, on this computer (src/main/linkCopies.ts): opened, or copied here from where they lie. */
+export function linkedFiles(): typeof window.api.app.links {
+  return api().app.links;
 }
 
 /** Hands a PDF to this computer's own PDF viewer to print (src/main/printOut.ts); a browser has none and answers so. */

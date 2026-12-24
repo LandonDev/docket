@@ -73,7 +73,7 @@ import {
   type FsEntry,
 } from "../lib/fs";
 import { displayPath, parentPath, rebasePath } from "../lib/paths";
-import { IS_MAC } from "../lib/platform";
+import { REVEAL_LABEL } from "../lib/platform";
 import type { GitStatusMap } from "../hooks/useGitFileStatuses";
 import { shortcutFor } from "../lib/settings";
 import { RowsContextMenu, tidy, type MenuRow } from "./menuRows";
@@ -113,12 +113,6 @@ type Props = {
 type Creating = { id: number; parent: string; isDir: boolean };
 type Clip = { mode: "copy" | "cut"; path: string; isDir: boolean };
 type MenuTarget = { path: string; isDir: boolean; isRoot: boolean };
-
-const REVEAL_LABEL = IS_MAC
-  ? "Reveal in Finder"
-  : typeof navigator !== "undefined" && /Win/.test(navigator.platform)
-    ? "Reveal in File Explorer"
-    : "Open containing folder";
 
 type TreeCtxValue = {
   expanded: Set<string>;
@@ -492,7 +486,7 @@ export function FileTree({
         await run(() => removeEntry(target.path));
         return;
       case "reveal":
-        await run(() => revealPath(target.path));
+        await run(() => (ownFiles ? revealPath(target.path) : import("../lib/links/open").then((m) => m.revealLinked({ path: target.path, computer: environmentId, onOpenFile }))));
         return;
       case "open-editor":
         await run(() => openInEditor({ path: target.path, cwd }, onOpenFile));

@@ -206,6 +206,8 @@ export const FENCED_PARAMS: { [M in ClientRequest['method']]?: Picker<M> } = {
   'fs.readBase64': path,
   'fs.readPreview': path,
   'fs.readText': path,
+  'fs.readPart': path,
+  'fs.tree': path,
   'fs.writeText': path,
   // A new name must land inside the root too.
   'fs.createPath': (p) => [p.parent, join(expandPath(p.parent), p.name)],
@@ -291,6 +293,7 @@ const OWNER_CARRIED: Record<string, (params: Record<string, unknown>) => unknown
   'fs.copyPath': (p) => [p.from],
   'fs.movePath': (p) => [p.from],
   'fs.projectFiles': (p) => [p.cwd],
+  'fs.tree': (p) => [p.path],
   'search.project': (p) => [(p.options as { cwd?: unknown } | undefined)?.cwd]
 }
 
@@ -545,7 +548,8 @@ const DEPTH_MAX = 8
 /** Methods that carry a whole directory along: their source may not hold a denied one. */
 const CARRIED: Record<string, (params: Record<string, unknown>) => unknown[]> = {
   'fs.copyPath': (p) => [p.from],
-  'fs.movePath': (p) => [p.from]
+  'fs.movePath': (p) => [p.from],
+  'fs.tree': (p) => [p.path]
 }
 
 /** Params that hold what a file says or a person wrote, never where a file is. */

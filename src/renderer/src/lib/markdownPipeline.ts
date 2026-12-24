@@ -15,7 +15,7 @@ import remend from "remend";
 import { defaultRehypePlugins, defaultRemarkPlugins, parseMarkdownIntoBlocks } from "streamdown";
 import { unified, type PluggableList } from "unified";
 import { visit } from "unist-util-visit";
-import { parseFileHref } from "./paths";
+import { parseLinkHref } from "./paths";
 import remarkGfmRead from "./remarkGfmRead";
 
 /** Keep file targets inert through sanitizing and hardening. The cache belongs
@@ -26,7 +26,7 @@ function fileLinks() {
     visit(tree, "element", (node) => {
       if (node.tagName !== "a") return;
       const href = node.properties.href;
-      if (typeof href === "string" && parseFileHref(href, "/")) node.properties.href = FILE_FRAGMENT + href;
+      if (typeof href === "string" && parseLinkHref(href, "/")) node.properties.href = FILE_FRAGMENT + href;
     });
   };
 }

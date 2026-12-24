@@ -5,6 +5,7 @@ import { copyText } from "../lib/clipboard";
 import { useEditorConfig } from "../lib/editorConfig";
 import { fileRefTarget } from "../lib/fileRef";
 import { revealPath } from "../lib/fs";
+import { REVEAL_LABEL } from "../lib/platform";
 import { editorLabelFor, openInEditor } from "../lib/openInEditor";
 import type { OpenFileFn } from "../lib/search";
 import { useTranscriptHost, useTranscriptSession } from "./transcriptSession";
@@ -29,22 +30,29 @@ export function workFilesHome(sessionId: string | undefined): { id: string; envi
 /**
  * Right-click on any file link in the transcript: Open in Files first in a
  * Work thread of a job (a tab in the job's Files place), Open in <editor> (Open
- * on the Mac for a thread on another host), Reveal in Finder, Copy path,
- * Copy file name. Left-click stays with the wrapped child. Relative
- * targets resolve against the transcript's cwd; without one, Reveal hides
- * and Copy path copies the path as written.
+ * on the Mac for a thread on another host), Reveal in Finder (the file, or a
+ * copy of one on another computer, lib/links/open.ts), Copy path, Copy file
+ * name. Left-click stays with the wrapped child. Relative targets resolve
+ * against the transcript's cwd; without one, Copy path copies the path as
+ * written.
  */
 export function FileRefMenu({
   target,
+  computer,
   cwd,
   onOpenFile,
+  row,
   children,
 }: {
   /** the path as rendered — may be relative and carry a :line(:col) tail */
   target: string;
+  /** the computer the link's address names */
+  computer?: string;
   cwd?: string;
   /** Where the host's version lands when the editor cannot take the file. */
   onOpenFile?: OpenFileFn;
+  /** A row of the thread's own tools: the path is on its computer. */
+  row?: boolean;
   children: ReactNode;
 }) {
   const editorConfig = useEditorConfig();
@@ -59,7 +67,7 @@ export function FileRefMenu({
   const rowsFor = (): MenuRow[] => [
     ...(filesHome() ? [{ kind: "item", id: "files", label: "Open in Files", icon: FolderOpen } as const] : []),
     ...(editorLabel ? [{ kind: "item", id: "editor", label: editorLabel, icon: ExternalLink } as const] : []),
-    ...(ref.abs && !isWebMode() ? [{ kind: "item", id: "reveal", label: "Reveal in Finder", icon: FolderOpen } as const] : []),
+    ...((ref.abs || threadHost) && !isWebMode() ? [{ kind: "item", id: "reveal", label: REVEAL_LABEL, icon: FolderOpen } as const] : []),
     { kind: "item", id: "path", label: "Copy path", icon: Copy },
     { kind: "item", id: "name", label: "Copy file name", icon: FileText },
   ];
@@ -79,7 +87,11 @@ export function FileRefMenu({
         },
         onOpenFile ?? (() => {}),
       );
-    } else if (id === "reveal" && ref.abs) void revealPath(ref.abs);
+    } else if (id === "reveal") {
+      const path = ref.abs ?? ref.clean;
+      if (threadHost) void import("../lib/links/open").then((m) => m.revealLinked({ path, computer, cwd, sessionId, threadHost, row, onOpenFile: onOpenFile ?? (() => {}) }));
+      else void revealPath(path);
+    }
     else if (id === "path") void copyText(ref.abs ?? ref.clean);
     else if (id === "name") void copyText(ref.name);
   };

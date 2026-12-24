@@ -21,16 +21,6 @@ describe("hostForPath", () => {
     expect(hostForPath({ owners: [], primary })).toBe(primary);
   });
 
-  it("a Mac home's file a bridged box thread named opens on that Mac; a root still wins", () => {
-    const at = "/Users/landon/Downloads/sid2go/contractors.csv";
-    expect(hostForPath({ owners: [], threadHost: "env_box", primary, bridgeMac: primary, path: at })).toBe(primary);
-    expect(hostForPath({ owners: [], threadHost: "env_box", primary, bridgeMac: "env_mac", path: at })).toBe("env_mac");
-    expect(hostForPath({ owners: ["env_box"], threadHost: "env_box", primary, bridgeMac: primary, path: at })).toBe("env_box");
-    // the box's own files, and a thread with no bridge, stay the thread's host's
-    expect(hostForPath({ owners: [], threadHost: "env_box", primary, bridgeMac: primary, path: "/tmp/shot.png" })).toBe("env_box");
-    expect(hostForPath({ owners: [], threadHost: "env_box", primary, path: at })).toBe("env_box");
-  });
-
   it("two hosts holding the same root: the thread's host wins", () => {
     expect(hostForPath({ owners: [primary, "env_box"], threadHost: "env_box", primary })).toBe("env_box");
     expect(hostForPath({ owners: [primary, "env_box"], primary })).toBe(primary);

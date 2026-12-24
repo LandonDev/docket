@@ -222,6 +222,15 @@ export const webApi: Api = {
         },
       };
     })(),
+    // A browser opens nothing on his computer: a linked file is its own download, and a folder is only looked at.
+    links: {
+      open: async () => "opened" as const,
+      kept: async () => null,
+      begin: (of) => (of.folder ? needsDesktop("Copying a folder") : webApi.app.download.begin(of.name)),
+      folder: () => needsDesktop("Copying a folder"),
+      part: (id, _relative, bytes) => webApi.app.download.part(id, bytes),
+      end: (id, keep) => webApi.app.download.end(id, keep),
+    },
     openUrl: (url) => {
       window.open(url, "_blank", "noopener");
       return done();

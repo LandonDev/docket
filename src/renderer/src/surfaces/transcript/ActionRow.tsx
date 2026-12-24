@@ -14,7 +14,7 @@ import { FileRefMenu } from "../FileRefMenu";
 import { ReconnectChip, SubagentSteps } from "../ToolChips";
 import { ToolDetails } from "../ToolDetails";
 import { inputOf } from "../../lib/toolDetails";
-import { useTranscriptHost } from "../transcriptSession";
+import { useTranscriptThread } from "../transcriptSession";
 import { ActionLine } from "./ActionLine";
 import { CommandCard } from "./CommandCard";
 import { useAction, type Action } from "./actionModel";
@@ -59,7 +59,7 @@ export function ActionRow({
   useEffect(() => {
     if (openedThere) hand?.();
   }, [openedThere, hand]);
-  const threadHost = useTranscriptHost();
+  const { sessionId, threadHost } = useTranscriptThread();
   const openThread = useThreadOpener(action);
   // A Work call the host held is one quiet line, Held then the act: the thread's head says what waits (WorkHead.tsx).
   if (approval && heldOf(block)) {
@@ -81,14 +81,16 @@ export function ActionRow({
   // While the call waits on the person its body shows what it asks, and stays open.
   const shown = open || (action.pending && hasBody);
   const filePath = action.opens === "file" && action.path ? resolveWorkspacePath(action.path, cwd) : undefined;
+  // A Mac tool's path is on the computer it reached; any other tool's is on the thread's own.
+  const far = /(^|__)mac_/.test(block.tool?.name ?? "");
+  const there = far ? inputOf(block).host : undefined;
+  const computer = typeof there === "string" ? there : undefined;
   const openFile =
     filePath && onOpenFile
-      ? () =>
-          onOpenFile(
-            filePath,
-            action.line ? { line: action.line } : undefined,
-            threadHost ? { environmentId: threadHost } : undefined,
-          )
+      ? () => {
+          if (threadHost) void import("../../lib/links/open").then((m) => m.openLinked({ path: filePath, line: action.line, computer, cwd, sessionId, threadHost, row: !far, onOpenFile }));
+          else onOpenFile(filePath, action.line ? { line: action.line } : undefined);
+        }
       : undefined;
   const label = [action.verb, action.object, action.tally].filter(Boolean).join(" ") || "Tool call";
 
@@ -119,7 +121,7 @@ export function ActionRow({
   return (
     <div data-block={block.id} className="flex min-w-0 flex-col">
       {filePath ? (
-        <FileRefMenu target={action.path ?? ""} cwd={cwd} onOpenFile={onOpenFile}>
+        <FileRefMenu row={!far} computer={computer} target={action.path ?? ""} cwd={cwd} onOpenFile={onOpenFile}>
           {line}
         </FileRefMenu>
       ) : (

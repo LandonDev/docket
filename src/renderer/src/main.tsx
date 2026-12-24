@@ -7,7 +7,7 @@ import { installScrollActivity } from "./lib/scrollActivity";
 import App from "./App";
 import { defineChunk, settled } from "./lib/lazyChunk";
 import { bootChoice, restartClassic } from "./root/choice";
-import { ConfirmGate } from "./chrome/ConfirmGate";
+import { ConfirmGate, FolderLookGate } from "./chrome/ConfirmGate";
 /* The toast stack rides its own chunk: sonner is not part of the first paint. */
 const Toaster = lazy(() => import("./components/ui/toaster").then((m) => ({ default: m.Toaster })));
 import { initAppearance } from "./lib/appearance";
@@ -180,6 +180,7 @@ function Root() {
     <BootGate>
       <LaunchApp />
       <ConfirmGate />
+      <FolderLookGate />
       <Suspense fallback={null}>
         <Toaster />
       </Suspense>

@@ -195,6 +195,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'fs.readBase64': 'read',
   'fs.readPreview': 'read',
   'fs.readText': 'read',
+  'fs.readPart': 'read',
+  'fs.tree': 'read',
   'fs.statFiles': 'read',
   'fs.digest': 'read',
   'git.branches': 'read',
