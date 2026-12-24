@@ -13,7 +13,7 @@ import { choose } from "../../../lib/workSwitch";
 import type { WorkspaceIdentity } from "../../identity";
 import type { FramePorts } from "../../ports";
 import { onModelTestsDoor } from "./door";
-import { Judge } from "./Judge";
+import { Judge, type JudgeProps } from "./Judge";
 import { Running } from "./Running";
 import { RUN_DEFAULTS } from "@shared/modelTests";
 import { refusalWords } from "../../../lib/settingsHome";
@@ -122,7 +122,7 @@ export function ModelsView({
   close: () => void;
   initial?: View;
   /** Where the judging cursor starts (a preview's moment). */
-  initialAt?: { taskId: string; letter: string; open?: boolean; record?: boolean };
+  initialAt?: JudgeProps["initial"];
   initialEditing?: "new";
   initialPicked?: readonly string[];
   /** The settings popover open (a preview's moment). */

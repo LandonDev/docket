@@ -62,7 +62,7 @@ describe('what an attempt made, blind', () => {
     const got = judge.get('r1', 't1')
     expect(JSON.stringify(got)).not.toMatch(/claude|a0|a1/i)
     const a = got.results.find((r) => r.letter === letterOf('a0'))!
-    expect(a.pages.map((p) => [p.title, p.from, p.kit])).toEqual([['By [model]', 'shown', true], ['[model]/menu.html', 'file', false]])
+    expect(a.pages.map((p) => [p.title, p.from, p.kit])).toEqual([['By [model] [model]', 'shown', true], ['[model]/menu.html', 'file', false]])
     expect(a.files.map((f) => [f.file, f.name, f.kind, f.kept])).toEqual([[0, '[model]/menu.css', 'text', true], [2, 'notes.md', 'markdown', true], [3, 'a.docx', 'other', true], [4, 'big.mov', 'other', false], [5, 'huge.html', 'page', false]])
     expect([a.moreFiles, a.filesLost, got.results.find((r) => r.letter === letterOf('a1'))!.filesLost]).toEqual([2, false, true])
     expect(await drawn(a.pages[0]!.url)).toContain('<p>Drawn by [model]</p>')

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { AttemptAnswer, EstimateAnswer, JudgeListAnswer, JudgeTask, RunAnswer, RunsAnswer, SettingsAnswer, TasksAnswer } from "@shared/contract-modelTests";
+import type { AttemptAnswer, EstimateAnswer, JudgeFileAnswer, JudgeListAnswer, JudgeTask, RunAnswer, RunsAnswer, SettingsAnswer, TasksAnswer } from "@shared/contract-modelTests";
 import type { JudgmentInput, RunSettings, Seat, TestTask, TestTaskInput } from "@shared/modelTests";
 import { registry } from "../../../lib/connection";
 import { refusalWords } from "../../../lib/settingsHome";
@@ -101,7 +101,11 @@ function watch(): () => void {
     const offPush = l.onPush((push) => {
       if (push.push === "tests.run") void reloadRun(push.runId);
     });
-    const offOpen = l.onOpen(() => void reload());
+    const offOpen = l.onOpen(() => {
+      void reload();
+      // A page's address is good while the host that gave it runs: after a cut link each test is read again.
+      for (const [key, h] of held) if (h.shown?.results.some((r) => r.pages?.length || r.files?.length)) void readJudge(...(key.split("/") as [string, string]), true);
+    });
     detach = () => {
       offPush();
       offOpen();
@@ -156,6 +160,30 @@ export const estimate = (taskIds: string[], lineup: Seat[]): Promise<EstimateAns
 
 /** What a revealed attempt's thread did, a line per tool call; null when the host kept none. Refused before Reveal. */
 export const attemptRecord = (attemptId: string): Promise<string | null> => ask<AttemptAnswer>("tests.attempt.get", { attemptId }).then((answer) => answer.did);
+
+// ── what a letter's attempt made ───────────────────────────────────────
+
+export type FileOf = { runId: string; taskId: string; letter: string; file: number };
+
+/** A file's words, scrubbed on the host. */
+export async function fileWords(of: FileOf): Promise<{ text: string; cut: boolean }> {
+  const answer = await ask<JudgeFileAnswer>("tests.judge.file", { ...of });
+  if (!("text" in answer)) throw new Error("It has no words to read.");
+  return answer;
+}
+
+/** A file's bytes, piece by piece, to `take`. */
+export async function fileBytes(of: FileOf, take: (bytes: Uint8Array) => Promise<void>): Promise<void> {
+  for (let from = 0, size = Infinity; from < size; ) {
+    const answer = await ask<JudgeFileAnswer>("tests.judge.file", { ...of, from });
+    if (!("dataBase64" in answer)) throw new Error("It could not be read.");
+    const bytes = Uint8Array.from(atob(answer.dataBase64), (c) => c.charCodeAt(0));
+    size = answer.size;
+    if (!bytes.length && from < size) throw new Error("It could not be read.");
+    from += bytes.length;
+    await take(bytes);
+  }
+}
 
 // ── his settings for tests: read once while the page stands ────────────
 

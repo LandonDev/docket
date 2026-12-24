@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CATALOG } from "@shared/catalog";
 import { FENCE_NO_NETWORK_LINE, FENCE_OFF_RISK_LINE, FENCE_PROVIDERS_LINE, RUN_DEFAULTS, type RunSettings } from "@shared/modelTests";
 import type { RunAnswer } from "@shared/contract-modelTests";
+import { opensSafely } from "@shared/fileName";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { cancelConfirms, headConfirm } from "../../../chrome/confirmQueue";
 import { directory } from "../pages/directory";
@@ -435,4 +436,89 @@ it("says whole why a test did not start, and keeps what he wrote", async () => {
   const line = await screen.findByText(why);
   expect(line.closest("[data-footer-note]")).toBeNull();
   expect((screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement).value).toBe("Plan page");
+});
+
+// ── what an attempt made ───────────────────────────────────────────────
+
+const frames = () => Array.from(document.querySelectorAll("iframe"));
+/** A page's own word to its frame, as its script posts it. */
+const says = (frame: HTMLIFrameElement, method: string, params?: object) =>
+  act(() => void window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { jsonrpc: "2.0", method, params } })));
+
+async function onAuction(letter = "A") {
+  const grid = await screen.findByRole("grid", { name: "Tests to judge" });
+  fireEvent.click(await within(grid).findByRole("gridcell", { name: new RegExp(`Auction house menu, result ${letter}`) }));
+  await waitFor(() => expect(within(grid).getByRole("gridcell", { name: new RegExp(`Auction house menu, result ${letter}`) }).tabIndex).toBe(0));
+  return grid;
+}
+
+it("opens a result that made a page on the page it showed last, in the fenced frame, and names nobody", async () => {
+  open("twelve");
+  await onAuction();
+  await waitFor(() => expect(frames()).toHaveLength(1));
+  const [frame] = frames();
+  expect(frame!.getAttribute("src")).toContain("Auction%20house.html");
+  expect(frame!.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+  expect(screen.getByRole("tab", { name: "Pages" }).getAttribute("aria-selected")).toBe("true");
+  const page = document.body.innerHTML;
+  for (const name of [...MODEL_NAMES, ...FIXTURE_COMPUTERS]) expect(page, name).not.toContain(name);
+  // The page says it was kept from the web.
+  says(frame!, "ui/notifications/size-changed", { height: 700 });
+  expect(screen.queryByText(/come from the web/)).toBeNull();
+  says(frame!, "tc/judge-web");
+  expect(screen.getByText(/come from the web/)).toBeTruthy();
+});
+
+it("keeps the part he chose from letter to letter, and falls back where a result has none", async () => {
+  open("twelve");
+  const grid = await onAuction();
+  fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+  expect(await screen.findByText("src/AuctionMenu.java")).toBeTruthy();
+  expect(screen.getByText("3 more not listed")).toBeTruthy();
+  // A run from before files were kept says so, once.
+  fireEvent.keyDown(grid, { key: "ArrowRight" });
+  expect(await screen.findByText("Its files were not kept.")).toBeTruthy();
+  // One file alone is open as it stands; D made nothing, so its reply is all there is.
+  fireEvent.keyDown(grid, { key: "ArrowRight" });
+  expect(await screen.findByText(/A short answer in a file/)).toBeTruthy();
+  fireEvent.keyDown(grid, { key: "ArrowRight" });
+  expect(await screen.findByText("Added the pricing page.")).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: /Files/ })).toBeNull();
+});
+
+it("opens a kind that only shows, and only reveals one that could run or lists one not kept", async () => {
+  open("twelve");
+  await onAuction();
+  fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
+  const row = async (name: string) => (await screen.findByText(name)).closest<HTMLElement>(".min-h-10")!;
+  expect(within(await row("plan.pdf")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open", "Open containing folder"]);
+  expect(within(await row("auction.jar")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open containing folder"]);
+  expect(within(await row("walkthrough.mov")).getByText("Not kept")).toBeTruthy();
+  expect(within(await row("walkthrough.mov")).queryByRole("button")).toBeNull();
+  expect(["plan.pdf", "sheet.xlsx", "auction.jar", "run.command", "setup.sh", "a.pdf.exe", "macro.docm", "page.html"].map(opensSafely)).toEqual([true, true, false, false, false, false, false, false]);
+});
+
+it("shows pages large: letters turn by the arrows, ranks by the number keys, and one seen stays drawn", async () => {
+  const calls = open("twelve");
+  await onAuction();
+  fireEvent.click(await screen.findByRole("button", { name: "Open large" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(frames()).toHaveLength(1);
+  const first = frames()[0]!;
+  fireEvent.keyDown(document.activeElement && dialog.contains(document.activeElement) ? document.activeElement : dialog.querySelector("[tabindex='-1']")!, { key: "ArrowRight" });
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "B" }).getAttribute("aria-pressed")).toBe("true"));
+  expect(frames()).toHaveLength(2);
+  expect(first.closest(".hidden")).toBeTruthy();
+  fireEvent.keyDown(dialog.querySelector("[tabindex='-1']")!, { key: "2" });
+  await waitFor(() => expect(calls).toHaveBeenCalledWith("tests.judge.set", expect.objectContaining({ taskId: "auction", judgment: expect.objectContaining({ ranks: { A: 1, B: 2, D: 3 } }) })));
+  // An arrow the page did not use turns the letter only when he pressed it there; a page cannot rank itself.
+  const second = frames()[1]!;
+  says(second, "tc/judge-key", { key: "ArrowLeft" });
+  expect(within(dialog).getByRole("button", { name: "B" }).getAttribute("aria-pressed")).toBe("true");
+  act(() => second.focus());
+  says(second, "tc/judge-key", { key: "1" });
+  says(second, "tc/judge-key", { key: "ArrowLeft" });
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "A" }).getAttribute("aria-pressed")).toBe("true"));
+  expect(first.closest(".hidden")).toBeNull();
+  expect(calls.mock.calls.filter(([method]) => method === "tests.judge.set")).toHaveLength(1);
 });

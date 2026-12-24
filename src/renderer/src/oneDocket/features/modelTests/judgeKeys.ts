@@ -1,3 +1,4 @@
+import type { BlindPage, BlindResult } from "@shared/contract-modelTests";
 import type { JudgmentInput } from "@shared/modelTests";
 import { chordKey } from "../../../lib/keys";
 
@@ -98,3 +99,39 @@ export const step = (index: number, by: number, length: number): number => Math.
 
 const ORDINAL = ["1st", "2nd", "3rd"];
 export const ordinal = (n: number): string => ORDINAL[n - 1] ?? `${n}th`;
+
+/** What the pane shows of a result: a page it made, its words and change, its other files. */
+export type Part = "page" | "reply" | "files";
+
+/** Which parts a result has, in the order they are offered. */
+export function partsOf(result: Pick<BlindResult, "pages" | "files" | "filesLost">): Part[] {
+  return [...(result.pages?.length ? (["page"] as const) : []), "reply", ...(result.files?.length || result.filesLost ? (["files"] as const) : [])];
+}
+
+/**
+ * The part a result opens on. A page its thread showed is the thing it made; an HTML file is too, unless the test
+ * asked for a change, where it is one file of many.
+ */
+export function openPart(result: Pick<BlindResult, "pages" | "diff">): Part {
+  const pages = result.pages ?? [];
+  return pages.some((p) => p.from === "shown") || (pages.length > 0 && !result.diff) ? "page" : "reply";
+}
+
+/** The page a result opens on: the last one its thread showed, else its index page or first file, else its last draft. */
+export function openPage(pages: readonly BlindPage[]): number {
+  const last = pages.findLastIndex((p) => p.from === "shown");
+  if (last >= 0) return last;
+  const files = pages.flatMap((p, i) => (p.from === "file" ? [{ i, index: /(?:^|\/)index\.html?$/i.test(p.title), depth: p.title.split("/").length }] : []));
+  const index = files.filter((f) => f.index).sort((a, b) => a.depth - b.depth)[0] ?? files[0];
+  return index?.i ?? pages.length - 1;
+}
+
+/** Each page's name in the picker: one title used twice takes a number from its second use on. */
+export function pageNames(pages: readonly BlindPage[]): string[] {
+  const seen = new Map<string, number>();
+  return pages.map(({ title }) => {
+    const n = (seen.get(title) ?? 0) + 1;
+    seen.set(title, n);
+    return n > 1 ? `${title} ${n}` : title;
+  });
+}

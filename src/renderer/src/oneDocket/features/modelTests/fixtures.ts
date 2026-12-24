@@ -1,5 +1,5 @@
 import { CATALOG, type ProviderInfo } from "@shared/catalog";
-import type { BlindResult, JudgeTask, RevealedSeat, RunAnswer, RunHold } from "@shared/contract-modelTests";
+import type { BlindPage, BlindResult, JudgeTask, RevealedSeat, RunAnswer, RunHold } from "@shared/contract-modelTests";
 import { RUN_DEFAULTS, taskFrom, type Judgment, type JudgmentInput, type RunEstimate, type RunSettings, type Seat, type TestRun, type TestTask, type TestTaskInput } from "@shared/modelTests";
 
 /**
@@ -123,8 +123,37 @@ function results(letters: string[], failed?: string): BlindResult[] {
     diffStat: letter === failed || i % 2 ? null : { files: 1, additions: 5, deletions: 1 },
     unfinished: letter === failed,
     cut: false,
+    pages: [],
+    files: [],
+    moreFiles: 0,
+    filesLost: false,
   }));
 }
+
+const page = (title: string, from: BlindPage["from"] = "shown", at = title): BlindPage => ({ title, url: `tempcode-asset://file/fixture/${encodeURIComponent(at)}.html`, from, kit: false });
+/** The auction menu's results: pages shown, a page left as a file, files of every kind, a run from before files were kept. */
+const MADE: Record<string, Partial<BlindResult>> = {
+  A: {
+    diff: null,
+    pages: [page("Auction house", "draft", "a-draft"), page("Auction house"), page("menu/listing.html", "file")],
+    files: [
+      { file: 0, name: "menu/icons.svg", size: 1_840, kind: "image", kept: true, url: "tempcode-asset://file/fixture/icons.svg" },
+      { file: 1, name: "notes.md", size: 912, kind: "markdown", kept: true },
+      { file: 2, name: "src/AuctionMenu.java", size: 6_310, kind: "text", kept: true },
+      { file: 3, name: "plan.pdf", size: 48_200, kind: "other", kept: true },
+      { file: 4, name: "auction.jar", size: 2_400_000, kind: "other", kept: true },
+      { file: 5, name: "walkthrough.mov", size: 61_000_000, kind: "other", kept: false },
+    ],
+    moreFiles: 3,
+  },
+  B: { diff: null, pages: [page("Auction menu")], filesLost: true },
+  C: { diff: null, files: [{ file: 0, name: "auction.md", size: 640, kind: "markdown", kept: true }] },
+};
+const FILE_WORDS: Record<number, string> = {
+  0: "# Auction menu\n\nA short answer in a file.",
+  1: "# Auction house\n\nThe menu has three rows:\n\n- what is for sale\n- his own listings\n- the bin",
+  2: "public final class AuctionMenu {\n    private final int rows = 6;\n}",
+};
 
 /** His marks so far, by test: a few whole, a few part done, one tie. */
 const MARKS: Record<string, Partial<JudgmentInput>> = {
@@ -182,7 +211,7 @@ export function fixtureHost(moment: Moment, his: Partial<RunSettings> = {}) {
       title: task.title,
       kind: task.kind,
       brief: task.brief,
-      results: results(ls, failedLetter(taskId)),
+      results: results(ls, failedLetter(taskId)).map((r) => (taskId === "auction" ? { ...r, ...MADE[r.letter] } : r)),
       judgment: judgments.get(taskId) ?? null,
       revisions: judgments.has(taskId) ? 1 : 0,
       revealed: revealed.has(taskId) ? Object.fromEntries(ls.map((l, i) => [l, seat(taskId, l, i)])) : null,
@@ -213,6 +242,8 @@ export function fixtureHost(moment: Moment, his: Partial<RunSettings> = {}) {
         };
       case "tests.judge.get":
         return judgeTask(String(params.taskId));
+      case "tests.judge.file":
+        return params.from === undefined ? { text: FILE_WORDS[Number(params.file)] ?? "", cut: false } : { dataBase64: btoa("made up"), size: 7 };
       case "tests.judge.set": {
         if (moment === "refused") throw new Error("refused: the box is out of reach");
         const taskId = String(params.taskId);

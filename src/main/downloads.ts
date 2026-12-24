@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { link, open, rename, rm, writeFile, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
-import { freeName, safeFileName } from '@shared/fileName'
+import { freeName, opensSafely, safeFileName } from '@shared/fileName'
 import { linkCopies, type CopyBegin, type CopyOf } from './linkCopies'
 
 /**
@@ -130,6 +130,14 @@ function registerLinkCopies(watching: (e: IpcMainInvokeEvent) => (gone: () => vo
   ipcMain.handle('links:end', (_e, id: string, keep: boolean) => copies.end(id, keep === true))
 }
 
+/** Opens a file the app itself saved, in the system's own program for it, when its kind only shows (`opensSafely`): never one that could run. */
+export async function openSaved(path: unknown, wrote: ReadonlySet<string>, open: (path: string) => Promise<string>): Promise<void> {
+  if (typeof path !== 'string' || !wrote.has(path)) throw new Error('the app did not save that file')
+  if (!opensSafely(path)) throw new Error('a file of that kind is not opened from here')
+  const refused = await open(path)
+  if (refused) throw new Error(refused)
+}
+
 export function registerDownloads(): void {
   const parts = partWriter(() => app.getPath('downloads'))
   // A window closed or reloaded mid-file takes its part-written file away.
@@ -145,7 +153,14 @@ export function registerDownloads(): void {
   }
   ipcMain.handle('files:download-begin', (e, name: unknown) => parts.begin(name, watching(e)))
   ipcMain.handle('files:download-part', (_e, id: unknown, bytes: unknown) => parts.part(id, bytes))
-  ipcMain.handle('files:download-end', (_e, id: unknown, keep: unknown) => parts.end(id, keep))
+  // The files this run of the app wrote itself: the only ones a window may have opened.
+  const wrote = new Set<string>()
+  ipcMain.handle('files:download-end', async (_e, id: unknown, keep: unknown) => {
+    const path = await parts.end(id, keep)
+    if (path) wrote.add(path)
+    return path
+  })
+  ipcMain.handle('files:open-saved', (_e, path: unknown) => openSaved(path, wrote, (file) => shell.openPath(file)))
   ipcMain.handle('files:save-download', async (_e, name: unknown, bytes: unknown): Promise<string> => {
     if (!(bytes instanceof Uint8Array) && !(bytes instanceof ArrayBuffer)) throw new Error('nothing to save')
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)

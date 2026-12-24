@@ -689,6 +689,11 @@ export function linkedFiles(): typeof window.api.app.links {
   return api().app.links;
 }
 
+/** Opens a file `downloadParts` saved, in the system's program for it; one whose kind can run is refused (src/main/downloads.ts `openSaved`). */
+export function openSaved(path: string): Promise<void> {
+  return api().app.openSaved(path);
+}
+
 /** Hands a PDF to this computer's own PDF viewer to print (src/main/printOut.ts); a browser has none and answers so. */
 export function printPdfFile(name: string, bytes: Uint8Array): ReturnType<typeof window.api.printPdf> {
   return api().printPdf(name, bytes);

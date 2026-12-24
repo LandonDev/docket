@@ -3,8 +3,9 @@ import { TooltipProvider } from "../../../components/ui/tooltip";
 import { cn } from "../../../lib/cn";
 import type { WorkspaceIdentity } from "../../identity";
 import { fixtureHost, type Moment } from "./fixtures";
+import type { JudgeProps } from "./Judge";
 import { ModelsView, type View } from "./Models";
-import { rank } from "./judgeKeys";
+import { rank, type Part } from "./judgeKeys";
 import { answerWith, changeJudgment, judgeOf, useModelTests } from "./store";
 
 /** The made-up workspaces the fixtures name. */
@@ -19,7 +20,7 @@ export const PREVIEW_IDENTITY = {
   wireHost: (host: string) => host,
 } as unknown as WorkspaceIdentity;
 
-function Live({ view, at, editing, picked, settings }: { view?: View; at?: { taskId: string; letter: string; open?: boolean; record?: boolean }; editing?: "new"; picked?: readonly string[]; settings?: boolean }) {
+function Live({ view, at, editing, picked, settings }: { view?: View; at?: JudgeProps["initial"]; editing?: "new"; picked?: readonly string[]; settings?: boolean }) {
   const data = useModelTests();
   return <ModelsView data={data} identity={PREVIEW_IDENTITY} close={() => {}} initial={view} initialAt={at} initialEditing={editing} initialPicked={picked} initialSettings={settings} />;
 }
@@ -29,7 +30,8 @@ function Live({ view, at, editing, picked, settings }: { view?: View; at?: { tas
  * tests to judge, a tie, a model that did not finish, a test ready to reveal,
  * a test revealed (with `record`, a letter's record open), a run at work, a run that waits for a computer (`away`),
  * a run of one test, a save the host refused. `editing: "new"` opens the test dialog, with `fenced` his default
- * for a new test on; `settings` opens the header's settings; `picked` ticks tests under the run sheet. `bun run ui:preview src/renderer/src/oneDocket/features/modelTests/Models.preview.tsx#ModelsPreview --props '{"moment":"tie"}'`
+ * for a new test on; `settings` opens the header's settings; `picked` ticks tests under the run sheet; `part` shows the test
+ * whose results made pages and files. `bun run ui:preview src/renderer/src/oneDocket/features/modelTests/Models.preview.tsx#ModelsPreview --props '{"moment":"tie"}'`
  */
 export function ModelsPreview({
   moment = "twelve",
@@ -41,6 +43,7 @@ export function ModelsPreview({
   fenced,
   settings,
   record,
+  part,
 }: {
   moment?: Moment;
   view?: View;
@@ -55,6 +58,8 @@ export function ModelsPreview({
   settings?: boolean;
   /** The revealed test's record open, on the letter in front. */
   record?: boolean;
+  /** The auction test in front (its results made pages and files), on this part. */
+  part?: Part;
 }) {
   useState(() => answerWith(fixtureHost(moment, fenced ? { fenced: true } : {})));
   // A save the host refuses: one press once the test is read, so the pane shows what he sees.
@@ -68,7 +73,7 @@ export function ModelsPreview({
     return () => clearInterval(timer);
   }, [moment]);
   const run = moment === "running" || moment === "away" || moment === "onetest";
-  const at = moment === "twelve" ? { taskId: "pricing", letter: letter ?? "C", open } : moment === "empty" || run ? undefined : { taskId: "pricing", letter: letter ?? (moment === "failed" ? "B" : "C"), open, record };
+  const at = part ? { taskId: "auction", letter: letter ?? "A", open, part } : moment === "twelve" ? { taskId: "pricing", letter: letter ?? "C", open } : moment === "empty" || run ? undefined : { taskId: "pricing", letter: letter ?? (moment === "failed" ? "B" : "C"), open, record };
   return (
     <TooltipProvider>
       {/* A still page cannot place a popover: the one the header's gear opens is set where the app puts it, under the gear at the header's end. */}

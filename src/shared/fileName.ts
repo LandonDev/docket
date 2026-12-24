@@ -65,3 +65,8 @@ export function freeName(name: string, taken: (candidate: string) => boolean): s
   }
   throw new Error('too many files with that name')
 }
+
+/** Files a double press only shows: a document, a sheet, a deck, sound or film. Never one that can run (a script, a package, a jar, a macro file). */
+const SHOWN_ONLY = /\.(?:pdf|docx|xlsx|pptx|odt|ods|odp|rtf|key|pages|numbers|csv|epub|mp3|m4a|aac|wav|ogg|flac|mp4|m4v|mov|webm|mkv|heic|heif)$/i
+/** Whether the system may open a file someone else made, by its name's last extension: a model's own work among them. */
+export const opensSafely = (name: string): boolean => SHOWN_ONLY.test(name)

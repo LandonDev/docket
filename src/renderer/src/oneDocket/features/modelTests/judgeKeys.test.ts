@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { judgmentComplete } from "@shared/modelTests";
-import { EMPTY_JUDGMENT, clear, keyMove, markOf, ordinal, rank, step, tied, unusable } from "./judgeKeys";
+import type { BlindPage } from "@shared/contract-modelTests";
+import { EMPTY_JUDGMENT, clear, keyMove, markOf, openPage, openPart, ordinal, pageNames, rank, step, tied, unusable } from "./judgeKeys";
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) => keyMove({ key: k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...extra }, 4);
 
@@ -55,5 +56,23 @@ describe("judging a test", () => {
     expect(step(1, 1, 4)).toBe(2);
     expect(ordinal(1)).toBe("1st");
     expect(ordinal(4)).toBe("4th");
+  });
+});
+
+describe("what a result opens on", () => {
+  const page = (title: string, from: BlindPage["from"]): BlindPage => ({ title, from, url: "", kit: false });
+  it("is the page it showed; an HTML file, unless a change was asked for", () => {
+    expect(openPart({ pages: [], diff: null })).toBe("reply");
+    expect(openPart({ pages: [page("x", "shown")], diff: "d" })).toBe("page");
+    expect(openPart({ pages: [page("x.html", "file")], diff: null })).toBe("page");
+    expect(openPart({ pages: [page("x.html", "file")], diff: "d" })).toBe("reply");
+  });
+  it("is the last page shown, else the index nearest the top, else the last draft", () => {
+    expect(openPage([page("a", "draft"), page("b", "shown"), page("c", "shown"), page("d", "draft"), page("index.html", "file")])).toBe(2);
+    expect(openPage([page("a.html", "file"), page("web/index.html", "file"), page("index.html", "file")])).toBe(2);
+    expect(openPage([page("a", "draft"), page("b", "draft")])).toBe(1);
+  });
+  it("tells two pages of one title apart", () => {
+    expect(pageNames([page("Menu", "shown"), page("Menu", "shown"), page("Other", "shown")])).toEqual(["Menu", "Menu 2", "Other"]);
   });
 });

@@ -305,6 +305,8 @@ const api = {
       part: (id: string, relative: string, bytes: Uint8Array, mtimeMs?: number): Promise<void> => ipcRenderer.invoke('links:part', id, relative, bytes, mtimeMs),
       end: (id: string, keep: boolean): Promise<string | null> => ipcRenderer.invoke('links:end', id, keep),
     },
+    /** Opens a file `download` saved in this run, in the system's program for it; a kind that can run is refused. */
+    openSaved: (path: string): Promise<void> => ipcRenderer.invoke('files:open-saved', path),
     dockBadge: (count: number): Promise<void> => ipcRenderer.invoke('app:dock-badge', count),
     /** Main's navigation-only request for this window. */
     onReveal: (prepare: (token: string) => void, open: (token: string, navigation: RevealNavigation) => void, cancel: (token: string) => void): (() => void) => {

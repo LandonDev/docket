@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, ipcMain: { handle: () => {} } }))
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, ipcMain: { handle: () => {} }, shell: {} }))
 // A disk that refuses the finished file's name: every way of naming it fails. And a disk with no links (FAT), where
 // another file takes the free name between its check and the link.
 // `copying` sees a slow copy halfway through: the bytes under its destination name before the rest arrive. `takes`: a
@@ -38,7 +38,7 @@ vi.mock('node:fs/promises', async (real) => {
     }
   }
 })
-const { freeName, safeFileName } = await import('./downloads')
+const { freeName, openSaved, safeFileName } = await import('./downloads')
 
 describe('safeFileName', () => {
   it('keeps an ordinary name and takes out what is not a name', () => {
@@ -294,5 +294,18 @@ describe('a download written part by part', () => {
     } finally {
       refuse.takes = null
     }
+  })
+})
+
+describe('a saved file opened', () => {
+  it('is one the app wrote itself, of a kind that only shows', async () => {
+    const opened: string[] = []
+    const open = async (path: string): Promise<string> => (opened.push(path), path.endsWith('.docx') ? 'no program for it' : '')
+    const wrote = new Set(['/d/plan.pdf', '/d/run.command', '/d/a.docx'])
+    await openSaved('/d/plan.pdf', wrote, open)
+    await expect(openSaved('/d/run.command', wrote, open)).rejects.toThrow(/not opened from here/)
+    await expect(openSaved('/etc/other.pdf', wrote, open)).rejects.toThrow(/did not save/)
+    await expect(openSaved('/d/a.docx', wrote, open)).rejects.toThrow('no program for it')
+    expect(opened).toEqual(['/d/plan.pdf', '/d/a.docx'])
   })
 })

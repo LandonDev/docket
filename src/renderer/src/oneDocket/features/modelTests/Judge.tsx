@@ -1,17 +1,21 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import type { JudgeTask } from "@shared/contract-modelTests";
 import { judgmentComplete, type JudgmentInput } from "@shared/modelTests";
-import { ArrowLeft, ListView } from "../../../chrome/icons";
+import { ArrowLeft, ListView, Maximize2 } from "../../../chrome/icons";
 import { ChoiceToggle } from "../../../components/choice-toggle";
 import { Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { StatusMark } from "../../../components/ui/status";
+import { Tabs, TabsList, TabsTrigger } from "../../../components/ui/tabs";
 import { Textarea } from "../../../components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-group";
 import { cn } from "../../../lib/cn";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
-import { clear, judgmentOf, keyMove, markOf, ordinal, rank, step, unusable } from "./judgeKeys";
+import { FilesView } from "./Files";
+import { clear, judgmentOf, keyMove, markOf, openPage, openPart, ordinal, partsOf, rank, step, unusable, type KeyMove, type Part } from "./judgeKeys";
+import { LargePages } from "./Large";
+import { JudgedPage, PagePicker } from "./Page";
 import { LetterTile, ModelName, RankMark, markWords, minutesWords, tokenWords } from "./parts";
 import { RecordDialog } from "./Record";
 import { ResultView } from "./ResultView";
@@ -39,7 +43,7 @@ export type JudgeProps = {
   /** He pressed Next test on a test he revealed here: it leaves the list. */
   onDone?: (row: JudgeRow) => void;
   /** Where the cursor starts, whether the pane is open on a phone, and (a preview's moment) that letter's record open. */
-  initial?: { taskId: string; letter: string; open?: boolean; record?: boolean };
+  initial?: { taskId: string; letter: string; open?: boolean; record?: boolean; part?: Part; large?: boolean };
 };
 
 const keyOf = (row: Pick<JudgeRow, "runId" | "taskId">) => `${row.runId}/${row.taskId}`;
@@ -223,6 +227,9 @@ export function Judge({ rows, where, judged = false, onRevealed, onDone, initial
                   onLetter={(l) => setAt({ key: keyOf(row), letter: l })}
                   onJudge={mark}
                   onReveal={show}
+                  onStep={(by) => setAt({ key: keyOf(row), letter: letters[step(letters.indexOf(letter), by, letters.length)] ?? letter })}
+                  onReread={() => readAgain(row.runId, row.taskId)}
+                  initial={initial?.taskId === row.taskId ? initial : undefined}
                   onReason={(text) => void changeJudgment(row.runId, row.taskId, (j) => ({ ...j, reason: text }))}
                   problem={problem}
                   backToGrid={() => grid.current?.querySelector<HTMLElement>("[data-at]")?.focus()}
@@ -249,6 +256,9 @@ function Pane({
   onReason,
   problem,
   backToGrid,
+  onStep,
+  onReread,
+  initial,
 }: {
   task: JudgeTask;
   letter: string;
@@ -263,14 +273,36 @@ function Pane({
   /** His last save or Reveal did not hold. */
   problem: JudgeProblem | null;
   backToGrid: () => void;
+  /** An arrow pressed inside a page that did not use it. */
+  onStep: (by: -1 | 1) => void;
+  /** Read the test again: a page's address had gone. */
+  onReread: () => void;
+  initial?: { part?: Part; large?: boolean };
 }) {
   const [brief, setBrief] = useState(false);
+  /** The part he chose, kept from letter to letter so he compares like with like; none yet: each opens on its own. */
+  const [chosen, setPart] = useState<Part | null>(initial?.part ?? null);
+  const [picked, setPicked] = useState<Readonly<Record<string, number>>>({});
+  const [large, setLarge] = useState(!!initial?.large);
+  /** His Retries on a page that did not load: each draws it anew. */
+  const [turn, setTurn] = useState(0);
+  const reread = () => (onReread(), setTurn(turn + 1));
   const reasonId = useId();
   const [draft, setDraft] = useState(judgment.reason);
   const result = task.results.find((r) => r.letter === letter);
   const complete = judgmentComplete(judgment, letters);
-  const m = markOf(judgment, letter);
-  const value = m === "unusable" ? ["x"] : m ? [String(m.rank)] : [];
+  const parts = result ? partsOf(result) : [];
+  const part: Part = result ? (chosen && parts.includes(chosen) ? chosen : openPart(result)) : "reply";
+  const pages = result?.pages ?? [];
+  const at = Math.min(picked[letter] ?? openPage(pages), pages.length - 1);
+  const page = pages[at];
+  const pick = (l: string, i: number) => setPicked({ ...picked, [l]: i });
+  const ranks = <RankGroup letter={letter} letters={letters} judgment={judgment} onJudge={onJudge} />;
+  const mark = (move: KeyMove) => {
+    if ("rank" in move) onJudge((j) => rank(j, letter, move.rank));
+    else if ("unusable" in move) onJudge((j) => unusable(j, letter));
+    else if ("clear" in move) onJudge((j) => clear(j, letter));
+  };
   // The reason waits for a pause in his typing, and is kept when he leaves the field.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flush = (text: string) => {
@@ -282,11 +314,35 @@ function Pane({
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-3 px-4">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 px-4 max-lg:gap-y-1 max-lg:pt-1">
         {/* On a desktop the table's ring says which letter is in front; a phone has no table beside the pane. */}
         <div className="lg:hidden">
           <ChoiceToggle label="Result" value={brief ? "" : letter} onChange={(l) => (setBrief(false), onLetter(l))} options={letters.map((l) => ({ value: l, label: l }))} />
         </div>
+        {parts.length > 1 ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2 max-lg:order-last max-lg:basis-full">
+            <Tabs value={brief ? null : part} onValueChange={(next) => (setBrief(false), setPart(next as Part))}>
+              <TabsList className="-ms-0.5">
+                {parts.map((p) => (
+                  <TabsTrigger key={p} value={p} className="gap-1.5 px-2.5">
+                    {p === "page" ? (pages.length > 1 ? "Pages" : "Page") : p === "files" ? "Files" : result?.reply || !result?.diff ? "Reply" : "Change"}
+                    {p === "files" && result?.files.length ? <span className="font-normal tabular-nums text-muted-foreground">{result.files.length + result.moreFiles}</span> : null}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            {part === "page" && !brief ? (
+              <>
+                <PagePicker pages={pages} value={at} onChange={(i) => pick(letter, i)} className="max-w-48" />
+                <Tip label="Open large">
+                  <Button variant="ghost" size="icon-sm" aria-label="Open large" className="text-muted-foreground" onClick={() => setLarge(true)}>
+                    <Maximize2 />
+                  </Button>
+                </Tip>
+              </>
+            ) : null}
+          </div>
+        ) : null}
         <Button variant="ghost" size="sm" className="ms-auto -me-2" aria-pressed={brief} onClick={() => setBrief(!brief)}>
           Brief
         </Button>
@@ -296,10 +352,16 @@ function Pane({
           <div className="text-[14px] leading-[22px]">
             <AgentMarkdown text={task.brief} />
           </div>
-        ) : result ? (
+        ) : !result ? null : part === "page" && page ? (
+          // Drawn once: while it is large, the pane under it holds none.
+          large ? null : <JudgedPage key={`${turn} ${page.url}`} page={page} onStep={onStep} onEscape={backToGrid} onRetry={reread} />
+        ) : part === "files" ? (
+          <FilesView key={letter} of={{ runId: task.runId, taskId: task.taskId, letter }} files={result.files} more={result.moreFiles} lost={result.filesLost} />
+        ) : (
           <ResultView result={result} />
-        ) : null}
+        )}
       </div>
+      {large ? <LargePages key={turn} task={task} letter={letter} letters={letters} picked={picked} rank={ranks} onPick={pick} onLetter={onLetter} onMark={mark} onRetry={reread} onClose={() => (setLarge(false), backToGrid())} /> : null}
       <div className="flex shrink-0 flex-col gap-3 border-t border-border p-4">
         {problem ? (
           <div role="alert" className="flex min-h-7 items-center gap-3">
@@ -311,27 +373,7 @@ function Pane({
         ) : null}
         <div className="flex items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1">
           <span className="w-14 shrink-0 text-xs font-medium text-muted-foreground">Rank {letter}</span>
-          <ToggleGroup
-            aria-label={`Rank ${letter}`}
-            size="sm"
-            value={value}
-            onValueChange={(next: string[]) => {
-              const pick = next.find((v) => !value.includes(v));
-              if (pick === "x") onJudge((j) => unusable(j, letter));
-              else if (pick) onJudge((j) => rank(j, letter, Number(pick)));
-              else onJudge((j) => clear(j, letter));
-            }}
-            className="flex-wrap"
-          >
-            {letters.map((_, i) => (
-              <ToggleGroupItem key={i} value={String(i + 1)} className="px-2.5 max-sm:h-11 max-sm:px-3">
-                {ordinal(i + 1)}
-              </ToggleGroupItem>
-            ))}
-            <ToggleGroupItem value="x" className="px-2.5 max-sm:h-11 max-sm:px-3">
-              Unusable
-            </ToggleGroupItem>
-          </ToggleGroup>
+          {ranks}
         </div>
         {/* The reason is the test's, not the letter's: its own label on the rank's column. */}
         <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-1">
@@ -381,6 +423,35 @@ function Pane({
         </div>
       </div>
     </div>
+  );
+}
+
+/** A letter's rank, or unusable: the place he presses again comes off. */
+function RankGroup({ letter, letters, judgment, onJudge }: { letter: string; letters: readonly string[]; judgment: JudgmentInput; onJudge: (change: Change) => void }) {
+  const m = markOf(judgment, letter);
+  const value = m === "unusable" ? ["x"] : m ? [String(m.rank)] : [];
+  return (
+    <ToggleGroup
+      aria-label={`Rank ${letter}`}
+      size="sm"
+      value={value}
+      onValueChange={(next: string[]) => {
+        const pick = next.find((v) => !value.includes(v));
+        if (pick === "x") onJudge((j) => unusable(j, letter));
+        else if (pick) onJudge((j) => rank(j, letter, Number(pick)));
+        else onJudge((j) => clear(j, letter));
+      }}
+      className="flex-wrap"
+    >
+      {letters.map((_, i) => (
+        <ToggleGroupItem key={i} value={String(i + 1)} className="px-2.5 max-sm:h-11 max-sm:px-3">
+          {ordinal(i + 1)}
+        </ToggleGroupItem>
+      ))}
+      <ToggleGroupItem value="x" className="px-2.5 max-sm:h-11 max-sm:px-3">
+        Unusable
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 

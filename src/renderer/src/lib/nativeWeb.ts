@@ -231,6 +231,7 @@ export const webApi: Api = {
       part: (id, _relative, bytes) => webApi.app.download.part(id, bytes),
       end: (id, keep) => webApi.app.download.end(id, keep),
     },
+    openSaved: () => needsDesktop("Opening a file"),
     openUrl: (url) => {
       window.open(url, "_blank", "noopener");
       return done();
