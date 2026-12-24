@@ -9,7 +9,7 @@ import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { registerWorkspacePolicy, type WorkspacePolicy } from "../../../lib/workspacePolicy";
 import type { FramePorts } from "../../ports";
-import { ownerTab, type WorkspaceKey } from "../../identity";
+import { ownerTab, type WorkspaceIdentity, type WorkspaceKey, type WorkspaceTab } from "../../identity";
 import { subscribe as subscribeProjects } from "../projects/store";
 import { forgetOrigin, pinned, rememberOrigin } from "./draftOrigin";
 import { projectOf } from "./door";
@@ -21,10 +21,17 @@ type Context = Pick<FramePorts, "identity" | "workspaceLinks"> & Partial<Pick<Fr
 /** Where a draft's thread will run: the repo copy whose branches and worktrees its control reads (worktree.ts). */
 export type RunsOn = { environmentId: string; workspaceId: string };
 type DraftAt = Pick<Session, "id" | "environmentId" | "projectId" | "workspaceId">;
-export type ProjectPolicy = WorkspacePolicy & { runsOn(draft: DraftAt): RunsOn | undefined };
+export type ProjectPolicy = WorkspacePolicy & {
+  runsOn(draft: DraftAt): RunsOn | undefined;
+  identity: WorkspaceIdentity;
+  /** The workspace a thread or draft is of, the one that opened it where a repo is in two. */
+  tabOf(id: string): WorkspaceTab | undefined;
+};
 let current: ProjectPolicy | undefined;
 /** The same, of the policy in force; undefined while no One Docket page is mounted. */
 export const runsOn = (draft: DraftAt): RunsOn | undefined => current?.runsOn(draft);
+/** The policy in force, for the place control (PlaceControl.tsx), which a new one draws again. */
+export const placesPolicy = (): ProjectPolicy | undefined => current;
 const unreachable = "This project's code is out of reach. Retry in Pages.";
 /** `standing` is the thread on screen: a new thread in its repo is filed in its project (home.ts). */
 export function projectPolicy({ identity, workspaceLinks, activity }: Context, active?: WorkspaceKey, standing?: string): ProjectPolicy {
@@ -68,6 +75,8 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
     return prepareCheckout({ ...draft, workspaceId: id }, owner.repo, home.environmentId);
   }
   return {
+    identity,
+    tabOf,
     job(row) {
       const tab = ownerTab(identity, { host: row.environmentId, workspaceId: row.id });
       return tab?.job?.home ?? tab?.job?.copies[0];

@@ -20,7 +20,7 @@ export type Filing = {
   /** The project it files under now, null when loose in the job. */
   project: FilingProject | null;
   projects: readonly FilingProject[];
-  /** Every other Work job, in the rail's order. */
+  /** Every other Work job, in the rail's order. A stand-in (another computer's copy of a job) is none. */
   others: readonly WorkspaceMeta[];
 };
 
@@ -56,7 +56,7 @@ export function filingOf(
   const project =
     projects.find((p) => p.id === draft.projectId) ??
     (known ? { id: known.id, name: known.name, lifeosProjectId: known.lifeosProjectId ?? null, card: false } : null);
-  const others = workspaces.filter((w) => w.kind === "work" && w.id !== job?.id);
+  const others = workspaces.filter((w) => w.kind === "work" && !w.home && w.id !== job?.id);
   return { job, project, projects, others };
 }
 

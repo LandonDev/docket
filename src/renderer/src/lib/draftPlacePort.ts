@@ -3,6 +3,7 @@
 // (oneDocket/features/project/WorktreeControl.tsx, docs/agents/one-docket.md "A thread's own worktree"). Classic
 // leaves it empty and draws its branch picker as it always did.
 import type { ComponentType, ReactNode } from "react";
+import type { DraftPlace } from "./projectDrafts";
 
 export type DraftPlaceSeatProps = {
   sessionId: string;
@@ -15,8 +16,25 @@ export type DraftPlaceSeatProps = {
   children: ReactNode;
 };
 
+/** The control that says where a draft files, at the head of the draft row, whatever the draft is of. */
+export type DraftWhereProps = {
+  sessionId: string;
+  enabled: boolean;
+  /** Files the unsent draft elsewhere (App's `onDraftFile`). */
+  onFile: (to: DraftPlace) => void;
+  /** Runs before a move: the composer writes what the field holds now into the draft's record. */
+  beforeFile?: () => void;
+  /** Told true while a pick waits on its project being made: Send waits for it. */
+  onFiling?: (busy: boolean) => void;
+  /** The composer takes the focus back when the control's menu closes. */
+  onClose: () => void;
+};
+
 export const draftPlacePort: {
+  /** One Docket's place control (oneDocket/features/project/PlaceControl.tsx). With none, the row draws the folder
+   *  picker and Work's row its own filing control, as the classic app does. */
+  Where: ComponentType<DraftWhereProps> | null;
   Seat: ComponentType<DraftPlaceSeatProps> | null;
   /** The folder the draft row's folder control names: a draft in a worktree still names its repo. */
   folderOf: ((sessionId: string) => string | undefined) | null;
-} = { Seat: null, folderOf: null };
+} = { Where: null, Seat: null, folderOf: null };

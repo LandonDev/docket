@@ -59,6 +59,7 @@ import { PageGuard } from "./PageGuard";
 import { inWorkspaceOrder, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { RunningMark } from "../RunningMark";
 import { WorkspaceRow } from "./WorkspaceRow";
+import { shownRail } from "./shownRail";
 import "./frame.css";
 import { ONE_WORDS } from "../words";
 
@@ -325,6 +326,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   if (nextOrder !== order) setOrder(nextOrder);
   const ordered = tabOrder(layout.order, nextOrder);
   const rows = inWorkspaceOrder(ordered, candidates, row => row.key);
+  const railKeys = rows.filter(row => !layout.hidden.has(row.key)).map(row => row.key).join("\n");
+  useLayoutEffect(() => shownRail.set(railKeys), [railKeys]);
 
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.

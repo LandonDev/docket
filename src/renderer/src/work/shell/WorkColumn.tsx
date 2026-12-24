@@ -1,7 +1,6 @@
 import { preloadWhenIdle } from "../../lib/lazyChunk";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ContextChip, SectorKey } from "@shared/work";
-import { projectOrder } from "work-kit/projects/order";
 import { MoreHorizontal } from "../../chrome/icons";
 import { RailRow } from "../../chrome/RailRow";
 import { Button } from "../../components/ui/button";
@@ -10,28 +9,11 @@ import { openWorkView, setLifeosProjects, useWorkView, workColumnPort, workStart
 import { addContextChip, contextChipsOf, startAboutChip } from "../canvas/chips";
 import { rowOfView, type WorkViewDef, workColumnViews } from "../views/registry";
 import { openLifeosProject } from "./actions";
-import { setColumnProjects, setColumnProjectsReading, type ColumnProject } from "./columnProjects";
-import { HOLD, KeptRegion, useKeptRegion, useLifeosQuery, useLifeosSession } from "./lifeos";
+import { setColumnProjects, setColumnProjectsReading } from "./columnProjects";
+import { useJobProjects } from "./jobProjects";
+import { KeptRegion, useKeptRegion } from "./lifeos";
 import { shell, shellStore, threadsCovered, useShell } from "../../stores/shell";
 import { countWorkView } from "../../lib/workScreenUse";
-
-/** The statuses whose projects the column lists: what is still under way. */
-const LISTED = new Set(["backlog", "active", "paused"]);
-
-type LifeosProject = { _id: string; name: string; status: string; targetDate?: number | null; _creationTime?: number };
-
-/**
- * LifeOS's projects of one sector as the column lists them: still under way, oldest first (the order the Projects
- * view keeps inside a state, and the column's order between equal targets), each with its state and its target
- * date, from which the column sorts and folds its rows (work/shell/columnModel.ts `workProjectRows`).
- */
-export function columnProjects(rows: readonly LifeosProject[]): ColumnProject[] {
-  return rows
-    .filter((p) => LISTED.has(p.status))
-    .map((p) => ({ id: p._id, name: p.name, status: p.status, targetDate: p.targetDate ?? null, createdAt: p._creationTime ?? 0 }))
-    .sort(projectOrder)
-    .map(({ id, name, status, targetDate }) => ({ id, name, status, targetDate }));
-}
 
 /**
  * A linked Work workspace's column head (docs/DESIGN.md "The column"): the four daily views (Mail, Tasks, Agenda,
@@ -45,9 +27,7 @@ export function WorkColumnHead({ workspace }: { workspace: WorkspaceMeta }) {
   // The rows' facts may paint as this window last read them: the head reads busy until each is live.
   const kept = useKeptRegion();
   const sector = (workspace.sector ?? null) as SectorKey | null;
-  const session = useLifeosSession(workspace.environmentId, sector);
-  const listed = useLifeosQuery<LifeosProject[]>(session, "projects:list", sector ? { sector } : {}, HOLD);
-  const rows = useMemo(() => (listed.status === "ready" ? columnProjects(listed.value) : null), [listed]);
+  const { rows, reading } = useJobProjects(workspace);
   const shown = useWorkView();
 
   useEffect(() => {
@@ -56,7 +36,6 @@ export function WorkColumnHead({ workspace }: { workspace: WorkspaceMeta }) {
     setColumnProjects(workspace.id, rows);
   }, [rows, sector, workspace.id]);
   // While the first read is out the Projects rows draw bones, never a bare heading that reads as no projects.
-  const reading = !!sector && listed.status === "loading";
   useEffect(() => {
     setColumnProjectsReading(workspace.id, reading);
     return () => setColumnProjectsReading(workspace.id, false);

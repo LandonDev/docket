@@ -9,6 +9,11 @@ export function rememberOrigin(id: string, key: JobKey) {
   drafts.set(id, key);
   try { sessionStorage.setItem(prefix + id, key); } catch { /* The in-memory pin still applies. */ }
 }
+/** He filed the draft elsewhere: in a repo of `key`'s job, or in no repo. */
+export function moveOrigin(id: string, key: JobKey | undefined) {
+  forgetOrigin(id);
+  if (key) rememberOrigin(id, key);
+}
 export function pinned(id: string) {
   try { return drafts.get(id) ?? sessionStorage.getItem(prefix + id); } catch { return drafts.get(id); }
 }

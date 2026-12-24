@@ -1337,7 +1337,8 @@ export function Composer({
               onModelChange={changeModel}
               onModelSettingsChange={changeModelSettings}
               onRuntimeModeChange={onRuntimeModeChange}
-              onFile={onDraftFile}
+              // A layout with a place control of its own seats it in the draft row under this one.
+              onFile={everyType && draftPlacePort.Where ? undefined : onDraftFile}
               beforeFile={saveProjectDraft}
               fieldOf={fieldOf}
               onFiling={setFiling}
@@ -1366,6 +1367,9 @@ export function Composer({
                 onDraftTitleChange={onDraftTitleChange}
                 onCwdChange={onCwdChange}
                 onThreadTypeChange={onThreadTypeChange}
+                onFile={onDraftFile}
+                beforeFile={saveProjectDraft}
+                onFiling={setFiling}
                 onClose={() => inputRef.current?.focus()}
               />
             ) : null}
@@ -1416,6 +1420,9 @@ export function Composer({
                 onNewTerminal={onNewTerminal}
                 onBranchChange={onBranchChange}
                 onThreadTypeChange={onThreadTypeChange}
+                onFile={onDraftFile}
+                beforeFile={saveProjectDraft}
+                onFiling={setFiling}
                 onClose={() => inputRef.current?.focus()}
               />
             </>
@@ -1519,6 +1526,9 @@ export function DraftRow({
   onMasterChange,
   draftTitle,
   onDraftTitleChange,
+  onFile,
+  beforeFile,
+  onFiling,
   onClose
 }: {
   /** No message yet: the row shows; after the first one it folds away. */
@@ -1544,18 +1554,26 @@ export function DraftRow({
   onMasterChange?: (master: boolean) => void
   draftTitle?: string
   onDraftTitleChange?: (title: string) => void
+  /** For a layout's own place control (lib/draftPlacePort.ts `Where`): files the draft elsewhere, what runs before the
+   *  move, and who hears that it waits. */
+  onFile?: (to: DraftPlace) => void
+  beforeFile?: () => void
+  onFiling?: (busy: boolean) => void
   onClose: () => void
 }) {
   // New master from this… with a new folder: the host makes it at the first send (masterSuccessor.ts), so the row names
   // it, still, where the folder and the branch would be picked; a pick there would act on the old checkout.
   const newFolder = useSyncExternalStore(sessionStore.subscribe, () => (sessionId ? (sessionStore.get(sessionId)?.draftSuccessor?.folder ?? null) : null))
   const Seat = draftPlacePort.Seat
+  const Where = draftPlacePort.Where
   const branchPicker = <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />
   return (
     <Collapsible open={draft}>
       <CollapsibleContent>
         <div data-composer-draft-row className="group/draft-row @container/draft-row flex h-7 min-w-0 items-center gap-1 px-1.5 pt-1 text-xs text-muted-foreground">
-          {hideProjectPicker || work ? null : newFolder ? (
+          {Where && sessionId && onFile && !newFolder ? (
+            <Where sessionId={sessionId} enabled={enabled && !busy} onFile={onFile} beforeFile={beforeFile} onFiling={onFiling} onClose={onClose} />
+          ) : hideProjectPicker || work ? null : newFolder ? (
             <span data-successor-folder className="flex h-6 min-w-0 items-center gap-1 px-2">
               <FolderPlus className="size-3.5 shrink-0" />
               <span className="truncate">{newFolder}</span>

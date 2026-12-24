@@ -22,6 +22,7 @@ import { Composer, clearComposerHandoff, recordComposerHandoff } from "./Compose
 import { draftTypeChunk } from "../surfaces/chunks";
 import { ChatFooter } from "../surfaces/threads/chatSlots";
 import { EmptySession } from "../surfaces/EmptySession";
+import { draftPlacePort } from "../lib/draftPlacePort";
 import { toastAnchor } from "../lib/toastAnchor";
 
 afterEach(() => {
@@ -321,6 +322,25 @@ describe("the draft row", () => {
     const bar = job.querySelector("[data-composer-bar]")!;
     expect(bar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...row.querySelectorAll("[data-draft-type] [role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
+  });
+
+  // One Docket's place control (oneDocket/features/project/PlaceControl.tsx), the same on a draft of a job and of a repo.
+  it("a layout's place control leads the draft row of every draft, and takes the filing control's and the folder's place", () => {
+    draftPlacePort.Where = ({ sessionId }) => <span data-testid="where">{sessionId}</span>;
+    try {
+      const of = (over: Partial<ComponentProps<typeof Composer>>) =>
+        render(<Composer {...props({ onDraftFile: noop, threadType: "chat", onThreadTypeChange: noop, master: false, onMasterChange: noop, ...over })} />).container;
+      for (const over of [{ work: true, everyType: true }, { hideProjectPicker: true }, {}]) {
+        const root = of(over);
+        const row = root.querySelector("[data-composer-draft-row]")!;
+        expect(row.firstElementChild?.getAttribute("data-testid")).toBe("where");
+        expect(root.querySelector("[data-filing]")).toBeNull();
+        expect(row.querySelector("[aria-label^='Project ']")).toBeNull();
+        cleanup();
+      }
+    } finally {
+      draftPlacePort.Where = null;
+    }
   });
 
   it("the draft row's controls share one 24px box", async () => {

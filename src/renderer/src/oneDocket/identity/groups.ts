@@ -27,7 +27,7 @@ export type Computers = {
 
 export type GroupInput = Computers & {
   workspaces: readonly WorkspaceMeta[];
-  sectors?: readonly { key: string; label: string }[];
+  sectors?: readonly { key: string; label: string; archivedAt?: number | null }[];
 };
 
 type Group = {
@@ -44,6 +44,8 @@ export type JobGroup = Group & {
   kind: "job";
   key: JobKey;
   home: WorkspaceMeta | null;
+  /** He archived its sector: the job keeps its tab and its threads, and no list offers it for a new one. */
+  retired?: true;
 };
 export type WorkspaceGroup = CodeGroup | JobGroup;
 
@@ -154,8 +156,9 @@ export function workspaceGroups(input: GroupInput): WorkspaceGroups {
   for (const [key, copies] of jobs) {
     const home = jobHome(copies, input);
     const row = home ?? copies[0];
-    const label = sectors?.find((s) => s.key === row.sector)?.label ?? row.name;
-    const group: JobGroup = { kind: "job", key, label, copies, home };
+    const sector = sectors?.find((s) => s.key === row.sector);
+    const label = sector?.label ?? row.name;
+    const group: JobGroup = { kind: "job", key, label, copies, home, ...(sector?.archivedAt != null ? { retired: true as const } : {}) };
     groups.set(key, group);
     for (const w of copies) byMember.set(memberId({ host: wireHost(w.environmentId), workspaceId: w.id }), group);
   }
