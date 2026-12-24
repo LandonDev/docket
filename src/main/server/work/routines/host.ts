@@ -85,11 +85,14 @@ export function routinesHostPart(deps: WorkPartDeps): void {
         // no outbox table on this host: nothing held by it
       }
       for (const id of o?.drafts === false ? [] : tree) {
+        // One call can have several rows (its start, its finished input, a changed one): it is one draft.
+        const drafts = new Set<string>()
         for (const row of registry.eventsAfter(id, 0)) {
           const event = row.event
           if (event.type !== 'tool-call' || event.partial) continue
-          if (DRAFT_TOOLS.test(event.name) || (/addon_call$/.test(event.name) && DRAFT_TOOLS.test(JSON.stringify(event.input ?? null)))) held++
+          if (DRAFT_TOOLS.test(event.name) || (/addon_call$/.test(event.name) && DRAFT_TOOLS.test(JSON.stringify(event.input ?? null)))) drafts.add(event.callId)
         }
+        held += drafts.size
       }
       return held
     },
