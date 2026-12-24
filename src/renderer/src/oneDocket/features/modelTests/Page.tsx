@@ -98,7 +98,7 @@ export function PagePicker({ pages, value, onChange, className }: { pages: reado
       <SelectTrigger size="sm" aria-label="Page" className={cn("min-w-0", className)}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent align="start">
+      <SelectContent align="start" className="w-max min-w-(--anchor-width) max-w-80">
         {groups.map((g) => (
           <SelectGroup key={g.from}>
             {groups.length > 1 ? <SelectLabel>{g.label}</SelectLabel> : null}

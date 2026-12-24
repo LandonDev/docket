@@ -82,10 +82,11 @@ function Picture({ file, url }: { file: BlindFile; url: string }) {
     <button
       type="button"
       aria-label={`Open ${file.name}`}
-      className="block max-w-full cursor-zoom-in rounded-lg"
+      // As wide as the row: a drawing (SVG) with no size of its own takes its width from it, and else has none.
+      className="flex w-full cursor-zoom-in justify-start rounded-lg"
       onClick={(event) => openLightbox([{ environmentId: LOCAL_ENVIRONMENT_ID, name: file.name, src }], 0, event.currentTarget.getBoundingClientRect())}
     >
-      <img src={src} alt={file.name} onError={() => setGone(true)} className="max-h-[60vh] max-w-full rounded-lg object-contain outline outline-1 -outline-offset-1 outline-image-outline" />
+      <img src={src} alt={file.name} onError={() => setGone(true)} className="max-h-[60vh] min-w-0 max-w-full rounded-lg object-contain outline outline-1 -outline-offset-1 outline-image-outline" />
     </button>
   );
 }
