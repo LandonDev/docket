@@ -145,7 +145,7 @@ function Picker({ sessionId, onClose }: { sessionId: string; onClose?: () => voi
       >
         <HostGlyph environmentId={current.id} />
         {/* Under a 24rem draft row the name gives way to the glyph (its name is the trigger's), so the folder keeps its word. */}
-        <span data-draft-host-name className="max-w-32 truncate @max-[24rem]/draft-row:hidden">{current.name}</span>
+        <span data-draft-host-name className="max-w-32 truncate @max-[24rem]/draft-row:hidden group-has-[[data-place]]/draft-row:@max-[44rem]/draft-row:hidden">{current.name}</span>
         <ChevronDown aria-hidden className="size-3" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" finalFocus={onClose ? false : undefined} className="w-64" aria-label="Start this thread on">

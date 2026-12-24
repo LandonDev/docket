@@ -4473,7 +4473,8 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   the name field. It has no branch or host picker: a job has no branch, and a Work draft has one home. **Every
   draft's row leads with the place control** (oneDocket/features/project/PlaceControl.tsx), a repo's and a chat's
   too, in the filing control's and the folder picker's place: the job's or repo's mark (14px slot), its name, a 12px
-  chevron and the project ("Docket › iOS App ⌄"; loose, the job alone; in a row under 32rem the project alone). Its
+  chevron and the project ("Docket › iOS App ⌄"; loose, the job alone; in a row under 40rem the project alone, and under 44rem the computer's and the branch's
+  glyphs without their names). Its
   popover is 288px, at most 416px or the room there is, and scrolls. A job or repo is a menu row led by its mark, medium where
   projects follow, which stand under it on the same text edge; a repo with one project is one row, the project's name muted at its end where it
   says more. The one it files in is checked. Past eight rows a field that filters heads the list (typing brings it

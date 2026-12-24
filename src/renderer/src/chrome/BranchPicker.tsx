@@ -283,7 +283,7 @@ export function BranchPicker({
         ) : (
           // In a narrow draft row the word gives way and the glyph stays, as the host's and the type's do; the button's
           // own tip names it then (`gone`), as a cut name's tip does while it shows.
-          <span ref={nameRef} data-branch-name className="flex min-w-0 @max-[24rem]/draft-row:hidden">
+          <span ref={nameRef} data-branch-name className="flex min-w-0 @max-[24rem]/draft-row:hidden group-has-[[data-place]]/draft-row:@max-[44rem]/draft-row:hidden">
             <TruncateTip text={label}>
               {/* Mono only for a real branch name: "No repo" is words. */}
               <span className={cn("truncate text-xs", current && "font-mono")}>{label}</span>

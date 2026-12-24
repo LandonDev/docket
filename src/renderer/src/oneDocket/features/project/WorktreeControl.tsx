@@ -189,8 +189,8 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
     >
       <Glyph className="size-3.5 shrink-0" />
       <Region inline loading={waiting} label="" className="min-w-0" bones={<span className="truncate font-mono text-xs">main</span>}>
-        {/* Under a 24rem row the name gives way and the glyph stays, as the folder's and the computer's do. */}
-        <span className="flex min-w-0 @max-[24rem]/draft-row:hidden">
+        {/* Under a 24rem row, 44rem where the place control leads it, the name gives way and the glyph stays, as the folder's and the computer's do. */}
+        <span className="flex min-w-0 @max-[24rem]/draft-row:hidden group-has-[[data-place]]/draft-row:@max-[44rem]/draft-row:hidden">
           <TruncateTip text={name}>
             <span className={cn("truncate text-xs", mono && "font-mono")}>{name}</span>
           </TruncateTip>
