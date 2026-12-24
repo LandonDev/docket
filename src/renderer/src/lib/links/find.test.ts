@@ -49,7 +49,7 @@ describe("where a link's file is", () => {
   });
   it("says where it looked, and who did not answer", async () => {
     const got = await world({ local: {}, box: {}, mini: null }).find({ path: "/Users/me/gone.pdf", threadHost: "box" });
-    expect(got).toMatchObject({ on: null, words: "It is not on MacBook Pro and The box. Mac mini did not answer." });
+    expect(got).toMatchObject({ on: null, words: "It is not on MacBook Pro or The box. Mac mini did not answer." });
     // A path no Windows PC can hold is never asked of one.
     expect(got.asked).not.toContain("pc:missing");
   });

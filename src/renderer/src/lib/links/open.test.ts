@@ -132,7 +132,7 @@ describe("a press on a link", () => {
   });
   it("says in one line where a missing file was looked for", async () => {
     await press("/tmp/gone.pdf");
-    expect(w.error).toHaveBeenCalledWith("Couldn't find gone.pdf", { description: "It is not on MacBook Pro, the box and Mac mini." });
+    expect(w.error).toHaveBeenCalledWith("Couldn't find gone.pdf", { description: "It is not on MacBook Pro, the box or Mac mini." });
   });
   it("copies once for two presses", async () => {
     w.holds = { box: { "/tmp/a.pdf": {} } };

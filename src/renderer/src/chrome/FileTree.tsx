@@ -73,6 +73,7 @@ import {
   type FsEntry,
 } from "../lib/fs";
 import { displayPath, parentPath, rebasePath } from "../lib/paths";
+import { revealLink } from "../lib/links/press";
 import { REVEAL_LABEL } from "../lib/platform";
 import type { GitStatusMap } from "../hooks/useGitFileStatuses";
 import { shortcutFor } from "../lib/settings";
@@ -486,7 +487,7 @@ export function FileTree({
         await run(() => removeEntry(target.path));
         return;
       case "reveal":
-        await run(() => (ownFiles ? revealPath(target.path) : import("../lib/links/open").then((m) => m.revealLinked({ path: target.path, computer: environmentId, onOpenFile }))));
+        await run(() => (ownFiles ? revealPath(target.path) : revealLink({ path: target.path, computer: environmentId, onOpenFile })));
         return;
       case "open-editor":
         await run(() => openInEditor({ path: target.path, cwd }, onOpenFile));

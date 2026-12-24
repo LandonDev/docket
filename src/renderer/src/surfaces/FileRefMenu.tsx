@@ -6,6 +6,7 @@ import { useEditorConfig } from "../lib/editorConfig";
 import { fileRefTarget } from "../lib/fileRef";
 import { revealPath } from "../lib/fs";
 import { REVEAL_LABEL } from "../lib/platform";
+import { revealLink } from "../lib/links/press";
 import { editorLabelFor, openInEditor } from "../lib/openInEditor";
 import type { OpenFileFn } from "../lib/search";
 import { useTranscriptHost, useTranscriptSession } from "./transcriptSession";
@@ -89,7 +90,7 @@ export function FileRefMenu({
       );
     } else if (id === "reveal") {
       const path = ref.abs ?? ref.clean;
-      if (threadHost) void import("../lib/links/open").then((m) => m.revealLinked({ path, computer, cwd, sessionId, threadHost, row, onOpenFile: onOpenFile ?? (() => {}) }));
+      if (threadHost) void revealLink({ path, computer, cwd, sessionId, threadHost, row, onOpenFile: onOpenFile ?? (() => {}) });
       else void revealPath(path);
     }
     else if (id === "path") void copyText(ref.abs ?? ref.clean);

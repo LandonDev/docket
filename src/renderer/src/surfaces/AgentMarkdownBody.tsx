@@ -27,6 +27,7 @@ import { FileRefMenu } from "./FileRefMenu";
 import { createLazyMermaidPlugin } from "./mermaidPlugin";
 import { cachedParse, restoreHast } from "../lib/markdownCache";
 import { createBlockSplitter, FILE_FRAGMENT, MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
+import { pressLink } from "../lib/links/press";
 import { onRawLoaded, rawLoaded } from "../lib/rehypeRawLazy";
 import { StreamRevealContext, type StreamReveal } from "../lib/streamReveal";
 import { parseFileHref, parseLinkHref, type LinkHref } from "../lib/paths";
@@ -86,7 +87,7 @@ const CACHED_REHYPE_PLUGINS: PluggableList = [...MARKDOWN_REHYPE_PLUGINS, restor
 
 /** Opens what a thread's link names, wherever it lies (lib/links/open.ts, loaded at the first press). A text with no thread (a note's preview) opens it as its own file. */
 function openAt(onOpenFile: OpenFileFn, href: LinkHref, thread: { cwd?: string; threadHost?: string; sessionId?: string }) {
-  if (thread.threadHost) return void import("../lib/links/open").then((m) => m.openLinked({ ...href, ...thread, onOpenFile }));
+  if (thread.threadHost) return pressLink({ ...href, ...thread, onOpenFile });
   onOpenFile(href.path, href.line ? { line: href.line, column: href.column } : undefined);
 }
 

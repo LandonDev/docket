@@ -92,29 +92,36 @@ async function find(ask: LinkAsk): Promise<{ found: Found | null; asked: LinkAns
   return again.found ? again : first;
 }
 
-/** One line over the thread while a press is under way: looking (once it takes a moment), then copying, with Cancel. */
+/** One line over the thread while a press is under way, once it takes a moment: finding, then copying, with Cancel. */
 function progress(name: string) {
   const id = `link:${name}`;
   const stop = new AbortController();
-  let over = false;
-  const say = (title: string, description?: string, cancel = false): void =>
+  let line: { title: string; description?: string; cancel?: true } | null = { title: `Finding ${name}` };
+  let slow = false;
+  const draw = (): void =>
     void loadToast().then((toast) => {
-      if (over) return;
-      toast.loading(title, { id, description, duration: Infinity, ...(cancel ? { cancel: { label: "Cancel", onClick: () => stop.abort() } } : {}) });
+      if (line && slow) toast.loading(line.title, { id, description: line.description, duration: Infinity, ...(line.cancel ? { cancel: { label: "Cancel", onClick: () => stop.abort() } } : {}) });
     });
-  const looking = window.setTimeout(() => say(`Finding ${name}`), QUIET_MS);
+  const timer = window.setTimeout(() => {
+    slow = true;
+    draw();
+  }, QUIET_MS);
+  const end = (): void => {
+    line = null;
+    window.clearTimeout(timer);
+    if (slow) void loadToast().then((toast) => toast.dismiss(id));
+  };
   return {
     signal: stop.signal,
-    found: () => window.clearTimeout(looking),
     copying: (host: string, done: number, total: number) => {
-      window.clearTimeout(looking);
-      say(`Copying ${name}`, `${sizeWords(done)} of ${sizeWords(total)} from ${computerName(host)}`, true);
+      if (!line) return;
+      line = { title: `Copying ${name}`, description: `${sizeWords(done)} of ${sizeWords(total)} from ${computerName(host)}`, cancel: true };
+      draw();
     },
-    end: () => {
-      over = true;
-      window.clearTimeout(looking);
-      void loadToast().then((toast) => toast.dismiss(id));
-    },
+    /** Out of the way of a question of its own. */
+    pause: () => void (line = null, slow && void loadToast().then((toast) => toast.dismiss(id))),
+    resume: () => void ((line = { title: `Copying ${name}`, cancel: true }), draw()),
+    end,
   };
 }
 type Progress = ReturnType<typeof progress>;
@@ -140,8 +147,9 @@ function here(found: Found, told: Progress): Promise<Carried | null> {
   if (under) return under;
   const bring = async (): Promise<Carried | null> => {
     if (!found.isDir && found.size > ASK_PAST_BYTES) {
-      told.found();
+      told.pause();
       if (!(await confirmAction({ title: `Copy ${found.name} here?`, body: `It is ${sizeWords(found.size)}, on ${computerName(found.host)}.`, action: "Copy" }))) return null;
+      told.resume();
     }
     // Shown at whole steps, so a fast lane does not redraw the line for each part.
     let step = -1;
@@ -170,7 +178,6 @@ async function withFound(ask: LinkAsk, verb: string, act: (found: Found, told: P
   let at: Found | null = null;
   try {
     const { found, asked } = await find(ask);
-    told.found();
     if (!found) {
       const refused = asked.find((a) => a.is === "refused");
       failed(`Couldn't find ${name}`, refused?.is === "refused" ? whyNot(new Error(refused.words), refused.host) : lookedWords(asked, computerName));

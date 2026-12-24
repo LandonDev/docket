@@ -2,6 +2,7 @@
 import { useContext, useEffect, useState } from "react";
 import { Collapsible, CollapsibleContent } from "../../components/ui/collapsible";
 import { resolveWorkspacePath } from "../../lib/paths";
+import { pressLink } from "../../lib/links/press";
 import type { OpenFileFn } from "../../lib/search";
 import type { Block } from "../../lib/session";
 import { SelectSessionContext } from "../AgentMarkdown";
@@ -88,7 +89,7 @@ export function ActionRow({
   const openFile =
     filePath && onOpenFile
       ? () => {
-          if (threadHost) void import("../../lib/links/open").then((m) => m.openLinked({ path: filePath, line: action.line, computer, cwd, sessionId, threadHost, row: !far, onOpenFile }));
+          if (threadHost) pressLink({ path: filePath, line: action.line, computer, cwd, sessionId, threadHost, row: !far, onOpenFile });
           else onOpenFile(filePath, action.line ? { line: action.line } : undefined);
         }
       : undefined;

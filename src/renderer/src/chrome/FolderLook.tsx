@@ -10,6 +10,7 @@ import { dialogErrorWords } from "../lib/dialogErrorWords";
 import { listDir, type FsEntry } from "../lib/fs";
 import { nameInLine } from "../lib/hostWords";
 import { closeFolderLook, folderLook, onFolderLook, type FolderLook as Look } from "../lib/links/folderLook";
+import { pressLink } from "../lib/links/press";
 import { ErrorLine } from "./ConfirmDialog";
 import { FileText, Folder } from "./icons";
 import { Modal, ModalBody, useModalClose } from "./Modal";
@@ -35,6 +36,8 @@ const SAMPLE: readonly FsEntry[] = [
   { name: "index.html", path: "sample:/4", isDir: false, ignored: false },
 ];
 const noop = () => {};
+/** The rows drawn at once: a folder too big to copy can hold tens of thousands. */
+const MOST = 1000;
 
 function Rows({ entries, onPick }: { entries: readonly FsEntry[]; onPick: (entry: FsEntry) => void }) {
   return (
@@ -65,7 +68,7 @@ function Contents({ look, on }: { look: Look; on: string }) {
 
   const pick = (entry: FsEntry) => {
     if (entry.isDir) return setTrail([...trail, { name: entry.name, path: entry.path }]);
-    const open = () => void import("../lib/links/open").then((m) => m.openLinked({ path: entry.path, computer: host, onOpenFile: look.onOpenFile }));
+    const open = () => pressLink({ path: entry.path, computer: host, onOpenFile: look.onOpenFile });
     if (close) close(() => (closeFolderLook(), open()));
     else open();
   };
@@ -109,7 +112,8 @@ function Contents({ look, on }: { look: Look; on: string }) {
               <p className="px-3 py-3 text-xs text-muted-foreground">Empty folder</p>
             ) : (
               <div className="max-h-96 min-h-0 overflow-x-hidden overflow-y-auto [--scrollbar-inset:var(--radius-lg)]">
-                <Rows entries={entries} onPick={pick} />
+                <Rows entries={entries.slice(0, MOST)} onPick={pick} />
+                {entries.length > MOST ? <p className="px-3 pb-3 text-xs text-muted-foreground">{(entries.length - MOST).toLocaleString("en-US")} more not shown</p> : null}
               </div>
             )}
           </Region>

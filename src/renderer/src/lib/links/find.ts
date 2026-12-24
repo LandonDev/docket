@@ -88,14 +88,14 @@ export async function findLinked(at: LinkPlace, deps: FindDeps): Promise<{ found
   return { found: computers.map((c) => rest.get(c.id)).find((f) => !!f) ?? null, asked };
 }
 
-const list = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+const list = (names: readonly string[], word: "and" | "or"): string => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} ${word} ${names.at(-1)}`);
 
 /** The one line under "Couldn't find …": where it was looked for, and who could not be asked. */
 export function lookedWords(asked: readonly LinkAnswer[], nameOf: (host: string) => string): string {
   const by = (is: LinkAnswer["is"]): string[] => asked.filter((a) => a.is === is).map((a) => nameOf(a.host));
   const missing = by("missing");
   const silent = by("silent");
-  const said = [missing.length ? `It is not on ${list(missing)}.` : "", silent.length ? `${sentence(list(silent))} did not answer.` : ""];
+  const said = [missing.length ? `It is not on ${list(missing, "or")}.` : "", silent.length ? `${sentence(list(silent, "and"))} did not answer.` : ""];
   return said.filter(Boolean).join(" ") || "None of your computers has it.";
 }
 
