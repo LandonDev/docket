@@ -165,17 +165,23 @@ afterEach(async () => {
   for (const handle of handles.splice(0)) await handle.dispose()
 })
 
-async function startDriver() {
+async function startDriver(over: Partial<SessionMeta> = {}) {
   vi.mocked(query).mockImplementation(({ prompt }) => (async function* () {
     if (typeof prompt !== 'string') for await (const _message of prompt) { /* No CLI output. */ }
   })() as ReturnType<typeof query>)
   const handle = await claudeDriver.start({
     ...ctx,
-    session: { id: 'claude-replies', provider: 'claude', cwd: '/repo', model: 'claude-opus-5-5', reasoning: 'high', permission: 'safe', context1m: false, nativeId: null } as SessionMeta
+    session: { id: 'claude-replies', provider: 'claude', cwd: '/repo', model: 'claude-opus-5-5', reasoning: 'high', permission: 'safe', context1m: false, nativeId: null, ...over } as SessionMeta
   })
   handles.push(handle)
   return { handle, options: vi.mocked(query).mock.calls.at(-1)![0].options! }
 }
+
+it("the CLI starts with the thread's title, and with none when it is empty", async () => {
+  expect((await startDriver({ title: ' Fix the parser ' })).options.title).toBe('Fix the parser')
+  expect((await startDriver({ title: '  ' })).options).not.toHaveProperty('title')
+  expect((await startDriver()).options).not.toHaveProperty('title')
+})
 
 it.each([
   ['The person is away. Decide yourself.', 'The person is away. Decide yourself.'],

@@ -23,7 +23,7 @@ const exited = (proc: { once: (ev: 'exit', fn: () => void) => unknown; exitCode:
   proc.exitCode !== null ? Promise.resolve() : new Promise((ok) => proc.once('exit', () => ok()))
 
 /** The spec the real SDK hands `spawnClaudeCodeProcess` for a thread whose env is built now, the way the driver builds it. */
-const sdkSpec = (): Promise<WarmSpec> =>
+const sdkSpec = (title?: string): Promise<WarmSpec> =>
   new Promise((ok, fail) => {
     const abort = new AbortController()
     const timer = setTimeout(() => fail(new Error('the SDK never spawned')), 20_000)
@@ -33,6 +33,7 @@ const sdkSpec = (): Promise<WarmSpec> =>
         abortController: abort,
         pathToClaudeCodeExecutable: process.execPath,
         cwd: tmpdir(),
+        ...(title ? { title } : {}),
         env: { ...withoutHostKeys(process.env), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' },
         spawnClaudeCodeProcess: (o) => {
           clearTimeout(timer)
@@ -64,6 +65,12 @@ describe('the spec the Agent SDK computes', () => {
     expect(first.env.CLAUDE_AGENT_SDK_VERSION).toBe(process.env.CLAUDE_AGENT_SDK_VERSION)
     expect(envDiff(first, second, CLAUDE_REBIND)).toEqual([])
     expect(warmKey(second, CLAUDE_REBIND)).toBe(warmKey(first, CLAUDE_REBIND))
+  }, 60_000)
+
+  it('is one shape for two threads with different titles', async () => {
+    const [first, second, untitled] = [await sdkSpec('Fix the parser'), await sdkSpec('Write the docs'), await sdkSpec()]
+    expect(warmKey(second, CLAUDE_REBIND)).toBe(warmKey(first, CLAUDE_REBIND))
+    expect(warmKey(untitled, CLAUDE_REBIND)).toBe(warmKey(first, CLAUDE_REBIND))
   }, 60_000)
 })
 
