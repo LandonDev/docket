@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { JudgmentInputSchema, LineupSchema, RunSettingsSchema, SeatSchema, TestTaskInputSchema, type AttemptResult, type Judgment, type QueueHold, type RunEstimate, type RunProgress, type RunSettings, type TestAttempt, type TestRun, type TestTask } from './modelTests'
+import { JudgmentInputSchema, LineupSchema, RunSettingsSchema, SeatSchema, TestTaskInputSchema, type AttemptResult, type Judgment, type MadeKind, type QueueHold, type RunEstimate, type RunProgress, type RunSettings, type TestAttempt, type TestRun, type TestTask } from './modelTests'
 
 /**
  * Model tests on the wire (docs/agents/model-tests.md). The host that keeps
@@ -47,6 +47,8 @@ export const ModelTestsRequestSchemas = [
   request('tests.judge.list', runRef),
   /** One task's results under its letters, scrubbed of every model's name, with his latest judgement. */
   request('tests.judge.get', z.object({ runId: id, taskId: id }).strict()),
+  /** One file a letter's attempt made, by its place in `BlindResult.files`: words scrubbed, or (`from`) its bytes from there. */
+  request('tests.judge.file', z.object({ runId: id, taskId: id, letter: z.string().regex(/^[A-Z]$/), file: z.number().int().min(0).max(1_000), from: z.number().int().min(0).optional() }).strict()),
   /** A judgement, part done or whole: a new revision each save. */
   request('tests.judge.set', z.object({ runId: id, taskId: id, judgment: JudgmentInputSchema }).strict()),
   request('tests.judge.history', z.object({ runId: id, taskId: id }).strict()),
@@ -76,6 +78,7 @@ export const MODEL_TESTS_CAPS: Record<ModelTestsMethod, 'read' | 'admin'> = {
   'tests.attempt.get': 'read',
   'tests.judge.list': 'read',
   'tests.judge.get': 'read',
+  'tests.judge.file': 'read',
   'tests.judge.set': 'admin',
   'tests.judge.history': 'read',
   'tests.reveal': 'admin'
@@ -144,6 +147,32 @@ export interface ModelTestsPush {
   runId: string
 }
 
+/** A page of a letter's: one its thread showed, one it drew for itself (`draft`), or an HTML file it left. Drawn in the fenced frame alone. */
+export interface BlindPage {
+  /** Scrubbed: the title it was shown under, or the file's path. */
+  title: string
+  /** A fresh address on the host that keeps the tests; it says nothing of the attempt. */
+  url: string
+  from: 'shown' | 'draft' | 'file'
+  /** Drawn from parts by the house kit. */
+  kit: boolean
+}
+/** Any other file a letter's attempt made. */
+export interface BlindFile {
+  /** Its place for `tests.judge.file`. */
+  file: number
+  /** Its path in the folder, scrubbed. */
+  name: string
+  size: number
+  kind: MadeKind
+  /** False: over a cap, so nothing but its name and size was kept. */
+  kept: boolean
+  /** A picture's address. */
+  url?: string
+}
+/** `tests.judge.file`: a file's words, or a piece of its bytes and its whole size. */
+export type JudgeFileAnswer = { text: string; cut: boolean } | { dataBase64: string; size: number }
+
 /** One letter's result as he judges it. Nothing in it names the model, the thread or the time. */
 export interface BlindResult {
   letter: string
@@ -156,6 +185,14 @@ export interface BlindResult {
   unfinished: boolean
   /** A part was cut at 512 KB. */
   cut: boolean
+  /** Its pages, in the order it showed them, then its HTML files. */
+  pages: BlindPage[]
+  /** Its other files. */
+  files: BlindFile[]
+  /** Files past the last one listed. */
+  moreFiles: number
+  /** It ran before files were kept, and the ones it wrote are gone. */
+  filesLost: boolean
 }
 
 /** What Reveal adds, per letter. */

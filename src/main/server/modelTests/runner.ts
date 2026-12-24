@@ -28,6 +28,7 @@ import {
 import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
 import { z } from 'zod'
 import { capture, MAX_KEPT, readKept } from './capture'
+import { bringHome, FarMadeSchema, pieceOf, recoverMade, type Piece } from './made'
 import { setupEnv, trialAttemptOf, trialEnv, trialThreadsOf, trialWall, wallPending, wallRefusal, type WallHost } from './fence'
 import { checkWall, dropAttemptTraces, storeOf, storeRecordOf, storeRefusal } from './wall'
 import { sealLetters } from './judge'
@@ -121,6 +122,9 @@ export interface FarAttempt {
  *  shape that does not read) is taken, and `takeFar` fails what does not read: no answer is polled for ever. */
 const stillRuns = (now: FarAttempt | null): boolean => !!now && typeof now === 'object' && (now.state === 'waiting' || ATTEMPT_LIVE.has(now.state))
 
+/** How often an ended attempt's files are asked for before it is taken without them (a look every 5 s). */
+const FAR_FILE_TRIES = 20
+
 /** The files a capture keeps, by part (capture.ts): the only names another computer's result may write here. */
 const KEPT_PARTS = { reply: 'reply.md', diff: 'change.patch', file: 'file.md', check: 'check.txt', did: 'did.md' } as const
 const count = z.number().finite().min(0)
@@ -138,7 +142,8 @@ const FarAttemptSchema = z.object({
       tokens: z.object({ input: count, output: count }).nullable(),
       helpers: count,
       compactions: count,
-      stoppedItself: z.boolean()
+      stoppedItself: z.boolean(),
+      made: FarMadeSchema.optional()
     })
     .nullable(),
   texts: z.record(z.string(), z.string()),
@@ -158,6 +163,8 @@ export interface GuestAsk {
 export interface FarRuns {
   start(host: string, ask: GuestAsk): Promise<void>
   get(host: string, attemptId: string): Promise<FarAttempt | null>
+  /** A piece of a file or a page it kept, by its place in the result's lists. */
+  piece(host: string, attemptId: string, of: 'files' | 'pages', index: number, from: number): Promise<Piece | null>
   stop(host: string, attemptId: string): Promise<void>
   remove(host: string, attemptId: string): Promise<void>
 }
@@ -222,7 +229,11 @@ export class Runner {
     this.tick()
   }
 
+  /** Stopped: what was under way ends, and sets no timer of its own after it. */
+  private over = false
+
   stop(): void {
+    this.over = true
     for (const off of this.offs.splice(0)) off()
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
@@ -654,8 +665,8 @@ export class Runner {
           if (attempt.state === 'capturing') await far.stop(attempt.computer!.id, attempt.id).catch(() => {})
           continue
         }
-        this.takeFar(attempt, now)
-        void this.clearFar(attempt)
+        // Its files did not all come (the link dropped): taken again at the next look, and not cleared there before.
+        if (await this.takeFar(attempt, now)) void this.clearFar(attempt)
       }
       // A stopped attempt whose computer has not answered for long enough reads stopped with nothing kept, so its
       // test can be judged; that computer is still told to stop and clear it when it is back.
@@ -693,24 +704,54 @@ export class Runner {
     }
   }
 
-  /** What the other computer kept of an attempt, written here as a local capture writes it. */
-  private takeFar(attempt: TestAttempt, now: FarAttempt | null): void {
+  /** Attempts whose files are on their way home now: a poll and his Stop never take one twice at once. */
+  private readonly taking = new Set<string>()
+  /** How often each one's files did not all come. */
+  private readonly tries = new Map<string, number>()
+
+  /** What the other computer kept of an attempt, written here as a local capture writes it. False: not all of it came, and it is to be asked again. */
+  private async takeFar(attempt: TestAttempt, now: FarAttempt | null): Promise<boolean> {
     const was = this.deps.store.attempt(attempt.id)
-    if (!was || ATTEMPT_ENDS.has(was.state)) return
+    if (!was || ATTEMPT_ENDS.has(was.state)) return true
+    if (this.taking.has(attempt.id)) return false
     if (!now) {
       this.fail(attempt, `${attempt.computer?.name ?? 'its computer'} no longer has it`)
-      return
+      return true
     }
     // Another computer's word is read as data: only the shape a capture makes, only a capture's file names, each cut
     // at a capture's size.
     const read = FarAttemptSchema.safeParse(now)
     if (!read.success || !ATTEMPT_ENDS.has(read.data.state)) {
       this.fail(attempt, `${attempt.computer?.name ?? 'its computer'} sent a result that does not read`)
-      return
+      return true
     }
     const got = read.data
     const out = this.outOf(attempt.runId, attempt.id)
     mkdirSync(out, { recursive: true })
+    let made = got.result?.made
+    if (made && attempt.computer) {
+      const host = attempt.computer.id
+      this.taking.add(attempt.id)
+      try {
+        made = await bringHome(out, made, (of, index, from) => this.deps.far!.piece(host, attempt.id, of, index, from))
+        this.tries.delete(attempt.id)
+      } catch (err) {
+        // The link dropped mid-way: all of it is asked for again. One that answers how the attempt stands and still
+        // cannot send its files is not asked for ever: the words are taken, and each file reads not kept.
+        const tries = (this.tries.get(attempt.id) ?? 0) + 1
+        this.tries.set(attempt.id, tries)
+        if (tries < FAR_FILE_TRIES) return false
+        this.tries.delete(attempt.id)
+        this.deps.log?.(`[tests] ${attempt.id}: its files did not come from ${attempt.computer.name}: ${err instanceof Error ? err.message : String(err)}`)
+        made = { ...made, pages: [], files: made.files.map((f) => ({ ...f, kept: false })) }
+      } finally {
+        this.taking.delete(attempt.id)
+      }
+      // Removed, or ended another way, while its files came: what it reads stands, and nothing of it is left behind.
+      const still = this.deps.store.attempt(attempt.id)
+      if (!still) rmSync(out, { recursive: true, force: true })
+      if (!still || ATTEMPT_ENDS.has(still.state)) return true
+    }
     const files: AttemptResult['files'] = {}
     for (const [part, name] of Object.entries(KEPT_PARTS)) {
       const text = got.texts[name]
@@ -719,10 +760,10 @@ export class Runner {
       files[part as keyof typeof KEPT_PARTS] = name
     }
     // His Stop reads `stopped`; an end the other computer gave reads as it gave it.
-    const state = was.state === 'capturing' && got.state === 'done' ? 'stopped' : got.state
+    const state = this.deps.store.attempt(attempt.id)?.state === 'capturing' && got.state === 'done' ? 'stopped' : got.state
     this.deps.store.patchAttempt(attempt.id, {
       state,
-      result: got.result ? { ...got.result, files } : null,
+      result: got.result ? { ...got.result, files, ...(made ? { made } : {}) } : null,
       error: got.error,
       endedAt: this.now(),
       ...(got.folder ? { folder: got.folder } : {}),
@@ -731,6 +772,7 @@ export class Runner {
     this.seal(attempt.runId)
     this.deps.push(attempt.runId)
     this.tick()
+    return true
   }
 
   /** The commit each live attempt started at (null without a repo); read again from its folder after a restart. */
@@ -766,6 +808,7 @@ export class Runner {
 
   /** At rest (its turn over, no helper at work, nothing in the background) for two seconds: captured. Any start in between waits again. */
   private check(sessionId: string): void {
+    if (this.over) return
     clearTimeout(this.checks.get(sessionId))
     this.checks.set(
       sessionId,
@@ -820,6 +863,7 @@ export class Runner {
         provider: meta?.provider ?? attempt.seat.provider,
         rows,
         helperRows,
+        threads: [attempt.sessionId, ...helpers],
         dir: attempt.scratch,
         base: await this.baseOf(attempt, task),
         out: this.outOf(attempt.runId, attempt.id),
@@ -847,6 +891,36 @@ export class Runner {
       this.bases.delete(attempt.id)
       this.tick()
     }
+  }
+
+  private readonly recovering = new Map<string, Promise<void>>()
+
+  /**
+   * A result captured before what an attempt made was kept (release 565 and older): its pages are taken now from the
+   * threads that showed them, which are archived and not gone, once, when its test is read. The files it wrote went
+   * with its folder, and its record says so.
+   */
+  async recover(runId: string, taskId: string): Promise<void> {
+    await Promise.all(
+      this.deps.store.attempts(runId).filter((a) => a.taskId === taskId && ATTEMPT_ENDS.has(a.state) && a.result && !a.result.made).map((a) => {
+        let run = this.recovering.get(a.id)
+        if (!run) {
+          run = this.recoverOne(a).catch((err) => this.deps.log?.(`[tests] ${a.id}: its pages could not be read back: ${err instanceof Error ? err.message : String(err)}`)).finally(() => this.recovering.delete(a.id))
+          this.recovering.set(a.id, run)
+        }
+        return run
+      })
+    )
+  }
+
+  private async recoverOne(attempt: TestAttempt): Promise<void> {
+    const out = this.outOf(attempt.runId, attempt.id)
+    // Every thread that carries its mark, its root first: a helper's pages are its own. One another computer ran left none here.
+    const ids = [...new Set([...(attempt.sessionId ? [attempt.sessionId] : []), ...trialThreadsOf(attempt.id)])]
+    const threads = await Promise.all(ids.map(async (id) => ({ id, rows: await this.deps.rows(id).catch(() => []) })))
+    const made = await recoverMade({ threads, out }, readKept(out, attempt.result?.files.did, MAX_KEPT)?.text ?? '', !!attempt.result?.files.diff)
+    const now = this.deps.store.attempt(attempt.id)
+    if (now?.result && !now.result.made) this.deps.store.patchAttempt(attempt.id, { result: { ...now.result, made } })
   }
 
   /** Every other thread of the attempt, for its tokens, its record and its count of helpers. */
@@ -909,8 +983,8 @@ export class Runner {
       await far.stop(host, attempt.id)
       const now = await far.get(host, attempt.id)
       if (stillRuns(now)) return this.watchFar()
-      this.takeFar(attempt, now)
-      void this.clearFar(attempt)
+      if (await this.takeFar(attempt, now)) void this.clearFar(attempt)
+      else this.watchFar()
     } catch {
       this.watchFar()
     }
@@ -982,6 +1056,13 @@ export class Runner {
       }
     }
     return { state: attempt.state, error: attempt.error, result: attempt.result, texts, ...(attempt.folder ? { folder: attempt.folder } : {}), ...(attempt.home ? { home: attempt.home } : {}) }
+  }
+
+  /** A piece of what a guest attempt made, for the computer that asked for it. */
+  async guestPiece(attemptId: string, of: 'files' | 'pages', index: number, from: number, asker: string): Promise<Piece | null> {
+    const attempt = this.deps.store.attempt(attemptId)
+    if (!attempt || this.deps.store.run(attempt.runId)?.guestOf !== asker || !ATTEMPT_ENDS.has(attempt.state)) return null
+    return pieceOf(this.outOf(attempt.runId, attempt.id), attempt.result?.made, of, index, from)
   }
 
   private guestRunOf(attemptId: string, from: string): TestRun | null {

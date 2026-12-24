@@ -610,13 +610,15 @@ const trialId = z.string().regex(/^[A-Za-z0-9_-]{1,60}$/, 'Invalid id')
  * thread.trial: one model-test attempt run here for the computer that keeps the tests (docs/agents/model-tests.md
  * "Where an attempt runs"). `start` hands the task, the seat and whether it is fenced, and this computer's own runner
  * makes its scratch copy, runs the thread under its own queue and keeps the result; `get` says how it stands, with
- * its kept words once it ended; `stop` ends it and keeps what it did; `remove` clears it. Each answers only the
+ * its kept words once it ended; `piece` reads the files it made; `stop` ends it and keeps what it did; `remove` clears it. Each answers only the
  * computer that started the attempt. Admitted as a thread start from that computer is (its cap here, never on a
  * managed computer), and never carried through the box for a third.
  */
 export const TrialArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('start'), attemptId: trialId, task: TestTaskSchema, seat: SeatSchema, fenced: z.boolean(), settings: RunSettingsSchema }),
   z.object({ op: z.literal('get'), attemptId: trialId }),
+  /** A piece of a file or a page the attempt made, by its place in its result's list (modelTests/made.ts). */
+  z.object({ op: z.literal('piece'), attemptId: trialId, of: z.enum(['files', 'pages']), index: z.number().int().min(0).max(1_000), from: z.number().int().min(0) }),
   z.object({ op: z.literal('stop'), attemptId: trialId }),
   z.object({ op: z.literal('remove'), attemptId: trialId })
 ])

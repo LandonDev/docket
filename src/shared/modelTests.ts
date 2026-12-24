@@ -269,6 +269,44 @@ export type AttemptState = (typeof ATTEMPT_STATES)[number]
 export const ATTEMPT_ENDS: ReadonlySet<AttemptState> = new Set(['done', 'failed', 'stopped', 'skipped'])
 export const ATTEMPT_LIVE: ReadonlySet<AttemptState> = new Set(['setup', 'running', 'capturing'])
 
+/** How a file an attempt made is shown to him (made.ts `kindOf`): drawn in the fence, as a picture, as words, or by its name and size alone. */
+export const MADE_KINDS = ['page', 'image', 'markdown', 'text', 'other'] as const
+export type MadeKind = (typeof MADE_KINDS)[number]
+
+/** A judged page's own word to its frame: an arrow key it did not use (modelTests/drawn.ts), so letters still turn once he has pressed in it. */
+export const MADE_KEY_METHOD = 'tc/judge-key'
+/** Its word that the fence kept something from the web out of it, said once. */
+export const MADE_WEB_METHOD = 'tc/judge-web'
+
+/** What an attempt keeps at most: files, bytes a file, bytes in all, and how many more it lists by name with nothing kept. */
+export const MADE_CAPS = { files: 200, fileBytes: 20 * 1024 * 1024, allBytes: 100 * 1024 * 1024, listed: 200, pages: 60 } as const
+
+/** A file the attempt left in its folder, by its path there. `kept` false: over a cap, so only its name and size are known. */
+export interface MadeFile {
+  path: string
+  size: number
+  kind: MadeKind
+  kept: boolean
+}
+/** A page its thread showed (html_render), or drew for itself alone (`draft`, html_preview), in the order it did. */
+export interface MadePage {
+  /** Its name in the attempt's `pages/`. */
+  file: string
+  title: string
+  size: number
+  draft?: boolean
+  /** Drawn from parts by the house kit (its version): only such a page may ask the app to copy or to open a picture. */
+  kit?: number
+}
+export interface Made {
+  files: MadeFile[]
+  pages: MadePage[]
+  /** Files past the last one listed. */
+  more?: number
+  /** It ran before files were kept and wrote some: they went with its folder. */
+  lost?: boolean
+}
+
 /** What the host kept of one attempt (capture.ts). The words and the patch are files beside it. */
 export interface AttemptResult {
   /** The files kept under the attempt's folder, by part. */
@@ -283,6 +321,8 @@ export interface AttemptResult {
   compactions: number
   /** It ended its own turn; false when the run's stop or its time limit ended it. */
   stoppedItself: boolean
+  /** The files it made and the pages it showed (made.ts), under `files/` and `pages/` beside the words. Absent on a result from before they were kept, until its test is next read. */
+  made?: Made
 }
 
 export interface TestAttempt {
@@ -628,4 +668,24 @@ export function scrub(text: string, names: readonly string[]): string {
   const whole = new RegExp(`(?<![A-Za-z0-9])(?:${words.map(escape).join('|')})${version}(?![A-Za-z])`, 'gi')
   const glued = new RegExp(`(?<![A-Za-z0-9])(?:${GLUED_MAKERS.map(escape).join('|')})${version}`, 'gi')
   return text.replace(whole, '[model]').replace(glued, '[model]')
+}
+
+/** What stands for a name in code, where `[model]` would break it: one word no page uses, in the case it replaces. */
+const CODE_NAMES = { lower: 'somemodel', title: 'SomeModel', upper: 'SOMEMODEL' }
+const codeName = (was: string): string => (was === was.toUpperCase() ? CODE_NAMES.upper : /^[A-Z]/.test(was) ? CODE_NAMES.title : CODE_NAMES.lower)
+
+/**
+ * `scrub` for code: a script, a stylesheet, a tag's attributes. The same names go, but as one plain word, so a class
+ * or a variable named after a maker still reads the same everywhere and the code still runs. A name that is also an
+ * everyday word (`cursor`, `sol`, `opus`) goes only where it is written as a name, with a capital: `cursor: pointer`
+ * stays. `mark` stands in where nothing runs (a code file he reads).
+ */
+export function scrubCode(text: string, names: readonly string[], mark?: string): string {
+  const by = (words: readonly string[]): string => [...new Set(words)].filter((w) => w.length > 1).sort((a, b) => b.length - a.length).map(escape).join('|')
+  const version = '(?:[-_. ]?[0-9]+(?:[.-][0-9]+)*(?![A-Za-z0-9]))?'
+  const put = (was: string): string => mark ?? codeName(was)
+  const distinct = new RegExp(`(?<![A-Za-z0-9])(?:${by([...names.filter((n) => /\d/.test(n)), ...GLUED_MAKERS])})${version}`, 'gi')
+  const capital = MAKER_WORDS.flatMap((w) => [w, w.toUpperCase()])
+  const named = new RegExp(`(?<![A-Za-z0-9])(?:${by(capital)})${version}(?![A-Za-z])`, 'g')
+  return text.replace(distinct, put).replace(named, put)
 }

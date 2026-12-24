@@ -8,6 +8,7 @@ import { placeAttempt, projectFor } from './modelTests/place'
 import { findBwrap } from './modelTests/wall'
 import { handleTests, type TestsRpcDeps } from './modelTests/rpc'
 import { Judge } from './modelTests/judge'
+import type { Piece } from './modelTests/made'
 import { emptyConfigOf, scratchRootOf } from './modelTests/scratch'
 import { seatRoomOf } from './modelTests/room'
 import { testEstimateFacts } from './modelTests/facts'
@@ -339,7 +340,7 @@ import { PlaybookSuggestions } from './playbook/suggestions'
 import { bookForEngine, bookRefusal, bookState, nextRevision, recipePressRefusal, staleRefusal } from './reviews/recipes'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
-import { htmlRenderRoot, readPage } from './htmlRender'
+import { htmlRenderRoot, readPage, setDraftKeeper } from './htmlRender'
 import { configureAgyPath, doctorVersions, forgetLoginPath, harnessEnv, installProvider, resolveBinary, onAppVersions, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
@@ -5020,6 +5021,7 @@ export async function startServer(
       return { ok: true }
     }
     if (args.op === 'get') return { attempt: testRunner.guestGet(args.attemptId, from) }
+    if (args.op === 'piece') return { piece: await testRunner.guestPiece(args.attemptId, args.of, args.index, args.from, from) }
     if (args.op === 'stop') await testRunner.guestStop(args.attemptId, from)
     else await testRunner.guestRemove(args.attemptId, from)
     return { ok: true }
@@ -5051,6 +5053,7 @@ export async function startServer(
   const trialFar: FarRuns = {
     start: async (host, ask) => void (await trialAsk(host, { op: 'start', ...ask })),
     get: async (host, attemptId) => (await trialAsk<{ attempt: FarAttempt | null }>(host, { op: 'get', attemptId })).attempt,
+    piece: async (host, attemptId, of, index, from) => (await trialAsk<{ piece: Piece | null }>(host, { op: 'piece', attemptId, of, index, from })).piece,
     stop: async (host, attemptId) => void (await trialAsk(host, { op: 'stop', attemptId })),
     remove: async (host, attemptId) => void (await trialAsk(host, { op: 'remove', attemptId }))
   }
@@ -5096,6 +5099,8 @@ export async function startServer(
   // The queue's facts move without a thread's word (memory, a limit coming back, a real thread's end): looked at again.
   setInterval(() => testRunner.tick(), 30_000).unref()
   const testJudge = new Judge(testStore, (runId, attemptId) => testRunner.outOf(runId, attemptId))
+  // A model test's previews are kept as its pages are: both are judged (modelTests/made.ts).
+  setDraftKeeper(isTrial)
   const testsRpc = (): TestsRpcDeps => ({
     store: testStore,
     runner: testRunner,

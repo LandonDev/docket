@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CATALOG } from '@shared/catalog'
-import { taskFrom, type Seat } from '@shared/modelTests'
+import { taskFrom, type MadeKind, type Seat } from '@shared/modelTests'
 import { openDb } from '../db'
+import { readMediaRange } from '../media'
 import { Judge, sealLetters } from './judge'
 import { TestStore } from './store'
 
@@ -39,6 +40,51 @@ const finish = (i: number, reply: string) => {
   // The runner seals a task's letters at each end; once every attempt of it ended, they exist.
   sealLetters(store, 'r1', 't1', () => 0.3)
 }
+
+describe('what an attempt made, blind', () => {
+  const drawn = async (url: string): Promise<string> => Buffer.from((await readMediaRange(/file\/([a-f0-9]{32})\//.exec(url)![1]!, 0, 1 << 20))!.dataBase64, 'base64').toString()
+  const make = (): void => {
+    finish(0, 'one')
+    finish(1, 'two')
+    const dir = out('r1', 'a0')
+    for (const [path, body] of Object.entries({ 'pages/1.html': '<title>x</title><p>Drawn by Claude</p>', 'files/claude/menu.html': '<link rel="stylesheet" href="menu.css"><p>Opus</p>', 'files/claude/menu.css': '.a{cursor:pointer}/* Codex */', 'files/notes.md': 'Claude wrote this', 'files/a.docx': 'PK bytes by Claude' })) {
+      mkdirSync(join(dir, path, '..'), { recursive: true })
+      writeFileSync(join(dir, path), body)
+    }
+    const file = (path: string, kind: MadeKind, kept = true) => ({ path, size: 9, kind, kept })
+    store.patchAttempt('a0', { folder: '/trial/a0', computer: { id: 'env-box', name: 'box' }, result: { ...store.attempt('a0')!.result!, made: { pages: [{ file: '1.html', title: 'By Claude Opus 5.5', size: 9, kit: 1 }], files: [file('claude/menu.css', 'text'), file('claude/menu.html', 'page'), file('notes.md', 'markdown'), file('a.docx', 'other'), file('big.mov', 'other', false), file('huge.html', 'page', false)], more: 2 } } })
+    store.patchAttempt('a1', { result: { ...store.attempt('a1')!.result!, made: { pages: [], files: [], lost: true } } })
+  }
+  const letterOf = (attemptId: string): string => Object.entries(store.run('r1')!.letters!.t1!).find(([, id]) => id === attemptId)![0]
+
+  it('lists its pages first, then its files, each name scrubbed, at addresses that say nothing', async () => {
+    make()
+    const got = judge.get('r1', 't1')
+    expect(JSON.stringify(got)).not.toMatch(/claude|a0|a1/i)
+    const a = got.results.find((r) => r.letter === letterOf('a0'))!
+    expect(a.pages.map((p) => [p.title, p.from, p.kit])).toEqual([['By [model]', 'shown', true], ['[model]/menu.html', 'file', false]])
+    expect(a.files.map((f) => [f.file, f.name, f.kind, f.kept])).toEqual([[0, '[model]/menu.css', 'text', true], [2, 'notes.md', 'markdown', true], [3, 'a.docx', 'other', true], [4, 'big.mov', 'other', false], [5, 'huge.html', 'page', false]])
+    expect([a.moreFiles, a.filesLost, got.results.find((r) => r.letter === letterOf('a1'))!.filesLost]).toEqual([2, false, true])
+    expect(await drawn(a.pages[0]!.url)).toContain('<p>Drawn by [model]</p>')
+    const page = await drawn(a.pages[1]!.url)
+    expect(page).toContain('<p>[model]</p>')
+    expect(Buffer.from(/data:text\/css;base64,([^"]+)/.exec(page)![1]!, 'base64').toString()).toBe('.a{cursor:pointer}/* SomeModel */')
+  })
+
+  it('reads a file as words, scrubbed, or as bytes when it has none, by its place alone', () => {
+    make()
+    const at = letterOf('a0')
+    expect(judge.file('r1', 't1', at, 2)).toEqual({ text: '[model] wrote this', cut: false })
+    // Code: a property is no name.
+    expect(judge.file('r1', 't1', at, 0)).toEqual({ text: '.a{cursor:pointer}/* [model] */', cut: false })
+    expect(judge.file('r1', 't1', at, 3, 3)).toEqual({ dataBase64: Buffer.from('bytes by Claude').toString('base64'), size: 18 })
+    // Its raw bytes would name its maker: words are answered as words alone.
+    expect(() => judge.file('r1', 't1', at, 2, 0)).toThrow(/read as words/)
+    expect(() => judge.file('r1', 't1', at, 1)).toThrow(/no words/)
+    for (const none of [4, 5, 9]) expect(() => judge.file('r1', 't1', at, none)).toThrow(/not kept/)
+    expect(() => judge.file('r1', 't1', 'Z', 0)).toThrow(/no result Z/)
+  })
+})
 
 describe('the blind read', () => {
   it('is not ready while an attempt runs', () => {

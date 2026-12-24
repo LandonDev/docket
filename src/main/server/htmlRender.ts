@@ -490,6 +490,22 @@ export async function prepare(html: string, mayRead?: PageSource['mayRead']): Pr
   return inlined.html
 }
 
+/** Whose previews are kept beside their pages, as `<id>.draft.html`: a model test's threads (modelTests/made.ts), whose pages are judged. */
+let keepsDrafts: (sessionId: string) => boolean = () => false
+export function setDraftKeeper(keeps: (sessionId: string) => boolean): void {
+  keepsDrafts = keeps
+}
+
+async function keepDraft(sessionId: string, html: string): Promise<void> {
+  try {
+    const dir = pagesDir(sessionId)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, `${nanoid(16)}.draft.html`), html)
+  } catch (err) {
+    console.error('[html-render] could not keep a preview:', err)
+  }
+}
+
 /** Screenshots a page in the hidden window, tolerating unreadable local images. */
 export async function preview(
   input: PageSource & {
@@ -511,6 +527,7 @@ export async function preview(
     appearance: input.appearance ?? 'dark'
   })
   await recordCall('html_preview', input, page, shot.findings?.length ?? 0)
+  if (input.sessionId && keepsDrafts(input.sessionId)) await keepDraft(input.sessionId, inlined.html)
   return {
     ...shot,
     width,

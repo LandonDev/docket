@@ -123,7 +123,11 @@ export async function handleTests(req: ClientRequest, deps: TestsRpcDeps, caller
     case 'tests.judge.list':
       return done(deps.judge.list(req.params.runId))
     case 'tests.judge.get':
+      // A run from before its pages were kept: they are read back from its threads now, once.
+      await runner.recover(req.params.runId, req.params.taskId)
       return done(deps.judge.get(req.params.runId, req.params.taskId))
+    case 'tests.judge.file':
+      return done(deps.judge.file(req.params.runId, req.params.taskId, req.params.letter, req.params.file, req.params.from))
     case 'tests.judge.set':
       return done(deps.judge.set(req.params.runId, req.params.taskId, req.params.judgment))
     case 'tests.judge.history':

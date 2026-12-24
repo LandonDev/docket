@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { taskFrom, type Seat, type SeatRoom } from '@shared/modelTests'
 import { openDb } from '../db'
+import { setHtmlRenderRoot } from '../htmlRender'
 import { configureTrials, isFenced, isTrial, loadTrialMarks, markTrial, resetTrialMarks } from './fence'
 import { findBwrap } from './wall'
 import { briefOf, Runner, trialWallHost, type FarRuns, type Placement, type RunnerRegistry } from './runner'
@@ -107,6 +108,12 @@ const root_ = (): string => root
 const STAND_IN_BWRAP = '/stand-in/bwrap'
 const standInCheckWall = (): string[] => ['/usr/bin/env']
 
+/** A page as `html_render` leaves one for a thread (htmlRender.ts), `draft` as a preview does. */
+const showPage = (sessionId: string, id: string, html: string, draft = false): void => {
+  mkdirSync(join(root, 'html-renders', sessionId), { recursive: true })
+  writeFileSync(join(root, 'html-renders', sessionId, `${id}${draft ? '.draft' : ''}.html`), html)
+}
+
 const make = (): Runner =>
   new Runner({
     store,
@@ -130,6 +137,7 @@ const make = (): Runner =>
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'runner-'))
+  setHtmlRenderRoot(join(root, 'html-renders'))
   repo = join(root, 'repo')
   mkdirSync(repo)
   git(repo, 'init', '-q', '-b', 'master')
@@ -446,6 +454,54 @@ describe('the default: an attempt is a thread like any he starts', () => {
   })
 })
 
+describe('what an attempt made', () => {
+  it('keeps every file it left and every page it and its helpers showed, before the folder goes; Remove takes them', async () => {
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    markTrial('helper1', a.id, false)
+    reg.rows.set('helper1', { id: 'helper1', parentId: null, status: 'idle', archived: false, provider: 'claude' } as unknown as SessionMeta)
+    reg.events.set('helper1', [])
+    reg.work(a.sessionId!, 'Here is the menu.', () => {
+      writeFileSync(join(a.scratch!, 'notes.md'), '# Notes\n')
+      mkdirSync(join(a.scratch!, '.claude'))
+      writeFileSync(join(a.scratch!, '.claude', 'settings.json'), '{}')
+      showPage(a.sessionId!, 'p1', '<title>Tower menu</title><p>menu</p>')
+      showPage('helper1', 'p2', '<title>By a helper</title>')
+      reg.events.get(a.sessionId!)!.push({ sessionId: a.sessionId!, seq: 9, ts: 9, event: { type: 'tool-result', callId: 'c', isError: false, output: JSON.stringify({ htmlRender: { sessionId: 's', pageId: 'p1', title: 'The tower' } }) } as never })
+    })
+    await until(() => store.attempt(a.id)!.state === 'done')
+    const { made } = store.attempt(a.id)!.result!
+    expect(made!.files).toEqual([{ path: 'notes.md', size: 8, kind: 'markdown', kept: true }])
+    expect(made!.pages.map((p) => p.title)).toEqual(['The tower', 'By a helper'])
+    const out = runner.outOf(run.id, a.id)
+    expect(existsSync(a.scratch!)).toBe(false)
+    expect(readFileSync(join(out, 'files', 'notes.md'), 'utf8')).toBe('# Notes\n')
+    await runner.remove(run.id)
+    expect(existsSync(out)).toBe(false)
+  })
+
+  it('reads back the pages of a run from before they were kept, once, and says its files are gone', async () => {
+    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
+    await until(() => store.attempts(run.id)[0]!.state === 'running')
+    const a = store.attempts(run.id)[0]!
+    reg.work(a.sessionId!, 'Here is the menu.')
+    await until(() => store.attempt(a.id)!.state === 'done')
+    // As release 565 left it: a result with no word of what it made, its record, and its thread's page.
+    const { made: _made, ...old } = store.attempt(a.id)!.result!
+    store.patchAttempt(a.id, { result: { ...old, files: { ...old.files, did: 'did.md' } } })
+    writeFileSync(join(runner.outOf(run.id, a.id), 'did.md'), 'Read: x\nWrite: /x/tower-menu.html\n')
+    showPage(a.sessionId!, 'p1', '<title>Tower menu</title>')
+    await Promise.all([runner.recover(run.id, 'why'), runner.recover(run.id, 'why')])
+    expect(store.attempt(a.id)!.result!.made).toMatchObject({ files: [], pages: [{ file: '1.html', title: 'Tower menu' }], lost: true })
+    expect(readFileSync(join(runner.outOf(run.id, a.id), 'pages', '1.html'), 'utf8')).toBe('<title>Tower menu</title>')
+    // Read once: what was taken stands, whatever becomes of the thread's own copy.
+    rmSync(join(root, 'html-renders'), { recursive: true })
+    await runner.recover(run.id, 'why')
+    expect(store.attempt(a.id)!.result!.made!.pages).toHaveLength(1)
+  })
+})
+
 describe('where an attempt runs', () => {
   const neon: Seat = { provider: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' }
 
@@ -499,12 +555,18 @@ describe('where an attempt runs', () => {
     })
     farRunner.boot()
     const calls: string[] = []
+    let pieces = 0
     far = {
       start: async (host, ask) => {
         calls.push(`start ${host}`)
         farRunner.guestStart(structuredClone(ask), 'env-box')
       },
       get: async (_host, id) => structuredClone(farRunner.guestGet(id, 'env-box')),
+      piece: async (_host, id, of, index, from) => {
+        // The link drops once, part of the way through.
+        if (++pieces === 2) throw new Error('link closed')
+        return farRunner.guestPiece(id, of, index, from, 'env-box')
+      },
       stop: async (_host, id) => farRunner.guestStop(id, 'env-box'),
       remove: async (_host, id) => {
         calls.push('remove')
@@ -526,12 +588,23 @@ describe('where an attempt runs', () => {
       expect(guest).toMatchObject({ fenced: false, computer: { id: 'env-mini', name: 'Mini' } })
       // Another computer than the one that asked is told nothing of it.
       expect(farRunner.guestGet(home.id, 'env-other')).toBeNull()
-      farReg.work(guest.sessionId!, 'Blue on the Mini.', () => writeFileSync(join(guest.scratch!, 'page.css'), 'a { color: blue }\n'))
+      farReg.work(guest.sessionId!, 'Blue on the Mini.', () => {
+        writeFileSync(join(guest.scratch!, 'page.css'), 'a { color: blue }\n')
+        mkdirSync(join(guest.scratch!, 'shots'))
+        writeFileSync(join(guest.scratch!, 'shots', 'big.bin'), Buffer.alloc(5 * 1024 * 1024, 7))
+        showPage(guest.sessionId!, 'far1', '<h1>From the Mini</h1>')
+      })
       await until(() => store.attempt(home.id)!.state === 'done')
       const done = store.attempt(home.id)!
       expect(done.state).toBe('done')
-      expect(done.result).toMatchObject({ diff: { files: 2 }, check: { exit: 0 }, stoppedItself: true })
+      expect(done.result).toMatchObject({ diff: { files: 3 }, check: { exit: 0 }, stoppedItself: true })
       const out = runner.outOf(run.id, home.id)
+      // Its files and its page came home, in pieces, though the link dropped on the way.
+      expect(done.result!.made!.files).toContainEqual({ path: 'page.css', size: 18, kind: 'text', kept: true })
+      expect(done.result!.made!.pages).toMatchObject([{ file: '1.html', title: 'Page' }])
+      expect(readFileSync(join(out, 'files', 'page.css'), 'utf8')).toBe('a { color: blue }\n')
+      expect(readFileSync(join(out, 'files', 'shots', 'big.bin')).equals(Buffer.alloc(5 * 1024 * 1024, 7))).toBe(true)
+      expect(readFileSync(join(out, 'pages', '1.html'), 'utf8')).toBe('<h1>From the Mini</h1>')
       expect(readFileSync(join(out, 'reply.md'), 'utf8')).toBe('Blue on the Mini.')
       expect(readFileSync(join(out, 'change.patch'), 'utf8')).toContain('+a { color: blue }')
       expect(store.run(run.id)!.state).toBe('done')
@@ -667,6 +740,7 @@ describe('a run on another computer, through restarts, stops and removals', () =
         const h = state.held.get(id)
         return h ? { state: h.state as never, error: null, result: h.state === 'running' ? null : { files: { reply: 'reply.md' }, diff: null, check: null, workedMs: 5, wallMs: 9, tokens: null, helpers: 0, compactions: 0, stoppedItself: h.state === 'done' }, texts: h.texts } : null
       },
+      piece: async () => null,
       stop: async (_host, id) => {
         state.calls.push(`stop ${id}`)
         reach()
@@ -968,6 +1042,7 @@ describe('a guest on a computer that is still starting, and a Stop while the ask
         release = resolve
       }),
       get: async () => null,
+      piece: async () => null,
       stop: async (_host, id) => {
         calls.push(`stop ${id}`)
         throw new Error('the link is down')

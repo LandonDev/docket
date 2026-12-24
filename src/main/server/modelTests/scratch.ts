@@ -194,6 +194,8 @@ export interface ScratchDiff {
   deletions: number
   /** The branch or worktree the change was found on, when the folder itself held none. */
   from?: string
+  /** Each file it adds or changes, by path. */
+  names: string[]
 }
 
 const statOf = (numstat: string): { files: number; additions: number; deletions: number } => {
@@ -207,6 +209,18 @@ const statOf = (numstat: string): { files: number; additions: number; deletions:
     deletions += Number(d) || 0
   }
   return { files, additions, deletions }
+}
+
+const namesOf = (out: string): string[] => out.split('\0').filter(Boolean)
+
+/** A file's bytes as a branch of the clone holds it, read as capture reads git; null when it is over `max` or not there. Its size either way. */
+export async function blobOf(dir: string, ref: string, path: string, max: number, env: NodeJS.ProcessEnv): Promise<{ size: number; bytes: Buffer | null } | null> {
+  const safe = { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' }
+  const size = Number((await git(dir, [...CAPTURE_GIT, 'cat-file', '-s', `refs/heads/${ref}:${path}`], { env: safe })).out.trim() || NaN)
+  if (!Number.isFinite(size)) return null
+  if (size > max) return { size, bytes: null }
+  const c = cleanCommand('git', [...CAPTURE_GIT, 'cat-file', 'blob', `refs/heads/${ref}:${path}`], { cwd: dir })
+  return new Promise((resolve) => execFile(c.file, c.args, { cwd: dir, env: safe, maxBuffer: max + 1024, encoding: 'buffer' }, (error, stdout) => resolve({ size, bytes: error ? null : stdout })))
 }
 
 /** Harness files that say which app made the change: never part of a result (the judge is blind). */
@@ -227,7 +241,7 @@ export async function diffOf(dir: string, base: string, env: NodeJS.ProcessEnv =
     await run(['add', '-A', ...pathspec()], withIndex)
     const patch = (await run(['diff', ...DIFF_SAFE, '--cached', '--binary', base, ...pathspec()], withIndex)).out
     const stat = statOf((await run(['diff', ...DIFF_SAFE, '--cached', '--numstat', base, ...pathspec()], withIndex)).out)
-    if (stat.files) return { patch, ...stat }
+    if (stat.files) return { patch, ...stat, names: namesOf((await run(['diff', ...DIFF_SAFE, '--cached', '--name-only', '-z', '--diff-filter=d', base, ...pathspec()], withIndex)).out) }
   } finally {
     rmSync(join(scratchIndex, '..'), { recursive: true, force: true })
   }
@@ -236,10 +250,10 @@ export async function diffOf(dir: string, base: string, env: NodeJS.ProcessEnv =
   for (const ref of refs) {
     const stat = statOf((await run(['diff', ...DIFF_SAFE, '--numstat', `${base}..${ref}`, ...pathspec()])).out)
     if (stat.files && (!best || stat.additions + stat.deletions > best.additions + best.deletions)) {
-      best = { patch: (await run(['diff', ...DIFF_SAFE, '--binary', `${base}..${ref}`, ...pathspec()])).out, ...stat, from: ref.replace(/^refs\/heads\//, '') }
+      best = { patch: (await run(['diff', ...DIFF_SAFE, '--binary', `${base}..${ref}`, ...pathspec()])).out, ...stat, from: ref.replace(/^refs\/heads\//, ''), names: namesOf((await run(['diff', ...DIFF_SAFE, '--name-only', '-z', '--diff-filter=d', `${base}..${ref}`, ...pathspec()])).out) }
     }
   }
-  return best ?? { patch: '', files: 0, additions: 0, deletions: 0 }
+  return best ?? { patch: '', files: 0, additions: 0, deletions: 0, names: [] }
 }
 
 /** The scratch copy goes. Never throws. */

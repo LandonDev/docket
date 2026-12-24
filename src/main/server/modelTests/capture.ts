@@ -4,14 +4,16 @@ import type { EventRow } from '@shared/events'
 import type { ProviderId } from '@shared/catalog'
 import type { AttemptResult, TestTask } from '@shared/modelTests'
 import { tokensOf } from '../orchestration'
+import { keepMade } from './made'
 import { diffOf, runCommand, sealForCapture } from './scratch'
 
 /**
  * An attempt's result, taken by the host the same way for every model
  * (docs/agents/model-tests.md "Capture"): the reply, the named file, the diff
  * against the starting commit, the check's exit and last lines, worked and
- * wall time, tokens, helpers and compactions. The words go to files under
- * `<dataDir>/trials/<run>/<attempt>/`; the numbers to the attempt's row.
+ * wall time, tokens, helpers and compactions, and what it made (made.ts). The
+ * words go to files under `<dataDir>/trials/<run>/<attempt>/`; the numbers to
+ * the attempt's row.
  */
 
 /** The thread's last reply: the assistant's words after his last message, whole blocks first, streamed pieces when there are none. */
@@ -118,6 +120,8 @@ export interface CaptureInput {
   /** The attempt's root thread's rows, and each helper's (for tokens). */
   rows: readonly EventRow[]
   helperRows: readonly (readonly EventRow[])[]
+  /** Its threads' ids, the root first and then each of `helperRows`: their pages are kept by them. */
+  threads: readonly string[]
   /** The scratch folder, and the commit it started at (null for a task with no repo). */
   dir: string | null
   base: string | null
@@ -152,15 +156,27 @@ export async function capture(input: CaptureInput): Promise<AttemptResult> {
   if (did) files.did = keep('did.md', did)
   let diff: AttemptResult['diff'] = null
   let sealed: string | null = null
+  let change: { names: readonly string[]; from?: string } | null = input.base ? { names: [] } : null
   if (input.dir && input.base && existsSync(input.dir)) {
     // Git runs here only in a clone the host put back in order (scratch.ts `sealForCapture`).
     sealed = sealForCapture(input.dir, input.keptConfig, input.keptStore ?? [])
-    if (input.task.result.diff && !sealed) {
+    if (!sealed) {
       const d = await diffOf(input.dir, input.base, input.checkEnv)
-      files.diff = keep('change.patch', d.patch)
-      diff = { files: d.files, additions: d.additions, deletions: d.deletions, ...(d.from ? { from: d.from } : {}) }
+      change = { names: d.names, ...(d.from ? { from: d.from } : {}) }
+      if (input.task.result.diff) {
+        files.diff = keep('change.patch', d.patch)
+        diff = { files: d.files, additions: d.additions, deletions: d.deletions, ...(d.from ? { from: d.from } : {}) }
+      }
     }
   }
+  // Before the check runs: what it builds or writes is not the attempt's.
+  const made = await keepMade({
+    threads: input.threads.map((id, i) => ({ id, rows: i === 0 ? input.rows : (input.helperRows[i - 1] ?? []) })),
+    dir: input.dir && existsSync(input.dir) ? input.dir : null,
+    change,
+    env: input.checkEnv,
+    out: input.out
+  })
   if (input.task.result.file && input.dir) {
     const text = insideFile(input.dir, input.task.result.file)
     if (text !== null) files.file = keep('file.md', text)
@@ -184,7 +200,8 @@ export async function capture(input: CaptureInput): Promise<AttemptResult> {
     tokens: tokens.input || tokens.output ? tokens : null,
     helpers: input.helperRows.length,
     compactions: compactionsOf(input.rows),
-    stoppedItself: input.stoppedItself
+    stoppedItself: input.stoppedItself,
+    made
   }
 }
 
