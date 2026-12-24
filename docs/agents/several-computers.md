@@ -718,6 +718,41 @@ A host that takes them says `copy.there` in its features; an older one is not of
 with Keep and Discard, what `ui.open` may show), `renderer/lib/copyThere.test.ts` (targets by key and kind, the pump),
 `chrome/CopyThere.dom.test.tsx` (the submenus, the toasts, Keep and Discard), `chrome/FileTree.dom.test.tsx`.
 
+## A link in a thread opens where he sits
+
+A press on a file link of a thread, on a file its words name in code, or on a read's row opens the thing on the computer
+the window is on, wherever it lies. The window does it (`lib/links/`): `find.ts` asks the computers, `carry.ts` copies,
+`open.ts` acts and says what stood in the way; one rule for what may open is src/shared/linkOpens.ts.
+
+- **Where it is.** The computer the address names is asked first: `file://macbook-pro/Users/…`, the computer's name in
+  small letters with dashes (`computerSlug`) or its id. The Mac tools' words teach threads that form. Else this window's
+  computer, the thread's and the bridge's Mac are asked at once (`fs.inspectPaths`): what this computer has is opened.
+  Where the thread's computer holds the path too, the thread's is taken when the path is its own (its folder, a project
+  there, a row of its tools) or when the two are not the same bytes. In none of them, every other computer of his
+  is asked. A path no such system can hold is never asked of it (`mayHold`).
+- **How it opens** (`wayOf`). Code, text and media open in Docket's editor or viewer from where they lie, at the line,
+  so an edit reaches the file itself; media on a computer behind the box is copied first, as the viewer's own links do
+  not reach it. A page (`.html`) is code in a project and opens in the browser elsewhere. A document of a job's thread
+  opens in the job's Files, and falls to the next rule when that place may not hold it. Any other document opens in this
+  computer's own app, and a folder in its file manager. A name that says nothing is read first: text is shown.
+- **A copy** is made of what lies on another computer, into Downloads/Docket under its own name (src/main/linkCopies.ts).
+  `linked-copies.json` in the app's data says which copy is of what: the same version is used again, a newer one takes
+  the old one's place, and a copy he changed stays and the new one takes a number. A file past 2 GB is asked for once. A
+  folder past 5,000 files or 2 GB is shown where it lies instead (chrome/FolderLook.tsx). Links, keys and sign-ins inside
+  a folder stay behind and are counted.
+- **The bytes** come over the window's own lane by `fs.readPart` (parts of one version) and `fs.tree`
+  (server/fsCarry.ts). Both are `read` and pass the path fence as every `fs.*` read does: past the roots for his own
+  desktop alone, never a key, a sign-in or the app's data ([remote-access.md](remote-access.md) "The path fence").
+- **A press never runs anything.** The main process alone opens, and only the kinds on a list (`OPENS`: documents,
+  pictures, sound, film, pages, archives). Every other file is shown in its folder: an app, a script, a shortcut, a kind
+  nobody listed. A link on the disk is judged by what it stands for, a folder with an ending or an app's insides is only
+  pointed at, and a copy never carries a run bit.
+- **Reveal in Finder** on a link or a file tree's row shows the thing, or the copy once made.
+- The phone has none of this: it opens a file in its own viewer from the thread's computer.
+
+**Tests.** `src/shared/linkOpens.test.ts`, `src/main/linkCopies.test.ts`, `server/fsCarry.test.ts`,
+`renderer/lib/links/*.test.ts`, `renderer/lib/paths.test.ts` ("parseLinkHref"), `chrome/FolderLook.dom.test.tsx`.
+
 ## One of his own computers
 
 B1 turns `own` on: the giver picks it in the setup link's dialog, or with Change… on the computer's page, and the box

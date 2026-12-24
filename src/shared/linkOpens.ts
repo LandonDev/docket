@@ -18,13 +18,16 @@ export const OPENS: ReadonlySet<string> = new Set(
   ).split(' '),
 )
 
-/** Text Docket's editor shows although its name is an odd one, and the kinds it draws itself (media). Any other name is read first. */
+/** Pictures, film and sound Docket's viewer draws (server/media.ts). */
+const MEDIA: ReadonlySet<string> = new Set('png jpg jpeg gif webp svg bmp ico avif heic heif mp4 m4v mov webm mkv ogv mp3 m4a aac wav ogg oga flac'.split(' '))
+export const isMedia = (path: string): boolean => MEDIA.has(extOf(path))
+
+/** Text Docket's editor shows. A name in neither list is read first. */
 const SHOWS: ReadonlySet<string> = new Set(
   (
     'txt text md markdown mdx log json jsonc json5 jsonl ndjson xml yaml yml toml ini conf cfg env lock diff patch srt vtt tex ' +
     'ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro py pyi rb rs go java kt kts scala swift m mm c h cc cpp cxx hpp cs fs php lua r jl ' +
-    'dart ex exs erl clj hs ml pl sql graphql gql proto sh bash zsh fish ps1 bat cmd gradle groovy cmake make mk dockerfile tf hcl nix ' +
-    'png jpg jpeg gif webp svg bmp ico avif heic heif mp4 m4v mov webm mkv ogv mp3 m4a aac wav ogg oga flac'
+    'dart ex exs erl clj hs ml pl sql graphql gql proto sh bash zsh fish ps1 bat cmd gradle groovy cmake make mk dockerfile tf hcl nix'
   ).split(' '),
 )
 const SHOWN_NAMES = /^(dockerfile|makefile|gemfile|rakefile|procfile|license|licence|readme|changelog|notice|authors|codeowners|\.[a-z]+(rc|ignore|attributes))$/i
@@ -50,7 +53,7 @@ export const folderOpens = (path: string): boolean => extOf(path) === ''
  */
 export function wayOf(path: string, at: { line?: number; inProject?: boolean } = {}): 'view' | 'app' | 'ask' {
   const ext = extOf(path)
-  if (at.line || SHOWN_NAMES.test(nameOf(path)) || SHOWS.has(ext)) return 'view'
+  if (at.line || SHOWN_NAMES.test(nameOf(path)) || SHOWS.has(ext) || MEDIA.has(ext)) return 'view'
   // A page is read as code in a project and looked at anywhere else.
   if (ext === 'html' || ext === 'htm') return at.inProject ? 'view' : 'app'
   return OPENS.has(ext) || STARTS.has(ext) ? 'app' : 'ask'

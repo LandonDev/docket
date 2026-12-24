@@ -186,7 +186,7 @@
   place of `void el.offsetHeight` (heightGlide.observed.dom.test.ts).
   `watchMotion` in the no-jerk runner and the soak's `--height-report`
   hold it.
-- File links pass through the shared parser as inert fragments. Only the thread opener resolves them, with `~/` expanded on its host. Unsupported links keep their words.
+- File links pass through the shared parser as inert fragments (`parseLinkHref`: `~/…`, `file://…`, `C:\…`, a bare name, each with its `:line`); rehype-harden still drops every other odd address and keeps its words. Only a press looks for the file ([several-computers.md](several-computers.md) "A link in a thread opens where he sits").
 - Settled markdown parses in `lib/markdown.worker.ts` (streamdown's own
   block split and plugin chain, shared through `lib/markdownPipeline.ts`);
   the answer fills the hast cache under each block's text and the row

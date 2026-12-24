@@ -5,7 +5,6 @@ import { link, open, rename, rm, writeFile, type FileHandle } from 'node:fs/prom
 import { join } from 'node:path'
 import { freeName, safeFileName } from '@shared/fileName'
 import { linkCopies, type CopyBegin, type CopyOf } from './linkCopies'
-import { xdgOpen } from './printOut'
 
 /**
  * Saving a file the window already holds into the person's Downloads folder
@@ -119,7 +118,7 @@ function registerLinkCopies(watching: (e: IpcMainInvokeEvent) => (gone: () => vo
   const copies = linkCopies({
     root: () => join(app.getPath('downloads'), 'Docket'),
     index: join(app.getPath('userData'), 'linked-copies.json'),
-    open: (path) => (process.platform === 'linux' ? xdgOpen(path) : shell.openPath(path)),
+    open: async (path) => (process.platform === 'linux' ? (await import('./printOut')).xdgOpen(path) : shell.openPath(path)),
     reveal: (path) => shell.showItemInFolder(path)
   })
   void copies.sweep()

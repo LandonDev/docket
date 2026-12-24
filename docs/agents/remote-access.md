@@ -149,7 +149,7 @@
   roots stopped nothing for it and only broke viewing. For that key
   (`ownerReader`: never a `device`, `pending` or `mcp` key) the read methods
   (`OWNER_READ_METHODS`: `fs.readText`, `fs.readPreview`, `fs.readBase64`,
-  `fs.statFiles`, `fs.inspectPaths`, `fs.digest`, and `fs.media`'s URL)
+  `fs.readPart`, `fs.statFiles`, `fs.inspectPaths`, `fs.digest`, and `fs.media`'s URL)
   admit any path but keys, sign-ins and the app's data, judged by real path
   (`ownerSecret`: the Mac bridge's credential folders under home, a key by
   its name anywhere, `.env*`, and the data folder outside its harness config
@@ -164,10 +164,10 @@
   (lib/openFailure.ts `fenceWords`, also Work's words): "The box does not share
   keys or sign-ins." or "The box lets this device open only the files of its
   projects."
-- A Mac home's file (`/Users/<name>/…`) that a box thread with the Mac
-  bridge names, outside every root, opens on that Mac (lib/pathHost.ts
-  `hostForPath`, lib/threadFile.ts): the box has no such folder, and the
-  bridge's Mac is the one Mac the thread could have read it on.
+- A folder is copied by its tree (`fs.tree`), which leaves out every key and sign-in inside it (`ownerSecret`, asked of
+  each file) and is refused whole where the folder holds a sign-in folder or the app's data (`ownerHolds`).
+- A file a thread names is looked for on each of his computers and opened on the one he is at:
+  [several-computers.md](several-computers.md) "A link in a thread opens where he sits".
 - Pairing: an admin makes a code (`XXXXX-XXXXX`, 10 minutes, single use) in
   the pane or over `POST /api/pairings`; the link is `<origin>/pair#<code>`.
   `<origin>` is the host's public origin, else the one it learned, else

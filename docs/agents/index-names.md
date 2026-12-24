@@ -347,6 +347,7 @@ Read the file a task touches before changing that subject.
   master's report fold, streaming reveal, worker markdown and file links, remote
   tail cache (`tailCache.ts`), a far jump's window (`openWindow`, LaterPager).
   docs/agents/desktop-transcript.md (`docs/agents/desktop-transcript.md`)
+- **A file link's press** — lib/links/ (`findLinked`, `lookedWords`, `carryFile`, `carryFolder`, `openLinked`, `revealLinked`, `lookAtFolder`), `parseLinkHref` (lib/paths.ts), shared/linkOpens.ts (`OPENS`, `wayOf`, `systemOpens`, `folderOpens`, `computerSlug`, `FOLDER_MOST`), src/main/linkCopies.ts, server/fsCarry.ts (`fs.readPart`, `fs.tree`), chrome/FolderLook.tsx. docs/agents/several-computers.md (`docs/agents/several-computers.md`)
 - **Send to thread** — a message into another thread; Report to Docket.
   docs/agents/send-to-thread.md (`docs/agents/send-to-thread.md`)
 - **The interactive lane** — `session.focus`, request lanes and the push

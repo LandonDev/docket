@@ -1,9 +1,10 @@
 import { loadToast } from "../../components/ui/toaster";
 import { confirmAction } from "../../chrome/confirmQueue";
 import type { FsPart, FsPathInfo, FsTree } from "@shared/contract-fsgit";
-import { ASK_PAST_BYTES, FOLDER_MOST, nameOf, readsAsText, wayOf } from "@shared/linkOpens";
+import { ASK_PAST_BYTES, FOLDER_MOST, isMedia, nameOf, readsAsText, wayOf } from "@shared/linkOpens";
 import { sizeWords, threadCanvasOf } from "@shared/work/files";
 import { registry } from "../connection/registry";
+import { reachedThroughBox } from "../farMedia";
 import { digestFiles, revealPath } from "../fs";
 import { nameInLine } from "../hostWords";
 import { loadThreadBridge, macBridgeStore } from "../macBridge";
@@ -229,6 +230,12 @@ export function openLinked(ask: LinkAsk): Promise<void> {
     const inProject = ownersOfPath(found.path).includes(found.host) || (!!ask.cwd && isEqualOrInside(found.path, ask.cwd));
     const way = wayOf(found.path, { line: ask.line, inProject });
     if (way === "view" || (way === "ask" && (await isText(found)))) {
+      // The viewer streams media over the main process's own links, which reach no computer behind the box: it is copied.
+      if (isMedia(found.path) && reachedThroughBox(found.host)) {
+        const came = await here(found, told);
+        if (came) ask.onOpenFile(came.path, undefined, { onHost: registry.primaryEnvironmentId });
+        return;
+      }
       ask.onOpenFile(found.path, ask.line ? { line: ask.line, column: ask.column } : undefined, { onHost: found.host });
       return;
     }
