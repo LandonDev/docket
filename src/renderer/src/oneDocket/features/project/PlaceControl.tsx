@@ -163,7 +163,7 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
   );
 
   return (
-    <div className="flex max-w-[45%] min-w-12 items-center gap-1">
+    <div className="flex max-w-[45%] min-w-12 shrink-0 items-center gap-1 @max-[32rem]/draft-row:shrink">
       <LazyPopover
         trigger={trigger}
         open={open}
