@@ -537,7 +537,7 @@ import type { PlanState, ReviewState } from '@shared/contract'
 import { cloneAll, ensureLinked, givenCloneRefusal, NO_GITHUB_SIGN_IN, type EnsureLinkedDeps } from './projectLinks'
 import { ghAuthToken, ghRepoClone } from './github'
 import { Checkouts, checkoutsList } from './checkouts'
-import { gitCheckoutRead, gitFetchQuiet, gitPull } from './gitops'
+import { gitCheckoutRead, gitFetchKey, gitFetchQuiet, gitPull } from './gitops'
 import { githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import {
   blameRange,
@@ -3090,6 +3090,7 @@ export async function startServer(
     listProjects: () => registry.listProjects(),
     signedIn: () => ghAuthToken().then(() => true, () => false),
     read: (cwd) => gitCheckoutRead(cwd),
+    fetchKey: (cwd) => gitFetchKey(cwd),
     fetch: (cwd) => gitFetchQuiet(cwd),
     pull: (cwd) => gitPull(cwd),
     list: async () => {

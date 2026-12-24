@@ -210,11 +210,15 @@ names the far child).
   behind its upstream, files uncommitted, from one `git status --porcelain=v2 --branch`
   (gitops.ts `gitCheckoutRead`). Where `gh` is signed in it fetches each at most
   every 30 minutes (`gitFetchQuiet`: quiet, no tags, nothing in the tree moves).
+  Projects that are worktrees of one repository share a fetch: `gitFetchKey` names
+  the git common folder and the remote, and the checkouts with the same key get one
+  fetch a round, one fetch time (after Pull too) and one failure, said on each. A
+  checkout whose key cannot be read is fetched alone.
   The rows ride the host facts as the slow part `checkouts`
   (src/shared/checkouts.ts `CheckoutsFactSchema`, `HostFactsCollector.checkoutsMoved`),
   and the computer keeps a `checkouts` sync record: behind while a picked project
   has no checkout there or one is behind, failed when a fetch failed
-  (`checkoutsStatus`). Sync now fetches every checkout at once. His pick of
+  (`checkoutsStatus`). Sync now fetches every repository, due or not. His pick of
   projects per computer is held on the box in that computer's sync options
   (`sync.policy`, its row's `checkouts`: a list of link ids; none kept is every
   linked project; several-computers.md "Sync options"). A pick L4 kept in its

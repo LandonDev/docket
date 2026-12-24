@@ -252,6 +252,22 @@ describe('donor git methods', () => {
     await expect(git.gitCheckoutRead(root)).rejects.toThrow('Not a git repository')
   }, 30_000)
 
+  it('fetchKey is one for worktrees on one remote, another for a second remote, and null with nothing to fetch', async () => {
+    expect(await git.gitFetchKey(root)).toBeNull()
+    expect(await git.gitFetchKey(cwd)).toBeNull()
+    await remote()
+    await git.gitPush(cwd)
+    const tree = join(root, 'tree')
+    command(cwd, 'worktree', 'add', '-q', tree, '-b', 'side')
+    const key = await git.gitFetchKey(cwd)
+    expect(key).toMatch(/\0upstream$/)
+    expect(await git.gitFetchKey(tree)).toBe(key)
+    command(cwd, 'remote', 'add', 'fork', join(root, 'remote.git'))
+    command(tree, 'push', '-q', '-u', 'fork', 'side')
+    expect(await git.gitFetchKey(tree)).toBe(key!.replace(/upstream$/, 'fork'))
+    expect(await git.gitFetchKey(cwd)).toBe(key)
+  }, 30_000)
+
   it('checkoutRead counts a staged rename once, and says a detached head as null', async () => {
     command(cwd, 'mv', 'file.txt', 'renamed.txt')
     expect(await git.gitCheckoutRead(cwd)).toEqual({ branch: 'main', ahead: null, behind: null, uncommitted: 1 })
