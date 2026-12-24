@@ -152,18 +152,18 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
       className={cn("min-w-0 shrink disabled:opacity-100", ROW_CONTROL)}
     >
       {group ? <ProjectMark group={group} size="sm" className="-mx-0.5" /> : null}
-      {/* In a narrow row the job or repo gives way before the project it leads does. */}
+      {/* Short of room, the job or repo gives way before the project it leads does. */}
       <span className={cn("flex min-w-0 items-center", name && "@max-[40rem]/draft-row:hidden")}>
         <span className="truncate">{lead}</span>
         {name ? <ChevronRight aria-hidden className="ms-1 size-3 shrink-0" /> : null}
       </span>
-      {name ? <span className="min-w-0 truncate">{name}</span> : null}
+      {name ? <span className="max-w-3/4 min-w-0 shrink-0 truncate @max-[40rem]/draft-row:max-w-none @max-[40rem]/draft-row:shrink">{name}</span> : null}
       <ChevronDown aria-hidden className="size-3 shrink-0" />
     </Button>
   );
 
   return (
-    <div className="flex max-w-[45%] min-w-12 shrink-0 items-center gap-1 @max-[32rem]/draft-row:shrink">
+    <div className="flex max-w-[45%] min-w-12 items-center gap-1">
       <LazyPopover
         trigger={trigger}
         open={open}

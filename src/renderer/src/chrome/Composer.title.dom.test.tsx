@@ -66,7 +66,7 @@ describe("Naming a new thread in the draft row", () => {
   it("takes the row's squeeze before the folder's name does, so the folder is never cut to its first letter", () => {
     const input = field(mount({ threadType: "chat", draftTitle: "", onDraftTitleChange: vi.fn() }))!;
     // Flex shrink is weighted: the field's 100 against the folder's default 1 hands it the whole squeeze until it is at its least.
-    expect(input.className.split(" ")).toEqual(expect.arrayContaining(["shrink-100", "min-w-16"]));
+    expect(input.className.split(" ")).toEqual(expect.arrayContaining(["shrink-10000", "min-w-16"]));
   });
 
   it("holds 80 characters on one line", () => {
