@@ -1725,11 +1725,19 @@ export class Store {
   /** Up to `limit` facts of the master, and the host's Away flips recorded under `awayNames` (two at most: a workspace's
    *  key, a kind's name from before workspaces had switches), newest first, older than `before` and not before `since`. */
   batchFacts(masterId: string, before: number, since: number, limit: number, awayNames: readonly string[]): { at: number; payload: string }[] {
-    return this.stmt(
-      `SELECT at, payload FROM batch_timeline
-         WHERE (master_id = ? OR (master_id = '' AND json_extract(payload, '$.text') IN (?, ?))) AND at < ? AND at >= ?
+    // Two reads, each off the index in its own order. As one read with an OR, SQLite took every fact in the span and
+    // sorted them for each page, so reading a timeline back (a run record, each minute) grew with its length squared.
+    type Fact = { id: number; at: number; payload: string }
+    const own = this.stmt(
+      `SELECT rowid AS id, at, payload FROM batch_timeline WHERE master_id = ? AND at < ? AND at >= ? ORDER BY at DESC, rowid DESC LIMIT ?`
+    ).all(masterId, before, since, limit) as unknown as Fact[]
+    const away = this.stmt(
+      `SELECT rowid AS id, at, payload FROM batch_timeline
+         WHERE master_id = '' AND json_extract(payload, '$.text') IN (?, ?) AND at < ? AND at >= ?
          ORDER BY at DESC, rowid DESC LIMIT ?`
-    ).all(masterId, awayNames[0] ?? '', awayNames[1] ?? awayNames[0] ?? '', before, since, limit) as unknown as { at: number; payload: string }[]
+    ).all(awayNames[0] ?? '', awayNames[1] ?? awayNames[0] ?? '', before, since, limit) as unknown as Fact[]
+    if (away.length) own.push(...away)
+    return (away.length ? own.sort((a, b) => b.at - a.at || b.id - a.id).slice(0, limit) : own).map(({ at, payload }) => ({ at, payload }))
   }
 
   /** A master's facts recorded after the one numbered `afterId`, in the order they were recorded (not their own

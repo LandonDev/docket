@@ -167,18 +167,57 @@ it('the sessions list and the lookups by project, workspace and parent', async (
 
 it('batch_timeline: every read starts at the master\'s own facts', async () => {
   const facts = 'batch_timeline USING INDEX batch_timeline_master'
-  // The master's facts and the host's ('') in the asked span of time, each through the index, then sorted: a span's worth.
-  expect(await planOf((s) => s.batchFacts('a', 10, 0, 5, ['code:l_a', 'code']), /FROM batch_timeline/)).toEqual({
-    seeks: [`${facts} (master_id=? AND at>? AND at<?)`, `${facts} (master_id=? AND at>? AND at<?)`],
-    scans: [],
-    sorts: true
-  })
+  // The master's facts, then the host's ('') Away flips, each a range of the index in its own order: a page reads a
+  // page's worth of facts and sorts nothing.
+  const range = seek([`${facts} (master_id=? AND at>? AND at<?)`])
+  const page = (s: Store): unknown => s.batchFacts('a', 10, 0, 5, ['code:l_a', 'code'])
+  expect(await planOf(page, /FROM batch_timeline WHERE master_id = \?/)).toEqual(range)
+  expect(await planOf(page, /FROM batch_timeline\s+WHERE master_id = ''/)).toEqual(range)
   // The index is by time, so "after the fact numbered n" reads all of one master's facts and sorts them by number,
   // each call: bounded by one batch. An index on master_id alone would make it a seek with no sort.
   expect(await planOf((s) => s.batchFactsAfter('a', 0, 5), /rowid > \?/)).toEqual({ seeks: [`${facts} (master_id=?)`], scans: [], sorts: true })
   expect(await planOf((s) => s.lastBatchFactId('a'), /MAX\(rowid\)/)).toEqual(seek(['batch_timeline USING COVERING INDEX batch_timeline_master (master_id=?)']))
   // Kind and child are tested on each of the master's facts until one matches.
   expect(await planOf((s) => s.hasBatchFact('a', 'started', 'b'), /kind = \?/)).toEqual(seek([`${facts} (master_id=?)`]))
+})
+
+it('batch_timeline: read back page by page, a fact is read once, not once a page', () => {
+  const own = openDb(':memory:')
+  try {
+    // The rows as the read takes them from the table, counted: a sort takes every row in the span before its first answer.
+    let read = 0
+    own.function('counted', (payload) => (read++, payload))
+    const facts = 1_000, size = 50
+    const add = own.prepare(`INSERT INTO batch_timeline (master_id, at, kind, payload) VALUES (?, ?, 'step', ?)`)
+    // Two facts share each time, and a flip shares one in twenty: of one time, the last recorded comes first.
+    for (let i = 0; i < facts; i++) {
+      add.run('m', i >> 1, JSON.stringify({ n: i }))
+      if (i % 40 === 0) add.run('', i >> 1, JSON.stringify({ text: i % 80 ? 'code' : 'code:l_a' }))
+      if (i % 40 === 20) add.run('', i >> 1, JSON.stringify({ text: 'another workspace' }))
+    }
+    const all = own
+      .prepare(
+        `SELECT at, payload FROM batch_timeline WHERE master_id = 'm' OR json_extract(payload, '$.text') IN ('code:l_a', 'code') ORDER BY at DESC, rowid DESC`
+      )
+      .all()
+    own.exec(`ALTER TABLE batch_timeline RENAME TO facts; CREATE VIEW batch_timeline AS SELECT rowid AS rowid, master_id, at, counted(payload) AS payload FROM facts`)
+    const store = new Store(own)
+    const pages: { at: number; payload: string }[] = []
+    let calls = 0
+    for (let before = facts; ; calls++) {
+      const page = store.batchFacts('m', before, 0, size, ['code:l_a', 'code'])
+      // On above the page's oldest time, which may go on past it, as `mergePage` reads.
+      const oldest = page.at(-1)?.at ?? -1
+      pages.push(...(page.length < size ? page : page.filter((f) => f.at > oldest)))
+      if (page.length < size) break
+      before = oldest + 1
+    }
+    expect(pages).toEqual(all)
+    // Each fact once, the few a page reads past its cut, and the host's own flips.
+    expect(read).toBeLessThan(facts * 3)
+  } finally {
+    own.close()
+  }
 })
 
 // ── the turn index ──────────────────────────────────────────────────────
