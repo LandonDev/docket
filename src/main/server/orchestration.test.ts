@@ -1,3 +1,4 @@
+import { CALL_HOLD_MS } from './callHold'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CATALOG, setInstalledCodexVersion, supportsContext1m, type ProviderId } from '@shared/catalog'
 import { DEFAULT_RULES, defaultApproval, withNewRowDefaults, type OrchestrationRules } from '@shared/rules'
@@ -574,6 +575,63 @@ it('an aborted wait releases its children and answers aborted; the parent meta h
   awaiting.length = 0
   expect(JSON.parse(await orchWaitForAgent(parent, { agentId: child.id }, ac.signal))).toMatchObject({ status: 'aborted' })
   expect(awaiting).toEqual([])
+})
+
+describe("an Antigravity thread's wait answers before agy ends the call (callHold.ts)", () => {
+  const mine = (id: string, status: SessionMeta['status']): SessionMeta => kid({ id, status })
+  const listeners = new Map<string, (row: { event: { type: string; status: string } }) => void>()
+  const settle = (child: SessionMeta): void => {
+    sessions[child.id] = { ...child, status: 'idle' }
+    listeners.get(child.id)?.({ event: { type: 'status', status: 'idle' } })
+  }
+  const was = parent.provider
+  beforeEach(() => {
+    vi.useFakeTimers()
+    listeners.clear()
+    ;(stub as unknown as { subscribe: unknown }).subscribe = (id: string, fn: never) => (listeners.set(id, fn), () => void listeners.delete(id))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    parent.provider = was
+    stub.subscribe = () => () => {}
+  })
+  const run = (provider: SessionMeta['provider'], kids: SessionMeta[]): void => {
+    parent.provider = provider
+    children = kids
+    for (const k of kids) sessions[k.id] = k
+  }
+
+  it('says the agent still runs and leaves its settle to report; a Claude thread waits on', async () => {
+    const child = mine('w1', 'running')
+    run('antigravity', [child])
+    const wait = orchWaitForAgent(parent, { agentId: child.id })
+    await vi.advanceTimersByTimeAsync(CALL_HOLD_MS)
+    expect(JSON.parse(await wait)).toMatchObject({ status: 'timeout', running: ['w1'], note: expect.stringContaining('<subagent-report>') })
+    expect(awaiting.at(-1)).toEqual({ parentId: parent.id, ids: ['w1'], on: false })
+    notifyParentOfSettle(stub as unknown as SessionRegistry, { ...child, status: 'idle' })
+    expect(reports.map((r) => r.agentId)).toEqual(['w1'])
+
+    run('claude', [child])
+    let out: string | null = null
+    const long = orchWaitForAgent(parent, { agentId: child.id }).then((r) => (out = r))
+    await vi.advanceTimersByTimeAsync(3_600_000)
+    expect(out).toBeNull()
+    settle(child)
+    await long
+    expect(JSON.parse(out!)).toMatchObject({ agentId: 'w1', status: 'idle' })
+  })
+
+  it('a wait for all answers with those that settled under it, whose reports were held, and names the rest', async () => {
+    const [a, b] = [mine('w1', 'running'), mine('w2', 'running')]
+    run('antigravity', [a, b])
+    const wait = orchWaitForAgent(parent, { agentIds: ['w1', 'w2'], mode: 'all' })
+    await vi.advanceTimersByTimeAsync(1000)
+    settle(a)
+    notifyParentOfSettle(stub as unknown as SessionRegistry, sessions.w1)
+    expect(reports).toEqual([])
+    await vi.advanceTimersByTimeAsync(CALL_HOLD_MS)
+    expect(JSON.parse(await wait)).toMatchObject([{ agentId: 'w1', status: 'idle' }, { status: 'timeout', running: ['w2'] }])
+  })
 })
 
 describe('a wait gives its slot up and takes one back (sessions.ts holdWait)', () => {

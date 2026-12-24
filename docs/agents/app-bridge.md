@@ -146,10 +146,8 @@ and `description`, `multiSelect`).
   a Claude question. Every place that hands answers to a live question goes
   through `answerLive`: a question the door holds first, else the driver's
   `answer`.
-- **agy's 3-minute cut.** agy ends any MCP call at 3 minutes ("MCP tool call
-  to server … timed out after 3m0s", live 2026-12-10, `acp-capture.ts
-  --slow-mcp`); `timeoutSeconds` on the session's server entry changes nothing
-  (`--mcp-timeout`). So a call waits `ASK_HOLD_MS` (150 s) at most, then
+- **agy's cut.** agy ends a call at 3 minutes ("agy's limit on a call"
+  below), so a call waits `ASK_HOLD_MS` (100 s) at most, then
   answers `ASK_STILL_OPEN`: the card stays open and the model is told to call
   again with the same questions. A call whose questions match an open card in
   the same turn picks that card up, with no new row; answers that came between
@@ -162,11 +160,6 @@ and `description`, `multiSelect`).
 - A narrowed Work thread is not given it, as a narrowed Claude thread has no
   AskUserQuestion (work/narrowing.ts).
 
-The cut was measured on a probe server; agy's other calls to the bridge take
-the same client, so a `wait_for_agent` with no `timeoutSeconds` or a long
-`merge_branch` from an agy thread should be cut at 3 minutes too. Not changed
-by this slice.
-
 **What the token does not stop:** the thread's own shell. A process on the
 machine can still open the loopback socket and call the methods the
 renderer calls (`session.send` and the rest); those take no token, as the
@@ -176,6 +169,46 @@ included. The token closes the tool path, not the shell. A proof's token
 seeds (`*_TOKEN_SEED`) are stripped from every harness child's environment
 (`harnessEnv`, drivers/binaries.ts), so a seed set on an instance never
 reaches an agent.
+
+## agy's limit on a call
+
+agy ends any MCP call at its own limit, and the model reads only "MCP tool call
+to server … timed out after 3m0s: context deadline exceeded". The work went on
+here and its answer went to a call nobody read: a landing or a review looked
+lost, and the thread called again. So on an Antigravity thread every app tool
+answers before the limit, and the outcome comes as a report
+(`src/main/server/callHold.ts`, `callHoldMs`: null for every other provider,
+which hold a call for as long as it takes).
+
+- **Tools with a let-go of their own** answer at `CALL_HOLD_MS` (100 s; calls
+  were seen cut at 2 minutes too). `merge_branch` says NOT LANDED YET and its
+  `<merge-report>` follows; `review_request` says NOT REVIEWED YET and its
+  `<review-report>` follows, to a master that asked for a child's review as
+  well as to the child; `wait_for_agent` answers what has settled and which
+  agents still run, and each of those wakes the thread with its
+  `<subagent-report>`. A second landing or review call joins the first.
+- **Every other tool** (`mac_run` in the foreground, a call that waits on a
+  card, a Work, computer or add-on call) is held at the door, `heldBridge` in
+  appMcpHttp.ts, at `DOOR_HOLD_MS` (108 s). It answers STILL RUNNING and the
+  call goes on; its answer comes as a `<tool-report>` (`lateToolAnswer`), said to
+  be a tool's answer and with the app's own tags defused. The same tool with the
+  same arguments, called while it runs, joins it and starts nothing.
+- **What outlives what.** A call let go of outlives the harness (an idle one is
+  put down after a minute) and keeps the endpoint and its socket up until it
+  ends. A call withdrawn while it is still waited on (a Stop) is never reported.
+  A restart of the host loses a `<tool-report>`; a landing's is kept.
+- `batch_gate` and `deploy_watch` answer at once on every provider. His own
+  servers, relayed to the thread, are not held: agy still cuts those.
+
+**Why not lift the limit.** `timeoutSeconds` on the session's server entry
+changes nothing; the same field in the profile's `config/mcp_config.json` does
+lift it. That file is one per Google account, read by every thread of the
+account, and the entry carries the thread's own token: threads would read and
+take each other's. Measured on agy 1.5.26 (2026-12-24,
+`bun scripts/agy-live/slow-call.mjs`: the real agy, a stub model, no account): a
+200 s call was cut at 180.1 s, with and without the entry's `timeoutSeconds:
+600`; with it in the file the call was answered at 200 s; with `--door` it was
+answered at 108.1 s and the tool's answer reached the model when the tool ended.
 
 ## HTTP mode
 
@@ -258,7 +291,11 @@ is the thread's token.
   cancelling its call; a close cancelling running calls and the last one
   ending the endpoint; the Codex and Muse entry and the switch.
 - `src/main/server/drivers/harness/antigravityTools.test.ts`: the entry's
-  shape, none without a bridge, add-ons listed.
+  shape, none without a bridge, add-ons listed, a long call's report after the
+  harness has gone.
+- `src/main/server/callHold.test.ts`: the hold on agy alone, the door's answer in
+  time, its report, the join, a Stop, a close. Each tool's own let-go is in
+  mergeReview.test.ts, reviews/engine.test.ts and orchestration.test.ts.
 - `src/main/server/app-bridge.test.ts`: every forwarded request carries the
   bridge's own thread and token; undeclared arguments refused; no start
   without a token.

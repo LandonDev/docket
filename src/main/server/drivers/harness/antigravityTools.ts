@@ -1,4 +1,4 @@
-import { bridgeMcpConfig } from '../../apptools'
+import { bridgeMcpConfig, lateToolAnswer } from '../../apptools'
 import type { AgyMcpServer } from './antigravityProtocol'
 
 /**
@@ -30,13 +30,15 @@ export const appToolsServer = (port: number, token: string): AgyMcpServer => mcp
 /**
  * Registers the thread's tools. None when this server has no bridge: the
  * thread then runs without the app's tools, as a Codex thread would. An
- * endpoint that cannot open fails the thread's start in words.
+ * endpoint that cannot open fails the thread's start in words. agy ends a call
+ * at its own limit, so a long one answers before that and its outcome comes as
+ * a report (callHold.ts).
  */
 export async function startAppTools(sessionId: string, config = bridgeMcpConfig(sessionId, { computerImages: 'parts' }) as { env: Record<string, string> } | null): Promise<AgyAppTools | null> {
   if (!config) return null
   // Loaded with the first Antigravity thread: the bridge's tool tables stay out of a host that never starts one.
   const { registerAppMcpThread } = await import('../../appMcpHttp')
-  const thread = await registerAppMcpThread(sessionId, config, { maxResultBytes: AGY_TOOL_RESULT_MAX }).catch((err: Error) => {
+  const thread = await registerAppMcpThread(sessionId, config, { maxResultBytes: AGY_TOOL_RESULT_MAX, late: (answer) => lateToolAnswer(sessionId, answer) }).catch((err: Error) => {
     throw new Error(`the app's tools for Antigravity did not start: ${err.message}`)
   })
   return thread && { servers: [appToolsServer(thread.port, thread.token)], close: thread.close }

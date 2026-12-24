@@ -3,6 +3,7 @@ import type { IncomingHttpHeaders, Server } from 'node:http'
 import { WebSocket } from 'ws'
 import { bridgeFor, httpRefusal, serveMcp } from '../../../scripts/app-mcp-bridge.mjs'
 import { bridgeMcpConfig, onAppBridgeEnd } from './apptools'
+import { heldBridge, lentCalls, type LateAnswer } from './callHold'
 
 /**
  * The app's tools over HTTP for every Antigravity, Codex and Muse thread, in
@@ -148,6 +149,11 @@ function stop(): void {
   closeSocket()
 }
 
+/** The endpoint closes with its last thread, or with the last call let go of that still ran then (callHold.ts). */
+function stopIfDone(): void {
+  if (threads.size === 0 && lentCalls() === 0) stop()
+}
+
 /** Every thread goes, its calls cancelled, and the endpoint with them: the app's bridge was set again or taken away. */
 export function disposeAppMcpHttp(): void {
   for (const thread of threads.values()) thread.bridge.close()
@@ -171,15 +177,17 @@ export interface AppMcpThread {
 export async function registerAppMcpThread(
   sessionId: string,
   config = bridgeMcpConfig(sessionId, { computerImages: 'parts' }) as { env: Record<string, string> } | null,
-  /** `maxResultBytes`: a call's text past it is cut, with a line that says so (capToolResult). */
-  opts: { maxResultBytes?: number } = {}
+  /** `maxResultBytes`: a call's text past it is cut, with a line that says so (capToolResult). `late`: for a harness
+   *  that ends a long call itself (agy): each call answers before that, and one let go of ends here (callHold.ts). */
+  opts: { maxResultBytes?: number; late?(answer: LateAnswer): void } = {}
 ): Promise<AppMcpThread | null> {
   if (!config) return null
   const { env } = config
   const token = env.TEMP_CODE_APP_TOKEN
   const bridge = bridgeFor(env, sender(Number(env.TEMP_CODE_PORT))) as Bridge
   const max = opts.maxResultBytes
-  return register(token, max ? { reply: async (msg) => capToolResult(await bridge.reply(msg), max), close: () => bridge.close() } : bridge)
+  const capped: Bridge = max ? { reply: async (msg) => capToolResult(await bridge.reply(msg), max), close: () => bridge.close() } : bridge
+  return register(token, opts.late ? heldBridge(capped, { sessionId, late: opts.late, ended: stopIfDone }) : capped)
 }
 
 /** One more MCP server on the endpoint, answered by `bridge` under a token of its own: one of his own servers, relayed (drivers/harness/ownServers.ts). */
@@ -209,7 +217,7 @@ async function register(token: string, bridge: Bridge): Promise<AppMcpThread> {
       thread.bridge.close()
       if (threads.get(key) !== thread) return
       threads.delete(key)
-      if (threads.size === 0) stop()
+      stopIfDone()
     }
   }
 }
