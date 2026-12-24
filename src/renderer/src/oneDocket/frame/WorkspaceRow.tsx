@@ -363,8 +363,8 @@ export function WorkspaceRow({
   // a project, the one kind that page can show: no rail stands here to press.
   const offersNew = !!railActions?.onOpenProject;
   useEffect(() => offersNew ? workAddPort.claim(() => setCreating("job")) : undefined, [offersNew]);
-  // The tab's projects (Settings, Preamble, folders, earlier projects) under Manage, read as its menu opens.
-  const sheet = useProjectSheet(railActions);
+  // The tab's projects (Settings, Preamble) under Manage, read as its menu opens.
+  const sheet = useProjectSheet();
   const manage = useRef<ReturnType<typeof projectRows> | null>(null);
   const readOnly = !layout.confirmed || layout.follow;
   const all = source.map(row => ({ ...row, look: layout.look?.(row.key) }));

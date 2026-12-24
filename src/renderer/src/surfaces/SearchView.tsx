@@ -1,3 +1,7 @@
+import { layoutWords } from "../lib/layoutWords";
+import { workspacePathOfSession } from "../lib/projectContext";
+import type { SessionMeta } from "../lib/tcserver/types";
+import { workspaceStore } from "../lib/tcserver/workspaces";
 import { modelLabel } from "../lib/threads/agents";
 import { THREAD_LABELS } from "./threads/threadTypes";
 import { sameData, useKept } from "../lib/keptValue";
@@ -315,7 +319,7 @@ export function SearchView({
       const host = env.id;
       const rows = metas
         .filter((meta) => meta.environmentId === host && !meta.parentId && !meta.archived && canSee(meta))
-        .map((meta) => ({ id: meta.id, cwd: meta.cwd, harness: meta.provider as HarnessId, threadType: meta.threadType, title: meta.title, updatedAt: meta.updatedAt }));
+        .map((meta) => ({ id: meta.id, cwd: placeCwd(meta), harness: meta.provider as HarnessId, threadType: meta.threadType, title: meta.title, updatedAt: meta.updatedAt }));
       const visible = new Set(rows.map(row => row.id));
       const hits: AppSearchHit[] = wants("thread") ? [
         ...searchConversationTitles(rows, text).map((hit) => ({ ...hit, host })),
@@ -373,7 +377,7 @@ export function SearchView({
             sessionStore
               .metas()
               .filter((meta) => meta.environmentId === id && !meta.parentId && canSee(meta))
-              .map((meta) => [meta.id, { id: meta.id, cwd: meta.cwd, harness: meta.provider as HarnessId, title: meta.title, updatedAt: meta.updatedAt }]),
+              .map((meta) => [meta.id, { id: meta.id, cwd: placeCwd(meta), harness: meta.provider as HarnessId, title: meta.title, updatedAt: meta.updatedAt }]),
           );
           const sources: Promise<AppSearchHit[]>[] = wants("thread") ? [
             invokeOn<{ hits: Parameters<typeof transcriptHits>[1] }>(id, "search_sessions", { query: text, limit: TRANSCRIPT_LIMIT }, { signal }).then(
@@ -469,7 +473,7 @@ export function SearchView({
     const rows = browseHits({
       threads: metas
         .filter((meta) => asked.has(meta.environmentId) && !meta.parentId && !meta.archived && canSee(meta))
-        .map((meta) => ({ host: meta.environmentId, id: meta.id, cwd: meta.cwd, harness: meta.provider as HarnessId, threadType: meta.threadType, title: meta.title, updatedAt: meta.updatedAt })),
+        .map((meta) => ({ host: meta.environmentId, id: meta.id, cwd: placeCwd(meta), harness: meta.provider as HarnessId, threadType: meta.threadType, title: meta.title, updatedAt: meta.updatedAt })),
       files: unified
         ? [...asked].flatMap(host => {
             const list = listing?.stamp === stamp && listing.files.get(host);
@@ -886,6 +890,12 @@ function ResultList({
       })}
     </div>
   );
+}
+
+/** The folder a thread's row is named and filtered by: its own, or its repo's where the repo is the project. */
+function placeCwd(meta: SessionMeta): string {
+  if (!layoutWords().repoIsProject || !(meta.projectId || meta.workspaceId)) return meta.cwd;
+  return workspacePathOfSession(meta, workspaceStore.getSnapshot());
 }
 
 /** The host's glyph (chrome/HostGlyph.tsx), its name on hover. A file that

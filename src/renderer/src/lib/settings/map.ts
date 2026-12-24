@@ -19,7 +19,7 @@ const [MAC_COMMAND] = keyCaps("mod", true);
  */
 
 /** The page a row is on: a fixed page, any other computer's page, any job's or any code workspace's. */
-export type SettingNeed = "desktop" | "mac" | "work" | "workHere" | "workMany" | "placesDiffer" | "reviewsDiffer" | "oneDocket";
+export type SettingNeed = "desktop" | "mac" | "work" | "workHere" | "workMany" | "placesDiffer" | "reviewsDiffer" | "oneDocket" | "underRepo";
 
 export type SettingPage = StaticSettingsSectionId | "computer:*" | "job" | "workspace";
 
@@ -419,6 +419,8 @@ const NEEDS: Record<string, readonly SettingNeed[]> = {
   "pc.devSites": ["desktop"],
   "pc.devSitesOpen": ["desktop"],
   "defaults.ways": ["oneDocket"],
+  // A code workspace's list of projects, which a layout where the repo is the project does not draw.
+  "ws.projects": ["underRepo"],
 };
 for (const entry of SETTINGS_MAP as SettingEntry[]) if (NEEDS[entry.id]) entry.needs = NEEDS[entry.id];
 

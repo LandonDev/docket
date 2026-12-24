@@ -1,3 +1,4 @@
+import { layoutWords } from "../../lib/layoutWords";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PROVIDER_NAME } from "@server/shared/usageMeter";
 import { wordCount } from "@server/shared/preamble";
@@ -78,7 +79,8 @@ export function WorkspacePage({ workspaceId, job }: { workspaceId: string; job?:
 
 /** The page while its read is out, or once refused: each section's heading, its rows in their shape. */
 function WorkspaceShapes({ workspace, error, retry }: { workspace: WorkspaceMeta; error: string | null; retry: () => void }) {
-  const projects = useProjects().filter((p) => p.workspaceId === workspace.id && !p.archived).length;
+  const rows = useProjects().filter((p) => p.workspaceId === workspace.id && !p.archived).length;
+  const projects = workspace.kind !== "work" && layoutWords().repoIsProject ? 0 : rows;
   const may = useLinkMay(workspace.environmentId, "turnpass.set");
   const control = (kind: "button" | "switch" | "select" | "field") => (may ? kind : ("none" as const));
   // Refused: the one line, the computer named, and nothing under it. Bones say "waiting", which this no longer is.
@@ -327,7 +329,8 @@ function ProjectsSection({ workspace }: { workspace: WorkspaceMeta }) {
   const filter = useListFilter(projects, projectWords);
   const { snapshot } = useAccounts(workspace.environmentId);
   const [open, setOpen] = useState<ProjectMeta | null>(null);
-  if (projects.length === 0) return null;
+  // A repo that is one project has no list of them: its settings are its own (its tab's Manage menu).
+  if (projects.length === 0 || (workspace.kind !== "work" && layoutWords().repoIsProject)) return null;
   return (
     <SettingSection of="ws.projects">
       <ListFilter filter={filter} label="Find a project" />

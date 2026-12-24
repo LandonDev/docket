@@ -900,6 +900,17 @@ public enum Methods {
                     self.mailThreadId = mailThreadId
                 }
             }
+            public struct Worktree: Codable, Hashable, Sendable {
+                public let name: String
+                public let branch: String?
+                public let baseRef: String?
+
+                public init(name: String, branch: String? = nil, baseRef: String? = nil) {
+                    self.name = name
+                    self.branch = branch
+                    self.baseRef = baseRef
+                }
+            }
             public struct Bridge: Codable, Hashable, Sendable {
                 public let macPeer: String
 
@@ -979,6 +990,7 @@ public enum Methods {
             public let attachments: [Attachment]?
             public let items: [Item]?
             public let mailAdopt: MailAdopt?
+            public let worktree: Worktree?
             public let bridge: Bridge?
             public let tune: Tune?
             public let send: Send?
@@ -987,7 +999,7 @@ public enum Methods {
             public let fromJob: FromJob?
             public let successor: Successor?
 
-            public init(quietAway: Bool? = nil, id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, masterRules: MasterRules? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil, successor: Successor? = nil) {
+            public init(quietAway: Bool? = nil, id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, masterRules: MasterRules? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, worktree: Worktree? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil, successor: Successor? = nil) {
                 self.quietAway = quietAway
                 self.id = id
                 self.provider = provider
@@ -1015,6 +1027,7 @@ public enum Methods {
                 self.attachments = attachments
                 self.items = items
                 self.mailAdopt = mailAdopt
+                self.worktree = worktree
                 self.bridge = bridge
                 self.tune = tune
                 self.send = send
@@ -4606,8 +4619,9 @@ public enum Methods {
             public let dryRun: Bool?
             public let workspaceMustExist: Bool?
             public let clone: Bool?
+            public let asRepo: Bool?
 
-            public init(projectLinkId: String, workspaceLinkId: String, name: String, branch: String?, mode: ProjectMode, callerWorkspacePath: String, callerProjectCwd: String, callerWorkRoot: String? = nil, callerHome: String? = nil, workspaceGithubRepo: String? = nil, dryRun: Bool? = nil, workspaceMustExist: Bool? = nil, clone: Bool? = nil) {
+            public init(projectLinkId: String, workspaceLinkId: String, name: String, branch: String?, mode: ProjectMode, callerWorkspacePath: String, callerProjectCwd: String, callerWorkRoot: String? = nil, callerHome: String? = nil, workspaceGithubRepo: String? = nil, dryRun: Bool? = nil, workspaceMustExist: Bool? = nil, clone: Bool? = nil, asRepo: Bool? = nil) {
                 self.projectLinkId = projectLinkId
                 self.workspaceLinkId = workspaceLinkId
                 self.name = name
@@ -4621,10 +4635,11 @@ public enum Methods {
                 self.dryRun = dryRun
                 self.workspaceMustExist = workspaceMustExist
                 self.clone = clone
+                self.asRepo = asRepo
             }
 
             private enum CodingKeys: String, CodingKey {
-                case projectLinkId, workspaceLinkId, name, branch, mode, callerWorkspacePath, callerProjectCwd, callerWorkRoot, callerHome, workspaceGithubRepo, dryRun, workspaceMustExist, clone
+                case projectLinkId, workspaceLinkId, name, branch, mode, callerWorkspacePath, callerProjectCwd, callerWorkRoot, callerHome, workspaceGithubRepo, dryRun, workspaceMustExist, clone, asRepo
             }
 
             public func encode(to encoder: any Encoder) throws {
@@ -4642,6 +4657,7 @@ public enum Methods {
                 try container.encodeIfPresent(dryRun, forKey: .dryRun)
                 try container.encodeIfPresent(workspaceMustExist, forKey: .workspaceMustExist)
                 try container.encodeIfPresent(clone, forKey: .clone)
+                try container.encodeIfPresent(asRepo, forKey: .asRepo)
             }
         }
 

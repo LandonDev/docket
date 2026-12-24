@@ -1,3 +1,4 @@
+import { projectLabel, repoOfRow } from "../lib/projectLabel";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SessionPage } from "@shared/wire";
 import { unsentNotes, type Look } from "@shared/looks";
@@ -101,10 +102,13 @@ export function PrototypesView({
   // listed together.
   const linkId = project?.linkId;
   const copies = useMemo(() => {
-    const linked = linkId ? catalog.projects.filter((each) => each.linkId === linkId) : [];
+    // Where the repo is the project, its page holds every prototype in it, on every copy of the repo.
+    const repo = project && repoOfRow(project, catalog.workspaces);
+    const repos = repo ? catalog.workspaces.filter((each) => each === repo || (!!repo.linkId && each.linkId === repo.linkId)) : [];
+    const linked = repo ? catalog.projects.filter((each) => repos.some((w) => w.id === each.workspaceId && w.environmentId === each.environmentId)) : linkId ? catalog.projects.filter((each) => each.linkId === linkId) : [];
     const all = [{ projectId: place.projectId, environmentId: place.environmentId }, ...linked.map((each) => ({ projectId: each.id, environmentId: each.environmentId }))];
     return [...new Map(all.map((each) => [`${each.environmentId} ${each.projectId}`, each])).values()];
-  }, [catalog.projects, linkId, place.projectId, place.environmentId]);
+  }, [catalog.projects, catalog.workspaces, project, linkId, place.projectId, place.environmentId]);
   const copiesKey = copies.map((each) => `${each.environmentId} ${each.projectId}`).join("\n");
   const projectIds = useMemo(() => new Set(copiesKey.split("\n").map((line) => line.split(" ")[1])), [copiesKey]);
   const metas = useSessionMetas();
@@ -152,7 +156,7 @@ export function PrototypesView({
   return (
     <>
       <PrototypesPage
-        name={project?.name ?? ""}
+        name={project ? projectLabel(project, catalog.workspaces) : ""}
         rows={rows}
         read={read}
         onRetry={retry}

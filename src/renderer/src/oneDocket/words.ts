@@ -15,9 +15,9 @@ export const ONE_WORDS: LayoutWords = {
   linkRepo: "Link a repo",
   noRepos: "No repos",
   everyRepoLinked: "Every repo is linked",
-  noRepoToStartIn: "No repo on a computer with Work on",
-  repoThreadItem: "Start a thread in a repo…",
-  repoThread: "Start a thread in a repo",
+  noRepoToStartIn: "No projects",
+  repoThreadItem: "Start a thread in a project…",
+  repoThread: "Start a thread in a project",
   search: "Search jobs",
   searchScope: "In job search",
   searchResults: "Job search results",
@@ -27,4 +27,5 @@ export const ONE_WORDS: LayoutWords = {
   searchShort: "Type at least two characters to search all jobs.",
   mentionsFailed: "Couldn't search jobs",
   oneSet: true,
+  repoIsProject: true,
 };

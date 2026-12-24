@@ -395,13 +395,13 @@ describe("the Tasks view", () => {
   });
 
   it("names no kind of thread where a layout brings its own words: the menu, the sheet's foot and the dialog say a thread in a repo", async () => {
-    const drop = setLayoutWords({ ...CLASSIC_WORDS, repoThreadItem: "Start a thread in a repo…", repoThread: "Start a thread in a repo" });
+    const drop = setLayoutWords({ ...CLASSIC_WORDS, repoThreadItem: "Start a thread in a project…", repoThread: "Start a thread in a project" });
     try {
       render(<Tasks client={fakeTasksClient(rows)} sector="purdue" startThread={vi.fn()} />);
       fireEvent.contextMenu(screen.getByRole("button", { name: "Open Send Dana the budget" }));
       expect(screen.queryByRole("menuitem", { name: "Open a code thread…" })).toBeNull();
-      fireEvent.click(await screen.findByRole("menuitem", { name: "Start a thread in a repo…" }));
-      const dialog = await screen.findByRole("dialog", { name: "Start a thread in a repo" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Start a thread in a project…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Start a thread in a project" });
       expect(dialog.textContent).not.toMatch(/code thread/i);
     } finally {
       drop();

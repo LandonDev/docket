@@ -1,3 +1,4 @@
+import { repoOfRow } from "../../../lib/projectLabel";
 import { useState, type ReactNode } from "react";
 import { TABLED_KINDS, addRecipe, ownTables, recipeFor, tableOf, withDefault, type BookPlace, type ReviewBook } from "@server/shared/reviewBook";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
@@ -140,7 +141,7 @@ function usePlaces(): Place[] {
     out.push({ place: { scope: "workspace", linkId: w.linkId }, name: w.name, group: "Workspaces" });
   }
   for (const p of projects) {
-    if (!p.linkId || seen.has(p.linkId)) continue;
+    if (!p.linkId || seen.has(p.linkId) || repoOfRow(p, workspaces)) continue;
     const workspace = workspaces.find((w) => w.id === p.workspaceId && w.environmentId === p.environmentId);
     if (workspace?.kind === "work") continue;
     seen.add(p.linkId);

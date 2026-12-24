@@ -1,3 +1,4 @@
+import { projectLabel } from "./projectLabel";
 import type { ProfileView } from "aliax-core/shared/types";
 import {
   pickedProviderOf,
@@ -48,7 +49,7 @@ export function scopeOf(
   let inherited: InheritedPin | null = null;
   const fromProject = project?.accountPins?.[provider];
   const fromWorkspace = workspace?.accountPins?.[provider];
-  if (project && fromProject) inherited = { name: fromProject, level: "project", from: project.name };
+  if (project && fromProject) inherited = { name: fromProject, level: "project", from: projectLabel(project, workspaces) };
   else if (workspace && fromWorkspace) inherited = { name: fromWorkspace, level: "workspace", from: workspace.name };
   const current = meta.account ?? null;
   return { provider, inherited, current, shown: current ?? inherited?.name ?? null };

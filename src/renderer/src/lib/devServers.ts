@@ -1,3 +1,4 @@
+import { projectLabel } from './projectLabel'
 import { useEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
@@ -437,6 +438,7 @@ export function useLiveDevServers(): LiveServer[] {
   const resources = useStore(threadResourcesStore, (s) => s.bySession)
   const sessions = useServerSessions()
   const projects = useProjects()
+  const workspaces = useWorkspaces()
   return useMemo(() => {
     const byId = new Map(sessions.map((s) => [s.id, s]))
     const byCall = new Map<string, string>()
@@ -449,10 +451,13 @@ export function useLiveDevServers(): LiveServer[] {
         const environmentId = s ? sessionStore.environmentOf(id) : null
         return s && environmentId ? { environmentId, projectId: s.projectId ?? null, title: s.title } : null
       },
-      projectName: (environmentId, projectId) => projects.find((p) => p.id === projectId && p.environmentId === environmentId)?.name ?? null,
+      projectName: (environmentId, projectId) => {
+        const row = projects.find((p) => p.id === projectId && p.environmentId === environmentId)
+        return row ? projectLabel(row, workspaces) : null
+      },
       callCommand: (callId) => byCall.get(callId) ?? null
     })
-  }, [runs, resources, sessions, projects])
+  }, [runs, resources, sessions, projects, workspaces])
 }
 
 /** Stop a live server on its host: a run's process group, or the ledger row's process. Throws when it did not stop (failed, or waiting for its host). */

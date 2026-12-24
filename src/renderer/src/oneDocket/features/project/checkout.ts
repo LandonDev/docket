@@ -42,7 +42,7 @@ export async function prepareCheckout(draft: Session, repo: CodeGroup, env: stri
     home = fresh.workspaces.find(w => w.id === found.workspaceId && w.environmentId === env &&
       w.kind !== "work" && w.linkId === args.workspaceLinkId);
     copy = fresh.projects.find(p => p.id === found.id && p.environmentId === env && !p.archived &&
-      p.workspaceId === home?.id && p.linkId === args.projectLinkId);
+      p.workspaceId === home?.id);
     if (!home || !copy) throw new Error("The checkout changed. Open the project again.");
   }
   if (!link.connected) throw new Error(unavailable);

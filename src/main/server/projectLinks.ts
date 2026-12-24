@@ -42,7 +42,7 @@ export interface EnsureLinkedDeps {
   /** The registry's create (sessions.ts createWorkspace), born with the link id. */
   createWorkspace(path: string, opts: { linkId: string }): Promise<WorkspaceMeta>
   /** The registry's create (sessions.ts createProject; a worktree through addProjectWorktree), born with the link id. */
-  createProject(workspaceId: string, name: string, mode: ProjectMode, opts: { branch?: string; linkId: string }): Promise<ProjectMeta>
+  createProject(workspaceId: string, name: string, mode: ProjectMode, opts: { branch?: string; linkId?: string }): Promise<ProjectMeta>
   /** Stamp ids on rows that exist (sessions.ts linkCatalog: it pushes the catalog). */
   linkCatalog(args: { workspaces: { id: string; linkId: string }[]; projects: { id: string; linkId: string }[] }): void
   /** This host's path map (remote/harnessSync.ts pathMap). */
@@ -174,6 +174,10 @@ async function cloneCopy(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, lookedF
   return { row: await deps.createWorkspace(dest, { linkId: args.workspaceLinkId }), note: `cloned ${repo} into ${dest}` }
 }
 
+/** A repo's own row: live, at the repo's folder, the oldest where there are several. */
+export const rootRow = (projects: readonly ProjectMeta[], ws: Pick<WorkspaceMeta, 'id' | 'path'>): ProjectMeta | null =>
+  oldest(projects.filter((p) => p.workspaceId === ws.id && !p.archived && p.mode === 'local' && stripSlash(p.cwd) === stripSlash(ws.path)))
+
 export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, from: EnsureLinkedFrom = { afar: true }): Promise<EnsureLinkedResult> {
   const projects = deps.listProjects()
   const linked = oldest(projects.filter((p) => p.linkId === args.projectLinkId))
@@ -203,8 +207,14 @@ export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArg
     return { cwd: project.cwd, exists: true, project, note: null }
   }
 
+  const root = args.asRepo && ws.row ? rootRow(projects, ws.row) : null
+  if (root) {
+    if (stampWorkspace.length && !args.dryRun) deps.linkCatalog({ workspaces: stampWorkspace, projects: [] })
+    return { cwd: root.cwd, exists: true, project: root, note: cloned }
+  }
+
   if (args.dryRun) {
-    const local = args.mode === 'worktree' && ws.row && !ws.row.git
+    const local = !args.asRepo && args.mode === 'worktree' && ws.row && !ws.row.git
     return {
       cwd: ws.row?.path ?? ws.createAt,
       exists: false,
@@ -215,6 +225,11 @@ export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArg
 
   const workspace = ws.row ?? (await deps.createWorkspace(ws.createAt!, { linkId: args.workspaceLinkId }))
   if (stampWorkspace.length) deps.linkCatalog({ workspaces: stampWorkspace, projects: [] })
+  // The repo's own row, for a caller in a worktree of it: no copy of the worktree's row, so it takes none of its link id.
+  if (args.asRepo && args.mode === 'worktree') {
+    const project = await deps.createProject(workspace.id, workspace.name, 'local', {})
+    return { cwd: project.cwd, exists: false, project, note: cloned }
+  }
   if (args.mode === 'worktree') {
     try {
       const project = await deps.createProject(workspace.id, args.name, 'worktree', {

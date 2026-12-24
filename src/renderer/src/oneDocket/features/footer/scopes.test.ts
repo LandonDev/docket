@@ -53,7 +53,7 @@ it("joins the copies of a repo and never guesses a missing copy", () => {
   expect(scopeOf({ ...loose, workspaceId: "r" })?.choice).toBe(copy.choice);
 });
 
-it("keeps a repo's actions linked, folds the archive under Earlier projects and skips unlinked computers", async () => {
+it("keeps a repo's actions linked, lists no row under it and skips unlinked computers", async () => {
   const { registry } = await import("../../../lib/connection");
   const { workspaceStore } = await import("../../../lib/tcserver/workspaces");
   const { projectRows } = await import("../doors/Projects");
@@ -70,14 +70,8 @@ it("keeps a repo's actions linked, folds the archive under Earlier projects and 
     const { rows, pick } = projectRows(identity, key, undefined, show);
     expect(rows.map(r => "label" in r && r.label)).toEqual(["Manage"]);
     const [manage] = rows;
-    const earlier = manage.kind === "sub" && manage.items.find(r => r.kind === "sub" && r.label === "Earlier projects");
-    if (manage.kind !== "sub" || !earlier || earlier.kind !== "sub") throw Error("Missing actions");
-    const create = manage.items.find(r => r.kind === "item" && r.label === "New folder…");
-    if (create?.kind !== "item") throw Error("Missing actions");
-    // The linked copies are one project, and it is the repo's own: nothing lists it again.
-    expect(earlier.items.map(r => "label" in r && r.label)).toEqual(["Archived"]);
-    pick(create.id);
-    expect(show).toHaveBeenCalledWith({ kind: "new", workspace: workspaces[1] });
+    if (manage.kind !== "sub") throw Error("Missing actions");
+    expect(manage.items.some(r => r.kind === "sub")).toBe(false);
     const settings = manage.items[0];
     if (settings.kind !== "item") throw Error("Missing settings");
     pick(settings.id);

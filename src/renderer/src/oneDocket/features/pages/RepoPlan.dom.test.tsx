@@ -10,13 +10,13 @@ import { planFolders, planOf, RepoPlan } from "./RepoPlan";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const target = { environmentId: "box", workspaceId: "w", path: "/src" };
+const target = { environmentId: "box", workspaceId: "w", cwd: "/src" };
 const project = (id: string, cwd: string, createdAt: number, over: Partial<ProjectMeta> = {}) =>
   ({ id, environmentId: "box", workspaceId: "w", name: id, cwd, mode: cwd === "/src" ? "local" : "worktree", archived: false, createdAt, ...over }) as ProjectMeta;
 const plan = (projectId: string, sessionId: string | null): ProjectPlanState =>
   ({ projectId, path: "/src/PROJECT.md", exists: true, sessionId }) as ProjectPlanState;
 
-function mount(projects: ProjectMeta[], answers: Record<string, ProjectPlanState | null | "fails">) {
+function mount(projects: ProjectMeta[], answers: Record<string, ProjectPlanState | null | "fails">, cwd = target.cwd) {
   const workspaces = [{ id: "w", environmentId: "box", name: "Source", path: "/src", git: true, createdAt: 1 }] as WorkspaceMeta[];
   vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ workspaces, projects } as ReturnType<typeof workspaceStore.getSnapshot>);
   const request = vi.fn(async (method: string, { projectId }: { projectId: string }) => {
@@ -28,7 +28,7 @@ function mount(projects: ProjectMeta[], answers: Record<string, ProjectPlanState
   vi.spyOn(sessionStore, "get").mockImplementation(id => ({ id, createdAt: id === "new" ? 9 : 1 }) as ReturnType<typeof sessionStore.get>);
   const open = vi.spyOn(sessionStore, "requestOpen").mockImplementation(() => {});
   const close = vi.fn();
-  render(<RepoPlan target={target as Parameters<typeof RepoPlan>[0]["target"]} close={close} />);
+  render(<RepoPlan target={{ ...target, cwd }} close={close} />);
   return { asked, open, close };
 }
 
@@ -43,15 +43,16 @@ it("opens one plan with no question for projects that share a folder", async () 
   expect(screen.queryByText("alpha")).toBeNull();
 });
 
-it("asks by folder, the repo first, only where folders differ", async () => {
-  const { asked } = mount(
-    [project("wt", "/trees/parser", 1), project("alpha", "/src", 2), project("beta", "/src", 3)],
-    { wt: plan("wt", "old") });
-  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Source", "parser"]);
-  expect(asked()).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "parser" }));
+it("opens the repo's own plan, or the one of the folder the thread works in, and never asks which", async () => {
+  const projects = [project("wt", "/trees/parser", 1), project("alpha", "/src", 2)];
+  const repo = mount(projects, { alpha: plan("alpha", "old") });
   await screen.findByRole("button", { name: "Open the plan" });
-  expect(asked()).toEqual(["wt"]);
+  expect(repo.asked()).toEqual(["alpha"]);
+  expect(screen.queryByText("parser")).toBeNull();
+  cleanup();
+  const tree = mount(projects, { wt: plan("wt", "old") }, "/trees/parser");
+  await screen.findByRole("button", { name: "Open the plan" });
+  expect(tree.asked()).toEqual(["wt"]);
 });
 
 it("says so when no project of the folder has a plan", async () => {

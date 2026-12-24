@@ -34,7 +34,7 @@ vi.mock("../../lib/connection", () => {
   };
   return { registry: { primary: () => link } };
 });
-vi.mock("../../lib/tcserver/workspaces", () => ({ useProjects: () => [{ id: "p1", name: "Alpha" }] }));
+vi.mock("../../lib/tcserver/workspaces", () => ({ useWorkspaces: () => [], useProjects: () => [{ id: "p1", name: "Alpha" }] }));
 const chooseEditor = vi.hoisted(() => vi.fn(async () => null));
 const editorRead = vi.hoisted(() => ({ answer: null as unknown, asks: 0 }));
 vi.mock("../../lib/editorConfig", () => ({

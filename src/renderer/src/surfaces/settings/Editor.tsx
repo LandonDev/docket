@@ -21,7 +21,8 @@ import { keyCaps } from "../../lib/keys";
 import { retryBlockedEnsures } from "../../lib/monaco/lspGate";
 import { computerInLine, useComputerName } from "../../lib/settings/computerName";
 import { loadAutoSave, loadFormatOnSave, loadGhostText, saveAutoSave, saveFormatOnSave, saveGhostText, type FormatOnSave } from "../../lib/settings";
-import { useProjects } from "../../lib/tcserver/workspaces";
+import { projectLabel } from "../../lib/projectLabel";
+import { useProjects, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { LoadingLine } from "../SurfaceSkeleton";
 import { Keys } from "./keys";
 import { namesInLine } from "./PickerSettings";
@@ -215,7 +216,8 @@ function JavaSection() {
   const engine: IdeaEngine | null | undefined = doctor.value ? (doctor.value.java?.ideaServer ?? null) : undefined;
   const servers = useLanguageServers();
   const projects = useProjects();
-  const names = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
+  const workspaces = useWorkspaces();
+  const names = useMemo(() => new Map(projects.map((project) => [project.id, projectLabel(project, workspaces)])), [projects, workspaces]);
   const jdtls = serverWords(servers?.filter((row) => row.lang === "java") ?? [], names);
   const idea = serverWords(servers?.filter((row) => row.lang === "idea") ?? [], names);
 

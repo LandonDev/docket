@@ -1,3 +1,4 @@
+import { layoutWords } from "./layoutWords";
 import { workspacePolicy } from "./workspacePolicy";
 import type { EnsureLinkedArgs } from "@server/shared/projectLinks";
 import type { EnsureLinkedResult } from "@server/shared/wireSchemas";
@@ -123,6 +124,7 @@ export function ensureLinkedArgs(
     mode: project.mode,
     callerWorkspacePath: workspace.path,
     callerProjectCwd: project.cwd,
+    ...(layoutWords().repoIsProject ? { asRepo: true } : {}),
   };
 }
 

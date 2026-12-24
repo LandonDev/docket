@@ -8,6 +8,7 @@ import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { registry } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
+import { layoutWords } from "../../../lib/layoutWords";
 import { successorDraftPort, successorPickOf } from "../../../lib/successorDraft";
 import { useMetaById } from "../../../lib/threads/agents";
 
@@ -41,7 +42,8 @@ export function NewMasterDialog({ masterId, onClose }: Props) {
       return;
     }
     link.request<SuccessorPlan>("session.successorPlan", { sessionId: masterId }).then(
-      (answer) => live && setPlan(answer),
+      // A next folder is a new row under the repo: a layout where the repo is the project offers none.
+      (answer) => live && setPlan(layoutWords().repoIsProject ? { ...answer, folder: null } : answer),
       (err: unknown) => live && setFailed(dialogErrorWords(err)),
     );
     return () => {

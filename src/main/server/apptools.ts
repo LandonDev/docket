@@ -1013,7 +1013,7 @@ export const ROLE_PARAM_DESCRIPTION = "The recipe row when you name no model; de
 export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only. From a master: a sub-master, whose batch lands only.'
 
 /** app_start_thread's `from`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
-export const FROM_PARAM_DESCRIPTION = "With master: the master this one follows, taking its rules, steps, notes and next folder."
+export const FROM_PARAM_DESCRIPTION = "With master: the master this one follows, taking its rules, steps, notes and folder."
 
 /** The most of a plan a start to another computer carries: past it, the build starts where the file is. */
 export const PLAN_SENT_MAX = 150_000
@@ -1632,7 +1632,8 @@ async function startThread(
   const callerNow = reg.get(caller.id) ?? caller
   const membership = batchMembershipOf(args.from ? null : callerNow)
   const markedHome = callerNow.linkFrom?.by === 'thread' ? (callerNow.workspaceId ?? (callerNow.projectId ? reg.getProject(callerNow.projectId)?.workspaceId : null) ?? null) : null
-  // A successor carries everything, its next folder too (masterSuccessor.ts successorPlan).
+  // A successor carries everything and works in the old one's folder: a next folder would be a new row under the repo,
+  // which is his own window's to ask for (masterSuccessor.ts successorPlan).
   const plan = args.from ? successorPlan(reg.successorDeps(), args.from) : null
   // The thread and its first message are one step (startWith): a refused
   // message leaves no titled thread without its brief.
@@ -1652,7 +1653,7 @@ async function startThread(
         parentId: null,
         // Pinned before the eager boot, so its first spawn is a master's.
         ...(args.master ? { master: true } : {}),
-        ...(plan && typeof plan !== 'string' ? { successor: { fromId: args.from!, ...(plan.folder ? { folder: plan.folder } : {}) } } : {}),
+        ...(plan && typeof plan !== 'string' ? { successor: { fromId: args.from! } } : {}),
         // The caller hears when a plan it started completes (planFlow.ts).
         startedBy: caller.id,
         // The batch follows the starter (orchestration.ts batchMembershipOf): a

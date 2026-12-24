@@ -1,6 +1,8 @@
 import { projectPressRequired } from "@shared/work/sessionScope";
 import { prepareCheckout } from "./checkout";
+import { atRepoRoot } from "./folders";
 import { homeProject } from "./home";
+import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { useLayoutEffect, useRef } from "react";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection";
 import { platformOf } from "../../../lib/hostPlatform";
@@ -74,6 +76,12 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
     rememberOrigin(draft.id, owner.job.key);
     return prepareCheckout({ ...draft, workspaceId: id }, owner.repo, home.environmentId);
   }
+  /** The repo of a row that is not at its root: a worktree or a folder the host keeps a row for. */
+  function rowUnderRepo(row: ProjectMeta): WorkspaceMeta | undefined {
+    if (identity.groupFor({ host: row.environmentId, workspaceId: row.workspaceId })?.kind !== "code") return;
+    const repo = workspaceStore.getSnapshot().workspaces.find(w => w.id === row.workspaceId && w.environmentId === row.environmentId);
+    return repo && !atRepoRoot(row, repo) ? repo : undefined;
+  }
   return {
     identity,
     tabOf,
@@ -114,7 +122,11 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
       return identity.groupFor({ host: row.environmentId, workspaceId: id })?.kind === "job";
     },
     place(ctx, projects) {
-      const filed = ctx.projectId && projects.find(p => p.id === ctx.projectId);
+      const held = ctx.projectId && projects.find(p => p.id === ctx.projectId);
+      // A new thread is the repo's: one asked for from a worktree's or a folder's row starts at the repo's root.
+      const under = held ? rowUnderRepo(held) : undefined;
+      if (under) ctx = { ...ctx, projectId: null, workspaceId: under.id, cwd: under.path };
+      const filed = under ? undefined : held;
       const row = filed || workspaceStore.getSnapshot().workspaces.find(w => w.id === ctx.workspaceId && w.path === ctx.cwd);
       if (!row) return;
       const member = { host: row.environmentId, workspaceId: filed ? filed.workspaceId : ctx.workspaceId! };
@@ -132,7 +144,7 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
           copies: homes, active: stood, startOn: startOnOf(homes, globalStartOn()), platformOf,
           connected: id => registry.statusOf(id).transport === "open", own: LOCAL_ENVIRONMENT_ID,
         }) ?? homes[0];
-        return copy && { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd };
+        return copy ? { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd } : under && ctx;
       }
       // The project stamp is issued on the job's home. Pick that copy
       // before files, draft settings and the first send get a destination.

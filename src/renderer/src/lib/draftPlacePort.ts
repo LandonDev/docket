@@ -3,6 +3,7 @@
 // (oneDocket/features/project/WorktreeControl.tsx, docs/agents/one-docket.md "A thread's own worktree"). Classic
 // leaves it empty and draws its branch picker as it always did.
 import type { ComponentType, ReactNode } from "react";
+import type { CodeWorkspace } from "../work/tasks/codeThread";
 import type { DraftPlace } from "./projectDrafts";
 
 export type DraftPlaceSeatProps = {
@@ -30,11 +31,16 @@ export type DraftWhereProps = {
   onClose: () => void;
 };
 
+/** The places a task's thread can start in, of the job whose sector the task is of, handed to the dialog that lists them. */
+export type TaskPlacesProps = { sector: string | null; children: (rows: CodeWorkspace[]) => ReactNode };
+
 export const draftPlacePort: {
   /** One Docket's place control (oneDocket/features/project/PlaceControl.tsx). With none, the row draws the folder
    *  picker and Work's row its own filing control, as the classic app does. */
   Where: ComponentType<DraftWhereProps> | null;
   Seat: ComponentType<DraftPlaceSeatProps> | null;
+  /** What a task's start dialog lists (work/tasks/CodeThreadDialog.tsx): One Docket's place menu's own list. */
+  TaskPlaces: ComponentType<TaskPlacesProps> | null;
   /** The folder the draft row's folder control names: a draft in a worktree still names its repo. */
   folderOf: ((sessionId: string) => string | undefined) | null;
-} = { Where: null, Seat: null, folderOf: null };
+} = { Where: null, Seat: null, TaskPlaces: null, folderOf: null };

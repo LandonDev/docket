@@ -2,10 +2,12 @@ import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ContextChip } from "@shared/work";
-import { DialogFooter } from "../../chrome/ConfirmDialog";
+import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { Field } from "../../chrome/DialogField";
 import { Search } from "../../chrome/icons";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
+import { dialogErrorWords } from "../../lib/dialogErrorWords";
+import { draftPlacePort } from "../../lib/draftPlacePort";
 import { layoutWords } from "../../lib/layoutWords";
 import { PickerNote } from "../../chrome/PickerDialog";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
@@ -51,12 +53,21 @@ function useNotes(id: string): Detail | undefined | "failed" {
 export type CodeThreadStart = (about: ContextChip, at: { cwd: string; projectId: string | null }) => void;
 
 export function CodeThreadDialog({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "title">; sector: string | null; onStart: CodeThreadStart; onClose: () => void }) {
+  // A layout's own list of where a thread can start (One Docket's place menu), else the rail's code workspaces.
+  const Places = draftPlacePort.TaskPlaces;
   return (
     <Modal onClose={onClose} title={layoutWords().repoThread} description={task.title} size="sm">
-      <Body task={task} sector={sector} onStart={onStart} onClose={onClose} />
+      {Places ? (
+        <Places sector={sector}>{(rows) => <Body all={rows} task={task} sector={sector} onStart={onStart} onClose={onClose} />}</Places>
+      ) : (
+        <RailBody task={task} sector={sector} onStart={onStart} onClose={onClose} />
+      )}
     </Modal>
   );
 }
+
+type BodyProps = { task: Pick<Task, "_id" | "title">; sector: string | null; onStart: CodeThreadStart; onClose: () => void };
+const RailBody = (props: BodyProps) => <Body all={useCodeWorkspaces()} {...props} />;
 
 /** The rail's code rows, joined across hosts, in its order. */
 export function useCodeWorkspaces(): CodeWorkspace[] {
@@ -69,9 +80,8 @@ export function useCodeWorkspaces(): CodeWorkspace[] {
   }, [recents, workspaces, projects, workHosts]);
 }
 
-function Body({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "title">; sector: string | null; onStart: CodeThreadStart; onClose: () => void }) {
+function Body({ all, task, sector, onStart, onClose }: BodyProps & { all: CodeWorkspace[] }) {
   const close = useModalClose();
-  const all = useCodeWorkspaces();
   const detail = useNotes(task._id);
   const [query, setQuery] = useState("");
   const [chosenId, setChosenId] = useState<string | null>(null);
@@ -79,6 +89,8 @@ function Body({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "ti
   // Start pressed before the notes came: it goes once they do, the verb spinning; after NOTES_WAIT_MS, or a failed read, with the title alone.
   const [waiting, setWaiting] = useState(false);
   const [gaveUp, setGaveUp] = useState(false);
+  const [making, setMaking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase();
     return words ? all.filter((w) => w.name.toLowerCase().includes(words)) : all;
@@ -94,8 +106,19 @@ function Body({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "ti
     // A workspace that cannot read LifeOS is handed the notes: Start waits for them, for a while.
     if (!reads && detail === undefined && !gaveUp) return setWaiting(true);
     const notes = detail && detail !== "failed" ? detail.task.description : undefined;
-    onStart(codeThreadChip(task, notes, reads), { cwd: chosen.path, projectId: projectId || null });
-    close ? close(onClose) : onClose();
+    const about = codeThreadChip(task, notes, reads);
+    const begin = (at: { cwd: string; projectId: string | null }) => {
+      onStart(about, at);
+      close ? close(onClose) : onClose();
+    };
+    if (!chosen.open) return begin({ cwd: chosen.path, projectId: projectId || null });
+    // A place with no row yet is made first; one that could not be says why here, and the pick stays.
+    setFailed(null);
+    setMaking(true);
+    void Promise.resolve()
+      .then(chosen.open)
+      .then(begin, (error: unknown) => setFailed(dialogErrorWords(error) || `Couldn't start in ${chosen.name}`))
+      .finally(() => setMaking(false));
   };
   const go = useRef(start);
   go.current = start;
@@ -126,8 +149,8 @@ function Body({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "ti
           <InputGroup leading={<Search className="size-3.5" />}>
             <GroupInput
               value={query}
-              placeholder="Find a workspace"
-              aria-label="Workspace"
+              placeholder={layoutWords().repoIsProject ? "Find a project" : "Find a workspace"}
+              aria-label={layoutWords().repoIsProject ? "Project" : "Workspace"}
               spellCheck={false}
               autoComplete="off"
               autoCorrect="off"
@@ -136,18 +159,19 @@ function Body({ task, sector, onStart, onClose }: { task: Pick<Task, "_id" | "ti
               onKeyDown={onKey}
             />
           </InputGroup>
-          <WorkspaceList rows={shown} chosen={chosen} onChoose={choose} empty={all.length ? "No workspace matches" : layoutWords().noRepoToStartIn} />
+          <WorkspaceList rows={shown} chosen={chosen} onChoose={choose} empty={all.length ? (layoutWords().repoIsProject ? "No matches" : "No workspace matches") : layoutWords().noRepoToStartIn} />
         </div>
         {chosen?.projects.length ? (
           <Field label="Project">
             <ChoiceSelect label="Project" value={projectId} onChange={setProjectPick} options={[{ value: "", label: "None" }, ...chosen.projects.map((p) => ({ value: p.id, label: p.name }))]} />
           </Field>
         ) : null}
+        <ErrorLine error={failed} />
       </ModalBody>
       {/* Only Start spins while it waits for the notes: Cancel stays live, so he can leave without waiting. */}
       <DialogFooter onCancel={onClose}>
-        <Button data-dialog-confirm type="submit" disabled={!chosen || waiting}>
-          <BusyLabel busy={waiting} label="Start" />
+        <Button data-dialog-confirm type="submit" disabled={!chosen || waiting || making}>
+          <BusyLabel busy={waiting || making} label="Start" />
         </Button>
       </DialogFooter>
     </form>
@@ -170,7 +194,7 @@ function WorkspaceList({ rows, chosen, onChoose, empty }: { rows: CodeWorkspace[
     <div
       ref={lockOverscroll}
       role="listbox"
-      aria-label="Workspaces"
+      aria-label={layoutWords().repoIsProject ? "Projects" : "Workspaces"}
       className="max-h-[196px] overflow-x-hidden overflow-y-auto overscroll-none [--scrollbar-inset:var(--radius-lg)]"
     >
       {rows.map((w) => {
@@ -189,7 +213,7 @@ function WorkspaceList({ rows, chosen, onChoose, empty }: { rows: CodeWorkspace[
             onClick={() => onChoose(w)}
             className={cn("flex w-full cursor-default items-center rounded-lg text-left", MENU_ROW, picked ? "bg-muted" : ROW_PRESS)}
           >
-            <WorkspaceGlyph logoPath={look.logoPath} mascotName={look.mascotName} color={look.color} projectKey={key} workspaceId={w.id} className="size-3.5 shrink-0" mascotClassName="size-3 shrink-0" />
+            {w.mark ?? <WorkspaceGlyph logoPath={look.logoPath} mascotName={look.mascotName} color={look.color} projectKey={key} workspaceId={w.id} className="size-3.5 shrink-0" mascotClassName="size-3 shrink-0" />}
             <span className="min-w-0 flex-1 truncate">{w.name}</span>
             {host ? <span className="shrink-0 text-xs text-muted-foreground">{host}</span> : null}
           </div>

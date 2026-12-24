@@ -1,3 +1,6 @@
+import { sessionStore } from "../../../lib/tcserver/store";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { shownProject } from "../project/shown";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CATALOG, type ProviderId } from "@server/shared/catalog";
@@ -39,6 +42,14 @@ export function matching(rows: RecordRow[], query: string) {
       .toLowerCase();
     return terms.every((word) => text.includes(word));
   });
+}
+
+/** The project a notice's thread is in, by this window's own rows: the host's page names the row under a repo. */
+function projectNow(identity: FramePorts["identity"], row: RecordRow): string | null {
+  const thread = sessionStore.metaOf(row.sessionId);
+  const { projects } = workspaceStore.getSnapshot();
+  const filed = thread?.projectId ? projects.find((each) => each.id === thread.projectId && each.environmentId === thread.environmentId) : undefined;
+  return shownProject(identity, filed) ?? null;
 }
 
 function Result({ row, visit }: { row: HistoryItem; visit: () => void }) {
@@ -125,9 +136,10 @@ function HistoryView({ hidden, close, open, ports }: {
   const results = useMemo(() => {
     return matching(history.rows.map(row => {
       const place = places.get(threadKey(row));
-      return place ? { ...row, ...place, workspace: place.label } : row;
+      const project = projectNow(ports.identity, row);
+      return place ? { ...row, ...place, workspace: place.label, project } : { ...row, project };
     }), query);
-  }, [history.rows, query, places]);
+  }, [history.rows, query, places, ports.identity]);
   const pending = history.hosts.some((h) => h.state === "loading");
 
   const available = history.hosts.some((h) => h.state === "online");

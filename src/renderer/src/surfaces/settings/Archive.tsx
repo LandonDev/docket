@@ -10,6 +10,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 import { Input } from "../../components/ui/input";
 import { LOCAL_ENVIRONMENT_ID, registry, useEnvironments } from "../../lib/connection";
+import { projectLabel } from "../../lib/projectLabel";
 import { prettyCwd, projectName } from "../../lib/paths";
 import { loadArchivedProjects, looksLikeProject, subscribeArchivedProjects, type ArchivedProject } from "../../lib/recents";
 import { HARNESS_TITLE, sessionDisplayTitle } from "../../lib/session";
@@ -124,7 +125,8 @@ export function ArchivePage({
   const { threads, reads, retry } = useArchivedThreads();
   const names = useComputerNames();
   const projects = useProjects();
-  const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
+  const workspaces = useWorkspaces();
+  const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, projectLabel(project, workspaces)])), [projects, workspaces]);
   const nameOf = (meta: SessionMeta): string => (meta.projectId ? projectNames.get(meta.projectId) : undefined) ?? (looksLikeProject(meta.cwd) ? projectName(meta.cwd) : "");
   const archived = threads.filter((meta) => !gone.has(meta.id));
   // A row names its computer only where the rows differ: with every thread on one computer, none says it.

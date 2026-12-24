@@ -233,7 +233,7 @@ import {
 import { batchContext } from './batchContext'
 import { batchToolsFor, computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
-import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
+import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, jobWorktree, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
 import type { ArchiveResult } from '@shared/contract'
 import { MasterArchive, type ArchiveOptions } from './masterArchive'
@@ -283,6 +283,7 @@ import {
   type ProjectLinkFacts,
   type ProjectSettingsBundle
 } from '@shared/projectLinks'
+import { NO_WORKTREE } from '@shared/ownWorktree'
 
 import { THREAD_TITLES, isPlaceholderTitle as isPlaceholderTitleText } from '@shared/placeholderTitles'
 import { looksRowKey } from '@shared/looks'
@@ -1145,6 +1146,9 @@ type PlainPick = WorkspaceMeta | 'every' | 'reviewed' | null
 const namesOf = (jobs: readonly WorkspaceMeta[]): string | null => (jobs.length ? listed(jobs.map((job) => job.name)) : null)
 /** A pick as the store keeps it (`session_job`); null: nothing to keep. */
 const recordOf = (pick: PlainPick): string | null => (!pick || pick === 'reviewed' ? null : pick === 'every' ? EVERY_JOB : pick.id)
+
+/** The setting that keeps what a thread's own worktree was made from, so a lost folder is made again (`ensureCwd`). */
+const OWN_WORKTREE = 'thread-worktree:'
 
 export class SessionRegistry {
   resourceHost?:()=>Promise<import('./work/resources/host').ResourceHost>
@@ -6293,10 +6297,19 @@ export class SessionRegistry {
     if (!stamp && linkFrom?.by === 'thread' && (!params.parentId || !this.store.getSession(params.parentId))) {
       // The branch it lands is this one alone (work/links/rule.ts `linkBranch`: `tc/link-<id>`).
       const base = project?.cwd ?? workspace?.path
-      const own = base ? await linkWorktreeFor(base, project?.branch ?? null, `link-${id}`) : null
+      const own = base ? await jobWorktree(base, project?.branch ?? null, `link-${id}`, params.worktree) : null
       if (!own && project) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the project branch, and ${project.name} is not a git checkout with one; nothing was started.`)
       if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the workspace's default branch, and ${workspace?.name ?? 'its workspace'} is not a git checkout with one; nothing was started.`)
       cwd = own
+    }
+    // A worktree of the thread's own that is no job's: the checkout is made here and no project row with it
+    // (docs/agents/one-docket.md "A thread's own worktree").
+    else if (!stamp && params.worktree && !internal.cwd && !(params.parentId && this.store.getSession(params.parentId))) {
+      const repo = workspace ?? this.store.listWorkspaces().find((w) => w.id === project?.workspaceId)
+      if (!repo) throw new Error(`${NO_WORKTREE}: the thread names no repo`)
+      const made = await this.ownWorktree(repo, params.worktree)
+      cwd = made.cwd
+      this.store.setSetting(OWN_WORKTREE + id, JSON.stringify({ name: params.worktree.name, branch: made.branch }))
     }
     // The project row names the shared checkout. A child stays in its parent's private tree.
     const parentHere = params.parentId ? this.store.getSession(params.parentId) : null
@@ -10470,7 +10483,26 @@ export class SessionRegistry {
         )
       }
     }
+    const own = this.store.getSetting(OWN_WORKTREE + meta.id)
+    const repo = own && this.store.listWorkspaces().find((w) => w.id === (project?.workspaceId ?? meta.workspaceId))
+    if (own && repo) {
+      const again = await this.ownWorktree(repo, JSON.parse(own) as { name: string; branch: string })
+      if (again.cwd === meta.cwd) return
+      throw new Error(`this thread's folder is gone, and its branch ${again.branch} is checked out at ${again.cwd}`)
+    }
     throw new Error(`this thread's folder no longer exists: ${meta.cwd}`)
+  }
+
+  /** A checkout for one thread, on a branch it opens or makes: git's worktree alone, never a project. */
+  private async ownWorktree(repo: WorkspaceMeta, ask: { name: string; branch?: string; baseRef?: string }): Promise<{ cwd: string; branch: string }> {
+    if (!repo.git) throw new Error(`${NO_WORKTREE}: worktree projects need a git workspace`)
+    try {
+      const made = await addProjectWorktree(repo.path, ask.name, { ...(ask.branch ? { branch: ask.branch } : {}), ...(ask.baseRef ? { baseRef: ask.baseRef } : {}) })
+      void sharePackages(repo.path, made.cwd)
+      return made
+    } catch (err) {
+      throw new Error(`${NO_WORKTREE}: ${(err as { stderr?: string }).stderr?.trim() || (err instanceof Error ? err.message : String(err))}`)
+    }
   }
 
   /** A thread whose tree's root is marked and works in a checkout his code threads share (a workspace's or a project's

@@ -214,6 +214,10 @@ export const CreateSessionParams = z.object({
     kind: z.enum(MAIL_CHAT_KINDS),
     mailThreadId: z.string().min(1).max(64).optional()
   }).optional(),
+  /** The thread runs in a git worktree of its own, cut from its repo: a checkout of the thread's, never a project
+   *  (`create.worktree`, HOST_FEATURES). `branch` is opened, or made from `baseRef`; with none, `name` names one. A job's
+   *  thread has a worktree and a branch of its own in any case: these say what it is cut from. */
+  worktree: z.object({ name: z.string().min(1).max(300), branch: z.string().max(300).optional(), baseRef: z.string().max(300).optional() }).optional(),
   /** `macBridge.thread.set`'s Mac: the thread takes that Mac's bridge before its first turn */
   bridge: z.object({ macPeer: z.string().min(1).max(200) }).optional(),
   /** `session.tune`'s speed, set before the first turn (a host whose hello lists `create.draft`, HOST_FEATURES) */

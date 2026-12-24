@@ -33,59 +33,41 @@ const projects = [
 ];
 const lifeos = [{ id: "lp_assign", name: "Assign", targetDate: null }, { id: "lp_new", name: "Never started", targetDate: null }];
 const input = (more: Partial<PlaceInput> = {}): PlaceInput => ({ tab, projects, lifeos, order: [], ...more });
-const words = (places: ReturnType<typeof placesOf>) => places.map(p => (p.head ? p.name : `  ${p.name}`) + (p.only ? ` (${p.only})` : ""));
+const words = (places: ReturnType<typeof placesOf>) => places.map(p => p.name);
 
 describe("the places a new thread can start in", () => {
-  it("lists the job, its projects and every linked repo's, each once, threads or none", () => {
-    expect(words(placesOf(input()))).toEqual([
-      "Lab", "  Assign", "  Never started",
-      "game", "  Shaders", "  Update 9", "  Update 41",
-      "site (Alpha)", "tool", "empty",
-    ]);
+  it("lists no project, then every project of the job once: LifeOS's and each linked repo, with no row under a repo", () => {
+    const places = placesOf(input());
+    expect(words(places)).toEqual(["No project", "Assign", "Never started", "game", "site", "tool", "empty"]);
+    expect(places.map(p => p.group.kind)).toEqual(["job", "job", "job", "code", "code", "code", "code"]);
   });
 
   it("keeps the side column's order, and what it does not hold after it, as linked", () => {
-    const heads = placesOf(input({ order: ["code:wl_tool", "job:lab"] })).filter(p => p.head).map(p => p.name);
-    expect(heads).toEqual(["tool", "Lab", "game", "site", "empty"]);
+    expect(words(placesOf(input({ order: ["code:wl_tool", "job:lab"] })))).toEqual(["No project", "tool", "Assign", "Never started", "game", "site", "empty"]);
   });
 
-  it("puts a repo's projects in the column's order where he reads the job by project", () => {
-    const rank = (p: ProjectMeta) => ({ u41: 0, u9: 1 })[p.id];
-    expect(words(placesOf(input({ rank }))).slice(3, 7)).toEqual(["game", "  Update 41", "  Update 9", "  Shaders"]);
-  });
-
-  it("sends a draft to the copy on the job's home computer, and a project with no thread yet to be made", () => {
+  it("sends a draft to the repo itself on the job's home computer, and a project with no thread yet to be made", () => {
     const places = placesOf(input());
     const to = (name: string) => places.find(p => p.name === name)!.to;
-    expect(to("Lab")).toEqual({ environmentId: "box", projectId: null, workspaceId: "lab", cwd: "/box/lab" });
-    expect(to("Update 41")).toEqual({ environmentId: "box", projectId: "u41", workspaceId: "game", cwd: "/box/game" });
-    expect(to("Update 9")).toMatchObject({ projectId: "u9", cwd: "/box/trees/u9" });
-    expect(to("Shaders")).toMatchObject({ environmentId: "mac", projectId: "mac-only" });
-    expect(to("site")).toMatchObject({ projectId: "alpha" });
+    expect(to("No project")).toEqual({ environmentId: "box", projectId: null, workspaceId: "lab", cwd: "/box/lab" });
+    expect(to("game")).toEqual({ environmentId: "box", projectId: null, workspaceId: "game", cwd: "/box/game" });
     expect(to("empty")).toEqual({ environmentId: "mac", projectId: null, workspaceId: "empty", cwd: "/mac/empty" });
     expect(to("Never started")).toEqual({ lifeosProjectId: "lp_new" });
   });
 
-  it("knows the place of a draft on any computer's copy", () => {
+  it("knows a draft in any row under a repo, on any computer, as the repo's", () => {
     const at = (environmentId: string, workspaceId: string | null, projectId: string | null) =>
       placesOf(input()).find(p => p.rows.includes(rowKey({ environmentId, workspaceId, projectId })))?.name;
-    expect(at("mac", "game-mac", "u41-mac")).toBe("Update 41");
+    for (const [env, id] of [["mac", "u41-mac"], ["box", "u41"], ["box", "u9"], ["mac", "mac-only"], ["box", "old"]] as const) expect(at(env, null, id)).toBe("game");
     expect(at("mac", "game-mac", null)).toBe("game");
     expect(at("box", "site", null)).toBe("site");
-    expect(at("mac", "lab-copy", null)).toBe("Lab");
+    expect(at("mac", "lab-copy", null)).toBe("No project");
   });
 
-  it("lists a LifeOS project once when its row lives in a repo of the job", () => {
-    const filed = projects.map(p => (p.id === "u9" ? { ...p, lifeosProjectId: "lp_new" } : p));
-    expect(words(placesOf(input({ projects: filed })))).not.toContain("  Never started");
-  });
-
-  it("finds by the place's name or its repo's, a name that begins with the words first", () => {
+  it("finds by the project's name, one that begins with the words first, and no project by the job's name too", () => {
     const places = placesOf(input());
-    expect(findPlaces(places, "up").map(p => p.name)).toEqual(["Update 9", "Update 41"]);
-    expect(findPlaces(places, "game 41").map(p => p.name)).toEqual(["Update 41"]);
-    expect(findPlaces(places, "alpha").map(p => p.name)).toEqual(["site"]);
-    expect(findPlaces(places, "s").map(p => p.name).slice(0, 2)).toEqual(["Shaders", "site"]);
-    expect(findPlaces(places, "zzz")).toEqual([]);
+    expect(findPlaces(places, "up")).toEqual([]);
+    expect(findPlaces(places, "lab").map(p => p.name)).toEqual(["No project"]);
+    expect(findPlaces(places, "s").map(p => p.name)).toEqual(["site", "Assign", "Never started"]);
   });
 });

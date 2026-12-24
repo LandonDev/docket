@@ -1,3 +1,4 @@
+import { projectLabel } from "../lib/projectLabel";
 import { useEffect, useState } from "react";
 import type { ReviewSettings } from "@server/shared/review";
 import { loadReviewScope, ReviewFields, ReviewSkeleton, saveReviewSettings, useReviewScope, type ReviewRow } from "../chrome/ReviewFields";
@@ -87,7 +88,7 @@ export function useOwnReviewProjects(): {
   pending: boolean;
   retry: () => void;
 } {
-  const { projects } = useWorkspaceCatalog();
+  const { projects, workspaces } = useWorkspaceCatalog();
   const [own, setOwn] = useState<readonly OwnReview[]>([]);
   const [unread, setUnread] = useState<readonly { project: ProjectMeta; error: string }[]>([]);
   const [pending, setPending] = useState(true);
@@ -115,7 +116,9 @@ export function useOwnReviewProjects(): {
     // Asked again when the list of projects changes, and on Retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids, attempt]);
-  return { own, unread, pending, retry: () => setAttempt((n) => n + 1) };
+  // A row under a repo is named by the repo where that is the project.
+  const named = (project: ProjectMeta): ProjectMeta => ({ ...project, name: projectLabel(project, workspaces) });
+  return { own: own.map((o) => ({ ...o, project: named(o.project) })), unread: unread.map((u) => ({ ...u, project: named(u.project) })), pending, retry: () => setAttempt((n) => n + 1) };
 }
 
 /** The open row's line: which projects have reviews off, then which keep a set of their own with reviews on. */

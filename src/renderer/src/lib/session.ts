@@ -365,6 +365,12 @@ export function shownRuntimeMode(mode: RuntimeMode): RuntimeMode {
 
 export { RUNTIME_MODE_LABEL, RUNTIME_MODE_HINT } from "./tcserver/access";
 
+/** `ask` is `session.create`'s `worktree`; `run` holds the create: his progress line, his words for a failure, his pick kept until it lands. */
+export type DraftWorktree = {
+  ask: { name: string; branch?: string; baseRef?: string };
+  run<T>(create: () => Promise<T>): Promise<T>;
+};
+
 export type Session = {
   id: string;
   /** The environment (host) this thread lives on: `local`, `web`, or a saved host's id. */
@@ -403,6 +409,8 @@ export type Session = {
   branch?: string;
   /** Extra git worktree from the old session-branch feature. Unused. */
   worktreeCwd?: string;
+  /** The worktree this send's create makes for the thread (`WorkspacePolicy.prepare`'s answer); never stored. */
+  draftWorktree?: DraftWorktree;
   /** One-shot composer text when opening a session from Inbox. */
   composerSeed?: string;
   /** Inbox issue/PR chip shown above the composer. In-memory, one-shot. */

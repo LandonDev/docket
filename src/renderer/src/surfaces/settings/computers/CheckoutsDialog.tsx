@@ -1,3 +1,4 @@
+import { layoutWords } from "../../../lib/layoutWords";
 import { useState } from "react";
 import { checkoutLines, checkoutWords, cloneBlock, verbWords, withPick, type CheckoutProject, type CheckoutsList } from "@server/shared/checkouts";
 import type { CloneAllResult } from "@server/shared/wireSchemas";
@@ -42,10 +43,12 @@ function CheckoutsBody({ list, environmentId, onList }: { list: CheckoutsList; e
   // A key without the right sees the lines alone: the pick needs admin here, Clone and Pull operate there.
   const may = { pick: useHost(LOCAL_ENVIRONMENT_ID).may("checkouts.pick.set"), act: useHost(environmentId).may("checkouts.pull") };
   const link = registry.primary();
-  const pick = async (project: string, on: boolean): Promise<void> => {
+  // One line a repo where the repo is the project: its switch is every row's under it.
+  const lines = layoutWords().repoIsProject ? byRepo(view.lines) : view.lines.map((line) => ({ ...line, ids: [line.project.projectLinkId] }));
+  const pick = async (ids: readonly string[], on: boolean): Promise<void> => {
     setError(null);
     try {
-      onList(await link.request<CheckoutsList>("checkouts.pick.set", { host: environmentId, projects: withPick(list, environmentId, project, on) }));
+      onList(await link.request<CheckoutsList>("checkouts.pick.set", { host: environmentId, projects: picked(list, environmentId, ids, on) }));
     } catch (err) {
       setError(refusalWords(err));
       throw err;
@@ -67,14 +70,14 @@ function CheckoutsBody({ list, environmentId, onList }: { list: CheckoutsList; e
   return (
     <>
       <ModalBody className="gap-0 py-2">
-        {view.lines.map((line) => (
+        {lines.map((line) => (
           <PageRow
             key={line.project.projectLinkId}
             data-checkout={line.project.projectLinkId}
             title={<span className="block truncate">{line.project.name}</span>}
             description={fact ? checkoutWords(line.row, cloneBlock(line.project)) : "Not read yet"}
           >
-            <SettingSwitch label={`Keep ${line.project.name} here`} on={line.kept} disabled={busy !== null || !may.pick} onChange={(on) => pick(line.project.projectLinkId, on)} />
+            <SettingSwitch label={`Keep ${line.project.name} here`} on={line.kept} disabled={busy !== null || !may.pick} onChange={(on) => pick(line.ids, on)} />
           </PageRow>
         ))}
         {error ? (
@@ -100,6 +103,21 @@ function CheckoutsBody({ list, environmentId, onList }: { list: CheckoutsList; e
     </>
   );
 }
+
+type Line = ReturnType<typeof checkoutLines>["lines"][number];
+/** The lines of one repo as one, by its folder's name: the row at its root speaks for it. */
+function byRepo(lines: readonly Line[]): (Line & { ids: string[] })[] {
+  const repos = new Map<string, Line[]>();
+  for (const line of lines) repos.set(line.project.workspaceLinkId, [...(repos.get(line.project.workspaceLinkId) ?? []), line]);
+  return [...repos.values()].map((rows) => {
+    const lead = rows.find((r) => r.row && r.project.mode === "local") ?? rows.find((r) => r.row) ?? rows[0]!;
+    const name = lead.project.callerWorkspacePath.split(/[\\/]+/).filter(Boolean).at(-1) ?? lead.project.name;
+    return { ...lead, project: { ...lead.project, name }, kept: rows.some((r) => r.kept), ids: rows.map((r) => r.project.projectLinkId) };
+  });
+}
+
+const picked = (list: CheckoutsList, host: string, ids: readonly string[], on: boolean): string[] =>
+  ids.reduce((at, id) => ({ ...at, picks: { ...at.picks, [host]: withPick(at, host, id, on) } }), list).picks[host] ?? [];
 
 /** Clone there the picked projects it lacks; null when each was made, else the notes of those that were not. */
 async function cloneThere(environmentId: string, projects: CheckoutProject[]): Promise<string | null> {

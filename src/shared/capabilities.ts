@@ -42,7 +42,8 @@ export const CONTRACT_VERSION = 1
  *  that names it. `create.steps`: `session.create` runs a draft's first-send steps itself (`items`, `mailAdopt`,
  *  `bridge`, the first message's `attachments`), which an older host would drop unread. `create.draft`: it also runs an
  *  ordinary draft's first send whole, the draft's speed (`tune`) and its message (`send`) as their own requests, last
- *  (createSteps.ts). `defaults.list`: every
+ *  (createSteps.ts). `create.worktree`: it makes a new thread's own worktree in the create (`worktree`), with no row
+ *  under the repo; an older one would drop the pick unread and run in the repo's folder. `defaults.list`: every
  *  scope's thread defaults in one ask. The `rulesSync.*` features let a follower
  *  move its global Plans or Reviews settings to the box. `ask`: a message
  *  marked as a question (`ask` on `session.send` and `queue.add`) is wrapped
@@ -82,7 +83,7 @@ export const CONTRACT_VERSION = 1
  *  `resources.made`: it answers `resources.made.list`, the Resources tab's read (contract-resources-made.ts).
  *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
  *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.recipes', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'rules.askPlan', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.trial', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, JOB_ADOPT_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'reviews.history', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made', 'askList'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'create.worktree', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.recipes', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'rules.askPlan', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.trial', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, JOB_ADOPT_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'reviews.history', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made', 'askList'] as const
 export { SECTOR_DIRECTORY_FEATURE } from './sectorFeature'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */

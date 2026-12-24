@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
-import { draftPlacePort, type DraftPlaceSeatProps, type DraftWhereProps } from "../../../lib/draftPlacePort";
+import { draftPlacePort, type DraftPlaceSeatProps, type DraftWhereProps, type TaskPlacesProps } from "../../../lib/draftPlacePort";
 import { defineChunk, preloadWhenIdle, settled } from "../../../lib/lazyChunk";
 import { tagRendererError } from "../../../lib/rendererErrors";
 import { worktreeRepo } from "./worktreeRepo";
@@ -10,6 +10,8 @@ const worktree = defineChunk("worktree", () => import("./WorktreeControl"));
  *  so in the row and is asked for again at the next draft (lib/lazyChunk.ts). */
 const place = defineChunk("placeControl", () => import("./PlaceControl"));
 const Where: ComponentType<DraftWhereProps> = place.surface("PlaceControl", <span className="h-6 min-w-0" />);
+
+const TaskPlaces: ComponentType<TaskPlacesProps> = place.surface("TaskPlaces", null);
 
 const makeLazy = (): LazyExoticComponent<ComponentType<DraftPlaceSeatProps>> =>
   lazy(() => {
@@ -67,10 +69,12 @@ export const warmWorktreeChunk = (): void => {
 export function bindWorktreeSeat(): () => void {
   draftPlacePort.Where = Where;
   draftPlacePort.Seat = DraftSeat;
+  draftPlacePort.TaskPlaces = TaskPlaces;
   draftPlacePort.folderOf = (sessionId) => worktreeRepo(sessionId)?.path;
   return () => {
     draftPlacePort.Where = null;
     draftPlacePort.Seat = null;
+    draftPlacePort.TaskPlaces = null;
     draftPlacePort.folderOf = null;
   };
 }

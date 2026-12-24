@@ -63,10 +63,10 @@ export function CodeSection({ model, jobKey, onAdded, row, showAdd = true, custo
   const target = code.find((c) => c.key === removing);
   const clear = () => setRemoving(null);
   return (
-    <section className="shrink-0" aria-label="Repos">
-      <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Repos</h3>
+    <section className="shrink-0" aria-label="Projects">
+      <h3 className="mb-1 px-1 text-xs font-medium text-muted-foreground">Projects</h3>
       {state === "loading" ? (
-        <Bones label="Loading repos">
+        <Bones label="Loading projects">
           <RepoRow label="Repository" />
           <RepoRow label="Project files" />
         </Bones>

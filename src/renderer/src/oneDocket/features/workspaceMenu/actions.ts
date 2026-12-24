@@ -1,3 +1,5 @@
+import { applied } from "../projects/filing";
+import { listed } from "../projects/store";
 import { Archive, Folder, FolderOpen, Layers, ListChecks, Palette, Pencil, Plus, Trash2, Ungroup } from "../../../chrome/icons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../../chrome/hostOffline";
@@ -133,10 +135,11 @@ export function hasWorkspaceActions(tab: WorkspaceTab, model: WorkspaceLinks) {
 
 export type DialogAction = "rename" | "customize" | "delete" | "detach" | "add-code" | "projects";
 
-/** Whether this window may read the job's project list from its home: the door to Review projects shows on that. */
+/** Whether Review projects has a door: only for a job he once applied a list for, whose column still reads by it. The
+ *  sheet lists the rows under each repo, a level the app no longer has (docs/agents/one-docket.md "A repo is one project"). */
 export function reviewsProjects(tab: WorkspaceTab) {
   const home = tab.job?.home;
-  return !!home && registry.holds(home.environmentId) && linkMay(home.environmentId, "work.projects.propose");
+  return !!home && applied(listed(tab.job!.key).list) && registry.holds(home.environmentId) && linkMay(home.environmentId, "work.projects.propose");
 }
 /** `choosing`: Add code opens on the folder dialog. */
 export type Intent = { action: DialogAction; group: WorkspaceGroup; tab: WorkspaceTab; choosing?: boolean };
@@ -208,7 +211,7 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
     { kind: "item", id: "projects", label: "Review projects…", icon: Layers },
   ], tab.job?.home && !hostsHeld([tab.job.home.environmentId]) ? null : unavailable));
   if (tab.job && (tab.code.length || model.state(tab.job) !== "readonly")) {
-    rows.push({ kind: "sep" }, { kind: "label", label: "Repos" });
+    rows.push({ kind: "sep" }, { kind: "label", label: "Projects" });
     for (const code of tab.code) {
       const items = nestedRows(verbs(tab, model, code, "nested", order, canCustomize, active), code);
       rows.push({ kind: "sub", label: code.label, icon: Folder, id: code.key, items, disabled: !items.length,

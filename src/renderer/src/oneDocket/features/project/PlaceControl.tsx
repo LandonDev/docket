@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ROW_CONTROL } from "../../../chrome/composerRow";
-import { ChevronDown, ChevronRight } from "../../../chrome/icons";
+import { Briefcase, ChevronDown, ChevronRight } from "../../../chrome/icons";
 import { LazyPopover } from "../../../chrome/menuRows";
 import { Region } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
@@ -8,7 +8,8 @@ import { Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearch, Co
 import { Spinner } from "../../../components/ui/spinner";
 import { loadToast } from "../../../components/ui/toaster";
 import { cn } from "../../../lib/cn";
-import type { DraftWhereProps } from "../../../lib/draftPlacePort";
+import type { DraftWhereProps, TaskPlacesProps } from "../../../lib/draftPlacePort";
+import type { CodeWorkspace } from "../../../work/tasks/codeThread";
 import { layoutWords } from "../../../lib/layoutWords";
 import type { DraftPlace } from "../../../lib/projectDrafts";
 import { sessionStore } from "../../../lib/tcserver/store";
@@ -19,11 +20,8 @@ import { shownRail } from "../../frame/shownRail";
 import type { WorkspaceTab } from "../../identity";
 import { workspaceLayout } from "../layout";
 import { ProjectMark } from "../layout/ProjectMark";
-import { projectSide } from "../projects/side";
-import { applied } from "../projects/filing";
-import { listed, subscribe as subscribeProjects } from "../projects/store";
 import { useHostProjects } from "./hostProjects";
-import { columnRank, destinationOf, hostName, keepJob } from "./placePick";
+import { destinationOf, hostName, keepJob } from "./placePick";
 import { findPlaces, placesOf, rowKey, type ThreadPlace } from "./places";
 import { placesPolicy } from "./start";
 
@@ -47,8 +45,9 @@ export function offeredTabs(tabs: readonly WorkspaceTab[], rail: readonly string
 
 /**
  * Where a new thread files, on every draft of One Docket (docs/agents/one-docket.md "Where a new thread files"): the
- * job, its projects and its linked repos with theirs, threads or none, in the side column's order, with a field that
- * filters when they are many; and the other jobs, whose places show the same way. A pick moves the unsent draft whole.
+ * job's projects in one list, LifeOS's and its linked repos alike, threads or none, in the side column's order, with a
+ * field that filters when they are many; no project; and the other jobs, whose places show the same way. A pick moves
+ * the unsent draft whole.
  */
 export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling, onClose }: DraftWhereProps) {
   // One string, so a push that moves anything else of the draft renders nothing here. The tab is read in the snapshot,
@@ -71,16 +70,12 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
   const [view, setView] = useState<string | null>(null);
   const others = view === "others" || (!own && !view);
   const shown = others ? undefined : view ? tabs.find(tab => tab.key === view) ?? own : own;
-  const side = useSyncExternalStore(projectSide.subscribe, () => (shown ? projectSide.get(shown.key) : undefined));
 
   const jobHome = (shown ?? own)?.job?.home;
   // Asked as the menu opens on the job: a pick is all it is for.
   const { rows: lifeos, reading, failed } = useHostProjects(jobHome, open && !others);
-  // The list he applied, where he reads the job by project: its order is the column's.
-  const list = useSyncExternalStore(subscribeProjects, () => (shown?.job ? listed(shown.job.key).list : null));
-  const rank = policy && side && applied(list) ? columnRank(list, side.order, projects, policy.identity) : undefined;
   const placesIn = (tab: WorkspaceTab | undefined) =>
-    tab ? placesOf({ tab, projects, lifeos: lifeos ?? NONE, order: layout.side?.(tab.key).order ?? NONE, rank }) : NONE;
+    tab ? placesOf({ tab, projects, lifeos: lifeos ?? NONE, order: layout.side?.(tab.key).order ?? NONE }) : NONE;
   const places = placesIn(shown);
   const home = shown === own ? places : placesIn(own);
   const key = rowKey({ environmentId, workspaceId, projectId });
@@ -104,7 +99,7 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
       ];
   const chosen = items.find(item => (item.kind === "place" ? item.place.key === current?.key && shown === own : item.kind === "tab" && item.tab === own)) ?? null;
   const field = (others ? offered : places).length > SCAN || !!query;
-  // LifeOS's projects land under the job's own rows.
+  // LifeOS's projects land after the job's own rows.
   const awaited = !lifeos && (reading || failed);
   const lastOwn = awaited && !query.trim() ? places.findLast(place => place.group === shown?.job)?.key : undefined;
 
@@ -137,10 +132,10 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
       .finally(() => setMaking(null));
   };
 
-  // A draft in a project the list no longer holds (archived since) is still named by it.
+  // A draft in a project the list no longer holds (finished since) is still named by it.
   const lost = projectId && !current ? projects.find(p => p.id === projectId && p.environmentId === environmentId)?.name : undefined;
   const lead = own ? current?.group.label ?? own.label : work ? layoutWords().chats : "Chats";
-  const name = making ?? (current && !current.head ? current.name : lost);
+  const name = making ?? (current?.group.kind === "job" && !current.loose ? current.name : lost);
   const group = current?.group ?? own?.job ?? own?.code[0];
   const trigger = (
     <Button
@@ -152,7 +147,7 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
       className={cn("min-w-0 shrink disabled:opacity-100", ROW_CONTROL)}
     >
       {group ? <ProjectMark group={group} size="sm" className="-mx-0.5" /> : null}
-      {/* Short of room, the job or repo gives way before the project it leads does. */}
+      {/* Short of room, the job gives way before its project does. */}
       <span className={cn("flex min-w-0 items-center", name && "@max-[40rem]/draft-row:hidden")}>
         <span className="truncate">{lead}</span>
         {name ? <ChevronRight aria-hidden className="ms-1 size-3 shrink-0" /> : null}
@@ -211,7 +206,7 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
           <ComboboxEmpty>No matches</ComboboxEmpty>
           <ComboboxList aria-label={others ? "Jobs" : `Places in ${shown?.label ?? ""}`}>
             {(item: Item) => (
-              <PlaceItem key={item.key} item={item} searching={!!query.trim()} after={item.key !== lastOwn ? undefined : failed ? "failed" : "reading"} onPick={() => choose(item)} />
+              <PlaceItem key={item.key} item={item} after={item.key !== lastOwn ? undefined : failed ? "failed" : "reading"} onPick={() => choose(item)} />
             )}
           </ComboboxList>
         </Combobox>
@@ -221,12 +216,36 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
   );
 }
 
+/** A place's mark: a repo's own image, the Projects view's for any other project, the job's for none. */
+const PlaceMark = ({ place }: { place: ThreadPlace }) =>
+  place.group.kind === "job" && !place.loose ? <Briefcase aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : <ProjectMark group={place.group} size="sm" className="-mx-0.5" />;
+
+/** Where a task's thread can start (work/tasks/CodeThreadDialog.tsx): this menu's list for the task's job, over the
+ *  dialog's own rows. A LifeOS project and a repo with no row yet are made at Start. */
+export function TaskPlaces({ sector, children }: TaskPlacesProps) {
+  const policy = useSyncExternalStore(onWorkspacePolicy, placesPolicy);
+  const { projects } = useWorkspaceCatalog();
+  const layout = useSyncExternalStore(workspaceLayout.subscribe, workspaceLayout.getSnapshot);
+  const tab = sector ? policy?.identity.tabs.find(each => each.job?.copies.some(w => w.sector === sector)) : undefined;
+  const { rows: lifeos, reading } = useHostProjects(tab?.job?.home, !!tab);
+  const places = tab ? placesOf({ tab, projects, lifeos: lifeos ?? NONE, order: layout.side?.(tab.key).order ?? NONE }) : NONE;
+  return (
+    <Region loading={!lifeos && reading} label="Loading projects" bones={children(places.map(place => rowOf(place, tab!, sector)))}>
+      {children(places.map(place => rowOf(place, tab!, sector)))}
+    </Region>
+  );
+}
+
+const rowOf = (place: ThreadPlace, tab: WorkspaceTab, sector: string | null): CodeWorkspace => ({
+  id: place.key, name: place.name, path: "", sector, projects: [], environmentId: tab.job?.home?.environmentId ?? "",
+  mark: <PlaceMark place={place} />, open: () => destinationOf(place, tab),
+});
+
 /** A line under a job's rows that is no row, on their text edge. */
 const UNDER = "flex min-h-7 items-center ps-[34px] pe-3 text-[13px] text-muted-foreground";
 
-/** A row: the job or repo with its mark, a project under it on the same text edge. While he searches a project says
- *  whose it is, since the row over it may be gone. */
-function PlaceItem({ item, searching, after, onPick }: { item: Item; searching: boolean; after?: "reading" | "failed"; onPick: () => void }) {
+/** A row: a project with its mark, a repo by its own image, any other by the Projects view's. */
+function PlaceItem({ item, after, onPick }: { item: Item; after?: "reading" | "failed"; onPick: () => void }) {
   if (item.kind === "others") return (
     <>
       <ComboboxSeparator />
@@ -237,15 +256,15 @@ function PlaceItem({ item, searching, after, onPick }: { item: Item; searching: 
     </>
   );
   const place = item.kind === "place" ? item.place : undefined;
-  const group = item.kind === "place" ? item.place.group : item.tab.job ?? item.tab.code[0];
+  const group = item.kind === "tab" ? item.tab.job ?? item.tab.code[0] : undefined;
   const name = item.kind === "place" ? item.place.name : item.tab.label;
-  const beside = item.kind === "tab" ? item.host : searching && !item.place.head ? item.place.group.label : item.place.only;
+  const host = item.kind === "tab" ? item.host : undefined;
   return (
     <>
       <ComboboxItem value={item} onClick={onPick}>
-        {group && (!place || place.head || searching) ? <ProjectMark group={group} size="sm" className="-mx-0.5" /> : <span aria-hidden className="w-3.5 shrink-0" />}
-        <span className={cn("min-w-0 flex-1 truncate", place?.leads && !searching && "font-medium")}>{name}</span>
-        {beside ? <span className="max-w-1/2 truncate text-muted-foreground">{beside}</span> : null}
+        {place ? <PlaceMark place={place} /> : group ? <ProjectMark group={group} size="sm" className="-mx-0.5" /> : null}
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {host ? <span className="max-w-1/2 truncate text-muted-foreground">{host}</span> : null}
       </ComboboxItem>
       {after ? (
         <Region loading={after === "reading"} label="Loading projects" bones={<p className={UNDER}>A project’s name</p>}>

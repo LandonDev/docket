@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import type { ContextChip } from "@shared/work";
+import type { DraftPlace } from "../../lib/projectDrafts";
 import type { RailItem } from "../../lib/linkedRail";
 import type { ProjectMeta, WorkspaceMeta } from "../../lib/tcserver/types";
 
@@ -17,6 +19,9 @@ export type CodeWorkspace = {
   sector: string | null;
   environmentId: string;
   projects: { id: string; name: string }[];
+  /** A layout's own row (lib/draftPlacePort.ts `TaskPlaces`): its mark, and where the draft goes, made first when it has no row. */
+  mark?: ReactNode;
+  open?: () => DraftPlace | Promise<DraftPlace>;
 };
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);

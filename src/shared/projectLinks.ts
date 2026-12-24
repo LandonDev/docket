@@ -204,7 +204,9 @@ export const EnsureLinkedArgsSchema = z.object({
   /** find the workspace by its link id or not at all: never make one (the linker's copies) */
   workspaceMustExist: z.boolean().optional(),
   /** with no checkout here, clone the workspace's GitHub repo into this host's work root first (D3) */
-  clone: z.boolean().optional()
+  clone: z.boolean().optional(),
+  /** The repo is the project: its row at the root stands for any project under it, and none is made beside that row. */
+  asRepo: z.boolean().optional()
 })
 export type EnsureLinkedArgs = z.infer<typeof EnsureLinkedArgsSchema>
 

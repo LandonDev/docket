@@ -76,22 +76,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("lists the job, its projects and its repos with theirs, and files the draft in one no thread lives in", async () => {
+it("lists the job's projects flat, a repo as one of them, and files the draft at the repo's root", async () => {
   mount();
   expect(trigger().textContent).toBe("lab");
   await open();
-  expect(rows()).toEqual(["lab", "Never started", "game", "Mods", ...Array.from({ length: 6 }, (_, i) => `Season ${i}`), "Update 41", "Another job"]);
-  await press("Update 41");
-  expect(filed).toEqual([{ environmentId: "box", projectId: "u41", workspaceId: "game", cwd: "/src/game" }]);
+  expect(rows()).toEqual(["No project", "Never started", "game", "Another job"]);
+  await press("game");
+  expect(filed).toEqual([{ environmentId: "box", projectId: null, workspaceId: "game", cwd: "/src/game" }]);
   expect(pinned("d1")).toBe("job:lab");
-  await waitFor(() => expect(trigger().textContent).toBe("gameUpdate 41"));
+  await waitFor(() => expect(trigger().textContent).toBe("game"));
 });
 
-it("filters by what he types, and says whose project a hit is", async () => {
+it("names a draft in an old row under a repo by the repo", async () => {
+  mount({ workspaceId: "game", projectId: "u41", cwd: "/src/game" });
+  expect(trigger().textContent).toBe("game");
+  await open();
+  expect(screen.getByRole("option", { name: "game" }).getAttribute("aria-selected")).toBe("true");
+});
+
+it("makes the repo's own row first where it has worktrees alone, and touches none it has", async () => {
+  const tree = { ...projects[0]!, id: "wt", mode: "worktree", cwd: "/trees/wt" } as ProjectMeta;
+  vi.mocked(workspaceStore.getSnapshot).mockReturnValue({ ...workspaceStore.getSnapshot(), projects: [tree] });
+  const request = vi.fn(async (method: string, params: never) => method === "project.create" ? { id: "root", cwd: "/src/game" } : lifeos.answer(params));
+  vi.mocked(registry.linkOf).mockReturnValue({ request } as never);
+  vi.spyOn(workspaceStore, "refresh").mockResolvedValue(undefined);
   mount();
   await open();
-  await act(async () => void fireEvent.change(screen.getByRole("combobox", { name: "Find a project" }), { target: { value: "upd" } }));
-  expect(rows()).toEqual(["Update 41game"]);
+  await press("game");
+  expect(request.mock.calls.filter(([method]) => method !== "work.projects.overview")).toEqual([["project.create", { workspaceId: "game", name: "game", mode: "local" }]]);
+  expect(filed).toEqual([{ environmentId: "box", projectId: "root", workspaceId: "game", cwd: "/src/game" }]);
+});
+
+it("filters by what he types", async () => {
+  mount();
+  await open();
+  await act(async () => void fireEvent.change(screen.getByRole("combobox", { name: "Find a project" }), { target: { value: "gam" } }));
+  expect(rows()).toEqual(["game"]);
   await act(async () => void fireEvent.change(screen.getByRole("combobox"), { target: { value: "nothing" } }));
   expect(screen.getByText("No matches")).toBeTruthy();
 });
@@ -102,10 +122,10 @@ it("shows the other jobs as the rail does, each once with no stand-in or archive
   await press("Another job");
   expect(rows()).toEqual(["team", "lab"]);
   await press("team");
-  expect(rows()).toEqual(["team", "siteAlpha", "Another job"]);
+  expect(rows()).toEqual(["No project", "site", "Another job"]);
   expect(filed).toEqual([]);
   await press(/^site/);
-  expect(filed).toEqual([{ environmentId: "box", projectId: "alpha", workspaceId: "site", cwd: "/src/site" }]);
+  expect(filed).toEqual([{ environmentId: "box", projectId: null, workspaceId: "site", cwd: "/src/site" }]);
   expect(pinned("d1")).toBe("job:team");
 });
 
@@ -135,7 +155,7 @@ it("says so when LifeOS did not answer, and still lists the rest", async () => {
   mount();
   await open();
   expect(await screen.findByText("LifeOS didn’t answer")).toBeTruthy();
-  expect(rows()).toContain("Update 41");
+  expect(rows()).toContain("game");
 });
 
 it("opens a chat outside every job on the jobs themselves", async () => {

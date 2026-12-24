@@ -145,13 +145,27 @@ export function ownCheckoutName(thread: { environmentId: string; projectId?: str
   return workspaces.find((w) => w.id === workspaceId && here(w))?.name ?? folderName(thread.cwd);
 }
 
+/** The worktree made for a code thread alone (`session.create` `worktree`), which no catalog row holds; none for a job's
+ *  thread, whose checkout the repo's pages follow, nor for a subagent. */
+export function ownTreeOf(id: string | null | undefined): string | undefined {
+  const meta = drawn && id ? sessionStore.metaOf(id) : null;
+  if (!meta?.cwd || meta.parentId || meta.scope === "work" || meta.linkFrom) return undefined;
+  const { projects, workspaces } = workspaceStore.getSnapshot();
+  const project = projects.find((p) => p.id === meta.projectId && p.environmentId === meta.environmentId);
+  const root = project?.cwd ?? workspaces.find((w) => w.id === meta.workspaceId && w.environmentId === meta.environmentId)?.path;
+  return root && root !== meta.cwd && /[\\/]\.temp-code[\\/]worktrees[\\/]/.test(meta.cwd) ? meta.cwd : undefined;
+}
+
 let index: { metas: readonly SessionMeta[]; checkouts: { cwd: string; environmentId: string; readOnly: boolean }[] } | null = null;
 /** The opened checkout a path lies in: its root, its host and whether it was opened to read. These worktrees are in no catalog, so only the threads name them. */
 export function openedCheckoutAt(path: string): { cwd: string; environmentId: string; readOnly: boolean } | undefined {
   if (!drawn) return undefined;
   const metas = sessionStore.metas();
   if (index?.metas !== metas)
-    index = { metas, checkouts: metas.flatMap((m) => openedReposOf(m).map((r) => ({ cwd: r.cwd, environmentId: m.environmentId, readOnly: r.mode === "read" }))) };
+    index = { metas, checkouts: metas.flatMap((m) => {
+      const own = ownTreeOf(m.id);
+      return [...openedReposOf(m).map((r) => ({ cwd: r.cwd, environmentId: m.environmentId, readOnly: r.mode === "read" })), ...(own ? [{ cwd: own, environmentId: m.environmentId, readOnly: false }] : [])];
+    }) };
   return index.checkouts.find((c) => inside(path, c.cwd));
 }
 

@@ -1,4 +1,5 @@
 import { projectThread } from "@shared/work/sessionScope";
+import { ownTreeOf } from "../../../lib/openedRepos";
 import { lazy, Suspense, useState } from "react";
 import { ArrowLeft } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
@@ -22,7 +23,7 @@ export type Checkout = { environmentId: string; workspaceId: string; cwd: string
 
 export function threadCheckout(repo: CodeGroup, id: string): Checkout | undefined {
   const meta = sessionStore.metaOf(id);
-  if (!meta?.cwd || !projectThread(meta)) return;
+  if (!meta?.cwd || !(projectThread(meta) || ownTreeOf(id))) return;
   const { environmentId, cwd } = meta;
   const workspaceId = meta.projectId ? workspaceStore.getSnapshot().projects.find(p =>
     p.id === meta.projectId && p.environmentId === environmentId && !p.archived)?.workspaceId : meta.workspaceId;

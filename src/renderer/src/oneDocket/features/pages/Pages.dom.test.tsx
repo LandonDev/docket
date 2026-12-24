@@ -410,7 +410,7 @@ it("mixes job pages and repo changes and only writes stars under the project", a
   const changes = button("Open Changes in Code");
   expect(changes.closest("li")?.contains(button("Remove Code"))).toBe(true);
   const section = changes.closest("section")!;
-  expect(section.getAttribute("aria-label")).toBe("Repos");
+  expect(section.getAttribute("aria-label")).toBe("Projects");
   expect(section.previousElementSibling?.querySelector("h3")?.textContent).toBe(job.name);
   expect(section.nextElementSibling?.querySelector("h3")?.textContent).toBe("All jobs");
   expect(screen.queryByText("Code", { selector: "li span" })).toBeNull();
@@ -657,7 +657,7 @@ it("opens project settings from Pages and reports another copy without a pretend
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(screen.getAllByText("Operations")).toHaveLength(1);
   expect(settings.textContent).toContain("Sector Purdue");
-  expect(screen.queryByRole("heading", { name: "Repos" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Projects" })).toBeNull();
   expect(settings.textContent).toContain("Lives on the box");
   expect(settings.textContent).not.toContain("Lives on Office");
   expect(settings.textContent).toContain("A second copy");

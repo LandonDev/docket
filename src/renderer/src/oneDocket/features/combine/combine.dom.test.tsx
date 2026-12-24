@@ -108,7 +108,7 @@ it("adds from either side, folds, undoes and removes on the home alone", async (
   expect(tabs()).toBe("code:wl_site,job:campus");
   await add(box, "job");
   // The Code section names each repo beside its own mark.
-  expect(document.querySelector('section[aria-label="Repos"] [data-project-mark="code:wl_site"]')).not.toBeNull();
+  expect(document.querySelector('section[aria-label="Projects"] [data-project-mark="code:wl_site"]')).not.toBeNull();
   expect(toast.mock.calls[0][0]).toBe("Added Site to Campus");
   toast.mock.calls[0][1].action.onClick();
   await reply(box, [], false);
@@ -174,7 +174,7 @@ it("describes read-only access on the repo list without a visible message or edi
   await reply(box, [grant]);
   expect(screen.queryByText("Add repo…")).toBeNull();
   expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
-  const section = within(screen.getByRole("region", { name: "Repos" }));
+  const section = within(screen.getByRole("region", { name: "Projects" }));
   const description = "You can only view repos in Campus.";
   expect(section.queryByText(description)).toBeNull();
   const list = section.getByRole("list");
@@ -446,7 +446,7 @@ const boxDown = { ...input, reachable: new Set(["local"]) };
 
 function expectOfflineProject() {
   expect(tabs()).toBe("job:campus");
-  const section = within(screen.getByRole("region", { name: "Repos" }));
+  const section = within(screen.getByRole("region", { name: "Projects" }));
   expect(section.getByText("Site")).toBeTruthy();
   expect(section.getByText("Campus is out of reach.")).toBeTruthy();
   expect(section.getByRole("button", { name: "Retry" })).toBeTruthy();

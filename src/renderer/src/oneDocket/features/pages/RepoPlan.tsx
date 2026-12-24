@@ -37,20 +37,15 @@ export function planOf(states: readonly (ProjectPlanState | null)[], startedAt: 
 }
 
 export function RepoPlan({ target, close }: { target: Checkout; close(): void }) {
-  const [picked, pick] = useState<string>();
   const catalog = useWorkspaceCatalog();
   const folders = planFolders(
     catalog.projects.filter(p => !p.archived && p.environmentId === target.environmentId && p.workspaceId === target.workspaceId),
     catalog.workspaces.find(w => w.environmentId === target.environmentId && w.id === target.workspaceId));
-  // Projects that share a folder share its plan: he is asked only where the folders differ.
-  const folder = folders.length === 1 ? folders[0] : folders.find(f => f.key === picked);
-  if (folder) return <Plan key={folder.key} projectIds={folder.ids} env={target.environmentId} close={close} />;
-  if (!folders.length) return <p className="text-[13px] text-muted-foreground">No project plan</p>;
-  return folders.map(f => (
-    <Button key={f.key} variant="ghost" size="sm" className="justify-start" onClick={() => pick(f.key)}>
-      <span className="truncate">{f.label}</span>
-    </Button>
-  ));
+  // The repo's own plan, or the one of the folder the thread on screen works in: he is never asked which.
+  const at = folderPath(target.cwd);
+  const folder = folders.find(f => f.key === at) ?? folders[0];
+  if (!folder) return <p className="text-[13px] text-muted-foreground">No project plan</p>;
+  return <Plan key={folder.key} projectIds={folder.ids} env={target.environmentId} close={close} />;
 }
 
 function Plan({ projectIds, env, close }: { projectIds: readonly string[]; env: string; close(): void }) {

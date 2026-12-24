@@ -5,6 +5,7 @@ import { coverFrame } from "../../../lib/paneCover";
 import { useSessionMetas } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import type { FramePorts } from "../../ports";
+import { shownProject } from "../project/shown";
 import { houseKey, houseOfKey, placeAsks } from "./houses";
 import { closeResources, holdPorts, placeNow, subscribePlace } from "./place";
 import { Resources } from "./Resources";
@@ -51,7 +52,7 @@ function Page({ ports, place }: { ports: FramePorts; place: NonNullable<ReturnTy
   const { projects } = useWorkspaceCatalog();
   const asks = useMemo(() => placeAsks(ports.identity, place), [ports.identity, place]);
   // A push redraws no row unless a master's or a project's name changed: the key is a string, equal across pushes.
-  const names = houseKey(metas, projects);
+  const names = houseKey(metas, projects.map((each) => ({ ...each, name: shownProject(ports.identity, each) ?? each.name })));
   const houseOf = useMemo(() => houseOfKey(names), [names]);
   const box = useRef<HTMLElement>(null);
   // He arrives in it: focus moves in on open, and Escape takes it away.

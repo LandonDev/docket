@@ -88,7 +88,7 @@ describe("the draft's place control", () => {
     mount();
     const menu = await open();
     const radios = within(menu).getAllByRole("menuitemradio");
-    expect(radios.map(r => r.textContent)).toEqual(["sitemain", "fix-login", "tc/billingBilling"]);
+    expect(radios.map(r => r.textContent)).toEqual(["sitemain", "fix-login", "tc/billing"]);
     expect(radios.map(r => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     expect(within(menu).getByRole("menuitem", { name: "New worktree…" })).toBeTruthy();
   });
@@ -108,7 +108,7 @@ describe("the draft's place control", () => {
     expect(filed).toHaveBeenLastCalledWith("d", { environmentId: "box", projectId: null, workspaceId: "site", cwd: "/code/site" });
   });
 
-  it("gives each place a mark of its own, and names a worktree with no branch by its project", async () => {
+  it("gives each place a mark of its own, and names a worktree with no branch by its folder", async () => {
     const glyph = () => document.querySelector("[data-worktree-control] svg")!.outerHTML;
     mount();
     const folder = glyph();
@@ -123,7 +123,7 @@ describe("the draft's place control", () => {
     worktreePicks.set("d", null);
     const bare = { ...made("w9", "x", "Detached work"), branch: null } as ProjectMeta;
     mount({ current: bare, worktrees: [...trees, bare] });
-    expect(screen.getByRole("button", { name: "Worktree Detached work" }).textContent).toBe("Detached work");
+    expect(screen.getByRole("button", { name: "Worktree w9" }).textContent).toBe("w9");
   });
 
   it("keeps the worktree he is in in the menu itself when the list runs under More worktrees", async () => {

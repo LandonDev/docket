@@ -31,9 +31,8 @@ it("shows the home once, even inside a linked repo, with Changes for each repo",
   }
   expect(new Set(pages.map(p => p.id)).size).toBe(pages.length);
   expect(pages.filter(p => p.repo === "code:box:d").map(p => p.label)).toContain("Files in API");
-  // Review projects stands right after the job's Projects page, and a repo that is its own tab has none.
-  const at = pages.findIndex(p => p.id === "projects");
-  expect(pages[at + 1]).toMatchObject({ id: "reviewProjects", label: "Review projects", to: "reviewProjects" });
+  // The sheet that lists the rows under each repo has no door in a job that reads by repo.
+  expect(pages.some(p => p.id === "reviewProjects")).toBe(false);
   const solo = identity.tabs.find(t => !t.job)!;
   expect(projectPages(solo, false).map(p => p.id)).toEqual(["changes", "files", "terminal", "plan", "resources", "loose"]);
   expect(projectPages(solo, true).some(p => p.to === "terminal")).toBe(false);

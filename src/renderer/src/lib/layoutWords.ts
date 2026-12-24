@@ -36,6 +36,8 @@ export type LayoutWords = {
   mentionsFailed: string;
   /** The message box and the type and access pickers say one set of words in every thread. */
   oneSet: boolean;
+  /** A repo is one project: the rows the host keeps under it go by the repo's name, and none is made (docs/agents/one-docket.md "A repo is one project"). */
+  repoIsProject: boolean;
 };
 
 export const CLASSIC_WORDS: LayoutWords = {
@@ -63,6 +65,7 @@ export const CLASSIC_WORDS: LayoutWords = {
   searchShort: "Type at least two characters to search all of Work.",
   mentionsFailed: "Couldn't search Work",
   oneSet: false,
+  repoIsProject: false,
 };
 
 let words = CLASSIC_WORDS;

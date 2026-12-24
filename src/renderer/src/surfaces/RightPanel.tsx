@@ -40,7 +40,7 @@ import { ActivitySection } from "./threads/ActivitySection";
 import { computerChunk, workOutboxChunk } from "./chunks";
 import { resultsListed, useResults } from "../work/outbox/results";
 import { isJobThread, useWorkSession } from "../lib/workRow";
-import { ownCheckoutName, useShownRepo, useThreadRepos, type ThreadRepo } from "../lib/openedRepos";
+import { ownCheckoutName, ownTreeOf, useShownRepo, useThreadRepos, type ThreadRepo } from "../lib/openedRepos";
 import { OWN_CHECKOUT, RepoHead } from "../chrome/rail/RepoHead";
 import { FleetList } from "./threads/fleet/FleetPanel";
 import { NotesBody } from "./threads/NotesPanel";
@@ -398,7 +398,7 @@ function SectionBody({
   selectedPath,
 }: RightPanelProps & { section: Section; project: ProjectMeta | undefined; workspace: WorkspaceMeta | undefined; repos: readonly ThreadRepo[]; ownCheckout: boolean }) {
   const repo = useShownRepo(session.id, repos, ownCheckout) ?? undefined;
-  const cwd = repo?.cwd ?? project?.cwd ?? workspace?.path ?? session.cwd;
+  const cwd = repo?.cwd ?? ownTreeOf(session.id) ?? project?.cwd ?? workspace?.path ?? session.cwd;
   const place = repos.length ? (
     <RepoHead
       choices={[...(ownCheckout ? [{ id: OWN_CHECKOUT, name: ownCheckoutName(session) }] : []), ...repos.map((r) => ({ id: r.linkId, name: r.name }))]}

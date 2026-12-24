@@ -24,7 +24,7 @@ import { useSessionChrome, useSessionMeta } from "../../../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { onWorkspacePolicy, workspacePolicy } from "../../../lib/workspacePolicy";
-import { runsOn } from "./start";
+import { placesPolicy, runsOn } from "./start";
 import { opens, repoKey, useWorktreePick, workInFolder, workInNew, workInWorktree, worktreesOf, type NewWorktree } from "./worktree";
 
 /** Worktrees listed in the menu itself; the rest sit under More worktrees. */
@@ -69,6 +69,7 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
           repo={repo}
           worktrees={worktreesOf(projects, at)}
           current={inWorktree ? filed : undefined}
+          ownBranch={!!placesPolicy()?.tabOf(sessionId)?.job}
           folder={folder}
           enabled={enabled}
           onClose={onClose}
@@ -118,13 +119,15 @@ function rootBranch(projects: readonly ProjectMeta[], repo: WorkspaceMeta): stri
     !p.archived && !!p.branch && normalizeProjectPath(p.cwd) === normalizeProjectPath(repo.path))?.branch ?? null;
 }
 
-export function WorktreeControl({ sessionId, repo, worktrees, current, folder, enabled, onClose, onOpen, branches }: {
+export function WorktreeControl({ sessionId, repo, worktrees, current, ownBranch, folder, enabled, onClose, onOpen, branches }: {
   sessionId: string;
   /** The repo copy on the computer the thread will run on. */
   repo: WorkspaceMeta;
   worktrees: readonly ProjectMeta[];
   /** The worktree project the draft is filed in, when it is in one. */
   current: ProjectMeta | undefined;
+  /** A job's thread: it lands a branch of its own that Docket names, so he picks only what it starts from. */
+  ownBranch?: boolean;
   folder: FolderState;
   enabled: boolean;
   onClose: () => void;
@@ -142,7 +145,8 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
   const waiting = !pick && !current && !folderBranch && !folder.settled;
   // A folder whose branch could not be read is named as the menu names it: by its folder.
   const folderWord = folderName(repo.path);
-  const name = pick ? pick.branch || "New branch" : current ? current.branch ?? current.name : folderBranch ?? folderWord;
+  const picked = pick && (pick.branch || (ownBranch && pick.baseRef) || "New branch");
+  const name = picked || (current ? current.branch ?? folderName(current.cwd) : folderBranch ?? folderWord);
   const at = pick ? NEW : current ? tree(current.id) : FOLDER;
   const mono = pick ? !!pick.branch : current ? !!current.branch : !!folderBranch;
   // One mark a place, on the control and in its menu: the folder's branch, a worktree, a worktree yet to be made.
@@ -152,13 +156,12 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
     // The worktree he is in is always in the menu itself, never under More.
     const ordered = current ? [current, ...worktrees.filter(p => p.id !== current.id)] : worktrees;
     const row = (p: ProjectMeta): MenuRow => ({
-      kind: "item", id: tree(p.id), label: p.branch ?? p.name, icon: GitFork,
-      ...(p.branch && p.name !== p.branch && `tc/${p.name}` !== p.branch ? { description: p.name } : {}),
+      kind: "item", id: tree(p.id), label: p.branch ?? folderName(p.cwd), icon: GitFork,
     });
     return [
       { kind: "label", label: "Work in", radio: at },
       { kind: "item", id: FOLDER, label: folderWord, icon: Folder, ...(folderBranch ? { hint: folderBranch } : {}) },
-      ...(pick ? [{ kind: "item", id: NEW, label: pick.branch || "New branch", icon: FolderPlus, hint: "On send" } as const] : []),
+      ...(pick ? [{ kind: "item", id: NEW, label: picked!, icon: FolderPlus, hint: "On send" } as const] : []),
       ...ordered.slice(0, SHOWN).map(row),
       ...(ordered.length > SHOWN
         ? [{ kind: "sub", id: "more", label: "More worktrees", icon: MoreHorizontal, items: ordered.slice(SHOWN).map(row) } as const]
@@ -224,6 +227,7 @@ export function WorktreeControl({ sessionId, repo, worktrees, current, folder, e
           repo={repo}
           worktrees={worktrees}
           pick={pick}
+          ownBranch={ownBranch}
           branches={branches}
           onClose={() => {
             setForm(false);
@@ -263,18 +267,19 @@ function useBranches(repo: WorkspaceMeta, enabled: boolean): BranchRead {
  * New worktree: the branch it is on and, for a new branch, what it forks from. It makes nothing: the pick rides the
  * draft and the worktree is made at the first send. A name that already has a folder picks that folder.
  */
-export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, onFolder, onWorktree, onNew }: {
+export function NewWorktreeDialog({ repo, worktrees, pick, ownBranch, branches, onClose, onFolder, onWorktree, onNew }: {
   repo: WorkspaceMeta;
   worktrees: readonly ProjectMeta[];
   /** The pick the draft holds, to change. */
   pick: NewWorktree | undefined;
+  ownBranch?: boolean;
   branches?: BranchRead;
   onClose: () => void;
   onFolder: () => void;
   onWorktree: (project: ProjectMeta) => void;
   onNew: (pick: NewWorktree) => void;
 }) {
-  const [branch, setBranch] = useState(pick?.branch ?? "");
+  const [branch, setBranch] = useState((!ownBranch && pick?.branch) || "");
   const [baseRef, setBaseRef] = useState(pick?.baseRef ?? HEAD);
   const read = useBranches(repo, !branches);
   const { list, error } = branches ?? read;
@@ -299,7 +304,7 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
       <ModalPanel onClose={onClose} title="New worktree" description={folderName(repo.path)} size="sm">
         <form onSubmit={submit}>
           <ModalBody>
-            <BranchField
+            {ownBranch ? null : <BranchField
               value={branch}
               onChange={setBranch}
               branches={list}
@@ -309,7 +314,7 @@ export function NewWorktreeDialog({ repo, worktrees, pick, branches, onClose, on
                   : target?.kind === "folder" ? `${folderName(repo.path)} is on this branch.`
                     : target ? "Opens the existing branch." : undefined
               }
-            />
+            />}
             {target ? null : (
               <Region loading={!list} label="Loading branches" bones={<StartField value={HEAD} onChange={() => {}} branches={null} />}>
                 <StartField value={start} onChange={setBaseRef} branches={list} />

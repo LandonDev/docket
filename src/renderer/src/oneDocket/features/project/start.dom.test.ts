@@ -28,13 +28,13 @@ function policy(state = "ready", linked = true) {
 }
 afterEach(() => vi.restoreAllMocks());
 
-it("picks the home checkout for New thread and sends a project origin for that copy", () => {
+it("picks the home checkout at the repo's root for New thread, from a folder's row too, and sends a project origin for that copy", () => {
   vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces, projects });
   const p = policy();
   const stop = registerWorkspacePolicy(p);
   try {
     const at = newThreadContext(context, projects, { environmentId: "local", projectId: "p" });
-    expect(at).toEqual({ projectId: "q", workspaceId: "copy", cwd: "/copy/app" });
+    expect(at).toEqual({ projectId: null, workspaceId: "copy", cwd: "/copy" });
     expect(p.origin({ id: "new", ...at }, "box")).toEqual({ host: "box", workspaceId: "team" });
     expect(newThreadContext({ projectId: null, workspaceId: "site", cwd: "/site" }, projects, null))
       .toEqual({ projectId: null, workspaceId: "copy", cwd: "/copy" });

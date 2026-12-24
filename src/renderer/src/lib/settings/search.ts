@@ -1,3 +1,4 @@
+import { layoutWords } from "../layoutWords";
 import { computerOfSection, type SettingsPageId } from "../settings";
 import { nameInLine } from "../hostWords";
 import { listPages, type ListGroup, type ListRow } from "./list";
@@ -104,6 +105,8 @@ const drawn = (entry: SettingEntry, window: SearchWindow): boolean =>
                 ? window.reviewsDiffer === true
                 : need === "oneDocket"
                   ? window.oneDocket === true
+                  : need === "underRepo"
+                  ? !layoutWords().repoIsProject
                   : window.work !== false,
   );
 

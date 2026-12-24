@@ -1,3 +1,4 @@
+import { projectLabel } from "../lib/projectLabel";
 import { modOrCtrl } from "../lib/keys";
 import { Suspense, lazy, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Modal, useModalClose } from "./Modal";
@@ -84,7 +85,7 @@ function PreambleEditor(props: EditorProps) {
   const title = scope.kind !== "project" ? "Workspace preamble" : scope.workspace.kind === "work" ? "Rules for new threads" : "Preamble";
   const description =
     scope.kind === "project"
-      ? `Opens every new thread in ${scope.project.name}.`
+      ? `Opens every new thread in ${projectLabel(scope.project, [scope.workspace])}.`
       : `The default for projects in ${scope.workspace.name} without their own.`;
   return (
     <Modal onClose={props.onClose} busy={pending} title={title} description={description} size="lg" initialFocus={focusText}>

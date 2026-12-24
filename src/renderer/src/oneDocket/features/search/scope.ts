@@ -1,14 +1,12 @@
 import type { SearchCatalog } from "../../../lib/search/scope";
 import type { ProjectMeta } from "../../../lib/tcserver/types";
 import type { WorkspaceIdentity } from "../../identity";
-import { atRepoRoot, folderName } from "../project/folders";
 
 type Repo = NonNullable<SearchCatalog["repos"]>[number];
 type Project = SearchCatalog["projects"][number];
 type Copy = Project["copies"][number];
 
-// Where a project sits under a checkout, to pair one folder across copies. Which project is the repo
-// itself is not asked here: that is `atRepoRoot`, the menu's rule.
+// Where a row sits under a checkout, to pair one folder across copies.
 function folder(root: string, cwd: string) {
   const clean = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
   const base = clean(root);
@@ -19,8 +17,8 @@ function folder(root: string, cwd: string) {
   if (!relative.split("/").includes("..")) return relative;
 }
 
-// Keep all copies for file search. The destination list holds each repo once and
-// each other folder once, on one reachable copy, leader first as in the workspace.
+// Keep all copies for file search, each named as its repo. The destination list holds each repo once, on one
+// reachable copy, leader first as in the workspace: no row under a repo is a place to go to.
 export function searchScope(identity: WorkspaceIdentity, projects: readonly ProjectMeta[], online: (env: string) => boolean) {
   const repos: Repo[] = [];
   const grouped: Project[] = [];
@@ -43,13 +41,10 @@ export function searchScope(identity: WorkspaceIdentity, projects: readonly Proj
     const repo = { key: [group.key], label: group.label, copies };
     repos.push(repo);
     const groups = new Map<string, Copy[]>();
-    const roots = new Set<string>();
-    const places: Project[] = [];
     for (const copy of copies) {
       const { host, environmentId, workspaceId, state } = copy;
       for (const meta of byMember.get(member(environmentId, workspaceId)) ?? []) {
         const { name, cwd, id, linkId } = meta;
-        if (atRepoRoot(meta, copy)) roots.add(member(environmentId, id));
         const relative = folder(copy.path, cwd);
         // A worktree outside the checkout needs an explicit link.
         const key = JSON.stringify(linkId ? [group.key, "link", linkId] : relative !== undefined
@@ -60,18 +55,8 @@ export function searchScope(identity: WorkspaceIdentity, projects: readonly Proj
       }
     }
     for (const [key, rows] of groups) {
-      const project = { key: [key], kind: "code", label: rows[0].name, copies: rows };
+      const project = { key: [key], kind: "code", label: group.label, copies: rows };
       grouped.push(project);
-      const target = rows.find(row => row.state === "online");
-      // A project at the repo's own folder is the repo: only another folder is a place of its own, by its folder's name.
-      if (!target || roots.has(member(target.environmentId, target.projectId))) continue;
-      places.push({ ...project, label: folderName(target.cwd), copies: [target] });
-    }
-    // Two folders of one name are told apart by their project's, as in the repo's menu.
-    for (const place of places) {
-      const twin = places.filter(other => other.label === place.label).length > 1;
-      const name = twin ? `${place.label} (${place.copies[0].name})` : place.label;
-      destinations.projects.push({ ...place, label: name, copies: [{ ...place.copies[0], name }] });
     }
     const target = copies.find(copy => copy.state === "online");
     if (target) destinations.repos.push({ ...repo, copies: [target] });

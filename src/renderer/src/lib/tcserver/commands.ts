@@ -271,7 +271,8 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
   // What the draft's first send was about (lib/contextChips.ts): the host links the thread to it.
   const about = chipPort.get()?.about(session.id);
   const fromJob = workspacePolicy()?.origin(session, link.environmentId);
-  const wire = await link.request<WireSessionMeta>("session.create", {
+  const tree = session.draftWorktree;
+  const create = () => link.request<WireSessionMeta>("session.create", {
     id: session.id,
     // His picks on the draft, else none: the host's own defaults decide (lib/session.ts `newThreadAccess`, `withNewThreadModel`).
     ...modelParams(session),
@@ -296,8 +297,10 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
     ...(fromJob ? { scope: "work" as const, fromJob } : {}),
     ...(about ? { about } : {}),
     // The first send whole, for a host that runs its steps (`foldOf`): one request before the host has the turn.
+    ...(tree ? { worktree: tree.ask } : {}),
     ...(fold ?? {}),
   });
+  const wire = await (tree ? tree.run(create) : create());
   const { itemsFailed, sendError, ...made } = wire as CreateSessionReply;
   const meta: SessionMeta = { ...made, environmentId: link.environmentId };
   if (fold) {

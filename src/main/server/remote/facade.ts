@@ -15,6 +15,7 @@ import { isOmittedBody } from '@shared/wire'
 import { currentBranch, fileDiff, workingTreeChanges } from '../git'
 import type { SessionRegistry } from '../sessions'
 import { userTextByOf } from '../userTextBy'
+import { rootRow } from '../projectLinks'
 import { writtenByOwner } from '@shared/events'
 import type { RelayFacadeHosts } from './relay'
 import { eventsPage, sessionPage } from '../wire'
@@ -749,27 +750,28 @@ function findProject(reg: SessionRegistry, repo: WorkspaceMeta | null, ref: stri
 }
 
 /** Where a new session runs: the named project, the branch's worktree
- *  project (made when missing), else the repo's newest local project,
+ *  project where the repo has one, else a worktree of the thread's own on
+ *  that branch, in the repo's own row; with no branch, the repo's newest local project,
  *  else the repo's own checkout. */
 async function placeFor(
   reg: SessionRegistry,
   repo: WorkspaceMeta,
   input: { project?: string; branch?: string }
-): Promise<ProjectMeta | null> {
-  if (input.project) return findProject(reg, repo, input.project)
+): Promise<{ project: ProjectMeta | null; worktree?: { name: string; branch: string } }> {
+  if (input.project) return { project: findProject(reg, repo, input.project) }
   const live = reg.listProjects().filter((p) => !p.archived && p.workspaceId === repo.id)
   if (input.branch) {
     const branch = input.branch.replace(/^origin\//, '')
     const existing = live.find((p) => p.branch === branch)
-    if (existing) return existing
+    if (existing) return { project: existing }
     if (!repo.git)
       throw new FacadeError(
         'invalid',
         `${repo.name} is not a git repository, so it has no branches.`
       )
-    return reg.createProject(repo.id, branch, 'worktree', { branch })
+    return { project: rootRow(live, repo), worktree: { name: branch, branch } }
   }
-  return live.filter((p) => p.mode === 'local').sort((a, b) => b.createdAt - a.createdAt)[0] ?? null
+  return { project: live.filter((p) => p.mode === 'local').sort((a, b) => b.createdAt - a.createdAt)[0] ?? null }
 }
 
 function pickModel(
@@ -827,7 +829,7 @@ export async function startSession(
       'invalid',
       `a chat outside every repo has no ${input.branch ? 'branch' : 'project'}; name a repo (list_projects shows them), or leave the ${input.branch ? 'branch' : 'project'} out.`
     )
-  const project = repo ? await placeFor(reg, repo, input) : null
+  const { project, worktree } = repo ? await placeFor(reg, repo, input) : { project: null, worktree: undefined }
   const d = reg.resolveThreadDefaults(repo?.id ?? null)
   // A research thread runs on claude whatever the default (it has both a search and a fetch tool), as the registry's own create does.
   const { provider, model, reasoning } = pickModel(
@@ -850,6 +852,7 @@ export async function startSession(
     ...(input.permission ? { permission: input.permission } : {}),
     ...(cwd ? { cwd } : {}),
     projectId: project?.id ?? null,
+    ...(worktree ? { worktree } : {}),
     workspaceId: project ? null : (repo?.id ?? null),
     threadType: input.type ?? (repo ? 'implementation' : 'chat'),
     title: input.title

@@ -1,3 +1,4 @@
+import { projectLabel, repoOfRow } from "../lib/projectLabel";
 import { dialogErrorWords } from "../lib/dialogErrorWords";
 import { actionFailed } from "../lib/threadActionToast";
 import {
@@ -539,7 +540,7 @@ function ProjectSettingsBody({
   // Cancel, Escape, the backdrop and the close button: a changed draft asks before it is dropped.
   const cancel = async (): Promise<void> => {
     if (pending) return;
-    if (dirty && !(await confirmAction({ title: "Discard your changes?", body: `What you changed in ${home.name}'s settings is not saved.`, action: "Discard", danger: true }))) return;
+    if (dirty && !(await confirmAction({ title: "Discard your changes?", body: `What you changed in ${projectLabel(home, [homeWorkspace])}'s settings is not saved.`, action: "Discard", danger: true }))) return;
     closeThen(onClose);
   };
 
@@ -563,9 +564,9 @@ function ProjectSettingsBody({
             <div className="flex flex-col gap-6 px-5 pb-6">
               <FailureLinesHere />
               <div className="flex flex-col gap-4">
-                <Field label="Name">
+                {repoOfRow(home, [homeWorkspace]) ? null : <Field label="Name">
                   <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-                </Field>
+                </Field>}
                 {worktree ? (
                   <>
                     <BranchField

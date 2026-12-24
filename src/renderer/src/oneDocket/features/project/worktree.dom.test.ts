@@ -15,7 +15,7 @@ import type { WorkspaceLinks } from "../combine";
 import { projectPolicy } from "./start";
 import { autoName, makeWorktree, opens, repoKey, worktreeFailure, worktreePicks, worktreesOf } from "./worktree";
 
-// One repo on two computers (linked), a job on the box that holds it, and a worktree project on each copy.
+// One repo on two computers (linked), a job on the box that holds it, and a row of a worktree on each copy.
 const repo = { id: "site", environmentId: "local", name: "Site", path: "/site", linkId: "wl_site", git: true };
 const copy = { ...repo, id: "copy", environmentId: "box", path: "/copy" };
 const job = { id: "lab", environmentId: "box", name: "Lab", path: "/lab", kind: "work", sector: "lab" };
@@ -38,18 +38,13 @@ function policy(linked: boolean) {
 }
 
 type Answer = (method: string, params: Record<string, unknown>) => unknown;
-/** A computer's link that answers `project.create` with a new worktree project, unless `answer` says otherwise. */
+/** A computer's link that takes any create, unless `answer` says otherwise. */
+let features = ["create.worktree"];
 function linkFor(env: string, answer?: Answer) {
   const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
     const said = answer?.(method, params);
     if (said !== undefined) return said;
     if (method === "project.branches") return { locals: ["main", "fix"], remotes: ["origin/main"], current: "main" };
-    if (method === "project.create") {
-      const made = { id: "made", workspaceId: params.workspaceId, name: params.name, mode: "worktree", branch: params.branch ?? `tc/${String(params.name)}`,
-        cwd: `/wt/${String(params.name)}`, archived: false, createdAt: 9 };
-      catalog = [...catalog, { ...made, environmentId: env } as ProjectMeta];
-      return made;
-    }
     return params;
   });
   return { connected: true, environmentId: env, request };
@@ -65,6 +60,8 @@ function draftOn(env: "local" | "box", over: Partial<Session> = {}): Session {
 }
 
 beforeEach(() => {
+  features = ["create.worktree"];
+  vi.spyOn(registry, "statusOf").mockImplementation(() => ({ transport: "open", lastHello: { features } }) as never);
   catalog = projects;
   rows = [];
   localStorage.clear();
@@ -122,9 +119,9 @@ describe("a draft's pick of a new worktree", () => {
       expect(p.runsOn({ id: "placed", environmentId: "local", projectId: "p", workspaceId: "site" })).toEqual({ environmentId: "box", workspaceId: "copy" });
 
       await ensureCreated(draftOn("box", { cwd: "/copy", id: "placed" }));
-      expect(box.request).toHaveBeenCalledWith("project.create", { workspaceId: "copy", name: "feature", mode: "worktree", branch: "feature", baseRef: "origin/main" });
-      expect(box.request).toHaveBeenCalledWith("session.create", expect.objectContaining({ projectId: "made", workspaceId: "copy", cwd: "/wt/feature" }));
-      expect(rows[0]).toMatchObject({ environmentId: "box", projectId: "made", cwd: "/wt/feature" });
+      // The thread is the repo's own row's, and the worktree its checkout: no row is made for it.
+      expect(box.request).not.toHaveBeenCalledWith("project.create", expect.anything());
+      expect(box.request).toHaveBeenCalledWith("session.create", expect.objectContaining({ projectId: "q", workspaceId: "copy", worktree: { name: "feature", branch: "feature", baseRef: "origin/main" } }));
       expect(worktreePicks.get("placed")).toBeUndefined();
       expect(draftProgress("placed")).toBeUndefined();
     } finally { stop(); }
@@ -135,21 +132,19 @@ describe("a draft's pick of a new worktree", () => {
     vi.spyOn(registry, "link").mockImplementation(host => (host === "local" ? local : undefined) as never);
     worktreePicks.set("draft", { branch: "", baseRef: null });
     const next = await makeWorktree(draftOn("local", { draftTitle: "Fix the login flow" }), worktreePicks.get("draft")!);
-    expect(local.request).toHaveBeenCalledWith("project.create", { workspaceId: "site", name: "Fix the login flow", mode: "worktree" });
-    expect(local.request).not.toHaveBeenCalledWith("project.branches", expect.anything());
-    expect(next).toMatchObject({ environmentId: "local", projectId: "made", workspaceId: "site", cwd: "/wt/Fix the login flow" });
+    expect(next.draftWorktree!.ask).toEqual({ name: "Fix the login flow" });
+    expect(local.request).not.toHaveBeenCalled();
+    expect(next).toMatchObject({ environmentId: "local", projectId: "p", workspaceId: "site" });
   });
 
-  it("moves the draft's record with it, so his words are found where the draft now is", async () => {
+  it("names an unnamed worktree from the words he is sending, and leaves his draft where it is", async () => {
     const local = linkFor("local");
     vi.spyOn(registry, "link").mockReturnValue(local as never);
     const draft = draftOn("local");
     projectDrafts.put("link:app", { id: "draft", environmentId: "local", projectId: "p", workspaceId: "site", cwd: "/site", segments: [{ text: "tidy the sign-in page" }] } as never);
-    await makeWorktree(draft, { branch: "", baseRef: null });
-    expect(local.request).toHaveBeenCalledWith("project.create", { workspaceId: "site", name: "tidy the sign-in page", mode: "worktree" });
-    const key = projectDrafts.keyOfDraft("draft")!;
-    expect(key).not.toBe("link:app");
-    expect(projectDrafts.get(key)).toMatchObject({ id: "draft", segments: [{ text: "tidy the sign-in page" }] });
+    const next = await makeWorktree(draft, { branch: "", baseRef: null });
+    expect(next.draftWorktree!.ask).toEqual({ name: "tidy the sign-in page" });
+    expect(projectDrafts.keyOfDraft("draft")).toBe("link:app");
   });
 
   it("opens the worktree he already has on that branch and makes nothing", async () => {
@@ -191,13 +186,9 @@ describe("a worktree that was not made", () => {
     ["a name git refuses", "fatal: 'a b' is not a valid branch name", "“a b” is not a name git takes for a branch. Change the worktree's branch."],
     ["a branch open in a worktree Docket does not know", "fatal: 'a b' is already used by worktree at '/x'", "“a b” is open in another worktree on the box. Pick another branch."],
     ["a folder with no repo", "worktree projects need a git workspace", "This folder is not a git repository, so it has no worktrees."],
-    ["a computer that does not take the request from afar", "forbidden: project.create does not relay to another host", "The box takes no new worktree from this computer yet. Update Docket there."],
-    ["a far computer on an older build", "forbidden: project.create is not carried by a relayed lane", "The box takes no new worktree from this computer yet. Update Docket there."],
-    ["a key that may not", "forbidden: project.create needs operate", "The worktree was not made. This computer's key may not do that on the box."],
-    ["a link that dropped", "socket closed", "The worktree was not made. The box is not connected. Try again once it is back."],
   ];
   it.each(refused)("says so in his words and keeps the draft and its pick: %s", async (_case, raw, words) => {
-    const box = linkFor("box", method => { if (method === "project.create") throw new Error(raw); return undefined; });
+    const box = linkFor("box", method => { if (method === "session.create") throw new Error(`the worktree was not made: ${raw}`); return undefined; });
     vi.spyOn(registry, "link").mockReturnValue(box as never);
     vi.spyOn(registry, "linkOf").mockReturnValue(box as never);
     vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "The box" } as never);
@@ -209,11 +200,32 @@ describe("a worktree that was not made", () => {
       await expect(ensureCreated(draft)).rejects.toThrow(new Error(words));
       // A failed send says it after "Not sent: ", as it is.
       expect(notSentWords(new Error(words), "The box")).toBe(`Not sent: ${words}`);
-      expect(box.request).not.toHaveBeenCalledWith("session.create", expect.anything());
+      expect(box.request).not.toHaveBeenCalledWith("project.create", expect.anything());
       expect(rows[0]).toMatchObject({ projectId: "q", cwd: "/copy" });
       expect(worktreePicks.get("draft")).toEqual(pick);
       expect(draftProgress("draft")).toBeUndefined();
     } finally { stop(); }
+  });
+
+  it("leaves a create refused for another reason in its own words, the pick kept", async () => {
+    const box = linkFor("box", method => { if (method === "session.create") throw new Error("no such model"); return undefined; });
+    vi.spyOn(registry, "link").mockReturnValue(box as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue(box as never);
+    const stop = registerWorkspacePolicy(policy(false));
+    try {
+      worktreePicks.set("draft", { branch: "feature", baseRef: null });
+      await expect(ensureCreated(draftOn("box", { cwd: "/copy" }))).rejects.toThrow(/^no such model$/);
+      expect(worktreePicks.get("draft")).toEqual({ branch: "feature", baseRef: null });
+    } finally { stop(); }
+  });
+
+  it("asks nothing of a host that would drop the pick unread: the send stops and says so", async () => {
+    features = [];
+    const box = linkFor("box");
+    vi.spyOn(registry, "link").mockReturnValue(box as never);
+    vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "The box" } as never);
+    await expect(makeWorktree(draftOn("box"), { branch: "feature", baseRef: null })).rejects.toThrow("The box takes no new worktree yet. Update Docket there.");
+    expect(box.request).not.toHaveBeenCalled();
   });
 
   it("never makes a named branch blind: where the computer cannot say which branch its folder is on, the send stops", async () => {

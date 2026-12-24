@@ -37,6 +37,8 @@ import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 import { ONE_WORDS } from "../../words";
+import { applied } from "../projects/filing";
+import { listed } from "../projects/store";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
 type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "asks" | "reviews" | "yourWays" | "reviewProjects" | "modelTests";
@@ -169,7 +171,7 @@ export function selected(item: Item, route: Route) {
 export function projectPages(tab: WorkspaceTab, web = isWebMode(), reviewsPage = reviewsMounted()): Item[] {
   const items = tab.job ? jobPages(tab.job.key) : [];
   // Review projects stands after the job's Projects page: "projects" in the field finds both.
-  if (tab.job) items.splice(items.findIndex(item => item.id === "projects") + 1 || items.length, 0, reviewProjects);
+  if (tab.job && applied(listed(tab.job.key).list)) items.splice(items.findIndex(item => item.id === "projects") + 1 || items.length, 0, reviewProjects);
   const rows = [
     changes,
     action("files", "Files", Folder),

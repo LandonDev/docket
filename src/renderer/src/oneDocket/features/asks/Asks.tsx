@@ -1,3 +1,5 @@
+import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
+import { shownProject } from "../project/shown";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { Ask, AskPicture, AskThread } from "@shared/askList";
@@ -46,6 +48,18 @@ function Page({ ports, close }: { ports: FramePorts; close: () => void }) {
     const route = ports.getRoute();
     return "workspaceKey" in route && typeof route.workspaceKey === "string" ? route.workspaceKey : undefined;
   });
+  const { projects } = useWorkspaceCatalog();
+  // The host names the row its thread is in: a row under a repo goes by the repo, and by nothing where the repo is the place itself.
+  const asks = useMemo(() => {
+    const rows = new Map(projects.flatMap((each) => [each.linkId, `${identity.wireHost(each.environmentId)}:${each.id}`].flatMap((id) => (id ? [[id, each] as const] : []))));
+    return snapshot.asks.map((ask) => {
+      const { place } = ask;
+      const row = place?.project && rows.get(place.project.id);
+      const name = row && shownProject(identity, row);
+      if (!place?.project || !name) return ask;
+      return { ...ask, place: { ...place, project: name === identity.groups.get(place.key as never)?.label ? undefined : { ...place.project, name } } };
+    });
+  }, [snapshot.asks, projects, identity]);
   const parts = useMemo<AskParts>(
     () => ({
       mark(place) {
@@ -98,7 +112,7 @@ function Page({ ports, close }: { ports: FramePorts; close: () => void }) {
       }
     },
   };
-  return <AsksPage asks={snapshot.asks} state={snapshot.state} front={front} parts={parts} actions={actions} mayPress={!isWebMode()} />;
+  return <AsksPage asks={asks} state={snapshot.state} front={front} parts={parts} actions={actions} mayPress={!isWebMode()} />;
 }
 
 // Pages opens this page. It uses the frame's content rows and leaves the pane under it, its drafts and its scroll,

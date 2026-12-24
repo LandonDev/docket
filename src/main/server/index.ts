@@ -5454,7 +5454,7 @@ export async function startServer(
         const candidates = (await projectLinker.uncopied(host))?.projects.filter(p => p.workspaceLinkId === linkId && (!projectLink || projectLink === p.projectLinkId))
         const copy = candidates?.find(p => p.mode === 'local') ?? candidates?.[0]
         if (!copy?.workspaceGithubRepo) throw new Error('No linked checkout or GitHub repo is available on this computer.')
-        const args = { ...copy, clone: true }
+        const args = { ...copy, clone: true, asRepo: true }
         const preview = await ensureLinked(linkedCopies, { ...args, dryRun: true })
         if (preview.cwd && existsSync(preview.cwd)) {
           const there = await linkedCopies.repoAt!(preview.cwd)

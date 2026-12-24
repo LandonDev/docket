@@ -89,8 +89,8 @@ it("holds unavailable actions without naming a computer and hides host actions o
 
 it("labels the repo and Add code group only when there are code actions", () => {
   const rows = menu();
-  const label = { kind: "label", label: "Repos" };
-  const start = rows.findIndex(row => row.kind === "label" && row.label === "Repos");
+  const label = { kind: "label", label: "Projects" };
+  const start = rows.findIndex(row => row.kind === "label" && row.label === "Projects");
   expect(start).toBeGreaterThanOrEqual(0);
   expect(rows[start + 1]).toMatchObject({ kind: "sub", label: "Cart" });
   expect(rows[start + 2]).toMatchObject({ id: "add-code" });
@@ -434,7 +434,10 @@ it("gives a project heading its own rows and opens Customize for that project", 
     ["customize", tab.code[0].key], ["customize", second.key]]);
 });
 
-it("opens Review projects from a job's menu where its home answers the list, and from no repo's", () => {
+it("opens Review projects only for a job he applied a list for, where its home answers it, and from no repo's", async () => {
+  expect(menu()).not.toContainEqual(expect.objectContaining({ id: "projects" }));
+  const store = await import("../projects/store");
+  vi.spyOn(store, "listed").mockReturnValue({ list: { projects: [{ id: "p", state: "active" }] }, state: "ready" } as never);
   expect(menu()).toContainEqual(expect.objectContaining({ id: "projects", label: "Review projects…" }));
   const open = vi.fn();
   runWorkspaceAction("projects", tab, identity, open);

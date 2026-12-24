@@ -2157,16 +2157,16 @@ describe('CrossHostThreads: the linked project', () => {
   }
   const linkedArgs = { ...startArgs, cwd: facts.cwd, project: facts }
 
-  it('a start into a host with no copy creates and links it, and the thread lands in it; a second start reuses it', async () => {
+  it("a worktree's thread started on a host with no copy lands in the repo's own row there, in a worktree of that branch, and makes no row for it", async () => {
     const l = linker(['/Users/landon/IdeaProjects/alpha'])
     const { svc, registry } = service({ ensureLinked: l.ensure })
+    const started = vi.spyOn(registry, 'startWith')
     const r = (await svc.handle('thread.start', { caller, args: linkedArgs }, ctx)) as { sessionId: string; cwd: string; projectId: string | null; cwdNote?: string }
     expect(l.workspaces).toEqual([expect.objectContaining({ path: '/Users/landon/IdeaProjects/alpha', linkId: 'wl_alpha' })])
-    expect(l.projects).toEqual([expect.objectContaining({ name: 'Alpha', mode: 'worktree', branch: 'tc/alpha', linkId: 'pl_alpha' })])
+    expect(l.projects).toEqual([expect.objectContaining({ name: 'alpha', mode: 'local', cwd: '/Users/landon/IdeaProjects/alpha', linkId: undefined })])
     expect(r.projectId).toBe(l.projects[0].id)
-    expect(r.cwd).toBe('/Users/landon/.temp-code/worktrees/alpha')
     expect(r.cwdNote).toBeUndefined()
-    expect(registry.get(r.sessionId)).toMatchObject({ projectId: l.projects[0].id, cwd: '/Users/landon/.temp-code/worktrees/alpha' })
+    expect(started.mock.calls[0]![0]).toMatchObject({ projectId: l.projects[0].id, worktree: { name: 'Alpha', branch: 'tc/alpha' } })
 
     const again = (await svc.handle('thread.start', { caller, args: linkedArgs }, ctx)) as { projectId: string | null }
     expect(again.projectId).toBe(l.projects[0].id)
@@ -2184,8 +2184,8 @@ describe('CrossHostThreads: the linked project', () => {
     })
     const args = { ...linkedArgs, wip: { project: 'pl_alpha', thread: 't1' } }
     const r = (await svc.handle('thread.start', { caller, args }, ctx)) as { sessionId: string; cwd: string }
-    expect(made).toEqual(['pl_alpha/t1 in /Users/landon/.temp-code/worktrees/alpha'])
-    expect(r.cwd).toBe('/Users/landon/.temp-code/worktrees/alpha/.claude/worktrees/thread-branch')
+    expect(made).toEqual(['pl_alpha/t1 in /Users/landon/IdeaProjects/alpha'])
+    expect(r.cwd).toBe('/Users/landon/IdeaProjects/alpha/.claude/worktrees/thread-branch')
     expect(registry.get(r.sessionId)).toMatchObject({ cwd: r.cwd, projectId: l.projects[0].id })
     expect(notes).toEqual([[r.sessionId, 'Left: the tests.']])
 
@@ -2238,7 +2238,7 @@ describe('CrossHostThreads: the linked project', () => {
     const r = (await svc.handle('thread.start', { caller: { ...caller, workspace: { id: 'w9', linkId: 'wl_alpha' } }, args }, ctx)) as { cwd: string; projectId: string | null; cwdNote?: string }
     expect(cloned).toEqual(['LandonDev/alpha → /Users/landon/IdeaProjects/alpha'])
     expect(l.workspaces).toEqual([expect.objectContaining({ path: '/Users/landon/IdeaProjects/alpha', linkId: 'wl_alpha' })])
-    expect(r).toMatchObject({ projectId: l.projects[0].id, cwd: '/Users/landon/.temp-code/worktrees/alpha', cwdNote: 'cloned LandonDev/alpha into /Users/landon/IdeaProjects/alpha' })
+    expect(r).toMatchObject({ projectId: l.projects[0].id, cwd: '/Users/landon/IdeaProjects/alpha', cwdNote: 'cloned LandonDev/alpha into /Users/landon/IdeaProjects/alpha' })
   })
 
   it('D3: a batch start says it is cloning while it clones', async () => {

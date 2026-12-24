@@ -1,4 +1,5 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
+import { NO_WORKTREE } from '@shared/ownWorktree'
 import { isReviewSeat } from './reviews/seats'
 import { raiseStart, withFloor } from '@shared/playbook/floor'
 import { gaveUpReport } from '@shared/limitResume'
@@ -294,6 +295,16 @@ export async function linkWorktreeFor(cwd: string, branch: string | null, sessio
     if (known) return worktreeFor(cwd, sessionTag, ref)
   }
   return null
+}
+
+/** `linkWorktreeFor`, cut from what he picked for the thread (`session.create` `worktree`), else the project's branch. */
+export async function jobWorktree(cwd: string, branch: string | null, tag: string, pick?: { branch?: string; baseRef?: string }): Promise<string | null> {
+  const plain = (ref: string) => ref.replace(/^origin\//, '')
+  const opened = pick?.branch ? await linkWorktreeFor(cwd, plain(pick.branch), tag) : null
+  if (opened || !pick?.baseRef) return opened ?? linkWorktreeFor(cwd, branch, tag)
+  const cut = await linkWorktreeFor(cwd, plain(pick.baseRef), tag)
+  if (!cut) throw new Error(`${NO_WORKTREE}: invalid reference: ${pick.baseRef}`)
+  return cut
 }
 
 // ── event-log readers (shared with the transcript mirrors, M8) ─────────

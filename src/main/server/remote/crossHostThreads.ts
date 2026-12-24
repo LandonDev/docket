@@ -1282,7 +1282,7 @@ export class CrossHostThreads {
     project: ProjectLinkFacts | undefined,
     id?: string,
     callerEnv?: string
-  ): Promise<{ cwd: string; projectId: string | null; cwdNote?: string; lost?: { repo: string; why?: string } }> {
+  ): Promise<{ cwd: string; projectId: string | null; worktree?: { name: string; branch: string }; cwdNote?: string; lost?: { repo: string; why?: string } }> {
     let why: string | null = null
     if (project && this.deps.ensureLinked) {
       const cloning = (words: string): void => {
@@ -1292,6 +1292,7 @@ export class CrossHostThreads {
       try {
         const copy = await this.deps.ensureLinked({
           clone: true,
+          asRepo: true,
           projectLinkId: project.linkId,
           workspaceLinkId: project.workspaceLinkId,
           name: project.name,
@@ -1303,7 +1304,9 @@ export class CrossHostThreads {
           ...(this.homesOf(callerEnv)?.caller ? { callerHome: this.homesOf(callerEnv)!.caller! } : {}),
           ...(project.workspaceGithubRepo ? { workspaceGithubRepo: project.workspaceGithubRepo } : {})
         }, { cloning })
-        if (copy.cwd && copy.project) return { cwd: copy.cwd, projectId: copy.project.id, ...(copy.note ? { cwdNote: copy.note } : {}) }
+        // The repo's own row stands for the caller's worktree: the thread takes a checkout of that branch, and no row is made.
+        const worktree = project.mode === 'worktree' && project.branch && copy.project?.mode === 'local' ? { name: project.name, branch: project.branch } : undefined
+        if (copy.cwd && copy.project) return { cwd: copy.cwd, projectId: copy.project.id, ...(worktree ? { worktree } : {}), ...(copy.note ? { cwdNote: copy.note } : {}) }
         why = copy.note
       } catch (err) {
         why = whyOf(err)
@@ -1572,7 +1575,8 @@ export class CrossHostThreads {
         // the box's; this host reports to neither, the box supervises).
         startedBy: caller.sessionId,
         ...(args.masterId ? { masterId: args.masterId } : {}),
-        cwd: placed.cwd
+        cwd: placed.cwd,
+        ...(placed.worktree && !args.wip ? { worktree: placed.worktree } : {})
       },
       args.firstMessage,
       {
@@ -1586,7 +1590,7 @@ export class CrossHostThreads {
     if (notes?.trim()) this.deps.seedNotes?.(thread.id, notes)
     const created = this.deps.registry.get(thread.id) ?? thread
     const job = this.noJobOf(thread.id)
-    return { sessionId: thread.id, title: created.title, cwd: placed.cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}), ...(job ? { job } : {}) }
+    return { sessionId: thread.id, title: created.title, cwd: placed.worktree ? created.cwd : placed.cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}), ...(job ? { job } : {}) }
   }
 
   // ── Work ────────────────────────────────────────────────────────────
@@ -1765,7 +1769,7 @@ export class CrossHostThreads {
     const wanted = !task && sector && (!ONE_KIND_WITHHELD.includes(sector) || (starter && caller.projectPress))
     const block = wanted ? await this.jobBlock(source, code.id, sector) : null
     const mark = { host: source.host, workspaceId: source.workspaceId, by: 'thread' as const, ...(wanted && block === null ? { projectSector: sector } : {}) }
-    return { code, project, mark, ...(block === null ? {} : { late: { sector: sector!, why: block } }) }
+    return { code, project, mark, ...(placed?.worktree ? { worktree: placed.worktree } : {}), ...(block === null ? {} : { late: { sector: sector!, why: block } }) }
   }
 
   /** Why this computer cannot run a thread of the job in that repo now, or null: its starter is told (`noJobWords`). */
@@ -1786,7 +1790,7 @@ export class CrossHostThreads {
   }
 
   private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Exclude<ThreadLink, { kind: 'work' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
-    const { code, project, mark, late } = await this.linkedDestination(caller, link, from, { ...args, id })
+    const { code, project, mark, late, worktree } = await this.linkedDestination(caller, link, from, { ...args, id })
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1799,6 +1803,7 @@ export class CrossHostThreads {
         parentId: null,
         startedBy: caller.sessionId,
         ...(project ? { projectId: project.id } : { workspaceId: code.id }),
+        ...(worktree ? { worktree } : {}),
         ...(link.kind === 'task' ? { about: taskChip(link.task.taskId) } : {}),
         // The batch follows the starter (docs/master-threads.md): a Work master's code thread sits in its batch, on whichever
         // host it runs. The id is the job host's own: one that names a thread of this host otherwise is dropped, so no
@@ -1826,7 +1831,7 @@ export class CrossHostThreads {
     if (!link.starter) throw new Error('refused: the subagent names no repo as its parent’s')
     const refused = this.admitThread(caller.environmentId)
     if (!refused.ok) throw new Error(refused.reason)
-    const { code, project, mark, late } = await this.linkedDestination(caller, link, from, args)
+    const { code, project, mark, late, worktree } = await this.linkedDestination(caller, link, from, args)
     const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1836,6 +1841,7 @@ export class CrossHostThreads {
         agentType: args.agentType,
         ...(args.context1m ? { context1m: true } : {}),
         ...(project ? { projectId: project.id } : { workspaceId: code.id }),
+        ...(worktree ? { worktree } : {}),
         title: args.title,
         parentId: caller.sessionId
       },
@@ -1962,6 +1968,7 @@ export class CrossHostThreads {
         permission: caller.permission,
         projectId: placed.projectId,
         cwd,
+        ...(placed.worktree ? { worktree: placed.worktree } : {}),
         title: args.title,
         // The box thread is the parent: this Mac lists that thread over its
         // link, so its fleet view shows the child under it (the parent's own
