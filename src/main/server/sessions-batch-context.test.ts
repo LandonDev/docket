@@ -73,6 +73,10 @@ afterEach(async () => {
 })
 
 const first = (id: string): string => sends.get(id)?.[0] ?? ''
+/** Its harness has its brief: a start answers before that (one held in line has none yet). */
+const briefed = (id: string): Promise<void> => vi.waitFor(() => {
+  if (registry.get(id)?.status === 'starting' && !sends.has(id)) throw new Error('not briefed yet')
+})
 const settle = (id: string): void => ctxs.get(id)!.emit({ type: 'status', status: 'idle' })
 /** One block of a first message, tags and all; '' when the message holds none. */
 const block = (text: string, tag: string): string => text.match(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`))?.[0] ?? ''
@@ -88,6 +92,7 @@ async function master(title = 'Ship the rail'): Promise<string> {
 async function start(callerId: string, args: Partial<Parameters<typeof appStartThread>[2]> = {}): Promise<string> {
   const result = await appStartThread(registry, registry.get(callerId)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'build it', title: 'Child', ...args })
   if (typeof result === 'string') throw new Error(result)
+  await briefed(result.threadId)
   return result.threadId
 }
 
@@ -137,6 +142,7 @@ describe('a batch thread’s first message', () => {
     expect(projectOf(loose.id)).toContain('"Lay the track"')
     expect(projectOf(loose.id)).toContain('"Ship the rail"')
     const sub = JSON.parse(await orchSpawnAgent(registry.get(a)!, { task: 'look around', useWorktree: false, model: 'claude-sonnet-5-5' })) as { agentId: string }
+    await briefed(sub.agentId)
     expect(sends.get(sub.agentId)?.[0]).toBeTruthy()
     expect(first(sub.agentId)).not.toContain('<batch-context>')
   })
@@ -309,6 +315,7 @@ describe('a master on another computer', () => {
       { caller, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules: DEFAULT_STANDING } },
       { from: BOX, deadlineAt: Date.now() + 60_000 }
     )) as { sessionId: string }
+    await briefed(started.sessionId)
     const far = `${BOX}:box-master`
     expect(batchOf(started.sessionId)).toBe(
       [
@@ -351,6 +358,7 @@ describe('a master on another computer', () => {
       },
       { from: BOX, deadlineAt: Date.now() + 60_000 }
     )) as { sessionId: string }
+    await briefed(started.sessionId)
     expect(batchOf(started.sessionId)).toContain(`a master on another computer (${MINI}:mini-master).`)
     expect(batchOf(started.sessionId)).toContain(`app_read_thread ${MINI}:mini-master asks that computer for them.`)
     expect(first(started.sessionId)).not.toContain(BOX)

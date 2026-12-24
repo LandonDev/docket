@@ -29,7 +29,7 @@ interface Settings {
 }
 interface Reports {
   get(id: string): SessionMeta | null | undefined
-  deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string }, opts?: { hold?: boolean }): boolean | void
+  deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string }, opts?: { hold?: boolean }): boolean
 }
 
 const oneLine = (text: string): string => {
@@ -46,7 +46,7 @@ function tell(reports: Reports, word: SentWord, what: string, hold: boolean): bo
     text: `<subagent-report>\nAutomatic notification: your message to "${title}" (${to}) ${what}\nIt began: "${text}"\nDo not reply to this notification itself.\n</subagent-report>`
   }
   // A registry that is closing keeps no report: the word stays kept, and the next boot says it.
-  return reports.deliverAgentReport(from, report, { hold }) !== false
+  return reports.deliverAgentReport(from, report, { hold })
 }
 
 /**

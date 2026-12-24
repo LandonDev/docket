@@ -124,6 +124,8 @@ const spawn = (from: Host, to: Host, caller: CrossHostCaller): Promise<Started> 
 
 /** The child's harness asks for a shell command, as Claude Code's own checks do under bypass. */
 async function ask(child: string, requestId: string): Promise<void> {
+  // The start answers before its harness is up.
+  await vi.waitFor(() => expect(emits.has(child)).toBe(true))
   await flush()
   const emit = emits.get(child)!
   emit({ type: 'status', status: 'running' })

@@ -945,7 +945,7 @@ describe('threads across a workspace link, on two hosts', () => {
     expect(mac.registry.getProject(child.projectId!)?.workspaceId).toBe(code.id)
     expect(agentsOf(box).batchChildren(master.id)).toHaveLength(1)
     expect(briefsOf(mac, child.id)).toBe(1)
-    expect(sent.get(child.id)).toHaveLength(1)
+    await vi.waitFor(() => expect(sent.get(child.id)).toHaveLength(1))
     expect(allLinks(box.db)).toEqual(grants)
     expect(allLinks(mac.db)).toEqual(grants)
     await vi.waitFor(checkDraft)
@@ -1171,7 +1171,7 @@ describe('threads across a workspace link, on two hosts', () => {
     const far = mac.registry.list().find((s) => s.startedBy === caller.id)!
     expect(far).toMatchObject({ projectId: project.id, threadType: 'implementation', linkFrom: { host: BOX, workspaceId: job, by: 'thread' } })
     expect(far.scope).toBeUndefined()
-    expect(sent.get(far.id)?.[0]).toContain('fix the form')
+    await vi.waitFor(() => expect(sent.get(far.id)?.[0]).toContain('fix the form'))
   })
 
   it("a Work master on the box holds the code thread it starts on the Mac: the batch id rides, the Mac takes it under a master it does not hold, and the box indexes it", async () => {

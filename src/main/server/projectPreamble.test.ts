@@ -373,6 +373,7 @@ describe('the preamble rides the first message on every start path', () => {
     })
     expect(typeof result).toBe('object')
     const id = (result as { threadId: string }).threadId
+    await vi.waitFor(() => expect(sends.has(id)).toBe(true))
     expectCarried(id, 'Kick off the next piece', {
       text: `- Work in \`next-piece\` for Rail on ${hostname()}.\n- Never touch prod.`,
       words: 12
@@ -387,6 +388,7 @@ describe('the preamble rides the first message on every start path', () => {
     const row = firstUser(agentId)
     expect(row?.text).toBe('Child task here\nmore')
     expect(row?.preamble?.text).toContain('`child-task-here`')
+    await vi.waitFor(() => expect(sends.has(agentId)).toBe(true))
     expect(harnessText(agentId)).toContain(`${PREAMBLE_HEADING}\n\n- Work in \`child-task-here\``)
   })
   it('spawn_agent with preamble: false starts the child without it', async () => {
@@ -395,6 +397,7 @@ describe('the preamble rides the first message on every start path', () => {
     const out = await orchSpawnAgent(registry.get(parent.id)!, { task: 'Bare child', useWorktree: false, model: 'claude-sonnet-5-5', preamble: false })
     const { agentId } = JSON.parse(out) as { agentId: string }
     expect(firstUser(agentId)).not.toHaveProperty('preamble')
+    await vi.waitFor(() => expect(sends.has(agentId)).toBe(true))
     expect(harnessText(agentId).endsWith('Bare child')).toBe(true)
     expect(harnessText(agentId)).not.toContain(PREAMBLE_HEADING)
   })
@@ -434,6 +437,7 @@ describe('the preamble rides the first message on every start path', () => {
     )) as { sessionId: string; projectId: string | null }
     expect(started.projectId).toBe(projectId)
     expect(firstUser(started.sessionId)?.preamble?.text).toContain('`mac-side`')
+    await vi.waitFor(() => expect(sends.has(started.sessionId)).toBe(true))
     expect(harnessText(started.sessionId)).toContain(PREAMBLE_HEADING)
     const spawnArgs = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 'look around', title: 'Look', useWorktree: false, cwd: root }
     // The box parent is unknown here, so the child follows the project.

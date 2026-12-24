@@ -2661,7 +2661,7 @@ export class SessionRegistry {
     if (this.closed || this.store.sisterOf(sessionId)) return Promise.resolve()
     const cwd = checkpointCwd(this.store.getSession(sessionId))
     if (!this.checkpoints || !cwd) return Promise.resolve()
-    const { checkpoints } = this
+    const checkpoints = this.checkpoints
     // A new worktree's files are still being written: its baseline is the whole tree.
     const ensure = (): Promise<void> => checkpoints.ensure(sessionId, cwd)
     const armed = (worktreeFilling(cwd)?.then(ensure) ?? ensure()).catch(() => {})
