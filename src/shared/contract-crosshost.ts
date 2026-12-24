@@ -391,8 +391,20 @@ export type ThreadSpawnArgs = z.infer<typeof ThreadSpawnArgsSchema>
 
 export const ThreadSendArgsSchema = z.object({
   sessionId: z.string().min(1).max(200),
-  message: z.string().min(1).max(200_000)
+  message: z.string().min(1).max(200_000),
+  /** The caller takes an answer made once the message is on the thread, its harness yet to take it (`ThreadSendResult.went`),
+   *  and asks for the rest. An older host drops the field and answers once the harness has it. */
+  early: z.literal(true).optional(),
+  /** Asks where an earlier message went, by the name its answer gave (`went`); nothing is sent, and `message` is not read. */
+  outcomeOf: z.string().min(1).max(64).optional()
 })
+/** thread.send's answer. `went`: the message is on the thread and its harness has not taken it yet; ask again with `outcomeOf`. */
+export interface ThreadSendResult {
+  ok: true
+  kind?: 'sent' | 'steered' | 'queued'
+  paused?: boolean
+  went?: string
+}
 export const ThreadListArgsSchema = z.object({
   /** The threads to describe; absent: every thread this caller started or spawned here. */
   sessionIds: z.array(z.string().min(1).max(200)).max(THREAD_LIST_MAX).optional()
@@ -861,6 +873,8 @@ export interface ThreadStartResult {
   /** The job did not come with the thread: it has its repo's tools and not the job's, and why. Also on its state
    *  (`CrossHostThreadState.job`), for a start answered `starting`. Absent from an older host. */
   job?: string
+  /** A spawn's: this host takes a batch's spawns side by side. Absent from an older host, which takes them one after another. */
+  beside?: true
 }
 export type ThreadSpawnResult = ThreadStartResult
 

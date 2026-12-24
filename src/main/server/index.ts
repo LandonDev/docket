@@ -4975,6 +4975,8 @@ export async function startServer(
   registry.startLivenessSweep()
   // A steer the old process held unread (its harness's input, the queue in memory) is said not delivered.
   registry.settleSteersAtBoot()
+  // So is a thread's message to another it answered for and never saw go: its sender hears (sentWords.ts).
+  registry.sentWordsAtBoot((word) => crossHostAgents.wentAtBoot(word))
   // The running cap (admission.ts): sized from memory unless pinned; the
   // scheduler holds every start past it.
   const admission = new Admission({

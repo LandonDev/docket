@@ -4,7 +4,7 @@ import type { ManagedBy } from '@shared/computerKind'
 import { nanoid } from 'nanoid'
 import { MERGE_BRANCH_TOOL_NAME } from '@shared/review'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { deliverAsPerson } from '../deliver'
+import { acceptAsPerson } from '../deliver'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { assertMayAnswer } from '@shared/addons'
 import { isAbsolute, join } from 'node:path'
@@ -68,6 +68,7 @@ import {
   type ThreadSpawnArgs,
   type ThreadSpawnWork,
   type ThreadStartArgs,
+  type ThreadSendResult,
   type ThreadStartResult,
   type ThreadWaitResult,
   type ThreadLink,
@@ -180,6 +181,10 @@ export const TAKEN_OUT_WORDS = 'this start was taken out while it was placed (it
 type StartingEntry = { caller: CrossHostCaller; args: ThreadStartArgs; at: number; from?: string; refused?: string; heard?: true; doing?: string }
 /** Between a settle and the report, so a thread that goes straight into its next queued turn is not announced twice. */
 const SETTLE_DEBOUNCE_MS = 300
+/** How long one ask waits for where a sent message went, inside the caller's own deadline (CROSS_HOST_CALL_MS). */
+const WENT_ASK_MS = 60_000
+/** How long its outcome stays to be asked for again. */
+const WENT_KEPT_MS = 15 * 60_000
 /** How many lines a host holds for an owner it cannot reach. */
 const UNSAID_MAX = 200
 /** Where the lines not yet told are kept, so a restart loses none (the settings table, `{ [owner]: CrossHostStatus[] }`). */
@@ -799,6 +804,29 @@ export class CrossHostThreads {
     return true
   }
 
+  /** Messages taken for other hosts whose harness had not taken them when they were answered, by the name given then. */
+  private readonly sentWent = new Map<string, { sessionId: string; went: Promise<'sent' | 'steered' | 'queued'> }>()
+
+  private keepWent(sessionId: string, went: Promise<'sent' | 'steered' | 'queued'>): string {
+    const name = nanoid(12)
+    this.sentWent.set(name, { sessionId, went })
+    // Kept a while past its outcome: the sender's host asks again after a lost answer.
+    const forget = (): void => void setTimeout(() => this.sentWent.delete(name), WENT_KEPT_MS).unref()
+    went.then(forget, forget)
+    return name
+  }
+
+  /** Where such a message went: its outcome within the call's time, else `went` again (ask once more), or why it was not
+   *  delivered as the call's refusal. One this process never took is not known here any more. */
+  private async whereWent(name: string, sessionId: string): Promise<ThreadSendResult> {
+    const kept = this.sentWent.get(name)
+    if (!kept || kept.sessionId !== sessionId) throw new Error('its host restarted before the harness was known to take it. Check the thread first (check_agent): it may have it')
+    let timer: NodeJS.Timeout | undefined
+    const later = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), WENT_ASK_MS)))
+    const kind = await Promise.race([kept.went, later]).finally(() => clearTimeout(timer))
+    return kind ? { ok: true, kind } : { ok: true, went: name }
+  }
+
   /** The asker of a call the box carried (lane E4): its caller, with the permission this host's terms give it. */
   private forwardedCaller(from: string, raw: unknown, named: CrossHostCaller): CrossHostCaller {
     const forward = this.deps.forwarded
@@ -888,32 +916,39 @@ export class CrossHostThreads {
         const spawn = ThreadSpawnArgsSchema.parse(args)
         const result = spawn.link ? await this.spawnLinked(caller, spawn, spawn.link, ctx.from) : spawn.work ? await this.spawnWork(caller, spawn, spawn.work, ctx.from) : await this.spawn(caller, spawn)
         line(`spawned ${result.sessionId} in ${result.cwd}${result.cwdNote ? ` (${result.cwdNote})` : ''}${result.scope === 'work' ? ' in its job' : ''}`)
-        return result
+        return { ...result, beside: true } satisfies ThreadStartResult
       }
       case 'thread.send': {
         const a = ThreadSendArgsSchema.parse(args)
         const target = this.own(caller, a.sessionId)
+        if (a.outcomeOf) return this.whereWent(a.outcomeOf, a.sessionId)
         admit(a.sessionId)
         // A live turn takes it by the tracked steer path, as a local master's word goes (deliver.ts).
         const { queueAdd, queueSteer, send, steerOutcome } = this.deps.registry
         let kind: 'sent' | 'steered' | 'queued' = 'sent'
+        let went: string | undefined
         if (queueAdd && queueSteer) {
           const reg = this.deps.registry
-          kind = await deliverAsPerson(
+          const accepted = await acceptAsPerson(
             {
               queueAdd: queueAdd.bind(reg),
               queueSteer: queueSteer.bind(reg),
               send: send.bind(reg),
+              get: (id) => reg.get(id),
+              lastEvents: (id, limit) => reg.lastEvents(id, limit),
               ...(steerOutcome ? { steerOutcome: steerOutcome.bind(reg) } : {})
             },
             target,
             a.message,
             farBy(caller)
           )
+          if (accepted.kind !== 'stored') kind = accepted.kind
+          else if (a.early) went = this.keepWent(a.sessionId, accepted.went)
+          else kind = await accepted.went
         } else await send.call(this.deps.registry, a.sessionId, a.message, { by: farBy(caller) })
         line(`${kind === 'queued' ? 'queued for' : 'sent to'} ${a.sessionId}`)
         // Where it went, and the thread's state then (paused or busy), for the caller to say; an older caller reads ok.
-        return { ok: true, kind, ...(kind === 'queued' ? { paused: target.status === 'paused' } : {}) }
+        return { ok: true, kind, ...(went ? { went } : {}), ...(kind === 'queued' ? { paused: target.status === 'paused' } : {}) } satisfies ThreadSendResult
       }
       case 'thread.list': {
         const a = ThreadListArgsSchema.parse(args)
@@ -1484,8 +1519,9 @@ export class CrossHostThreads {
   }
 
   /** What a kept start's row is told: the receiver owns its brief until it is stored, and its entry goes in that step. */
-  private keptBy(id: string | undefined): { kept?: { stored: () => void; gate: () => void } } {
-    return id && this.startingOf(id) ? { kept: { stored: () => this.saveStarting(id, null), gate: () => this.unlessTakenOut(id) } } : {}
+  private keptBy(id: string | undefined): { kept?: { stored: () => void; gate: () => void }; answerAt?: 'stored' } {
+    // Any other start's caller waits for the answer: it comes once the brief is on the thread.
+    return id && this.startingOf(id) ? { kept: { stored: () => this.saveStarting(id, null), gate: () => this.unlessTakenOut(id) } } : { answerAt: 'stored' }
   }
 
   /** Read just before a kept start's brief is stored: an id its owner took out meanwhile gets no brief. */
@@ -1852,6 +1888,7 @@ export class CrossHostThreads {
         ceiling: caller.permission,
         linkFrom: mark,
         ...(late ? { lateJob: late } : {}),
+        answerAt: 'stored',
         ...(args.rules ? { standing: args.rules } : {}),
         ...(args.noMerge ? { before: async (created: SessionMeta) => this.deps.store.setSetting(`${NO_MERGE_PREFIX}${created.id}`, '1') } : {})
       }
@@ -1934,7 +1971,7 @@ export class CrossHostThreads {
         parentId: caller.sessionId
       },
       work.task,
-      { farWork: true, by: farBy(caller), projectPress: caller.projectPress, ...(args.rules ? { standing: args.rules } : {}) }
+      { farWork: true, by: farBy(caller), projectPress: caller.projectPress, answerAt: 'stored', ...(args.rules ? { standing: args.rules } : {}) }
     ))
     const created = this.deps.registry.get(child.id) ?? child
     // The row decides: a child that is not a Work thread here is removed, never left running.
@@ -1955,7 +1992,7 @@ export class CrossHostThreads {
     const writer = args.agentType === 'implementer'
     const cwd =
       (writer && args.useWorktree
-        ? await (this.deps.worktree ?? worktreeFor)(placed.cwd, `${caller.sessionId}-${Date.now() % 100000}`)
+        ? await (this.deps.worktree ?? worktreeFor)(placed.cwd, `${caller.sessionId}-${Date.now() % 100000}-${nanoid(4)}`, undefined, { later: true })
         : null) ?? placed.cwd
     const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
@@ -1978,7 +2015,7 @@ export class CrossHostThreads {
       args.task,
       {
         preamble: args.preamble !== false,
-        by: farBy(caller), projectPress: caller.projectPress, plainFar: { jobHome: args.project?.jobHome ?? null },
+        by: farBy(caller), projectPress: caller.projectPress, plainFar: { jobHome: args.project?.jobHome ?? null }, answerAt: 'stored',
         ...(args.rules ? { standing: args.rules } : {}),
         // Spawned from under a prototype: merge_branch refuses this child and its own subagents here (landsNothing.ts).
         // Marked between the create and the first message, so no call of its first turn can come before the mark.
