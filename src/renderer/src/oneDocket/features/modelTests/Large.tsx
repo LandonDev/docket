@@ -86,7 +86,7 @@ export function LargePages({
                   {page ? (
                     <JudgedPage key={page.url} page={page} fill onStep={turn} onEscape={close} onRetry={onRetry} />
                   ) : result ? (
-                    <div className="min-h-0 flex-1 overflow-y-auto p-6">
+                    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-6">
                       <ResultView result={result} className="mx-auto max-w-[768px]" />
                     </div>
                   ) : null}

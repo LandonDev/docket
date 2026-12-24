@@ -18,6 +18,7 @@ const SHELLS = new Set([
   "chrome/PickerDialog.tsx", // ⌘P and ⌘⇧O: a list with no footer
   "chrome/Lightbox.tsx", // full-window image viewer
   "surfaces/HtmlRenderViewer.tsx", // full-window page viewer
+  "oneDocket/features/modelTests/Large.tsx", // full-window view of a model test's pages
 ]);
 
 function files(dir: string): string[] {
