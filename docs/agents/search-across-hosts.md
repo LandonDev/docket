@@ -71,7 +71,14 @@ With One Docket on, the frame’s Search button, the menu and ⌘K (Ctrl+K on Wi
   boot (`Store.backfillTurnIndex`, kicked after the cold mover and hourly),
   carried by the hot/cold moves, dropped on delete and `forgetSessions`,
   with a scan of the not-yet-ready sessions unioned in meanwhile and the
-  old scan as the whole answer when SQLite lacks FTS5. Hits carry `rank`
+  old scan as the whole answer when SQLite lacks FTS5. Whether any waits is
+  asked of SQL until it says none, then again only after
+  `TurnIndex.forget`, which every way back to waiting goes through. The
+  threads' notes are read beside the rows, both on the reader worker (the
+  writer when it is down). A plain search answers up to `limit` notes, then
+  up to `limit` rows, so a client may get twice what it asked for; one held
+  to `sessionIds` or over the archive shares one `limit`, notes first.
+  `bun run script:bench-session-search` times it on a made-up store. Hits carry `rank`
   (bm25). On the box's database (426 MB hot, 3.9 GB cold) a query went from
   0.5 s / 5 s to 2-72 ms / 3-338 ms; the backfill took 15 s. Measure on a
   copy with `bun run script:measure-turn-index <copy>`; proof

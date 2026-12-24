@@ -251,6 +251,34 @@ describe('hot and cold files', () => {
 })
 
 describe('deletes and re-indexing', () => {
+  it('"none pending" is kept until a thread lands or is archived again, and both are found before the backfill', async () => {
+    store.insertSession(meta('a'))
+    say('a', 'needle a')
+    store.flushEvents()
+    const walks = (): number => asked.filter((sql) => /ti\.session_id IS NULL LIMIT 1/.test(sql)).length
+    const asked: string[] = []
+    const index = store.turnIndex as unknown as { stmt(sql: string): unknown }
+    const stmt = index.stmt.bind(index)
+    index.stmt = (sql) => (asked.push(sql), stmt(sql))
+    for (let i = 0; i < 3; i++) expect(keys((await store.searchEvents({ query: 'needle' })).hits)).toEqual(['a:1'])
+    expect(walks()).toBe(1)
+
+    // A landing (sessionMove.ts): rows written under the store, then `forgetSessions`.
+    const cols = (db.prepare(`SELECT name FROM pragma_table_info('sessions')`).all() as { name: string }[]).map((c) => c.name)
+    db.exec(`INSERT INTO sessions (${cols.join(', ')}) SELECT ${cols.map((c) => (c === 'id' ? `'landed'` : c)).join(', ')} FROM sessions WHERE id = 'a'`)
+    db.exec(`INSERT INTO events (session_id, seq, ts, payload) SELECT 'landed', seq, ts, payload FROM events WHERE session_id = 'a'`)
+    store.forgetSessions(['landed'])
+    expect(keys((await store.searchEvents({ query: 'needle' })).hits)).toEqual(['a:1', 'landed:1'])
+    await store.backfillTurnIndex()
+    expect(store.turnIndex.hasPending()).toBe(false)
+
+    // Archived again before its tidy ended (db.ts moveToCold): the index starts it afresh.
+    store.setSetting('cold.tidy:a', '1')
+    store.moveToCold('a')
+    expect(store.turnIndex.isReady('a')).toBe(false)
+    expect(keys((await store.searchEvents({ query: 'needle', archived: true })).hits)).toEqual(['a:1', 'landed:1'])
+  })
+
   it('a deleted tree leaves the index', async () => {
     store.insertSession(meta('a'))
     store.insertSession(meta('a1', { parentId: 'a' }))
