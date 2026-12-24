@@ -2118,7 +2118,8 @@ and the harness's receipt, `spawn_agent` for the whole checkout too, and a batch
   and the folder before the answer; the files are written after it, four worktrees at a time. A harness, and the undo
   baseline, wait for the files (`ensureCwd`, `armBaseline`), so no agent sees half a tree. `<folder>.filling` marks a
   folder that is not whole: after a restart its next harness start writes the files again. A repo's `post-checkout`
-  hook runs with the second step and reads the same commit twice, not zeros and the commit. `repo_open` still waits
+  hook runs with the second step and reads the same commit twice, not zeros and the commit. An agent of a thread in a
+  project still runs in the project's folder, whatever worktree the answer names (`create` takes the project's `cwd`). `repo_open` still waits
   for the whole tree: its caller works in the folder at once.
 - **A batch** starts side by side. The answer keeps the order asked. If some entries fail, `refused` names each by its
   place with why, beside the agents that started; if all fail, the call fails with the first one's reason. On another
@@ -2130,7 +2131,8 @@ and the harness's receipt, `spawn_agent` for the whole checkout too, and a batch
 - **Order holds.** A thread takes messages in one at a time, and its rows and hand-overs keep one order (sessions.ts
   `joinLine`): words sent while a thread boots follow its brief, however long the brief takes to prepare.
 - **A failure after the answer reaches the caller.** A start that fails puts the reason on the thread, which reads
-  error, and its settle tells the parent, master or starter. A message that does not go comes back to its sender as a
+  error, and its parent, master or starter gets a report that says why it did not begin (sessions.ts
+  `startWentWrong`: a turn that never began writes no settle of its own). A message that does not go comes back to its sender as a
   report with the words it began with (sentWords.ts). Each such message is kept in the settings (`sent-word:`) until
   its outcome is known, so a restart in between tells the sender at the next boot.
 
