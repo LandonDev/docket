@@ -66,6 +66,13 @@ export function parseProofLine(line: string): ProofRow | null {
   return { row, outcome, note: log ? rest.slice(0, rest.lastIndexOf(', log ')) : rest, log }
 }
 
+/** The publish asks the host that started it to build the zip from its changed blocks (scripts/release-relay.ts):
+ *  "relay › 1.0.568 from 1.0.567"; null for any other line. */
+export function readRelayAsk(line: string): { version: string; from: string } | null {
+  const m = /^relay › (1\.0\.\d+) from (1\.0\.\d+)$/.exec(line.trim())
+  return m ? { version: m[1], from: m[2] } : null
+}
+
 /** The notice for red proofs: each red row and its log; null when none is red. */
 export function redProofsNotice(version: string | null, rows: readonly ProofRow[]): string | null {
   const red = rows.filter((r) => r.outcome === 'failed')

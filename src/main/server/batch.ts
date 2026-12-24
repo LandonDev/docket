@@ -58,12 +58,13 @@ import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
 import { startAgainNow } from './startAgain'
 import { loadMoverNow } from './loadMover'
-import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
+import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, readRelayAsk, redProofsNotice } from '@shared/releasePhases'
 import type { DrainHold } from '@shared/updateDrain'
 import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
 import { foundWords, releaseNumber, shipped, superseded, type ReleaseState } from '@shared/releaseFeed'
 import { PublishLock, type Entered, type PublishResult } from './publishLock'
 import type { WindowsHalfLike, WinOutcome, WinRun } from './publishWin'
+import type { PublishRelayLike, RelayJob, RelayRun } from './publishRelay'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
@@ -486,7 +487,7 @@ export interface PublishLike {
   onMacs?: (listener: () => void) => () => void
   start(
     sessionId: string,
-    args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true },
+    args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true; relay?: true },
     onLine: (line: string) => void,
     /** the Mac `resolveMac` chose: the run is asked of it alone */
     mac?: string
@@ -621,6 +622,8 @@ export interface BatchesDeps {
   releaseState?: (version: string, verifyWindows?: boolean) => Promise<ReleaseState>
   /** the Windows half built on this host from the release's tag when the Mac's publish left it out (publishWin.ts); absent where it cannot be built */
   windowsHalf?: WindowsHalfLike
+  /** the Mac's zip built here from its changed blocks, when its publish asks (publishRelay.ts); absent, the Mac sends it whole */
+  relay?: PublishRelayLike
   /** ms between two looks while a publish waits for its Mac (PUBLISH_POLL_MS) */
   publishPollMs?: number
   /** ms between two reads of the feed before a publish is called failed (FEED_REREAD_MS) */
@@ -829,7 +832,9 @@ export class Batches {
   private readonly publishLock = new PublishLock()
   /** masters whose release's Windows half is being looked at or built (`windowsTail`): one at a time each */
   private readonly winTails = new Set<string>()
-  /** the Windows builds in flight, stopped at dispose */
+  /** by master: the Mac's zip being built here from its changed blocks (publishRelay.ts), while its publish may want it */
+  private readonly relays = new Map<string, RelayRun>()
+  /** the builds of a release's files in flight, Windows' and the relayed zip, stopped at dispose */
   private readonly winBuilds = new Set<{ stop: () => void }>()
   /** by master: the Windows files being made here beside its publish, until the release is live and `windowsTail` takes them */
   private readonly winAhead = new Map<string, WinRun>()
@@ -2369,7 +2374,7 @@ export class Batches {
         out.push({ kind: s.kind === 'shell' ? 'step' : s.kind, ...(of ? { of } : {}) })
       }
     }
-    // Windows files being built here are cut by a restart whatever their step says (his Stop ended its wait for them).
+    // Windows files and a relayed zip being built here are cut by a restart whatever their step says (his Stop ended its wait for them).
     if (this.winBuilds.size && !out.some((h) => h.kind === 'publish')) out.push({ kind: 'publish' })
     return out
   }
@@ -3773,6 +3778,7 @@ export class Batches {
    *  when they are not seen there, are owed, and the step ends when their fate is known (`windowsBeforeDone`). */
   private async passLive(master: SessionMeta, row: StoredBatch, stepId: string, found: ReleaseState, sha: string, cwd: string, words: string, mine?: () => boolean): Promise<boolean> {
     const version = found.version
+    this.dropRelay(row.masterId)
     this.logLine(row, stepId, `== ${words}`)
     this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
     delete row.publishWait
@@ -3927,7 +3933,25 @@ export class Batches {
     ahead.done.then(over, over)
   }
 
+  /** The Mac's zip, built here as its publish asks: once an ask. */
+  private startRelay(master: SessionMeta, row: StoredBatch, stepId: string, job: RelayJob): void {
+    if (this.disposed || !this.deps.relay || this.relays.has(master.id)) return
+    const relay = this.deps.relay.start(job, (line) => this.logLine(row, stepId, line))
+    this.relays.set(master.id, relay)
+    // Until it has ended, what it left on the draft removed too: a restart waits for it as for the step (`heldSteps`).
+    this.winBuilds.add(relay)
+    const over = (): void => void this.winBuilds.delete(relay)
+    relay.done.then(over, over)
+  }
+
+  private dropRelay(masterId: string): void {
+    this.relays.get(masterId)?.stop()
+    this.relays.delete(masterId)
+  }
+
+  /** What this host makes for a release that will not go live from here: its Windows files, and the Mac's zip. */
   private dropAhead(masterId: string): void {
+    this.dropRelay(masterId)
     this.winAhead.get(masterId)?.stop()
     this.winAhead.delete(masterId)
   }
@@ -4041,6 +4065,7 @@ export class Batches {
         delete row.winHere
         this.dropAhead(master.id)
       }
+      this.dropRelay(master.id)
       this.save(row)
       // The step passes when the feed serves the release (the total line);
       // the proofs that follow it report on their own, and never fail it.
@@ -4049,8 +4074,10 @@ export class Batches {
       // The Mac's own Windows pass ended, or was left out or left to this host: its phase line says which.
       let winSaid!: () => void
       const winSettled = new Promise<void>((resolve) => (winSaid = resolve))
-      const run = publish.start(master.id, { sha, branch: target, version, notes: this.notes(master, row), ...(here ? { leaveWindows: true as const } : {}) }, (line) => {
+      const run = publish.start(master.id, { sha, branch: target, version, notes: this.notes(master, row), ...(here ? { leaveWindows: true as const } : {}), ...(this.deps.relay ? { relay: true as const } : {}) }, (line) => {
         this.logLine(row, stepId, line)
+        const asked = readRelayAsk(line)
+        if (asked?.version === version && this.step(row, stepId).status === 'running') this.startRelay(master, row, stepId, { cwd, sha, ...asked })
         if (!phases.feed(line)) return
         if (phases.times.has('windows') || phases.skipped.has('windows')) winSaid()
         if (this.step(row, stepId).status !== 'running') return
@@ -4066,6 +4093,8 @@ export class Batches {
       let again = false
       try {
         outcome = await Promise.race([run.done, isLive])
+        // The zip is up, or its publish is over. A Mac that only dropped off the link publishes on, and still wants it.
+        this.dropRelay(master.id)
       } catch (err) {
         const why = err instanceof Error ? err.message : String(err)
         // Asked of its Keychain at the publish, that Mac has no signing identity, and nothing was built there. It is
@@ -6845,6 +6874,7 @@ export class Batches {
     for (const build of this.winBuilds) build.stop()
     this.winBuilds.clear()
     this.winAhead.clear()
+    this.relays.clear()
   }
 }
 

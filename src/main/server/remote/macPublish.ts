@@ -164,7 +164,7 @@ export class MacPublish {
           )
           timer.unref()
           void Promise.resolve()
-            .then(() => publisher.publish(args.notes, { train: false, at: { sha: args.sha, version: args.version }, ...(args.leaveWindows ? { leaveWindows: true } : {}) }))
+            .then(() => publisher.publish(args.notes, { train: false, at: { sha: args.sha, version: args.version }, ...(args.leaveWindows ? { leaveWindows: true } : {}), ...(args.relay ? { relay: true } : {}) }))
             .then(finish, reject)
         })
       } finally {

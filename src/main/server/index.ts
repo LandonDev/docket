@@ -511,6 +511,7 @@ import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, farFacts, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
+import { PublishRelay } from './publishRelay'
 import { WindowsHalf } from './publishWin'
 import { ReleaseTrees } from './releaseTree'
 import { releaseState } from '@shared/releaseFeed'
@@ -4155,7 +4156,8 @@ export async function startServer(
             root: join(treesRootOf(options.dataDir ?? dirname(dbPath)), 'publish'),
             trees: releaseTrees,
             shell: (run, cwd, onLine) => spawnShellStep(run, cwd, onLine)
-          })
+          }),
+          relay: new PublishRelay({ shell: spawnShellStep })
         }),
     // A child whose landing still runs (a steer took its merge_branch call away) is not done: the batch waits for the branch.
     landing: (id) => mergeReviews()?.landing(id) ?? null,

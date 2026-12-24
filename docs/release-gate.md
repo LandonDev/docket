@@ -942,7 +942,7 @@ after it:
 | sign (pack, codesign, zip) | 3m59s | 3m55s | 3m53s | none |
 | pack the box tarball | 4 s | 4 s | 4 s | beside the sign |
 | check (ShipIt-style unzip and verify) | inside the total | 9 s | 8 s | its own phase, beside the upload; sqrlcheck compiled once a version (2.6 s), cached; never reads /Applications on a dry run |
-| upload | not run | not run | not run | v1.0.333: 20 s; now beside the check |
+| upload | not run | not run | not run | v1.0.333: 20 s; now beside the check; on a slow network only the changed blocks (releases.md "The zip, in blocks") |
 | feed | not run | not run | not run | a fetch each second up to 300 (60 until v1.0.485, which GitHub served after ~90 s), where it slept 5 s first; v1.0.333: 6 s |
 | total | 5m22s | 5m18s | 5m12s | |
 

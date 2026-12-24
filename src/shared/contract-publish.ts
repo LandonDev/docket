@@ -25,7 +25,9 @@ export const PublishStartArgsSchema = z.object({
   version: z.string().regex(/^1\.0\.\d+$/),
   notes: z.string(),
   /** The caller builds and uploads this release's Windows files itself: the Mac leaves them out. */
-  leaveWindows: z.literal(true).optional()
+  leaveWindows: z.literal(true).optional(),
+  /** The caller can build the zip from its changed blocks (server/publishRelay.ts). An older Mac drops the word and sends it whole. */
+  relay: z.literal(true).optional()
 })
 export const PublishStartParamsSchema = z.object({
   caller: PublishCallerSchema,
