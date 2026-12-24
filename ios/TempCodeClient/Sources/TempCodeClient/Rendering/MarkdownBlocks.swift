@@ -46,17 +46,18 @@ public enum MarkdownBlocks {
         while index < lines.count {
             let line = lines[index]
             index += 1
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if var open = code {
-                if trimmed.hasPrefix(open.fence) {
-                    blocks.append(.code(open.lines.joined(separator: "\n"), language: open.language))
+            if let fence = code?.fence {
+                // Only a line with the fence's own character can close it: the rest are not trimmed to find out.
+                if let mark = fence.utf8.first, line.utf8.contains(mark), line.trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
+                    if let open = code { blocks.append(.code(open.lines.joined(separator: "\n"), language: open.language)) }
                     code = nil
                 } else {
-                    open.lines.append(line)
-                    code = open
+                    // In place: a copy taken out, added to and put back copied every line of the block at each line.
+                    code?.lines.append(line)
                 }
                 continue
             }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 flushAll()
                 let fence = String(trimmed.prefix(3))
@@ -105,10 +106,9 @@ public enum MarkdownBlocks {
                 list?.items.append(item.text)
                 continue
             }
-            if list != nil, line.first?.isWhitespace == true, var items = list?.items, !items.isEmpty {
+            if let last = list?.items.indices.last, line.first?.isWhitespace == true {
                 // An indented continuation belongs to the last item.
-                items[items.count - 1] += "\n" + trimmed
-                list?.items = items
+                list?.items[last] += "\n" + trimmed
                 continue
             }
             flushList()
