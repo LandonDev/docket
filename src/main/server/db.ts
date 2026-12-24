@@ -1,5 +1,6 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { ensureNotesTable } from './notes'
+import { readSettingsWithPrefix } from './settingsPrefix'
 import {
   WorkspaceSnapshotSchema,
   type SessionSearchHit,
@@ -3108,12 +3109,9 @@ export class Store {
     for (const { repo } of rows) if (!keep.includes(repo)) del.run(repo)
   }
 
-  /** Every setting whose key starts with `prefix`, keyed in full. */
+  /** Every setting whose key starts with `prefix`, keyed in full, in the order they were added. */
   settingsWithPrefix(prefix: string): Map<string, string> {
-    const rows = this
-      .stmt(`SELECT key, value FROM settings WHERE key = ? OR key LIKE ?`)
-      .all(prefix, `${prefix}%`) as unknown as { key: string; value: string }[]
-    return new Map(rows.map((r) => [r.key, r.value]))
+    return readSettingsWithPrefix((sql) => this.stmt(sql), prefix)
   }
 
   getSetting(key: string): string | null {

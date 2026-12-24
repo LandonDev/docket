@@ -4,6 +4,7 @@ import type { LaunchMirrorSnapshot, MirrorEnvironment } from '@shared/launchMirr
 import { parseWorkSettings, WORK_SETTING_KEY } from '@shared/work/scope'
 import { farOfSaved, readFarEnvironments, readMirrorHosts } from './server/launchMirror'
 import { listEnvironments, type EnvironmentsStore } from './server/remote/environments'
+import { readSettingsWithPrefix } from './server/settingsPrefix'
 
 /**
  * What the first window paints from before the server exists (docs/agents/launch-mirror.md "Before the server"):
@@ -60,12 +61,7 @@ const openReadOnly = (path: string): DatabaseSync => new DatabaseSync(path, { re
 export function settingsOf(db: DatabaseSync): EnvironmentsStore {
   return {
     getSetting: (key) => (db.prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as { value: string } | undefined)?.value ?? null,
-    settingsWithPrefix: (prefix) =>
-      new Map(
-        (db.prepare(`SELECT key, value FROM settings WHERE key = ? OR key LIKE ?`).all(prefix, `${prefix}%`) as unknown as { key: string; value: string }[]).map(
-          (r) => [r.key, r.value]
-        )
-      ),
+    settingsWithPrefix: (prefix) => readSettingsWithPrefix((sql) => db.prepare(sql), prefix),
     setSetting: () => {
       throw new Error('the boot read writes nothing')
     }
