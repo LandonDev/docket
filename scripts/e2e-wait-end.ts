@@ -91,7 +91,8 @@ async function run(name: Case): Promise<void> {
   else {
     check('the wait ends within 15 s of its task', end - taskEnd < 15_000, secs(end - taskEnd))
     const output = result?.type === 'tool-result' ? result.output : ''
-    check('its result says what ended, with the end of the log', /background task \w+ .* (?:finished|failed)/.test(output) && /built ok|FAILED/.test(output))
+    // The task's line is a list of commands, whose log the host does not read: its own output has the exit code.
+    check('its result says what ended and how', name === 'sleep' ? /background task \w+ .* finished[^]*exited with code 0/.test(output) : /background task \w+ .* failed[^]*exited with code 3/.test(output))
     await Bun.sleep(3_000)
     const requests = asked.get(name)!.length
     const settles = rows().filter((r) => r.event.type === 'background-task').length

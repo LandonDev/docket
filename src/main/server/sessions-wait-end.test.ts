@@ -1,10 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { cancelMirrors } from './mirror'
+import { wireRuns } from './runWiring'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent, BackgroundTask } from '../../shared/events'
 
@@ -120,4 +121,15 @@ it('a command with work of its own, and a turn that waits on him, are left alone
   emit({ type: 'status', status: 'waiting' })
   await pass(60_000)
   expect(ended).toEqual([])
+})
+
+it('the host reads the end of the log the task wrote, and never the receipt of a task with no file', async () => {
+  const { id } = await registry.create({ cwd: root, provider: 'claude', title: 'T' })
+  const { runWatch } = wireRuns({ registry, row: (s) => registry.rowOf(s), pastTask: () => null, serves: () => false })
+  const log = join(root, 'b.log')
+  await writeFile(log, 'one\nbuilt ok\n')
+  expect(await registry.taskTail!(id, { ...build, command: `bun run build > ${log} 2>&1` })).toBe('one\nbuilt ok\n')
+  registry.append(id, { type: 'tool-result', callId: 'bg', output: 'Command running in background with ID: t1.', isError: false })
+  expect(await registry.taskTail!(id, build)).toBe('')
+  runWatch.dispose()
 })
