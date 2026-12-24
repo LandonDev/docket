@@ -99,11 +99,55 @@ const linkedRepo = async (jobId: string, sector: string): Promise<{ threadIn: { 
   const plain = { threadType: 'chat' as const, projectId: project.id }
   return { plain, threadIn: { ...plain, scope: 'work', fromJob: { host: HOST, workspaceId: jobId } } }
 }
+/** A folder that is no git checkout, linked to the job, whose root row keeps the old default name. */
+const linkedFolder = async (jobId: string, sector: string) => {
+  const path = join(root, 'client')
+  mkdirSync(path, { recursive: true })
+  const code = await registry.createWorkspace(path, 'Client')
+  const project = await registry.createProject(code.id, 'Alpha', 'local')
+  ensureLinksRows(db)
+  addLink(db, { workHost: HOST, workWorkspaceId: jobId, workName: sector, workSector: sector, codeHost: HOST, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'Client' })
+  return { path, code, project, pick: { threadType: 'chat' as const, projectId: project.id, scope: 'work' as const, fromJob: { host: HOST, workspaceId: jobId } } }
+}
 /** A thread as it was before the kind: its row, no stamp. */
 const unstamp = (...ids: string[]): void => {
   for (const id of ids) db.prepare('DELETE FROM session_one_kind WHERE session_id = ?').run(id)
 }
 const live = (id: string): boolean => (registry as unknown as { scopeFacts(): ScopeFacts }).scopeFacts().oneKind!(id)
+
+describe('a place that is no git checkout', () => {
+  it("runs the thread in the folder itself, by his press and by a job's thread, and takes its messages", async () => {
+    const cosmic = await job('cosmic')
+    const { path, code, project, pick } = await linkedFolder(cosmic, 'cosmic')
+    const master = await registry.create({ ...pick, master: true })
+    expect(master).toMatchObject({ cwd: path, isMaster: true, linkFrom: { by: 'thread', projectSector: 'cosmic' } })
+    await registry.send(master.id, 'go')
+    expect(harness.started).toContain(master.id)
+    const jobs = await registry.create({ threadType: 'chat', workspaceId: cosmic })
+    for (const startedBy of [master.id, jobs.id])
+      for (const place of [{ projectId: project.id }, { workspaceId: code.id }]) {
+        const made = await registry.create({ threadType: 'chat', ...place, startedBy })
+        expect(made).toMatchObject({ cwd: path, linkFrom: { by: 'thread' } })
+        await registry.send(made.id, 'go')
+      }
+    // A worktree he asked for by name is not quietly dropped.
+    await expect(registry.create({ ...pick, worktree: { name: 'side' } })).rejects.toThrow('Client is not a git checkout')
+  })
+
+  it('is refused in a job that keeps its own rules, and in a checkout with no branch, by the name he picked', async () => {
+    const purdue = await linkedFolder(await job('purdue'), 'purdue')
+    const said = await registry.create(purdue.pick).catch((err: Error) => err.message)
+    expect(said).toContain('Client has no branch here')
+    expect(said).not.toContain('Alpha')
+    const cosmic = await job('cosmic')
+    const path = join(root, 'empty')
+    mkdirSync(path)
+    git(path, 'init', '-q')
+    const code = await registry.createWorkspace(path, 'Empty')
+    addLink(db, { workHost: HOST, workWorkspaceId: cosmic, workName: 'cosmic', workSector: 'cosmic', codeHost: HOST, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'Empty' })
+    await expect(registry.create({ threadType: 'chat', workspaceId: code.id, scope: 'work', fromJob: { host: HOST, workspaceId: cosmic } })).rejects.toThrow('Empty has no branch here')
+  })
+})
 
 describe('his switch, through the Work mount', () => {
   it('nothing stored reads on: a thread is the kind with no press anywhere; his window turns it off and on again', async () => {

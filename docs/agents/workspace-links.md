@@ -396,10 +396,14 @@ thread inside the fence asks it:
   Away releases no held item for it, as for any thread;
 - in a project it runs in its own git worktree (`~/.temp-code/worktrees/link-<id>`), cut from the project branch,
   origin's copy when the checkout knows one (orchestration.ts `linkWorktreeFor`), never from what his checkout has
-  out, so his unpushed commits on a branch of his never ride its landing; a project that is not a git checkout, or
-  has no project branch, is refused. With no project it runs in its own worktree all the same, cut from the
-  workspace checkout's default branch; a workspace that is not a git checkout is refused (R1-O5). It never works in
-  his shared checkout, so its CLAUDE.md, reports and plans stay out of it. A marked root an older version made there
+  out, so his unpushed commits on a branch of his never ride its landing; a checkout with no branch
+  to cut from is refused. With no project it runs in its own worktree all the same, cut from the
+  workspace checkout's default branch (R1-O5). It never works in
+  his shared checkout, so its CLAUDE.md, reports and plans stay out of it. A folder that is no git checkout (one
+  that holds several repos, say) has nothing to cut a worktree from: the thread runs in the folder itself, as a plain
+  thread there does (`plainFolder`, orchestration.ts; `thread-plain-folder:<id>`, sessions.ts). No landing stands
+  between such a thread and an instruction file it writes in that folder, so a job that keeps its own rules (Purdue)
+  is still refused there. A refusal names the repo or folder, never the row under it. A marked root an older version made there
   (before d3b4da747) is never moved while it lives: it and its subagents (judged on the tree's root) take no further
   turn, whatever opens it (his send or steer, the host's resume at boot or after a limit, a Resume, a report drain).
   His own send or steer is refused in the words "This thread ran in a folder code threads share. Start a new one from

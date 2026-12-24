@@ -517,7 +517,7 @@ describe('the fence a marked code thread runs inside', () => {
     expect(await start(workThread.id, { workspaceId: project.workspaceId, provider: 'cursor', model: 'auto' })).toMatch(/not offered in a job/)
   })
 
-  it('a marked thread with no project runs in its own worktree too: its report is never in the shared folder; a workspace that is no git checkout is refused (R1-O5)', async () => {
+  it('a marked thread with no project runs in its own worktree too: its report is never in the shared folder; a job with its own rules is refused in a folder that is no git checkout (R1-O5)', async () => {
     const { job, code, workThread } = await setup()
     const into = (await start(workThread.id, { workspaceId: code.id, threadType: 'research' })) as { threadId: string }
     const made = registry.get(into.threadId)!
@@ -528,7 +528,7 @@ describe('the fence a marked code thread runs inside', () => {
     const loose = await registry.createWorkspace(folder('loose'), 'Loose')
     addLink(db, { workHost: HERE, workWorkspaceId: job.id, workName: job.name, workSector: 'purdue', codeHost: HERE, codeWorkspaceId: loose.id, codeLinkId: null, codeName: loose.name })
     const before = registry.list().length
-    expect(await start(workThread.id, { workspaceId: loose.id })).toMatch(/runs in its own git worktree cut from the workspace's default branch, and Loose is not a git checkout/)
+    expect(await start(workThread.id, { workspaceId: loose.id })).toMatch(/runs in its own git worktree, and Loose has no branch here to cut one from/)
     expect(registry.list()).toHaveLength(before)
   })
 

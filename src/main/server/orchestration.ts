@@ -264,6 +264,14 @@ export async function worktreeFor(parentCwd: string, sessionTag: string, startPo
   }
 }
 
+/** Whether git itself says this folder is in no checkout. Any other failure (git missing, a folder it will not read) is
+ *  no answer, so a real checkout is never taken for a plain folder. */
+export const plainFolder = (cwd: string): Promise<boolean> =>
+  execFileP('git', ['-C', cwd, 'rev-parse', '--git-dir'], { env: { ...process.env, LC_ALL: 'C' } }).then(
+    () => false,
+    (err: { stderr?: unknown }) => /not a git repository/i.test(String(err?.stderr ?? ''))
+  )
+
 /** Pin the exact commit the remote reports as HEAD. Never use a local
  * branch or a shared FETCH_HEAD that another fetch could replace. */
 export async function readWorktreeFor(cwd: string, sessionTag: string): Promise<string> {

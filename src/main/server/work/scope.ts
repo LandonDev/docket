@@ -1196,7 +1196,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     if (home === 'orphan') throw new WorkRefused('refused: this thread has no workspace for its job on this host, so it starts no threads.')
     const own = home === 'chat' ? null : home
     const where = own ? `its own workspace (${own.name})` : 'chats across jobs, outside every workspace'
-    if (project && project.workspaceId !== own?.id) throw new WorkRefused(`refused: a job's thread starts threads only in ${where}; project "${project.name}" is outside it.`)
+    if (project && project.workspaceId !== own?.id) throw new WorkRefused(`refused: a job's thread starts threads only in ${where}; ${named?.name ?? project.name} is outside it.`)
     if (!project && asked.workspaceId && asked.workspaceId !== own?.id) throw new WorkRefused(`refused: a job's thread starts threads only in ${where}.`)
     if (asked.scope === 'code') throw new WorkRefused("refused: a thread a job's thread starts is a thread of that job; leave scope out.")
     workspace = own

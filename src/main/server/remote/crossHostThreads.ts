@@ -1754,7 +1754,7 @@ export class CrossHostThreads {
     const wantedId = link.projectId ?? known?.id ?? placed?.projectId
     const project = wantedId ? this.deps.registry.listProjects().find((p) => p.id === wantedId) : null
     if (named && !link.projectId && project?.workspaceId !== code.id)
-      throw new Error(`${this.hereName()} has no copy of the project ${named.name}${placed?.cwdNote ? ` (${placed.cwdNote})` : ''}; nothing was started`)
+      throw new Error(`${this.hereName()} has no copy of ${code.name}${placed?.cwdNote ? ` (${placed.cwdNote})` : ''}; nothing was started`)
     // A project id of another host's copy (app_linked_workspaces lists each host's own): the answer names this host's, so one more call is right.
     if (task && link.projectId != null && (!project || project.workspaceId !== code.id)) throw new Error('refused: the selected project is unavailable')
     if (link.projectId && (!project || project.workspaceId !== code.id))

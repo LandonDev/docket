@@ -233,7 +233,7 @@ import {
 import { batchContext } from './batchContext'
 import { batchToolsFor, computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
-import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, jobWorktree, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
+import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, jobWorktree, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, plainFolder, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
 import type { ArchiveResult } from '@shared/contract'
 import { MasterArchive, type ArchiveOptions } from './masterArchive'
@@ -268,12 +268,12 @@ import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { signInCame, startedUnsigned } from './addons/ownSignIn'
 import { ownRulesAtStart, ownServersStale } from './openServers'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
-import { jobLaterWords, listed, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
+import { jobLaterWords, linkedSectors, listed, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import type { LateJob } from './work/home/lateJob'
 import type { PlainBlock, PlainFar } from './work/home/plainHere'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, EVERY_JOB, jobRowsOfRepo, plainJobOf, plainJobsOf, plainRepoOf, recordStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, EVERY_JOB, jobRowsOfRepo, linksOf, plainJobOf, plainJobsOf, plainRepoOf, recordStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, plainJobHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -1149,6 +1149,8 @@ const recordOf = (pick: PlainPick): string | null => (!pick || pick === 'reviewe
 
 /** The setting that keeps what a thread's own worktree was made from, so a lost folder is made again (`ensureCwd`). */
 const OWN_WORKTREE = 'thread-worktree:'
+/** A job's thread that runs in a folder that is no git checkout, by its id: nothing there to cut a worktree from (`legacySharedMarked`). */
+const IN_PLAIN_FOLDER = 'thread-plain-folder:'
 
 export class SessionRegistry {
   resourceHost?:()=>Promise<import('./work/resources/host').ResourceHost>
@@ -6298,9 +6300,19 @@ export class SessionRegistry {
       // The branch it lands is this one alone (work/links/rule.ts `linkBranch`: `tc/link-<id>`).
       const base = project?.cwd ?? workspace?.path
       const own = base ? await jobWorktree(base, project?.branch ?? null, `link-${id}`, params.worktree) : null
-      if (!own && project) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the project branch, and ${project.name} is not a git checkout with one; nothing was started.`)
-      if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree cut from the workspace's default branch, and ${workspace?.name ?? 'its workspace'} is not a git checkout with one; nothing was started.`)
-      cwd = own
+      if (!own) {
+        // The place he picked, never the row under it: a repo is one project (docs/agents/one-docket.md).
+        const place = workspace ?? this.store.listWorkspaces().find((w) => w.id === project?.workspaceId) ?? null
+        const name = place?.name ?? project?.name ?? 'its folder'
+        // A folder that is no checkout has nothing to cut a worktree from: the thread runs in it, as a plain thread
+        // does. Not in a job that keeps its own rules: there a landing is what guards his instruction files.
+        const strict = [linkFrom.projectSector ?? null, ...(place ? linkedSectors(linksOf(facts), sideOf(facts, place)) : [])].some((s) => !!s && ONE_KIND_WITHHELD.includes(s))
+        if (!base || strict || !(await plainFolder(base)))
+          throw new WorkRefused(`refused: a job's thread runs in its own git worktree, and ${name} has no branch here to cut one from; nothing was started.`)
+        if (params.worktree) throw new Error(`${NO_WORKTREE}: ${name} is not a git checkout`)
+        this.store.setSetting(IN_PLAIN_FOLDER + id, '1')
+      }
+      cwd = own ?? base!
     }
     // A worktree of the thread's own that is no job's: the checkout is made here and no project row with it
     // (docs/agents/one-docket.md "A thread's own worktree").
@@ -10510,7 +10522,7 @@ export class SessionRegistry {
   private legacySharedMarked(sessionId: string): boolean {
     // Judged on the tree's root: its subagents work where it does (R3-O2).
     const meta = this.store.getSession(this.rootSessionOf(sessionId))
-    if (!meta || !marked(meta)) return false
+    if (!meta || !marked(meta) || this.store.getSetting(IN_PLAIN_FOLDER + meta.id) !== null) return false
     return this.store.listWorkspaces().some((w) => w.path === meta.cwd) || this.store.listProjects().some((p) => p.cwd === meta.cwd)
   }
 
