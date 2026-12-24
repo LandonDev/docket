@@ -33,6 +33,16 @@ describe('allDone', () => {
 })
 
 describe('a batch outlook', () => {
+  it('starts a step that runs beside the one before it with that one, and ends at the later of the two', () => {
+    const step = (kind: string, mid: number, beside = false) => ({ id: kind, name: kind, kind, usual: len(mid, 0.2), ...(beside ? { beside: true } : {}) })
+    const at = (beside: boolean) => {
+      const o = outlook({ now: NOW, children: [], planned: [], steps: [step('release', 8), step('publish', 8), step('deploy', 6, beside), step('shell', 2)] })
+      return Object.fromEntries(o.coming.map((c) => [c.id, [minutes(c.startAt), minutes(c.eta?.at)]]))
+    }
+    expect(at(false)).toEqual({ release: [0, 8], publish: [8, 16], deploy: [16, 22], shell: [22, 24] })
+    expect(at(true)).toEqual({ release: [0, 8], publish: [8, 16], deploy: [8, 14], shell: [16, 18] })
+  })
+
   it('follows a chain of waiters, each behind the one before', () => {
     const o = outlook({
       now: NOW,

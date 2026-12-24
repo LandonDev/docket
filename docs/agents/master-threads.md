@@ -760,8 +760,11 @@ this is the short one.
   run after it go on in the step's log, and a red one is a `done` notice to
   the master naming the row and its log, `redProofsNotice` in
   src/shared/releasePhases.ts, never a failed step); `deploy` (the box's deploy trigger of docs/box.md "Deploy from
-  the app": `v1.0.N` when a publish passed, `master` otherwise; skipped as
-  "needs a release" when no release step comes before it); `shell`
+  the app": `v1.0.N` when a publish passed before it, `master` bound to the
+  released commit otherwise; skipped as
+  "needs a release" when no release step comes before it). A publish and a deploy
+  next to each other in the list run side by side ("The publish and the deploy
+  side by side", below); `shell`
   (`run` through the login shell in `cwd`, default the project checkout,
   on the GateQueue in its own process group, stdout and stderr streamed
   into the step's `log`, exit 0 passes; `when: 'each-landing'` runs it
@@ -961,7 +964,25 @@ this is the short one.
   `deferForLanding`), as a hold does. The deploy step passes at once when the box
   already runs what it would deploy, joins the same deploy when one runs, and
   waits for another master's to end ([linux-agent-host.md](linux-agent-host.md),
-  "A deploy step of a batch"). `deploy_watch` (master only, code
+  "A deploy step of a batch").
+
+  **The publish and the deploy side by side** (batch.ts `bothSteps`). Next to each
+  other among the end's steps, in either order, the two start together once the
+  release is green, both on the commit it pushed, and the end goes on when both have
+  ended. A branch that moved sends the gate and the release round before either
+  starts. A step he wrote between them keeps his order (`sideBySide`), and so does
+  the setting `batch.publishBesideDeploy` at `off`, which turns this off. A red one
+  is told at once and stops the end; the other goes on to its own end first, told
+  too. The run's record holds which of the two is `owed`, `passed` or `red`
+  (`phase.pair`): the deploy's restart waits for the publish
+  ([linux-agent-host.md](linux-agent-host.md), "The drain before a restart"), and
+  what a restart cuts all the same is gone on with at boot, the owed half alone: a
+  deploy by its id, a publish by the feed until its deadline (`publishCut`; the
+  version this host came up as says nothing, since the deploy put it there), one
+  that waited for a Mac by waiting on. Stop reaches the publish; a deploy has none.
+  The status line and the menu bar say "Publish and Deploy" (`runningStep`), and
+  the expected time takes the later of the two (`OutlookStep.beside`).
+  `deploy_watch` (master only, code
   scope) does the same for a box deploy the master started outside the
   steps (`tc-local host.deploy`): it answers where the deploy stands and,
   while one is pending or running, keeps `deployWatch` on the row and one

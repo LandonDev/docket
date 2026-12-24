@@ -233,8 +233,9 @@ drain_before_restart() {
   if [[ ! -d $dir ]]; then echo "DRAIN: skipped (no $dir: the deploy trigger is not installed)"; return 0; fi
   drain_clear
   # The third line is this wait's own limit: the host keeps its ceiling under it, so its words never promise past it.
-  # Root's umask leaves the ask 644; nothing is chmodded in a folder the app's user may write.
-  if ! (set -o noclobber; printf '%s\n%s\n%s\n' "$target" "$data" "$max_s" > "$dir/drain") 2>/dev/null; then
+  # The app's user must read the ask, and box-update runs under umask 077: the ask is made 644 as it is written, and
+  # nothing is chmodded in a folder the app's user may write.
+  if ! (umask 022; set -o noclobber; printf '%s\n%s\n%s\n' "$target" "$data" "$max_s" > "$dir/drain") 2>/dev/null; then
     echo 'DRAIN: skipped (the ask could not be written)'; return 0
   fi
   while [[ ! -e $dir/drain.ack ]]; do

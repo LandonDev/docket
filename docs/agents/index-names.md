@@ -423,7 +423,7 @@ Read the file a task touches before changing that subject.
   Masters (shared/mastersPage.ts), orchestration retired, Master drafts (chrome/DraftType.tsx),
   still the pin; a chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
   a batch thread is live (`masterEditRefusal`); a sub-master lands only; `restart_elsewhere` (startAgain.ts); "New master from this…" carries rules,
-  steps, notes and folder (masterSuccessor.ts); the end waits for a far host; boot holds every batch until its look (`holdForBoot`), a guard held by nothing is let go (`freeStuck`); `<batch-context>` (batchContext.ts). docs/agents/master-threads.md (`docs/agents/master-threads.md`)
+  steps, notes and folder (masterSuccessor.ts); the end waits for a far host; boot holds every batch until its look (`holdForBoot`), a guard held by nothing is let go (`freeStuck`); a publish and a deploy side by side (`bothSteps`, `sideBySide`, `publishCut`, `phase.pair`, `batch.publishBesideDeploy`, `runningStep`, scripts/bench-batch-end.ts); `<batch-context>` (batchContext.ts). docs/agents/master-threads.md (`docs/agents/master-threads.md`)
 - **The master's playbook** — the core (`playbookCore`, src/shared/playbook/core.ts) is `MASTER_MECHANICS` and
   `masterMechanicsFor` (orchestration.ts), read before the subagent block on Claude; the chapters (`CHAPTERS`,
   `chaptersFor`, src/shared/playbook/chapters.ts and chapters/*.ts); the tool (`playbookAnswer`, `PLAYBOOK_TOOL_NAME`,

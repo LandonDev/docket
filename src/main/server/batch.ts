@@ -38,6 +38,7 @@ import {
   type MasterBriefs,
   type NeedsYou
 } from '@shared/contract-batch'
+import { runningStep } from '@shared/batchStatus'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { shipFolder } from './shipFolder'
 import { sealed } from '@shared/forward'
@@ -305,6 +306,8 @@ export interface RemoteBatchLike {
   retry?(): void | Promise<void>
 }
 
+/** The two steps that run side by side, by id (`EndPhase` `pair`). */
+export type Pair = Record<string, 'owed' | 'passed' | 'red'>
 /** What the row keeps beyond the wire shape: each landed child's branch and subjects (the notes), the held landings, the deploy in flight. */
 /** Where the end stands once its steps begin to pass (`StoredBatch.phase`). */
 export type EndPhase =
@@ -315,8 +318,10 @@ export type EndPhase =
    *  its report. `resumeTo`: a resumed run's owed step, while the gate runs again alone to bind the release. `gated`:
    *  whether this run accepted a gate's pass (the only ground for that rebind); a round-13 record has no such field,
    *  and its release is bound to its gate as then. A row
-   *  from round 12 has none of these, and resumes as it did then. */
-  | { at: 'steps'; run?: string; next?: number; nothing?: true; said?: Record<string, string>; resumeTo?: number; gated?: boolean }
+   *  from round 12 has none of these, and resumes as it did then. `pair`: the publish and the deploy run side by side
+   *  (`bothSteps`), each by its id: `owed` until it ends, then `passed` (or skipped) or `red`. `next` stays on the
+   *  first of the two until both have ended, so a restart goes on with the half that is still owed, and only that. */
+  | { at: 'steps'; run?: string; next?: number; nothing?: true; said?: Record<string, string>; resumeTo?: number; gated?: boolean; pair?: Pair }
   | { at: 'after-deploy'; deploy: string }
   /** `line` and `ran`: what the end's steps did, kept as the phase became owed, for its report and its words (a
    *  batch_gate run while the word waits writes the step rows, never these). Absent on a row from before them. */
@@ -744,6 +749,18 @@ export function spawnShellStep(run: string, cwd: string, onLine: (line: string) 
 }
 
 type StepsOutcome = 'done' | 'failed' | 'handed-off' | 'deferred'
+/** What a publish or a deploy step tells the loop that runs the steps: go on, or send the gate and the release round
+ *  again on a branch that moved (`round`), or stop. */
+type ActOutcome = 'next' | 'round' | Exclude<StepsOutcome, 'done'>
+/** Whether a publish or a deploy that finds the branch moved may send the gate and the release round again: `blocked`
+ *  says why not, `judged` whether a gate of this pass judged the release at all, `left` whether a round is left. */
+interface Rounds {
+  blocked: string | null
+  judged: boolean
+  left: boolean
+}
+/** The setting that puts the publish and the deploy back one after the other: `off`. */
+export const SIDE_BY_SIDE_SETTING = 'batch.publishBesideDeploy'
 /** How a publish step ends. */
 type PublishEnd = 'passed' | 'failed' | 'skipped'
 
@@ -965,6 +982,18 @@ export class Batches {
         // The Mac's own pass is given the rest of its time first (`windowsTail`).
         if (project && owed) void this.windowsTail(master, row, stepId, project.cwd)
       }
+      // The publish and the deploy were out side by side, and the restart (the deploy's own, as a rule) cut one of them
+      // or both: the run goes on with what its record says is owed (`bothSteps`).
+      if (this.runRecord(row)?.pair) {
+        // Gone on with already, by a review that came before this look.
+        if (this.working.has(row.masterId)) continue
+        this.gating.add(row.masterId)
+        void this.resumeSteps(row)
+        continue
+      }
+      // The two were out when a landing took the end's place: the deploy is followed below, and the publish, held
+      // before a Mac made anything of it, is the next cycle's.
+      if (row.deployRef && publish && [publish, this.byKind(row, 'deploy')].every((s) => s && this.step(row, s.id).status === 'running')) this.reset(row, publish.id)
       if (publish && this.step(row, publish.id).status === 'running') {
         if (row.version && this.deps.version === row.version) {
           // The Mac restarted into the release its own publish step made: the step is done, the rest waits for a message.
@@ -1220,7 +1249,7 @@ export class Batches {
     // that runs: with nothing running in the row there is nothing to name, and his project's steps are not read.
     const any = (steps: readonly BatchStep[]): boolean => steps.some((s) => s.status === 'running')
     if (!any(row.steps) && !any(row.shipSteps ?? [])) return { blocked: null, running: null }
-    const running = [...this.shipView(row).steps, ...(row.shipSteps ?? [])].find((s) => s.status === 'running')
+    const running = runningStep([...this.shipView(row).steps, ...(row.shipSteps ?? [])])
     return { blocked: null, running: running ? { name: running.name, ...(running.startedAt ? { startedAt: running.startedAt } : {}) } : null }
   }
 
@@ -2315,17 +2344,22 @@ export class Batches {
   }
 
   /** The steps running here that a restart would lose, for an update's drain (updateDrain.ts): a gate, a release, a
-   *  publish, a command, one waiting in its repo's line included. Never the deploy (it is the update), nor the land
+   *  publish (to the step's end, the Windows files' build on this host included), a command, one waiting in its repo's
+   *  line included. Never the deploy (it is the update), nor the land
    *  step (no process: it is open from the first landing to the end). */
   heldSteps(): DrainHold[] {
     const out: DrainHold[] = []
     for (const row of this.rows.values()) {
       for (const s of row.steps) {
         if (s.status !== 'running' || s.kind === 'deploy' || s.kind === 'land') continue
+        // A publish that waits for a Mac loses nothing to a restart: the end goes on with the wait (`resumeAfterBoot`).
+        if (s.kind === 'publish' && row.publishWait && this.runRecord(row)) continue
         const of = this.deps.registry.get(row.masterId)?.title
         out.push({ kind: s.kind === 'shell' ? 'step' : s.kind, ...(of ? { of } : {}) })
       }
     }
+    // Windows files being built here are cut by a restart whatever their step says (his Stop ended its wait for them).
+    if (this.winBuilds.size && !out.some((h) => h.kind === 'publish')) out.push({ kind: 'publish' })
     return out
   }
 
@@ -2380,7 +2414,7 @@ export class Batches {
     const auto = this.ending.has(row.masterId)
     // A red step of the end's own (while it runs its steps, or the deploy's follower after them) ends the end; one
     // that runs on each landing is no step of the end's.
-    if (status === 'failed' && (auto || row.phase?.at === 'steps') && this.specs(row).find((s) => s.id === id)?.when !== 'each-landing') delete row.phase
+    if (status === 'failed' && (auto || row.phase?.at === 'steps') && this.specs(row).find((s) => s.id === id)?.when !== 'each-landing') this.stopped(row, id)
     const step = this.step(row, id)
     delete step.resolved
     step.status = status
@@ -2389,10 +2423,31 @@ export class Batches {
     step.endedAt = this.now()
     // An outcome the automatic end accepts goes into its run's record in the same write (the caller saves): the next
     // step it owes, and the step's words. The last step owes the last word instead, so a restart right after it goes
-    // straight to the completion check. A deploy writes its own (its follower, after the step).
-    if (auto && status !== 'failed' && step.kind !== 'deploy') this.accepted(row, step)
+    // straight to the completion check. A deploy that ran writes its own (its follower, after the step).
+    if (auto && status !== 'failed' && (step.kind !== 'deploy' || status === 'skipped')) this.accepted(row, step)
     this.deps.timeline?.step(row.masterId, step)
     this.timesMoved(row.masterId)
+  }
+
+  /** A red step ends the end: nothing after it is owed. Red beside a publish or a deploy still out, the record stays
+   *  until that one ends too, with the red kept, so a restart in between follows it and starts nothing after it. */
+  private stopped(row: StoredBatch, id: string): void {
+    const rec = this.runRecord(row)
+    if (rec?.pair?.[id] && this.besideOut(row, id)) row.phase = { ...rec, pair: { ...rec.pair, [id]: 'red' } }
+    else delete row.phase
+  }
+
+  /** The step that runs beside `id` and has not ended, or null. */
+  private besideOut(row: StoredBatch, id: string): BatchStep | null {
+    const pair = this.runRecord(row)?.pair
+    const other = pair?.[id] && Object.keys(pair).find((k) => k !== id && pair[k] === 'owed')
+    return other ? this.step(row, other) : null
+  }
+
+  /** What a red step's report adds while the other of the two still runs. */
+  private besideWords(row: StoredBatch, id: string): string {
+    const other = this.besideOut(row, id)
+    return other?.status === 'running' ? `\n\nThe step "${other.name}" runs beside it and goes on to its own end, which you are told; no step after the two runs.` : ''
   }
 
   /** A step the automatic end sends round (`accept` said no): its run, real for the commit it judged, is no outcome the
@@ -2419,13 +2474,25 @@ export class Batches {
     const rec = this.runRecord(row)
     const words = this.stepSaid(step)
     const said = { ...(rec?.said ?? {}), ...(words ? { [step.id]: words } : {}) }
-    if (step.id === this.lastEndStep(row)?.id) {
+    // One of the two that run side by side: the record moves on once both have ended, past the later of them; with the
+    // other one red the end stopped there, and nothing is owed.
+    const pair: Pair | null = rec?.pair?.[step.id] ? { ...rec.pair, [step.id]: 'passed' } : null
+    if (rec && pair && Object.values(pair).includes('owed')) {
+      row.phase = { ...rec, said, pair }
+      return
+    }
+    if (pair && Object.values(pair).includes('red')) {
+      delete row.phase
+      return
+    }
+    const ended = pair ? Math.max(...Object.keys(pair).map((id) => specs.findIndex((s) => s.id === id))) : at
+    if (specs[ended]!.id === this.lastEndStep(row)?.id) {
       row.phase = this.owedPhase(row, rec ? said : null)
       return
     }
     if (!rec) return
-    const next = Math.max(at + 1, rec.resumeTo ?? 0)
-    const { resumeTo: _done, ...kept } = rec
+    const next = Math.max(ended + 1, rec.resumeTo ?? 0)
+    const { resumeTo: _done, pair: _pair, ...kept } = rec
     row.phase = {
       ...kept,
       next,
@@ -2434,6 +2501,26 @@ export class Batches {
       // A gate's pass this run accepted: what a resume may rebind a release to (a skipped gate is no pass).
       ...(spec.kind === 'gate' && step.status === 'passed' ? { gated: true } : {})
     }
+  }
+
+  /** The publish and the deploy that run side by side, as [first, second] places in the list: next to each other among
+   *  the end's steps (the land step and those that run on each landing are none). A step he wrote between them keeps
+   *  his order, one after the other; so does the setting `SIDE_BY_SIDE_SETTING`. */
+  private sideBySide(specs: BatchStepSpec[]): [number, number] | null {
+    if (this.deps.store.getSetting(SIDE_BY_SIDE_SETTING) === 'off') return null
+    const ends = specs.flatMap((s, i) => (s.kind === 'land' || s.when === 'each-landing' ? [] : [i]))
+    const at = ends.findIndex((i) => specs[i]!.kind === 'publish' || specs[i]!.kind === 'deploy')
+    const [a, b] = [ends[at], ends[at + 1]]
+    if (a === undefined || b === undefined) return null
+    return specs[b]!.kind === 'publish' || specs[b]!.kind === 'deploy' ? [a, b] : null
+  }
+
+  /** The step that starts with the one before it and not after it, for the expected times (eta/host.ts). */
+  beside(masterId: string): string | null {
+    const row = this.rows.get(masterId)
+    const specs = row ? this.specs(row) : []
+    const pair = this.sideBySide(specs)
+    return pair ? specs[pair[1]]!.id : null
   }
 
   /** The list's last end step: neither the land step nor one that runs on each landing. */
@@ -4313,7 +4400,7 @@ export class Batches {
     if (step.status === 'failed' && step.detail) step.at = this.now()
     else this.end(row, stepId, 'failed', text.split('\n')[0].slice(0, 160))
     this.save(row)
-    this.tell(master, 'failed', text)
+    this.tell(master, 'failed', `${text}${this.besideWords(row, stepId)}`)
   }
 
   private hasScript(cwd: string, path: string): boolean {
@@ -4495,181 +4582,26 @@ export class Batches {
           // tag skipped it, and a publish or deploy after it takes the existing v1.0.N.
           break
         }
-        case 'publish': {
-          if (!row.version) {
-            skip(spec.id, 'needs a release')
-            break
-          }
-          if (!this.deps.publish) {
-            this.begin(row, spec.id, '')
-            this.fail(master, row, spec.id, 'The batch asked for a publish, but this host has no peer link to a Mac.')
-            return 'failed'
-          }
-          // The publish ships the commit the release named, or nothing: an older release script names none.
-          if (!row.released) {
-            this.begin(row, spec.id, '')
-            this.fail(master, row, spec.id, `The publish was not asked for: ${NO_RELEASED_COMMIT}.`)
-            return 'failed'
-          }
-          // The feed first, before any Mac is asked: a release that is already out passed (the run that made it died,
-          // or its report never came), and one a later release has passed is not published over it.
-          const found = await this.releaseFound(row.version)
-          if (this.disposed) return 'failed'
-          if (found && shipped(found)) {
-            this.begin(row, spec.id, `v${row.version} is already live`)
-            await this.passLive(master, row, spec.id, found, row.released, project.cwd, `v${row.version} was already live when the publish was asked for: ${foundWords(found)}`)
-            if (this.disposed) return 'failed'
-            break
-          }
-          const later = found && superseded(found)
-          if (later) {
-            skip(spec.id, this.supersededWords(row.version, later))
-            break
-          }
-          const now = await this.revParse(project.cwd, target!)
-          if (this.disposed) return 'failed'
-          // The act's start, after the read: his master gone, the publish is not asked for and stays owed; held meanwhile,
-          // the publish would ship a commit that lacks the branch.
-          if (!this.actStarts(row, true)) return 'deferred'
-          // A landing that waited behind the release has moved the branch since: the gate did not judge that head.
-          // The gate and the release go again on it (the same rounds as a moved head), and the publish ships what
-          // they pass; with no round left, the publish names the release's own commit, which the Mac checks.
-          if (now !== row.released && !noRound(i) && rounds < MOVED_ROUNDS) {
+        case 'publish':
+        case 'deploy': {
+          const rec = this.runRecord(row)
+          // Two already out stay a pair, whatever the setting says since.
+          const pair = rec?.pair ? Object.keys(rec.pair).map((id) => specs.findIndex((s) => s.id === id)).sort((a, b) => a - b) : rec ? this.sideBySide(specs) : null
+          const both = pair && pair[0] === i ? ([specs[pair[0]]!, specs[pair[1]!]!] as const) : null
+          const again: Rounds = { blocked: noRound(i), judged: gateAt >= 0, left: rounds < MOVED_ROUNDS }
+          const out = both
+            ? await this.bothSteps(master, row, both, project.cwd, target!, again)
+            : spec.kind === 'publish'
+              ? await this.publishStep(master, row, spec, project.cwd, target!, again)
+              : await this.deployStep(master, row, spec, project.cwd, target!, again)
+          if (out === 'round') {
             rounds++
             i = gateAt - 1
             continue
           }
-          // A step between the release and the publish would run again on a round: the publish stops and says so.
-          const between = now && now !== row.released && gateAt >= 0 ? noRound(i) : null
-          if (between) {
-            this.begin(row, spec.id, '')
-            this.fail(master, row, spec.id, `The publish was not asked for: ${target} moved since the release (it is at ${now.slice(0, 10)}, the release pushed ${row.released!.slice(0, 10)}), and ${between}. Set the rules again with ${BATCH_RULES_TOOL_NAME} to gate, release and publish what is there now.`)
-            return 'failed'
-          }
-          const ended = await this.publishAct(master, row, spec.id, project.cwd, target!, row.released)
-          if (ended === 'failed' || ended === 'deferred') return ended
+          if (out !== 'next') return out
+          if (both) i = pair![1]!
           break
-        }
-        case 'deploy': {
-          if (!specs.slice(0, i).some((s) => s.kind === 'release')) {
-            skip(spec.id, 'needs a release')
-            break
-          }
-          if (!this.deps.deploy) {
-            this.begin(row, spec.id, '')
-            this.fail(master, row, spec.id, 'The batch asked for a box deploy, but this host has no deploy trigger (docs/box.md "Deploy from the app").')
-            return 'failed'
-          }
-          const publish = this.byKind(row, 'publish')
-          const ref = publish && this.step(row, publish.id).status === 'passed' && row.version ? `v${row.version}` : target!
-          // A branch is deployed as the commit this cycle's release left (`released`, the publish's own): never what the
-          // branch names later (another batch may have landed since, and its commit was not checked here). A branch that
-          // moved since sends the gate and the release round again first, as for a publish (`MOVED_ROUNDS`); with no
-          // round left it stops the deploy, and never supplies the commit. A tag names its commit already.
-          const commit = ref === target ? (row.released ?? null) : null
-          // A tag names its commit, with no read before it: the act starts here.
-          if (ref !== target && !this.actStarts(row, true)) return 'deferred'
-          if (ref === target) {
-            const now = commit ? await this.revParse(project.cwd, target).catch(() => '') : ''
-            if (this.disposed) return 'failed'
-            // The act's start, after the read: his master gone, the deploy is not requested and stays owed; held meanwhile
-            // (the head itself unchanged: a hold leaves the branch where it was), the box would build and restart into a
-            // release that lacks it before the cycle that lands it. As for the publish.
-            if (!this.actStarts(row, true)) return 'deferred'
-            const between = commit && now && now !== commit && gateAt >= 0 ? noRound(i) : null
-            if (commit && now && now !== commit && gateAt >= 0 && !between && rounds < MOVED_ROUNDS) {
-              rounds++
-              i = gateAt - 1
-              continue
-            }
-            const why = !commit
-              ? NO_RELEASED_COMMIT
-              : !now
-                ? `${target}'s head in ${project.cwd} could not be read`
-                : now !== commit
-                  ? `${target} moved since the release (it is at ${now.slice(0, 10)}, the release pushed ${commit.slice(0, 10)}), so the box would build a commit this batch did not release${between ? `, and ${between}` : ''}`
-                  : null
-            if (why) {
-              this.begin(row, spec.id, '')
-              this.fail(master, row, spec.id, `The box deploy was not asked for: ${why}. Set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to gate, release and deploy what is there now.`)
-              return 'failed'
-            }
-          }
-          // The box runs this already (its own version for a tag, the released commit for a branch its last green deploy
-          // built): passed, with no request and no restart. A publish retried after its deploy, or a second master
-          // releasing the same commit, cut every turn on the box again for nothing.
-          {
-            const live = await this.liveDeployStatus()
-            if (this.disposed) return 'failed'
-            const runs = live && live.phase !== 'pending' && live.phase !== 'running' ? boxRuns(ref, commit, live) : null
-            if (runs) {
-              this.begin(row, spec.id, '')
-              this.logLine(row, spec.id, `== the box already runs ${runs}; nothing to deploy, no restart`)
-              this.end(row, spec.id, 'passed', `the box already runs ${runs}`)
-              if (this.runRecord(row)) this.accepted(row, this.step(row, spec.id))
-              this.save(row)
-              break
-            }
-            // Another deploy runs (another master's, of another commit): this one waits for it, then asks. The same
-            // deploy is joined by the trigger itself (hostJobs.ts `sameAsRunning`).
-            if (live && (live.phase === 'pending' || live.phase === 'running') && !sameTarget(ref, live)) {
-              this.begin(row, spec.id, `waiting for the deploy of ${live.target ?? 'the box'} to end`)
-              this.logLine(row, spec.id, `== a deploy of ${live.target ?? 'the box'} runs; this one waits for it to end`)
-              this.save(row)
-              const ended = await this.deployEnds()
-              if (this.disposed) return 'failed'
-              if (!ended) {
-                this.fail(master, row, spec.id, `The box deploy was not asked for: the deploy of ${live.target ?? 'the box'} before it did not end in ${Math.round(DEPLOY_WAIT_MS / 60_000)} minutes.`)
-                return 'failed'
-              }
-              if (!this.actStarts(row, true)) return 'deferred'
-            }
-          }
-          row.deployRef = ref
-          row.deployCommit = commit
-          // Its own id, kept with the ref before the trigger fires: the follower closes on this deploy's end and no other's.
-          const id = randomUUID()
-          row.deployId = id
-          this.begin(row, spec.id, `${ref} requested`)
-          this.logLine(row, spec.id, `== deploy ${ref} requested`)
-          // Persisted before the trigger fires: the deploy restarts this process.
-          this.save(row)
-          this.flush()
-          try {
-            // The plain retry is an act of the automatic end: the end's check, a start in placement or a join included.
-            const live = (): void => {
-              if (!this.actStarts(row, true)) throw new MasterGone()
-            }
-            const asked = (await this.deps.deploy.deploy(ref, id, commit ?? undefined, live)) as { unbound?: string; id?: string | null; target?: string | null } | null
-            // The same deploy was running (this step's own, asked again after the restart it made, or another master's
-            // of the same commit): joined. The step follows that run, by its id, to its end and takes its outcome.
-            if (asked && 'id' in asked && asked.id !== id) {
-              row.deployId = asked.id ?? null
-              this.logLine(row, spec.id, `== the deploy of ${ref} was already running; following it to its end`)
-              this.save(row)
-            }
-            // The box could not bind it (its updater, or its app, is older than the commit check): it deploys the
-            // branch as fetched, and the step reads what went live when it ends.
-            if (commit && asked?.unbound) {
-              row.deployUnbound = asked.unbound
-              this.logLine(row, spec.id, `== not bound to ${commit.slice(0, 10)}: ${asked.unbound} is older than the commit check`)
-              this.save(row)
-            }
-          } catch (err) {
-            row.deployRef = null
-            row.deployId = null
-            row.deployCommit = null
-            // His master gone before the plain request to an older box: nothing was deployed, and the deploy stays owed.
-            if (err instanceof MasterGone) {
-              this.reset(row, spec.id)
-              this.save(row)
-              return 'deferred'
-            }
-            this.fail(master, row, spec.id, `The box deploy was refused: ${err instanceof Error ? err.message : String(err)}`)
-            return 'failed'
-          }
-          void this.followDeploy(row, spec)
-          return 'handed-off'
         }
         case 'shell': {
           const ok = await this.runShell(master, row, spec, project.cwd, true)
@@ -4687,17 +4619,298 @@ export class Batches {
     return 'done'
   }
 
+  private skip(row: StoredBatch, id: string, why: string): void {
+    this.end(row, id, 'skipped', why)
+    this.save(row)
+  }
+
+  /**
+   * The publish and the deploy, side by side: neither needs the other, and both ship the commit the release pushed.
+   * The deploy restarts the box's host, which may be this one: box-update asks first, and a publish that runs here
+   * holds that restart (updateDrain.ts), up to its ceiling. Whatever the restart still cuts goes on after it: the
+   * run's record (`pair`) says which of the two is owed, and this runs again on that alone. A red one stops the end,
+   * and the other goes on to its own end first: a deploy cannot be called back, and a publish half made is worth
+   * nothing. The end goes past the two once both have ended.
+   */
+  private async bothSteps(master: SessionMeta, row: StoredBatch, both: readonly [BatchStepSpec, BatchStepSpec], cwd: string, target: string, again: Rounds): Promise<ActOutcome> {
+    if (!this.runRecord(row)!.pair) {
+      // A branch that moved since the release sends the gate and the release round before either starts: with one of
+      // them out, nothing goes round under it.
+      if (row.released && !again.blocked && again.left) {
+        const now = await this.revParse(cwd, target).catch(() => '')
+        if (this.disposed) return 'failed'
+        if (now && now !== row.released) return this.actStarts(row, true) ? 'round' : 'deferred'
+      }
+      const rec = this.runRecord(row)
+      if (!rec || !this.actStarts(row, true)) return 'deferred'
+      // A Mac asked by an earlier end is not this publish's.
+      delete row.publishAsked
+      this.setPhase(row, { ...rec, pair: { [both[0].id]: 'owed', [both[1].id]: 'owed' } })
+    }
+    const pair = this.runRecord(row)!.pair!
+    const stopped = Object.values(pair).includes('red')
+    const outs = await Promise.all(
+      both.map(async (spec): Promise<ActOutcome> => {
+        if (pair[spec.id] !== 'owed') return 'next'
+        const running = this.step(row, spec.id).status === 'running'
+        // Cut by a restart of this host while it was out: followed to its end, never asked for a second time.
+        if (spec.kind === 'publish' && running && row.publishAsked !== undefined && !row.publishWait) return this.publishCut(master, row, spec.id, cwd)
+        if (spec.kind === 'deploy' && running && row.deployRef) {
+          this.logLine(row, spec.id, `== host restarted; following the deploy of ${row.deployRef}`)
+          return this.deployFollowed(row, spec, true)
+        }
+        // The other one is red already: this one had not started, and does not.
+        if (stopped) return 'next'
+        const once: Rounds = { ...again, left: false }
+        const out = spec.kind === 'publish' ? await this.publishStep(master, row, spec, cwd, target, once) : await this.deployStep(master, row, spec, cwd, target, once, true)
+        // Held before a Mac made anything of it: nothing of it is out, so the next look asks again.
+        if (spec.kind === 'publish' && out === 'deferred') delete row.publishAsked
+        return out
+      })
+    )
+    if (this.disposed) return 'failed'
+    if (stopped || outs.includes('failed')) {
+      if (row.phase?.at === 'steps') this.setPhase(row, null)
+      const [red, passed] = [both.find((s) => this.step(row, s.id).status === 'failed'), both.find((s) => this.step(row, s.id).status === 'passed')]
+      if (red && passed)
+        this.tell(master, 'done', `The step "${passed.name}", which ran beside "${red.name}", passed: ${this.step(row, passed.id).detail}. "${red.name}" failed, so the batch's end stopped there. Once it is put right, set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do): what is already out is not made twice.`)
+      return 'failed'
+    }
+    if (outs.includes('deferred')) {
+      // A landing's way out: whatever the other one wrote as it ended, the cycle that landing armed runs it all again.
+      this.deferForLanding(row)
+      this.save(row)
+      return 'deferred'
+    }
+    return 'next'
+  }
+
+  /** A deploy followed to its end by the step that runs beside the publish: `followDeploy`'s end is this one's. */
+  private async deployFollowed(row: StoredBatch, spec: BatchStepSpec, resumed = false): Promise<ActOutcome> {
+    const ok = await new Promise<boolean>((ended) => void this.followDeploy(row, spec, resumed, ended))
+    return ok ? 'next' : 'failed'
+  }
+
+  /** The publish a restart of this host cut, run beside a deploy: its Mac's own run may go on, so the feed is read
+   *  until it ends or the publish's deadline passes. The version this host now runs says nothing: the deploy beside
+   *  it put that version here. */
+  private async publishCut(master: SessionMeta, row: StoredBatch, stepId: string, cwd: string): Promise<ActOutcome> {
+    const version = row.version!
+    const why = 'This host restarted during the publish'
+    if (!this.deps.releaseState) {
+      this.fail(master, row, stepId, `${why}; its outcome is on the Mac. Check the Mac's publish log, then set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.`)
+      return 'failed'
+    }
+    const show = (detail: string): void => {
+      this.detail(row, stepId, detail)
+      this.save(row)
+    }
+    const byFeed = async (found: ReleaseState | null, words: string): Promise<PublishEnd | null> => {
+      if (found && shipped(found)) {
+        await this.passLive(master, row, stepId, found, row.released ?? '', cwd, `${words}: ${foundWords(found)}`)
+        return this.disposed ? 'failed' : 'passed'
+      }
+      const later = found && superseded(found)
+      if (!later) return null
+      this.skip(row, stepId, this.supersededWords(version, later))
+      return 'skipped'
+    }
+    const ended = await this.followFeed(master, row, stepId, version, 'the Mac', row.publishAsked! + PUBLISH_DEADLINE_MS, why, show, byFeed)
+    return ended === 'failed' ? 'failed' : 'next'
+  }
+
+  /** The end's publish step, from the feed's first read to its end. */
+  private async publishStep(master: SessionMeta, row: StoredBatch, spec: BatchStepSpec, cwd: string, target: string, again: Rounds): Promise<ActOutcome> {
+    if (!row.version) {
+      this.skip(row, spec.id, 'needs a release')
+      return 'next'
+    }
+    if (!this.deps.publish) {
+      this.begin(row, spec.id, '')
+      this.fail(master, row, spec.id, 'The batch asked for a publish, but this host has no peer link to a Mac.')
+      return 'failed'
+    }
+    // The publish ships the commit the release named, or nothing: an older release script names none.
+    if (!row.released) {
+      this.begin(row, spec.id, '')
+      this.fail(master, row, spec.id, `The publish was not asked for: ${NO_RELEASED_COMMIT}.`)
+      return 'failed'
+    }
+    // The feed first, before any Mac is asked: a release that is already out passed (the run that made it died,
+    // or its report never came), and one a later release has passed is not published over it.
+    const found = await this.releaseFound(row.version)
+    if (this.disposed) return 'failed'
+    if (found && shipped(found)) {
+      this.begin(row, spec.id, `v${row.version} is already live`)
+      await this.passLive(master, row, spec.id, found, row.released, cwd, `v${row.version} was already live when the publish was asked for: ${foundWords(found)}`)
+      return this.disposed ? 'failed' : 'next'
+    }
+    const later = found && superseded(found)
+    if (later) {
+      this.skip(row, spec.id, this.supersededWords(row.version, later))
+      return 'next'
+    }
+    const now = await this.revParse(cwd, target)
+    if (this.disposed) return 'failed'
+    // The act's start, after the read: his master gone, the publish is not asked for and stays owed; held meanwhile,
+    // the publish would ship a commit that lacks the branch.
+    if (!this.actStarts(row, true)) return 'deferred'
+    // A landing that waited behind the release has moved the branch since: the gate did not judge that head.
+    // The gate and the release go again on it (the same rounds as a moved head), and the publish ships what
+    // they pass; with no round left, the publish names the release's own commit, which the Mac checks.
+    if (now !== row.released && !again.blocked && again.left) return 'round'
+    // A step between the release and the publish would run again on a round: the publish stops and says so.
+    const between = now && now !== row.released && again.judged ? again.blocked : null
+    if (between) {
+      this.begin(row, spec.id, '')
+      this.fail(master, row, spec.id, `The publish was not asked for: ${target} moved since the release (it is at ${now.slice(0, 10)}, the release pushed ${row.released!.slice(0, 10)}), and ${between}. Set the rules again with ${BATCH_RULES_TOOL_NAME} to gate, release and publish what is there now.`)
+      return 'failed'
+    }
+    const ended = await this.publishAct(master, row, spec.id, cwd, target, row.released)
+    return ended === 'failed' || ended === 'deferred' ? ended : 'next'
+  }
+
+  /** The end's deploy step: asked for, then handed to its follower, or with `beside` followed to its end here. */
+  private async deployStep(master: SessionMeta, row: StoredBatch, spec: BatchStepSpec, cwd: string, target: string, again: Rounds, beside = false): Promise<ActOutcome> {
+    const specs = this.specs(row)
+    if (!specs.slice(0, specs.findIndex((s) => s.id === spec.id)).some((s) => s.kind === 'release')) {
+      this.skip(row, spec.id, 'needs a release')
+      return 'next'
+    }
+    if (!this.deps.deploy) {
+      this.begin(row, spec.id, '')
+      this.fail(master, row, spec.id, 'The batch asked for a box deploy, but this host has no deploy trigger (docs/box.md "Deploy from the app").')
+      return 'failed'
+    }
+    const publish = this.byKind(row, 'publish')
+    const ref = publish && this.step(row, publish.id).status === 'passed' && row.version ? `v${row.version}` : target
+    // A branch is deployed as the commit this cycle's release left (`released`, the publish's own): never what the
+    // branch names later (another batch may have landed since, and its commit was not checked here). A branch that
+    // moved since sends the gate and the release round again first, as for a publish (`MOVED_ROUNDS`); with no
+    // round left it stops the deploy, and never supplies the commit. A tag names its commit already.
+    const commit = ref === target ? (row.released ?? null) : null
+    // A tag names its commit, with no read before it: the act starts here.
+    if (ref !== target && !this.actStarts(row, true)) return 'deferred'
+    if (ref === target) {
+      const now = commit ? await this.revParse(cwd, target).catch(() => '') : ''
+      if (this.disposed) return 'failed'
+      // The act's start, after the read: his master gone, the deploy is not requested and stays owed; held meanwhile
+      // (the head itself unchanged: a hold leaves the branch where it was), the box would build and restart into a
+      // release that lacks it before the cycle that lands it. As for the publish.
+      if (!this.actStarts(row, true)) return 'deferred'
+      const between = commit && now && now !== commit && again.judged ? again.blocked : null
+      if (commit && now && now !== commit && again.judged && !between && again.left) return 'round'
+      const why = !commit
+        ? NO_RELEASED_COMMIT
+        : !now
+          ? `${target}'s head in ${cwd} could not be read`
+          : now !== commit
+            ? `${target} moved since the release (it is at ${now.slice(0, 10)}, the release pushed ${commit.slice(0, 10)}), so the box would build a commit this batch did not release${between ? `, and ${between}` : ''}`
+            : null
+      if (why) {
+        this.begin(row, spec.id, '')
+        this.fail(master, row, spec.id, `The box deploy was not asked for: ${why}. Set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to gate, release and deploy what is there now.`)
+        return 'failed'
+      }
+    }
+    // The box runs this already (its own version for a tag, the released commit for a branch its last green deploy
+    // built): passed, with no request and no restart. A publish retried after its deploy, or a second master
+    // releasing the same commit, cut every turn on the box again for nothing.
+    {
+      const live = await this.liveDeployStatus()
+      if (this.disposed) return 'failed'
+      const runs = live && live.phase !== 'pending' && live.phase !== 'running' ? boxRuns(ref, commit, live) : null
+      if (runs) {
+        this.begin(row, spec.id, '')
+        this.logLine(row, spec.id, `== the box already runs ${runs}; nothing to deploy, no restart`)
+        this.end(row, spec.id, 'passed', `the box already runs ${runs}`)
+        if (this.runRecord(row)) this.accepted(row, this.step(row, spec.id))
+        this.save(row)
+        return 'next'
+      }
+      // Another deploy runs (another master's, of another commit): this one waits for it, then asks. The same
+      // deploy is joined by the trigger itself (hostJobs.ts `sameAsRunning`).
+      if (live && (live.phase === 'pending' || live.phase === 'running') && !sameTarget(ref, live)) {
+        this.begin(row, spec.id, `waiting for the deploy of ${live.target ?? 'the box'} to end`)
+        this.logLine(row, spec.id, `== a deploy of ${live.target ?? 'the box'} runs; this one waits for it to end`)
+        this.save(row)
+        const ended = await this.deployEnds()
+        if (this.disposed) return 'failed'
+        if (!ended) {
+          this.fail(master, row, spec.id, `The box deploy was not asked for: the deploy of ${live.target ?? 'the box'} before it did not end in ${Math.round(DEPLOY_WAIT_MS / 60_000)} minutes.`)
+          return 'failed'
+        }
+        if (!this.actStarts(row, true)) return 'deferred'
+      }
+    }
+    row.deployRef = ref
+    row.deployCommit = commit
+    // Its own id, kept with the ref before the trigger fires: the follower closes on this deploy's end and no other's.
+    const id = randomUUID()
+    row.deployId = id
+    this.begin(row, spec.id, `${ref} requested`)
+    this.logLine(row, spec.id, `== deploy ${ref} requested`)
+    // Persisted before the trigger fires: the deploy restarts this process.
+    this.save(row)
+    this.flush()
+    try {
+      // The plain retry is an act of the automatic end: the end's check, a start in placement or a join included.
+      const live = (): void => {
+        if (!this.actStarts(row, true)) throw new MasterGone()
+      }
+      const asked = (await this.deps.deploy.deploy(ref, id, commit ?? undefined, live)) as { unbound?: string; id?: string | null; target?: string | null } | null
+      // The same deploy was running (this step's own, asked again after the restart it made, or another master's
+      // of the same commit): joined. The step follows that run, by its id, to its end and takes its outcome.
+      if (asked && 'id' in asked && asked.id !== id) {
+        row.deployId = asked.id ?? null
+        this.logLine(row, spec.id, `== the deploy of ${ref} was already running; following it to its end`)
+        this.save(row)
+      }
+      // The box could not bind it (its updater, or its app, is older than the commit check): it deploys the
+      // branch as fetched, and the step reads what went live when it ends.
+      if (commit && asked?.unbound) {
+        row.deployUnbound = asked.unbound
+        this.logLine(row, spec.id, `== not bound to ${commit.slice(0, 10)}: ${asked.unbound} is older than the commit check`)
+        this.save(row)
+      }
+    } catch (err) {
+      row.deployRef = null
+      row.deployId = null
+      row.deployCommit = null
+      // His master gone before the plain request to an older box: nothing was deployed, and the deploy stays owed.
+      if (err instanceof MasterGone) {
+        this.reset(row, spec.id)
+        this.save(row)
+        return 'deferred'
+      }
+      this.fail(master, row, spec.id, `The box deploy was refused: ${err instanceof Error ? err.message : String(err)}`)
+      return 'failed'
+    }
+    if (beside) return this.deployFollowed(row, spec)
+    void this.followDeploy(row, spec)
+    return 'handed-off'
+  }
+
   /** Follow the deploy trigger's log and exit into the step, then the
-   *  steps after it and `then`. Holds the gating until it closes. */
-  private async followDeploy(row: StoredBatch, spec: BatchStepSpec, resumed = false): Promise<void> {
+   *  steps after it and `then`. Holds the gating until it closes. `ended`: the step runs beside the publish, whose
+   *  run holds the guard and goes on by itself: it is told how this ended (false too when the engine closed). */
+  private async followDeploy(row: StoredBatch, spec: BatchStepSpec, resumed = false, ended?: (passed: boolean) => void): Promise<void> {
     const deploy = this.deps.deploy
     // An outcome that names no deploy (an older box) is this one's only while this follower watched it with no gap: not
     // after a restart, and not once the link to the box came back.
     const seam = deploy?.seam?.() ?? 0
     const live = (): boolean => !resumed && (deploy?.seam?.() ?? 0) === seam
     const master = this.disposed ? null : this.deps.registry.get(row.masterId)
-    if (!deploy || !master) {
+    /** The end stops here: the guard is let go, or the run beside it told. A landing (or a hold) that came while the
+     *  deploy ran armed the batch: its cycle starts now, not at some later nudge. */
+    const stop = (): void => {
+      if (ended) return ended(false)
       this.gating.delete(row.masterId)
+      this.schedule(row.masterId)
+    }
+    if (!deploy || !master) {
+      if (ended) ended(false)
+      else this.gating.delete(row.masterId)
       return
     }
     // One follower a master, with one hold of the guard. One already there (the same deploy asked for or followed a
@@ -4748,8 +4961,7 @@ export class Batches {
           'failed',
           `The box deploy of ${ours} cannot be followed: this host restarted while it ran, and the box (an older Docket) does not say which deploy its status is, so whether ours ran and how it ended is not known here. Check the box (host.deployStatus), then call ${BATCH_RULES_TOOL_NAME} to run the batch's end again.`
         )
-        this.gating.delete(row.masterId)
-        this.schedule(row.masterId)
+        stop()
         return
       }
       if (!same) {
@@ -4763,8 +4975,7 @@ export class Batches {
           'failed',
           `The box deploy of ${ours} cannot be followed: the box reports another deploy since (${status.target ?? 'none'}, ${status.phase === 'done' ? `ended${status.exit === null ? '' : ` with exit ${status.exit}`}` : status.phase}), so whether ours ran and how it ended is not known here. Check the box (host.deployStatus), then call ${BATCH_RULES_TOOL_NAME} to run the batch's end again.`
         )
-        this.gating.delete(row.masterId)
-        this.schedule(row.masterId)
+        stop()
         return
       }
       row.deployId = null
@@ -4791,8 +5002,7 @@ export class Batches {
           'failed',
           `The box deploy of ${ref} built ${built.slice(0, 10)}, not ${want.slice(0, 10)}, the commit this batch released: ${ref} moved before the box fetched it, and the box runs a commit this batch's gate did not judge.${once()} Set the rules again with ${BATCH_RULES_TOOL_NAME} to gate and release what is there now.`
         )
-        this.gating.delete(row.masterId)
-        this.schedule(row.masterId)
+        stop()
         return
       }
       const unboundOk = status.exit === 0 && !!want && !!unbound
@@ -4806,7 +5016,7 @@ export class Batches {
         // Owed with the pass, in the same write: a restart before the steps after it are done runs them at boot.
         // The run's record: the deploy accepted, the next step owed after it (the last step owes the last word).
         if (this.runRecord(row)) this.accepted(row, this.step(row, spec.id))
-        else row.phase = { at: 'after-deploy', deploy: spec.id }
+        else if (!ended) row.phase = { at: 'after-deploy', deploy: spec.id }
         // The released commit went live, but nothing bound it: the master hears why once in the batch.
         const told = unboundOk ? once() : ''
         this.save(row)
@@ -4820,14 +5030,13 @@ export class Batches {
             true
           )
         if (/^v\d+\.\d+\.\d+$/.test(ref)) this.deps.announce?.(ref.slice(1))
-        void this.stepsAfterDeploy(row, spec)
+        if (ended) ended(true)
+        else void this.stepsAfterDeploy(row, spec)
       } else {
         this.end(row, spec.id, 'failed', status.exit === null ? 'the deploy did not run' : `exit ${status.exit}`)
         this.save(row)
-        this.tell(master, 'failed', `The box deploy of ${ref} FAILED${status.exit === null ? '' : ` (exit ${status.exit})`}: ${status.last ?? lastLine(this.step(row, spec.id).log.join('\n'))}`)
-        this.gating.delete(row.masterId)
-        // A landing (or a hold) that came while the deploy ran armed the batch: its cycle starts now, not at some later nudge.
-        this.schedule(row.masterId)
+        this.tell(master, 'failed', `The box deploy of ${ref} FAILED${status.exit === null ? '' : ` (exit ${status.exit})`}: ${status.last ?? lastLine(this.step(row, spec.id).log.join('\n'))}${this.besideWords(row, spec.id)}`)
+        stop()
       }
     }
     /** A status settles the step once it is that deploy's end, or names another deploy (a pending or running one
@@ -4850,8 +5059,10 @@ export class Batches {
     }
     // What ends this follower from outside (another takes its place, the engine closes): no later status closes it.
     this.following.set(row.masterId, () => {
+      const cut = !closed
       closed = true
       off()
+      if (cut) ended?.(false)
     })
     let now: DeployStatus
     try {
@@ -5688,11 +5899,14 @@ export class Batches {
     return `Started: ${views[0].name}${views[1] && release !== false ? `, then ${views[1].name}` : ''}, in ${cwd}. You are told how it ends by a <batch-report>; end your turn now, do not wait or poll.`
   }
 
-  /** Where the batch's running step stands, in words: its name and detail,
-   *  who it queues behind, and how long it has run or waited. */
+  /** Where the batch's running steps stand (two while the publish and the deploy run side by side), in words: each
+   *  one's name and detail, who it queues behind, and how long it has run or waited. */
   private runWords(row: StoredBatch, kinds?: BatchStepSpec['kind'][]): string {
-    const step = row.steps.find((s) => s.status === 'running' && s.kind !== 'land' && (!kinds || kinds.includes(s.kind)))
-    if (!step) return 'starting'
+    const steps = row.steps.filter((s) => s.status === 'running' && s.kind !== 'land' && (!kinds || kinds.includes(s.kind)))
+    return steps.map((s) => this.stepWords(row, s)).join('; ') || 'starting'
+  }
+
+  private stepWords(row: StoredBatch, step: BatchStep): string {
     const wait = this.waits.get(row.masterId)
     // Queued with nothing ahead: the queue starts it on the next tick.
     const detail = step.detail === 'queued' && !wait ? 'starting' : step.detail
@@ -6625,6 +6839,10 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       ...(typeof v.deployId === 'string' ? { deployId: v.deployId } : {}),
       ...(typeof v.deployCommit === 'string' ? { deployCommit: v.deployCommit } : {}),
       ...(typeof v.released === 'string' ? { released: v.released } : {}),
+      // What a publish left when the host went down: the Mac it waited for, when a Mac was asked, its Windows files owed.
+      ...(typeof v.publishWait?.version === 'string' ? { publishWait: v.publishWait } : {}),
+      ...(typeof v.publishAsked === 'number' ? { publishAsked: v.publishAsked } : {}),
+      ...(typeof v.winOwed?.version === 'string' ? { winOwed: v.winOwed } : {}),
       ...(typeof v.deployUnbound === 'string' ? { deployUnbound: v.deployUnbound } : {}),
       ...(v.helpersTold === true ? { helpersTold: true as const } : {}),
       deployWatch: v.deployWatch ?? null,
@@ -6792,7 +7010,7 @@ function phaseOf(v: unknown): EndPhase | null {
   }
   if (r.phase?.at === 'after-deploy' && typeof r.phase.deploy === 'string') return { at: 'after-deploy', deploy: r.phase.deploy }
   if (r.phase?.at === 'steps') {
-    const p = r.phase as { run?: unknown; next?: unknown; nothing?: unknown; said?: unknown; resumeTo?: unknown; gated?: unknown }
+    const p = r.phase as { run?: unknown; next?: unknown; nothing?: unknown; said?: unknown; resumeTo?: unknown; gated?: unknown; pair?: unknown }
     const said = p.said && typeof p.said === 'object' && !Array.isArray(p.said) ? Object.fromEntries(Object.entries(p.said).filter(([, v]) => typeof v === 'string')) as Record<string, string> : undefined
     return {
       at: 'steps',
@@ -6801,7 +7019,8 @@ function phaseOf(v: unknown): EndPhase | null {
       ...(p.nothing === true ? { nothing: true as const } : {}),
       ...(said ? { said } : {}),
       ...(typeof p.resumeTo === 'number' ? { resumeTo: p.resumeTo } : {}),
-      ...(typeof p.gated === 'boolean' ? { gated: p.gated } : {})
+      ...(typeof p.gated === 'boolean' ? { gated: p.gated } : {}),
+      ...(p.pair && typeof p.pair === 'object' && Object.values(p.pair).every((v) => v === 'owed' || v === 'passed' || v === 'red') ? { pair: p.pair as Pair } : {})
     }
   }
   if (typeof r.afterDeploy === 'string') return { at: 'after-deploy', deploy: r.afterDeploy }

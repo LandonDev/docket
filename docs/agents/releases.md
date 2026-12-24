@@ -486,8 +486,9 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   found running then reads the feed by itself.
 - **Each half apart, and done only with both looked at**: the Mac half going live is said, counted and announced at
   once (his Macs fetch it then), and the step's line reads "v1.0.N is live for the Mac; its Windows files next". The
-  step ends only when the Windows files' fate is known (`windowsBeforeDone`), so nothing after it, such as a deploy
-  that restarts the box under the build, starts first. The Mac's own Windows pass is heard out through its phase
+  step ends only when the Windows files' fate is known (`windowsBeforeDone`), so nothing after it starts first. A deploy
+  written next to the publish runs beside it (master-threads.md, "side by side"): its restart waits for the step, so the
+  box is not restarted under the build of those files (up to the drain's ceiling; a build cut there is begun again). The Mac's own Windows pass is heard out through its phase
   line, which comes before the proofs (the step never waits for those): passed or failed, the release is read; "left
   to the box" (no cargo-xwin), the box builds at once; `--no-win`, nothing is owed. Where no line came (the link
   dropped, the release was found live by the feed, a restart), the Mac's pass is given `WIN_GRACE_MS` (12 min) from

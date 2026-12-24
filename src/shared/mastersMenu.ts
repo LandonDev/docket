@@ -1,3 +1,4 @@
+import { runningStep } from './batchStatus'
 import { needEnds } from './needEnds'
 import { watchedLine } from './video/watchWords'
 import { MASTER_LANDED_TITLES, fitLine, type BatchState, type MasterBrief, type MasterBriefs } from './contract-batch'
@@ -128,7 +129,7 @@ export function blockedOf(blocked: BatchState['blocked'] | undefined, children: 
 export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, 'needs' | 'failedStep' | 'runningStep' | 'threads' | 'landed' | 'blocked'> {
   const failedAt = (s: BatchPart['steps'][number]): number => s.endedAt ?? s.at ?? 0
   const failed = state.steps.filter((s) => !needEnds.step(s, state.steps, state.finishedAt)).sort((a, b) => failedAt(b) - failedAt(a))[0]
-  const running = state.steps.find((s) => s.status === 'running')
+  const running = runningStep(state.steps)
   return {
     needs: openNeeds(state.needs ?? [], now),
     failedStep: failed ? { name: failed.name, at: failedAt(failed) } : null,

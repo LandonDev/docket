@@ -75,6 +75,8 @@ export interface OutlookStep {
   usual: Length | null
   /** it runs after each landing, not at the batch's end: timed by its own run alone, and no part of the end's chain */
   each?: boolean
+  /** it starts with the end step before it, not after it (the publish and the deploy) */
+  beside?: boolean
 }
 
 export interface OutlookInput {
@@ -667,6 +669,8 @@ export function outlook(input: OutlookInput): Outlook {
     low = Math.max(low, chain - span * 0.15)
     high = Math.max(high, chain + span * 0.4)
   }
+  /** Where the end stood before its last step: what the step that runs beside that one starts from. */
+  let from = { mid, low, high }
   for (const s of input.steps) {
     const entry: Coming = { kind: 'step', id: s.id, title: s.name, stepKind: s.kind }
     // One begun that still waits its turn in the gate queue has not run a second of its length.
@@ -696,7 +700,8 @@ export function outlook(input: OutlookInput): Outlook {
     const len = running ? leftOf(s.usual.median, s.usual.sd, Math.max(now - s.startedAt!, 0)) : s.usual.median
     const short = len * Math.exp(-Z90 * s.usual.sd * 0.6)
     const long = len * Math.exp(Z90 * s.usual.sd * 0.6)
-    const start = running ? 0 : least(Math.max(mid, s.wait ?? base), len)
+    if (!s.beside) from = { mid, low, high }
+    const start = running ? 0 : least(Math.max(from.mid, s.wait ?? base), len)
     if (running) runningSteps.push(s.id)
     entry.startAt = running ? minute(s.startedAt!) : startAt(start)
     entry.eta = etaOf(now, start, { median: len, sd: s.usual.sd, n: s.usual.n }, 'measured', !running && start > 0 ? [s.wait !== undefined && s.wait >= mid ? { kind: 'gate-queue', ms: Math.round(s.wait) } : { kind: 'steps', ms: Math.round(start) }] : [])
@@ -707,9 +712,10 @@ export function outlook(input: OutlookInput): Outlook {
       low = Math.max(low, short)
       high = Math.max(high, long)
     } else {
-      mid = start + len
-      low = Math.max(low, s.wait ?? base) + short
-      high = Math.max(high, s.wait ?? base) + long
+      // Beside the step before it, the end is the later of the two.
+      mid = Math.max(s.beside ? mid : 0, start + len)
+      low = Math.max(s.beside ? low : 0, Math.max(from.low, s.wait ?? base) + short)
+      high = Math.max(s.beside ? high : 0, Math.max(from.high, s.wait ?? base) + long)
     }
     samples += Math.round(s.usual.n)
   }

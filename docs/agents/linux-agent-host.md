@@ -494,7 +494,15 @@
   restart until it ends, up to the ceiling, and the update then says which
   it cuts. While a step holds it with the ceiling more than a window away,
   no thread is parked: they work on, and get their window once the step
-  ends (never past the ceiling), so a long gate never idles the whole box. The window is `update.drain.windowSeconds` (default 300; 0 turns
+  ends (never past the ceiling), so a long gate never idles the whole box.
+  While publishes alone hold it, new turns start as ever (`publishOnly`): a
+  batch's deploy asks beside its own publish at every release
+  ([master-threads.md](master-threads.md), "side by side"), and a publish
+  needs no thread to stop for it. It holds to the end of its step, the Windows
+  files built on this host included (`Batches.heldSteps`). The door shuts when the last publish ends, or a window
+  before the ceiling, and does not open again in that drain. A publish that
+  only waits for its Mac holds nothing: it waits on after the restart. The
+  window is `update.drain.windowSeconds` (default 300; 0 turns
   the drain off) and the ceiling `update.drain.ceilingMinutes` (default 20),
   sized from the box's record of 10 days to 2026-12-19: a tool call takes a
   median 0.3 s and 129 s at the 99th percentile, and a 5-minute window lets
@@ -522,7 +530,14 @@
   older than the ask (`updaterDrains`, read from the file) drains from the
   deploy log instead: at `TRIAL:`, a minute or two before the restart, with
   no hold on it, released if the deploy ends with no restart
-  (`LogDrain`). The ask is written once, never chmodded, in a folder the
+  (`LogDrain`). Until 2026-12-24 no ask was ever answered: box-update runs
+  under umask 077, so root's ask was mode 600, the host saw the file and could
+  not open it, and every update restarted the box after ten seconds ("the
+  running host did not answer in 10s"). The host now takes an ask it may not
+  read as the box's own update, which is the one update root makes here
+  (`DrainDoor.poll`), so the hold works with the box-update installed today;
+  the script in the repo writes the ask at 644, which takes effect once stage 85
+  is applied as root. The ask is written once, never chmodded, in a folder the
   app's user may write: any process of that user (every thread's shell) can
   write `drain.ack` or `drain.done` and so skip the drain or stretch it to
   box-update's 25 minutes. That is bounded and accepted. The drain runs
