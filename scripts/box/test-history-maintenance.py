@@ -134,6 +134,40 @@ def inside():
     output = run(['bash', str(tools / 'restore-drill.sh')])
     assert 'RESTORE DRILL PASS' in output and generation in output, output
     print('PASS: restore drill compares uploaded generation A after local generation B replaces it')
+    # An update beside a nightly copy keeps the archive as that file plus the threads changed since.
+    archive = data / 'temp-code-cold.db'
+    rows = lambda path, sql: sqlite3.connect(path.as_uri() + '?mode=ro', uri=True).execute(sql).fetchall()
+    every_event = 'SELECT session_id, seq, ts, payload FROM events ORDER BY session_id, seq'
+    every_text = 'SELECT rowid, text FROM events_fts ORDER BY rowid'
+    def fill(db, thread, count):
+        db.executemany('INSERT INTO events VALUES(?,?,?,?)', ((f't{thread}', n, n, f'row {n} ' + 'x' * 200) for n in range(1, count + 1)))
+        db.executemany('INSERT INTO events_fts(rowid,text) VALUES(?,?)', (((thread << 32) | n, f'thread {thread} row {n}') for n in range(1, count + 1)))
+    with sqlite3.connect(archive) as db:
+        db.execute('CREATE TABLE events(session_id TEXT, seq INTEGER, ts INTEGER, payload TEXT, PRIMARY KEY(session_id,seq))')
+        db.execute("CREATE VIRTUAL TABLE events_fts USING fts5(text, tokenize = 'unicode61 remove_diacritics 2')")
+        for thread, count in ((1, 20000), (2, 300), (3, 300)):
+            fill(db, thread, count)
+    run(['chown', 'agents:agents', str(archive)])
+    run(['bash', str(tools / 'sqlite-snapshot.sh'), str(data), str(snap)])
+    # The newest thread is reopened, so its rowids are given out again to the next one archived.
+    with sqlite3.connect(archive) as db:
+        db.execute("DELETE FROM events WHERE session_id='t3'")
+        db.execute('DELETE FROM events_fts WHERE rowid >= ?', (3 << 32,))
+        fill(db, 4, 200)
+    output = run(update)
+    assert 'of changed threads, on the nightly copy' in output and 'COMMIT PASS:' in output, output
+    copy = pathlib.Path(output.split('SNAPSHOT PASS: ')[1].split()[0])
+    whole = (snap / archive.name).stat().st_size
+    written = (copy / 'temp-code-cold.changes.db').stat().st_size
+    assert written < whole / 10 and (copy / 'temp-code-cold.nightly.db').samefile(snap / archive.name), (written, whole)
+    # The next night replaces the nightly folder; the copy before the update still restores alone.
+    shutil.rmtree(snap)
+    restored = agents / 'restored'
+    run(['python3', str(tools / 'sqlite-restore.py'), str(copy), str(restored)])
+    for sql in (every_event, every_text):
+        want = rows(archive, sql)
+        assert len(want) == 20500 and rows(restored / archive.name, sql) == want
+    print(f'PASS: the copy before an update wrote {written} bytes of a {whole} byte archive and restores all 20500 rows')
 
 
 if __name__ == '__main__':
@@ -149,12 +183,13 @@ if __name__ == '__main__':
         tools = agents / 'tools'
         tools.mkdir(parents=True)
         scripts = pathlib.Path(__file__).resolve().parent
-        for name in ('box-update.sh', 'box-update-lib.sh', 'import-history.sh', 'sqlite-snapshot.sh', 'restore-drill.sh', 'history-map.json'):
+        for name in ('box-update.sh', 'box-update-lib.sh', 'import-history.sh', 'sqlite-snapshot.sh', 'sqlite-restore.py', 'restore-drill.sh', 'history-map.json'):
             shutil.copy2(scripts / name, tools / name)
         build = agents / 'build'
         (build / 'src/main/server').mkdir(parents=True)
         (build / 'scripts/box').mkdir(parents=True)
-        shutil.copy2(scripts.parent.parent / 'src/main/server/historyImport.ts', build / 'src/main/server/historyImport.ts')
+        for name in ('historyImport.ts', 'pathMap.ts'):
+            shutil.copy2(scripts.parent.parent / 'src/main/server' / name, build / 'src/main/server' / name)
         shutil.copy2(tools / 'history-map.json', build / 'scripts/box/history-map.json')
         (agents / 'temp-code-builds').mkdir()
         bin_dir = agents / 'home/.local/bin'
@@ -170,12 +205,13 @@ exec /usr/bin/node "$@"
             'git': '''#!/bin/bash
 set -eu
 if [[ $1 == clone ]]; then
-  dest=${@: -1}; mkdir -p "$dest/.git" "$dest/src/shared" "$dest/out/main" "$dest/node_modules/electron/dist"
+  dest=${@: -1}; mkdir -p "$dest/.git" "$dest/src/shared" "$dest/out/main" "$dest/node_modules/electron/dist" "$dest/resources/native"
   echo '{"version":"1.0.999"}' > "$dest/package.json"
   echo '{"n":999}' > "$dest/release.json"
   echo 'export const CONTRACT_VERSION = 1' > "$dest/src/shared/capabilities.ts"
-  # What the (mocked) build unit would leave: the entry bundle and Electron.
+  # What the (mocked) build unit would leave: the entry bundle, the Windows service and Electron.
   : > "$dest/out/main/boot.js"
+  : > "$dest/resources/native/tc-computer.exe"
   printf '#!/bin/sh\n' > "$dest/node_modules/electron/dist/electron"; chmod +x "$dest/node_modules/electron/dist/electron"
 elif [[ $* == *fetch* ]]; then
   touch /srv/agents/update-held

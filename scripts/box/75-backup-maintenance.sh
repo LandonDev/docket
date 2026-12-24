@@ -11,6 +11,7 @@ Unattended-Upgrade::Automatic-Reboot "false";
 Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
 EOF_POLICY
 put /usr/local/sbin/box-sqlite-snapshot 750 < "$BOX_DIR/sqlite-snapshot.sh"
+put /usr/local/sbin/box-sqlite-restore 755 < "$BOX_DIR/sqlite-restore.py"
 put /usr/local/sbin/box-backup 750 < "$BOX_DIR/restic-backup.sh"
 put /usr/local/sbin/box-backup-failed 750 < "$BOX_DIR/backup-failed.sh"
 put /usr/local/sbin/box-restore-drill 750 < "$BOX_DIR/restore-drill.sh"
@@ -22,7 +23,8 @@ if ! grep -qxF /srv/agents/temp-code-builds /etc/restic/excludes; then
 fi
 # Files' previews are pictures made again on demand (docs/agents/work-files.md "Previews"): never backed up.
 # Since the move to Docket's names (docket-move.sh) the real folders are docket-*; restic keeps the old names as links.
-for path in /srv/agents/temp-code-data/work-files/previews /srv/agents/temp-code-data/work-files/preview-scratch \
+# The copies before each update are for a restore on this machine: the nightly copy, taken by the backup itself, is the one sent away.
+for path in /srv/agents/backups/pre-update /srv/agents/temp-code-data/work-files/previews /srv/agents/temp-code-data/work-files/preview-scratch \
   /srv/agents/docket-builds /srv/agents/docket-data/work-files/previews /srv/agents/docket-data/work-files/preview-scratch; do
   if ! grep -qxF "$path" /etc/restic/excludes; then
     printf '%s\n' "$path" >> /etc/restic/excludes

@@ -250,7 +250,8 @@ if compgen -G "$data/*.db" >/dev/null; then
   snapshots=/srv/agents/backups/pre-update
   install -d -m 700 -o agents -g agents "$snapshots"
   snap="$snapshots/$(date -u +%Y%m%dT%H%M%S)-$$"
-  /usr/local/sbin/box-sqlite-snapshot "$data" "$snap"
+  # The archive is kept as last night's file plus the threads changed since (sqlite-snapshot.sh).
+  /usr/local/sbin/box-sqlite-snapshot "$data" "$snap" /srv/agents/backups/sqlite
   echo "SNAPSHOT PASS: $snap"
   while IFS= read -r stale; do rm -rf -- "$snapshots/$stale"; done < <(find "$snapshots" -mindepth 1 -maxdepth 1 -type d ! -name '.tmp-*' -printf '%f\n' | sort -r | tail -n +4)
 else
