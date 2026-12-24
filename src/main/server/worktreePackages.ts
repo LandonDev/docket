@@ -11,7 +11,8 @@ import { modulesIn, topOf } from './mergeBranch'
  * shared the way that repo's own `ready` script would, in the background at the lowest priority, once.
  *
  *   Mac    an APFS clone: the tree is the worktree's own, and its bytes stay shared until one is written.
- *   Linux  hard links, with a package that builds native code copied, since a rebuild writes that one in place.
+ *   Linux  hard links, with a package that builds native code copied but for its `prebuilds`, since a rebuild writes
+ *          that one in place.
  *
  * Elsewhere, across two disks, or in a repo with no packages installed, nothing is done and the thread installs them.
  */
@@ -75,8 +76,9 @@ const alive = (pid: number): boolean => {
   }
 }
 
-/** Real copies of the packages that build native code. */
-const UNSHARE = `find "$1" -name binding.gyp -type f | sort | while IFS= read -r f; do d=\${f%/*}; cp -a "$d" "$d.own" && rm -rf "$d" && mv "$d.own" "$d"; done`
+/** Real copies of the packages that build native code. Their `prebuilds` stay links: a rebuild writes `build`, and
+ *  node-pty's are 58 of its 63 MB, all for the Mac and Windows. */
+const UNSHARE = `find "$1" -name binding.gyp -type f | sort | while IFS= read -r f; do find "\${f%/*}" -mindepth 1 -maxdepth 1 ! -name prebuilds -exec sh -c 'for e; do cp -a "$e" "$e.own" && rm -rf "$e" && mv "$e.own" "$e"; done' sh {} +; done`
 
 /** Whether a command exits 0; one that cannot start throws. */
 const ran = (file: string, args: string[]): Promise<boolean> =>
