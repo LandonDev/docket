@@ -287,6 +287,35 @@ ssh box 'systemctl start box-restic-check.service'
 ssh box 'systemctl list-timers box-restore-drill.timer box-restic-check.timer'
 ```
 
+### The nightly clean-up of /tmp
+
+Ubuntu's `systemd-tmpfiles-clean.timer` drops what is 30 days old in `/tmp`.
+Its own rule counts a read as use, so one search over `/tmp` kept every file
+another 30 days. Stage 77 (scripts/box/77-tmp-cleanup.sh) puts
+`/etc/tmpfiles.d/tmp.conf` in its place: `bcmBM:30d`, so only making, changing
+or writing a file counts. Scratch that must last longer belongs outside `/tmp`.
+
+It keeps, however old:
+
+- git worktrees standing in `/tmp` whose repo is in `/srv/agents/work` or one
+  folder below it;
+- the folder each running process works in, and the whole top folder of a
+  program run from `/tmp`;
+- sockets a process listens on, and what Ubuntu's own rules keep (the private
+  folders of services).
+
+`/usr/local/sbin/box-tmp-keep` (scripts/box/tmp-keep.sh) writes the first two
+to `/run/tmpfiles.d/tmp-in-use.conf` before each run; if it fails, the clean-up
+does not run that night. A clone in `/tmp` is no worktree: its files go. A
+restart of the box still empties `/tmp`, worktrees too, as it always did.
+
+```sh
+scripts/box/apply.sh --from 77 --through 77
+ssh box 'cat /run/tmpfiles.d/tmp-in-use.conf; df -i / | tail -1'
+```
+
+To undo: `rm /etc/tmpfiles.d/tmp.conf` on the box; Ubuntu's rule stands again.
+
 The Mac side is scripts/mac/backup.sh installed by scripts/mac/install-backup.sh
 as the launchd agent `dev.landon.tempcode.backup` (log in
 `~/Library/Logs/tempcode-backup.log`): same snapshot step over
