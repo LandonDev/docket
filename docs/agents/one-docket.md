@@ -249,7 +249,7 @@ has covered fixtures only.
 
 ## Project threads
 
-**Pages → Repos → Add repo…** and a repo tab’s **Add to a project…**
+**Pages → Projects → Add repo…** and a repo tab’s **Add to a project…**
 call `work.links.set` on the job’s home. Only the owner can grant or
 remove that link. Undo removes the new grant. Removing one job’s link
 leaves the other jobs, existing threads and files in place.
@@ -275,6 +275,33 @@ the thread’s branch and requires review for each new diff. The
 [project thread rules](workspace-links.md#project-threads) explain the
 limits of these checks on a full-access shell.
 
+## A repo is one project
+
+A workspace holds projects, and nothing stands under a project. A repo
+linked to a job is one of its projects, beside LifeOS's; there is no
+level under it to see, pick or make.
+
+- **The rows stay.** The host still keeps `projects` rows under a repo (a
+  topic at its root, a worktree, a folder). Not one is deleted, archived,
+  renamed or given another thread: an old thread keeps its row, folder,
+  branch and tools (src/main/server/ownWorktree.registry.test.ts fails
+  when a row or a thread's row changes).
+- **Shown as the repo's.** Every list names such a thread by its repo:
+  `shownProject` (features/project/shown.ts) where the window's identity
+  is at hand, `projectLabel` and `repoOfRow` (lib/projectLabel.ts) in the
+  lists both layouts share, on when the layout says `repoIsProject`
+  (lib/layoutWords.ts). Classic says its own names.
+- **None is made.** A new thread, a master and a thread a thread starts
+  file in the row at the repo's root, made once for a repo with none
+  (`makeRoot`, placePick.ts). A new thread's worktree is a checkout of its
+  own (below). A start on another computer lands in that repo's root row
+  there (`EnsureLinkedArgs.asRepo`), in a worktree of its branch when it
+  came from one. New master from this… stays in the old one's folder.
+- **A thread that an old thread starts** follows its starter's row, so a
+  batch keeps one branch to land on.
+- **Rows still copied between computers:** the linker and Clone all copy
+  the rows that exist (one-project-across-hosts.md). They make no other.
+
 ## A repo's home project
 
 A new thread or master never asks which project. A repo draft with no
@@ -296,13 +323,12 @@ does for a draft that names its project, and with no copy in reach the
 draft stays filed and the send names the computer that is away. The
 rule reads the threads this window holds: a window that cannot reach a
 computer may choose differently in a repo with several root projects.
-A draft already filed in a project keeps it. A repo with no root
-project starts in its folder, as before.
+A new thread asked for from a worktree's or a folder's row starts at the
+repo's root too (`rowUnderRepo`, start.ts). A repo with no root project
+starts in its folder; a pick in the place menu makes the row first.
 
 So a One Docket master makes no project of its own. It is filed in the
 repo's home project, and a Classic window or the phone lists it there.
-A folder of its own comes only when he asks: New folder… under Manage
-in the workspace tab's menu.
 
 `place` in features/project/start.ts applies the rule. A job's repo
 draft takes the home project's copy on the job's home computer and
@@ -322,24 +348,23 @@ the thread files: a job's own draft, a repo's and a chat's
 `draftPlacePort.Where`; Classic leaves that empty and keeps its filing
 control and folder picker). Its menu holds every place of the job
 (`placesOf`, features/project/places.ts), each once, whether or not a
-thread lives there:
+thread lives there: **No project**, loose in the job, then one flat list
+of the job's projects, LifeOS's live ones by target date and its linked
+repos. Only the mark tells them apart: a repo's own image, the Projects
+view's for the rest. A LifeOS project with no thread yet is made at the
+pick (`work.project.open`), a repo with no row at its root gets it
+(`project.create`), and Send waits for either.
 
-- the job itself, then its projects: LifeOS's live ones and the job's own,
-  by target date. A LifeOS project with no thread yet is made at the pick
-  (`work.project.open`), and Send waits for it;
-- each linked repo with its live projects under it, worktrees included. A
-  project on several computers is one row. A repo with one project is one
-  row. A press on a repo that has several files the draft in its
-  [home project](#a-repos-home-project).
+The list stands in the order of the side column. Past eight rows the
+menu opens with a field that filters by name; under that, typing brings
+the field. **Another job** lists the top row's tabs in its order, without
+the ones he hid and without a job whose sector he archived
+(`JobGroup.retired`), and a press on one shows its places the same way.
+The top row tells the control its order through frame/shownRail.ts.
 
-Jobs and repos stand in the order of the side column. A repo's projects
-stand by name, or in the column's order in a workspace he reads by
-project. Past eight rows the menu opens with a field that filters by the
-place's or its repo's name; under that, typing brings the field. **Another
-job** lists the top row's tabs in its order, without the ones he hid and
-without a job whose sector he archived (`JobGroup.retired`), and a press on
-one shows its places the same way. The top row tells the control its order
-through frame/shownRail.ts.
+**Start a thread in a project…** on a task lists the same projects of the
+task's job (`TaskPlaces`, PlaceControl.tsx, seated through
+`draftPlacePort.TaskPlaces`); Classic keeps its own list there.
 
 A pick files the draft on the copy on the job's home computer and keeps
 the job it was picked in (`moveOrigin`), so a repo in two jobs starts as
@@ -358,9 +383,9 @@ seated through lib/draftPlacePort.ts, which the classic app leaves
 empty). Its menu, **Work in**, lists:
 
 - the repo's folder, with the branch it is on: the default, no press;
-- each worktree he made before, by its branch: the repo copy's unarchived
-  worktree projects on the computer the thread will run on (`worktreesOf`,
-  `runsOn`). A pick files the draft in that project at once
+- each worktree he made before, by its branch alone: the repo copy's unarchived
+  worktree rows on the computer the thread will run on (`worktreesOf`,
+  `runsOn`). A pick files the draft in that row at once
   (`workInWorktree` over `fileWorkDraft`), as a Classic window files a
   thread in a worktree project;
 - **New worktree…**, a dialog: the old New project dialog's branch field
@@ -375,30 +400,33 @@ The dialog makes nothing. The pick rides the draft by its id
 (`worktreePicks`, features/project/worktree.ts, kept in localStorage)
 and names a branch and a ref, never a folder or a computer, so `place`
 and the computer picker move the draft and lose nothing. At the first
-send `projectPolicy.prepare` chooses the checkout as before and then
-makes the worktree on that computer (`makeWorktree`): `project.create`
-in worktree mode, the draft filed in the new project, then the thread's
-own create. So the thread is a worktree project's thread, and a Classic
-window and the phone list it as any other. `project.create` crosses the
-relay for this (`RELAY_METHODS`), so the worktree can be made on a
-computer the window reaches through the box; a managed computer still
-refuses it. The host refuses a branch or ref that starts with `-`
-(git.ts `addProjectWorktree`).
+send `projectPolicy.prepare` chooses the checkout as before, and the
+thread's own create carries the pick (`makeWorktree`, then
+`session.create`'s `worktree`). The host makes the git worktree and runs
+the thread in it, filed in the repo's root row: no `projects` row is
+made (sessions.ts `ownWorktree`). A lost folder is made again on its
+branch at the next start (`ensureCwd`). Changes, Files and the repo's
+pages follow the thread's folder (`ownTreeOf`, lib/openedRepos.ts).
+
+A job's thread has a worktree and a branch of its own in any case, so
+there the form asks only what to start from (`ownBranch`), and the host
+cuts the thread's branch from it (`jobWorktree`, orchestration.ts).
+
+A host that lacks the `create.worktree` feature would drop the pick
+unread, so the send stops and says to update Docket there.
 
 A worktree that could not be made stops the send with his words
 (`worktreeFailure`: a start that is no branch there, a name git refuses,
 a folder with no repo, a computer out of reach or one that takes no
 such request yet), said after "Not sent:" over the field. The draft, its
 text and its pick stay, and the form shows a start the repo no longer
-has as Current HEAD. A worktree made before a failed create stays too:
-the draft is then filed in it, and the next send starts there. A named
+has as Current HEAD. A named
 branch is never made without that computer saying which branch its
 folder is on (the host would hand the folder itself back as the
 worktree): where it cannot say, the send stops in words.
 
-New thread pressed while he stands in a worktree's thread starts in that
-worktree, as a draft filed in a project always did; the control shows it
-and takes him back to the folder.
+New thread pressed while he stands in a worktree's thread starts at the
+repo's root; Work in takes it to a worktree.
 
 A worktree with no branch of his is named from the thread's name, else
 his message's first words (`autoName`); the host makes `tc/<name>`.
@@ -417,8 +445,7 @@ will judge it: local, or on origin. Once the thread has started, its
 branch is the Changes head's, as for any thread.
 
 Not here: a master keeps the classic branch picker and stays in the
-repo's folder, since its batch lands on that folder's branch and New
-master from this… has its own New folder. No worktree is made for a
+repo's folder, since its batch lands on that folder's branch. No worktree is made for a
 master's draft, and a draft that stood in a worktree when he made it a
 Master is filed back in the folder (`WorktreeSeat`). New master from
 this… is left alone: it follows the old master, a worktree included. A job's own draft names no
@@ -650,7 +677,7 @@ narrow window when a top bar shortcut drops out.
 | Thread menu, Recent and Archived threads (33, 45, 71) | The menu at the status line's right end keeps the thread’s commands, including Move and Open on when available, on every route with a thread list; the pane's strip shows none while the line holds it. |
 | Drag a chip into a pane (34) | Drag the existing chip in the thread strip. |
 | Agents, Computer, Open beside (35, 47) | The thread's own strip above the composer shows the live cues and the Work thread’s file picker. **Open beside** opens a file. |
-| Plan and Changes (36, 62, 73) | Pages lists each repo once. Choose Plan or Changes under its name. Plan asks which folder only when the checkout's projects sit in more than one. |
+| Plan and Changes (36, 62, 73) | Pages lists each repo once. Choose Plan or Changes under its name. |
 | Files, Go to file, Find in Files (37, 38) | Pages → repo → Files. The tree toolbar holds both searches. The active reachable checkout wins, then the saved computer order. |
 | Terminal (39) | Under the repo in Pages. The terminal needs a local checkout. The disabled control explains when it has none. |
 | Next or previous computer (41) | No computer switcher in navigation. A workspace spans copies. The thread menu handles deliberate moves. |
@@ -676,31 +703,24 @@ dialogs and menus in charge of their own keys.
 
 The workspace tab's menu ends with one row, Manage, after a line
 (`projectRows`, features/doors/Projects.tsx, read in
-frame/WorkspaceRow.tsx as the menu opens). In a tab of several repos Manage lists a
-submenu a repo, then Folders and Earlier projects. In a tab of one repo
-the repo's rows stand in Manage itself, with no level of their own, and
-a lone row stands in the menu with no Manage at all.
+frame/WorkspaceRow.tsx as the menu opens). In a tab of several repos
+Manage lists a submenu a repo. In a tab of one repo the repo's rows stand
+in Manage itself, and a lone row stands in the menu with no Manage at
+all. The rows are Settings and Preamble… of the repo's home project,
+Customize…, then Pause all…, Resume all, Stop all… and Archive dormant
+threads… over every live row under the repo. No row under it is named,
+made, archived or deleted here; Classic still can. The dialogs are
+Classic's. Each row needs the key's right to its act (`linkMay`): a
+window that may change nothing gets no rows.
 
-| Row | What it holds |
-| --- | --- |
-| The repo's name | Settings and Preamble… of the repo's home project, Customize…, New folder… (the New project dialog, on a git repo alone), then Pause all…, Resume all, Stop all… and Archive dormant threads… over every project at the repo's own folder. The home project has no Archive or Delete here. |
-| Folders | Each project in a folder of its own, by the folder's name, with the same rows and Archive and Delete…. Two folders of one name show the project's name at the row's end. Archived holds the archived folders, with Restore and Delete…. A tab with no folder has no such row. |
-| Earlier projects | The other projects at the repo's own folder, by their names, with their own rows; Archived holds the archived ones. Nothing merges them: each keeps its threads, settings and preamble, and Classic and the phone list them as before. |
+Plan in Pages (features/pages/RepoPlan.tsx) opens the plan of the folder
+the checkout is at, else the repo's own, and never asks which. Rows in
+one folder share its plan file (`planFolders`), and it takes the newest
+plan thread any of them holds (`planOf`).
 
-A tab of several repos heads the rows inside Folders and Earlier
-projects with the repo's name, a line between repos. The dialogs are Classic's and keep its
-words. Each row needs the key's right to its act (`linkMay`): a window
-that may change nothing gets no rows.
-
-Plan in Pages (features/pages/RepoPlan.tsx) reads the checkout's
-projects by folder (`planFolders`). Projects in one folder share its
-plan file, so one folder opens the plan with no question, and it takes
-the newest plan thread any of them holds (`planOf`). Several folders ask
-once, by folder name, the repo's own first.
-
-Search (features/search/scope.ts) lists each repo once and each other
-folder once, by the folder's name. A project at the repo's own folder is
-the repo's row. File search still reads every copy.
+Search (features/search/scope.ts) lists each repo once and nothing under
+it. File search still reads every copy, and a thread is named and
+filtered by its repo.
 
 ## Workspace activity
 
@@ -856,6 +876,10 @@ A project section's fold and place are kept in this window's storage
 record names a place by a workspace key, and a project's id is not one.
 They do not reach his other computers yet: the joining pass makes the
 synced layout record name a project section.
+
+**Review projects has no door until he has applied a list**
+(`reviewsProjects`): its sheet lists the rows under each repo, the level
+[a repo no longer has](#a-repo-is-one-project). None of his jobs has one.
 
 **Review projects** (features/projects/: `Review`, `ReviewProjects`,
 `ReviewSheet`, `ReviewDialogs`, `reviewRules.ts`) opens from the workspace
@@ -1869,7 +1893,7 @@ Dev server and edit from a row work there too
 ### Workspace menu commands (14–16, 18–23, 26–27)
 
 The tab menu groups all four moves under **Move**. **Hide tab** stays
-in the main menu. On a project, **Repos** heads the repo submenus and
+in the main menu. On a project, **Projects** heads the repo submenus and
 **Add repo…** when available.
 
 ### New workspace dialog (1–2)
@@ -1949,11 +1973,12 @@ Classic takes them from `lib/layoutWords.ts`: Classic's stand unless `OneApp.tsx
 
 - Threads outside workspaces are **Chats**; those that read every job's data are **Chats across jobs** (the host's
   `CROSS_JOB_CHATS`). Pages lists what spans jobs under **All jobs**, with **Search jobs**.
-- A job's repos are **Repos**, with **Add repo…**. New workspace asks **Project** or **Folder**.
+- A job's repos stand under **Projects**, in Pages and the workspace menu, with **Add repo…**: linking is of a repo. No string
+  says "project" for a row under a repo. New workspace asks **Project** or **Folder**.
 - The message box, the access names and the type hints are one set in every thread.
 
 The switch is his limit, "Keep work and code apart", with a line under it saying what holds ("Threads do work and code"; with the
-limit on, "New threads do work or code"). In One Docket a task's start in a repo is "Start a thread in a repo…"
+limit on, "New threads do work or code"). In One Docket a task's start is "Start a thread in a project…"
 (`repoThreadItem`); Classic keeps "Open a code thread…".
 New words: New thread and Project settings… in a heading's menu; Repo, None, Ship steps, Edit in the sheet; Ship
 steps as the editor's title.

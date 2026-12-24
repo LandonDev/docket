@@ -72,6 +72,10 @@ names the far child).
   with this host's sign-in into its work root first (`cloneDest`, github.ts
   `ghRepoClone`; refused from afar on a given or managed computer; a batch
   start says `placingNote` while it clones); `dryRun` for the pickers.
+  With `asRepo` the repo is the project (one-docket.md "A repo is one
+  project"): the row at the repo's root answers for any row under it, and
+  none is made beside it; One Docket's windows and every start on another
+  computer ask so.
   `project.cloneAll` is the call behind Clone all, each project in turn
   (docs/box.md "a far start lands in the linked project"). A cross-host `thread.start`/`thread.spawn` carries the
   caller's `project` facts (contract-crosshost.ts `ProjectLinkFactsSchema`,

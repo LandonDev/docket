@@ -235,7 +235,8 @@ this is the short one.
   only if its batch may still close. A master that started its own successor
   is marked with that first row (`successor-handover:<id>`); at its settle the
   mark becomes the same owed archive, and a boot archives one found at rest. A master that starts its own successor is archived when its turn
-  ends. A worktree project of the folder's name is reused, and two starts
+  ends. Classic's dialog alone offers a next folder: One Docket's does not,
+  and a master a thread starts works in the old one's. A worktree project of the folder's name is reused, and two starts
   of one name at once make one (`folderProject`). A folder made now opens
   its journal with a line that names the old folder's (`journalFollows`,
   mirror.ts: `follows "<old name>"; its journal: <path>`); a folder already
