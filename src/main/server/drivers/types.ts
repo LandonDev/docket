@@ -194,6 +194,12 @@ export interface DriverHandle {
    *  moved nothing: the call had ended, or is no task of its own. Absent on
    *  a harness with no such call (codex and the rest). */
   backgroundCall?: (callId: string) => Promise<boolean>
+  /** End one running foreground command that only waits (waitEnd.ts): the
+   *  call returns at once with `result` as its whole result, the turn goes
+   *  on, and what is left of the command is stopped. False when nothing was
+   *  ended: the call had returned, or is no task of its own. Only on a
+   *  harness that can move the call, rewrite its result and stop it (claude). */
+  endWait?: (callId: string, result: string) => Promise<boolean>
   /** Answer a pending approval-request. Returns whether the request was
    *  still pending here — false lets the registry handle a stale one
    *  (asked by a previous process of this harness). A denial reason reaches
