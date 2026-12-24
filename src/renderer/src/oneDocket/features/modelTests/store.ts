@@ -433,8 +433,8 @@ export function useJudged(rows: readonly JudgeRow[]): (row: Pick<JudgeRow, "runI
 
 /** Why a test's results could not be read ("" when the host gave no reason); null while they are read or on their way. */
 export function useUnread(row: Pick<JudgeRow, "runId" | "taskId"> | undefined): string | null {
-  useSyncExternalStore(subscribeJudged, () => judgedVersion);
-  return row ? (held.get(judgeKey(row.runId, row.taskId))?.unread ?? null) : null;
+  // Read in the snapshot: a compiled build keeps the answer of a plain call for as long as its row is the same.
+  return useSyncExternalStore(subscribeJudged, () => (row ? (held.get(judgeKey(row.runId, row.taskId))?.unread ?? null) : null));
 }
 
 /** His Retry on a test whose results could not be read. */
@@ -447,8 +447,7 @@ export function readAgain(runId: string, taskId: string): void {
 
 /** Why the test's last save or Reveal did not hold; null while all he pressed is kept. */
 export function useJudgeProblem(row: Pick<JudgeRow, "runId" | "taskId"> | undefined): JudgeProblem | null {
-  useSyncExternalStore(subscribeJudged, () => judgedVersion);
-  return row ? (held.get(judgeKey(row.runId, row.taskId))?.problem ?? null) : null;
+  return useSyncExternalStore(subscribeJudged, () => (row ? (held.get(judgeKey(row.runId, row.taskId))?.problem ?? null) : null));
 }
 
 /** For a test: forget every read. */
