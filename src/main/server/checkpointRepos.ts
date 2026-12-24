@@ -34,7 +34,10 @@ const IN_TURN: ReadonlySet<string> = new Set(['starting', 'running', 'waiting'])
 /** How long a send's look stands for the turn it opens: a harness that boots slower is looked at again. */
 const ARMED_MS = 60_000
 const NOTHING: CheckpointStatus = { files: [] }
-const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => ({ files: all.flatMap((s) => s.files) })
+const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => {
+  const left = all.reduce((sum, s) => sum + (s.left ?? 0), 0)
+  return { files: all.flatMap((s) => s.files), ...(left ? { left } : {}) }
+}
 
 export class RepoCheckpoints {
   constructor(

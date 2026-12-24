@@ -27,4 +27,6 @@ export interface CheckpointFile {
 }
 export interface CheckpointStatus {
   files: CheckpointFile[]
+  /** How many more files the thread changed that Undo leaves as they are, since no copy from before is kept; absent for none. */
+  left?: number
 }

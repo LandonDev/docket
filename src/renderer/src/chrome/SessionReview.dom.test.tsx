@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { status, pushListeners, keep, undo, confirm, toastError } = vi.hoisted(() => ({
-  status: vi.fn(() => Promise.resolve({ files: [] as unknown[] })),
+  status: vi.fn((): Promise<{ files: unknown[]; left?: number }> => Promise.resolve({ files: [] })),
   pushListeners: [] as ((sessionId: string) => void)[],
   keep: vi.fn(),
   undo: vi.fn(),
@@ -247,9 +247,9 @@ describe('SessionReview strip', () => {
 
 describe('SessionReview Undo and Keep', () => {
   const files = [file('src/a.ts', 30, 9), file('src/b.ts', 12, 0), file('docs/c.md', 4, 3)]
-  const mounted = async (wrap = false) => {
+  const mounted = async (wrap = false, answered = false) => {
     vi.useFakeTimers()
-    status.mockImplementation(() => Promise.resolve({ files }))
+    if (!answered) status.mockImplementation(() => Promise.resolve({ files }))
     const strip = <SessionReview sessionId="s1" cwd="/w/one" onOpenDiff={() => undefined} />
     const utils = render(
       wrap ? (
@@ -283,6 +283,19 @@ describe('SessionReview Undo and Keep', () => {
       danger: true,
     })
     expect(undo).not.toHaveBeenCalled()
+  })
+
+  it('Undo says how many files it leaves as they are', async () => {
+    for (const [left, words] of [[2, '2 more files it changed stay as they are'], [1, '1 more file it changed stays as it is']] as const) {
+      status.mockImplementation(() => Promise.resolve({ files, left }))
+      await mounted(false, true)
+      confirm.mockResolvedValue(false)
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Undo' })))
+      expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({
+        body: `They go back to before this thread changed them. ${words}: there is no copy from before.`
+      }))
+      cleanup()
+    }
   })
 
   it('a yes undoes the thread’s changes, naming the thread only', async () => {

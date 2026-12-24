@@ -42,6 +42,7 @@ export function SessionReview({
   const [acting, setActing] = useState<"keep" | "undo" | null>(null);
   const filesRef = useRef(files);
   filesRef.current = files;
+  const leftRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
@@ -50,7 +51,10 @@ export function SessionReview({
       return;
     }
     void sessionCheckpointStatus(environmentId, sessionId)
-      .then((status) => setFiles(status.files))
+      .then((status) => {
+        leftRef.current = status.left ?? 0;
+        setFiles(status.files);
+      })
       .catch(() => setFiles([]));
   }, [environmentId, sessionId, cwd]);
 
@@ -115,13 +119,16 @@ export function SessionReview({
       // Files of more than one repo: the names, since Undo reaches past the one on screen.
       const names = checkoutNames(sessionId, previous);
       const where = names.length > 1 ? `In ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. ` : "";
+      const left = leftRef.current;
+      const stays = left ? ` ${left} more ${left === 1 ? "file it changed stays as it is" : "files it changed stay as they are"}: there is no copy from before.` : "";
       const ok = await confirmAction({
         title: one
           ? `Undo ${basename(filesRef.current[0]?.relative ?? "")}?`
           : `Undo ${previous.length} files?`,
-        body: one
-          ? "It goes back to before this thread changed it."
-          : `${where}They go back to before this thread changed them.`,
+        body:
+          (one
+            ? "It goes back to before this thread changed it."
+            : `${where}They go back to before this thread changed them.`) + stays,
         action: "Undo",
         danger: true,
       });
@@ -133,6 +140,7 @@ export function SessionReview({
         action === "keep"
           ? await keepSessionChanges(environmentId, sessionId)
           : await undoSessionChanges(environmentId, sessionId);
+      leftRef.current = status.left ?? 0;
       setFiles(status.files);
       notifyGitChanged();
       invalidateWatchedFiles(previous);

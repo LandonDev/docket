@@ -12,6 +12,8 @@ export type CheckpointFile = {
 
 export type CheckpointStatus = {
   files: CheckpointFile[];
+  /** More files the thread changed that Undo leaves as they are; absent for none. */
+  left?: number;
 };
 
 /**

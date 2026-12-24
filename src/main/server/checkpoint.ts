@@ -22,13 +22,18 @@ import { gitDiffIndex } from './gitops'
  * with `sync`, claims newly dirty paths that no other session in the same
  * project has claimed and that are not the person's baseline;
  * checkpointTurns.ts drives it from the host's own turn events.
- * `status` lists touched paths that still differ from their baseline;
+ * A path dirty at a send whose bytes are not kept (one past
+ * MAX_SNAPSHOT_FILES, a large or unreadable one) is still written down, as
+ * `skipped`: it is never claimed and never undone, whoever changes it next.
+ * `status` lists touched paths that still differ from their baseline and
+ * counts the `skipped` ones a turn changed, which Undo leaves (`left`);
  * `undo` restores bytes, missing state or HEAD and resets the index entry;
  * `keep` advances the baseline (one path) or drops the checkpoint (all).
  *
  * Layout: `<root>/<sessionId>/manifest.json` plus `files/<relative>` blobs.
  */
 
+/** Files whose bytes a baseline keeps, and touched paths Undo offers. Never how many paths a manifest knows. */
 export const MAX_SNAPSHOT_FILES = 500
 const MAX_TEXT_FILE_BYTES = 8 * 1024 * 1024
 
@@ -40,12 +45,16 @@ interface Manifest {
   files: Map<string, SnapshotKind>
   touched: Set<string>
   tracked: Set<string>
+  /** `files` names every path that was dirty at the last send. */
+  complete: boolean
 }
 interface ManifestJson {
   cwd: string
   files: Record<string, SnapshotKind>
   touched?: string[]
   tracked?: string[]
+  /** Absent in a manifest of the versions that stopped at the first MAX_SNAPSHOT_FILES dirty paths. */
+  complete?: boolean
 }
 
 /** A repo-relative path a turn touched, and whether HEAD has it (null: not asked yet). */
@@ -97,7 +106,7 @@ export class CheckpointStore {
       if (existing && (await sameCwd(existing.cwd, cwd))) return this.refresh(sessionId, dir, root, existing)
       if (existing) await this.drop(sessionId)
       await mkdir(join(dir, 'files'), { recursive: true })
-      const manifest: Manifest = { cwd: root, files: new Map(), touched: new Set(), tracked: new Set() }
+      const manifest: Manifest = { cwd: root, files: new Map(), touched: new Set(), tracked: new Set(), complete: true }
       await snapshotBaseline(dir, root, manifest, await dirtyPaths(root))
       await this.save(sessionId, manifest)
     })
@@ -110,8 +119,9 @@ export class CheckpointStore {
    *  nothing. */
   private async refresh(sessionId: string, dir: string, root: string, manifest: Manifest): Promise<void> {
     const fresh = (await dirtyPaths(root)).filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative))
-    if (fresh.length === 0) return
+    if (fresh.length === 0 && manifest.complete) return
     await snapshotBaseline(dir, root, manifest, fresh)
+    manifest.complete = true
     await this.save(sessionId, manifest)
   }
 
@@ -164,8 +174,10 @@ export class CheckpointStore {
 
   /** Claim the paths dirty now that were clean at the send (a baseline
    *  path is the person's), untouched so far and unclaimed by any other
-   *  session in the project. */
+   *  session in the project; none while the manifest may lack a path that
+   *  was dirty at the send. */
   private async claimDirty(sessionId: string, cwd: string, root: string, manifest: Manifest): Promise<boolean> {
+    if (!manifest.complete) return false
     const index = (await gitDiffIndex(root)).files
     const foreign = await this.foreignTouchedPaths(cwd, sessionId)
     const gitDirty = new Set(index.map((file) => file.relative))
@@ -178,14 +190,14 @@ export class CheckpointStore {
     }
     const head = await inHeadMany(
       root,
-      candidates.filter((relative) => !manifest.tracked.has(relative))
+      candidates.filter((relative) => !manifest.tracked.has(relative)).slice(0, MAX_SNAPSHOT_FILES)
     )
+    const touch = toucher(manifest)
     let dirty = false
     for (const relative of candidates) {
-      if (manifest.touched.size >= MAX_SNAPSHOT_FILES) break
       if (!(await fileDiffers(this.sessionDir(sessionId), root, manifest, relative, gitDirty, head))) continue
       if (head.has(relative)) manifest.tracked.add(relative)
-      manifest.touched.add(relative)
+      touch(relative)
       dirty = true
     }
     return dirty
@@ -216,7 +228,8 @@ export class CheckpointStore {
       const root = await projectRoot(cwd)
       const dir = this.sessionDir(sessionId)
       if (relative != null) {
-        await restoreOne(dir, root, manifest, repoPath(relative))
+        // Only what a turn touched: any other path is the person's, or another thread's.
+        if (manifest.touched.has(repoPath(relative))) await restoreOne(dir, root, manifest, repoPath(relative))
         return this.statusUnlocked(sessionId, cwd)
       }
       const changed = await diffFromManifest(dir, root, manifest)
@@ -351,15 +364,17 @@ async function diffFromManifest(
   // app's shared child budget.
   const head = await inHeadMany(
     root,
-    [...manifest.touched].filter((relative) => !gitDirty.has(relative) && !manifest.tracked.has(relative))
+    [...manifest.touched].filter((relative) => !gitDirty.has(relative) && !manifest.tracked.has(relative) && manifest.files.get(relative) !== 'skipped')
   )
   const files: CheckpointFile[] = []
+  let left = 0
   for (const relative of manifest.touched) {
+    if (manifest.files.get(relative) === 'skipped' && gitDirty.has(relative)) left++
     if (!(await fileDiffers(dir, root, manifest, relative, gitDirty, head))) continue
     files.push(await describeChange(root, relative, byRelative.get(relative)))
   }
   files.sort((a, b) => (a.relative < b.relative ? -1 : a.relative > b.relative ? 1 : 0))
-  return { files }
+  return left ? { files, left } : { files }
 }
 
 /** `head` must hold the answer for every path that is clean against the
@@ -423,16 +438,30 @@ async function revertNewChange(root: string, relative: string): Promise<void> {
 
 // ── snapshots ────────────────────────────────────────────────────────
 
+/** Marks a path touched. One whose bytes from before the turn nobody holds and that cannot be taken for the agent's
+ *  (past MAX_SNAPSHOT_FILES, or missing from an incomplete manifest, where it may be the person's) is marked `skipped`
+ *  too, so Undo leaves it and `status` counts it. */
+function toucher(manifest: Manifest): (relative: string) => void {
+  let held = [...manifest.touched].filter((relative) => manifest.files.get(relative) !== 'skipped').length
+  return (relative) => {
+    manifest.touched.add(relative)
+    const kind = manifest.files.get(relative)
+    if (kind === 'skipped') return
+    if (!kind && (held >= MAX_SNAPSHOT_FILES || !manifest.complete)) manifest.files.set(relative, 'skipped')
+    else held++
+  }
+}
+
 /** Add `touched` to the manifest; true when anything changed. The only
  *  snapshot taken here is `missing`, for a path neither HEAD nor the disk
  *  has: a late mark must never freeze the agent's write as the baseline,
  *  and a missing tracked file keeps HEAD as its baseline. */
 async function markTouched(root: string, manifest: Manifest, touched: readonly TouchedPath[]): Promise<boolean> {
+  const touch = toucher(manifest)
   let dirty = false
   for (const { relative, inHead } of touched) {
-    if (manifest.touched.size >= MAX_SNAPSHOT_FILES) break
     if (!manifest.touched.has(relative)) {
-      manifest.touched.add(relative)
+      touch(relative)
       dirty = true
     }
     if (inHead && !manifest.tracked.has(relative)) {
@@ -446,11 +475,10 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
   return dirty
 }
 
-/** The repo-relative paths dirty against HEAD, at most MAX_SNAPSHOT_FILES. */
+/** Every repo-relative path dirty against HEAD. */
 async function dirtyPaths(root: string): Promise<string[]> {
   const paths: string[] = []
   for (const file of (await gitDiffIndex(root)).files) {
-    if (paths.length >= MAX_SNAPSHOT_FILES) break
     const relative = tryRepoPath(file.relative)
     if (relative !== null) paths.push(relative)
   }
@@ -458,26 +486,42 @@ async function dirtyPaths(root: string): Promise<string[]> {
 }
 
 /** Snapshot `relatives` as the person's baseline (bytes, or their absence)
- *  and note which of them HEAD has, from one git child for all of them;
- *  the manifest holds at most MAX_SNAPSHOT_FILES snapshots. */
+ *  and note which of them HEAD has, from one git child for all of them.
+ *  The bytes of at most MAX_SNAPSHOT_FILES are kept; every path past them is
+ *  written down all the same, `skipped` when it is on disk. */
 async function snapshotBaseline(dir: string, root: string, manifest: Manifest, relatives: readonly string[]): Promise<void> {
-  const head = await inHeadMany(root, [...relatives])
+  const head = await inHeadMany(root, relatives.slice(0, MAX_SNAPSHOT_FILES))
+  let kept = [...manifest.files.values()].filter((kind) => kind === 'contents').length
   for (const relative of relatives) {
-    if (manifest.files.size >= MAX_SNAPSHOT_FILES) break
     if (head.has(relative)) manifest.tracked.add(relative)
-    manifest.files.set(relative, await snapshotFile(dir, root, relative))
+    const kind = await snapshotFile(dir, root, relative, kept < MAX_SNAPSHOT_FILES)
+    if (kind === 'contents') kept++
+    manifest.files.set(relative, kind)
   }
 }
 
-async function snapshotFile(dir: string, root: string, relative: string): Promise<SnapshotKind> {
+/** `missing` only for a path that is not there. One whose bytes are not kept (`keep` false, too large, no file, not to
+ *  be read) is `skipped`: a failure on one path never loses the rest of the baseline. */
+async function snapshotFile(dir: string, root: string, relative: string, keep = true): Promise<SnapshotKind> {
   const abs = join(root, relative)
-  const meta = await stat(abs).catch(() => null)
-  if (!meta) return 'missing'
-  if (!meta.isFile() || meta.size > MAX_TEXT_FILE_BYTES) return 'skipped'
-  const blob = blobPath(dir, relative)
-  await mkdir(dirname(blob), { recursive: true })
-  await writeFile(blob, await readFile(abs))
-  return 'contents'
+  try {
+    // lstat first: a link to nowhere is there.
+    await lstat(abs)
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'skipped'
+  }
+  if (!keep) return 'skipped'
+  try {
+    const meta = await stat(abs)
+    if (!meta.isFile() || meta.size > MAX_TEXT_FILE_BYTES) return 'skipped'
+    const blob = blobPath(dir, relative)
+    await mkdir(dirname(blob), { recursive: true })
+    await writeFile(blob, await readFile(abs))
+    return 'contents'
+  } catch {
+    return 'skipped'
+  }
 }
 
 async function readSnapshot(dir: string, relative: string, kind: SnapshotKind): Promise<FileState> {
@@ -534,12 +578,18 @@ async function readManifest(dir: string): Promise<Manifest | null> {
   if (typeof json?.cwd !== 'string' || typeof json.files !== 'object' || json.files === null) {
     throw new Error('Invalid checkpoint manifest')
   }
-  return {
+  const manifest: Manifest = {
     cwd: json.cwd,
     files: new Map(Object.entries(json.files)),
     touched: new Set(json.touched ?? []),
-    tracked: new Set(json.tracked ?? [])
+    tracked: new Set(json.tracked ?? []),
+    complete: json.complete === true
   }
+  // A listing that was cut left MAX_SNAPSHOT_FILES paths or more here, so a smaller manifest is whole.
+  if (!manifest.complete) manifest.complete = new Set([...manifest.files.keys(), ...manifest.touched]).size < MAX_SNAPSHOT_FILES
+  // Of a cut one's touched paths, those with no snapshot may be the person's, claimed at a settle: Undo leaves them.
+  if (!manifest.complete) for (const relative of manifest.touched) if (!manifest.files.has(relative)) manifest.files.set(relative, 'skipped')
+  return manifest
 }
 
 async function writeManifest(dir: string, manifest: Manifest): Promise<void> {
@@ -549,7 +599,8 @@ async function writeManifest(dir: string, manifest: Manifest): Promise<void> {
     cwd: manifest.cwd,
     files: Object.fromEntries(sorted(manifest.files.keys()).map((key) => [key, manifest.files.get(key)!])),
     touched: sorted(manifest.touched),
-    tracked: sorted(manifest.tracked)
+    tracked: sorted(manifest.tracked),
+    ...(manifest.complete ? { complete: true } : {})
   }
   const dest = join(dir, 'manifest.json')
   const tmp = join(dir, 'manifest.json.tmp')

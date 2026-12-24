@@ -43,7 +43,9 @@ proof and the sizing rules; the pieces, by name:
   listing per send, none per path; a path that became dirty between turns
   is the person's, snapshotted, never claimed by the settle's sync, never
   undone, and shown only once a write tool edits it, when Undo restores
-  their bytes), a
+  their bytes; the bytes of 500 are kept, and a path past them is written
+  down as `skipped`: never claimed, never undone, counted in the status's
+  `left` once the agent changes it), a
   settled live edit costs a set lookup (a baseline path's is a no-op), a write tool's complete call (Edit,
   MultiEdit, Write, NotebookEdit) touches the path its input names the same
   way (`writtenPath`; the Edit tool writes through a temporary name and
