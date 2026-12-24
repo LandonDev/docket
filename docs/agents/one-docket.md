@@ -312,7 +312,42 @@ only where it has none. A job's own draft and a Work Chat get
 no project.
 
 New thread at the head of the side column starts in the tab; the
-draft's own row picks the repo. No code project is a choice.
+draft's own row picks another place.
+
+### Where a new thread files
+
+Every draft's row under the box leads with one control that names where
+the thread files: a job's own draft, a repo's and a chat's
+(`PlaceControl`, features/project/PlaceControl.tsx, seated through
+`draftPlacePort.Where`; Classic leaves that empty and keeps its filing
+control and folder picker). Its menu holds every place of the job
+(`placesOf`, features/project/places.ts), each once, whether or not a
+thread lives there:
+
+- the job itself, then its projects: LifeOS's live ones and the job's own,
+  by target date. A LifeOS project with no thread yet is made at the pick
+  (`work.project.open`), and Send waits for it;
+- each linked repo with its live projects under it, worktrees included. A
+  project on several computers is one row. A repo with one project is one
+  row. A press on a repo that has several files the draft in its
+  [home project](#a-repos-home-project).
+
+Jobs and repos stand in the order of the side column. A repo's projects
+stand by name, or in the column's order in a workspace he reads by
+project. Past eight rows the menu opens with a field that filters by the
+place's or its repo's name; under that, typing brings the field. **Another
+job** lists the top row's tabs in its order, without the ones he hid and
+without a job whose sector he archived (`JobGroup.retired`), and a press on
+one shows its places the same way. The top row tells the control its order
+through frame/shownRail.ts.
+
+A pick files the draft on the copy on the job's home computer and keeps
+the job it was picked in (`moveOrigin`), so a repo in two jobs starts as
+the right one's thread. The control asks the job's home computer for its
+LifeOS projects each time the menu opens (`useHostProjects`,
+hostProjects.ts, over `work.projects.overview`): One Docket has no column
+that reads them, and that read answers every computer of his, where a
+LifeOS session of the window's own does not.
 
 ### A thread's own worktree
 
@@ -410,9 +445,9 @@ A new thread has the same type choices in every workspace: Chat, Master,
 Prototype, then Plan, Project plan, Implement and Research behind the
 control beside them. A job's own draft, with a linked repo or none, and
 a Work Chat's draw the repo draft's row (type, options, name) under
-Work's row. Work's row holds the filing control, the model and Access,
+Work's row. Work's row holds the model and Access,
 with no settings popover. A job's composer differs from a repo's by the
-walls alone: the filing control stands where the folder and branch
+walls alone: the place control stands where the folder and branch
 would, the model list is Work's four providers, and a Work draft has one
 home, so there is no computer to pick.
 
@@ -453,9 +488,6 @@ Still to do:
   Its `ProjectPlan.isPlanPath` (Rendering/ProjectPlan.swift) knows
   `plans/project.md` and not a thread's own `plans/project-<thread>.md`;
   nothing calls it today.
-- In a job and in Work Chats the place (the filing control) leads row one;
-  in a repo the place leads row two. Moving it to row two would match the
-  two layouts control for control, and needs new rules for a narrow row.
 
 ## Tab order and page stars
 
@@ -613,7 +645,7 @@ narrow window when a top bar shortcut drops out.
 | Sidebar toggle and resize handles (12, 13) | Activity folds the desktop list. At 760 px and below it opens a drawer and leaves the saved fold alone. The column has a set width. |
 | Tab order, Hide and Show (17, 50) | Drag or open the tab menu. Press a tab to enter it. More workspaces holds overflow and hidden tabs. |
 | Link a repo and choose a sector (24, 25) | Add repo… in the job’s Pages or Add to a project on a repo. The link grants access. A sector label alone grants none. |
-| Projects and archived projects (28–30, 40) | New thread at the head of the side column starts in the tab, and the draft's own row picks the repo. A new thread takes the repo's [home project](#a-repos-home-project). Manage in the workspace tab's menu names each repo: see [The repo's menu](#the-repos-menu). The existing project picker handles an empty folder choice. |
+| Projects and archived projects (28–30, 40) | New thread at the head of the side column starts in the tab, and the draft's own row picks [any place of the job](#where-a-new-thread-files). A new thread takes the repo's [home project](#a-repos-home-project). Manage in the workspace tab's menu names each repo: see [The repo's menu](#the-repos-menu). The existing project picker handles an empty folder choice. |
 | Rename and row actions (31, 32) | Double-click a thread title to rename it or use the context menu on the activity row. Access controls which actions appear. |
 | Thread menu, Recent and Archived threads (33, 45, 71) | The menu at the status line's right end keeps the thread’s commands, including Move and Open on when available, on every route with a thread list; the pane's strip shows none while the line holds it. |
 | Drag a chip into a pane (34) | Drag the existing chip in the thread strip. |

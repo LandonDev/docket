@@ -4,10 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { workspaceIdentity } from "../../identity";
 
-const lifeos = vi.hoisted(() => ({ rows: null as null | object[], reading: false }));
+const lifeos = vi.hoisted(() => ({ answer: undefined as unknown as (params: { workspaceIds: string[] }) => Promise<unknown> }));
 const opened = vi.hoisted(() => ({ made: null as null | ((row: object) => void), calls: [] as unknown[] }));
 const policy = vi.hoisted(() => ({ now: undefined as unknown }));
-vi.mock("../../../work/shell/jobProjects", () => ({ useJobProjects: (job?: { sector: string }) => (job?.sector === "lab" ? lifeos : { rows: null, reading: false }) }));
 vi.mock("../../../work/shell/actions", () => ({
   openLifeosProject: (...args: unknown[]) => (opened.calls.push(args), new Promise((done) => { opened.made = done as never; })),
 }));
@@ -15,11 +14,13 @@ vi.mock("./start", () => ({ placesPolicy: () => policy.now }));
 
 import { menuChunk } from "../../../surfaces/chunks";
 import type { DraftPlace } from "../../../lib/projectDrafts";
+import { registry } from "../../../lib/connection";
 import { newSession } from "../../../lib/session";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { shownRail } from "../../frame/shownRail";
 import { forgetOrigin, pinned } from "./draftOrigin";
+import { resetHostProjectsForTest } from "./hostProjects";
 import { offeredTabs, PlaceControl } from "./PlaceControl";
 
 const job = (id: string) => ({ id, environmentId: "box", name: id, path: `/jobs/${id}`, kind: "work", sector: id, git: false, createdAt: 1 });
@@ -58,8 +59,10 @@ beforeEach(async () => {
   await menuChunk.load();
   filed.length = 0;
   opened.calls = [];
-  lifeos.rows = [{ id: "lp_new", name: "Never started", status: "active", targetDate: null }];
-  lifeos.reading = false;
+  resetHostProjectsForTest();
+  // The home names a LifeOS project of the lab that has no thread, whatever computer the window is on.
+  lifeos.answer = async ({ workspaceIds: [workspaceId] }) => ({ jobs: [{ workspaceId, projects: workspaceId === "lab" ? [{ id: "lp_new", name: "Never started", targetDate: null }] : [] }] });
+  vi.spyOn(registry, "linkOf").mockReturnValue({ request: (_method: string, params: never) => lifeos.answer(params) } as never);
   vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces, projects, loaded: true });
   policy.now = { identity, tabOf: (id: string) => {
     const s = sessionStore.get(id);
@@ -120,12 +123,19 @@ it("makes a LifeOS project's place first, holding Send until it lands", async ()
 });
 
 it("draws bones for LifeOS's projects while they are on their way", async () => {
-  lifeos.rows = null;
-  lifeos.reading = true;
+  lifeos.answer = () => new Promise(() => {});
   mount();
   const list = await open();
   expect(within(list).queryByText("Never started")).toBeNull();
   expect(list.querySelector("[data-region][aria-busy]")).toBeTruthy();
+});
+
+it("says so when LifeOS did not answer, and still lists the rest", async () => {
+  lifeos.answer = async () => ({ jobs: [{ workspaceId: "lab", projects: [], down: "unreachable" }] });
+  mount();
+  await open();
+  expect(await screen.findByText("LifeOS didn’t answer")).toBeTruthy();
+  expect(rows()).toContain("Update 41");
 });
 
 it("opens a chat outside every job on the jobs themselves", async () => {

@@ -1597,7 +1597,7 @@ export function DraftRow({
             <Seat sessionId={sessionId} enabled={enabled && !busy} master={!!master} onClose={onClose}>{branchPicker}</Seat>
           ) : branchPicker}
           {!threadType || !onThreadTypeChange ? null : (!work || everyType) && master !== undefined && onMasterChange ? (
-            <DraftType sessionId={sessionId} threadType={threadType} master={master} lead={work} work={work} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
+            <DraftType sessionId={sessionId} threadType={threadType} master={master} lead={work && !Where} work={work} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
           ) : (
             <>
               <ThreadTypeChip value={threadType} onChange={onThreadTypeChange} onClose={onClose} work={work && !everyType} />

@@ -15,7 +15,6 @@ import { sessionStore } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { onWorkspacePolicy } from "../../../lib/workspacePolicy";
 import { workErrorWords } from "../../../lib/workErrorWords";
-import { useJobProjects } from "../../../work/shell/jobProjects";
 import { shownRail } from "../../frame/shownRail";
 import type { WorkspaceTab } from "../../identity";
 import { workspaceLayout } from "../layout";
@@ -23,6 +22,7 @@ import { ProjectMark } from "../layout/ProjectMark";
 import { projectSide } from "../projects/side";
 import { applied } from "../projects/filing";
 import { listed, subscribe as subscribeProjects } from "../projects/store";
+import { useHostProjects } from "./hostProjects";
 import { columnRank, destinationOf, hostName, keepJob } from "./placePick";
 import { findPlaces, placesOf, rowKey, type ThreadPlace } from "./places";
 import { placesPolicy } from "./start";
@@ -73,7 +73,9 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
   const shown = others ? undefined : view ? tabs.find(tab => tab.key === view) ?? own : own;
   const side = useSyncExternalStore(projectSide.subscribe, () => (shown ? projectSide.get(shown.key) : undefined));
 
-  const { rows: lifeos, reading } = useJobProjects((shown ?? own)?.job?.home);
+  const jobHome = (shown ?? own)?.job?.home;
+  // Asked as the menu opens on the job: a pick is all it is for.
+  const { rows: lifeos, reading, failed } = useHostProjects(jobHome, open && !others);
   // The list he applied, where he reads the job by project: its order is the column's.
   const list = useSyncExternalStore(subscribeProjects, () => (shown?.job ? listed(shown.job.key).list : null));
   const rank = policy && side && applied(list) ? columnRank(list, side.order, projects, policy.identity) : undefined;
@@ -103,7 +105,8 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
   const chosen = items.find(item => (item.kind === "place" ? item.place.key === current?.key && shown === own : item.kind === "tab" && item.tab === own)) ?? null;
   const field = (others ? offered : places).length > SCAN || !!query;
   // LifeOS's projects land under the job's own rows.
-  const lastOwn = reading && !query.trim() ? places.findLast(place => place.group === shown?.job)?.key : undefined;
+  const awaited = !lifeos && (reading || failed);
+  const lastOwn = awaited && !query.trim() ? places.findLast(place => place.group === shown?.job)?.key : undefined;
 
   const search = useRef<HTMLInputElement>(null);
   // The row the arrows or a typed word stand on, for an Enter with none: the first row then.
@@ -208,7 +211,7 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
           <ComboboxEmpty>No matches</ComboboxEmpty>
           <ComboboxList aria-label={others ? "Jobs" : `Places in ${shown?.label ?? ""}`}>
             {(item: Item) => (
-              <PlaceItem key={item.key} item={item} searching={!!query.trim()} waiting={item.key === lastOwn} onPick={() => choose(item)} />
+              <PlaceItem key={item.key} item={item} searching={!!query.trim()} after={item.key !== lastOwn ? undefined : failed ? "failed" : "reading"} onPick={() => choose(item)} />
             )}
           </ComboboxList>
         </Combobox>
@@ -218,9 +221,12 @@ export function PlaceControl({ sessionId, enabled, onFile, beforeFile, onFiling,
   );
 }
 
+/** A line under a job's rows that is no row, on their text edge. */
+const UNDER = "flex min-h-7 items-center ps-[34px] pe-3 text-[13px] text-muted-foreground";
+
 /** A row: the job or repo with its mark, a project under it on the same text edge. While he searches a project says
  *  whose it is, since the row over it may be gone. */
-function PlaceItem({ item, searching, waiting, onPick }: { item: Item; searching: boolean; waiting: boolean; onPick: () => void }) {
+function PlaceItem({ item, searching, after, onPick }: { item: Item; searching: boolean; after?: "reading" | "failed"; onPick: () => void }) {
   if (item.kind === "others") return (
     <>
       <ComboboxSeparator />
@@ -238,11 +244,13 @@ function PlaceItem({ item, searching, waiting, onPick }: { item: Item; searching
     <>
       <ComboboxItem value={item} onClick={onPick}>
         {group && (!place || place.head || searching) ? <ProjectMark group={group} size="sm" className="-mx-0.5" /> : <span aria-hidden className="w-3.5 shrink-0" />}
-        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span className={cn("min-w-0 flex-1 truncate", place?.leads && !searching && "font-medium")}>{name}</span>
         {beside ? <span className="max-w-1/2 truncate text-muted-foreground">{beside}</span> : null}
       </ComboboxItem>
-      {waiting ? (
-        <Region loading label="Loading projects" bones={<div className="flex min-h-7 items-center ps-[34px] text-[13px]">A project’s name</div>}>{null}</Region>
+      {after ? (
+        <Region loading={after === "reading"} label="Loading projects" bones={<p className={UNDER}>A project’s name</p>}>
+          <p className={UNDER}>LifeOS didn’t answer</p>
+        </Region>
       ) : null}
     </>
   );

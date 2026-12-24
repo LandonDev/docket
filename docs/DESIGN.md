@@ -4470,14 +4470,20 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   after, the access names of every other thread, one hint a type.
   **There a job's own draft and one outside every job have the type choice and the name field**: the code draft row
   (28px) under Work's row, holding Chat | Master | Prototype, the other types, a research draft's options glyph and
-  the name field. It has no folder, branch or host picker: the filing control above is its place, a job has no
-  branch, and a Work draft has one home. With no ghost control before it, the pill leads the row, 8px in from the
-  row's inset (a ghost control's own padding): its track's edge sits where the filing control's glyph and the `+`
-  begin, and never hangs left of them. Work's row then ends in Access itself, the code row's quiet trigger in Work's
-  words ("Works on its own ⌄", the mode's glyph alone under 26rem, so the filing control keeps its name), its list as the popover's was with the hold said
+  the name field. It has no branch or host picker: a job has no branch, and a Work draft has one home. **Every
+  draft's row leads with the place control** (oneDocket/features/project/PlaceControl.tsx), a repo's and a chat's
+  too, in the filing control's and the folder picker's place: the job's or repo's mark (14px slot), its name, a 12px
+  chevron and the project ("Docket › iOS App ⌄"; loose, the job alone; in a row under 32rem the project alone). Its
+  popover is 288px, at most 416px or the room there is, and scrolls. A job or repo is a menu row led by its mark, medium where
+  projects follow, which stand under it on the same text edge; a repo with one project is one row, the project's name muted at its end where it
+  says more. The one it files in is checked. Past eight rows a field that filters heads the list (typing brings it
+  under that), and a hit says whose it is, muted at its end. Last, after a hairline, Another job: the top row's
+  tabs, whose places then show the same way. LifeOS's projects draw one bone under the job's rows
+  until they land, and one muted line where LifeOS did not answer. Work's row then ends in Access itself, the code row's quiet trigger in Work's
+  words ("Works on its own ⌄", the mode's glyph alone under 26rem, so the row keeps to one line), its list as the popover's was with the hold said
   once under the modes; there is no settings glyph and no popover, for a draft or a thread. The other types' list
   says a plan and a project plan in a job's words. So a job's composer differs from a repo's by the walls alone: the
-  filing control in place of folder and branch, and Work's four providers. Every Work draft in the classic app is as
+  missing branch and computer, and Work's four providers. Every Work draft in the classic app is as
   above (lib/workspacePolicy.ts `everyType`).
 - **The thread** asks "Reply, or steer the work". At its row's right end, without a press: the context meter (the code
   row's `ContextMeter`: the 14px ring, then the tokens of the window, "312K of 1M", where code says the percent; amber

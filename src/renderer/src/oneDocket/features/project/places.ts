@@ -14,6 +14,8 @@ export type ThreadPlace = {
   group: WorkspaceGroup;
   /** The job or the repo itself, which leads its projects; a project stands under it. */
   head: boolean;
+  /** Its projects follow it. */
+  leads?: boolean;
   /** A repo's one project, where the repo's row stands for it and its name says more than the repo's. */
   only?: string;
   /** Every row this place is, on each computer (`rowKey`): which place a draft is in. */
@@ -50,7 +52,7 @@ export function placesOf({ tab, projects, lifeos, order, rank }: PlaceInput): Th
     const inRepo = new Set(repos.flatMap(repo => repo.projects.flatMap(copies => copies.map(p => p.lifeosProjectId))));
     const own = filingOf({ workspaceId: home.id }, [home], live, lifeos, lifeos).projects.filter(p => !p.card || !inRepo.has(p.lifeosProjectId));
     blocks.set(job.key, [
-      { key: job.key, name: tab.label, group: job, head: true, rows: job.copies.map(w => rowKey({ environmentId: w.environmentId, workspaceId: w.id })), to: at(home) },
+      { key: job.key, name: tab.label, group: job, head: true, leads: own.length > 0, rows: job.copies.map(w => rowKey({ environmentId: w.environmentId, workspaceId: w.id })), to: at(home) },
       ...own.map((p): ThreadPlace => ({
         key: `${job.key} ${p.id}`, name: p.name, group: job, head: false,
         rows: p.card ? [] : [rowKey({ environmentId: home.environmentId, projectId: p.id })],
@@ -95,7 +97,7 @@ function repoPlaces(group: CodeGroup, projects: ProjectMeta[][], home: string | 
     const { name } = only[0]!;
     return [{ ...head, rows: [...own, ...rows(only)], to: to(only[0]!), ...(name.toLowerCase() === group.label.toLowerCase() ? {} : { only: name }) }];
   }
-  return [head, ...projects.map((copies): ThreadPlace => ({
+  return [{ ...head, leads: projects.length > 0 }, ...projects.map((copies): ThreadPlace => ({
     key: `${group.key} ${copies[0]!.linkId ?? copies[0]!.id}`, name: copies[0]!.name, group, head: false, rows: rows(copies), to: to(copies[0]!),
   }))];
 }

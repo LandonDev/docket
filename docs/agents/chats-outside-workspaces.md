@@ -36,7 +36,8 @@ without a code project stays with its workspace.
 
 New thread at the head of the side column opens a draft in the tab in
 front: in Chats or Work Chats, in that home; in a job, with no repo, and
-the draft's own row picks one.
+the draft's own row picks another place
+([one-docket.md](one-docket.md#where-a-new-thread-files)).
 
 **All chats** finds any chat by title: ⇧⌘J on Mac or Ctrl+Shift+J on
 Windows and Linux, or Pages → All chats on a thread's route
