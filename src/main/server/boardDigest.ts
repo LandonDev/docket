@@ -64,7 +64,8 @@ export interface BoardDigestsDeps {
   todos(sessionId: string): readonly { status: string; name: string }[] | null
   /** The notes mirror's text (the session_notes row), never the file. */
   notesText(sessionId: string): string | null
-  /** The newest rows of BOARD_TAIL_TYPES within the last BOARD_TAIL_ROWS, oldest first, read off the loop. */
+  /** The newest rows of BOARD_TAIL_TYPES within the last BOARD_TAIL_ROWS, oldest first and without streamed text
+   *  pieces (`delta`), read off the loop. */
   readTail(sessionId: string): Promise<EventRow[]>
   /** Whether any socket watches the master now. */
   watched(masterId: string): boolean
@@ -794,7 +795,7 @@ export function hostBoardDigests(
       store.readRows(sessionId, {
         afterSeq: Math.max(0, store.lastSeq(sessionId) - BOARD_TAIL_ROWS),
         limit: BOARD_TAIL_ROWS,
-        whereSql: `json_extract(payload, '$.type') IN (${BOARD_TAIL_TYPES.map((t) => `'${t}'`).join(', ')})`
+        whereSql: `json_extract(payload, '$.type') IN (${BOARD_TAIL_TYPES.map((t) => `'${t}'`).join(', ')}) AND COALESCE(json_extract(payload, '$.delta'), 0) = 0`
       }),
     // From its status facts, never its transcript (G R3-O3): filled on the reader worker alone when not whole. A read
     // he asked for (the board, the menu bar, or its pending retry), so old shared status times are repaired here; the
