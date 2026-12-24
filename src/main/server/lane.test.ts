@@ -73,13 +73,16 @@ describe('laneOf', () => {
   it('a person\'s click is interactive; the polls and walks are bulk; the rest normal', () => {
     expect(laneOf(req('session.archive', { sessionId: 'elsewhere', archived: true }, 'ui'), focus)).toBe('interactive')
     expect(laneOf(req('session.batch', { action: 'stop', ids: ['a'] }, 'ui'), focus)).toBe('interactive')
-    for (const method of ['project.changes', 'project.compare', 'git.diffStats', 'git.diffIndex', 'search.project', 'session.search', 'github.inbox', 'github.prStatus', 'resources.remove', 'resources.made.list', 'doctor.get', 'fs.watch', 'host.deploy', 'host.publish', 'harness.sync', 'memory.sync'])
+    for (const method of ['project.changes', 'project.compare', 'git.diffStats', 'git.diffIndex', 'search.project', 'session.search', 'github.inboxRefresh', 'github.prStatus', 'resources.remove', 'doctor.get', 'fs.watch', 'host.deploy', 'host.publish', 'harness.sync', 'memory.sync'])
       expect(laneOf(req(method, {}), focus), method).toBe('bulk')
     // Held answers (heldAnswer.ts): nothing to wait in the gate for.
     expect(laneOf(req('checkpoint.status', { sessionId: 'elsewhere' }), focus)).toBe('normal')
     expect(laneOf(req('commands.list', { provider: 'claude', cwd: '/x' }), focus)).toBe('normal')
     // The ledger of thread resources is read from memory (threadResources.ts): it waits behind no sync.
     expect(laneOf(req('resources.listAll', {}), focus)).toBe('normal')
+    // The stored inbox, and Resources on a screen: its lists, his boards and his picture sets.
+    for (const method of ['github.inbox', 'resources.list', 'resources.made.list', 'resources.made.change', 'resources.board.open', 'resources.board.edit', 'resources.board.undo', 'resources.board.versions', 'resources.board.restore', 'resources.board.make', 'resources.pictures.get', 'resources.pictures.edit', 'resources.pictures.new'])
+      expect(laneOf(req(method, {}), focus), method).toBe('normal')
     expect(laneOf(req('batch.get', { masterId: 'other-master' }), focus)).toBe('normal')
     for (const method of ['session.events', 'workspace.list', 'session.list', 'fs.read'])
       expect(laneOf(req(method, { sessionId: 'elsewhere' }), focus), method).toBe('normal')
@@ -222,6 +225,76 @@ it('overdue requests bypass lag but stop at twice the running cap', async () => 
   for (const d of done) d.resolve()
   await Promise.all(asks)
   gate.dispose()
+})
+
+describe("LaneGate: another computer's sync", () => {
+  /** A gate on fake time whose asks note when they start, and end when the test says so. */
+  function rig(lag: () => number = () => 0) {
+    vi.useFakeTimers()
+    const gate = new LaneGate({ lag })
+    const started: string[] = []
+    const ends = new Map<string, () => void>()
+    const ask = (name: string, method: string): Promise<string> => {
+      const d = deferred<string>()
+      ends.set(name, () => d.resolve(name))
+      return gate.run('bulk', null, () => { started.push(name); return d.promise }, null, method)
+    }
+    const end = async (name: string): Promise<void> => { ends.get(name)!(); await flush() }
+    return { gate, started, ask, end }
+  }
+
+  it('a slow sync and one behind it leave a slot for the reads, and no more than two run', async () => {
+    const { gate, started, ask, end } = rig()
+    void ask('exchange', 'memory.exchange')
+    void ask('commit', 'harness.commit')
+    for (let i = 0; i < 5; i++) {
+      void ask(`read${i}`, 'git.diffStats')
+      expect(started.at(-1), 'the read starts beside the sync').toBe(`read${i}`)
+      expect(gate.stats()).toEqual({ running: 2, held: 1 })
+      await end(`read${i}`)
+    }
+    // The first sync over, the one behind it runs.
+    expect(started).not.toContain('commit')
+    await end('exchange')
+    expect(started.at(-1)).toBe('commit')
+    await end('commit')
+    expect(gate.stats()).toEqual({ running: 0, held: 0 })
+    gate.dispose()
+  })
+
+  it('no sync starves: the next takes the first free slot in its turn, and one that waited 20 s runs beside a slow one', async () => {
+    const { gate, started, ask, end } = rig()
+    void ask('r1', 'git.diffStats')
+    void ask('r2', 'git.diffStats')
+    void ask('exchange', 'memory.exchange')
+    void ask('r3', 'git.diffStats')
+    await end('r1')
+    expect(started).toEqual(['r1', 'r2', 'exchange'])
+    void ask('chunk', 'harness.file')
+    void ask('chunk2', 'harness.file')
+    await vi.advanceTimersByTimeAsync(BULK_MAX_WAIT_MS - 1)
+    expect(started).toEqual(['r1', 'r2', 'exchange'])
+    await vi.advanceTimersByTimeAsync(1)
+    // Two syncs at once is the most, however long the third waits; a read still finds a slot beside them.
+    expect(started).toEqual(['r1', 'r2', 'exchange', 'r3', 'chunk'])
+    await end('r2')
+    await end('r3')
+    void ask('r4', 'git.diffStats')
+    expect(started.at(-1)).toBe('r4')
+    await end('chunk')
+    expect(started.at(-1)).toBe('chunk2')
+    gate.dispose()
+  })
+
+  it("a second round's opening ask goes to its handler at once, to be turned away, not after the first round", async () => {
+    const { gate, started, ask } = rig()
+    void ask('first', 'memory.exchange')
+    void ask('second', 'memory.exchange')
+    expect(started).toEqual(['first', 'second'])
+    void ask('other kind', 'harness.manifest')
+    expect(started).toEqual(['first', 'second'])
+    gate.dispose()
+  })
 })
 
 describe('LaneGate.cancel (request.cancel)', () => {

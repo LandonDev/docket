@@ -6207,7 +6207,8 @@ export async function startServer(
               gateMs = Date.now() - startedAt
               return key === null && socketClosed ? Promise.resolve(null) : withRequestSignal(signal, () => captureAnswer(req))
             },
-            `${connection}\0${req.id}`
+            `${connection}\0${req.id}`,
+            req.method
           )
           if (answer) sendFrame({ ...answer, id: req.id })
         } else await serve(req, sendFrame)
