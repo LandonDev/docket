@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { configure, isLive, readMarker, type Role } from 'aliax-core'
 import { notifyAccountsChanged } from './aliaxPages'
 import { statsHost } from './aliax/stats/statsService'
+import { isHeadless } from './headless'
 import { gateway } from './server/gateway'
 import { onAddonSecretSaved } from './server/addons/grants'
 import { addonGrantsHook } from './server/addons/addonGrants'
@@ -93,16 +94,19 @@ export function configureAliax(environmentId?: string): void {
     appName: 'temp-code',
     environmentId,
     // The embedded Stats page reads what Aliax's would: every fresh usage
-    // sample and app event lands in our stats store, and a switch or
+    // sample and app event lands in our stats store (never on a headless host:
+    // it has no window, so nothing could read them), and a switch or
     // failover redraws the Accounts page in every window. Vault writes and
     // a consumer's ask go to the account sync once the server made it.
     hooks: {
       onUsageSample: (s) => {
-        statsHost().sample(s.service, s.account, s.label, s.usedPercent, s.resetsAt, s.periodMs)
+        if (!isHeadless()) statsHost().sample(s.service, s.account, s.label, s.usedPercent, s.resetsAt, s.periodMs)
         usageSamples.current?.(s.service, s.account, { label: s.label, usedPercent: s.usedPercent, resetsAt: s.resetsAt, periodMs: s.periodMs })
       },
       onUsageAnswer: (a) => usageAnswers.current?.(a.service, a.account, a.windows.map((w) => w.label)),
-      onAppEvent: (kind, service, account, detail) => statsHost().appEvent(kind, service, account, detail),
+      onAppEvent: (kind, service, account, detail) => {
+        if (!isHeadless()) statsHost().appEvent(kind, service, account, detail)
+      },
       onAccountsChanged: notifyAccountsChanged,
       onSecretSaved: (service, name, origin) => {
         // The gateway's own process asks again for that service's credentials; it routes no add-on grant.

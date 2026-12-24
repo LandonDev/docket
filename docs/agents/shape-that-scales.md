@@ -130,9 +130,10 @@ proof and the sizing rules; the pieces, by name:
   with the reason on `StatsBundle.unavailable`, which the Stats page says as
   one red line under its title; Reindex starts a worker left down again); the pages' three handlers
   and aliax.ts's usage sample and app event hooks go through the host, and
-  main never opens stats.db. Proof `bun run script:e2e-stats-loop` (the
-  box's real logs indexed twice, on the loop and through the worker, the
-  loop's worst lag under each).
+  main never opens stats.db. A headless host forwards none of them, so its
+  worker never starts by itself: no window there can show the page. Proof
+  `bun run script:e2e-stats-loop` (the box's real logs indexed twice, on the
+  loop and through the worker, the loop's worst lag under each).
 - `admission.get` / `admission.set`: the running cap; "Master threads"
   above. A thread inside `wait_for_agent` holds no slot, and a running
   thread's queued helpers start first (master-threads.md "The queue");

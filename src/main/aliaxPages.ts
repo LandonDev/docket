@@ -11,6 +11,7 @@ import { CANCELLED, cliInstallNote, cliRepairNote, cliTakesSignIn, holdsGrant, k
 import { StaticTokens } from './aliax/staticTokens'
 import type { AccountSync } from './server/remote/accountSync'
 import { statsHost } from './aliax/stats/statsService'
+import { isHeadless } from './headless'
 import { ACCOUNT_PROVIDERS, SERVICE_OF, type AccountsSnapshot, type KeyProfileView, type MintProgress } from '@shared/accounts'
 import { ADDON_GRANT_MANAGED } from '@shared/addonGrantWords'
 import { setVaultAside } from './aliax/vaultMode'
@@ -241,7 +242,8 @@ let indexKicked = false
 export function registerAliaxPages(server: { accounts: AliaxPagesHost; accountSync: AccountSync }): void {
   nudge = () => server.accounts.nudge()
   sync = server.accountSync
-  server.accounts.onChange(recordSnapshot)
+  // Only the Stats page reads the store, and a headless host has no window to show it in.
+  if (!isHeadless()) server.accounts.onChange(recordSnapshot)
   // An isolated instance (TEMP_CODE_USER_DATA) may set the renewal cadence, so a proof can run the pass on its own clock.
   const isolated = !!process.env.TEMP_CODE_USER_DATA
   const cadence = (key: string): number | undefined => (isolated && process.env[key] ? Number(process.env[key]) : undefined)
