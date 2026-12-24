@@ -747,8 +747,10 @@ export function prototypeLooksLines(child: SessionMeta, doc: LooksDoc | null | u
 
 /** Called by the registry when a child transitions out of running. Queues
  *  an automatic report to the parent (or the master, for a batch thread),
- *  and to the thread that started it, unless a wait already covers it. */
-export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, opts: { hold?: boolean } = {}): void {
+ *  and to the thread that started it, unless a wait already covers it.
+ *  `neverBegan`: why a start answered early never ran (sessions.ts
+ *  `startWentWrong`). */
+export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, opts: { hold?: boolean; neverBegan?: string } = {}): void {
   const targets = settleTargets(child)
   if (targets.length === 0 || awaited.has(child.id) || settleSuppressed(child)) return
   // Stopped on a usage limit or a cut turn the host resumes by itself: nothing for the parent to do while another
@@ -763,7 +765,9 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
   const question = asked ? `\n${asked}` : ''
   // A turn that ended in a failure says so: the reply's tail alone reads as a finished turn.
   const failure = reg.get(child.id)?.failure
-  const failed = failure
+  const failed = opts.neverBegan !== undefined
+    ? `It did not begin: ${opts.neverBegan} Its brief is on its thread and no harness took it.\n`
+    : failure
     ? `Its last turn failed: ${failure.summary}.${failure.resume?.state === 'spent' ? ` ${gaveUpReport(failure.resume)}` : ''}\n`
     : ''
   const reply = `${failed}${tail ? `Latest reply:\n${tail}` : '(no reply text)'}`
@@ -804,7 +808,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
         settle: true,
         fenced: fencedSession(child),
         text: statusOnlyReport({ ...child, name: named(parent, child) })
-      }, opts)
+      }, { hold: opts.hold })
       continue
     }
     // A code thread's words are material to a Work thread, as the job's are to a code thread: its report says so.
@@ -816,7 +820,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
       settle: true,
       fenced: fencedSession(child),
       text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${task ? taskReport(task) : ''}${material}${body}${batchTimes(child, targetId)}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
-    }, opts)
+    }, { hold: opts.hold })
   }
 }
 
@@ -1513,7 +1517,7 @@ export async function orchSendToAgent(
   const sent = await acceptAsPerson(registry, child, message, { kind: 'thread', sessionId: parent.id }).catch((err: unknown) => (err instanceof Error && err.message.includes('not delivered') ? null : Promise.reject(err)))
   if (!sent) return 'failed: the message was not delivered (the thread was stopped before its harness started); send it again'
   if (sent.kind === 'stored') {
-    registry.followWord({ id: nanoid(12), from: parent.id, to: child.id, title: named(parent, child), text: message }, sent.went, () => settleTargets(child).includes(parent.id))
+    registry.followWord({ id: nanoid(12), from: parent.id, to: child.id, title: named(parent, child), text: message }, sent.went)
     return 'sent'
   }
   return sent.kind === 'queued' ? queuedNote(child.status === 'paused') : 'sent'

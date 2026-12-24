@@ -66,6 +66,10 @@ function setup(
     carrier?: string
     /** what the linked hosts say they take */
     features?: string[]
+    /** The Mac's own answer to a call, ahead of the usual one; undefined leaves it. */
+    answer?: (method: string, args: Record<string, unknown>) => unknown
+    /** This host follows a message answered for before it went (sentWords.ts). */
+    followWord?: NonNullable<ConstructorParameters<typeof CrossHostAgents>[0]['sessions']['followWord']>
   } = {}
 ) {
   const calls = new PeerCalls(BOX, () => {})
@@ -81,6 +85,8 @@ function setup(
     const p = params as CrossHostCallParams
     seen.push({ method, params: p })
     const a = p.args as Record<string, unknown>
+    const own = await opts.answer?.(method, a)
+    if (own !== undefined) return own
     switch (method) {
       case 'thread.start':
       case 'thread.spawn': {
@@ -122,7 +128,8 @@ function setup(
       // This host's rows: the caller, and the master its batch names (a master with no row here is gone, batchGone).
       get: (id) => (id === me.id ? me : id === master.id ? master : null),
       append: (_id, event) => appended.push(event),
-      deliverAgentReport: (_id, report) => reports.push(report)
+      deliverAgentReport: (_id, report) => reports.push(report),
+      ...(opts.followWord ? { followWord: opts.followWord } : {})
     },
     links: new HostLinks({
       calls,
@@ -155,6 +162,83 @@ function setup(
   }
   return { agents, calls, settings, appended, reports, seen, socket, settle, states, changed, handler }
 }
+
+describe('CrossHostAgents: answers that wait for no harness there', () => {
+  const spec = { provider: 'claude' as const, model: 'm', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 't', useWorktree: false, preamble: true }
+  /** How many spawns the Mac had open at once, and its answers; `beside`: a Mac that takes a batch side by side. */
+  const spawning = (beside: boolean, refuse?: string) => {
+    let open = 0
+    let n = 0
+    const most = { at: 0 }
+    const answer = async (method: string, a: Record<string, unknown>): Promise<unknown> => {
+      if (method !== 'thread.spawn') return undefined
+      const id = `far${++n}`
+      most.at = Math.max(most.at, ++open)
+      await new Promise((resolve) => setTimeout(resolve, a.task === 'slow' ? 40 : 10))
+      open--
+      if (a.task === refuse) throw new Error('no room for it.')
+      return { sessionId: id, title: a.title, cwd: '/x', projectId: null, ...(beside ? { beside: true } : {}) }
+    }
+    return { most, answer }
+  }
+
+  it('a batch goes side by side to a host that takes it so, and one after another to an older one; the answer keeps its order', async () => {
+    const batch = ['first', 'slow', 'c', 'd'].map((task) => ({ ...spec, task }))
+    const now = spawning(true)
+    expect((await setup({ answer: now.answer }).agents.spawn(parent, MAC, batch)).map((s) => s.title)).toEqual(['first', 'slow', 'c', 'd'])
+    expect(now.most.at).toBe(3)
+    const old = spawning(false)
+    expect((await setup({ answer: old.answer }).agents.spawn(parent, MAC, batch)).map((s) => s.title)).toEqual(['first', 'slow', 'c', 'd'])
+    expect(old.most.at).toBe(1)
+  })
+
+  it.each([true, false])('a batch refused in part says why and which agents work (side by side: %s)', async (beside) => {
+    const { answer } = spawning(beside, 'bad')
+    await expect(setup({ answer }).agents.spawn(parent, MAC, [spec, { ...spec, task: 'bad' }])).rejects.toThrow(`no room for it. 1 of the 2 agents started and are working: ${encodeAgentId(MAC, 'far1')}`)
+    // The first one refused: its words alone, nothing started.
+    await expect(setup({ answer: spawning(beside, 'bad').answer }).agents.spawn(parent, MAC, [{ ...spec, task: 'bad' }, spec])).rejects.toThrow(/^no room for it\.$/)
+  })
+
+  it('a message on its thread there is answered at once; where it went is asked behind the answer', async () => {
+    const asks: Record<string, unknown>[] = []
+    let ends = (): void => {}
+    const taken = new Promise<void>((resolve) => (ends = resolve))
+    const followed: { word: { to: string; far?: string }; went: Promise<string> }[] = []
+    const { agents } = setup({
+      followWord: (word, went) => void followed.push({ word, went }),
+      answer: async (method, a) => {
+        if (method !== 'thread.send') return undefined
+        asks.push(a)
+        if (!a.outcomeOf) return { ok: true, kind: 'sent', went: 'w1' }
+        if (asks.length === 2) return { ok: true, went: 'w1' }
+        await taken
+        return { ok: true, kind: 'queued' }
+      }
+    })
+    const [{ agentId }] = await agents.spawn(parent, MAC, [spec])
+    expect(await agents.send(parent, agentId, 'more')).toBe('sent')
+    expect(asks[0]).toMatchObject({ message: 'more', early: true })
+    expect(followed[0]!.word).toMatchObject({ to: agentId, far: 'w1' })
+    ends()
+    expect(await followed[0]!.went).toBe('queued')
+    expect(asks.slice(1)).toEqual([1, 2].map(() => ({ sessionId: 'mac1', message: 'outcome', outcomeOf: 'w1' })))
+  })
+
+  it('a message its host could not deliver rejects with that host\'s reason', async () => {
+    let went: Promise<string> | undefined
+    const { agents } = setup({
+      followWord: (_word, p) => void (went = p),
+      answer: (method, a) => {
+        if (method !== 'thread.send') return undefined
+        if (a.outcomeOf) throw new Error('the message was not delivered')
+        return { ok: true, kind: 'sent', went: 'w1' }
+      }
+    })
+    const [{ agentId }] = await agents.spawn(parent, MAC, [spec])
+    await agents.send(parent, agentId, 'more')
+    await expect(went).rejects.toThrow('the message was not delivered')
+  })
+})
 
 describe('CrossHostAgents: a Work start carries its starter\'s link mark (A R6-S2)', () => {
   it("a Work thread with a link mark hands it to the Work thread it starts on another host; one with none hands none; every call names the caller's fence", async () => {

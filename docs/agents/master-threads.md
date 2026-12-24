@@ -1455,10 +1455,12 @@ this is the short one.
   as his own does (deliver.ts `deliverAsPerson`): a steer id, the running
   command moved aside (docs/box.md "A steer moves the running command to
   the background"), the wrap kept on a queued retry and on Send now (the
-  writer's wrap is read before a steer's); `send_to_agent` answers
-  "queued: …" with why when it only waits in the queue (a paused thread,
-  a turn it waits behind), across hosts too: `thread.send` answers its
-  `kind` (an older host, `ok` alone, reads sent). Proof:
+  writer's wrap is read before a steer's); `send_to_agent` answers `sent`
+  once the message is on the thread, and "queued: …" with why when the host
+  knows by then that it only waits (a paused thread, the running cap), across
+  hosts too: `thread.send` answers its `kind` (an older host, `ok` alone,
+  reads sent). One that then does not go is told to its sender ("What a start
+  and a send wait for", below). Proof:
   threadWord.registry.test.ts, sessions-steer-move.test.ts.
 - **A question gets an answer, and starts nothing.** There is no control
   for it. The composer had a switch named Ask from 2026-12-06 to
@@ -2101,6 +2103,39 @@ never mid-turn and never one that was sent somewhere by name or need, and the ma
 computers" turns both off. The rule, the measure and what still checks such a
 start: several-computers.md "Placement by load", host-load.md "Tight, measured". The playbook's words are its
 `computers` chapter (src/shared/playbook/chapters/computers.ts).
+
+## What a start and a send wait for
+
+`spawn_agent`, `app_start_thread` and `send_to_agent` answer once the caller has what it needs: the id, the folder, and
+any refusal. The harness boots and takes the words behind the answer. Before 2026-12-24 each call waited for the boot
+and the harness's receipt, `spawn_agent` for the whole checkout too, and a batch's agents started one after another.
+
+- **A start** is answered when its brief is the thread's first row, on disk (sessions.ts `startWith`, `answerAt:
+  'stored'`). The caps, the model, the host, the fences and every check `create` makes come before that row, so they
+  are still the answer, and a start refused there leaves no thread. Callers that say nothing (Auto-start, the window)
+  wait for the harness as before.
+- **A subagent's worktree** is made in two steps (worktreeFill.ts). `git worktree add --no-checkout` makes the branch
+  and the folder before the answer; the files are written after it, four worktrees at a time. A harness, and the undo
+  baseline, wait for the files (`ensureCwd`, `armBaseline`), so no agent sees half a tree. `<folder>.filling` marks a
+  folder that is not whole: after a restart its next harness start writes the files again. A repo's `post-checkout`
+  hook runs with the second step and reads the same commit twice, not zeros and the commit. `repo_open` still waits
+  for the whole tree: its caller works in the folder at once.
+- **A batch** starts side by side. The answer keeps the order asked. If some entries fail, `refused` names each by its
+  place with why, beside the agents that started; if all fail, the call fails with the first one's reason. On another
+  computer the first agent goes alone and the rest together, if that host's answer says `beside` (an older one could
+  give two of them one folder).
+- **A send** is answered when the message is a row of the thread, or waits in its queue for a harness that boots
+  (deliver.ts `acceptAsPerson`). Another computer's `thread.send` answers the same way to a caller that says `early`,
+  and names the message (`went`); the sender's host asks where it went with `outcomeOf`.
+- **Order holds.** A thread takes messages in one at a time, and its rows and hand-overs keep one order (sessions.ts
+  `joinLine`): words sent while a thread boots follow its brief, however long the brief takes to prepare.
+- **A failure after the answer reaches the caller.** A start that fails puts the reason on the thread, which reads
+  error, and its settle tells the parent, master or starter. A message that does not go comes back to its sender as a
+  report with the words it began with (sentWords.ts). Each such message is kept in the settings (`sent-word:`) until
+  its outcome is known, so a restart in between tells the sender at the next boot.
+
+Tests: early-answers.test.ts. Timings, with a stub harness, an empty database and a scratch repo:
+`bun --preload ./scripts/lib/electron-stub.ts scripts/perf/agent-starts-bench.ts`.
 
 ## Start again on another computer
 

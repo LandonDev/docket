@@ -52,17 +52,17 @@ function tell(reports: Reports, word: SentWord, what: string, hold: boolean): bo
 /**
  * Keep a message until `went` says where it went, and tell its sender of one that did not. One its thread's host put
  * back in the queue goes later by itself, so its sender reads that with its next turn; a harness that would not start
- * wakes it, unless the thread's own settle does (`hears`).
+ * wakes it.
  */
-export function followWord(settings: Settings, reports: Reports, word: SentWord, went: Promise<ForwardResult['kind']>, hears: () => boolean = () => false): void {
-  settings.setSetting(PREFIX + word.id, JSON.stringify({ ...word, text: oneLine(word.text) } satisfies SentWord))
-  const kept = { ...word, text: oneLine(word.text) }
+export function followWord(settings: Settings, reports: Reports, word: SentWord, went: Promise<ForwardResult['kind']>): void {
+  const kept: SentWord = { ...word, text: oneLine(word.text) }
+  settings.setSetting(PREFIX + word.id, JSON.stringify(kept))
   void went
     .then(
       (kind) => {
         if (kind !== 'queued') return true
         const failed = reports.get(word.to)?.status === 'error'
-        return tell(reports, kept, failed ? 'waits at the front of its queue: its harness did not start. It goes with the thread\'s next turn.' : 'went back to its queue: it goes when the turn it waits behind ends.', !failed || hears())
+        return tell(reports, kept, failed ? 'waits at the front of its queue: its harness did not start. It goes with the thread\'s next turn.' : 'went back to its queue: it goes when the turn it waits behind ends.', !failed)
       },
       (err: unknown) => {
         const why = err instanceof Error ? err.message : String(err)

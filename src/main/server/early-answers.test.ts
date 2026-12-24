@@ -67,6 +67,14 @@ const said = (id: string, word: string): number => (heard.get(id) ?? []).findInd
 const told = (): string => [...(heard.get(parent.id) ?? []), ...((registry as unknown as { pendingReports: Map<string, { text: string }[]> }).pendingReports.get(parent.id) ?? []).map((r) => r.text)].join('\n')
 const spawn = async (args: Partial<Parameters<typeof orchSpawnAgent>[1]> = {}): Promise<{ agentId: string; cwd: string }> => JSON.parse(await orchSpawnAgent(me(), { task: 'the brief', useWorktree: false, ...args }))
 
+/** A parent in no project: its agents run in the worktree the answer names (one in a project runs its agents in the
+ *  project's folder). */
+const looseParent = async (): Promise<void> => {
+  parent = await registry.create({ cwd: repo, workspaceId: null, provider: 'claude', title: 'Loose' })
+  await registry.send(parent.id, 'go')
+  await until(() => heard.has(parent.id))
+}
+
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'tc-early-')))
   process.env.HOME = join(root, 'home')
@@ -134,6 +142,7 @@ describe('an answer that does not wait for the harness', () => {
   })
 
   it('an agent with a worktree is answered for once git made it; its harness starts only when every file is there', async () => {
+    await looseParent()
     const { agentId, cwd } = await spawn({ useWorktree: true })
     expect(cwd).toContain(join('.temp-code', 'worktrees', parent.id))
     await until(() => heard.has(agentId))
@@ -204,6 +213,19 @@ describe('a failure after the answer reaches the caller', () => {
     expect(told()).toContain('the model is not served here')
   })
 
+  it('a message whose thread cannot boot: its sender is told, and the message waits in the queue', async () => {
+    const { agentId } = await spawn()
+    await until(() => heard.has(agentId))
+    ctxs.get(agentId)!.emit({ type: 'status', status: 'idle' })
+    await (registry as unknown as { dropHandle(id: string): Promise<void> }).dropHandle(agentId)
+    hold()
+    expect(await orchSendToAgent(me(), agentId, 'and land it')).toBe('sent')
+    boot.fail = 'claude: not logged in'
+    release()
+    await until(() => told().includes('its harness did not start'))
+    expect(registry.queueList(agentId).map((q) => q.text)).toEqual(['and land it'])
+  })
+
   it('a message whose thread was stopped while it booted: its sender is told, with the words it began with', async () => {
     const { agentId } = await spawn()
     await until(() => heard.has(agentId))
@@ -246,7 +268,7 @@ describe('every refusal is still the answer', () => {
   it.each([
     ['an empty task', { task: ' ' }, 'task is empty'],
     ['a model nobody serves', { task: 'x', model: 'no-such-model' }, 'refused:'],
-    ['an effort the model lacks', { task: 'x', model: 'claude-opus-5-5', reasoning: 'ultra' }, 'refused:'],
+    ['an effort the model lacks', { task: 'x', model: 'claude-opus-5-5', reasoning: 'persistent' }, 'refused:'],
     ['too many in one call', { task: 'x', agents: Array.from({ length: 17 }, () => ({ task: 'x' })) }, 'starts at most 16'],
     ['a host it cannot reach', { task: 'x', environmentId: 'env_nowhere' }, 'refused:']
   ] as const)('spawn_agent: %s', async (_what, args, words) => {
@@ -317,6 +339,7 @@ describe('a worktree written behind the answer', () => {
     const real = git('rev-parse', 'HEAD^{tree}').trim()
     // The commit names a tree this clone lost: git makes the folder and cannot fill it.
     await rm(join(repo, '.git', 'objects', real.slice(0, 2), real.slice(2)), { force: true })
+    await looseParent()
     const { agentId } = await spawn({ useWorktree: true })
     await until(() => told().includes(agentId))
     expect(told()).toContain('git could not write this thread\'s worktree')

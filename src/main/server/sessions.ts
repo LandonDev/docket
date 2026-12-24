@@ -6117,7 +6117,10 @@ export class SessionRegistry {
       else {
         // The status the store's step left (starting, or queued behind the cap) is written before this goes on.
         await Promise.race([row, sending])
-        sending.catch((err: unknown) => this.startFailedLate(created.id, err))
+        sending.then(
+          (outcome) => this.startWentWrong(created.id, outcome),
+          (err: unknown) => this.startWentWrong(created.id, 'failed', err)
+        )
       }
     } catch (err) {
       if (!this.closed && !stored && this.store.getSession(created.id)) await this.delete(created.id).catch(() => {})
@@ -6128,12 +6131,23 @@ export class SessionRegistry {
     return this.get(created.id) ?? created
   }
 
-  /** A start answered at its brief's store whose hand-over then failed: said on the thread, which reads error, so its
-   *  parent, master or starter hears it as any settle. A boot that failed said so itself (`handleFor`). */
-  private startFailedLate(sessionId: string, err: unknown): void {
-    if (this.closed || !isWorking(this.row(sessionId)?.status)) return
-    this.append(sessionId, { type: 'error', message: err instanceof Error ? err.message : String(err) })
-    this.append(sessionId, { type: 'status', status: 'error' })
+  /** A start answered at its brief's store whose harness then did not take the brief: said on the thread, and told to
+   *  its parent, master or starter, whose answer read working. The status rows tell them of a turn that ends, never of
+   *  one that did not begin (`isSettleReport`). A boot that failed wrote its own reason (`handleFor`); one his Stop
+   *  ended wakes no one, and is read with their next turn. */
+  private startWentWrong(sessionId: string, outcome: SendOutcome, err?: unknown): void {
+    const status = this.row(sessionId)?.status
+    if (this.closed || !status || (outcome !== 'failed' && status !== 'error')) return
+    if (err !== undefined && isWorking(status)) {
+      this.append(sessionId, { type: 'error', message: err instanceof Error ? err.message : String(err) })
+      this.append(sessionId, { type: 'status', status: 'error' })
+      // Its turn had begun: that status told them.
+      if (status === 'running') return
+    }
+    const now = this.store.getSession(sessionId)
+    const said = this.store.lastEvents(sessionId, 20).findLast((r) => r.event.type === 'error')?.event
+    const why = said?.type === 'error' ? said.message.trim() : 'it was stopped before its harness took the brief'
+    if (now) notifyParentOfSettle(this, now, { hold: now.status !== 'error', neverBegan: /[.!?]$/.test(why) ? why : `${why}.` })
   }
 
   /** A kept far start's owed brief (`SendArgs.owed`) is owed no more: its driver has it, or this process gave it up. */
@@ -6772,8 +6786,8 @@ export class SessionRegistry {
   }
 
   /** Follow a message this host answered for before its harness took it: its sender hears of one that did not go (sentWords.ts). */
-  followWord(word: SentWord, went: Promise<SteerOutcome>, hears?: () => boolean): void {
-    followWord(this.store, this, word, went as Parameters<typeof followWord>[3], hears)
+  followWord(word: SentWord, went: Parameters<typeof followWord>[3]): void {
+    followWord(this.store, this, word, went)
   }
 
   /** Boot: the messages the last process answered for and never saw go (sentWords.ts). */

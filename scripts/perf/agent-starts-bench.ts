@@ -119,10 +119,9 @@ const parse = (text: string): { agentId?: string; agents?: { agentId: string }[]
 
 try {
   seedRepo()
-  const workspace = await registry.createWorkspace(repo, 'bench')
-  const project = await registry.createProject(workspace.id, 'bench', 'local')
-  // Not a chat: a chat that starts a thread pins itself as a master, which is no part of this.
-  const parent = await registry.create({ projectId: project.id, provider: 'claude', threadType: 'implementation', title: 'Parent' })
+  // In no project: its agents work in the worktree each is given, so "delivered" waits for the files. Not a chat: a
+  // chat that starts a thread pins itself as a master, which is no part of this.
+  const parent = await registry.create({ cwd: repo, workspaceId: null, provider: 'claude', threadType: 'implementation', title: 'Parent' })
   // His caps are not what is timed.
   registry.setOrchestrationRules(null, { ...DEFAULT_RULES, conduct: { ...DEFAULT_RULES.conduct, maxAgents: 0, maxParallel: 0 } })
   store.setSetting('admission.maxRunning', '64')
