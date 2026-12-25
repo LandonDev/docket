@@ -3,20 +3,34 @@
 He adds machines by address, names and groups them, makes and installs keys, opens terminals, moves files, and lets
 threads work on them while he watches. The name is **Servers**: "Computers" are the machines that run Docket.
 
-**Built (2026-12-24):** the shape alone. The contract (`src/shared/contract-servers.ts`), the rules, the bytes and the
-private protocol (`src/shared/servers/`), the socket both ends speak over (`src/main/servers/door.ts`,
-`src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
-The keys (section 2) are built too: kept, made, installed, replaced. So are the service itself (section 1: the engine,
-its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
-terminals, from the shell to the window (section 4), files and copies (section 5), the Servers page (section 6), the
-screens of keys, access, the record and setup with the card of an act that waits (section 7), the files screen
-(section 8), a server beside the thread that works on it (section 9), the threads' tools (section 10), links between
-servers (section 11), web apps through a server (section 12), and the way in through the system's own OpenSSH with the
-import from an ssh config (section 13). Where the service does not run, `servers.state` answers `absent`, every other
-call is refused with "Servers is not set up on this computer.", the page says so, and threads are listed no tool.
+**All of it is built (2026-12-25)**, and walked as one in the app (section 17). Every part has its section under "Who
+owns what", with its files, its rules, what was measured and what is left. Where the service does not run,
+`servers.state` answers `absent`, every other call is refused with "Servers is not set up on this computer.", the page
+says so, and threads are listed no tool.
 
 A thread that builds a part reads this file, then its own section under "Who owns what", and edits only the files named
 there. When a part is built, its section says so in the past tense, with what was measured.
+
+## A short guide for him
+
+- **Open it**: Pages › Servers in One Docket, the row under Computers in Classic, or Go › Servers.
+- **Add servers**: Add…, one a line: `user@address:port name`, or the ssh command you use now. Give a password once, or
+  pick a key. "From SSH config…" brings in what your own config names.
+- **Get off passwords**: Keys › New key…, tick the servers, Make and install. They sign in with it from then on. Replace…
+  puts a new key in its place on all of them, and takes the old one off each only after the new one has signed in.
+- **Terminals**: one press on a server. Closing a tab, a window or Docket ends nothing; `End terminal…` in ⋯ does. The
+  same shell opens on your other computers and your phone. Ask for `tmux` on a server to keep a shell through a cut line.
+- **Files**: the folder on a server's row. Drag between the two sides, drop from the desktop, open a file to edit it
+  where it lies. ⌘F finds a name in the folder and all under it.
+- **Agents**: a new server is on Ask, so each act of a thread waits for your word on a card. Settings › Access sets Off,
+  Ask or Run freely, for one server or its group. Take over in a thread's terminal stops its typing; Hand back returns
+  it. Away answers none of these cards for you.
+- **Links**: "Can sign in to" in a server's settings lets it reach another for good. "New terminal with access to…" lends a
+  key for that one shell.
+- **Web apps**: Open a port… in a server's menu shows a page that only the server can reach.
+- **Keep one way in to each server that is not Docket's**, such as a key on your laptop or your provider's console.
+- **An update of Docket** leaves shells open, but for a full update on a Mac or a PC, which ends them. When Servers itself
+  has newer code the page says "An update waits until nothing is open." and does it then, or at once on your press.
 
 ## The shape
 
@@ -850,6 +864,7 @@ call. Home is the computer saved with its owner's key, else this one (`homeOf`, 
 files, or the keys, or the record. The layout stays on this computer (`docket.servers.layout`).
 
 - **A shell is opened by a press, in `page`, never by a part that draws:** a part drawn twice would open two.
+- **A second terminal of web-1 is "web-1 (2)"** (`titleOf`): "web-1 2" read as another server's name.
 - **Closing a tab or a window leaves its shells running.** `End terminal…` alone ends one, and asks first. A shell with
   no tab is under "Still running" in its server's menu.
 - One press on a server goes to its open tab, else to the split he last closed it with, else to a shell he left
@@ -952,12 +967,18 @@ act on the server itself: `--shots <dir>` for pictures.
 
 **A tab outlives its drawing.** `deskOf(seat)` makes a desk at the tab's first draw and keeps it while the app runs, so
 another tab and back loses no place, no undo and no unsaved word. The folders are kept on this computer
-(`docket.servers.files.<tab>`). The desk holds its tab (`holds.ts`): `page.close` asks about unsaved text first. A quit
-of the app does not ask.
+(`docket.servers.files.<tab>`). The desk holds its tab (`holds.ts`): `page.close` asks about unsaved text first.
+
+**A quit asks too**, and so does closing the window (`lib/lastWord.ts`, `mayLeave`): Save, Don't save, or Cancel, which
+keeps the app. With several windows every one that holds unsaved text is asked before any goes (`src/main/lastWord.ts`);
+the window is brought forward, and one Cancel keeps them all.
 
 - **Rows.** A server's folder comes in pages and is shown as it comes, merged in order, never sorted again; a reload is
   shown whole. Only rows near the view are mounted, and the list alone hears presses, keys and drags.
 - **A folder a link leads to** is shown by its real path, so Up goes from there. Back goes where he came from.
+- **Find** (⌘F, the folder's menu, or its icon): names in the folder and all under it, as he types, hidden ones only while
+  hidden files are shown. Each row says the folder it lies in; Enter opens it, a copy or a delete works on it as on any
+  row, a rename does not. A server alone: a computer's own search is Files.
 - **Copies.** One end of a copy is a server, or it is refused: within one computer its host copies, and between two
   computers he is sent to Files. Moving is within one machine; cut and paste across two copies and leaves the source.
 - **Undo** is for a rename, a move, a new folder while it is empty, and permissions (not "everything inside", nor an
@@ -982,7 +1003,7 @@ of the app does not ask.
 - **React Compiler** keeps the answer of a call on an object that never changes, so a part reads a pane through
   `useStore`, never by a method that looks at what moved.
 
-**Left:** a search in a folder (`servers.files.find` has no screen), dragging a server's file out, and a question at quit.
+**Left:** dragging a server's file out to the desktop.
 
 Tests: `files/*.test.ts` on the fake, `files/FilesScreen.dom.test.tsx`.
 
@@ -1268,8 +1289,15 @@ push merged by its `rev`, asked again after a gap), and the answer to an act tha
   beside `ssh`, `scp` and `sftp` on the same links and, with `--old <checkout>`, beside another tree by turns.
   `bun run perf --family servers` holds the budgets that load cannot fail (`scripts/perf/servers.ts`).
 - **16, safety**: attacked by hand on 2026-12-25; each attack that worked is a test beside the code. Below.
-- **17, the whole walk**: `scripts/e2e-servers.ts`: a box and a Mac, a Docket restart and an update with a terminal
-  open, a Mac-reached server, two windows and a thread on one terminal.
+- **17, the whole walk**: below.
+
+#### 17. The whole walk
+
+`bun scripts/e2e-servers.ts --shots <dir>`, after `TEMP_CODE_PROFILE=1 electron-vite build`; `--only files,links` for a
+part, `--every` for the parts' own walks after it. Three copies of the built app, a box with no window and two computers
+linked to it, on seven throwaway sshds; everything by presses, keys and drags, and checked on the servers' own files.
+
+WALKED
 
 #### 16. What was attacked
 
