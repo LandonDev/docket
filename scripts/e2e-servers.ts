@@ -511,8 +511,11 @@ async function main(): Promise<void> {
     check('every shell is still open, the same ones', q((await open()).map((t) => t.id).sort()) === q(before) && box.service!.pid === pid, [before, await open()])
     await him.shot('13-after-restart')
     await press('web-1')
-    const back = await front()
+    // the press may take him from one half of a split to the other
+    await front()
     await him.w.clickOn(`${PLACE} .docket-terminal-host`)
+    await sleep(300)
+    const back = await front()
     await him.type('echo "I remember $WALK"')
     await him.w.key('Enter')
     await wait('what it knew', 15_000, async () => (await words(back)).includes(`I remember ${marks.get(back)}`))
