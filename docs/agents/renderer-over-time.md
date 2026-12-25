@@ -530,7 +530,8 @@ src/main/windowRescue.ts, the shared names src/shared/windowWatch.ts.
   reload. A thread's unsent words come back too: the composer keeps them in
   the window's sessionStorage in the quiet after a keystroke
   (lib/composerDrafts.ts `keepComposerDraft`), and a send or an emptied box
-  removes them. Pasted bytes are not kept. The browser pane's pages go out
+  removes them. While a box for the thread is open the kept copy is given to
+  nobody, or the words would stand twice. Pasted bytes are not kept. The browser pane's pages go out
   of sight with the old page (`onWindowLeaving`) and the pane shows them
   again when it mounts.
 - **No false alarm.** Silence counts only while the window is shown, not

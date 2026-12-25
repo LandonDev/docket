@@ -5,7 +5,7 @@
  * again, and after localStorage is read again (a relaunch). A sent thread
  * still keeps its text through composerDrafts.
  */
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./CwdPicker", () => ({ CwdPicker: () => null }));
@@ -16,7 +16,7 @@ vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 import { Composer } from "./Composer";
 import { projectDrafts, type DraftRecord } from "../lib/projectDrafts";
-import { keptComposerDraft, saveComposerDraft } from "../lib/composerDrafts";
+import { keptComposerDraft, saveComposerDraft, takeComposerDraft } from "../lib/composerDrafts";
 
 const record: DraftRecord = {
   id: "draft-1",
@@ -35,7 +35,7 @@ const record: DraftRecord = {
   seenAt: 0,
 };
 
-function mount(sessionId: string) {
+function mount(sessionId: string, onSubmit: (text: string) => void = () => {}) {
   const view = render(
     <Composer
       focused={false}
@@ -50,7 +50,7 @@ function mount(sessionId: string) {
       onCwdChange={() => {}}
       onModelChange={() => {}}
       onRuntimeModeChange={() => {}}
-      onSubmit={() => {}}
+      onSubmit={onSubmit}
     />,
   );
   const field = view.container.querySelector<HTMLElement>("[data-composer-input]")!;
@@ -122,9 +122,22 @@ describe("Composer and the project's remembered draft", () => {
       expect(keptComposerDraft("thread-10")).toBeUndefined();
       act(() => vi.advanceTimersByTime(300));
       expect(keptComposerDraft("thread-10")).toEqual({ segments: [{ text: "half a thought" }], attachments: [] });
-      // a page loaded again holds no draft in memory: the thread's composer starts from what the window kept
-      const reloaded = mount("thread-10");
+      // a page loaded again has no box and no draft in memory: the thread's composer starts from what the window kept
+      view.unmount();
+      takeComposerDraft("thread-10");
+      const send = vi.fn();
+      const reloaded = mount("thread-10", send);
       expect(reloaded.field.textContent).toBe("half a thought");
+      // a second box for the same thread does not write them again
+      expect(mount("thread-10").field.textContent).toBe("");
+      // sent once, and no reload after that brings them back
+      act(() => void fireEvent.keyDown(reloaded.field, { key: "Enter" }));
+      expect(send).toHaveBeenCalledOnce();
+      expect(send.mock.calls[0]![0]).toBe("half a thought");
+      act(() => vi.advanceTimersByTime(400));
+      cleanup();
+      takeComposerDraft("thread-10");
+      expect(mount("thread-10").field.textContent).toBe("");
     } finally {
       vi.useRealTimers();
     }

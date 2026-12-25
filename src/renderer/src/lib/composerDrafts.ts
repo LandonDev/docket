@@ -98,8 +98,9 @@ export function keptComposerDraft(sessionId: string): ComposerDraft | undefined 
 }
 
 export function takeComposerDraft(sessionId: string): ComposerDraft | undefined {
-  // What this page held when the pane went, else what the window kept before its page was loaded again.
-  const draft = drafts.get(sessionId) ?? keptComposerDraft(sessionId)
+  // What this page held when the pane went, else what the window kept before its page was loaded again. An open box
+  // already holds the kept words: giving them out beside it would write them twice.
+  const draft = drafts.get(sessionId) ?? (draftField(sessionId) ? undefined : keptComposerDraft(sessionId))
   drafts.delete(sessionId)
   return draft
 }

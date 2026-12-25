@@ -94,6 +94,19 @@ describe("a thread's unsent words across a reload of the window", () => {
     expect(keptComposerDraft("r1")).toEqual({ segments: [{ text: "half a thought" }], attachments: [] });
   });
 
+  it("are not given out a second time while the thread's box is open", () => {
+    windowStore();
+    const words = { segments: [{ text: "half a thought" }], attachments: [] };
+    keepComposerDraft("r5", words);
+    const close = registerDraftField("r5", { hasChips: () => false, restore: () => {} });
+    expect(takeComposerDraft("r5")).toBeUndefined();
+    // the box's own words, put in memory by its page, still pass
+    saveComposerDraft("r5", words);
+    expect(takeComposerDraft("r5")).toEqual(words);
+    close();
+    expect(takeComposerDraft("r5")).toEqual(words);
+  });
+
   it("keep files that have a path without their bytes, and never pasted bytes", () => {
     const kept = windowStore();
     const onDisk = { id: "a", name: "plan.md", kind: "file", size: 3, path: "/p/plan.md", data: "QUJD", previewUrl: "blob:x" } as unknown as Attachment;

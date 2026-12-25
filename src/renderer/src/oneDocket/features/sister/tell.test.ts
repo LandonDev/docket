@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { noteComposerSent, registerDraftField, takeComposerDraft, type ComposerDraft } from '../../../lib/composerDrafts'
+import { keepComposerDraft, noteComposerSent, registerDraftField, takeComposerDraft, type ComposerDraft } from '../../../lib/composerDrafts'
 import { endTell, tellDraft, tellMaster, tellWaiting } from './tell'
 
 const link = vi.hoisted(() => ({ request: vi.fn(), calls: 0 }))
@@ -67,6 +67,18 @@ describe('Tell the master: into his field', () => {
     expect(held.segments[1]).toEqual({ chip: { token: '/linear', name: 'linear' } })
     expect(textOf(held).endsWith(`\n\n${tellDraft(exchange)}`)).toBe(true)
     expect(held.attachments).toEqual([file])
+  })
+  it('keeps the words a reload of the window left, first, with no field on screen', () => {
+    const kept = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', { length: 0, key: () => null, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
+    try {
+      // typed before the page was loaded again: nothing in memory
+      keepComposerDraft('m1', { segments: [{ text: 'Hold the publish.' }], attachments: [] })
+      tellMaster('m1', exchange)
+      expect(textOf(takeComposerDraft('m1'))).toBe(`Hold the publish.\n\n${tellDraft(exchange)}`)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
   it('brings him back once, after he sends the draft', () => {
     const back = vi.fn()

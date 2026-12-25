@@ -6,7 +6,8 @@ import { draftPicks, projectDrafts } from "../lib/projectDrafts";
 import { newSession } from "../lib/session";
 import { sessionStore, useSession } from "../lib/tcserver/store";
 import * as attachments from "../lib/attachments";
-import { serializeComposer } from "../lib/composerText";
+import { keptComposerDraft, takeComposerDraft } from "../lib/composerDrafts";
+import { segmentsText, serializeComposer } from "../lib/composerText";
 import { chipPort } from "../lib/contextChips";
 import { appendPreparingHandoff } from "../lib/handoff";
 import * as harness from "../lib/harness";
@@ -172,6 +173,39 @@ it("ignores a second Enter while a first message with a file awaits creation", a
   await act(async () => refuse(new Error("not connected")));
   expect(serializeComposer(field())).toBe("Check the price\n\nLater");
   expect(contextChipsOf(id)).toEqual([task, later]);
+});
+
+it("gives a refused first message and the words after it back once after a reload, and nothing once they are sent", async () => {
+  const { id, field, refuse } = await submitDraft();
+  field().textContent = "Later";
+  fireEvent.input(field());
+  // the quiet after a keystroke: the window keeps the words typed since
+  await act(() => new Promise((done) => setTimeout(done, 350)));
+  expect(segmentsText(keptComposerDraft(id)!.segments)).toBe("Later");
+  await act(async () => refuse(new Error("not connected")));
+  expect(serializeComposer(field())).toBe("Check the price\n\nLater");
+  await act(() => new Promise((done) => setTimeout(done, 350)));
+
+  // the page is loaded again: no box, nothing in memory
+  const draft = sessionStore.get(id)!;
+  const box = (onSubmit: (text: string) => void) => render(
+    <Composer focused={false} harness={draft.harness} model={draft.model} runtimeMode={draft.runtimeMode}
+      executionCwd="~" cwd="~" sessionId={id} onFocus={() => {}} onCwdChange={() => {}} onModelChange={() => {}}
+      onRuntimeModeChange={() => {}} onSubmit={onSubmit} />,
+  ).container.querySelector<HTMLElement>("[data-composer-input]")!;
+  const reload = () => {
+    cleanup();
+    takeComposerDraft(id);
+    projectDrafts.flush();
+    projectDrafts.reload();
+  };
+  reload();
+  const send = vi.fn();
+  const again = box(send);
+  expect(serializeComposer(again)).toBe("Check the price\n\nLater");
+  act(() => void fireEvent.keyDown(again, { key: "Enter" }));
+  expect(send).toHaveBeenCalledOnce();
+  expect(keptComposerDraft(id)).toBeUndefined();
 });
 
 it("keeps a second Enter from replacing the first message during attachment preparation", async () => {
