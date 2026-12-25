@@ -31,9 +31,9 @@ export const NICE_PRELUDE = `renice -n ${NICE_LEVEL} -p $$ >/dev/null 2>&1; ioni
 /** One single-quoted shell word, embedded quotes closed, escaped and reopened. */
 const QUOTED = "'(?:[^']|'\\\\'')*'"
 const escaped = (text: string): string => text.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&')
-const WRAP_PREFIX = new RegExp(`^export ${THREAD_MARK}=${QUOTED} ${CALL_MARK}=${QUOTED}(?: ${INSTANCE_MARK}=${QUOTED})?; (?:${escaped(NICE_PRELUDE)})?`)
+const WRAP_PREFIX = new RegExp(`^export ${THREAD_MARK}=${QUOTED} ${CALL_MARK}=${QUOTED}(?: ${INSTANCE_MARK}=${QUOTED})?; (?:${escaped(NICE_PRELUDE)})?(?:\\. '[^']*/find-index\\.sh'; )?`)
 
-/** The command as the model wrote it (the approval card and the Activity row show this, never the marks or the priority prelude). */
+/** The command as the model wrote it (the approval card and the Activity row show this, never the marks, the priority prelude or findIndex.ts's). */
 export function unwrapBashCommand(command: string): string {
   return command.replace(WRAP_PREFIX, '')
 }

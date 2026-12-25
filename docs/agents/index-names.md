@@ -235,7 +235,8 @@ Read the file a task touches before changing that subject.
   start below the server through `spawnLowered` (childPriority.ts) and, in a delegated unit, in the `jobs` cgroup beside the host's `server` (`setupCgroupSplit`, `JOIN_JOBS`, `jobsMemory`, `placeLowered`, `cleanCommand`, `spawnClean`, `jobsCommand`; each exec broker call placed by brokerPlace.ts `placedCall` (`SERVER_READS`: ps, ss, lsof; every git in jobs); the limit the page shows: `jobsOf` in load/look.ts; scripts/box/40-fences.sh, 85-temp-code.sh, prove-host-share.ts); what a
   window asks on connect and focus waits on no child or queue (heldAnswer.ts); file trees cost a watch per folder, under a
   ceiling (treewatch.ts, `watches` in doctor.get); a loop stopped 5 s gets its stack in stalls.log, 120 s a
-  restart (loopWatch.ts `watchdogFor`).
+  restart (loopWatch.ts `watchdogFor`); a by-name `find` over the disk answers from a plocate index (findIndex.ts `findPrelude`,
+  `findEnv`, scripts/find-index.sh, scripts/find-index.mjs, scripts/box/86-file-index.sh, `DOCKET_FILE_INDEX`).
   docs/agents/linux-agent-host.md (`docs/agents/linux-agent-host.md`) Box proof (`scripts/one-docket-proof/README.md`)
 - **The Windows build** — an NSIS installer and a zip for x64, unsigned, per user with no admin
   (`%LOCALAPPDATA%\Programs\Docket`, an old install `TempCode`; data in `%LOCALAPPDATA%\Docket`); the app is one `app.asar`,

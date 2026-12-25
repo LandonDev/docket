@@ -22,6 +22,7 @@ import { CODEX_NO_ACCOUNT, CODEX_REFRESH_METHOD, CodexSignInError, codexInitPara
 import { gateway } from '../gateway'
 import { observeCodexSnapshot } from '../gatewayObserve'
 import { codexOwnAccount, serviceTierFor } from './codexTiers'
+import { findEnv } from '../findIndex'
 import { THREAD_MARK } from '../processGuard'
 import { noteWarmAdopted } from '../userTextBy'
 import { spawnLowered } from '../childPriority'
@@ -902,6 +903,8 @@ export const codexDriver: HarnessDriver = {
     /** Whether an MCP server Codex names is one this Work thread was handed. */
     const handed = (name: string): boolean => name === 'app' || handedNames.has(name)
     const env: NodeJS.ProcessEnv = { ...harnessEnvFor(session.id, await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}), ...(trialHome ? { CODEX_HOME: trialHome.home } : {}) }
+    // A whole-disk find by name is answered from the host's index (findIndex.ts), never in a review seat or a fence.
+    if (!seat && !trial) Object.assign(env, findEnv(env))
     // Another variable would move the thread's databases out of the Work home, back beside the person's.
     if (workHome || trialHome) delete env.CODEX_SQLITE_HOME
     // No sign-in file on this computer: the process is pointed at the gateway and signed in in memory (codexSignIn.ts).

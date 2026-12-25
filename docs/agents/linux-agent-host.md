@@ -380,6 +380,10 @@
   installed app's processes; and a call
   whose processes pass `tools.memoryCapMb` (8 GiB) is killed with its tool
   result saying so. A codex app-server carries `TEMP_CODE_THREAD` alone.
+- A whole-disk `find` by name answers from an index of file names, once root has run stage 86
+  (scripts/box/86-file-index.sh). `scripts/find-index.sh` wraps `find` in a Claude or Codex thread's shell
+  (src/main/server/findIndex.ts); `scripts/find-index.mjs` asks plocate, then runs the real find's tests on what it
+  gave. No match is always answered by a real walk. docs/box.md "Finding a file by name".
 - Pause and Stop reach the Mac
   (`src/main/server/macPause.ts`, every mac.* call passes its gate): a
   thread pausing (subagents with it, by the parentId chain) has its calls
