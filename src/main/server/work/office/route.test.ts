@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
+// first: the pillar's own index settles its import circle with the held acts
+import './index'
 import type { LifeosClient } from '../lifeos/ctx'
 import { OfficeError, QUIET_REFUSED, type OfficeCarrier } from './carrier'
 import { FakeOffice } from './fake'
@@ -633,11 +635,11 @@ describe("LifeOS's Outlook route: woken by LifeOS", () => {
     await r.beat()
     await r.reportBusy()
     const reports = () => mutations().filter(([fn]) => fn === 'calendarOps:localBusy')
-    expect(office.log.filter((l) => l.verb === 'busyIn').map((l) => l.args)).toEqual([[new Date(at(12) - 86_400_000).toISOString(), new Date(at(12) + BUSY_AHEAD_MS).toISOString()]])
+    expect(office.log.filter((l) => l.verb === 'busyIn').map((l) => l.args)).toEqual([['2026-12-07T00:00:00.000Z', '2027-02-09T00:00:00.000Z', { brief: true }]])
     expect(reports()).toHaveLength(1)
     const [, sent] = reports()[0]!
     expect(Object.keys(sent).sort()).toEqual(['account', 'blocks', 'from', 'host', 'to'])
-    expect(sent).toMatchObject({ host: 'env_box', account: 'owner@purdue.example', from: at(12) - 86_400_000, to: at(12) + BUSY_AHEAD_MS })
+    expect(sent).toMatchObject({ host: 'env_box', account: 'owner@purdue.example', from: Date.UTC(2026, 11, 7), to: Date.UTC(2027, 1, 9) })
     expect(sent.blocks).toEqual([
       { start: Date.UTC(2026, 11, 8, 17), end: Date.UTC(2026, 11, 8, 18), busy: 'tentative', allDay: false, id: expect.any(String) },
       { start: Date.UTC(2026, 11, 8, 6), end: Date.UTC(2026, 11, 9, 6), busy: 'free', allDay: true, id: expect.any(String) }
@@ -662,6 +664,26 @@ describe("LifeOS's Outlook route: woken by LifeOS", () => {
     await mac.beat()
     await mac.reportBusy()
     expect(reports()).toEqual([])
+  })
+
+  it('reports whole UTC days: the same span all day, moved on by one at the new day, always from a day back to 62 days on', async () => {
+    let clock = 0
+    const span = async (iso: string) => {
+      clock = Date.parse(iso)
+      calls = []
+      const r = new OutlookRoute({ db, lifeos: () => lifeos, carrier: office, host: 'env_box', log: () => {}, now: () => clock })
+      await r.beat()
+      await r.reportBusy()
+      const { from, to } = mutations().find(([fn]) => fn === 'calendarOps:localBusy')![1] as { from: number; to: number }
+      expect(from).toBeLessThanOrEqual(clock - 86_400_000)
+      expect(to).toBeGreaterThanOrEqual(clock + BUSY_AHEAD_MS)
+      return [from, to]
+    }
+    const day = await span('2026-12-08T00:00:00.000Z')
+    expect(await span('2026-12-08T12:00:00Z')).toEqual(day)
+    expect(await span('2026-12-08T12:15:00Z')).toEqual(day)
+    expect(await span('2026-12-08T23:59:59.999Z')).toEqual(day)
+    expect(await span('2026-12-09T00:00:00.000Z')).toEqual(day.map((at) => at + 86_400_000))
   })
 
   it('reads working elsewhere and an unsaid status as busy, as the live check does, and drops times it cannot read', () => {

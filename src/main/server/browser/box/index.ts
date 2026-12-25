@@ -455,16 +455,20 @@ export function startBoxBrowser(ctx: WorkCtx): () => void {
 
 const ownerDrives = (db: WorkCtx['db']): boolean => !!db.prepare("SELECT 1 FROM work_browser_drive WHERE driver = 'owner' LIMIT 1").get()
 
-/** Use of the browser outside the computer sessions: it stays up, and its idle clock restarts, until the returned `done`. */
-export function useBoxBrowser(): () => void {
+/**
+ * Use of the browser outside the computer sessions: it stays up, and its idle clock restarts, until the returned `done`.
+ * `brief` (the busy report's): a browser this use starts is stopped sooner after it (`touchBriefly`).
+ */
+export function useBoxBrowser(brief = false): () => void {
+  const touch = (): void => (brief ? host?.browser.touchBriefly() : host?.browser.touch())
   inUse++
-  host?.browser.touch()
+  touch()
   let done = false
   return () => {
     if (done) return
     done = true
     inUse--
-    host?.browser.touch()
+    touch()
   }
 }
 

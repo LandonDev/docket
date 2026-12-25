@@ -325,8 +325,8 @@ export class FakeOffice implements OfficeCarrier {
     this.cancels.push({ id, quiet: !!opts.quiet, told })
   }
 
-  async busyIn(from: string, to: string): Promise<BusyItem[]> {
-    this.seen('busyIn', from, to)
+  async busyIn(from: string, to: string, opts?: { brief?: boolean }): Promise<BusyItem[]> {
+    this.seen('busyIn', from, to, ...(opts ? [opts] : []))
     const [a, b] = [Date.parse(from), Date.parse(to)]
     return this.calendar
       .filter((e) => Date.parse(e.start) < b && a < Date.parse(e.end))

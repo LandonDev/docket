@@ -21,9 +21,10 @@ const SIGNING = /^(authorization|x-owa-canary|x-anchormailbox|x-req-source|x-owa
 
 export const NEEDS_SIGN_IN = "Outlook on the web is not signed in on the box. Bring his sign-in from the Mac (export it there) or ask him to sign in once in the box's browser."
 
-/** What a call may ask of the transport: `afterReload` runs once the page was opened again for a lost session, before the request is retried; a throw there sends nothing. */
+/** What a call may ask of the transport: `afterReload` runs once the page was opened again for a lost session, before the request is retried; a throw there sends nothing. `brief`: a browser started for this call alone is stopped soon after it. */
 export interface CallOptions {
   afterReload?: () => Promise<void>
+  brief?: boolean
 }
 
 /** A GET's answer: its status, content type and `Expires`, and its bytes; a picture's decoded size when it was one (`w`, `h`), after `fit`. */
@@ -50,7 +51,7 @@ export interface OwaPageOptions {
   /** makes the carrier's page (the box browser's stage puts a headed one off the captured screen); absent: a plain tab */
   open?: (url: string) => Promise<string>
   /** marks the browser in use for the length of a call, so it is not stopped under one */
-  use?: () => () => void
+  use?: (brief?: boolean) => () => void
   url?: string
   /** Outlook's own origins (`OUTLOOK_ORIGINS`); a test's stand-in names its own */
   origins?: readonly string[]
@@ -92,7 +93,7 @@ export class OwaPage implements OwaTransport {
   }
 
   private async post<T>(path: string, extra: Record<string, string>, what: string, body: unknown, opts?: CallOptions): Promise<T> {
-    const done = this.o.use?.()
+    const done = this.o.use?.(opts?.brief)
     try {
       const r = await this.attempt(() => this.fetch(path, extra, body), opts)
       if (r.status < 200 || r.status >= 300) throw new OfficeError(`Outlook on the web answered ${r.status} to ${what}`, 'failed')

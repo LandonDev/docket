@@ -25,6 +25,8 @@ import { clearTempCodeLogins } from './logins'
  */
 
 export const IDLE_STOP_MS = 5 * 60_000
+/** the same for a browser only the busy report has used (`touchBriefly`): past one look of the faces' 60 s timer (owa/faces.ts) */
+export const BRIEF_STOP_MS = 90_000
 /** the whole tree's resident memory, browser and renderers together */
 export const MEMORY_CAP_MB = 2048
 const WATCH_MS = 15_000
@@ -361,6 +363,8 @@ export class BoxChromium {
   private starting: Promise<PipeLink> | null = null
   private pipe: PipeLink | null = null
   private idle: ReturnType<typeof setTimeout> | null = null
+  /** a brief use started this browser, and nothing else has used it since */
+  private brief = false
   private watch: ReturnType<typeof setInterval> | null = null
   private readonly stopped = new Set<(why: string) => void>()
   /** the last browser's exit: a new one never opens the profile while the old one still writes it */
@@ -405,9 +409,9 @@ export class BoxChromium {
     return (this.opts.bin ?? findChromium)() ? null : 'no Chromium on this host'
   }
 
-  /** The browser's private debugging pipe, starting it first when it is not running. Every call counts as use. */
+  /** The browser's private debugging pipe, starting it first when it is not running. Every call puts the idle stop off. */
   async endpoint(): Promise<PipeLink> {
-    if (this.running && this.pipe) this.touch()
+    if (this.running && this.pipe) this.arm()
     if (this.starting) return this.starting
     if (this.running && this.pipe) return this.pipe
     this.starting = this.start().finally(() => (this.starting = null))
@@ -420,8 +424,19 @@ export class BoxChromium {
 
   /** Use: the idle stop waits five minutes from now. */
   touch(): void {
+    this.brief = false
+    this.arm()
+  }
+
+  /** Use that needs no five minutes after it: a browser it starts waits BRIEF_STOP_MS, until any other use (`touch`). One already up keeps its own wait. */
+  touchBriefly(): void {
+    if (!this.running && !this.starting) this.brief = true
+    this.arm()
+  }
+
+  private arm(): void {
     if (this.idle) clearTimeout(this.idle)
-    this.idle = setTimeout(() => (this.opts.busy?.() ? this.touch() : void this.stop('idle')), this.opts.idleMs ?? IDLE_STOP_MS)
+    this.idle = setTimeout(() => (this.opts.busy?.() ? this.arm() : void this.stop('idle')), this.brief ? BRIEF_STOP_MS : (this.opts.idleMs ?? IDLE_STOP_MS))
     this.idle.unref?.()
   }
 
@@ -528,7 +543,7 @@ export class BoxChromium {
       throw error
     }
     this.opts.log?.(`box browser: started ${pair ? `headed on ${pair.DISPLAY}` : 'headless'} (pid ${child.pid})`)
-    this.touch()
+    this.arm()
     const cap = this.opts.capMb ?? MEMORY_CAP_MB
     // One read at a time: a tick that finds the last read still out is passed over.
     let reading = false

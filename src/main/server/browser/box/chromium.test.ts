@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlink
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BoxChromium, HEADED_BLOCKED, IDLE_STOP_MS, chromiumArgs, clearHeadedPrefs, findChromium, headedPrefs, mergePrefs, treePids, treeRssMb, withoutPrefs, writeHeadedPrefs } from './chromium'
+import { BoxChromium, BRIEF_STOP_MS, HEADED_BLOCKED, IDLE_STOP_MS, chromiumArgs, clearHeadedPrefs, findChromium, headedPrefs, mergePrefs, treePids, treeRssMb, withoutPrefs, writeHeadedPrefs } from './chromium'
 import type { BoxWindowManager } from './xwm'
 
 const dirs: string[] = []
@@ -302,6 +302,56 @@ describe('the box browser', () => {
       expect(stops).toEqual(['idle', 'idle', 'idle'])
       // one start for each use after a stop, never one for a tick of the clock
       expect(fake.calls).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a brief use leaves the browser it started 90 s, never less while something holds it, and any other use puts the five minutes back (a fake clock)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    try {
+      const MIN = 60_000
+      expect(BRIEF_STOP_MS).toBe(90_000)
+      let busy = false
+      const b = new BoxChromium({ root: tmp(), bin: () => '/bin/chromium', spawn: fakeBrowser().spawn, video: () => null, rssMb: () => 100, busy: () => busy })
+      const brief = async (): Promise<void> => {
+        b.touchBriefly()
+        await b.endpoint()
+        b.touchBriefly()
+      }
+      /** how long it stays up from now, to the second */
+      const left = async (): Promise<number> => {
+        let s = 0
+        while (b.running && s < 1_000) await vi.advanceTimersByTimeAsync(1_000).then(() => s++)
+        return s
+      }
+      await brief()
+      expect(await left()).toBe(90)
+      // held for ten minutes, it is not stopped; the hold's end leaves it the brief wait at most
+      await brief()
+      busy = true
+      await vi.advanceTimersByTimeAsync(10 * MIN)
+      expect(b.running).toBe(true)
+      busy = false
+      expect(await left()).toBeLessThanOrEqual(90)
+      // another use after it, and a brief use after that one: five minutes from the last
+      await brief()
+      b.touch()
+      await vi.advanceTimersByTimeAsync(MIN)
+      await brief()
+      expect(await left()).toBe(300)
+      // another use that comes while the browser is still starting
+      b.touchBriefly()
+      const starting = b.endpoint()
+      b.touch()
+      await starting
+      b.touchBriefly()
+      expect(await left()).toBe(300)
+      // one that something else started
+      b.touch()
+      await b.endpoint()
+      await brief()
+      expect(await left()).toBe(300)
     } finally {
       vi.useRealTimers()
     }
