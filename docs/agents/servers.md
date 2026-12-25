@@ -500,7 +500,7 @@ them. Distances come from `delayProxy`. Section 15 has each beside the code befo
 | an open terminal, from press to its screen | 100 ms | 35 ms |
 | list 500 files, at 40 ms | 500 ms | 254 ms; 18 ms near |
 | 500 small files as a folder, checked and in place, at 40 ms | 500 ms | 302 ms from there, 542 ms to there; 80 ms near |
-| one large file, at 40 ms | 14 MB/s | 120–179 MB/s down, 76–78 MB/s up with its check (OpenSSH: 43 and 44) |
+| one large file, at 40 ms | 14 MB/s | 128 MB/s down and 65 up with its check at the median; 42 and 36 at worst, on a busy disk (OpenSSH: 41 and 41) |
 | keystroke while a large file comes from the same server, at 40 ms | 100 ms | 64 ms; 41 ms quiet |
 | keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together; 1.3 ms at the median and 11 at the 95th centile through Docket, with ten terminals printing |
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
@@ -1419,7 +1419,24 @@ before this work, run in turns with "now" on the same servers, so the load was t
 | at rest a minute, 50 connected: pushes | 27 pushes, 142 kB | 2 pushes, 11 kB | | 22–25 |
 | at rest, 50 connected: processor of the service | 0.2 % | 0.2 % | | 22–25 |
 | ten that print steadily: processor of the service | 9.5 % | 9.6 % | | 19–23 |
-@@COPIES@@
+
+Copies, median and range: 13 rounds of each at 40 ms, two at the other distances. A round now and then runs at a third
+of the speed, in the old code and the new, so only the rows at 40 ms bear a comparison.
+
+| | Before | Now | OpenSSH | Load |
+|---|---|---|---|---|
+| 200 MB from a server, 0 ms | 64 and 279 MB/s | 163 and 320 MB/s | 413 and 502 MB/s | 19–20 |
+| the same, 40 ms | 112 (46–123) MB/s | 128 (42–156) MB/s | 41 (32–42) MB/s | 17–39 |
+| the same, 150 ms | 43 and 43 MB/s | 33 and 51 MB/s | 11 MB/s | 11–24 |
+| 200 MB to a server, 0 ms | 67 and 241 MB/s | 52 and 236 MB/s | 410 and 441 MB/s | 19–20 |
+| the same, 40 ms | 63 (32–66) MB/s | 65 (36–67) MB/s | 41 (24–42) MB/s | 17–40 |
+| the same, 150 ms | 19 and 19 MB/s | 15 and 19 MB/s | 11 MB/s | 10–22 |
+| 200 MB from the server 40 ms away to a near one | 87 (75–90) MB/s | 86 (63–92) MB/s | | 17–38 |
+| 200 MB from the near one to it | 35 (33–36) MB/s | 35 (30–36) MB/s | | 17–39 |
+| 2,000 small files from a server, 40 ms | 644 (454–1,725) ms | 571 (336–1,302) ms | 503 (480–967) ms | 17–40 |
+| the same, 150 ms | 1,228 and 1,233 ms | 1,074 and 1,188 ms | 1,341 and 1,392 ms | 10–24 |
+| 2,000 small files to a server, 40 ms | 745 (621–1,123) ms | 620 (514–847) ms | 535 (508–678) ms | 17–40 |
+| the same, 150 ms | 1,902 and 1,975 ms | 1,603 and 1,700 ms | 1,494 and 1,514 ms | 10–24 |
 
 The built app itself (`scripts/e2e-servers-app.ts`; one instance that never had a server, one with 200 saved, 50 of them
 connected and ten terminals open; memory with the process's share of what it has in common with others):
@@ -1447,9 +1464,11 @@ The first bundle is 2,091 kB of the 2,112 it may be; Servers loads at first use.
   the process, and at a collection when it comes to rest.
 - **A key while threads stream** waits for a frame, 28 ms at the median: text that streams in asks for frames without end,
   and Chrome holds the echo behind each (section 4, "Speed"). The same goes for ten that print in view.
-- **A large file on a near server** goes at half of `scp`'s speed or less. The first 0.4 s of an upload pass before
-  any progress shows, and one run in two or three stood 1 to 2 s more, in the old code and the new. The disk is the
-  likely cause of the second; neither was traced.
+- **A large file on a near server** goes at a third to a half of `scp`'s speed. The first 0.4 s of an upload pass before
+  any progress shows, and some runs stand 1 to 2 s more, in the old code and the new. The disk is the likely cause of
+  the second; neither was traced.
+- **2,000 small files to a server** take 80 to 150 ms more than `tar | ssh`, which neither checks them nor puts them in
+  place whole.
 - **Back to a terminal of 5,000 lines** sends the whole screen and history, 368 kB, so 0.4 s on a line of 10 Mbit.
 - **Docket's own terminal** (`TerminalView.tsx`) still has xterm's endless blink, and with it the late echo.
 
