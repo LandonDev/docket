@@ -11,5 +11,15 @@ export function soakWindow(env: NodeJS.ProcessEnv = process.env): boolean {
   return !!env.TEMP_CODE_USER_DATA && env.TEMP_CODE_SOAK_WINDOW === '1'
 }
 
+/**
+ * Brings a window up as the app does, `show()`, which on macOS also makes the app the one in front. A soak's window
+ * never does that: a hidden one comes up inactive and a shown one stays where it is. A quit asks through here
+ * (windows.ts), so a soak that ends by a signal no longer takes the keyboard from the person as it goes.
+ */
+export function reveal(win: { isVisible(): boolean; show(): void; showInactive(): void }, soak = soakWindow()): void {
+  if (!soak) win.show()
+  else if (!win.isVisible()) win.showInactive()
+}
+
 /** Chromium's switches for an unthrottled window behind others. */
 export const SOAK_SWITCHES = ['disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding'] as const

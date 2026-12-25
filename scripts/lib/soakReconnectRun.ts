@@ -51,7 +51,7 @@ async function readWindow(c: Cdp, ids: string[], focus: string, wire: ReconnectW
     }
   })()`)
   const { tasks, stats } = reconnectTasks(state.tasks, wire.start, wire.end)
-  const exact = reconnectRows(wire.before, wire.through, state.rows)
+  const exact = reconnectRows(wire.before, wire.through, state.rows, wire.open)
   const { phase, start, end, connectedAt, connections, refusedUpgrades, remote, bytes, socketBytes, maxUnsentBytes, answers } = wire
   const summary = {
     phase, elapsedMs: end - start, connectMs: connectedAt === null ? null : connectedAt - start,

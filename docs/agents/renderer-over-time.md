@@ -46,7 +46,8 @@
   mode pairs read-only and revokes at exit. The window opens through
   `window.__docket.open(sessionId, { split })` (every build; lib/docketOpen.ts)
   and runs inactive and unthrottled (`TEMP_CODE_SOAK_WINDOW=1`, honoured
-  only with TEMP_CODE_USER_DATA; src/main/soakWindow.ts), with the fresh
+  only with TEMP_CODE_USER_DATA; src/main/soakWindow.ts; its quit does not
+  bring the app to the front either, `reveal`), with the fresh
   install's first screen marked as offered before the page loads
   (`skipFirstRun`: its backdrop took every wheel of the scroll scene in
   372 and 373). The gate rows
@@ -97,7 +98,8 @@
     for the streamed pieces a remote page leaves out (`PageRows`,
     src/main/server/wire.ts): a gap is allowed only inside one block,
     after a piece of it and before another of its rows (`reconnectRows`,
-    scripts/lib/soakReconnect.ts).
+    scripts/lib/soakReconnect.ts). When the cut falls inside a reply the
+    host names that block (`open`), so the gap may start at the cursor.
     A new assistant block in the focused busy turn proves it advanced
     after the new socket opened. The full report in
     `/tmp/tc-soak/<label>.json` keeps individual long tasks and per-thread

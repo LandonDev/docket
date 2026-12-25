@@ -95,6 +95,8 @@ export interface ReconnectWire {
   before: Cursors
   through: Cursors
   connected: Cursors
+  /** The block a thread's cursor stood inside at `before`: its last row then was a streamed piece of it. */
+  open: Record<string, string>
 }
 
 export function reconnectTasks(tasks: readonly ReconnectTask[], start: number, end: number) {
@@ -113,13 +115,20 @@ export function reconnectTasks(tasks: readonly ReconnectTask[], start: number, e
 /** A row the window holds: its seq and, for a reply's or a thought's row, its block and whether it is a streamed piece. */
 export type SeenRow = { seq: number; block?: string; piece?: boolean }
 
+/** A reply's or a thought's block, as `readWindow` (soakReconnectRun.ts) names it in the page. */
+export function pieceBlock(event: AgentEvent | undefined): string | undefined {
+  if (event?.type !== 'assistant-text' && event?.type !== 'thinking') return undefined
+  return event.delta ? `${event.type}:${event.parentCallId ?? ''}:${event.msgId}:${event.blockIndex}` : undefined
+}
+
 /**
  * Compare the rows the window holds with what the host appended while it was away. A remote page leaves out the
  * streamed pieces a whole row replaces (PageRows, src/main/server/wire.ts), so a gap is exact only inside one block:
  * after a piece of it and before another of its rows. `seen` runs one row past `through`, so a block still open at
- * the cut closes its gap there. Anything else missing, repeated or out of order is not exact.
+ * the cut closes its gap there. `open` names the block the cursor itself stood inside: the page that answers it may
+ * leave out the rest of that block's pieces, with none of them after the cursor to show it. Anything else missing, repeated or out of order is not exact.
  */
-export function reconnectRows(before: Cursors, through: Cursors, seen: Record<string, SeenRow[]>) {
+export function reconnectRows(before: Cursors, through: Cursors, seen: Record<string, SeenRow[]>, open: Record<string, string> = {}) {
   let expected = 0
   let observed = 0
   let exact = true
@@ -129,7 +138,7 @@ export function reconnectRows(before: Cursors, through: Cursors, seen: Record<st
     expected += end - first
     observed += rows.filter((row) => row.seq > first && row.seq <= end).length
     let last = first
-    let prev: SeenRow | undefined
+    let prev: SeenRow | undefined = open[id] === undefined ? undefined : { seq: first, block: open[id], piece: true }
     for (const row of rows) {
       if (last === end) break
       const gap = row.seq > last + 1

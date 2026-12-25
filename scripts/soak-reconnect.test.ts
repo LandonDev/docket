@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { BODY_OMIT_BYTES, RESUME_ROWS } from '../src/shared/wireBudgets'
 import { judgeReconnect, parseSoakArgs, RECONNECT_RULE, type ReconnectWindow } from './lib/soakJudge'
 import { owedAt, profileOf } from './lib/soakLoad'
-import { RECONNECT_CUT_MS, RECONNECT_WINDOW_MS, reconnectHistory, reconnectLiveRows, reconnectRows, reconnectTasks, reconnectToolRows, type ReconnectWire } from './lib/soakReconnect'
+import { pieceBlock, RECONNECT_CUT_MS, RECONNECT_WINDOW_MS, reconnectHistory, reconnectLiveRows, reconnectRows, reconnectTasks, reconnectToolRows, type ReconnectWire } from './lib/soakReconnect'
 import { watchReconnectSocket } from './lib/soakReconnectHost'
 
 describe('the reconnect scene', () => {
@@ -87,6 +87,24 @@ describe('the reconnect scene', () => {
     }
   })
 
+  it('takes the rest of a reply the cut fell inside, when the host says so, and no other gap at the cut', () => {
+    const [piece] = reconnectLiveRows('a', 0)
+    const [text, call] = reconnectLiveRows('a', 7)
+    const x = pieceBlock(piece)!
+    expect([pieceBlock(text), pieceBlock(call), pieceBlock(undefined)]).toEqual([undefined, undefined, undefined])
+    const before = { a: 10 }
+    const through = { a: 16 }
+    const whole = (seq: number, block = x) => ({ seq, block, piece: false })
+    // The cursor on a piece; the whole reply in place of 11-14, then a tool call and its result.
+    const held = [whole(15), { seq: 16 }]
+    expect(reconnectRows(before, through, { a: held }, { a: x }).exact).toBe(true)
+    expect(reconnectRows(before, through, { a: held }).exact).toBe(false)
+    expect(reconnectRows(before, through, { a: held }, { a: 'another' }).exact).toBe(false)
+    expect(reconnectRows(before, through, { a: [{ seq: 15 }, { seq: 16 }] }, { a: x }).exact).toBe(false)
+    expect(reconnectRows(before, through, { a: [whole(13), { seq: 16 }] }, { a: x }).exact).toBe(false)
+    expect(reconnectRows(before, through, { a: [] }, { a: x }).exact).toBe(false)
+  })
+
   it('checks both windows, the strict buffer limit and the restored live transcript', () => {
     const good: ReconnectWindow = {
       phase: 'cut', longTasks: { maxMs: 100 }, maxUnsentBytes: RECONNECT_RULE.maxUnsentBytes - 1,
@@ -145,7 +163,7 @@ it('cuts live sockets, refuses upgrades, then measures each real send on the rep
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('no test socket')
   let seq = 40
-  const observe = watchReconnectSocket(address.port, () => ({ thread: seq }))
+  const observe = watchReconnectSocket(address.port, () => ({ thread: seq }), (before) => ({ thread: `at ${before.thread}` }))
   const dial = (): WebSocket => new WebSocket(`ws://127.0.0.1:${address.port}`)
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   try {
@@ -171,7 +189,7 @@ it('cuts live sockets, refuses upgrades, then measures each real send on the rep
     const wire = await cut
     expect(wire).toMatchObject({
       connections: 1, refusedUpgrades: 1, remote: true,
-      before: { thread: 40 }, through: { thread: 238 }, connected: { thread: 238 },
+      before: { thread: 40 }, through: { thread: 238 }, connected: { thread: 238 }, open: { thread: 'at 40' },
       answers: { events: 1, queue: 1, resets: 1, gaps: 0, tails: 0 },
       bytes: { events: Buffer.byteLength(page), pushes: Buffer.byteLength(pushed), other: Buffer.byteLength(queue + other) }
     })

@@ -13,9 +13,10 @@ type Measurement = {
 /**
  * Watch the real remote listener in the synthetic host process. The port
  * filter leaves its loopback RPC and any other WebSocketServer alone. The
- * wrapper forwards the original ws.send overloads and payloads untouched.
+ * wrapper forwards the original ws.send overloads and payloads untouched. `openAt` names the block each cursor
+ * stands inside (`pieceBlock`).
  */
-export function watchReconnectSocket(port: number, cursors: () => Cursors) {
+export function watchReconnectSocket(port: number, cursors: () => Cursors, openAt: (before: Cursors) => Record<string, string> = () => ({})) {
   const peers = new Map<WebSocket, SocketBytes>()
   const original = WebSocketServer.prototype.handleUpgrade
   let active: Measurement | undefined
@@ -113,7 +114,7 @@ export function watchReconnectSocket(port: number, cursors: () => Cursors) {
         connections: 0, refusedUpgrades: 0, remote: true,
         bytes: { events: 0, pushes: 0, other: 0 }, socketBytes: 0, maxUnsentBytes: 0,
         answers: { events: 0, queue: 0, resets: 0, gaps: 0, tails: 0 },
-        before, through: before, connected: before
+        before, through: before, connected: before, open: openAt(before)
       }
       active = {
         wire, finish, connected,

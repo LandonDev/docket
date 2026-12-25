@@ -69,7 +69,7 @@ import { emitLiveEdit } from '../../src/main/server/livediff'
 import { WORK_SETTING_KEY } from '../../src/shared/work/scope'
 import type { NavSeed } from './soakNav'
 import type { AgentEvent } from '../../src/shared/events'
-import { reconnectHistory, reconnectLiveRows } from './soakReconnect'
+import { pieceBlock, reconnectHistory, reconnectLiveRows } from './soakReconnect'
 import { watchReconnectSocket } from './soakReconnectHost'
 import { playScenarios, type ScenarioStep } from './soakScenarios'
 import { batchRowMidRun, withShellLog } from './ios-seeds'
@@ -492,7 +492,14 @@ export async function startSoakHost(scene: SoakScene = 'board', opts: { history?
   let offscreenTokens = 40_000
   let offscreenPushes = 0
   const reconnect = scene === 'reconnect'
-    ? watchReconnectSocket(server.remote.port, () => Object.fromEntries(children.map((id) => [id, server.store.lastSeq(id)])))
+    ? watchReconnectSocket(
+        server.remote.port,
+        () => Object.fromEntries(children.map((id) => [id, server.store.lastSeq(id)])),
+        (before) => Object.fromEntries(children.flatMap((id) => {
+          const block = pieceBlock(server.store.eventAt(id, before[id]!)?.event)
+          return block === undefined ? [] : [[id, block]]
+        }))
+      )
     : undefined
   return {
     baseUrl: `http://127.0.0.1:${server.remote.port}`,

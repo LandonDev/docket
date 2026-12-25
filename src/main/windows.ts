@@ -16,7 +16,7 @@ import { registerNotices } from './notice'
 import { attachLiveFence } from './officeLive'
 import { LastWord } from './lastWord'
 import { QuitGate } from './quitGate'
-import { soakWindow } from './soakWindow'
+import { reveal, soakWindow } from './soakWindow'
 import { bootMark } from './server/boot'
 import { outFile } from './server/appRoot'
 import { windowsGate } from './windowGate'
@@ -283,8 +283,7 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
 
   win.on('ready-to-show', () => {
     bootMark('ready-to-show', slot)
-    if (soakWindow()) win.showInactive()
-    else win.show()
+    reveal(win)
   })
   win.on('focus', () => {
     lastFocusedId = id
@@ -464,7 +463,7 @@ export function hasQuitSubscriber(): boolean {
 export function requestQuit(): void {
   const win = targetWindow()
   if (!win) return
-  win.show()
+  reveal(win)
   win.webContents.send('app:quit-requested')
 }
 
@@ -534,7 +533,7 @@ export async function confirmQuit(from: number): Promise<void> {
 }
 
 export function showAllWindows(): void {
-  for (const w of BrowserWindow.getAllWindows()) if (!w.isVisible() && !isCaptureWindow(w)) w.show()
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isVisible() && !isCaptureWindow(w)) reveal(w)
 }
 
 // ── IPC ──────────────────────────────────────────────────────────────────
