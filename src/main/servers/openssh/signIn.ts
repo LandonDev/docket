@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -177,7 +178,12 @@ export async function opensshSignIn(o: OpensshSignIn): Promise<OpensshClient> {
   const apart = o.apart ?? process.platform === 'win32'
   const clean = (): void => {
     for (const stop of stops.splice(0)) stop()
-    rmSync(dir, { recursive: true, force: true })
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // Windows keeps a folder while a process stands in it, and an ssh that was just ended still does
+      void rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }).catch(() => {})
+    }
   }
   try {
     const agent = o.key ? join(dir, 'k') : null
