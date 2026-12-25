@@ -12,7 +12,7 @@ import { Body as Access } from "./parts/Access";
 import { Body as Keys } from "./parts/Keys";
 import { Body as Record } from "./parts/Record";
 import { Body as Waits } from "./parts/Waits";
-import { ServiceSetup, ServiceUpdate, setupFace } from "./ServiceSetup";
+import { ServiceSetup, setupFace } from "./ServiceSetup";
 import { ThreadWaits, waitsOf } from "./ThreadWaits";
 
 vi.mock("./threads", async (load) => ({ ...(await load<typeof import("./threads")>()), useThreadNames: () => (id: string) => (id === "t1" ? "Fix the shop" : "Another thread") }));
@@ -265,30 +265,17 @@ describe("the record", () => {
 });
 
 describe("setting the service up", () => {
-  const service = (state: ServersState["service"]["state"], why: string | null = null): ServersState["service"] => ({ state, why, build: null, updateWaits: false, startedAt: null });
-
-  it("one line and one act for each state, and nothing once it is ready", () => {
-    const on = { name: "this Mac", headless: false };
-    expect(setupFace(service("ready"), on)).toBeNull();
-    expect(setupFace(service("starting"), on)).toMatchObject({ waits: true });
-    expect(setupFace(service("absent"), on)).toMatchObject({ title: "Servers is not set up on this Mac", act: "Set up" });
-    expect(setupFace(service("absent"), { name: "the box", headless: true })).toMatchObject({ command: expect.stringContaining("apply.sh") as string });
-    expect(setupFace(service("away"), on)).toMatchObject({ act: "Restart it" });
-    expect(setupFace(service("old"), on)).toMatchObject({ act: "Update" });
-    expect(setupFace(service("old", "The Servers service is newer than this Docket."), on)?.act).toBeUndefined();
+  it("one act: the box's command to copy, else a press, and none where home is another computer", () => {
+    expect(setupFace("Servers is not set up on this computer.", { name: "this Mac", headless: false })).toEqual({ title: "Servers is not set up on this computer", act: "Set up" });
+    expect(setupFace(null, { name: "the box", headless: true })).toMatchObject({ command: expect.stringContaining("apply.sh") as string });
+    expect(setupFace("Servers is kept on Box.", { name: "this Mac", headless: false })).toEqual({ title: "Servers is kept on Box" });
   });
 
   it("runs its act and says why it failed", async () => {
     const call = vi.fn().mockRejectedValue(new Error("no room"));
-    render(<ServiceSetup env="env_box" service={service("absent")} call={call as never} />);
+    render(<ServiceSetup env="env_box" service={{ state: "absent", why: null, build: null, updateWaits: false, startedAt: null }} call={call as never} />);
     press("Set up");
     expect(call).toHaveBeenCalledWith("servers.service.restart", {});
     await waitFor(() => expect(document.body.textContent).toMatch(/no room/i));
-  });
-
-  it("names what a waiting update would end", () => {
-    const state = { ...fakeOf({ terminals: [] }).state(), service: { ...service("ready"), updateWaits: true } };
-    render(<ServiceUpdate state={state} call={vi.fn() as never} />);
-    expect(screen.getByRole("status").textContent).toContain("An update to Servers waits.");
   });
 });

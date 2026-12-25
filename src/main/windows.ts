@@ -2,6 +2,7 @@ import { showWindowOptions } from './present'
 import { followFullScreen, isFull, isFullScreenKey, setFull } from './fullScreen'
 import { followHold, KeyboardHold } from './keyboardHold'
 import { POP_OUT_FRAME, popOutCreated, readPopOutBounds, windowOpenHandler, type PopOutBounds } from './popOut'
+import { drawnBy, pageOf, SERVER_FRAME, serverWindowAsked } from './serverWindow'
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, shell, type IpcMainEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -202,7 +203,7 @@ function alive(id: number | null): BrowserWindow | null {
  *  user had in front last (an appshot hotkey fires while another app is
  *  frontmost, so nothing is focused then), else any live window. */
 export function targetWindow(accept?: (win: BrowserWindow) => boolean): BrowserWindow | null {
-  const candidates = [BrowserWindow.getFocusedWindow(), alive(lastFocusedId), ...[...windows.values()].map((entry) => entry.win)]
+  const candidates = [pageOf(BrowserWindow.getFocusedWindow()), alive(lastFocusedId), ...[...windows.values()].map((entry) => entry.win)]
   return candidates.find((win) => win && !win.isDestroyed() && (!accept || (entryOf(win) && accept(win)))) ?? null
 }
 
@@ -326,17 +327,34 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
   win.webContents.on('did-fail-load', () => releaseTransferFor(id))
   win.webContents.on('render-process-gone', () => releaseTransferFor(id))
 
+  /** the terminals of the Servers page in windows of their own (serverWindow.ts) */
+  const serverWindows = new Set<BrowserWindow>()
   // The page's pop-out opens as a floating child of this window (popOut.ts), where he left it; anything else goes to the
   // system's browser. It goes with this window, and its place is kept.
   win.webContents.setWindowOpenHandler((details) => {
     // A show's windows first (present.ts): the slideshow and the presenter's view, while this page has a show running.
     const show = showWindowOptions(id, details)
     if (show) return { action: 'allow', overrideBrowserWindowOptions: show }
+    const server = serverWindowAsked(details, win.getBackgroundColor())
+    if (server) return server
     return windowOpenHandler(details, (url) => void shell.openExternal(url), loadStateFile().popOut ?? null)
   })
   win.webContents.on('did-create-window', (child, details) => {
     // A child takes this window's preferences, the guest tag with them; it holds no ticket, so it attaches none.
     attachLiveFence(child)
+    if (details.frameName.startsWith(SERVER_FRAME)) {
+      drawnBy(child, win)
+      const gone = (): void => void (child.isDestroyed() || child.close())
+      win.once('closed', gone)
+      // it is this page's code that draws there: behind it, or hidden, the page goes on at full speed
+      win.webContents.setBackgroundThrottling(false)
+      serverWindows.add(child)
+      child.once('closed', () => {
+        win.removeListener('closed', gone)
+        serverWindows.delete(child)
+        if (!serverWindows.size && !win.isDestroyed()) win.webContents.setBackgroundThrottling(!soakWindow())
+      })
+    }
     if (details.frameName !== POP_OUT_FRAME) return
     popOuts.set(id, child)
     popOutCreated(child)

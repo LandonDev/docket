@@ -51,6 +51,7 @@ export function utilityOf(s: ShellState): Utility | null {
   if (s.outboxViewOpen) return "outbox";
   if (s.computersViewOpen) return "computers";
   if (s.mastersViewOpen) return "masters";
+  if (s.serversViewOpen) return "servers";
   if (s.notesViewOpen) return "notes";
   return s.workPlace === "today" || s.workPlace === "projects" || s.workPlace === "review" ? s.workPlace : null;
 }
@@ -62,6 +63,7 @@ const utilities = {
   outbox: shell.openOutbox,
   computers: shell.openComputers,
   masters: shell.openMasters,
+  servers: shell.openServers,
   notes: shell.openNotes,
   today: () => shell.openWorkPlace("today"),
   projects: () => shell.openWorkPlace("projects"),

@@ -51,6 +51,10 @@ export const threadFinishChunk = defineChunk("threadFinish", () => import("./thr
 export const serverWaitsChunk = defineChunk("serverWaits", () => import("./servers/ThreadWaits"));
 /** Masters: every live master on every linked host (MastersView). */
 export const mastersChunk = defineChunk("masters", () => import("./MastersView"));
+/** Servers: his own machines over SSH, their terminals and files (ServersPlace). */
+export const serversChunk = defineChunk("servers", () => import("./servers/ServersPlace"));
+/** A server's terminal in a window of its own, drawn by the main window (ServerWindows, lib/serverWindows.ts). */
+export const serverWindowsChunk = defineChunk("serverWindows", () => import("./servers/ServerWindows"));
 /** Prototypes: every prototype thread of a project and its looks (PrototypesView). */
 export const prototypesChunk = defineChunk("prototypes", () => import("./PrototypesView"));
 /** The full window of one computer, over the whole app (FullWindow, lib/fullWindow.ts). */
@@ -222,6 +226,8 @@ export const allChunks = {
   computersChunk,
   serverWaitsChunk,
   mastersChunk,
+  serversChunk,
+  serverWindowsChunk,
   prototypesChunk,
   fullWindowChunk,
   popOutChunk,

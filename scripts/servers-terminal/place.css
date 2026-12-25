@@ -1,0 +1,3 @@
+/* the app's sheet, with every class the app's own files name: the build's root here is this folder */
+@import "../../src/renderer/src/index.css";
+@source "../../src/renderer/src";

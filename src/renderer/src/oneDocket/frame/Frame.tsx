@@ -693,7 +693,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     if (slots.yourWays) items.push({ kind: "item", id: "yourWays", label: "Your ways" });
     if (slots.modelTests) items.push({ kind: "item", id: "modelTests", label: "Models" });
     items.push(
-      ...(["inbox", "notes", "masters", "computers", "settings"] as const)
+      ...(["inbox", "notes", "masters", "computers", "servers", "settings"] as const)
         .filter((id) => id !== "masters" || !isWebMode())
         .map((id) => ({
           kind: "item" as const,

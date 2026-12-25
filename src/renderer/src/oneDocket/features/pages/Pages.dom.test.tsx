@@ -146,6 +146,7 @@ it("lists each registered place and keeps the two project routes distinct", () =
     "awayHistory",
     "notes",
     "computers",
+    "servers",
     "load",
     "global",
     "whatsNew",

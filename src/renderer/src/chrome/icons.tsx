@@ -6,6 +6,7 @@ import AtIcon from "@hugeicons/core-free-icons/AtIcon";
 import Attachment01Icon from "@hugeicons/core-free-icons/Attachment01Icon";
 import CornerDownRightIcon from "@hugeicons/core-free-icons/CornerDownRightIcon";
 import CursorInWindowIcon from "@hugeicons/core-free-icons/CursorInWindowIcon";
+import Key01Icon from "@hugeicons/core-free-icons/Key01Icon";
 import SlashIcon from "@hugeicons/core-free-icons/SlashIcon";
 import AddSquareIcon from "@hugeicons/core-free-icons/AddSquareIcon";
 import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
@@ -280,6 +281,7 @@ export const Briefcase = wrap(Briefcase01Icon, "Briefcase");
 /** Work's weekly review (the rail's Review row). */
 export const CalendarCheck = wrap(CalendarCheckIn01Icon, "CalendarCheck");
 export const ListPlus = wrap(ListPlusIcon, "ListPlus");
+export const Key = wrap(Key01Icon, "Key");
 export const Lock = wrap(SquareLock02Icon, "Lock");
 export const LogIn = wrap(Login03Icon, "LogIn");
 export const LockOpen = wrap(SquareUnlock01Icon, "LockOpen");

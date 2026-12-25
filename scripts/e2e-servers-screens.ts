@@ -9,27 +9,25 @@
  * in, answers an agent's asks, meets a changed host key and finds all of it in the record. Each act is checked on the
  * server itself. With `--shots` it writes a picture of each, wide and narrow, light and dark. Exits 1 when a step fails.
  */
-import { execFileSync, fork, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { fork, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { build as bundle } from 'esbuild'
-import { build, type Plugin } from 'vite'
+import { build } from 'vite'
 import type { ServersState } from '../src/shared/contract-servers'
 import { directIconImports } from './lib/iconImports'
 import { openPageBrowser } from './lib/pageShots'
 import { SERVICE_EXTERNAL } from './lib/serversServiceBuild'
-import { delayProxy, startTestSshd, type TestSshd } from './lib/testSshd'
+import { delayProxy, startTestSshd } from './lib/testSshd'
 
 const { values } = parseArgs({ options: { shots: { type: 'string' } } })
 const root = resolve(import.meta.dirname, '..')
 const dir = mkdtempSync(join(tmpdir(), 'servers-screens-'))
 const alias = { '@renderer': join(root, 'src/renderer/src'), '@aliax': join(root, 'src/renderer/src/aliax'), '@server/shared': join(root, 'src/shared'), '@shared': join(root, 'src/shared') }
-/** Tailwind reads the page's own folder; the classes are the app's. */
-const appClasses: Plugin = { name: 'app-classes', enforce: 'pre', transform: (code, id) => (id.endsWith('src/renderer/src/index.css') ? `${code}\n@source "${join(root, 'src/renderer/src')}";\n` : null) }
 const stops: (() => unknown)[] = []
 const failed: string[] = []
 const check = (what: string, ok: boolean, seen: unknown = ''): void => {
@@ -53,27 +51,15 @@ function run(args: string[]): Promise<{ port: number; ids: Record<string, string
   })
 }
 
-/** An sshd whose login has a home of its own: putting a key on a server writes `~/.ssh/authorized_keys`, and that must never be the list of whoever runs this. */
-async function server(name: string): Promise<TestSshd> {
-  const home = join(dir, `home-${name}`)
-  mkdirSync(home)
-  const s = await startTestSshd({ config: [`SetEnv HOME=${home}`] })
-  stops.push(() => s.stop())
-  symlinkSync(s.dir, join(home, '.ssh'))
-  writeFileSync(join(home, 'here'), '')
-  const seen = execFileSync('ssh', ['-F', 'none', '-i', s.userKeyFile, '-p', String(s.port), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', '127.0.0.1', 'ls "$HOME/here"'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-  if (seen.trim() !== join(home, 'here')) throw new Error(`the login on ${name} has the home ${seen}`)
-  return s
-}
-
 try {
   await Promise.all([
-    build({ configFile: false, logLevel: 'error', root: join(root, 'scripts/servers-screens'), base: './', worker: { format: 'es' }, resolve: { alias }, plugins: [directIconImports(), appClasses, react(), tailwindcss()], build: { outDir: join(dir, 'page'), emptyOutDir: true, minify: false } }),
+    build({ configFile: false, logLevel: 'error', root: join(root, 'scripts/servers-screens'), base: './', worker: { format: 'es' }, resolve: { alias }, plugins: [directIconImports(), react(), tailwindcss()], build: { outDir: join(dir, 'page'), emptyOutDir: true, minify: false } }),
     bundle({ absWorkingDir: root, entryPoints: ['scripts/servers-terminal/host.ts'], outfile: join(dir, 'host.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'error', alias: { '@shared': join(root, 'src/shared') }, external: SERVICE_EXTERNAL })
   ])
 
   const names = ['web-1', 'web-2', 'db-1', 'nas'] as const
-  const sshds = Object.fromEntries(await Promise.all(names.map(async (name) => [name, await server(name)] as const)))
+  const sshds = Object.fromEntries(await Promise.all(names.map(async (name) => [name, await startTestSshd()] as const)))
+  stops.push(...names.map((name) => () => sshds[name].stop()))
   const proxy = await delayProxy(sshds['db-1'].port, 0)
   stops.push(() => proxy.stop())
   const socket = join(dir, 's.sock')
@@ -238,6 +224,25 @@ try {
   await show('server', ids['web-1'])
   await says('Threads that need not ask')
   await shot('passes', { narrow: false, dark: false })
+
+  // ── all of it in its page ───────────────────────────────────────────────
+  await size(1280, 800)
+  const inPlace = async (name: string, act: string, words: string): Promise<void> => {
+    await page(`proof.place.${act}`)
+    await says(words)
+    await wait(300)
+    await shot(name, { narrow: false })
+  }
+  await show('place')
+  await inPlace('place-keys', 'keys()', 'First key of nas')
+  await inPlace('place-record', 'record(null)', 'echo again')
+  await ask('systemctl restart shop-api', agent(['shop'], 't2'))
+  await until('the ask', async () => (await state()).waits.length === 1)
+  await inPlace('place-ask', 'keys()', 'Allow for this thread')
+  await call('servers.waits.decide', { waitId: (await state()).waits[0]!.id, allow: false })
+  await inPlace('place-settings', `ask({ is: 'settings', serverId: ${JSON.stringify(ids['web-1'])} })`, 'Threads that need not ask')
+  await page('proof.place.ask(null)')
+  await size(1000)
 
   // ── another identity ────────────────────────────────────────────────────
   const shows = await sshds['web-2'].newHostKey()

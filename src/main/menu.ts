@@ -6,6 +6,7 @@ import { createWindow } from './windows'
 import { windowsGate } from './windowGate'
 import { hostProfileRunning, profileHost } from './server/doctorProfile'
 import { beginAim } from './aim'
+import { pageOf } from './serverWindow'
 
 /** Only set while a dev-only synthetic click runs: a menu can be clicked
  *  from CDP while the app is not frontmost, when nothing is focused. */
@@ -45,7 +46,7 @@ function dispatch(id: string): void {
     if (win && !win.isDestroyed()) win.webContents.reloadIgnoringCache()
     return
   }
-  const win = BrowserWindow.getFocusedWindow() ?? debugTarget
+  const win = pageOf(BrowserWindow.getFocusedWindow()) ?? debugTarget
   if (!win || win.isDestroyed()) {
     if (id === 'new_window') windowsGate.run(() => void createWindow())
     return
@@ -109,7 +110,7 @@ function apply(state: MenuState): void {
 
 /** The focused window's state, or every row enabled and every toggle Show with none. */
 export function applyFocusedMenu(): void {
-  const win = BrowserWindow.getFocusedWindow()
+  const win = pageOf(BrowserWindow.getFocusedWindow())
   apply((win && !win.isDestroyed() && states.get(win.webContents.id)) || NO_WINDOW)
 }
 
@@ -143,7 +144,7 @@ export function receiveMenuState(contents: WebContents, raw: unknown): void {
     ...(hidden.length ? { hidden } : {}),
     ...(value.live === true ? { live: true } : {})
   })
-  if (BrowserWindow.getFocusedWindow()?.webContents === contents) applyFocusedMenu()
+  if (pageOf(BrowserWindow.getFocusedWindow())?.webContents === contents) applyFocusedMenu()
 }
 
 export function registerMenu(): void {

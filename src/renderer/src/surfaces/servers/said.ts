@@ -1,17 +1,12 @@
 import type { ServerKey } from "@shared/contract-servers";
-import { serversErrorOf, type ServersErrorCode } from "@shared/servers/words";
 import { registry } from "../../lib/connection/registry";
-import { dialogErrorWords } from "../../lib/dialogErrorWords";
 import { dayTime, dayShort } from "../../lib/duration";
 import { nameInLine } from "../../lib/hostWords";
 
 /** The words every Servers screen says alike: an error, a computer, a key. */
 
-const raw = (err: unknown): string => (err instanceof Error ? err.message : String(err ?? "")).replace(/^servers\.[\w.]+:\s+(?=\S)/, "");
-
-/** A refused or failed call, as its red line. */
-export const lineOf = (err: unknown): string => serversErrorOf(raw(err))?.words ?? dialogErrorWords(err, "The computer that keeps your servers");
-export const codeOf = (err: unknown): ServersErrorCode | null => serversErrorOf(raw(err))?.code ?? null;
+/** A refused or failed call, as its red line; and its code. */
+export { codeOf, wordsOf as lineOf } from "../../lib/servers";
 
 /** A computer by its environment id; null is home. */
 export function computerName(env: string | null, home: string): string {

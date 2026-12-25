@@ -52,6 +52,7 @@ const needsPane = new Set<AppCommandId>([
   "open_inbox",
   "open_computers",
   "open_screens",
+  "open_servers",
   "open_load",
   "open_masters",
   "open_today",

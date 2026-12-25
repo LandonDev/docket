@@ -210,6 +210,8 @@ export const MENU_TREE: MenuSection[] = [
       // driven now, keeps the key the page always had.
       cmd('open_computers', 'Computers'),
       cmd('open_screens', 'Screens', 'CmdOrCtrl+Shift+L'),
+      // His own machines over SSH (docs/agents/servers.md), which run no Docket.
+      cmd('open_servers', 'Servers'),
       cmd('open_notes', 'Notes'),
       cmd('open_digest', 'Digest')
     ]

@@ -33,8 +33,10 @@ async function main(): Promise<void> {
   if (role === 'service') {
     const rig = engineRig()
     const ids: Record<string, string> = {}
-    for (const s of JSON.parse(rest[0]) as { name: string; port: number; user: string; userKey: string }[]) {
-      const { id } = await rig.add(s.name, s)
+    const groups: Record<string, string> = {}
+    for (const s of JSON.parse(rest[0]) as { name: string; port: number; user: string; userKey: string; group?: string; patch?: object }[]) {
+      if (s.group) groups[s.group] ??= (await rig.call('servers.group.save', { name: s.group })).id
+      const { id } = await rig.add(s.name, s, { ...s.patch, ...(s.group ? { groupId: groups[s.group] } : {}) })
       ids[s.name] = id
       await rig.call('servers.access.set', { of: { at: 'server', id }, access: 'free' })
     }
@@ -80,6 +82,11 @@ async function main(): Promise<void> {
           )
         })
         return
+      }
+      if (path === '/push') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        const off = client.onPush((push) => void res.write(`data: ${JSON.stringify(push)}\n\n`))
+        return void req.on('close', off)
       }
       const file = join(page, path === '/' ? 'index.html' : path)
       if (!existsSync(file)) return void res.writeHead(404).end()

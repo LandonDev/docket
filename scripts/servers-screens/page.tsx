@@ -2,8 +2,8 @@
 import { useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import '../../src/renderer/src/index.css'
-import type { ServersServiceState, ServersState } from '../../src/shared/contract-servers'
+import '../servers-terminal/place.css'
+import type { ServersState } from '../../src/shared/contract-servers'
 import { ConfirmHost } from '../../src/renderer/src/chrome/ConfirmDialog'
 import { registry } from '../../src/renderer/src/lib/connection/registry'
 import { servers } from '../../src/renderer/src/lib/servers'
@@ -23,6 +23,8 @@ import { Body as Pairs } from '../../src/renderer/src/surfaces/servers/parts/Pai
 import { Body as Record } from '../../src/renderer/src/surfaces/servers/parts/Record'
 import { Body as Waits } from '../../src/renderer/src/surfaces/servers/parts/Waits'
 import { ServiceSetup } from '../../src/renderer/src/surfaces/servers/ServiceSetup'
+import { ServersPlace } from '../../src/renderer/src/surfaces/servers/ServersPlace'
+import { page as place } from '../../src/renderer/src/surfaces/servers/tabs'
 import { ThreadWaits } from '../../src/renderer/src/surfaces/servers/ThreadWaits'
 import { ColumnBand } from '../../src/renderer/src/surfaces/threads/chatSlots'
 import { MasterRowView } from '../../src/renderer/src/surfaces/threads/master/MasterRow'
@@ -36,7 +38,9 @@ const call = (async (method: string, params: unknown) => {
 
 const HOME = 'home'
 const named = registry.environment.bind(registry)
-;(registry as unknown as { environment(id: string): unknown }).environment = (id: string) => (id === HOME ? { id, name: 'Studio Mac' } : named(id))
+;(registry as unknown as { environment(id: string): unknown }).environment = (id: string) => (id === HOME ? { id, name: 'Studio Mac' } : id === 'box' ? { id, name: 'the box' } : named(id))
+const statuses = registry.statuses.bind(registry)
+;(registry as unknown as { statuses(): unknown }).statuses = () => new Map([...statuses(), ['box', { lastHello: { build: { headless: true } } }]])
 servers.start = () => {}
 servers.call = call
 
@@ -51,7 +55,7 @@ sessionStore.attach(link)
 const workspaces = ['Shop', 'Garden', 'Museum'].map((name) => ({ id: name.toLowerCase(), environmentId: HOME, name, path: `/work/${name}` }) as WorkspaceMeta)
 workspaceStore.hydrate([{ environmentId: HOME, workspaces, projects: [] }] as never)
 
-type What = 'keys' | 'server' | 'access' | 'group' | 'waits' | 'thread' | 'board' | 'needs' | 'changed' | 'changed-dialog' | 'record' | 'setup'
+type What = 'place' | 'keys' | 'server' | 'group' | 'waits' | 'thread' | 'board' | 'needs' | 'changed' | 'changed-dialog' | 'record' | 'setup'
 interface Shown {
   what: What
   id?: string
@@ -69,12 +73,11 @@ function NeedsYou() {
 function Screen({ what, id, state }: Shown & { state: ServersState }) {
   const props: ServersPartProps = { env: HOME, state, call, serverId: id ?? null, onServer: () => {} }
   const none = () => {}
-  const service = (s: ServersServiceState['state']): ServersServiceState => ({ state: s, why: null, build: null, updateWaits: false, startedAt: null })
   switch (what) {
     case 'keys':
       return <Keys {...props} />
-    case 'access':
-      return <Access {...props} />
+    case 'place':
+      return <ServersPlace besideRail onClose={none} onToggleSidebar={none} />
     case 'server':
       return (
         <div className="@container/page flex w-full max-w-xl flex-col gap-6 overflow-y-auto p-6">
@@ -120,9 +123,9 @@ function Screen({ what, id, state }: Shown & { state: ServersState }) {
     case 'setup':
       return (
         <div className="grid flex-1 grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] gap-px bg-border">
-          {(['absent', 'starting', 'away', 'old'] as const).map((s) => (
-            <div key={s} className="flex bg-background">
-              <ServiceSetup env={HOME} service={service(s)} call={call} />
+          {[HOME, 'box'].map((env) => (
+            <div key={env} className="flex bg-background">
+              <ServiceSetup env={env} service={{ state: 'absent', why: null, build: null, updateWaits: false, startedAt: null }} call={call} />
             </div>
           ))}
         </div>
@@ -171,6 +174,7 @@ const find = (role: string, name: string): HTMLElement => {
 ;(window as unknown as { proof: unknown }).proof = {
   call,
   read,
+  place,
   show: (shown: Shown) => flushSync(() => set(shown)),
   theme: (light: boolean) => document.documentElement.classList.toggle('theme-light', light),
   text: () => document.body.innerText,

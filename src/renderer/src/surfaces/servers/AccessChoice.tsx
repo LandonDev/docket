@@ -15,7 +15,7 @@ import { countOf, lineOf } from "./said";
 export type AccessAt = { at: "server" | "group"; id: string };
 type Shared = Pick<ServersPartProps, "env" | "state" | "call">;
 
-export const ACCESS_WORD: Record<ServerAccess, string> = { off: "Off", ask: "Ask", free: "Run freely" };
+const ACCESS_WORD: Record<ServerAccess, string> = { off: "Off", ask: "Ask", free: "Run freely" };
 /** Said here alone, where he sets it. */
 const ACCESS_LINE: Record<ServerAccess, [one: string, many: string]> = {
   off: ["Agents cannot see it.", "Agents cannot see them."],
@@ -57,13 +57,13 @@ export function AccessChoice({ of, state, call }: Omit<Shared, "env"> & { of: Ac
 }
 
 /** The jobs home knows, by the name he gave each. */
-export function useJobs(env: string): { id: string; name: string }[] {
+function useJobs(env: string): { id: string; name: string }[] {
   return useWorkspaces()
     .filter((w) => w.environmentId === env)
     .map((w) => ({ id: w.id, name: w.name }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
-export function jobsLine(ids: readonly string[] | null, jobs: readonly { id: string; name: string }[]): string {
+function jobsLine(ids: readonly string[] | null, jobs: readonly { id: string; name: string }[]): string {
   if (!ids) return "Every job";
   const names = ids.flatMap((id) => jobs.find((j) => j.id === id)?.name ?? []);
   if (!names.length) return countOf(ids.length, "job");
