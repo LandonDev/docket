@@ -285,6 +285,15 @@ describe("a Work editor holding the caret owns its keys", () => {
     }
   });
 
+  it("leaves a place the chords it names as its own, and no others", () => {
+    const at = (code: string, own: string | null, mods: object) => ({ ...key(code === "BracketLeft" ? "[" : "n", { meta: true, ...mods }), code, target: { closest: (s: string) => (own !== null && s === "[data-own-keys]" ? { getAttribute: () => own } : null) } }) as unknown as KeyboardEvent;
+    for (const [code, mods, app] of [["BracketLeft", {}, "back_tab"], ["KeyN", { shift: true }, "new_window"]] as const) {
+      expect(resolve(at(code, null, mods), ctx)).toEqual({ id: app });
+      expect(resolve(at(code, "BracketLeft shift+KeyN", mods), ctx)).toBeNull();
+    }
+    expect(resolve(at("KeyN", "BracketLeft shift+KeyN", {}), ctx)).toEqual({ id: "new_tab" });
+  });
+
   it("⌘P is Go to File and ⌘F the app's until the editor holding the caret answers them; then they are Print and its find, in a read-only root too", () => {
     expect(resolve(inEditor("p", "document"), ctx)).toEqual({ id: "go_to_file" });
     expect(resolve(inEditor("f", "document"), ctx)).toBeNull();

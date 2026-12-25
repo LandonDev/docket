@@ -34,6 +34,7 @@
  *      Files command they name, which runs the view's port. The menu route reads the same overlay through
  *      `filesOverlay`, so Close Tab there closes a Files tab, never the thread. With the view on screen and the
  *      focus on nothing (`filesPort.idle`), ⌘P alone is still its Go to.
+ *   8. A place that names a chord in `data-own-keys` answers it itself.
  *
  * Keys:
  *   Shift Shift (400 ms)  go_to_file        ⌘P        go_to_file
@@ -223,6 +224,16 @@ export function editorHeld(target: unknown): string[] {
   ];
 }
 
+/**
+ * A chord the place that holds the focus answers itself, where the app has another use for it: its root names them in
+ * `data-own-keys`, by code, `shift+` first (a server's folder: back, forward and New folder).
+ */
+function ownsKey(e: KeyboardEvent): boolean {
+  const el = e.target as { closest?: (selector: string) => { getAttribute(name: string): string | null } | null } | null;
+  const own = typeof el?.closest === "function" ? el.closest("[data-own-keys]")?.getAttribute("data-own-keys") : null;
+  return !!own && modOrCtrl(e) && !e.altKey && own.split(" ").includes(`${e.shiftKey ? "shift+" : ""}${e.code}`);
+}
+
 type Closest = { closest?: (selector: string) => unknown };
 const within = (target: EventTarget | null, selector: string): boolean => {
   const el = target as Closest | null;
@@ -379,6 +390,8 @@ export function createKeyResolver(now: () => number = () => performance.now()) {
     }
     // The Files view on screen with the focus on nothing: ⌘P is still its Go to (decision 11), its other chords the app's.
     if (filesPort.idle(target) && filesPort.chord(e) === "go-to") return { id: "files_command", files: "go-to" };
+
+    if (ownsKey(e)) return null;
 
     const tab = tabCommand(e);
     if (tab) {

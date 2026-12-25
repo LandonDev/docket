@@ -34,7 +34,8 @@ const PUNCTUATION: Record<string, [string, number]> = {
   "'": ['Quote', 222], '"': ['Quote', 222],
   '/': ['Slash', 191], '?': ['Slash', 191],
   '-': ['Minus', 189], '_': ['Minus', 189],
-  '=': ['Equal', 187], '+': ['Equal', 187]
+  '=': ['Equal', 187], '+': ['Equal', 187],
+  '[': ['BracketLeft', 219], ']': ['BracketRight', 221]
 }
 
 export class Window {

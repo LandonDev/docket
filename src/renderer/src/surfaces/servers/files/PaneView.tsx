@@ -465,6 +465,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
           aria-activedescendant={pane.cursor >= 0 ? `${ids}-${pane.cursor}` : undefined}
           tabIndex={0}
           data-servers-list={`${desk.seat}:${side}`}
+          data-own-keys="BracketLeft BracketRight shift+KeyN"
           className={cn("focus-ring relative flex min-h-0 flex-1 flex-col transition-[background-color] duration-(--dur-fast)", over === "" && "bg-accent/8")}
           onKeyDown={onKeyDown}
           onClick={onClick}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowLeft } from "../../../chrome/icons";
 import { Bones, Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
@@ -6,7 +6,8 @@ import { BusyLabel, Button } from "../../../components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../../../components/ui/empty";
 import { loadToast } from "../../../components/ui/toaster";
 import { useDocumentVisible, usePaneVisible } from "../../../hooks/paneVisibility";
-import { keyHint, modOrCtrl } from "../../../lib/keys";
+import { registerEditorFlusher } from "../../../lib/editorFlush";
+import { keyHint } from "../../../lib/keys";
 import { faultOf } from "./ends";
 import { keysTo } from "./keysTo";
 import { FOLLOW_MS, LogTail } from "./log";
@@ -28,6 +29,12 @@ const TextBones = () => (
   </Bones>
 );
 
+const saveNow = (open: OpenFile): Promise<boolean> =>
+  open.save().catch((err: unknown) => {
+    void loadToast().then((toast) => toast.error(faultOf(err).words));
+    return false;
+  });
+
 /** A file open in its pane, over the folder it lies in: text to change and save where it lies, a log's end, a picture, a PDF. */
 export function FileView({ open, onBack }: { open: OpenFile; onBack(): void }) {
   const { face, dirty, saving } = useStore(open);
@@ -35,9 +42,9 @@ export function FileView({ open, onBack }: { open: OpenFile; onBack(): void }) {
   const root = useRef<HTMLDivElement>(null);
   // the file itself takes his keys, no button of it: a button's tooltip would take his Escape
   useEffect(() => keysTo(root.current), []);
-  const save = (): void => {
-    void open.save().catch((err: unknown) => loadToast().then((toast) => toast.error(faultOf(err).words)));
-  };
+  // the app takes ⌘S before the page does, and asks who holds the focus (lib/saveKey.ts)
+  const id = useId();
+  useEffect(() => registerEditorFlusher(`server-file:${id}`, () => saveNow(open), () => !!root.current?.contains(document.activeElement)), [id, open]);
   return (
     <div
       ref={root}
@@ -45,11 +52,7 @@ export function FileView({ open, onBack }: { open: OpenFile; onBack(): void }) {
       className="flex min-h-0 flex-1 flex-col outline-none"
       data-servers-file={face.is}
       onKeyDown={(event) => {
-        if (event.key.toLowerCase() === "s" && modOrCtrl(event) && !event.shiftKey && !event.altKey) {
-          event.preventDefault();
-          event.stopPropagation();
-          save();
-        } else if (event.key === "Escape" && !event.defaultPrevented && !text) {
+        if (event.key === "Escape" && !event.defaultPrevented && !text) {
           event.stopPropagation();
           onBack();
         }
@@ -71,7 +74,7 @@ export function FileView({ open, onBack }: { open: OpenFile; onBack(): void }) {
         ) : null}
         {text ? (
           <Tip label="Save" shortcut={keyHint("mod+S")}>
-            <Button size="sm" variant="secondary" disabled={!dirty || saving} onClick={save}>
+            <Button size="sm" variant="secondary" disabled={!dirty || saving} onClick={() => void saveNow(open)}>
               <BusyLabel busy={saving} label={open.files.name.length > 18 ? "Save" : `Save to ${open.files.name}`} />
             </Button>
           </Tip>

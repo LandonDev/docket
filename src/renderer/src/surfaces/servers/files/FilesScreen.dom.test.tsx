@@ -4,6 +4,7 @@ import type { ServersState, ServerTransfer } from "@shared/contract-servers";
 import { ConfirmHost } from "../../../chrome/ConfirmDialog";
 import { CopiesList } from "./CopiesList";
 import { mayLeave } from "../../../lib/lastWord";
+import { saveFocused } from "../../../lib/saveKey";
 import { letGo } from "../holds";
 import { deskOf, resetDesks } from "./desk";
 import { FilesScreen } from "./FilesScreen";
@@ -177,6 +178,18 @@ describe("the files screen", () => {
     act(() => letGo("tab", closed));
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(set.fake.readFile("server_a", "/home/fake/nginx.conf")).toBe("new");
+  });
+  it("saves on ⌘S as the app hears it: for what holds the focus, and nothing else", async () => {
+    await open();
+    const desk = deskOf("tab", { serverId: "server_a", state: set.fake.state(), computers: [mac.computer] });
+    await act(() => desk.open(desk.left, desk.left.now.rows.find((r) => r.name === "nginx.conf")!));
+    await waitFor(() => expect(desk.left.now.open?.now.face.is).toBe("text"));
+    act(() => desk.left.now.open!.typedNow({ length: 3, read: () => "new" }));
+    right().focus();
+    expect(await saveFocused()).toBe("none");
+    document.querySelector<HTMLElement>("[data-servers-file]")!.focus();
+    await act(async () => expect(await saveFocused()).toBe("editor"));
     expect(set.fake.readFile("server_a", "/home/fake/nginx.conf")).toBe("new");
   });
   it("finds a name in the folder and all under it, opens what it found, and goes back to the folder", async () => {

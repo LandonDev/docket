@@ -24,7 +24,7 @@
  * (scripts/servers-walk/service.ts). Nothing here touches the installed app, a real HOME, ~/.ssh or a real server.
  */
 import './lib/asOwner'
-import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { execFile, execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -220,6 +220,7 @@ class Seat {
       this.w.eval(`(() => {
         const name = (f) => f.getAttribute('aria-label') ?? (f.getAttribute('aria-labelledby')?.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ') || f.labels?.[0]?.textContent || '')
         const f = [...document.querySelectorAll(${q(within.split(',').flatMap((s) => [`${s} input`, `${s} textarea`]).join(','))})].find((f) => f.checkVisibility() && name(f).trim() === ${q(label)})
+        f?.scrollIntoView({ block: 'nearest' })
         const r = f?.getBoundingClientRect()
         return r ? { x: r.x + Math.min(40, r.width / 2), y: r.y + Math.min(14, r.height / 2) } : null })()`)
     await this.w.click(await this.w.steadyPoint(`the field ${label}`, field, 8_000))
@@ -596,6 +597,17 @@ async function main(): Promise<void> {
     await him.shot('16-files')
     if (!(await him.w.eval<boolean>(`!!document.querySelector('[data-servers-pane=right]')`))) await him.w.clickOn(`${PLACE} button[aria-label="Two panes"]`)
     await FILES.go(him, 'right', join(mac.home, 'Projects'))
+    // back, forward and a new folder are the folder's own keys, though the app has another use for each
+    await him.w.click(await FILES.at(him, 'left', 'site'), 2)
+    await wait('the folder in it', 20_000, async () => (await FILES.names(him, 'left')).includes('nginx.conf'))
+    await him.w.key('Control+[')
+    await wait('back out of it', 10_000, async () => (await FILES.names(him, 'left')).includes('dump.sql'))
+    await him.w.key('Control+Shift+n')
+    await wait('a name to type', 10_000, () => him.w.eval<boolean>(`document.activeElement?.tagName === 'INPUT' && !!document.activeElement.closest('[data-servers-pane=left]')`))
+    await him.type('from-the-keys')
+    await him.w.key('Enter')
+    await wait('the new folder', 10_000, () => existsSync(join(web, 'from-the-keys')))
+    check('back and New folder by their keys, on the Servers page', true)
     // from the server to this computer, by hand
     await him.drag(await FILES.at(him, 'left', 'site'), await FILES.floor(him, 'right'), () => him.shot('17-dragging'))
     await settled(1)
@@ -680,7 +692,10 @@ async function main(): Promise<void> {
     const sshHome = join(sshd[a].home, '.ssh')
     // the login's home is a stand-in, and ssh asks the system for the real one: it is told the file here
     const config = readdirSync(sshHome).find((f) => f === 'config')
-    const said = config ? spawnSync('ssh', ['-F', join(sshHome, 'config'), pair!.alias, 'echo "I am $HOME"'], { env: { PATH: process.env.PATH!, HOME: sshd[a].home }, encoding: 'utf8', timeout: 20_000 }) : null
+    // not spawnSync: the line to that server runs through this very process
+    const said = config
+      ? await new Promise<{ stdout: string; stderr: string }>((done) => execFile('ssh', ['-F', join(sshHome, 'config'), pair!.alias, 'echo "I am $HOME"'], { env: { PATH: process.env.PATH!, HOME: sshd[a].home }, timeout: 20_000 }, (_, stdout, stderr) => done({ stdout, stderr })))
+      : null
     check(`ssh ${pair!.alias} on ${a} signs in to ${b}`, !!said?.stdout.includes(sshd[b].home), said && [said.stdout, said.stderr])
     await him.w.key('Escape')
     await sleep(600)
