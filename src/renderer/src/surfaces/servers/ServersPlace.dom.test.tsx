@@ -218,13 +218,29 @@ describe("the bodies of keys, access, the record and what waits", () => {
     await waitFor(() => expect(fake.state().groups.find((g) => g.id === "group_a")!.access).toBe("free"));
   });
 
-  it("shows a server's keys and access in its settings, and no door to what has no engine", async () => {
+  it("shows a server's keys, access and links in its settings, and no door to what has no engine", async () => {
     await show();
     act(() => page.ask({ is: "settings", serverId: "server_a" }));
     const sheet = within(await screen.findByRole("dialog"));
     expect(await sheet.findByRole("radiogroup", { name: "Agents" })).toBeTruthy();
     expect(await sheet.findByRole("button", { name: "Install…" })).toBeTruthy();
-    expect(sheet.queryByText("Can sign in to")).toBeNull();
+    expect(await sheet.findByText("Can sign in to")).toBeTruthy();
+    expect(sheet.queryByText("Web apps")).toBeNull();
+  });
+
+  it("opens a terminal with a key lent for the servers he picks, and lends nothing to the next", async () => {
+    await show();
+    act(() => pickServer(fake.state(), ["server_a"], "lend"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Open" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(dialog.getByRole("checkbox", { name: "staging" }));
+    press("Open", dialog);
+    const mine = () => fake.state().terminals.filter((t) => t.serverId === "server_a" && t.lends);
+    await waitFor(() => expect(mine().map((t) => t.lends)).toEqual([["server_c"]]));
+    expect(await screen.findByText("Can sign in to")).toBeTruthy();
+    act(() => page.split("right"));
+    await waitFor(() => expect(panesOf(pageStore.getState().layout.tabs.at(-1)!).every((p) => p.terminalId)).toBe(true));
+    expect(mine()).toHaveLength(1);
   });
 
   it("holds an act that waits over whatever is open, and lets it go on his press", async () => {

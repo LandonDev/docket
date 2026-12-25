@@ -21,6 +21,9 @@ describe("a copy's words", () => {
     expect([copyName(copy()), copyRoute(copy(), names), percentOf(copy()), leftWords(copy())]).toEqual(["dump.sql", "web-1 to staging", 25, "30 s left"]);
     expect(copyRoute(copy({ from: [{ at: "computer", env: "env_mac", file: "/a" }, { at: "computer", env: "env_mac", file: "/b" }] }), names)).toBe("this Mac to staging");
     expect(copyRoute(copy({ to: { at: "server", serverId: "gone", file: "/" } }), names)).toBe("web-1 to a server that is gone");
+    // only where the two could not meet, and so never for a small file
+    expect(copyRoute(copy({ route: "through", routeWhy: "web-1 could not reach staging." }), names)).toBe("web-1 to staging, through Docket");
+    expect(copyRoute(copy({ route: "through", routeWhy: null }), names)).toBe("web-1 to staging");
     expect(speedWords(copy({ bytesPerSecond: 5 * 1024 * 1024 }))).toBe("5.0 MB/s");
     expect([leftWords(copy({ bytesPerSecond: 100_000 })), leftWords(copy({ bytesPerSecond: 20_000 })), leftWords(copy({ totalBytes: null }))]).toEqual(["25 min left", "2 h 5 min", ""]);
   });

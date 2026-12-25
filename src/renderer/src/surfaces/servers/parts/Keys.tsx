@@ -12,6 +12,7 @@ import { INSTALL_WORDS } from "../installs";
 import { KeyDialog, NewKey } from "../KeyDialogs";
 import type { ServersPartProps } from "../parts";
 import { countOf, keyFacts, lineOf } from "../said";
+import { takeOff } from "../takeOff";
 
 /** The keys (docs/agents/servers.md "7. Keys, access and links screens"): all of them, or a section of one server's settings. */
 export function Body(props: ServersPartProps) {
@@ -102,12 +103,19 @@ function ServerKeys({ env, state, call, server }: ServersPartProps & { server: S
         const put = key.installs.find((i) => i.serverId === server.id);
         return (
           <PageRow key={key.id} title={key.name} description={on ? "Signs in" : put ? `Installed ${dayShort(put.at)}` : undefined} error={run?.keyId === key.id ? run.error : null}>
-            {on ? null : run?.keyId === key.id && busy ? (
+            {run?.keyId === key.id && busy ? (
               <StatusMark state="working" word="Signing in" />
             ) : (
-              <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={busy} aria-label={`Sign in with ${key.name}`} onClick={() => install(key.id, true)}>
-                Use
-              </Button>
+              <>
+                {on ? null : (
+                  <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={busy} aria-label={`Sign in with ${key.name}`} onClick={() => install(key.id, true)}>
+                    Use
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" disabled={busy} aria-label={`Take ${key.name} off`} onClick={() => void takeOff(call, key, server)}>
+                  Take off…
+                </Button>
+              </>
             )}
           </PageRow>
         );

@@ -49,7 +49,7 @@ import { letGo } from "./holds";
  */
 
 /** A dialog or a sheet the page shows. */
-export type Asked = { is: "add"; groupId?: string | null } | { is: "settings"; serverId: string } | { is: "group"; groupId: string | null; serverIds?: string[] } | { is: "access"; groupId: string } | { is: "identity"; serverId: string } | { is: "rename"; tabId: string } | { is: "import" };
+export type Asked = { is: "add"; groupId?: string | null } | { is: "settings"; serverId: string } | { is: "group"; groupId: string | null; serverIds?: string[] } | { is: "access"; groupId: string } | { is: "identity"; serverId: string } | { is: "rename"; tabId: string } | { is: "import" } | { is: "lend"; serverId: string };
 
 interface PageState {
   layout: Layout;
@@ -93,6 +93,7 @@ function change(make: (l: Layout) => Layout): void {
   } catch {
     // a full disk of settings costs him the layout, not the page
   }
+  for (const id of lending.keys()) if (!ids.has(id)) lending.delete(id);
   for (const id of serverWindows.get()) if (!layout.tabs.some((t) => t.id === id && t.kind === "terminal" && t.out)) serverWindows.drop(id);
 }
 
@@ -112,6 +113,8 @@ export function titleOf(state: Pick<ServersState, "servers" | "terminals">, serv
 }
 
 const starting = new Set<string>();
+/** The servers he lends a pane's shell a key for. In this window alone and never kept: a layout read again lends nothing. */
+const lending = new Map<string, readonly string[]>();
 const titles = new Map<string, string>();
 /** Opens a pane's shell, once. A pane closed before it is there ends it. */
 async function start(pane: Pane): Promise<void> {
@@ -122,10 +125,11 @@ async function start(pane: Pane): Promise<void> {
   const last = state.terminals.findLast((t) => t.state === "open" && t.sessionId === null);
   // two of one server asked for in one press are told apart too
   const asked = [...titles.values()].map((title) => ({ title, serverId: pane.serverId, state: "open" as const }));
+  const lend = lending.get(pane.id);
   const title = titleOf({ servers: state.servers, terminals: [...state.terminals, ...(asked as ServersState["terminals"])] }, pane.serverId);
   titles.set(pane.id, title);
   try {
-    const { id } = await servers.call("servers.terminal.open", { serverId: pane.serverId, cols: last?.cols ?? 120, rows: last?.rows ?? 32, title, ...(pane.folder ? { folder: pane.folder } : {}) });
+    const { id } = await servers.call("servers.terminal.open", { serverId: pane.serverId, cols: last?.cols ?? 120, rows: last?.rows ?? 32, title, ...(pane.folder ? { folder: pane.folder } : {}), ...(lend ? { lend: [...lend] } : {}) });
     if (tabOf(layoutNow(), pane.id)) change((l) => setTerminal(l, pane.id, id));
     else void servers.call("servers.terminal.close", { terminalId: id }).catch(() => undefined);
   } catch (err) {
@@ -179,8 +183,12 @@ export const page = {
     }
     show(terminalTab([newPane(serverId, running[running.length - 1]?.id ?? null)]));
   },
-  /** One more on it, whatever is open. */
-  newTerminal: (serverId: string, folder?: string): void => show(terminalTab([newPane(serverId, null, folder)])),
+  /** One more on it, whatever is open. `lend`: the servers it may sign in to while it is open. */
+  newTerminal(serverId: string, folder?: string, lend?: readonly string[]): void {
+    const pane = newPane(serverId, null, folder);
+    if (lend?.length) lending.set(pane.id, lend);
+    show(terminalTab([pane]));
+  },
   /** A terminal that runs already: where it is shown, else in a tab. */
   showTerminal(terminalId: string): void {
     const held = findPane(layoutNow(), { terminalId });
@@ -408,6 +416,7 @@ export function resetPageForTest(layout: Layout = EMPTY): void {
   settled = false;
   heard = null;
   starting.clear();
+  lending.clear();
   titles.clear();
   pageStore.setState({ layout, trouble: {}, asked: null, cast: null });
 }

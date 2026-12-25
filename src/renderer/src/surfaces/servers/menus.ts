@@ -1,6 +1,6 @@
 import type { Server, ServerGroup, ServersState } from "@shared/contract-servers";
 import { confirmAction } from "../../chrome/confirmQueue";
-import { CircleAlert, Columns2, Copy, ExternalLink, Folder, FolderOpen, ListChecks, Plug, Plus, Settings, Terminal, Trash2 } from "../../chrome/icons";
+import { CircleAlert, Columns2, Copy, ExternalLink, Folder, FolderOpen, Key, ListChecks, Plug, Plus, Settings, Terminal, Trash2 } from "../../chrome/icons";
 import type { MenuRow } from "../../chrome/menuRows";
 import { copyText } from "../../lib/clipboard";
 import { servers } from "../../lib/servers";
@@ -49,6 +49,7 @@ export function serverRows(state: ServersState, ids: readonly string[]): MenuRow
   const link = state.live.find((l) => l.serverId === server!.id)?.state;
   return [
     { kind: "item", id: "new", label: "New terminal", icon: Terminal },
+    ...(state.servers.some((s) => s.id !== server!.id && s.reachFrom === server!.reachFrom) ? [{ kind: "item", id: "lend", label: "New terminal with access to…", icon: Key } satisfies MenuRow] : []),
     ...(!mayPopOut() ? [] : [{ kind: "item", id: "pop", label: "Open in a new window", icon: ExternalLink } satisfies MenuRow]),
     ...(isBuilt("files") ? [{ kind: "item", id: "files", label: "Files", icon: FolderOpen } satisfies MenuRow] : []),
     ...(left.length ? [{ kind: "sub", id: "running", label: "Still running", icon: Terminal, items: left.map((t): MenuRow => ({ kind: "item", id: `terminal:${t.id}`, label: t.title })) } satisfies MenuRow] : []),
@@ -70,6 +71,7 @@ export function pickServer(state: ServersState, ids: readonly string[], pick: st
   if (!first) return;
   if (pick === "grid") return page.grid(picked.map((s) => s.id));
   if (pick === "new") return page.newTerminal(first.id);
+  if (pick === "lend") return page.ask({ is: "lend", serverId: first.id });
   if (pick === "pop") return page.popNew(first.id);
   if (pick === "files") return page.files(first.id);
   if (pick === "record") return page.record(first.id);
@@ -97,9 +99,10 @@ export async function remove(state: ServersState, picked: readonly Server[]): Pr
   const open = openOn(state, picked.map((s) => s.id));
   const [one] = picked;
   const it = picked.length === 1;
+  const links = state.pairs.some((p) => picked.some((s) => s.id === p.fromId || s.id === p.toId));
   return confirmAction({
     title: it ? `Delete ${one!.name}?` : `Delete ${picked.length} servers?`,
-    body: `Docket forgets ${it ? "it and its saved login" : "them and their saved logins"}. ${it ? "The server itself does" : "The servers themselves do"} not change.${open ? ` ${count(open, "open terminal")} will end.` : ""}`,
+    body: `Docket forgets ${it ? "it and its saved login" : "them and their saved logins"}. ${links ? `Links to and from ${it ? "it" : "them"} come off both servers.` : `${it ? "The server itself does" : "The servers themselves do"} not change.`}${open ? ` ${count(open, "open terminal")} will end.` : ""}`,
     action: "Delete",
     danger: true,
     run: async () => {

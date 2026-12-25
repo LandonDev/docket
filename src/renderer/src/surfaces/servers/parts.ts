@@ -41,8 +41,8 @@ export const SERVERS_PARTS = {
   keys: part("keys", () => import("./parts/Keys")),
   /** what agents may do on `serverId`, in its settings */
   access: part("access", () => import("./parts/Access")),
-  /** the servers `serverId` can sign in to, in its settings: the screen is built, and waits for its engine (src/main/servers/pairs) */
-  pairs: part("pairs", () => import("./parts/Pairs"), "stub"),
+  /** the servers `serverId` can sign in to and those it lets in, in its settings */
+  pairs: part("pairs", () => import("./parts/Pairs")),
   /** who did what where, on `serverId` or on all, in a tab */
   record: part("record", () => import("./parts/Record")),
   /** what agents ask for now, over whatever is open; nothing while nothing waits */

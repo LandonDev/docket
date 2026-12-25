@@ -14,6 +14,7 @@ import { AddServers } from "./AddServers";
 import { ChangedKeyDialog } from "./ChangedKey";
 import { Connection } from "./Connection";
 import { panesOf } from "./layout";
+import { LendDialog } from "./Lend";
 import { remove } from "./menus";
 import { isBuilt, type ServersPartId, type ServersPartProps } from "./parts";
 import { Seat } from "./Seat";
@@ -33,6 +34,7 @@ export function Asked(at: At) {
   if (asked.is === "settings") return <Settings key={asked.serverId} {...at} serverId={asked.serverId} />;
   if (asked.is === "access") return <GroupAccess {...at} groupId={asked.groupId} onClose={close} />;
   if (asked.is === "identity") return <ChangedKeyDialog {...at} serverId={asked.serverId} onClose={close} />;
+  if (asked.is === "lend") return <LendDialog state={state} serverId={asked.serverId} onClose={close} />;
   if (asked.is === "import")
     return (
       <Modal title="From SSH config" size="md" onClose={close}>

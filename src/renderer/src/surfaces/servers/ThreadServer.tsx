@@ -11,6 +11,7 @@ import { servers, useServers, wordsOf, type ServersKept } from "../../lib/server
 import { newTerminal, RUNS, setPlace, shownView, terminalLabel, useServerPlace, useThreadKeys, viewsOf, type ServerViews, type ThreadKeys } from "../../lib/serverBeside";
 import { SelectionBar } from "../../work/canvas/SelectionBar";
 import { EmptyState } from "../SurfaceSkeleton";
+import { LentTo } from "./LentTo";
 import { isBuilt, SERVERS_PARTS } from "./parts";
 import { RunsConsole } from "./RunsConsole";
 import { ServerTerminal, TerminalVerb } from "./ServerTerminal";
@@ -85,6 +86,7 @@ export function ServerBody({ rootId, serverId }: { rootId: string; serverId: str
           ))}
         </div>
       ) : null}
+      {terminal?.state === "open" ? <LentTo state={state} lends={terminal.lends} /> : null}
       {terminal ? (
         <ServerTerminal
           key={terminal.id}

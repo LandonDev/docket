@@ -7,9 +7,11 @@ import { ConfirmHost } from "../../chrome/ConfirmDialog";
 import { servers } from "../../lib/servers";
 import { ChangedKey, ChangedKeyDialog, fingerprintCommand } from "./ChangedKey";
 import { GroupAccess } from "./AccessChoice";
+import { LentTo } from "./LentTo";
 import type { ServersPartProps } from "./parts";
 import { Body as Access } from "./parts/Access";
 import { Body as Keys } from "./parts/Keys";
+import { Body as Pairs } from "./parts/Pairs";
 import { Body as Record } from "./parts/Record";
 import { Body as Waits } from "./parts/Waits";
 import { ServiceSetup, setupFace } from "./ServiceSetup";
@@ -130,6 +132,103 @@ describe("Keys", () => {
   });
 });
 
+describe("One key off one server", () => {
+  it("goes from the server's own row, and stays on the others", async () => {
+    const fake = fakeOf();
+    const key = fake.state().keys[0]!;
+    const other = await callOf(fake)("servers.keys.make", { name: "Laptop", kind: "ed25519" });
+    await callOf(fake)("servers.keys.install", { id: other.id, serverId: "server_a", use: true });
+    render(<Live fake={fake}>{(p) => <Keys {...p} serverId="server_a" />}</Live>);
+    press(`Take ${key.name} off`);
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Take off" }));
+    await waitFor(() => expect(fake.state().keys.find((k) => k.id === key.id)!.installs.map((i) => i.serverId)).toEqual(["server_b", "server_c"]));
+    await waitFor(() => expect(screen.queryByText(key.name)).toBeNull());
+  });
+
+  it("is refused, in the question itself, for a server's only way in", async () => {
+    const fake = fakeOf();
+    render(<Live fake={fake}>{(p) => <Keys {...p} />}</Live>);
+    press("Docket");
+    press("Take it off staging", within(await screen.findByRole("dialog")));
+    const ask = within(await screen.findByRole("alertdialog"));
+    fireEvent.click(ask.getByRole("button", { name: "Take off" }));
+    expect(await ask.findByText(/This key is the only way in to staging/)).toBeTruthy();
+    expect(fake.state().keys[0]!.installs).toHaveLength(3);
+    fireEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+});
+
+describe("Links", () => {
+  const pick = async (name: string, item: string) => {
+    fireEvent.click(await screen.findByRole("button", { name }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+  };
+  const linked = async (more: Record<string, unknown> = {}) => {
+    const fake = fakeOf();
+    const pair = await callOf(fake)("servers.pairs.add", { fromId: "server_a", toId: "server_c", ...more });
+    return { fake, pair };
+  };
+
+  it("lets one server sign in to another, by the name he gives and only for what he says", async () => {
+    const fake = fakeOf();
+    render(<Live fake={fake}>{(p) => <Pairs {...p} serverId="server_a" />}</Live>);
+    press("Link…");
+    const dialog = within(await screen.findByRole("dialog"));
+    const name = dialog.getByRole("textbox", { name: "Command" });
+    expect(name.getAttribute("placeholder")).toBe("db-1");
+    fireEvent.change(name, { target: { value: "DB one" } });
+    expect(dialog.getByText("Small letters, digits and dashes")).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Link" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.change(name, { target: { value: "db" } });
+    fireEvent.change(dialog.getByRole("textbox", { name: "Only to run" }), { target: { value: "pg_dump shop" } });
+    fireEvent.click(dialog.getByRole("checkbox", { name: /Only from web-1/ }));
+    press("Link", dialog);
+    await waitFor(() => expect(fake.state().pairs).toMatchObject([{ fromId: "server_a", toId: "server_b", alias: "db", command: "pg_dump shop", onlyFrom: "203.0.113.10" }]));
+    expect(await screen.findByText("ssh db, only from 203.0.113.10, only to run pg_dump shop")).toBeTruthy();
+  });
+
+  it("shows on both servers, says when it stopped working, and tests again", async () => {
+    const { fake } = await linked();
+    const { unmount } = render(<Live fake={fake}>{(p) => <Pairs {...p} serverId="server_a" />}</Live>);
+    expect(screen.queryByText("Lets in")).toBeNull();
+    fake.fail("server_c", "unreachable");
+    await pick("Link to staging", "Test");
+    expect(await screen.findByText("It could not sign in.")).toBeTruthy();
+    unmount();
+    render(<Live fake={fake}>{(p) => <Pairs {...p} serverId="server_c" />}</Live>);
+    expect(within(screen.getByRole("region", { name: "Lets in" })).getByText("web-1")).toBeTruthy();
+    fake.fail("server_c", null);
+    await pick("Link from web-1", "Test");
+    expect(await screen.findByText("Works")).toBeTruthy();
+    expect(screen.queryByText("It could not sign in.")).toBeNull();
+  });
+
+  it("removes from either end, and leaves a server that is away for later only at his second word", async () => {
+    const { fake } = await linked();
+    fake.fail("server_a", "unreachable");
+    render(<Live fake={fake}>{(p) => <Pairs {...p} serverId="server_c" />}</Live>);
+    await pick("Link from web-1", "Remove…");
+    const ask = within(await screen.findByRole("alertdialog"));
+    fireEvent.click(ask.getByRole("button", { name: "Remove" }));
+    expect(await ask.findByText(/web-1 did not answer/)).toBeTruthy();
+    fireEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(fake.state().pairs).toHaveLength(1);
+    await pick("Link from web-1", "Remove anyway…");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove anyway" }));
+    await waitFor(() => expect(fake.state().pairs).toHaveLength(0));
+  });
+
+  it("says over a terminal where it can sign in to, and nothing where it can't", () => {
+    const state = sampleServers();
+    const { container, rerender } = render(<LentTo state={state} lends={undefined} />);
+    expect(container.textContent).toBe("");
+    rerender(<LentTo state={state} lends={["server_c", "server_gone"]} />);
+    expect(container.textContent).toBe("Can sign in tostaging");
+  });
+});
+
 describe("Access", () => {
   it("says what Run freely means where he sets it, and keeps his pick only when home took it", async () => {
     const fake = fakeOf();
@@ -199,7 +298,8 @@ describe("an act that waits", () => {
 
   it("one of his own acts has a yes for that act alone, on a server that is free to agents too", async () => {
     const fake = fakeOf();
-    const { id } = fake.state().servers.find((s) => s.access === "free") ?? fake.state().servers[0]!;
+    // one that no other is reached through
+    const { id } = fake.state().servers.find((s) => s.id === "server_b")!;
     await fake.call({ method: "servers.access.set", params: { of: { at: "server", id }, access: "free" }, by: HIM });
     await fake.call({ method: "servers.remove", params: { id }, by: agent("t1") });
     render(<Live fake={fake}>{(p) => <Waits {...p} />}</Live>);

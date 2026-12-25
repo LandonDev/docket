@@ -9,7 +9,7 @@ import { STATUS_COLUMN, StatusMark } from "../../../components/ui/status";
 import { loadToast } from "../../../components/ui/toaster";
 import { cn } from "../../../lib/cn";
 import { ClashDialog } from "./ClashDialog";
-import { copiesInOrder, copiesSum, copyMark, copyName, copyOver, copyRoute, leftWords, percentOf, speedWords, type Copy, type Names } from "./copyWords";
+import { copiesInOrder, copiesSum, copyMark, copyName, copyOver, copyRoute, goesRound, leftWords, percentOf, speedWords, type Copy, type Names } from "./copyWords";
 import type { Computer } from "./desk";
 import { faultOf, type Call } from "./ends";
 import { listShown, seeCopies, watchCopy } from "./watch";
@@ -90,10 +90,13 @@ function CopyLine({ copy, names, onAct, onAnswer }: { copy: Copy; names: Names; 
   const percent = percentOf(copy);
   const moving = copy.state === "running" && !copy.error && percent !== null;
   const mark = copyMark(copy);
+  const round = goesRound(copy);
   return (
     <div role="listitem" data-copy={copy.state} className="group/row grid h-9 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_72px] items-center gap-4 px-3 text-[13px] leading-5 hover:bg-foreground/5 @2xl/copies:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.7fr)_72px_80px]">
       <span className="min-w-0 truncate text-foreground">{name}</span>
-      <span className="hidden min-w-0 truncate text-muted-foreground @2xl/copies:block">{copyRoute(copy, names)}</span>
+      <Tip label={round} disabled={!round}>
+        <span className="hidden min-w-0 truncate text-muted-foreground @2xl/copies:block">{copyRoute(copy, names)}</span>
+      </Tip>
       {moving ? (
         <Tip label={copy.now ? `${percent}%, ${copy.now}` : `${percent}%`}>
           <Progress value={percent} aria-label={`${name}, ${percent}%`} />

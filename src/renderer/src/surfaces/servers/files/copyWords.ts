@@ -21,8 +21,10 @@ export function placeName(place: TransferPlace, { servers, computers }: Names): 
 export const copyName = (t: Copy): string => (t.from.length === 1 ? nameOf(t.from[0]!.file) : `${nameOf(t.from[0]!.file)} and ${t.from.length - 1} more`);
 export function copyRoute(t: Copy, names: Names): string {
   const [from, to] = [placeName(t.from[0]!, names), placeName(t.to, names)];
-  return from === to ? `on ${to}` : `${from} to ${to}`;
+  return from === to ? `on ${to}` : `${from} to ${to}${goesRound(t) ? ", through Docket" : ""}`;
 }
+/** Two servers that do not reach each other: the bytes come through here. A small file always does, and says nothing. */
+export const goesRound = (t: Copy): string | null => (t.route === "through" && t.routeWhy) || null;
 export const copyLive = (t: Copy): boolean => t.state === "running" || t.state === "queued" || t.state === "waiting";
 export const copyOver = (t: Copy): boolean => t.state === "done" || t.state === "failed" || t.state === "stopped";
 

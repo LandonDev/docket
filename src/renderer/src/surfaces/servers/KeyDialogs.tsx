@@ -4,7 +4,7 @@ import type { ServerKey } from "@shared/contract-servers";
 import { placesOfKey } from "@shared/servers/rules";
 import { confirmAction, DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { CheckRow, Field, FieldRow } from "../../chrome/DialogField";
-import { Check, Copy } from "../../chrome/icons";
+import { Check, Copy, X } from "../../chrome/icons";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { ChoiceSelect } from "../../components/choice-select";
 import { ChoiceToggle } from "../../components/choice-toggle";
@@ -18,6 +18,7 @@ import { SwapIcon } from "../../motion/IconSwap";
 import { INSTALL_WORDS, installOn, Places, REPLACE_WORDS, ServerPicker, settled, withPlace, type Place } from "./installs";
 import type { ServersPartProps } from "./parts";
 import { codeOf, computerName, countOf, lineOf } from "./said";
+import { takeOff } from "./takeOff";
 
 type Shared = Pick<ServersPartProps, "env" | "state" | "call"> & { onClose: () => void };
 const QUIET_DELETE = "text-muted-foreground hover:text-destructive";
@@ -316,9 +317,14 @@ function Facts({ keyRow: key, state, call, busy, setBusy, onStep, onClose }: Sha
         >
           <ul className="max-h-52 overflow-x-hidden overflow-y-auto">
             {at.map((s) => (
-              <li key={s.id} className="flex h-8 min-w-0 items-center justify-between gap-3 text-[13px] leading-5">
-                <span className="min-w-0 truncate text-foreground">{s.name}</span>
+              <li key={s.id} className="flex h-8 min-w-0 items-center gap-1 text-[13px] leading-5">
+                <span className="min-w-0 flex-1 truncate text-foreground">{s.name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{s.host}</span>
+                <Tip label="Take off…">
+                  <Button size="icon-xs" variant="ghost" className="text-muted-foreground hover:text-destructive" disabled={busy} aria-label={`Take it off ${s.name}`} onClick={() => void takeOff(call, key, s)}>
+                    <X />
+                  </Button>
+                </Tip>
               </li>
             ))}
           </ul>

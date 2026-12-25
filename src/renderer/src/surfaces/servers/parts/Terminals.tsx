@@ -8,6 +8,7 @@ import { serverTerminals } from "../../../lib/serverTerminals";
 import { shortcutFor } from "../../../lib/settings";
 import { SERVER_DRAG } from "../../../lib/threadServers";
 import { Sash } from "../../paneChrome";
+import { LentTo } from "../LentTo";
 import { ServerTerminal, TerminalVerb } from "../ServerTerminal";
 import { placesOf, panesOf, tabOf, type Pane, type Rect, type Side, type TerminalTab } from "../layout";
 import { page, pageStore, usePage } from "../tabs";
@@ -108,7 +109,8 @@ export function TerminalPanes({ env, state, tab, shown, caret }: { env: string; 
         {panes.map(({ pane, rect }) => {
           const focused = pane.id === tab.focus;
           const name = paneName(state, pane);
-          const agent = !!state.terminals.find((t) => t.id === pane.terminalId)?.sessionId;
+          const row = state.terminals.find((t) => t.id === pane.terminalId);
+          const agent = !!row?.sessionId;
           return (
             <section key={pane.id} aria-label={name} data-pane={pane.id} className="absolute flex min-h-0 min-w-0 flex-col" style={boxOf(rect)} onPointerDown={() => page.focus(pane.id)}>
               {several ? (
@@ -124,6 +126,7 @@ export function TerminalPanes({ env, state, tab, shown, caret }: { env: string; 
                   </Tip>
                 </div>
               ) : null}
+              {row?.state === "open" ? <LentTo state={state} lends={row.lends} /> : null}
               <PaneBody env={env} state={state} pane={pane} shown={shown} focus={shown && focused && caret} cast={cast} />
             </section>
           );

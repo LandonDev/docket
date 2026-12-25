@@ -6,10 +6,10 @@
  *
  * Four throwaway sshds, the Servers service in a process of its own, and the app's own screens in headless Chrome. It
  * makes a key and puts it on three servers with one out of reach, replaces it the same way, tries to delete a last way
- * in, answers an agent's asks, meets a changed host key and finds all of it in the record. Each act is checked on the
+ * in, takes a key off one server, links two servers, lends a key to a terminal, answers an agent's asks, meets a changed host key and finds all of it in the record. Each act is checked on the
  * server itself. With `--shots` it writes a picture of each, wide and narrow, light and dark. Exits 1 when a step fails.
  */
-import { fork, type ChildProcess } from 'node:child_process'
+import { execFile, fork, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -34,6 +34,7 @@ const check = (what: string, ok: boolean, seen: unknown = ''): void => {
   console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}${ok ? '' : `: ${JSON.stringify(seen)}`}`)
   if (!ok) failed.push(what)
 }
+const pairNow = (pairs: ServersState['pairs']): ServersState['pairs'][number] | undefined => pairs.find((p) => p.alias === 'db')
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 function run(args: string[]): Promise<{ port: number; ids: Record<string, string> }> {
@@ -184,6 +185,80 @@ try {
   await shot('group-jobs', { narrow: false })
   await press('Save')
   await until('the job', async () => (await state()).groups[0]!.jobs?.join() === 'shop')
+
+  // ── a key off one server ────────────────────────────────────────────────
+  const holds = (name: (typeof names)[number], publicKey: string): boolean => sshds[name].allowed().some((l) => l.includes(publicKey.split(' ')[1]!))
+  const spare = await call<{ id: string; publicKey: string }>('servers.keys.make', { name: 'Spare', kind: 'ed25519' })
+  await call('servers.keys.install', { id: spare.id, serverId: ids['web-1'], use: false })
+  check('the spare key is on web-1', holds('web-1', spare.publicKey))
+  await show('server', ids['web-1'])
+  await press('Take Spare off')
+  await shot('key-off', { narrow: false })
+  await press('Take off')
+  await until('the key to go', async () => !holds('web-1', spare.publicKey))
+  check('one key came off web-1, and the one it signs in with stays', holds('web-1', next.publicKey))
+  await until('its row to go', async () => !(await text()).includes('Spare'))
+
+  // ── links between servers ───────────────────────────────────────────────
+  // its settings are named, for the system's home is not the test's
+  const over = (alias: string, ...command: string[]): Promise<string> => new Promise((r) => execFile('ssh', ['-F', join(sshds['web-1'].home, '.ssh/config'), '-o', 'BatchMode=yes', alias, ...command], { env: { PATH: process.env.PATH, HOME: sshds['web-1'].home }, timeout: 15_000 }, (err, out) => r(err ? 'refused' : out.trim())))
+  await press('Link…')
+  await wait(300)
+  await shot('link-new')
+  await page(`proof.fill('Command', 'DB')`)
+  await says('Small letters, digits and dashes')
+  await shot('link-wrong', { narrow: false, dark: false })
+  await page(`proof.fill('Command', 'db')`)
+  await press('Link')
+  await wait(100)
+  await shot('link-making', { narrow: false, dark: false })
+  await says('ssh db')
+  await until('the link', async () => (await state()).pairs[0]?.state === 'ready')
+  check('web-1 signs in to the other with one word', (await over('db', 'echo in')) === 'in', (await state()).pairs)
+  const linked = await state()
+  const linkedTo = linked.servers.find((x) => x.id === pairNow(linked.pairs)!.toId)!.name as (typeof names)[number]
+  await call('servers.pairs.add', { fromId: ids['web-1'], toId: ids.nas, onlyFrom: true, command: 'tar -cf - /srv/backups' })
+  await call('servers.pairs.add', { fromId: ids['web-2'], toId: ids['web-1'] })
+  await says('Lets in')
+  await shot('links')
+  await press(`Link to ${linkedTo}`)
+  await wait(200)
+  await shot('link-menu', { narrow: false, dark: false })
+  await press('Test')
+  await says('Works')
+  await shot('link-works', { narrow: false, dark: false })
+  // someone takes the key off by hand
+  const mine = sshds[linkedTo].allowed()
+  writeFileSync(join(sshds[linkedTo].home, '.ssh/authorized_keys'), mine.filter((l) => !l.includes('docket-web-1-to-')).join('\n') + '\n')
+  await press(`Link to ${linkedTo}`)
+  await press('Test')
+  await until('the link to fail', async () => pairNow((await state()).pairs)!.state === 'failed')
+  await wait(300)
+  await shot('link-failed')
+  await show('server', ids[linkedTo])
+  await says('Lets in')
+  await shot('link-other-end', { narrow: false, dark: false })
+  await press('Link from web-1')
+  await press('Remove…')
+  await shot('link-remove', { narrow: false, dark: false })
+  await press('Remove')
+  await until('the link to go', async () => !(await state()).pairs.some((p) => p.toId === ids[linkedTo]))
+  check('its key and its name are gone from web-1', !existsSync(join(sshds['web-1'].home, '.ssh/docket-db')) && (await over('db', 'true')) === 'refused')
+
+  // ── a key lent to a terminal ────────────────────────────────────────────
+  await size(1280, 800)
+  await show('place')
+  await page(`proof.place.ask({ is: 'lend', serverId: ${JSON.stringify(ids['web-1'])} })`)
+  await says('Can sign in to, while it is open')
+  await page(`proof.tick('nas')`)
+  await page(`proof.tick('web-2')`)
+  await shot('lend', { narrow: false })
+  await press('Open')
+  await until('the terminal', async () => (await state()).terminals.some((t) => t.lends?.length === 2))
+  await says('Can sign in to')
+  await wait(500)
+  await shot('lent', { narrow: false })
+  await size(1000)
 
   // ── an agent asks ───────────────────────────────────────────────────────
   const agent = (jobs: string[], sessionId = 't1') => ({ who: 'agent', sessionId, jobs })
