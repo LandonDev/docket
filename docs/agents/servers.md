@@ -6,6 +6,7 @@ threads work on them while he watches. The name is **Servers**: "Computers" are 
 **Built (2026-12-24):** the shape alone. The contract (`src/shared/contract-servers.ts`), the rules, the bytes and the
 private protocol (`src/shared/servers/`), the socket both ends speak over (`src/main/servers/door.ts`,
 `src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
+The keys (section 2) are built too: kept, made, installed, replaced, on test servers alone, since no service runs yet.
 **Not built:** everything a person can see or use. `servers.state` answers `absent`, every other call is refused with
 "Servers is not set up on this computer.", threads are listed no tool, and no page is reachable.
 
@@ -69,7 +70,7 @@ crypto. `scripts/shippedDeps.test.ts` holds it.
 | Program | `/usr/bin/node` on a file root owns, under `/usr/local/lib/docket-servers/` | Docket's own program with the flag `--docket-servers`: the packaged app refuses to run as plain Node (`electronFuses.runAsNode: false`), and only Docket's own signature opens its Keychain item quietly |
 | Its folder | `/var/lib/docket-servers`, 0700 | `<userData>/servers/`, 0700 |
 | Its socket | `/run/docket-servers/service.sock`, 0660, group `agents` | `<userData>/servers/service.sock`, 0600 (the temp folder when that path passes 100 bytes); a named pipe on Windows |
-| Keys sealed by | the folder's owner: no other user but root reads it | the Keychain, or DPAPI, through `safeStorage` (as `src/main/aliax/vaultMode.ts` has it) |
+| Keys sealed by | a key file in that folder: no other user but root reads it | the same file, itself sealed by the Keychain, or DPAPI, through `safeStorage` |
 
 An isolated copy (`TEMP_CODE_USER_DATA`) has a service of its own in its own folder, and never opens the installed one's
 socket.
@@ -256,14 +257,15 @@ In the service's own SQLite file, `servers.db`, in its folder. A part makes only
 | `waits` | a wait with its whole call, so an allow after a restart still runs it | engine |
 | `runs`, `run_output` | commands and the last 4 MiB of each one's output | engine |
 | `record` | who, what, where, how it ended; added to, never edited; 100,000 rows | engine |
-| `keys`, `key_installs`, `secrets` | public halves; where each is installed; sealed bytes by ref | keys |
+| `keys`, `key_installs`, `secrets` | public halves; where each is installed, and whether Docket wrote the line; sealed bytes by ref | keys |
 | `terminals` | what was open, for tmux and for the list after a restart | terminals |
 | `transfers`, `transfer_files` | each transfer and how far each file is | files |
 | `pairs` | links between servers | pairs |
 | `web` | web apps left open | web |
 
 The box's backup covers `/srv/agents`, `/srv/prod` and `/etc`, so `/var/lib/docket-servers` must be added to it when the
-stage is written. Without that, the box's loss loses every key.
+stage is written. Without that, the box's loss loses every key
+("If the box is lost", under section 2).
 
 ## The tools
 
@@ -340,17 +342,83 @@ Files: `src/main/servers/engine/`, `src/main/serversServiceProcess.ts` (the entr
 `electron.vite.config.ts` (`MAIN_INPUTS`, one file, nothing external), `scripts/box/86-docket-servers.sh`,
 `scripts/box/restic-backup.sh`.
 Builds `ServiceCtx`: the database, `change` and its pushes, `judge` before every handler, waits, the record,
-`connect` over ssh2, `grant` and `join`, `openDoor`. Its part: the list, tests, commands, waits. A `SecretStore` over
-plain 0600 files for the box; the sealed one is 2's. Until 13 lands, a server with `by: 'openssh'` says
+`connect` over ssh2, `grant` and `join`, `openDoor`. Its part: the list, tests, commands, waits. Its `secrets` is
+2's `openSecretStore`, and `connect` signs in by 2's `loginSteps`. Until 13 lands, a server with `by: 'openssh'` says
 `needs-openssh`.
 
 ### 2. Keys
 
-Files: `src/main/servers/keys/`.
-Make (Ed25519, or RSA 4096 for old servers), import with a passphrase, install (append one line to `authorized_keys`
-with the right modes, never rewrite the file), prove by signing in with it, replace, remove, typed secrets, and the
-sealed `SecretStore` for a Mac and a PC. Replace proves the new key on a server before it takes the old one off there.
-Buffers that held a secret are zeroed.
+Files: `src/main/servers/keys/`. Built 2026-12-24, and tested on real sshds and on a server that takes a password.
+
+**What the engine calls.** `openSecretStore({db, dir, protection})` answers `ServiceCtx.secrets` on every computer, with
+`boxProtection(dir)` on the box and `safeStorageProtection(safeStorage)` on a Mac or a PC: the process's entry hands
+Electron's `safeStorage` in, since nothing here imports Electron. `loginSteps(svc, server)` is ssh2's `authHandler`;
+call `done()` once signed in, and `failure(err)` for our words when an error is about the login. An error of level
+`agent` is none: ssh2 goes on to the next way. This part writes its own tables, so `change({keys})` only pushes; it sets
+`auth` and `hasPassword` of a server through `change({servers})`. `servers.remove` and a move must call
+`secrets.delete('server:<id>')`. `host_keys` and `servers.hostKey.accept` are the engine's.
+
+**At rest** (`secretStore.ts`). Each secret is a row of `secrets`, sealed with AES-256-GCM under a random key in a file
+beside the database, `seal-<time>-<hex>.key`, 0600. On the box the folder guards that file: the store refuses unless the
+process is the user `docket-servers` and its folder is 0700. On a Mac or a PC the Keychain or DPAPI seals the file too.
+Where the protection is missing nothing is kept, and the words say why; there is no weaker way. A row moved to another
+name does not open. A key file that no longer opens stays where it is, and a new one is made beside it. A password typed
+with `keep: false` stays in memory until one sign-in has used it; a passphrase, until the service ends.
+
+**No private key comes out.** There is no export: no call answers one, and his press changes nothing. To use a key
+elsewhere he makes it elsewhere and imports it.
+
+**Signing in** (`signIn.ts`): the server's key, then the computer's SSH agent, then the password, given as a password or
+as the answer to a server that asks for it as a question. Only three of the agent's keys are offered, since a server
+ends a sign-in after six tries. The password is read only when its turn comes. The box's service user has no agent. A
+key that needs a passphrase is opened once and held in memory, as an SSH agent does.
+
+**The list of keys on a server** (`authorizedKeys.ts`). One script for `sh -s`, sent on stdin, so the login's own shell
+reads two plain words. It adds one line at the end, never twice, makes `~/.ssh` (0700) and the file (0600) where they are
+missing, and changes no mode that stands. Taking a key out writes the rest beside the file, with its mode, and moves it
+into place; a link is followed. Windows gets the same from PowerShell: an administrator's keys go in
+`%ProgramData%\ssh\administrators_authorized_keys` when sshd's config says so, closed to all but SYSTEM and
+Administrators, anyone else's in their own `.ssh`. Proved on a Windows 11 machine: both users, a file that was not
+there, and PowerShell as sshd's shell. The first change took 3 to 6 s there, for PowerShell to start.
+
+**The proof** (`prove.ts`) is a new connection that signs in with that key alone and takes only the host key already
+kept. The server's shared connection proves nothing: it was opened before.
+
+- **Install** adds the line, proves it, and only then records it. A line that does not work is taken off again.
+- **Replace** goes server by server: add the new one, prove it, switch the server to it, take the old one off, prove
+  the new one again. If that last proof fails, the open connection puts the old line back. A server that fails keeps
+  the old key and says why; the old key goes only when no server is left on it. If no server took the new key, it is
+  dropped and the answer's `key` is the old one. It covers servers that only sign in with the key too (`placesOfKey`,
+  rules.ts), and an agent's call is judged on all of them.
+- **Remove** is refused whole while a server signs in with the key and no other way in works, each tried anew. A server
+  that cannot be reached keeps the public line, and the record says so. A line of an imported key that was there before
+  Docket stays: his own machine may use it.
+- Changes to one login's list take turns, so two at once lose no line.
+
+**No secret elsewhere.** `keys.test.ts` ends with a run of all of it, then searches every file of the service, sshd's
+log, ssh2's debug lines, the console, each push, record, answer and error for the keys, the password and the
+passphrase, as they are, in base64 and in hex. It found the leaks put in on purpose, one in the database, one in an error.
+
+**Not proved:** the Keychain and DPAPI themselves, which the tests replace with a stand-in. The first real run on a Mac
+and a PC must show that a key survives a restart and an update.
+
+#### If the box is lost
+
+What is on it alone: the private keys and saved passwords, the list of servers, access, host keys and the record, all in
+`/var/lib/docket-servers`. What is not lost: the servers, and the public lines on them.
+
+- **With a backup of that folder** (restic, whose password is also in his Mac's Keychain): restore it to the new box,
+  owned by `docket-servers`, 0700, before the service first starts. The database and the `seal-*.key` files belong
+  together: either alone opens nothing. All signs in as before. Whoever holds the backup and its password holds the
+  keys.
+- **Without one** the keys are gone for good. He gets back in by any other way: a password, a key on his own laptop, or
+  his provider's console. Then he adds the server in Docket, types the password, makes a new key and installs it. The
+  old `docket-…` lines in `authorized_keys` open for nobody now and can go.
+- **If the box was stolen or broken into**, replace every key at once: whoever has root on it has them all.
+
+So keep one way in to each server that is not Docket's, such as a key on his laptop. A Mac's folder opens again from a
+backup only with its Keychain; a PC's only for the same Windows user, and not after someone else reset their password.
+Otherwise the store says that what it kept no longer opens, and takes new keys beside it.
 
 ### 3. Host side
 

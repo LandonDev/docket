@@ -325,7 +325,8 @@ Read the file a task touches before changing that subject.
   `setupRefusal`, `afterMove`), wire.ts (`encodeFrame`, `newOutput`, `PieceReader`, `SERVER_STREAM_PATH`), service.ts
   (`SERVICE_PROTOCOL`, `agree`, `ServersService`), words.ts (`ServersError`, `serversErrorOf`), state.ts
   (`applyServers`), fake.ts (`FakeServers`, `sampleServers`). The service: src/main/servers/ (door.ts `openDoor`,
-  parts.ts `PARTS`, `ServiceCtx`, `ServerConnection`). The host: src/main/server/servers/ (host.ts `handleServers`,
+  parts.ts `PARTS`, `ServiceCtx`, `ServerConnection`; keys/: `openSecretStore`, `boxProtection`,
+  `safeStorageProtection`, `loginSteps`, `trySignIn`, `addKey`, `dropKey`). The host: src/main/server/servers/ (host.ts `handleServers`,
   client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `serverTools`; the bridge's `TEMP_CODE_SERVERS`).
   Screens: src/renderer/src/surfaces/servers/ (parts.ts `SERVERS_PARTS`, canvas.ts, canvas kind `terminal`). Tests:
   scripts/lib/testSshd.ts (`startTestSshd`, `delayProxy`); ssh2's native parts stay off by package.json `trustedDependencies`.
