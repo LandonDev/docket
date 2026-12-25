@@ -9,6 +9,8 @@ out
 scripts/.out/
 
 .claude/settings.local.json
+# Agents' worktrees. Their grep reads this file and not .git/info/exclude, where Claude Code names the folder.
+.claude/worktrees/
 *.tsbuildinfo
 resources/native/appshot-helper
 resources/native/tc-computer
