@@ -239,9 +239,12 @@ final class ServersTests: XCTestCase {
         press(app, "key-up")
         press(app, "key-up")
         check("Up brings the last commands", until { self.screen(id).trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("tail -f access.log") }, screen(id).suffix(200))
-        press(app, "key-esc")
+        // Ctrl and U clear the line; Esc after it, since a shell joins Esc to the key that follows
         press(app, "key-ctrl")
         type(app, "u")
+        press(app, "key-esc")
+        press(app, "key-ctrl")
+        type(app, "c")
 
         press(app, "key-keyboard")
         check("the keyboard goes, and the shell takes its room", until { self.cells(id)[1] > held[1] + 4 }, cells(id))
@@ -605,7 +608,8 @@ final class ServersTests: XCTestCase {
         check("pad: turned, the shell is refitted", until { self.cells(id) != wide }, cells(id))
         shot("81-turned", settle: 1.2)
         XCUIDevice.shared.orientation = .landscapeLeft
-        check("pad: turned back, it is as it was", until { self.cells(id) == wide }, cells(id))
+        // the software keyboard may stand there now, so the width alone
+        check("pad: turned back, it is as wide as it was", until { self.cells(id)[0] == wide[0] }, "\(cells(id)) for \(wide)")
 
         press(app, "server-row-db-1")
         call("servers.run", ["serverId": db, "command": "df -h"], thread: "backup")

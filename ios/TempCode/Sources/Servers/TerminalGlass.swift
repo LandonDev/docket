@@ -60,6 +60,38 @@ final class TerminalSheet: SwiftTerm.TerminalView {
 
     override func bell(source: SwiftTerm.Terminal) {}
 
+    /// The caret stands still, whatever a program asks: SwiftTerm's blink is an endless animation that starts itself
+    /// again at once where it cannot run, and then the app is never at rest.
+    override func cursorStyleChanged(source: SwiftTerm.Terminal, newStyle: CursorStyle) {
+        let steady: CursorStyle = switch newStyle {
+        case .blinkBar: .steadyBar
+        case .blinkBlock: .steadyBlock
+        case .blinkUnderline: .steadyUnderline
+        default: newStyle
+        }
+        super.cursorStyleChanged(source: source, newStyle: steady)
+    }
+
+    // MARK: - a keyboard that is attached
+
+    /// Return and the arrows up and down are key commands of the app's too (its lists'), and a view's own come first.
+    private static let ours = ["\r", UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map { input in
+        let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(typed))
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+
+    override var keyCommands: [UIKeyCommand]? { mine && markedTextRange == nil ? Self.ours : super.keyCommands }
+
+    @objc private func typed(_ command: UIKeyCommand) {
+        let application = getTerminal().applicationCursor
+        switch command.input {
+        case UIKeyCommand.inputUpArrow: type(TerminalKey.up.bytes(application: application))
+        case UIKeyCommand.inputDownArrow: type(TerminalKey.down.bytes(application: application))
+        default: type(Data(returnByteSequence))
+        }
+    }
+
     override func mouseModeChanged(source: SwiftTerm.Terminal) {
         super.mouseModeChanged(source: source)
         mouse()
@@ -77,7 +109,7 @@ final class TerminalSheet: SwiftTerm.TerminalView {
 final class TerminalGlass: UIView, TerminalSink, TerminalViewDelegate, UIGestureRecognizerDelegate {
     let terminalId: String
     private(set) var stream: TerminalStream?
-    private let sheet = TerminalSheet(frame: .zero, options: TerminalOptions(cursorStyle: .blinkBar, scrollback: 5000, enableSixelReported: false, kittyImageCacheLimitBytes: 8 * 1024 * 1024))
+    private let sheet = TerminalSheet(frame: .zero, options: TerminalOptions(cursorStyle: .steadyBar, scrollback: 5000, enableSixelReported: false, kittyImageCacheLimitBytes: 8 * 1024 * 1024))
     private let pan = UIScrollView()
     /// It holds nothing of this terminal yet.
     private var blank = true
