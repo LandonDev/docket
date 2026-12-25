@@ -1,6 +1,7 @@
 import * as inspector from 'node:inspector'
 import { createServer } from 'node:net'
 import { Worker } from 'node:worker_threads'
+import { nameThreadLine } from './threadName.ts'
 
 /**
  * What the main thread waits in while its loop is blocked (Linux): a worker
@@ -25,11 +26,13 @@ import { Worker } from 'node:worker_threads'
  * argument named by its path, its wait). On the box's service alone (headless,
  * started by systemd, which starts it again) it then writes a last line at
  * 120 s and kills the process, so the threads resume. A desktop app only
- * writes. A block is timed by the worker's own monotonic clock: when that
- * clock or the wall clock jumps between two of its looks (the machine slept,
- * or the whole process was stopped: SIGSTOP, a debugger), the block is
- * counted from after the jump; a debugger attached before a block began stops
- * the watchdog for that block.
+ * writes. Beside the first line and the last goes a `loop-threads` line: what
+ * the process's other threads do, since the main thread may be waiting for one
+ * of them (on 2026-12-25 for two minutes, and nothing said which). A block is
+ * timed by the worker's own monotonic clock: when that clock or the wall clock
+ * jumps between two of its looks (the machine slept, or the whole process was
+ * stopped: SIGSTOP, a debugger), the block is counted from after the jump; a
+ * debugger attached before a block began stops the watchdog for that block.
  */
 
 /** x86_64 syscall numbers the loop may wait in. */
@@ -37,7 +40,7 @@ export const SYSCALLS: Record<number, string> = {
   0: 'read', 1: 'write', 2: 'open', 3: 'close', 4: 'stat', 5: 'fstat', 6: 'lstat', 7: 'poll', 8: 'lseek',
   17: 'pread64', 18: 'pwrite64', 19: 'readv', 20: 'writev', 61: 'wait4', 74: 'fsync', 75: 'fdatasync', 76: 'truncate',
   77: 'ftruncate', 82: 'rename', 83: 'mkdir', 84: 'rmdir', 87: 'unlink', 202: 'futex', 217: 'getdents64', 232: 'epoll_wait',
-  257: 'openat', 262: 'newfstatat', 263: 'unlinkat', 264: 'renameat', 281: 'epoll_pwait', 285: 'fallocate', 316: 'renameat2', 332: 'statx'
+  230: 'clock_nanosleep', 247: 'waitid', 257: 'openat', 262: 'newfstatat', 263: 'unlinkat', 264: 'renameat', 281: 'epoll_pwait', 285: 'fallocate', 316: 'renameat2', 332: 'statx'
 }
 
 /** One /proc sample as a name: the syscall and its kernel wait, or JavaScript when running. */
@@ -116,16 +119,22 @@ export function watchdogFor(o: { prodData: boolean; headless: boolean; env: Reco
 /** Syscalls whose first argument is a file descriptor: the stuck line names the file it is. */
 const FD_SYSCALLS = [0, 1, 3, 5, 8, 16, 17, 18, 19, 20, 72, 73, 74, 75, 77, 217, 232, 281, 285]
 
+/** Where a thread with nothing to do sleeps: such threads are counted, not told one by one. (Not `clock_nanosleep`: a
+ *  worker is there while SQLite waits for another's lock.) */
+const IDLE_CALLS = ['epoll_wait', 'epoll_pwait', 'futex', 'poll']
+/** The longest `loop-threads` line, in letters. */
+const MAX_THREADS_LINE = 1_500
+
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
-const { readFileSync, readlinkSync, appendFileSync } = require('node:fs')
-const { beat, pid, lateMs, sampleMs, maxSamples, watchdog, jumpMs, syscalls, fdSyscalls, runningWaitMs } = workerData
+const { readFileSync, readdirSync, readlinkSync, appendFileSync } = require('node:fs')
+const { beat, pid, lateMs, sampleMs, maxSamples, watchdog, jumpMs, syscalls, fdSyscalls, runningWaitMs, idleCalls, maxThreadsLine } = workerData
 // The marks of one block, in order: a line, a retry for a stack, the end.
 const marks = watchdog ? [...watchdog.stackAt.map((at) => ({ at, kind: 'line' })), ...watchdog.retryAt.map((at) => ({ at, kind: 'retry' })), ...(watchdog.kill ? [{ at: watchdog.killAt, kind: 'kill' }] : [])].sort((a, b) => a.at - b.at) : []
 const linux = process.platform === 'linux'
 const at = new Float64Array(beat)
-const base = '/proc/' + pid + '/task/' + pid + '/'
-const read = (f) => { try { return readFileSync(base + f, 'utf8') } catch { return '' } }
+const tasks = '/proc/' + pid + '/task/'
+const read = (f, tid = pid) => { try { return readFileSync(tasks + tid + '/' + f, 'utf8') } catch { return '' } }
 let since = 0
 let samples = []
 // The watchdog's own count of one unbroken block, on this thread's clocks.
@@ -161,6 +170,45 @@ function kernel() {
     } else call += '(' + parts.slice(1, 3).join(', ') + ')'
   }
   return 'kernel: state=' + state + ' (' + (STATES[state] || '?') + ') ' + call + (wchan && wchan !== '0' ? ' wait=' + wchan : '')
+}
+// What the process's other threads do, in one line: a thread that runs, is held in a call (a disk, a lock of a file) or
+// has a child process of its own (a worker in spawnSync sleeps where an idle one does) by itself, the one that has used the most processor first; then the ones asleep where an idle thread sleeps, alike
+// ones counted together, named ones (threadName.ts) first. Only the kernel's words and the threads' own names: no
+// argument, path or fd. The files of /proc are read by this thread, so it waits for nobody.
+function threads() {
+  const kept = readlinkSync('/proc/thread-self').split('/').pop()
+  const plain = read('comm').trim()
+  const held = []
+  const idle = new Map()
+  for (const tid of readdirSync(tasks)) {
+    if (tid === String(pid) || tid === kept) continue
+    const stat = read('stat', tid)
+    if (!stat) continue // it ended since
+    const comm = stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')')).replace(/[^\\w.:-]/g, '_')
+    const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    const raw = read('syscall', tid).trim()
+    const nr = raw.split(' ')[0]
+    const wchan = read('wchan', tid).trim()
+    const call = raw === 'running' || !raw ? '' : ' ' + (syscalls[nr] || 'syscall ' + nr)
+    const does = f[0] + call + (wchan && wchan !== '0' ? ' ' + wchan : '')
+    // The processor it has used, at 100 ticks a second: far more at the last line than at the first is the thread at work.
+    const cpu = (Number(f[11]) + Number(f[12])) / 100
+    const children = read('children', tid).trim().split(' ').filter(Boolean).length
+    if (f[0] === 'S' && !children && idleCalls.includes(syscalls[nr])) {
+      const key = comm + ' ' + does
+      const same = idle.get(key) || { n: 0, named: comm !== plain, key }
+      same.n++
+      idle.set(key, same)
+    } else held.push({ cpu, text: comm + ' ' + tid + ' ' + does + (children ? ' children ' + children : '') + ' cpu ' + cpu.toFixed(1) + 's' })
+  }
+  const parts = [
+    ...held.sort((a, b) => b.cpu - a.cpu).map((t) => t.text),
+    ...[...idle.values()].sort((a, b) => b.named - a.named || b.n - a.n).map((t) => 'idle ' + t.n + ' ' + t.key)
+  ]
+  let text = ''
+  let n = 0
+  for (; n < parts.length && text.length + parts[n].length < maxThreadsLine; n++) text += (n ? '; ' : '') + parts[n]
+  return held.length + ' at work or held: ' + text + (n < parts.length ? '; and ' + (parts.length - n) + ' more' : '')
 }
 const name = (f, urls) => (f.functionName || '(anonymous)') + ' (' + ((f.url || urls.get(f.location.scriptId) || '').split('/').pop() || '?') + ':' + (f.location.lineNumber + 1) + ':' + ((f.location.columnNumber || 0) + 1) + ')'
 // The main thread's JavaScript stack: the inspector's own socket pauses a thread that runs JavaScript (a message
@@ -223,7 +271,8 @@ async function stuck(mark) {
     if (mark.kind === 'retry' && named) return
     const last = mark.kind === 'kill'
     const head = 'loop-stuck ' + Math.round(mark.at / 1000) + 's '
-    const tail = ', block from ' + new Date(since).toISOString() + (last ? ', ending the process for systemd to start it again' : '')
+    const from = ', block from ' + new Date(since).toISOString()
+    const tail = from + (last ? ', ending the process for systemd to start it again' : '')
     // A thread in a syscall is no thread to pause: the kernel's word alone, and no port opened.
     const inJs = await running()
     const frames = inJs ? await stack() : null
@@ -231,6 +280,7 @@ async function stuck(mark) {
       named = true
       line(head + 'in JavaScript' + tail + ': ' + frames)
     } else if (mark.kind !== 'retry') line(head + 'not in JavaScript' + (inJs ? ' (no pause in 2 s)' : '') + tail + ': ' + kernel())
+    if (linux && (last || mark === marks[0])) try { line('loop-threads ' + Math.round(mark.at / 1000) + 's' + from + ', ' + threads()) } catch {}
     if (last) process.kill(pid, 'SIGKILL')
   } finally {
     busy = false
@@ -286,7 +336,7 @@ export function startLoopWatch(log: (line: string) => void, o: { lateMs?: number
   timer.unref()
   let worker: Worker
   try {
-    worker = new Worker(WORKER_SOURCE, {
+    worker = new Worker(nameThreadLine('loop-watch') + WORKER_SOURCE, {
       eval: true,
       workerData: {
         beat,
@@ -298,6 +348,8 @@ export function startLoopWatch(log: (line: string) => void, o: { lateMs?: number
         syscalls: SYSCALLS,
         fdSyscalls: FD_SYSCALLS,
         runningWaitMs: RUNNING_WAIT_MS,
+        idleCalls: IDLE_CALLS,
+        maxThreadsLine: MAX_THREADS_LINE,
         watchdog: dog ? { file: dog.file, kill: dog.kill, stackAt: [...(dog.stackAtMs ?? STUCK_STACK_AT_MS)], retryAt: [...(dog.retryAtMs ?? STUCK_RETRY_AT_MS)], killAt: dog.killAtMs ?? STUCK_KILL_AT_MS } : null
       }
     })

@@ -25,6 +25,7 @@ import { Worker } from 'node:worker_threads'
 import type { DatabaseSync } from 'node:sqlite'
 import { coldPathFor } from './db'
 import { recordCheckpoint, recordReaderWait } from './stalls'
+import { nameThreadLine } from './threadName'
 
 /** The writer never checkpoints while the worker is up: an inline checkpoint
  *  copies every waiting frame into the file and fsyncs it on the loop. Until
@@ -178,7 +179,7 @@ export function startCheckpointWorker(
   const onCheckpoint = options.onCheckpoint ?? recordCheckpoint
   let worker: Worker
   try {
-    worker = new Worker(CHECKPOINT_WORKER_SOURCE, {
+    worker = new Worker(nameThreadLine('checkpoint') + CHECKPOINT_WORKER_SOURCE, {
       eval: true,
       workerData: {
         file: path,
@@ -458,7 +459,7 @@ export class EventReader {
     }
     let worker: Worker
     try {
-      worker = new Worker(READER_WORKER_SOURCE, {
+      worker = new Worker(nameThreadLine('reader') + READER_WORKER_SOURCE, {
         eval: true,
         workerData: { file: this.path, cold: coldPathFor(this.path), cacheSize: this.options.cacheSize ?? 20 }
       })

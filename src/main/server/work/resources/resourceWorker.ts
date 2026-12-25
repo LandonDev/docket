@@ -1,4 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads'
+import { nameThread } from '../../threadName.ts'
 import { unpackBoard } from './boardFile.ts'
 import { packPage, packPictures, unpackPage } from './pageFile.ts'
 import { zipRun } from './runFile.ts'
@@ -7,6 +8,7 @@ import type { ArchiveJob } from './archiveJobs'
 
 // One job. Never accept a path or a module name from the sender.
 const job: ArchiveJob = workerData
+nameThread('resource-job')
 try {
   switch (job.kind) {
     case 'page': {

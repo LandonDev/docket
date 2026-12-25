@@ -1,4 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads'
+import { nameThread } from '../threadName'
 import { serveMemoryWalk } from './memoryWalk'
 
 /**
@@ -7,4 +8,5 @@ import { serveMemoryWalk } from './memoryWalk'
  * and the first read of state.json run here, never on the host's loop.
  */
 if (!parentPort) throw new Error('the memory walk runs only as a worker thread')
+nameThread('memory-walk')
 serveMemoryWalk(parentPort, (workerData as { cachePath: string }).cachePath)

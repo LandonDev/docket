@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import { nameThreadLine } from '../../threadName'
 
 /**
  * The Windows VM's 4 fps picture, made off the server's loop (picture.ts `VmPreviews`; docs/agents/work-winvm.md).
@@ -124,7 +125,7 @@ export class ShotWorker {
   }
 
   private start(): Worker {
-    const worker = new Worker(workerSource(), { eval: true })
+    const worker = new Worker(nameThreadLine('vm-shot') + workerSource(), { eval: true })
     worker.unref()
     worker.on('message', (m: { id: number; bgra?: Uint8Array; width?: number; height?: number; error?: string }) => {
       const wait = this.waiting.get(m.id)

@@ -1,4 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads'
+import { nameThread } from '../../server/threadName'
 import { StatsEngine } from './statsEngine'
 import type { StatsReply, StatsRequest, StatsWorkerData } from './statsWire'
 
@@ -10,6 +11,7 @@ import type { StatsReply, StatsRequest, StatsWorkerData } from './statsWire'
  */
 const port = parentPort
 if (!port) throw new Error('statsWorker: no parent port')
+nameThread('stats')
 const post = (reply: StatsReply): void => port.postMessage(reply)
 
 let engine: StatsEngine
