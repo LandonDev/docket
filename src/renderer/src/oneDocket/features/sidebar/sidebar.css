@@ -128,6 +128,14 @@
   text-overflow: ellipsis;
   color: var(--muted-foreground);
 }
+/* Its glyph is in its title's ink, the type's tint and the master's star alike: the tints left in the list are the
+   threads that run or want him. The open row's title is in full ink, so its glyph keeps its own. */
+.local-entry[data-dormant]:not([data-current]) .local-heading > svg:first-child {
+  color: var(--muted-foreground);
+}
+.local-entry[data-dormant][data-offline]:not([data-current]) .local-heading > svg:first-child {
+  color: var(--faint-foreground);
+}
 .local-entry[data-dormant] .local-heading > :is(.local-place, .local-fact, .tabular-nums) {
   font-size: 12px;
   line-height: 16px;
@@ -305,7 +313,8 @@
 .local-batch .local-progress {
   flex: none;
 }
-.local-batch svg {
+/* The fold's chevron alone: a size on the line's spinner would draw its arc off the point it turns about. */
+.local-batch .local-pair > svg {
   width: 14px;
   height: 14px;
 }

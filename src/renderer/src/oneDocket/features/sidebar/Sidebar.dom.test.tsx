@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { unreadByTab, workingByTab, workspaceIdentity } from "../../identity";
@@ -78,6 +80,13 @@ function setup(rows: ActivityRow[], pins: unknown[] = []) {
     results: { getSnapshot: () => result },
   } as unknown as FramePorts;
   return { ports, snap, interest, openThread, navigate, release };
+}
+
+/** The column's own rules, for a test that reads what they do to a row. */
+function columnSheet() {
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = readFileSync(join(__dirname, "sidebar.css"), "utf8");
+  return sheet;
 }
 
 it("releases the former workspace on switch, including host collisions and missing targets", () => {
@@ -709,6 +718,53 @@ it("draws a read thread at rest as one quiet line and keeps the card of every ot
   expect(card("Rested").hasAttribute("data-dormant")).toBe(true);
   expect(card("Rested").textContent).toBe("Rested" + dayTime(300));
   expect(screen.getByText("Rested").className).toContain("font-normal");
+});
+
+it("sizes the chevron of a master's line and never its spinner's arc, which fills the box it turns in", () => {
+  const sheet = columnSheet();
+  const lead = row("Lead", { isMaster: true });
+  const { ports } = setup([lead, row("Child", { master: lead.ref, housed: true })]);
+  render(<Sidebar ports={ports} />);
+  const line = screen.getByRole("button", { name: "Threads in Lead" });
+  expect(getComputedStyle(line.querySelector(".local-pair > svg")!).width).toBe("14px");
+  const spinners = [...document.querySelectorAll("[data-slot=spinner]")];
+  expect(line.contains(spinners[0])).toBe(true);
+  for (const box of spinners) {
+    // Square, the arc in its middle and as large as it, and no size, margin or room of the column's on either.
+    expect(box.className).toMatch(/\bsize-3\b.*\bplace-items-center\b|\bplace-items-center\b.*\bsize-3\b/);
+    const arc = box.firstElementChild!;
+    expect(arc.getAttribute("class")).toBe("size-full");
+    for (const part of [box, arc]) {
+      const style = getComputedStyle(part);
+      for (const each of ["width", "height", "margin-top", "margin-left", "padding-top", "padding-left"]) expect(style.getPropertyValue(each), each).not.toMatch(/[1-9]/);
+    }
+  }
+  sheet.remove();
+});
+
+it("draws a resting row's glyph in its title's ink, and keeps the glyph of every row that runs, wants him or is open", () => {
+  const sheet = columnSheet();
+  const rested = { status: "done", readAt: 300, updatedAt: 200 } as const;
+  const { ports } = setup([
+    row("Runs"),
+    row("Asks", { status: "idle", needsYou: true }),
+    row("Broke", { status: "error", readAt: 300 }),
+    row("News", { status: "done", readAt: 0 }),
+    row("Rested", rested),
+    row("Lead", { ...rested, isMaster: true }),
+    row("Open", rested),
+  ]);
+  saveFinished("sidebar", "code:box:w", true);
+  render(<Sidebar ports={{ ...ports, getRoute: () => ({ ...route, kind: "thread", thread: { host: "box", sessionId: "Open" } }) }} />);
+  const inks = (name: string) => {
+    const title = screen.getByText(name);
+    const glyph = title.closest(".local-heading")!.querySelector(":scope > svg:first-child")!;
+    return [getComputedStyle(glyph).color, getComputedStyle(title).color];
+  };
+  const quiet = "var(--muted-foreground)";
+  for (const name of ["Rested", "Lead"]) expect(inks(name), name).toEqual([quiet, quiet]);
+  for (const name of ["Runs", "Asks", "Broke", "News", "Open"]) expect(inks(name)[0], name).not.toBe(quiet);
+  sheet.remove();
 });
 
 it("keeps a resting master's count, the open row's mark and a LifeOS project's name on one quiet line", () => {

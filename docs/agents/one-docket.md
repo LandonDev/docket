@@ -1146,7 +1146,9 @@ is unread or needs him is not over for this: it keeps its card and its
 fold. The landed count is not on the row: the window's row does not hold
 it, and the board says it.
 
-The open row keeps its name in the full ink. A dormant row and a card
+A dormant row's glyph, the type's or a master's star, takes its name's
+muted ink, so the tints left are the rows that run or ask something.
+The open row keeps its name in the full ink and its glyph's own. A dormant row and a card
 stand 8px further apart where they meet, whichever comes first. Nothing
 here animates. A bar is work under way: a thread that rested short of
 its list says "8 of 9 tasks" with no bar.
