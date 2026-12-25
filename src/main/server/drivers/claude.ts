@@ -243,6 +243,8 @@ export interface StreamState {
    *  the thread in 'watching' as a run_in_background one does: the model was
    *  waiting on it, and its result is still to come. */
   moved: Set<string>
+  /** waits the host is ending (handle.endWait), by tool-use id: the task to stop, and what the call's result says instead */
+  endedWaits: Map<string, { taskId: string; result: string }>
   /** tool-use ids of the calls a task started for in the foreground: null while the open turn still waits on the
    *  call, then when its result came. A task that settles while its call waits, or within a moment of its result
    *  (the CLI says the two in either order), ended as the call did, and the call's own row is its record. One whose
@@ -337,6 +339,7 @@ export function newStreamState(): StreamState {
     ambient: new Set(),
     foreground: new Set(),
     moved: new Set(),
+    endedWaits: new Map(),
     awaited: new Map(),
     since: new Map(),
     touched: new Set(),
@@ -378,13 +381,17 @@ export function whisperInto(
 /** The PostToolUse output that hands the waiting host lines to the model
  *  (every tool, MCP tools too); nothing waiting adds nothing. The result of
  *  a call the host moved to the background for a steer carries the
- *  hand-over first (movedNote). */
-export function whisperHookOutput(state: Pick<StreamState, 'pendingWhispers' | 'moved'> & Partial<Pick<StreamState, 'readWaits'>>, hookInput?: unknown): HookJSONOutput {
+ *  hand-over first (movedNote); a wait the host ended goes with its new
+ *  result (endedWaitResult). */
+export function whisperHookOutput(state: Pick<StreamState, 'pendingWhispers' | 'moved'> & Partial<Pick<StreamState, 'readWaits'>>, hookInput?: unknown, updatedToolOutput: Record<string, unknown> | null = null): HookJSONOutput {
   const lines = [movedNote(state, hookInput), ...state.pendingWhispers.splice(0)].filter((l): l is string => !!l)
   // Every waiting line goes in this hand-over: those sent `untilRead` are read now.
   for (const wait of state.readWaits?.splice(0) ?? []) wait.read(true)
-  if (!lines.length) return { continue: true }
-  return { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: lines.join('\n\n') } }
+  if (!lines.length && !updatedToolOutput) return { continue: true }
+  return {
+    continue: true,
+    hookSpecificOutput: { hookEventName: 'PostToolUse', ...(lines.length ? { additionalContext: lines.join('\n\n') } : {}), ...(updatedToolOutput ? { updatedToolOutput } : {}) }
+  }
 }
 
 /** The hand-over for a call the host moved to the background (STEER_MOVED_NOTE), on that call's own
@@ -399,6 +406,19 @@ export function movedNote(state: Pick<StreamState, 'moved'> & Partial<Pick<Strea
   // The move happened: the turn waits on this call no longer, and its task's end, however soon, is a step of its own.
   state.awaited?.delete(i.tool_use_id)
   return STEER_MOVED_NOTE
+}
+
+/** PostToolUse on a wait the host ended (handle.endWait): what is left of the command is stopped here, before the
+ *  model reads on, so it never wakes the thread later, and its result says what ended in place of the CLI's
+ *  "manually backgrounded by user". Null for any other call, and for a wait that returned by itself after all. */
+export async function endedWaitResult(state: Pick<StreamState, 'endedWaits'>, hookInput: unknown, stop: (taskId: string) => Promise<void>): Promise<Record<string, unknown> | null> {
+  const i = (hookInput ?? {}) as { tool_use_id?: string; tool_response?: { backgroundedByUser?: unknown } | null }
+  const wait = i.tool_use_id ? state.endedWaits.get(i.tool_use_id) : undefined
+  if (!wait || !i.tool_use_id || i.tool_response?.backgroundedByUser !== true) return null
+  state.endedWaits.delete(i.tool_use_id)
+  await stop(wait.taskId).catch(() => undefined)
+  const { backgroundedByUser: _by, backgroundTaskId: _id, backgroundOutputPath: _path, ...response } = i.tool_response as Record<string, unknown>
+  return { ...response, stdout: wait.result }
 }
 
 /** How long after a call's result its task's own settle still counts as the same end. */
@@ -2447,7 +2467,10 @@ export const claudeDriver: HarnessDriver = {
           { matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [baselineHook] },
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])
         ],
-        PostToolUse: postToolUseHooks(bashTailHook, async (hookInput) => whisperHookOutput(state, hookInput)),
+        PostToolUse: postToolUseHooks(bashTailHook, async (hookInput) => {
+          const ended = await endedWaitResult(state, hookInput, (taskId) => q.stopTask(taskId))
+          return whisperHookOutput(state, hookInput, ended)
+        }),
         // Session crons only surface here (see stopHookFor).
         Stop: [{ hooks: [stopHookFor(watchedCtx, state)] }]
       },
@@ -2891,8 +2914,9 @@ export const claudeDriver: HarnessDriver = {
       // model with its notification. The task level arrives before this
       // resolves, so the task is released first.
       async backgroundCall(callId: string): Promise<boolean> {
-        // A call already moved is a background task now: asking again would only undo that.
-        if (dead || disposed || movedCalls.has(callId)) return false
+        // A call already moved is a background task now: asking again would only undo that. A wait the host is
+        // ending returns by itself.
+        if (dead || disposed || movedCalls.has(callId) || state.endedWaits.has(callId)) return false
         releaseMoved(state, callId)
         let moved = false
         try {
@@ -2907,6 +2931,25 @@ export const claudeDriver: HarnessDriver = {
               liveSetChanged(ctx, state, before)
             }
           } else movedCalls.add(callId)
+        }
+        return moved
+      },
+      // The same move, for a command that only waits: its result is ours and the rest of it is stopped
+      // (endedWaitResult). The model alone needs to know, so its task is housekeeping: no row, no hold, no wake.
+      async endWait(callId: string, result: string): Promise<boolean> {
+        const taskId = [...state.known].find(([, info]) => info.callId === callId)?.[0]
+        if (dead || disposed || !taskId || movedCalls.has(callId) || state.moved.has(callId)) return false
+        state.endedWaits.set(callId, { taskId, result })
+        state.ambient.add(taskId)
+        let moved = false
+        try {
+          moved = await q.backgroundTasks(callId)
+        } finally {
+          if (moved) movedCalls.add(callId)
+          else {
+            state.endedWaits.delete(callId)
+            state.ambient.delete(taskId)
+          }
         }
         return moved
       },

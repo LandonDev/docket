@@ -168,6 +168,7 @@
     "script:e2e-money": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-money.ts",
     "script:e2e-steer-ack": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-steer-ack.ts",
     "script:e2e-steer-move": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-steer-move.ts",
+    "script:e2e-wait-end": "bun scripts/e2e-wait-end.ts",
     "script:e2e-stop-steer": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-stop-steer.ts",
     "script:e2e-review": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-review.ts",
     "script:e2e-muse": "bun scripts/bundle-server.ts scripts/e2e-muse.ts && node scripts/.out/e2e-muse.mjs",

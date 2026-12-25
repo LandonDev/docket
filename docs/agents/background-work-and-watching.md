@@ -445,6 +445,29 @@ says what holds it and what ends each hold.
   The whole account, its proof and its limits:
   [docs/box.md](../box.md) "A steer moves the running command to the
   background".
+- A wait ends with its work. A foreground command that only waits (a sleep,
+  or a loop that sleeps, with nothing but reads around it: `readWait` in
+  src/main/server/waitEnd.ts) returns as soon as a background task it waits
+  for ends, since the model reads the harness's word of that end only once
+  the command returns. The task is one the command names (its id, its output
+  file, a log its command writes), or, for a sleep that is no loop, the
+  thread's only running background task (`endsWait`). Left alone: a command
+  that writes, reaches the network, starts a job or is not read whole; a
+  wait that also names a task still running; a loop that names none; a call
+  under 5 s old, until it gets there. A loop has 6 s to see the end itself
+  (`LOOP_GRACE_MS`), so it prints what the model asked for. A task that
+  ended while the model was writing the wait counts; one it was told of
+  before does not. The registry (`endWaits`) asks `DriverHandle.endWait`:
+  claude moves the call with the steer's `query.backgroundTasks`, and in the
+  call's PostToolUse hook (`endedWaitResult`) stops what is left of it and
+  puts the host's words in place of its result: "Docket ended this wait
+  early: background task <id> (<label>) finished", then the last lines of
+  the task's output (`waitEndedNote`, `registry.taskTail`). No
+  `STEER_MOVED_NOTE`: nobody wrote. The wait's own task is marked ambient,
+  so it has no row, holds nothing and wakes nothing. Claude Code only:
+  Codex and Antigravity cannot move a running call, and Muse's move cannot
+  carry a result of ours. Timed by `bun run script:e2e-wait-end` (the real
+  CLI, a stand-in for the model).
 - A wait is a state of the turn, never a transcript row
   (surfaces/agentSteps.ts): while open, `isHiddenTool` hides it and the
   working line says `waitLine` (its `wait` phase, fed by TurnEnd when

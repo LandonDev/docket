@@ -159,8 +159,8 @@ env -u ELECTRON_RUN_AS_NODE \
   [host-load.md](docs/agents/host-load.md), [what-is-running.md](docs/agents/what-is-running.md)
 - **Keep awake** — the Mac's display held awake while threads work.
   [docs/box.md](docs/box.md) "Keep awake"
-- **Background work and watching** — what a thread runs (`busyWith`); a steer
-  backgrounds the command; Stop with a steer waiting; `/compact` queues.
+- **Background work and watching** — `busyWith`; a steer backgrounds the
+  command; a wait ends with its task; Stop beside a steer; `/compact` queues.
   [background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — `merge_branch`: review, then the typecheck and the repo's
   `guards` in the app's own checkout of the commit, then a ref-bound fast-forward. A
