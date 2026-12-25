@@ -28,7 +28,9 @@ const DID: Record<string, string> = {
   'servers.keys.remove': 'Deleted the key',
   'servers.pass.end': 'Ended an allowance',
   'servers.transfers.act': 'Changed a copy',
-  'servers.web.close': 'Closed a web app',
+  'servers.web.save': 'Named a web app',
+  'servers.web.close': 'Closed',
+  'servers.web.remove': 'Removed',
   'servers.import.take': 'Imported',
   'servers.service.restart': 'Restarted Servers',
   connect: 'Signed in as',
@@ -59,7 +61,7 @@ const DO: Record<string, string> = {
   'servers.secret.ask': 'Type the'
 }
 /** Acts whose `what` is only an id of ours, so the words before it say it all. */
-const ALONE = new Set(['servers.pass.end', 'servers.transfers.act', 'servers.web.close', 'servers.service.restart'])
+const ALONE = new Set(['servers.pass.end', 'servers.transfers.act', 'servers.service.restart'])
 const CODE = new Set(['servers.run', 'servers.run.each', 'servers.run.stop', 'servers.terminal.type'])
 const ACCESS: Record<string, string> = { off: 'Off', ask: 'Ask', free: 'Run freely' }
 

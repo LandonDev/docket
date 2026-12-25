@@ -16,6 +16,7 @@ import {
   type ServersMethod,
   type ServersParams,
   type ServersState,
+  type ServerWeb,
   type ServerTerminal,
   type ServerTransfer,
   type ServerWait,
@@ -23,7 +24,9 @@ import {
 } from '../contract-servers'
 import { accessFor, accessOf, afterMove, aliasFor, jobsOf, judge, movesServer, neededBy, passesAfter } from './rules'
 import { SERVICE_FEATURES, SERVICE_PROTOCOL, SERVICE_PROTOCOL_MIN, type MirrorRows, type ServerStream, type ServersService, type ServiceAnswer, type ServiceCall, type ServicePush, type ServiceStreamAsk, type ServiceWelcome, type StreamGrant } from './service'
-import type { StreamFrame, StreamKind } from './wire'
+import { StreamPair } from './streamPair'
+import { DATABASE_PORTS, webClosed, webOpened, webPut } from './web'
+import type { StreamKind } from './wire'
 import { ServersError, type ServersErrorCode } from './words'
 
 /**
@@ -68,45 +71,12 @@ export function realPath(path: string, from = HOME): string {
   return `/${out.join('/')}`
 }
 
-class FakeStream {
-  readonly near: ServerStream
-  readonly far: ServerStream
-  constructor(kind: StreamKind) {
-    const ends = [0, 1].map(() => ({ frame: [] as ((f: StreamFrame) => void)[], close: [] as (() => void)[], held: [] as StreamFrame[] }))
-    let open = true
-    const end = (me: number): ServerStream => ({
-      kind,
-      send: (f) => {
-        if (!open) return true
-        const to = ends[1 - me]
-        // a frame sent before anyone listens is kept for the first listener, as a socket's buffer would
-        if (to.frame.length) for (const fn of to.frame) fn(f)
-        else to.held.push(f)
-        return true
-      },
-      onFrame: (fn) => {
-        ends[me].frame.push(fn)
-        for (const f of ends[me].held.splice(0)) fn(f)
-      },
-      onDrain: () => {},
-      onClose: (fn) => void ends[me].close.push(fn),
-      close: () => {
-        if (!open) return
-        open = false
-        for (const e of ends) for (const fn of e.close) fn()
-      }
-    })
-    this.near = end(0)
-    this.far = end(1)
-  }
-}
-
 interface FakeShell {
   codes: string
   seq: number
   typed: string
   folder: string
-  viewers: Map<string, FakeStream>
+  viewers: Map<string, StreamPair>
 }
 
 export interface FakeOptions {
@@ -233,7 +203,7 @@ export class FakeServers implements ServersService {
   async stream(ask: ServiceStreamAsk): Promise<StreamGrant> {
     if (ask.kind === 'tcp' && !this.rows.web.some((w) => w.id === ask.webId)) throw new ServersError('not-found', { what: 'such web app' })
     return this.grant(ask.kind, () => {
-      const s = new FakeStream(ask.kind)
+      const s = new StreamPair(ask.kind)
       const asked = ask.kind === 'file' ? this.fileAsks.get(ask.ask) : undefined
       if (ask.kind === 'file' && asked) {
         this.fileAsks.delete(ask.ask)
@@ -326,7 +296,7 @@ export class FakeServers implements ServersService {
     if (!this.rows.live.some((l) => l.serverId === serverId && l.state === 'ready')) this.live(serverId, 'ready')
     return server
   }
-  private change<T extends { id: string }>(list: 'servers' | 'groups' | 'keys' | 'pairs' | 'terminals' | 'runs' | 'transfers', id: string, patch: Partial<T>): T {
+  private change<T extends { id: string }>(list: 'servers' | 'groups' | 'keys' | 'pairs' | 'terminals' | 'runs' | 'transfers' | 'web', id: string, patch: Partial<T>): T {
     const rows = this.rows[list] as unknown as T[]
     const row = { ...rows.find((r) => r.id === id)!, ...patch }
     this.put({ [list]: rows.map((r) => (r.id === id ? row : r)) })
@@ -480,7 +450,7 @@ export class FakeServers implements ServersService {
     for (const [stream, v] of this.shell(t.id).viewers) v.near.send({ type: 'driver', mine: t.driver?.who === 'owner' && t.driver.stream === stream, driver: t.driver })
   }
   private watch(terminalId: string, stream: string): ServerStream {
-    const s = new FakeStream('terminal')
+    const s = new StreamPair('terminal')
     const shell = this.shell(terminalId)
     const t = this.openTerminal(terminalId)
     shell.viewers.set(stream, s)
@@ -607,6 +577,7 @@ export class FakeServers implements ServersService {
     'servers.disconnect': ({ id }) => {
       this.server(id)
       for (const t of this.rows.terminals) if (t.serverId === id && t.state === 'open') this.endTerminal(t.id, null, 'You disconnected.')
+      this.put({ web: webClosed(this.rows.web, (w) => w.serverId === id) })
       this.live(id, 'idle')
       return null
     },
@@ -930,13 +901,30 @@ export class FakeServers implements ServersService {
     },
     'servers.web.open': (p, by) => {
       this.connect(p.serverId)
-      const web = { id: this.id('web'), serverId: p.serverId, host: p.host ?? '127.0.0.1', port: p.port, localPort: null, sessionId: by.who === 'agent' ? by.sessionId : (p.sessionId ?? null), openedBy: by, openedAt: this.now() }
-      this.put({ web: [...this.rows.web, web] })
+      const web = webOpened(this.rows.web, p, by, { id: () => this.id('web'), now: this.now(), scheme: DATABASE_PORTS.has(p.port) ? null : 'http' })
+      this.put({ web: webPut(this.rows.web, web) })
       return web
     },
+    'servers.web.save': ({ id, name }) => {
+      const was = this.rows.web.find((w) => w.id === id)
+      if (!was) throw new ServersError('not-found', { what: 'such web app' })
+      return this.change<ServerWeb>('web', id, { name, kept: true })
+    },
     'servers.web.close': ({ id }) => {
+      this.put({ web: webClosed(this.rows.web, (w) => w.id === id) })
+      return null
+    },
+    'servers.web.remove': ({ id }) => {
       this.put({ web: this.rows.web.filter((w) => w.id !== id) })
       return null
+    },
+    'servers.web.ports': ({ serverId }) => {
+      this.connect(serverId)
+      return { ports: [
+        { port: 3000, host: '127.0.0.1', name: 'Next.js dev server', page: true },
+        { port: 5432, host: '127.0.0.1', name: 'PostgreSQL', page: false },
+        { port: 9090, host: '127.0.0.1', name: 'Prometheus', page: true }
+      ] }
     },
     'servers.import.read': () => ({ hosts: [{ configHost: 'old-box', host: '10.0.0.9', port: 22, user: 'root', via: null, keyFiles: ['~/.ssh/id_ed25519'], needsOpenssh: false, have: null }] }),
     'servers.import.take': ({ hosts }, by) => ({ servers: hosts.map((h) => this.handlers['servers.save']({ patch: { name: h, host: h, user: 'root' } }, by) as Server) }),

@@ -342,19 +342,49 @@ export const ServerTransferSchema = z.object({
 })
 export type ServerTransfer = z.infer<typeof ServerTransferSchema>
 
-/** A web app on a server, opened in Docket's browser: this host listens on `localPort` and carries each connection. */
+/** Where an open web app answers: a computer that listens for it on its own 127.0.0.1, at `port`; null while it does not, with why. */
+export const WebSeatSchema = z.object({ env, port: port.nullable(), error: line.nullable() })
+export type WebSeat = z.infer<typeof WebSeatSchema>
+/**
+ * A web app, or any other port, on a server or on a machine that server reaches. While it is `open`, each computer in
+ * `on` listens on its own loopback and every connection goes through the server's one SSH connection (servers/web.ts).
+ */
 export const ServerWebSchema = z.object({
   id,
   serverId: id,
   /** as the server reaches it: 127.0.0.1 unless named */
   host: ServerHostSchema,
   port,
-  localPort: port.nullable(),
+  name: name.nullable(),
+  /** stays in his list while it is closed; one a thread opened goes when it closes */
+  kept: z.boolean(),
+  /** what answered when it was opened; null for a port that is no web page, a database say */
+  scheme: z.enum(['http', 'https']).nullable(),
+  open: z.boolean(),
+  /** the computers that listen for it */
+  on: z.array(env).max(20),
+  /** added by home's host, the service knows nothing of it: where each of `on` listens */
+  at: z.array(WebSeatSchema).max(20),
+  /** why its last connection was not made, while it is open */
+  error: line.nullable(),
   sessionId: z.string().min(1).max(200).nullable(),
   openedBy: ServerActorSchema,
   openedAt: at
 })
 export type ServerWeb = z.infer<typeof ServerWebSchema>
+
+/** A port that listens on a server. `name`: the program, or what the port is known for; null when neither is known. */
+export const ServerPortSchema = z.object({
+  port,
+  /** how the server itself reaches it: 127.0.0.1, or the one address it listens on */
+  host: ServerHostSchema,
+  name: z.string().max(80).nullable(),
+  /** a database or another program that shows no page */
+  page: z.boolean()
+})
+export type ServerPort = z.infer<typeof ServerPortSchema>
+/** Ports one reading answers. */
+export const SERVERS_PORTS_MAX = 200
 
 /** One line of the record: who did what where. Never a secret, a file's words or a command's output. */
 export const ServerRecordSchema = z.object({
@@ -614,10 +644,16 @@ export const ServersRequestSchemas = [
   request('servers.transfers.act', z.object({ id, act: z.enum(['pause', 'resume', 'stop', 'clear', 'answer', 'tell']), clash: z.enum(['replace', 'skip', 'both']).optional() })),
 
   // web apps, import, the record
-  /** → ServerWeb */
-  request('servers.web.open', z.object({ serverId: id, port, host: ServerHostSchema.optional(), sessionId: sessionId.optional() })),
-  /** → null */
+  /** → ServerWeb, open on the computer `on` (home when absent). One already in the list for that port is opened again */
+  request('servers.web.open', z.object({ serverId: id, port, host: ServerHostSchema.optional(), name: name.optional(), on: env.optional(), sessionId: sessionId.optional() })),
+  /** → ServerWeb: names it, and keeps one a thread opened */
+  request('servers.web.save', z.object({ id, name })),
+  /** → null: nobody listens for it any more, and its connections end */
   request('servers.web.close', z.object({ id })),
+  /** → null: the same, and it leaves the list */
+  request('servers.web.remove', z.object({ id })),
+  /** → ServerPorts: what listens there now, read when asked */
+  request('servers.web.ports', z.object({ serverId: id })),
   /** → ImportList: the `Host` rows of a computer's own ssh config, read there; no key's bytes. His press */
   request('servers.import.read', z.object({ env: env.nullable() })),
   /** → { servers: Server[] }: the rows he picked; `withKeys` copies the key files they name into the service. His press */
@@ -701,7 +737,10 @@ export const SERVERS_CAPS = {
   'servers.transfers.start': 'approve',
   'servers.transfers.act': 'approve',
   'servers.web.open': 'approve',
+  'servers.web.save': 'approve',
   'servers.web.close': 'approve',
+  'servers.web.remove': 'approve',
+  'servers.web.ports': 'approve',
   'servers.import.read': 'approve',
   'servers.import.take': 'approve',
   'servers.record': 'approve',
@@ -723,6 +762,7 @@ export const SERVERS_HIS_PRESS: ReadonlySet<ServersMethod> = new Set([
   'servers.keys.remove',
   'servers.waits.decide',
   'servers.pass.end',
+  'servers.web.save',
   'servers.import.read',
   'servers.import.take'
 ] satisfies ServersMethod[])
@@ -794,6 +834,8 @@ export const ImportListSchema = z.object({
   hosts: z.array(z.object({ configHost: ServerHostSchema, host: ServerHostSchema, port, user: ServerUserSchema.nullable(), via: ServerHostSchema.nullable(), keyFiles: z.array(z.string().max(4096)).max(20), needsOpenssh: z.boolean(), have: id.nullable() })).max(500)
 })
 export type ImportList = z.infer<typeof ImportListSchema>
+export const ServerPortsSchema = z.object({ ports: z.array(ServerPortSchema).max(SERVERS_PORTS_MAX) })
+export type ServerPorts = z.infer<typeof ServerPortsSchema>
 export const RecordPageSchema = z.object({ rows: z.array(ServerRecordSchema), more: z.boolean() })
 export type RecordPage = z.infer<typeof RecordPageSchema>
 
@@ -845,7 +887,10 @@ export const SERVERS_ANSWERS = {
   'servers.transfers.start': ServerTransferSchema,
   'servers.transfers.act': ServerTransferSchema.nullable(),
   'servers.web.open': ServerWebSchema,
+  'servers.web.save': ServerWebSchema,
   'servers.web.close': nothing,
+  'servers.web.remove': nothing,
+  'servers.web.ports': ServerPortsSchema,
   'servers.import.read': ImportListSchema,
   'servers.import.take': z.object({ servers: z.array(ServerSchema) }),
   'servers.record': RecordPageSchema

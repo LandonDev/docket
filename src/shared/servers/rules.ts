@@ -102,7 +102,10 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.transfers.start': 'transfer',
   'servers.transfers.act': 'look',
   'servers.web.open': 'web',
+  'servers.web.save': 'own',
   'servers.web.close': 'look',
+  'servers.web.remove': 'look',
+  'servers.web.ports': 'look',
   'servers.import.read': 'own',
   'servers.import.take': 'own',
   'servers.record': 'own'
@@ -155,6 +158,9 @@ export const placesOfKey = (keyId: string, state: Pick<ServersState, 'servers' |
 export const passesAfter = (of: { at: 'server' | 'group'; id: string }, state: Pick<ServersState, 'servers' | 'passes'>): ServerPass[] =>
   state.passes.filter((p) => (of.at === 'server' ? p.serverId !== of.id : state.servers.find((s) => s.id === p.serverId)?.groupId !== of.id))
 
+/** Calls about one web app by its id. */
+const WEB_ROW: ReadonlySet<ServersMethod> = new Set(['servers.web.save', 'servers.web.close', 'servers.web.remove'] satisfies ServersMethod[])
+
 /** The servers a call touches, by the rows it names. Empty when the row is gone: the handler then says so. */
 export function touched(method: ServersMethod, params: unknown, state: ServersState): string[] {
   const p = params as Record<string, unknown>
@@ -175,7 +181,7 @@ export function touched(method: ServersMethod, params: unknown, state: ServersSt
   else if (method === 'servers.pairs.remove' || method === 'servers.pairs.test') ids = of(state.pairs, p.id, (r) => [r.fromId, r.toId])
   else if (method === 'servers.transfers.start') ids = places([...(p.from as TransferPlace[]), p.to as TransferPlace])
   else if (method === 'servers.transfers.act') ids = of(state.transfers, p.id, (t) => places([...t.from, t.to]))
-  else if (method === 'servers.web.close') ids = of(state.web, p.id, (w) => [w.serverId])
+  else if (WEB_ROW.has(method)) ids = of(state.web, p.id, (w) => [w.serverId])
   else if (method === 'servers.test' || method === 'servers.disconnect' || method === 'servers.save' || method === 'servers.remove') ids = typeof p.id === 'string' ? [p.id] : []
   else if (typeof p.terminalId === 'string') ids = of(state.terminals, p.terminalId, (t) => [t.serverId, ...(t.lends ?? [])])
   else if (typeof p.runId === 'string') ids = of(state.runs, p.runId, (r) => [r.serverId, ...(r.lends ?? [])])
@@ -312,7 +318,7 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
       return !pair ? 'A link between servers' : method === 'servers.pairs.test' ? `Test the link from ${from} to ${to}` : `Stop ${from} signing in to ${to}`
     }
     case 'servers.web.open':
-      return `Open ${p.host ?? '127.0.0.1'}:${p.port} in Docket's browser`
+      return `Open ${p.host ?? '127.0.0.1'}:${p.port}, as ${nameOf(state.servers, p.serverId)} reaches it`
     default:
       return method
   }
@@ -335,6 +341,7 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
   const p = params as { id?: string; terminalId?: string; runId?: string; patch?: ServerPatch }
   const row = p.terminalId ? state.terminals.find((t) => t.id === p.terminalId) : p.runId ? state.runs.find((r) => r.id === p.runId) : null
   if ((p.terminalId || p.runId) && row?.sessionId !== by.sessionId) return refuse('not-found', { what: p.terminalId ? 'such terminal' : 'such command' })
+  if (WEB_ROW.has(method) && state.web.find((w) => w.id === p.id)?.sessionId !== by.sessionId) return refuse('not-found', { what: 'such web app' })
   const serverIds = touched(method, params, state)
   const rows = serverIds.map((id) => state.servers.find((s) => s.id === id)!)
   // one of his own acts, or a server moved into a freer group: a thread asks for it, and he decides
