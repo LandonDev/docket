@@ -168,7 +168,8 @@ export async function takeFolder(real: string, part: string, stream: ServerStrea
     await folder(at.slice(0, at.lastIndexOf(sep)))
     const was = await exists(at)
     // on a disk that takes `A` and `a` for one name the second would take the first's place, and nobody would hear of it
-    if (was && (stand.has(idOf(was)) || wrote.has(idOf(was)))) throw new ServersError('failed', { what: entry.path, detail: 'two names in the folder are one on this disk' })
+    // and on a try after that one, the first lies there from the earlier pass, under its own name
+    if (was && (stand.has(idOf(was)) || wrote.has(idOf(was)) || !(await namedSo(at, entry.path.split('/').at(-1)!)))) throw new ServersError('failed', { what: entry.path, detail: 'two names in the folder are one on this disk' })
     if (was) await rm(at, { force: true, recursive: true })
     if (entry.kind === 'link') await symlink(entry.target!, at)
     else if (entry.kind === 'hard') {
@@ -207,6 +208,11 @@ export async function takeFolder(real: string, part: string, stream: ServerStrea
     await dropPart(part)
   }
   stream.send(WELL)
+}
+
+/** Whether what stands there has this very name, not one this disk takes for it. An accent may be written two ways: some disks change it. */
+async function namedSo(at: string, name: string): Promise<boolean> {
+  return (await readdir(join(at, '..'))).some((n) => n.normalize() === name.normalize())
 }
 
 /** Moves what a part holds into the folder that stands there, file by file, each in one step; the rest of that folder stays. Through no link. */

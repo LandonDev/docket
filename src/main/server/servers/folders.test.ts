@@ -91,6 +91,14 @@ describe('a folder a server sends', () => {
     }
   })
 
+  it('nor on a second try, when the first of the two lies there already', async () => {
+    disk.blind = true
+    mkdirSync(join(dir, 'got.part'))
+    writeFileSync(join(dir, 'got.part', 'readme'), 'one')
+    await expect(take(join(dir, 'got'), [{ path: 'README', text: 'two' }])).rejects.toThrow(/two names in the folder are one/)
+    expect(readFileSync(join(dir, 'got.part', 'readme'), 'utf8')).toBe('one')
+  })
+
   it('writes a file of an earlier pass again', async () => {
     mkdirSync(join(dir, 'got.part'))
     writeFileSync(join(dir, 'got.part', 'x'), 'ha')
