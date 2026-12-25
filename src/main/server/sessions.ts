@@ -57,6 +57,7 @@ import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import { OpenCalls, type DrainThread } from './updateDrain'
 import { DRAIN_PARKED_SETTING, DRAIN_QUEUED_DETAIL, parkedNudge, readParked } from '@shared/updateDrain'
 import { EndedRuns, RunsInFlight, detached } from './runItems'
+import { WaitEnds, waitEndedNote, type DueWait } from './waitEnd'
 import type { Admission } from './admission'
 import type { AwayChange, AwayService } from './away'
 import { askDeciderOf, awayVerdict, decideAsk, type AskDecider, type AwayVerdict } from '@shared/away'
@@ -1377,6 +1378,10 @@ export class SessionRegistry {
   private readonly runsInFlight = new RunsInFlight()
   /** The tasks of each thread that ended a short while ago (runItems.ts). */
   private readonly endedRuns = new EndedRuns()
+  /** The open turns' commands that only wait, and the task ends that end them (waitEnd.ts). */
+  private readonly waitEnds = new WaitEnds()
+  /** The end of a background task's output, for the wait it ended; set by the host (runWiring.ts). */
+  taskTail: ((sessionId: string, task: BackgroundTask) => Promise<string>) | null = null
   /** The task a harness started for a call, per thread: its id names the call's output file (DriverCtx.observeRun). */
   private readonly callTasks = new Map<string, Map<string, string>>()
   /** Where each thread's landing stands, as its line says it, and since when (mergeReview.ts; setLanding). */
@@ -10420,6 +10425,7 @@ export class SessionRegistry {
     this.callsInFlight.forget(sessionId)
     this.openCalls.forget(sessionId)
     this.runsInFlight.forget(sessionId)
+    this.waitEnds.forget(sessionId)
     this.callTasks.delete(sessionId)
     this.disarmSteerMove(sessionId)
     this.pinMoved.delete(sessionId)
@@ -11144,6 +11150,8 @@ export class SessionRegistry {
     // The calls a steer may move aside; one the model starts with a steer still unread is timed from here.
     this.callsInFlight.observe(sessionId, event, row.ts)
     if (this.openCalls.observe(sessionId, event)) this.onCallEnded?.(sessionId)
+    // A wait the model starts on a task that ended as it wrote the call.
+    this.endWaits(sessionId, this.waitEnds.observe(sessionId, event, this.watching.get(sessionId) ?? [], row.ts))
     // The commands the open turn waits on, as rows of what it runs; a task that settled, kept a while with how it ended.
     // A row that leaves (its command returned) or an ending that arrives is said at once, not at the next push.
     const closed = this.runsInFlight.closed(sessionId, event, row.ts)
@@ -11161,6 +11169,8 @@ export class SessionRegistry {
       // The harness often drops a task from its live list just before it says how it ended (claude's task_updated,
       // muse): what the list dropped a moment ago is still known here.
       const task = this.watching.get(sessionId)?.find((t) => t.id === event.taskId) ?? this.endedRuns.takeDropped(sessionId, event.taskId, row.ts)
+      const ended = task ?? { id: event.taskId, label: event.description, kind: 'other' as const, startedAt: row.ts }
+      this.endWaits(sessionId, this.waitEnds.settled(sessionId, { task: ended, status: event.status }, this.watching.get(sessionId) ?? [], row.ts))
       if (task) {
         this.endedRuns.note(sessionId, task, event.status, row.ts)
         this.runsMoved?.()
@@ -12137,6 +12147,27 @@ export class SessionRegistry {
     return ok
   }
 
+  /** Commands that only wait, whose background task ended: each call returns, saying what ended, once it is due. */
+  private endWaits(sessionId: string, due: DueWait[]): void {
+    if (!due.length || !this.handles.get(sessionId)?.endWait) return
+    for (const wait of due) {
+      const timer = setTimeout(() => void this.endWait(sessionId, wait), Math.max(0, wait.at - Date.now()))
+      timer.unref?.()
+    }
+  }
+
+  private async endWait(sessionId: string, wait: DueWait): Promise<void> {
+    const handle = this.handles.get(sessionId)
+    // A paused turn, or one that waits on him, is left as it is.
+    if (this.closed || !handle?.endWait || this.store.getSession(sessionId)?.status !== 'running' || this.isTreePaused(sessionId)) return
+    if (!this.waitEnds.take(sessionId, wait.callId)) return
+    // An agent's file is its transcript: the harness hands its answer over itself.
+    const tail = wait.task.kind === 'agent' || wait.task.kind === 'workflow' ? '' : await (this.taskTail?.(sessionId, wait.task) ?? Promise.resolve('')).catch(() => '')
+    await handle.endWait(wait.callId, waitEndedNote(wait, tail)).catch((err: unknown) => {
+      console.warn(`[wait] ending ${wait.callId} of ${sessionId} failed: ${err instanceof Error ? err.message : String(err)}`)
+    })
+  }
+
   /** While a steer sits unread in the thread's turn, the calls it waits behind move to the
    *  background: one past the floor now, a younger one when it gets there, and one the model starts
    *  before it reads the steer (the CLI reads its input only between calls). Each call is asked once. */
@@ -12553,6 +12584,7 @@ export class SessionRegistry {
   private forgetRuns(sessionId: string): void {
     this.runsInFlight.forget(sessionId)
     this.endedRuns.forget(sessionId)
+    this.waitEnds.forget(sessionId)
     this.callTasks.delete(sessionId)
     this.landings.delete(sessionId)
     this.awaitSince.delete(sessionId)
