@@ -621,6 +621,45 @@ describe("Batches: what a watching master's line costs (reasonOf)", () => {
   })
 })
 
+describe('Batches: whether one batch is open (batchOpen)', () => {
+  it('says of one id what `openMasters` says of it, for every kind of master, and lists that batch alone', () => {
+    const master = (id: string, patch: Partial<SessionMeta> = {}) => meta(id, { isMaster: true, status: 'watching', ...patch })
+    const w = world({
+      master: null,
+      children: [
+        master('open'), meta('open1', { masterId: 'open', status: 'running' }),
+        master('ended'), meta('ended1', { masterId: 'ended', status: 'done' }),
+        master('step'), meta('step1', { masterId: 'step', status: 'done' }),
+        master('archived', { archived: true }), meta('archived1', { masterId: 'archived', status: 'running' }),
+        master('unloaded'), meta('unloaded1', { masterId: 'unloaded', status: 'running' }),
+        meta('thread'), meta('thread1', { masterId: 'thread', status: 'running' }),
+        master('sub', { masterId: 'open' }), meta('sub1', { masterId: 'sub', status: 'running' }),
+        master('subEnded', { masterId: 'open' }), meta('subEnded1', { masterId: 'subEnded', status: 'done' }),
+        master('empty')
+      ]
+    })
+    const listed: string[] = []
+    const { batchChildren } = w.registry
+    w.registry.batchChildren = (id) => (listed.push(id), batchChildren(id))
+    const b = w.make()
+    for (const id of ['open', 'ended', 'step', 'archived', 'thread', 'sub', 'subEnded', 'empty', 'deleted']) b.get(id)
+    const rows = (b as unknown as { rows: Map<string, { armed: boolean; steps: { status: string }[] }> }).rows
+    for (const id of ['ended', 'step', 'subEnded']) rows.get(id)!.armed = false
+    rows.get('step')!.steps[0].status = 'running'
+    rows.delete('unloaded')
+    const ids = [...w.sessions.keys(), 'deleted', 'nobody']
+    expect(ids.filter((id) => b.batchOpen(id)).sort()).toEqual(['open', 'step', 'sub'])
+    expect(b.openMasters().sort()).toEqual(['open', 'step', 'sub'])
+    // Asking loaded nothing.
+    expect(rows.has('unloaded')).toBe(false)
+    for (const id of ['ended', 'step']) {
+      listed.length = 0
+      b.batchOpen(id)
+      expect(new Set(listed)).toEqual(new Set([id]))
+    }
+  })
+})
+
 describe('Batches: land', () => {
   it('as they finish: land runs from the first landing with a log line and progress, and the batch stays open', () => {
     const w = world()

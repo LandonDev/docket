@@ -124,6 +124,7 @@ function world(seed: number) {
     done: (meta) => (truths.get(meta.id)?.finished ?? false) && !(meta.id === 's' && subOpen()),
     subOpen: (meta) => meta.id === 's' && subOpen(),
     openMasters: () => ['m', ...(subOpen() ? ['s'] : [])],
+    batchOpen: (id) => id === 'm' || (id === 's' && subOpen()),
     steps: (masterId) =>
       masterId === 'm' ? [...(allAtOnce ? [step('land', 'land', passRan ? 'passed' : held.size ? 'running' : 'pending')] : []), ...(checks ? [step('phone', 'shell', 'passed')] : []), ...(endStep ? [step('tests', 'gate', 'pending')] : [])] : [],
     eachLanding: (masterId) => (masterId === 'm' && checks ? ['phone'] : []),

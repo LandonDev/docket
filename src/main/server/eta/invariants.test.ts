@@ -109,6 +109,7 @@ function world(seed: number) {
     stepQueue: (masterId, stepId) => (masterId === 'm' ? (queue.get(stepId) ?? null) : null),
     lands: (masterId, t) => (masterId === 'm' && landsEach && (t.threadType ?? 'implementation') === 'implementation' ? (landed.get(t.id) ?? 0) : null),
     openMasters: () => ['m'],
+    batchOpen: (id) => id === 'm',
     slots: () => ({ cap: slots.cap, running: live.size, live }),
     line: () => ({ queued: [...metas.values()].filter((m) => m.status === 'queued' && !m.archived).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)), closed: slots.closed }),
     farKnown: () => far,

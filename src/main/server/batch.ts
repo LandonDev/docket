@@ -1446,10 +1446,14 @@ export class Batches {
 
   /** The masters here whose batch is open (open()): the status watch's list (boardDigest.ts tellStale). */
   openMasters(): string[] {
-    return [...this.rows.keys()].filter((id) => {
-      const master = this.stored(id)
-      return !!master?.isMaster && !master.archived && this.open(id)
-    })
+    return [...this.rows.keys()].filter((id) => this.batchOpen(id))
+  }
+
+  /** Whether one id is among `openMasters()`, asked of that batch alone: a forecast asks it at every look (eta/host.ts). */
+  batchOpen(id: string): boolean {
+    if (!this.rows.has(id)) return false
+    const master = this.stored(id)
+    return !!master?.isMaster && !master.archived && this.open(id)
   }
 
   /** Whether a thread is a master of its own whose batch is not finished: the batch above does not end on it

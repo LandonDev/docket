@@ -4204,6 +4204,7 @@ export async function startServer(
     lands: (masterId, thread) => (store.getSetting(`${NO_MERGE_PREFIX}${thread.id}`) !== null ? null : batchRuns.owesChecks(masterId, thread)),
     steps: (masterId) => batchRuns.stepsOf(masterId),
     openMasters: () => batchRuns.openMasters(),
+    batchOpen: (masterId) => batchRuns.batchOpen(masterId),
     subOpen: (meta) => batchRuns.subBatchOpen(meta),
     mergeOwed: (masterId) => batchRuns.mergeOwed(masterId),
     reviewRule: (meta) => registry.masterRules.rulesFor(meta)?.review ?? null,

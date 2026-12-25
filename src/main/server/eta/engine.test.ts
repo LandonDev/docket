@@ -31,9 +31,11 @@ function world(threads: SessionMeta[]) {
   const rowListeners = new Set<(row: EventRow) => void>()
   const seqs = new Map<string, number>()
   const turned = new Set<string>()
+  /** The batches whose threads were listed, in order. */
+  const listed: string[] = []
   const registry: BatchesDeps['registry'] = {
     lastActivityAt: () => clock.now,
-    batchChildren: (masterId) => [...sessions.values()].filter((s) => !s.archived && !s.parentId && s.masterId === masterId),
+    batchChildren: (masterId) => (listed.push(masterId), [...sessions.values()].filter((s) => !s.archived && !s.parentId && s.masterId === masterId)),
     get: (id) => sessions.get(id) ?? null,
     getProject: () => ({ id: 'p1', workspaceId: 'w1', name: 'p', mode: 'local', branch: 'master', cwd: '/repo', archived: false, createdAt: 1 }),
     append: () => undefined,
@@ -89,6 +91,7 @@ function world(threads: SessionMeta[]) {
     landingLeft: (masterId) => engine.landingLeft(masterId),
     lands: (masterId, thread) => engine.owesChecks(masterId, thread),
     openMasters: () => engine.openMasters(),
+    batchOpen: (id) => engine.batchOpen(id),
     subOpen: (m) => engine.subBatchOpen(m),
     mergeOwed: (masterId) => engine.mergeOwed(masterId),
     now: () => clock.now
@@ -128,8 +131,42 @@ function world(threads: SessionMeta[]) {
     engine.landed(landing(id))
   }
   const board = (masterId: string) => (etas.batch(masterId), etas.board(masterId))
-  return { sessions, clock, engine, etas, row, set, work, rest, lands, board, at: (minute: number) => void (clock.now = T0 + minute * MIN) }
+  return { sessions, listed, clock, engine, etas, row, set, work, rest, lands, board, at: (minute: number) => void (clock.now = T0 + minute * MIN) }
 }
+
+describe('whether a batch is open, as a look asks it', () => {
+  const two = () => {
+    const w = world([meta('m', { isMaster: true, status: 'watching' }), meta('a', { masterId: 'm' }), meta('n', { isMaster: true, status: 'watching' }), meta('b', { masterId: 'n' })])
+    for (const id of ['m', 'n']) w.engine.setRules(id, { steps: [{ id: 'gate', name: 'Tests', kind: 'gate' }] })
+    w.work('a', 20)
+    w.work('b', 20)
+    return w
+  }
+
+  it("a look at one batch lists no other batch's threads", () => {
+    const w = two()
+    w.listed.length = 0
+    expect(w.etas.batch('m').finish).toBeDefined()
+    expect(w.listed.length).toBeGreaterThan(0)
+    expect(w.listed.filter((id) => id !== 'm')).toEqual([])
+  })
+
+  it('a batch that ends or opens between two looks shows at the next one', () => {
+    const w = two()
+    const gate = () => w.etas.batch('m').coming.map((c) => c.id)
+    expect(gate()).toEqual(['gate'])
+    // Its thread has its result and its end has run: closed.
+    w.rest('a', 5)
+    const row = (w.engine as unknown as { rows: Map<string, { armed: boolean }> }).rows.get('m')!
+    row.armed = false
+    expect(w.engine.batchOpen('m')).toBe(false)
+    expect(gate()).toEqual([])
+    // A landing arms the end again: open, with its step to come.
+    row.armed = true
+    expect(w.engine.batchOpen('m')).toBe(true)
+    expect(gate()).toEqual(['gate'])
+  })
+})
 
 describe('the expected times against the engine (the design council, round 8)', () => {
   it('29: the batch above waits for a sub-master\'s batch as the engine does, and says its finish', () => {

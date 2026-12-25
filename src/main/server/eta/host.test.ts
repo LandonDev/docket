@@ -57,6 +57,8 @@ function rig(over: Partial<EtasDeps> & { /** false: the model as the host starts
     afterMet: (meta) => !meta.after || metas.get(meta.after)?.status === 'done',
     steps: (masterId) => steps.get(masterId) ?? [],
     openMasters: () => [...metas.values()].filter((m) => m.isMaster).map((m) => m.id),
+    // The same masters `openMasters` names, a test's own list included.
+    batchOpen: (id) => over.openMasters?.().includes(id) ?? !!metas.get(id)?.isMaster,
     fact: (masterId, entry) => void facts.push({ masterId, entry }),
     whisper: (masterId, line) => void whispers.push({ masterId, line }),
     zone: () => 'America/Chicago',
@@ -2275,6 +2277,7 @@ describe('a batch on the host', () => {
               landingLeft: () => [],
               lands: () => T0 + 2 * MIN,
               openMasters: () => ['m'],
+              batchOpen: (id) => id === 'm',
               now: () => r.clock.now
             })
             await again.ensure('a')
