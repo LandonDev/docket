@@ -897,7 +897,7 @@ export class FakeServers implements ServersService {
       }
       if (act === 'tell') return t.endedAt || t.state === 'clash' ? t : this.change<ServerTransfer>('transfers', id, { tell: true })
       if (act === 'answer') return this.copy(this.change<ServerTransfer>('transfers', id, { clash: clash ?? 'skip' }))
-      if (act === 'resume') return this.copy(this.change<ServerTransfer>('transfers', id, { state: 'running' }))
+      if (act === 'resume') return t.state === 'paused' || t.state === 'failed' ? this.copy(this.change<ServerTransfer>('transfers', id, { state: 'running', error: null, endedAt: null })) : t
       return this.change<ServerTransfer>('transfers', id, act === 'stop' ? { state: 'stopped', endedAt: this.now() } : { state: 'paused' })
     },
     'servers.web.open': (p, by) => {
