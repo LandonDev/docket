@@ -1837,7 +1837,12 @@ fresh batches before drawing conclusions about a model or effort.
   one whose inputs throw, gives its batch no time (no finish, nothing
   coming, every row blank: `noTime`) and writes one stall line, once a
   minute a batch: `eta-stopped batch=<id> loop="<loop>" past its time`
-  (or `past its count`, or `threw="…"`). A ring of looks has no room
+  (or `past its count`, or `threw="…"`). A look cut short is no answer in
+  two cases, and the finish shown stands: the second was another batch's
+  that asked for this one's finish (`subFinish`), or the batch is looked at
+  once more at the end of the same flush, over the threads it had timed
+  (`flushLooks`). Its rows wait for that look too (`toCome`), so no board
+  is sent a blank that the flush then fills. A ring of looks has no room
   either: looks made back to back with no turn of the loop between them
   (`lookNow` queues them as microtasks) wait a turn past 50 of them in
   200 ms (`LOOK_CHAIN_MAX`, `LOOK_CHAIN_MS`; stall line `eta-chain`), and

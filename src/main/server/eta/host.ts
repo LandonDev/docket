@@ -437,6 +437,8 @@ export class Etas {
   private flushing = false
   /** What a flush has worked out, whoever asked (`flushLooks`); null outside one. */
   private once: Once | null = null
+  /** The batches the flush under way has still to tell, each with the rows of it that are to leave (`withForecast`). */
+  private readonly toCome = new Map<string, ((rev?: number, also?: readonly string[]) => void)[]>()
   /** How far ahead a deploy's restart would have met the work of the threads timed since `thread` last cleared it. */
   private reach = 0
   private closed = false
@@ -791,16 +793,37 @@ export class Etas {
     // Every batch marked is looked at here with no turn of the loop between them, and each asks for the threads that
     // hold a slot and those that wait for one: each is worked out once, and nothing of it is kept past this.
     this.once = new Once()
+    for (const masterId of dirty) this.toCome.set(masterId, [])
     try {
-      for (const masterId of dirty) {
+      const batches = [...dirty]
+      for (let i = 0; i < batches.length; i++) {
+        const masterId = batches[i]
+        const rows = this.toCome.get(masterId) ?? []
+        // One whose time ran out on the first try is told nothing yet: it has a second, last one after the others.
+        if (i >= dirty.length) this.toCome.delete(masterId)
         try {
-          this.tellTogether(masterId)
+          const seen = this.look(masterId, true)
+          if (seen.cut) {
+            batches.push(masterId)
+            continue
+          }
+          this.toCome.delete(masterId)
+          this.tellTogether(masterId, seen)
         } catch (err) {
           this.failed(err)
+        }
+        this.toCome.delete(masterId)
+        for (const send of rows) {
+          try {
+            this.withForecast(masterId, send)
+          } catch (err) {
+            this.failed(err)
+          }
         }
       }
     } finally {
       this.once = null
+      this.toCome.clear()
     }
   }
 
@@ -828,9 +851,9 @@ export class Etas {
    * that stopped loses its time with the head), then the batch's own times, then its finish to the briefs. All
    * are read off the same look and leave in the same turn, so no head is on screen over a row from the look before.
    */
-  private tellTogether(masterId: string): { look: Look; batch: BatchEta } {
+  private tellTogether(masterId: string, seen = this.look(masterId, true)): { look: Look; batch: BatchEta } {
     // The forecast and its pushes alone: the reads of other hosts and the lines for the master are the tick's.
-    const { look, batch } = this.look(masterId, true)
+    const { look, batch } = seen
     // Whatever marked the batch for a look is answered by this one.
     this.dirty.delete(masterId)
     // The rows leave under the number the head will carry, when a head follows them (its own times moved too).
@@ -2326,7 +2349,11 @@ export class Etas {
 
   // ── a batch's outlook ───────────────────────────────────────────────
 
-  private outlookOf(masterId: string): Look {
+  /** Null: its time ran out where that is no answer. The time was that of the batch that asked (`subFinish`), or
+   *  this one is looked at again in the same flush, with what it had worked out kept (`flushLooks`). */
+  private outlookOf(masterId: string): Look | null {
+    const asked = this.looking.size > 0
+    const known = this.once?.times.size ?? 0
     // Marked while it is looked at: a sub-master under it that named it back finds it here and takes no finish from it.
     const outer = !this.looking.has(masterId)
     this.looking.add(masterId)
@@ -2334,6 +2361,8 @@ export class Etas {
     try {
       return budgeted(FORECAST_BUDGET_MS, () => this.outlookNow(masterId))
     } catch (err) {
+      const again = this.toCome.has(masterId) && (this.once?.times.size ?? 0) > known
+      if ((asked || again) && err instanceof ForecastStopped && err.why === 'time') return null
       // A forecast that went past its count or its time, or threw, gives its batch no time, never the host its loop.
       this.stopped(masterId, err, started)
       return this.noTime(masterId)
@@ -2791,13 +2820,18 @@ export class Etas {
    * row's time and the batch's at once. The plan is counted from where it stood while that still holds
    * (schedule.ts `stands`), else from now.
    */
-  private look(masterId: string, fresh = false): { look: Look; batch: BatchEta } {
+  private look(masterId: string, fresh = false): { look: Look; batch: BatchEta; cut?: true } {
     const now = this.now()
     const kept = this.looks.get(masterId)
     if (kept && !fresh && now - kept.at < 1_000 && now >= kept.at && now < kept.until) return kept
     const last = this.told.get(`${masterId}:`)
     if (last) notePlan(last.glance, this.planned.get(masterId) ?? [])
     const look = this.outlookOf(masterId)
+    if (!look) {
+      // The finish it showed stands, and this look is not kept.
+      const finish = this.finishShown(masterId)
+      return { look: this.noTime(masterId), batch: { ...(finish ? { finish } : {}), coming: [] }, cut: true }
+    }
     const shape = planShape(look.out)
     const anchor = this.anchors.get(masterId)
     let stood = false
@@ -3025,9 +3059,12 @@ export class Etas {
    * A batch's rows are about to be sent to its boards outside a forecast being told (a row that moved, a task
    * ticked: boardDigest.ts `flush`). Their times are read off the look as it is now, which may be newer than the
    * head the boards hold: then the rows leave under the next forecast's number and its head follows at once, so a
-   * board draws the two together. With the head as the boards have it, they leave with no number.
+   * board draws the two together. With the head as the boards have it, they leave with no number. Rows of a batch
+   * the flush under way has still to tell wait for that: they leave once, with its own look.
    */
   withForecast(masterId: string, send: (rev?: number, also?: readonly string[]) => void): void {
+    const waiting = this.toCome.get(masterId)
+    if (waiting) return void waiting.push(send)
     const { look, batch } = this.look(masterId)
     const told = this.batchSent.get(masterId)
     if (told === undefined || told === JSON.stringify(batch)) return send()
