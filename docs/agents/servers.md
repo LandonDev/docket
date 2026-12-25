@@ -19,7 +19,8 @@ there. When a part is built, its section says so in the past tense, with what wa
 - **Get off passwords**: Keys › New key…, tick the servers, Make and install. They sign in with it from then on. Replace…
   puts a new key in its place on all of them, and takes the old one off each only after the new one has signed in.
 - **Terminals**: one press on a server. Closing a tab, a window or Docket ends nothing; `End terminal…` in ⋯ does. The
-  same shell opens on your other computers and your phone. Ask for `tmux` on a server to keep a shell through a cut line.
+  same shell opens on your other computers and your phone. A cut line ends a plain shell. On a server that has `tmux`,
+  "New terminal in tmux" in the server's menu opens one that comes back.
 - **Files**: the folder on a server's row. Drag between the two sides, drop from the desktop, open a file to edit it
   where it lies. ⌘F finds a name in the folder and all under it.
 - **Agents**: a new server is on Ask, so each act of a thread waits for your word on a card. Settings › Access sets Off,
