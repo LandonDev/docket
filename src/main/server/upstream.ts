@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { subscribe } from 'node:diagnostics_channel'
 import type { ClientHttp2Stream } from 'node:http2'
 import { Pool, fetch as undiciFetch, type Dispatcher } from 'undici'
+import { GzipBodies } from './gzipBodies'
 
 /**
  * The gateway's upstream connections. aliax-core's `forward` calls one
@@ -61,6 +62,8 @@ export interface UpstreamOptions {
   rewrite?: (url: string) => string
   /** Which original origins ride the pools. Default: api.anthropic.com only. */
   pooled?: (origin: string) => boolean
+  /** The bodies of pooled calls go as gzip (gzipBodies.ts). Off by default. */
+  gzip?: boolean | GzipBodies
   /** Sockets per (origin, account) pool; a request past the cap waits for one. Default 32. */
   maxSockets?: number
   /** How long a free socket is kept. Default 90 s; the server's keep-alive hint lowers it. */
@@ -269,6 +272,7 @@ export class Upstream {
   private readonly requestTimeoutMs: number
   private readonly headersTimeoutMs: number
   private readonly bodyIdleMs: number
+  private readonly gzip: GzipBodies | null
 
   constructor(private readonly options: UpstreamOptions) {
     this.now = options.now ?? Date.now
@@ -281,6 +285,7 @@ export class Upstream {
     this.requestTimeoutMs = options.requestTimeoutMs ?? 600_000
     this.headersTimeoutMs = options.headersTimeoutMs ?? envMs('TEMP_CODE_UPSTREAM_HEADERS_MS', 60_000)
     this.bodyIdleMs = options.bodyIdleMs ?? envMs('TEMP_CODE_UPSTREAM_BODY_IDLE_MS', 120_000)
+    this.gzip = options.gzip === true ? new GzipBodies() : options.gzip || null
     subscribeOnce()
   }
 
@@ -292,8 +297,9 @@ export class Upstream {
     const origin = originOf(input)
     const target = this.rewrite(input)
     if (!origin || !this.pooled(origin)) return this.withDeadlines(this.options.chromiumFetch, target, init)
-    const entry = this.entryFor(new URL(target).origin, authKey(init?.headers))
-    return this.send(entry, target, init)
+    // The pool is asked for at the send: another may have taken over while the body was made smaller.
+    const go = (init: RequestInit | undefined): Promise<Response> => this.send(this.entryFor(new URL(target).origin, authKey(init?.headers)), target, init)
+    return this.gzip ? this.gzip.send(init, go) : go(init)
   }
 
   /**

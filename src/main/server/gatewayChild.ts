@@ -248,7 +248,8 @@ export function runGatewayChild(wire: Wire, deps: ChildDeps): { stop: () => Prom
           .chromiumFetch(origin, { method: 'HEAD' })
           .then((r) => r.body?.cancel())
           .catch(() => {}),
-      rewrite: fakeProviderRewrite(state.seams.fakeProviders)
+      rewrite: fakeProviderRewrite(state.seams.fakeProviders),
+      gzip: state.seams.gzip
     })
     const pool = upstream
     // No vault, no Keychain, no refresh: the forward reads accounts only through PortControl.

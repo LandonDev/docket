@@ -82,6 +82,8 @@ export interface StartState {
     shape?: boolean
     /** TEMP_CODE_FAKE_PROVIDERS, as main honours it (isolated instances only). */
     fakeProviders: string | null
+    /** Large bodies go to Claude's API as gzip (gzipBodies.ts): on a person's own computer, whose line may be slow. */
+    gzip?: boolean
     /** TEMP_CODE_GATEWAY_ROLE=owner, as main honours it. */
     role: 'owner' | null
   }
