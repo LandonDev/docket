@@ -195,6 +195,8 @@ export const ServerTerminalSchema = z.object({
   ended: z.object({ code: z.number().int().nullable(), signal: z.string().max(20).nullable(), why: line.nullable(), at }).nullable(),
   /** it runs inside tmux on the server, so it outlives the service too */
   tmux: z.boolean(),
+  /** where its shell stands, as the shell itself told its terminal; absent or null where it tells nothing */
+  folder: ServerPathSchema.nullable().optional(),
   openedBy: ServerActorSchema,
   openedAt: at
 })
@@ -484,8 +486,8 @@ export const ServersRequestSchemas = [
   request('servers.pairs.remove', z.object({ id })),
 
   // terminals
-  /** → ServerTerminal, with its first size; attach to see it */
-  request('servers.terminal.open', z.object({ serverId: id, sessionId: sessionId.optional(), ...cells.shape, title: z.string().trim().min(1).max(200).optional(), tmux: z.boolean().optional() })),
+  /** → ServerTerminal, with its first size; attach to see it. `folder`: it starts there, not in the server's `startIn`; a Windows server starts in the login's home */
+  request('servers.terminal.open', z.object({ serverId: id, sessionId: sessionId.optional(), ...cells.shape, title: z.string().trim().min(1).max(200).optional(), tmux: z.boolean().optional(), folder: ServerPathSchema.optional() })),
   /** → StreamOpenAnswer: `drive` asks for the keyboard too, given when nobody holds it */
   request('servers.terminal.attach', z.object({ terminalId: id, drive: z.boolean().optional() })),
   /** → ServerTerminal: Take over (`take: true`, from anyone, the caller's own stream) or Hand back */

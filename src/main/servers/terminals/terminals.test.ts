@@ -8,7 +8,7 @@ import type { ServerStream } from '@shared/servers/service'
 import { newOutput, TERMINAL_BEHIND_BYTES, type StreamFrame } from '@shared/servers/wire'
 import { engineRig, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
-import { endTmux, startCommand } from './shell'
+import { endTmux, folderSaid, startCommand } from './shell'
 import { DRIVER_GRACE_MS } from './terminals'
 
 const agent: ServerActor = { who: 'agent', sessionId: 'thread_1' }
@@ -276,6 +276,7 @@ describe.skipIf(process.platform === 'win32')('the command a terminal starts wit
         return readFileSync(join(dir, 'out'), 'utf8')
       }
       expect(run(startCommand({ startIn: `~/${odd}`, facts: null }, { id: 't', tmux: false })!)).toBe(`${join(dir, odd)}\n[-l]\n`)
+      expect(run(startCommand({ startIn: '/', facts: null }, { id: 't', tmux: false }, false, join(dir, odd))!)).toBe(`${join(dir, odd)}\n[-l]\n`)
       expect(run(startCommand({ startIn: join(dir, odd), facts: null }, { id: 'terminal_1', tmux: true })!)).toBe(`${join(dir, odd)}\n[new-session]\n[-s]\n[docket-terminal_1]\n[;]\n[set-option]\n[status]\n[off]\n`)
       expect(run(startCommand({ startIn: null, facts: null }, { id: 'terminal_1', tmux: true }, true)!)).toContain('[attach-session]\n[-d]\n[-t]\n[=docket-terminal_1]')
       expect(run(endTmux("a';x"))).toContain("[=docket-a--x]")
@@ -283,5 +284,17 @@ describe.skipIf(process.platform === 'win32')('the command a terminal starts wit
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('where a shell says it stands', () => {
+  it('is read from its title and from OSC 7, and from nothing else', () => {
+    expect(folderSaid('title', 'root@web-1: ~/shop')).toBe('~/shop')
+    expect(folderSaid('title', 'root@web-1:/srv/it is here')).toBe('/srv/it is here')
+    expect(folderSaid('title', 'vim /etc/hosts')).toBeNull()
+    expect(folderSaid('title', 'root@web-1: ~/.../deep')).toBeNull()
+    expect(folderSaid('address', 'file://web-1/srv/a%20b')).toBe('/srv/a b')
+    expect(folderSaid('address', 'https://web-1/srv')).toBeNull()
+    expect(folderSaid('address', 'nothing')).toBeNull()
   })
 })

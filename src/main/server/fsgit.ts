@@ -14,7 +14,7 @@ const result = (value: unknown): Handled => ({ handled: true, result: value ?? n
  *  own desktop, whose `fs.media` serves any file but these (remote/ownerReads.ts). */
 export async function handleFsGit(req: ClientRequest, ownerSecret?: (real: string) => boolean): Promise<Handled> {
   switch (req.method) {
-    case 'fs.listPath': return result(await fs.fsListPath(req.params.path))
+    case 'fs.listPath': return result(await (req.params.facts ? fs.fsFolder : fs.fsListPath)(req.params.path))
     case 'fs.projectFiles': return result(await fs.fsProjectFiles(req.params.cwd))
     case 'fs.createPath': return result(await fs.fsCreatePath(req.params.parent, req.params.name, req.params.isDir))
     case 'fs.renamePath': return result(await fs.fsRenamePath(req.params.path, req.params.name))

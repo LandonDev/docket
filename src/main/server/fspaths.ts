@@ -1,5 +1,5 @@
 import { execFileBudgeted as execFileP } from './spawnBudget'
-import { createReadStream, realpathSync } from 'node:fs'
+import { createReadStream, realpathSync, type Stats } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
   access,
@@ -30,7 +30,7 @@ import {
   sep
 } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { FsFileDigest, FsFileMtime, FsPathEntry, FsPathInfo, FsProjectFile } from '@shared/contract-fsgit'
+import type { FsFileDigest, FsFileMtime, FsFolder, FsPathEntry, FsPathInfo, FsProjectFile } from '@shared/contract-fsgit'
 
 
 const MAX_TEXT_FILE_BYTES = 8 * 1024 * 1024
@@ -284,6 +284,34 @@ export async function fsListPath(path: string): Promise<FsPathEntry[]> {
       Number(b.isDir) - Number(a.isDir) || a.name.toLowerCase().localeCompare(b.name.toLowerCase())
   )
   return output
+}
+
+/** Things looked at together in one folder. */
+const LOOKS = 64
+
+/** Everything in a folder with what is known of each: a link as itself, with what it leads to. */
+export async function fsFolder(path: string): Promise<FsFolder> {
+  const dir = resolve(expandHome(path))
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch (error) {
+    throw new Error(`${dir}: ${errorMessage(error)}`)
+  }
+  const kindOf = (s: Stats): 'file' | 'folder' | 'other' => (s.isDirectory() ? 'folder' : s.isFile() ? 'file' : 'other')
+  const files: FsFolder['files'] = []
+  for (let at = 0; at < names.length; at += LOOKS)
+    for (const row of await Promise.all(
+      names.slice(at, at + LOOKS).map(async (name) => {
+        // one that went between the two looks is not there
+        const seen = await lstat(join(dir, name)).catch(() => null)
+        if (!seen) return null
+        const to = seen.isSymbolicLink() ? await stat(join(dir, name)).catch(() => null) : null
+        return { name, kind: seen.isSymbolicLink() ? ('link' as const) : kindOf(seen), leadsTo: to && kindOf(to), size: seen.size, modifiedAt: Math.floor(seen.mtimeMs), mode: seen.mode & 0o7777 }
+      })
+    ))
+      if (row) files.push(row)
+  return { folder: dir.split(sep).join('/'), files }
 }
 
 export async function fsProjectFiles(cwd: string): Promise<FsProjectFile[]> {
