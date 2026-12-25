@@ -75,8 +75,8 @@ export function runWord(r: ServerRun): string {
   if (r.state === 'running') return 'still running'
   if (r.state === 'waiting') return r.waitId ? 'waits for the owner' : 'waits for its turn'
   if (r.state === 'refused') return 'refused by the owner'
-  if (r.state === 'stopped') return `stopped${time}`
   const why = r.error ? `: ${oneLine(r.error).replace(/\.$/, '')}` : ''
+  if (r.state === 'stopped') return `stopped${time}${why}`
   return r.exit !== null ? `exit code ${r.exit}${time}${why}` : r.signal ? `ended by ${oneLine(r.signal, 20)}${time}${why}` : `failed${why}`
 }
 

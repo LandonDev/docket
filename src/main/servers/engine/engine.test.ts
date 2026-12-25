@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { statSync } from 'node:fs'
 import type { AddressInfo, Socket } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
@@ -7,6 +8,7 @@ import { SERVERS_ANSWERS, type Server, type ServerRun } from '@shared/contract-s
 import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
 import type { Connection } from './connection'
+import { MAY_RUN, PidLine } from './runs'
 import { FREE_TRIES, restAfter, retryAfter, tripShown } from './connections'
 import { applyServers } from '@shared/servers/state'
 
@@ -336,6 +338,75 @@ describe.skipIf(!hasSshd)('commands on a real server', () => {
     expect(await until(() => r.state().runs.find((x) => x.id === id && x.endedAt))).toMatchObject({ state: 'stopped', signal: 'TERM', error: null })
     expect((await run(r, a.id, 'echo began; sleep 60', { timeoutMs: 1000 })).row).toMatchObject({ state: 'failed', error: 'It was stopped after 1 second, its time limit.' })
   }, 60_000)
+
+  it.skipIf(process.platform === 'win32')('end on a server that passes no signal on, and say so where nothing ends them', async () => {
+    // an sshd before 7.9: it runs what it is asked in a session of its own, and never answers a signal
+    const children: ChildProcess[] = []
+    const old = new SshServer({ hostKeys: [utils.generateKeyPairSync('ed25519').private], ident: 'OpenSSH_7.4' }, (c) => {
+      c.on('error', () => {})
+      c.on('authentication', (ctx) => (ctx.method === 'none' ? ctx.reject(['publickey']) : ctx.accept()))
+      c.on('session', (accept) => {
+        accept().on('exec', (yes, _no, { command }) => {
+          const ch = yes()
+          const child = spawn('sh', ['-c', command], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+          children.push(child)
+          ch.on('error', () => {})
+          child.stdout.pipe(ch, { end: false })
+          child.stderr.pipe(ch.stderr, { end: false })
+          child.on('close', (code, signal) => {
+            if (signal) ch.exit(signal, false, '')
+            else ch.exit(code ?? 0)
+            ch.close()
+          })
+        })
+      })
+    })
+    await new Promise<void>((resolve) => old.listen(0, '127.0.0.1', resolve))
+    keep({ stop: async () => (children.forEach((c) => c.exitCode ?? c.signalCode ?? c.kill('SIGKILL')), void old.close()) })
+    const r = rig({ limits: { graceMs: 300 } })
+    const a = await r.add('old', { port: (old.address() as AddressInfo).port, user: 'deploy', userKey: utils.generateKeyPairSync('ed25519').private })
+    const stopped = async (command: string): Promise<{ row: ServerRun; text: string; pid: number }> => {
+      const { id } = await r.call('servers.run', { serverId: a.id, command })
+      const first = await r.call('servers.run.output', { runId: id, waitMs: 20_000 })
+      await r.call('servers.run.stop', { runId: id })
+      const row = await until(() => r.state().runs.find((x) => x.id === id && x.endedAt))
+      return { row, text: (await r.call('servers.run.output', { runId: id })).text, pid: Number(first.text) }
+    }
+    const alive = (pid: number): boolean => {
+      try {
+        return process.kill(pid, 0)
+      } catch {
+        return false
+      }
+    }
+    // a child of the command goes with it, and the line that named the process is not in what it said
+    const one = await stopped('sleep 300 & echo $! >&2; wait')
+    expect(one.row).toMatchObject({ state: 'stopped', signal: 'TERM', error: null })
+    expect(one.text).toBe(`${one.pid}\n`)
+    await until(() => !alive(one.pid))
+    // deaf to TERM
+    expect((await stopped('trap "" TERM; echo 1; while :; do sleep 0.1; done')).row).toMatchObject({ state: 'stopped', signal: 'KILL', error: null })
+    // one in a session of its own is out of reach
+    const away = await stopped(`exec node -e 'const c = require("child_process").spawn("sleep", ["300"], { detached: true, stdio: "inherit" }); console.log(c.pid); setInterval(() => {}, 1000)'`)
+    expect(away.row).toMatchObject({ state: 'stopped', error: MAY_RUN })
+    expect(alive(away.pid)).toBe(true)
+    process.kill(away.pid, 'SIGKILL')
+    // what ends by itself is as anywhere
+    expect(await run(r, a.id, 'echo out; echo err >&2; exit 3')).toMatchObject({ row: { state: 'failed', exit: 3, error: null }, out: 'out\n', err: 'err\n' })
+  }, 60_000)
+
+  it('name their process in a line of their own, wherever it is cut', () => {
+    const all = Buffer.from('motd é\ndocket-pid:4711\nerr\n')
+    for (let cut = 0; cut <= all.length; cut++) {
+      const found: number[] = []
+      const line = new PidLine((pid) => found.push(pid))
+      expect(Buffer.concat([line.take(all.subarray(0, cut)), line.take(all.subarray(cut)), line.rest()]).toString()).toBe('motd é\nerr\n')
+      expect(found).toEqual([4711])
+    }
+    // a server that names none loses nothing of what it said
+    const none = new PidLine(() => {})
+    expect(Buffer.concat([none.take(Buffer.from('only this')), none.rest()]).toString()).toBe('only this')
+  })
 
   it('keep the last of a flood, and slow no other command', async () => {
     const [r, s] = [rig({ limits: { graceMs: 300 } }), await sshd()]

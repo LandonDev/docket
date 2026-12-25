@@ -62,7 +62,7 @@ export function outcomeLine(push: { wait: ServerWait; allowed: boolean; error: s
 /** Said where a thread need not ask again and again. */
 export const WOKEN = 'You will be woken when it ends.'
 
-const runEnd = (r: ServerRun): string => (r.state === 'stopped' ? 'was stopped' : r.exit !== null ? `exit code ${r.exit}` : r.signal ? `ended by ${plain(r.signal, 20)}` : `failed: ${plain(r.error ?? 'no reason given', 160)}`)
+const runEnd = (r: ServerRun): string => (r.state === 'stopped' ? `was stopped${r.error ? `: ${plain(r.error, 160).replace(/\.$/, '')}` : ''}` : r.exit !== null ? `exit code ${r.exit}` : r.signal ? `ended by ${plain(r.signal, 20)}` : `failed: ${plain(r.error ?? 'no reason given', 160)}`)
 const COPY_END: Record<string, string> = { done: 'is done', failed: 'failed', stopped: 'was stopped', clash: 'waits: a name is taken there. Answer it with server_transfer' }
 
 /** What a thread stopped waiting for is over: one line that wakes it, and no word of the server's own output. */

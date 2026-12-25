@@ -74,11 +74,49 @@ export function readOutput(pieces: readonly Piece[], after: number, done: boolea
   return { text: Buffer.concat(cut(next)).toString('utf8'), next: Math.max(next, from), dropped: Math.max(0, from - after) }
 }
 
+/** A command that was to end, and gave no sign that it did: a server that passes no signal on, a program of another user (sudo), one that went off by itself. */
+export const MAY_RUN = 'The server did not say it ended, so it may still run there.'
+
+/**
+ * On a server that passes no signals on, the command's own shell says which process it is before the command begins, and
+ * Stop ends that process and its group with a second command. `$PPID` of a small `sh`, since every login shell can
+ * start one and not each has a word for itself.
+ */
+const PID_LINE = /docket-pid:(\d+)\n/
+const PID_MOST = 16 * 1024
+export const namesItself = (command: string): string => `sh -c 'echo docket-pid:$PPID >&2'\n${command}`
+const endThere = (pid: number, signal: 'TERM' | 'KILL'): string => `sh -c 'kill -s ${signal} -- -${pid} 2>/dev/null || kill -s ${signal} ${pid}'`
+
+/** Takes that line out of what the command says; what the login's own setup said before it stays. */
+export class PidLine {
+  pid: number | null = null
+  private held: Buffer | null = Buffer.alloc(0)
+  constructor(private readonly found: (pid: number) => void) {}
+  take(data: Buffer): Buffer {
+    if (!this.held) return data
+    this.held = Buffer.concat([this.held, data])
+    const at = PID_LINE.exec(this.held.toString('latin1'))
+    if (!at) return this.held.length > PID_MOST ? this.rest() : Buffer.alloc(0)
+    const said = this.rest()
+    this.pid = Number(at[1])
+    this.found(this.pid)
+    return Buffer.concat([said.subarray(0, at.index), said.subarray(at.index + at[0].length)])
+  }
+  /** What it still holds, of a server that named nothing. */
+  rest(): Buffer {
+    const all = this.held ?? Buffer.alloc(0)
+    this.held = null
+    return all
+  }
+}
+
 interface Going {
   output: Output
   stop: AbortController
   /** why it was ended from here: he or the thread stopped it, or its time ran out */
   cut: 'stopped' | 'late' | null
+  /** it was told to end, killed, and never said to have ended: its channel was closed on it, or the line went */
+  left?: boolean
   end?(): void
   heard: Set<() => void>
   over: Promise<void>
@@ -294,7 +332,11 @@ export class Runs {
       const off = conn.onClose((why) => (dropped = why ?? new ServersError('failed', { what: 'The command', detail: 'it was disconnected while it ran' })))
       try {
         const folder = row.folder ?? svc.state().servers.find((s) => s.id === row.serverId)?.startIn ?? null
-        const command = folder ? inFolder((await this.connections.facts(conn)).shell, folder, row.command) : row.command
+        const far = folder || !conn.takesSignals ? await this.connections.facts(conn) : null
+        const own = folder ? inFolder(far!.shell, folder, row.command) : row.command
+        let told: 'TERM' | 'KILL' | null = null
+        const line = !conn.takesSignals && far!.shell === 'posix' && far!.facts.os !== null ? new PidLine(() => told && tell(told)) : null
+        const command = line ? namesItself(own) : own
         const lent = row.lends ? await lendTo(svc, row.serverId, row.lends, row.by, going.stop.signal) : null
         const ch = await conn.exec({ command, signal: going.stop.signal, lend: lent?.agent }).catch((err) => (lent?.done(), Promise.reject(err)))
         // with the command, and not with what it left running
@@ -302,16 +344,25 @@ export class Runs {
         // it asks nobody anything: a program that reads its input finds the end of it
         ch.stdin.end()
         ch.stdout.on('data', (d: Buffer) => (going.output.add(false, d), this.heard(row.id, going)))
-        ch.stderr.on('data', (d: Buffer) => (going.output.add(true, d), this.heard(row.id, going)))
+        const complain = (d: Buffer): void => void (d.length && (going.output.add(true, d), this.heard(row.id, going)))
+        ch.stderr.on('data', (d: Buffer) => complain(line ? line.take(d) : d))
+        const tell = (signal: 'TERM' | 'KILL'): void => {
+          told = signal
+          ch.signal(signal)
+          if (!line?.pid) return
+          void conn.exec({ command: endThere(line.pid, signal) }).then((c) => (c.stdin.end(), c.stdout.resume(), c.stderr.resume()), () => {})
+        }
         const later: NodeJS.Timeout[] = []
         going.end = () => {
-          ch.signal('TERM')
-          later.push(setTimeout(() => ch.signal('KILL'), this.graceMs), setTimeout(() => ch.close(), this.graceMs * 2))
+          tell('TERM')
+          later.push(setTimeout(() => tell('KILL'), this.graceMs), setTimeout(() => ((going.left = true), ch.close()), this.graceMs * 2))
         }
         if (going.cut) going.end()
         const end = await ch.ended
         for (const t of later) clearTimeout(t)
+        if (line) complain(line.rest())
         const gone = dropped as ServersError | null
+        if (gone && going.cut) going.left = true
         patch = {
           state: end.code === 0 ? 'done' : 'failed',
           exit: end.code,
@@ -325,8 +376,8 @@ export class Runs {
       patch = { state: 'failed', error: asServersError(err).words }
     }
     if (limit) clearTimeout(limit)
-    if (going.cut === 'stopped') patch = { ...patch, state: 'stopped', error: null }
-    if (going.cut === 'late') patch = { ...patch, state: 'failed', error: `It was stopped after ${seconds(timeoutMs!)}, its time limit.` }
+    if (going.cut === 'stopped') patch = { ...patch, state: 'stopped', error: going.left ? MAY_RUN : null }
+    if (going.cut === 'late') patch = { ...patch, state: 'failed', error: `It was stopped after ${seconds(timeoutMs!)}, its time limit.${going.left ? ` ${MAY_RUN}` : ''}` }
     if (going.tell) clearTimeout(going.tell)
     if (this.ended) return
     try {

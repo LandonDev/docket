@@ -110,6 +110,12 @@ export class Connection implements ServerConnection {
   get ended(): boolean {
     return this.over !== null
   }
+  /** Whether a command there is told of a signal: OpenSSH passes them on since 7.9, and Dropbear does. Whoever else is not known to. */
+  get takesSignals(): boolean {
+    const software = (this.wires[0].client as unknown as { _remoteVer?: string })._remoteVer ?? ''
+    const [, major, minor] = /^OpenSSH_(\d+)\.(\d+)/.exec(software) ?? []
+    return major ? Number(major) * 100 + Number(minor) >= 709 : /^dropbear/i.test(software)
+  }
   /** Whether anything runs on it now. SFTP stays open for the next file, so it counts only while it is asked something. */
   get busy(): boolean {
     const asked = (this.filesOpen as unknown as { _requests?: object } | null)?._requests

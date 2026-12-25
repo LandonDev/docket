@@ -1,6 +1,7 @@
-import type { ServerWait } from '@shared/contract-servers'
+import type { ServerRun, ServerWait } from '@shared/contract-servers'
 import { describe, expect, it } from 'vitest'
-import { askLine, askOf, ServerAsks } from './asks'
+import { askLine, askOf, endedLine, ServerAsks } from './asks'
+import { runWord } from './toolText'
 
 const state = { servers: [{ id: 'server_a', name: 'web-1' }] } as unknown as Parameters<typeof askLine>[1]
 const ask = (o: Partial<ServerWait>) => {
@@ -27,5 +28,14 @@ describe('askOf: what a phone may answer from the notice', () => {
     asks.set([])
     asks.set([ask({})])
     expect(raised).toEqual([['t1', 'Run on web-1: uptime', 'wait_1']])
+  })
+})
+
+describe('a command that was stopped and may still run', () => {
+  it('is told to its thread as such, and as stopped alone where it ended', () => {
+    const run = { id: 'run_1', serverId: 'server_a', command: 'sleep 9', state: 'stopped', waitId: null, exit: null, signal: null, error: 'It may still run there.', startedAt: 0, endedAt: 4000 } as unknown as ServerRun
+    expect(runWord(run)).toBe('stopped, 4.0 s: It may still run there')
+    expect(runWord({ ...run, error: null })).toBe('stopped, 4.0 s')
+    expect(endedLine({ runs: [run], transfer: null }, state)).toContain('ended: was stopped: It may still run there. Its output')
   })
 })

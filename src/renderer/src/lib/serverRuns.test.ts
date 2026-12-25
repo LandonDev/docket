@@ -79,6 +79,7 @@ it("says how a command ended", () => {
   expect(endLine(run("a", { exit: 137 }))).toBe("exit 137");
   expect(endLine(run("a", { exit: null, signal: "SIGKILL" }))).toBe("ended by SIGKILL");
   expect(endLine(run("a", { state: "stopped", exit: null }))).toBe("stopped");
+  expect(endLine(run("a", { state: "stopped", exit: null, error: "It may still run there." }))).toBe("stopped. It may still run there.");
   expect(endLine(run("a", { state: "failed", exit: null, error: "The line dropped." }))).toBe("The line dropped.");
 });
 

@@ -110,7 +110,7 @@ export function promptLine(run: ServerRun, server: { user: string; name: string;
 
 /** How it ended, in a word. */
 export function endLine(run: ServerRun): string {
-  if (run.state === "stopped") return "stopped";
+  if (run.state === "stopped") return run.error ? `stopped. ${run.error}` : "stopped";
   if (run.state === "refused") return "denied";
   if (run.signal) return `ended by ${run.signal}`;
   if (run.exit !== null) return `exit ${run.exit}`;
