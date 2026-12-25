@@ -10,19 +10,26 @@
 
 import { configure } from '@testing-library/react'
 import { afterEach, beforeAll } from 'vitest'
-import { bonesReady } from '../components/bones'
-import { forgetReturnWindow } from '../work/shell/returnRecord'
-import { markdownBodyReady } from '../surfaces/markdownBody'
 
 // How long `findBy…` and `waitFor` look for a thing before they call it missing. They end the moment it is there, so this
 // costs a passing test nothing; the library's own second is less than a page's first draw on a busy computer.
 configure({ asyncUtilTimeout: 5_000 })
 
-// Skullet rides a chunk of its own (components/bones.tsx): in hand before a file's first test, as it is in the
-// window before any bones are due, so a region draws its bones in the commit that mounts it.
-beforeAll(() => bonesReady())
-// The markdown renderer too (surfaces/markdownBody.ts), so a row draws its markdown in the commit that mounts it.
-beforeAll(() => markdownBodyReady())
+// The app's own modules are imported in this hook, never at the top. bones.tsx and markdownBody.ts ask for their chunks as
+// they load, and an import still under way when the test file's `vi.mock`s are read registers those mocks a second time:
+// vitest drops the first mock of each, so the test holds one `vi.fn()` and the module under test calls another. A busy
+// computer lost nine files to it in one run. The hook runs once the test file is read, its mocks in place.
+//
+// Skullet rides a chunk of its own (components/bones.tsx): in hand before a file's first test, as it is in the window
+// before any bones are due, so a region draws its bones in the commit that mounts it. The markdown renderer too
+// (surfaces/markdownBody.ts), so a row draws its markdown in the commit that mounts it.
+let forgetReturnWindow: (newWindow?: boolean) => void
+beforeAll(async () => {
+  const [bones, markdown, record] = await Promise.all([import('../components/bones'), import('../surfaces/markdownBody'), import('../work/shell/returnRecord')])
+  forgetReturnWindow = record.forgetReturnWindow
+  await Promise.all([bones.bonesReady(), markdown.markdownBodyReady()])
+  // Reading the modules is the time here, as a test file's own imports are, which no limit holds.
+}, 120_000)
 
 type Listener = (event: Event) => void
 
