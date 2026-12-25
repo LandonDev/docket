@@ -38,7 +38,13 @@ export const LANDS = 'mcp__app__review_request|mcp__app__merge_branch'
 
 /** What a test runner prints at its end: Maven, vitest, jest, bun, pytest, cargo, and counts of one's own making. */
 const RAN = /\bTests?(?: run)?: +\d+, |^\s*Tests? +\d+ (?:pass|fail)|^\s*\d+ pass(?:ed)?$|\b\d+ passed(?:, | in |; )|\b(?:run|tests)\W{1,3}\d+\W+(?:errors|fail\w*)\W{1,3}\d+/im
-const SKIPPED = /\b(\d+) skip(?:ped)?\b|\bskip(?:ped|s)?\W{1,3}(\d+)/gi
+/** A count of skipped tests, the word before its number or after it. */
+const SKIPPED_AFTER = /\bskip(?:ped|s)?[ :="']{1,3}(\d+)/gi
+const SKIPPED_BEFORE = /\b(\d+) skip(?:ped)?\b/gi
+/** Any count on such a line, one way round and the other. */
+const COUNTED = 'tests?|run|total|pass(?:ed)?|fail\\w*|err\\w*|todo|skip(?:ped|s)?'
+const WORD_FIRST = new RegExp(`\\b(?:${COUNTED})[ :="']{1,3}\\d+`, 'gi')
+const NUMBER_FIRST = new RegExp(`\\b\\d+ (?:${COUNTED})\\b`, 'gi')
 /** A command that starts a test run or counts one. */
 const STARTS = /-Dtest=|--tests\b|\b(?:vitest|jest|pytest|(?:bun|cargo|go|npm|gradle\w*|mvn\S*)(?: run)? test)\b|[-/_]tests?\.sh\b|Tests run/
 
@@ -52,8 +58,21 @@ export function noteChange(tool: string, input: { command?: unknown } | null | u
   if (/^(?:Edit|Write|NotebookEdit)$/.test(tool) || (tool === 'Bash' && CHANGES.test(String(input?.command ?? '').replace(NO_FILE, '')))) notes.changed = true
 }
 
+/**
+ * The tests one line says were skipped. "fail 0 skipped 3" can be read two ways: the last count on the line tells whether
+ * the word stands first ("tests 12 fail 0 skipped 3") or the number ("3 skipped 12 passed").
+ */
+export function skippedOn(line: string): number {
+  const counts = (re: RegExp): number[] => [...line.matchAll(re)].map((m) => Number(m[1]))
+  const end = (re: RegExp): number => Math.max(-1, ...[...line.matchAll(re)].map((m) => m.index + m[0].length))
+  const after = counts(SKIPPED_AFTER)
+  const before = counts(SKIPPED_BEFORE)
+  const wordFirst = !before.length || (after.length > 0 && end(WORD_FIRST) > end(NUMBER_FIRST))
+  return Math.max(0, ...(wordFirst ? after : before))
+}
+
 /** The most tests one line of a run says it skipped; null where the text holds no test run. */
-const skippedIn = (text: string): number | null => (RAN.test(text) ? Math.max(0, ...[...text.matchAll(SKIPPED)].map((m) => Number(m[1] ?? m[2]))) : null)
+const skippedIn = (text: string): number | null => (RAN.test(text) ? text.split('\n').reduce((most, line) => Math.max(most, skippedOn(line)), 0) : null)
 
 /** A runner's report files as a command names them: a path with no variable in it, a star in its last part at most. */
 const REPORTS = /[^\s'"()`;|&<>=,]*(?:surefire|failsafe)-reports\/[^\s'"()`;|&<>,/]*\.(?:xml|txt)(?![\w.])/g
@@ -92,7 +111,10 @@ export const unreadNote = (notes: TestNotes, message: string | undefined): boole
 /** The lines a shell call's result carries; `notes` is marked with what they say, and in which `message`. */
 export async function testRunNote(command: string, output: string, cwd: string, notes: TestNotes, message?: string): Promise<string | null> {
   if (!notes.changed) return null
-  const skipped = skippedIn(output) ?? (await skippedInReports(command, cwd))
+  const printed = skippedIn(output)
+  const reported = await skippedInReports(command, cwd)
+  // A sum that says 0 beside reports that say 9 has left something out: the larger.
+  const skipped = printed === null ? reported : Math.max(printed, reported ?? 0)
   const lines: string[] = []
   if (skipped !== null) {
     if (skipped > 0 && notes.skipped !== skipped) lines.push(testsSkipped(skipped))
