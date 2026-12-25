@@ -951,7 +951,10 @@ export function fenceReviewSeat(options: Options, seat: boolean): Options {
   options.mcpServers = app ? { app } : {}
   options.strictMcpConfig = true
   options.settingSources = []
-  options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
+  // No memory index: a seat may open none of the files it names.
+  options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }
+  // The built-ins it is handed are the ones the hook below allows, so a tool a later Claude Code adds is not sent either.
+  options.tools = REVIEW_SEAT_ALLOWED.filter((name) => !name.startsWith('mcp__'))
   options.allowedTools = [...REVIEW_SEAT_ALLOWED]
   options.disallowedTools = [...new Set([...(options.disallowedTools ?? []), ...REVIEW_SEAT_DENIED])]
   delete options.extraArgs
