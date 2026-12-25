@@ -1,4 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
+import { modOrCtrl } from "../../lib/keys";
 
 const HALF_MS = 500;
 /** The rules of xterm's own three blinks, at their middle, under an attribute in place of an animation. */
@@ -33,7 +34,7 @@ export function blinkByTimer(term: Pick<Terminal, "element" | "textarea" | "onRe
   };
   // xterm sends a capital at its keypress and lets the browser type it into the hidden field as well, which asks for a frame
   const sent = (event: KeyboardEvent): void => {
-    if (/^[a-z]$/i.test(event.key) && !event.ctrlKey && !event.altKey && !event.metaKey) event.preventDefault();
+    if (/^[a-z]$/i.test(event.key) && !modOrCtrl(event) && !event.altKey) event.preventDefault();
   };
   const drawn = term.onRender(again);
   el.addEventListener("focusin", again);
