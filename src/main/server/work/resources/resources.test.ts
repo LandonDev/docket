@@ -116,6 +116,26 @@ it('keeps master, child, nested master, project, linked repo and workspace in th
   threads[0].title = 'Renamed'
   expect(house().folder).toBe(h.folder)
 })
+it('lists a workspace with the same number of statements and one read of the threads, however many threads the host holds', async () => {
+  const count = async () => {
+    const prepare = vi.spyOn(rig.db, 'prepare')
+    const sessions = vi.spyOn(host.inputs, 'sessions')
+    const houses = host.houses({ workspace: WS }).map((h) => h.key)
+    sessions.mockClear()
+    prepare.mockClear()
+    await list()
+    const seen = { houses, statements: prepare.mock.calls.length, reads: sessions.mock.calls.length }
+    prepare.mockRestore()
+    sessions.mockRestore()
+    return seen
+  }
+  await list()
+  const few = await count()
+  expect(few.reads).toBe(1)
+  expect(few.houses).toEqual([house(0).key, house(2).key, house(4).key])
+  for (let i = 0; i < 300; i++) threads.push(thread('p' + i, { projectId: i % 2 ? 'pr' : 'repo', workspaceId: null }))
+  expect(await count()).toEqual(few)
+})
 it("files a picture from the repo a job's thread opened, and from no other checkout (row 43)", async () => {
   const shot = write(join(rig.outside, 'shot.png'), png)
   const put = (i: number) => host.tool(threads[i], { tool: 'resource_file', args: { path: shot, title: 'Shot' } })
