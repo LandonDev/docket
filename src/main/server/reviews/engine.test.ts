@@ -145,7 +145,7 @@ describe('the reviews engine', () => {
       ['Gemini', 'skipped', null, 'not-installed']
     ])
     expect(review.rounds[0].verdict).toBe('pass')
-    expect(answer.split('\n')[0]).toBe('PASSED round 1 on Opus 9 and Astra 9.')
+    expect(answer.split('\n')[0]).toBe('PASSED round 1 of the plumbing review on Opus 9 and Astra 9.')
     expect(answer).toContain('Muse skipped: limited until')
     expect(answer).toContain('Gemini skipped: not on this computer.')
     // Three reviewers started, each a read-only child of the thread at 200k and high, in the round's checkout.
@@ -164,7 +164,7 @@ describe('the reviews engine', () => {
     expect(review.state).toBe('fixing')
     expect(review.rounds[0].verdict).toBe('not-yet')
     expect(review.findings.map((f) => [f.id, f.kind, f.title, f.file, f.line, f.by])).toEqual([['M1', 'must', `${ASTRA} found a bug`, 'src/a.ts', 3, [1]]])
-    expect(answer).toContain('NOT YET, round 1: Opus 9 and Astra 7.')
+    expect(answer).toContain('NOT YET, round 1 of the plumbing review: Opus 9 and Astra 7.')
     expect(answer).toContain(`M1 MUST src/a.ts:3: ${ASTRA} found a bug`)
     // The brief is the host's: the first message and the note as the builder's words.
     const brief = r.sent.find((s) => /-1-0-\d+$/.test(s.id))!.text
@@ -183,7 +183,7 @@ describe('the reviews engine', () => {
     r.advance(600_000)
     await flush()
     expect(r.store.newestFor('T')!.state).toBe('passed')
-    expect(r.reports[0].text).toContain('PASSED round 1 on Opus 9.')
+    expect(r.reports[0].text).toContain('PASSED round 1 of the plumbing review on Opus 9.')
   })
 
   it('ends with no verdict when no seat can run and none will come back by itself', async () => {
@@ -191,7 +191,7 @@ describe('the reviews engine', () => {
     const answer = await r.engine.request(r.thread, {})
     expect(r.store.newestFor('T')).toMatchObject({ state: 'ended' })
     expect(r.store.newestFor('T')!.rounds[0].verdict).toBe('none-ran')
-    expect(answer).toContain('NOT REVIEWED: no reviewer ran in round 1.')
+    expect(answer).toContain('NOT REVIEWED: no reviewer ran in round 1 of the plumbing review.')
     expect(answer).toContain('Opus skipped: not approved in your rules.')
   })
 
@@ -303,6 +303,48 @@ describe('the reviews engine', () => {
     expect(review.state).toBe('passed')
   })
 
+  it('runs a second kind beside the open one, as a review of its own, and never counts a round of one for the other', async () => {
+    let head = 'head1'
+    const acts: Partial<Record<string, Act>> = { [OPUS]: 'report' }
+    const r = rig({ acts, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] }, head: () => head })
+    expect(await r.engine.request(r.thread, { kind: 'security', note: 'Judge the walls.' })).toMatch(/^NOT YET, round 1 of the security review: Opus 7\./)
+    const security = r.store.newestFor('T')!
+    acts[OPUS] = 'pass'
+    // The same commit: nothing new for security, but no reviewer has read it for plumbing.
+    const plumbing = await r.engine.request(r.thread, { kind: 'plumbing', note: 'Judge that no text is lost.' })
+    expect(plumbing).toMatch(/^PASSED round 1 of the plumbing review on Opus 9\./)
+    expect(plumbing).toContain('The security review is still open at round 1: call with kind "security" for its next look.')
+    const second = r.store.newestFor('T')!
+    expect(second).toMatchObject({ workKind: 'plumbing', state: 'passed' })
+    expect(second.id).not.toBe(security.id)
+    // A reviewer of its own was started for it, with its own kind and its own note.
+    expect(r.created).toHaveLength(2)
+    const briefs = r.sent.filter((s) => s.text.startsWith('<review-'))
+    expect(briefs.map((b) => /Read the change for its (\w+)/.exec(b.text)?.[1])).toEqual(['security', 'plumbing'])
+    expect(briefs[1].text).toContain('Judge that no text is lost.')
+    expect(briefs[1].text).not.toContain('Judge the walls.')
+    // Security stands where it stood, and goes on with its own second look and the new note.
+    expect(r.store.get(security.id)).toMatchObject({ state: 'fixing', rounds: [{ n: 1 }] })
+    expect(await r.engine.request(r.thread, { kind: 'security' })).toMatch(/^Nothing new since round 1 of the security review/)
+    head = 'head2'
+    expect(await r.engine.request(r.thread, { kind: 'security', note: 'The wall is mended.' })).toMatch(/round 2 of the security review/)
+    expect(r.store.get(security.id)!.rounds).toHaveLength(2)
+    expect(r.sent.filter((s) => s.text.startsWith('<review-'))[2].text).toContain('The wall is mended.')
+    expect(r.store.get(second.id)!.rounds).toHaveLength(1)
+  })
+
+  it('reads two kinds asked for at once side by side; a call of the same kind joins its own', async () => {
+    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const asks = [r.engine.request(r.thread, { kind: 'security' }), r.engine.request(r.thread, { kind: 'plumbing' }), r.engine.request(r.thread, { kind: 'plumbing' })]
+    await flush()
+    expect(r.created).toHaveLength(2)
+    for (const review of r.store.openAll()) r.engine.report({ id: review.rounds[0].seats[0].reviewerId! }, { score: 9, said: 'ok', findings: [] })
+    const [security, plumbing, joined] = await Promise.all(asks)
+    expect(security).toMatch(/^PASSED round 1 of the security review/)
+    expect(plumbing).toMatch(/^PASSED round 1 of the plumbing review/)
+    expect(joined).toBe(plumbing)
+  })
+
   it('never passes a round in which someone stopped a seat mid-read', async () => {
     const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'hang' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
     const answer = r.engine.request(r.thread, {})
@@ -323,7 +365,7 @@ describe('the reviews engine', () => {
     const answer = r.engine.request(r.thread, {})
     await flush()
     r.remove(r.store.newestFor('T')!.rounds[0].seats[1].reviewerId!)
-    expect(await answer).toContain('NOT YET, round 1: Opus 9.')
+    expect(await answer).toContain('NOT YET, round 1 of the plumbing review: Opus 9.')
     expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'failed', why: 'stopped', said: 'its session left this host' })
   })
 
@@ -342,7 +384,7 @@ describe('the reviews engine', () => {
     const answer = r.engine.request(r.thread, {})
     await flush()
     expect(await r.engine.request(r.thread, { cancel: true })).toMatch(/^Stopped review/)
-    expect(await answer).toContain('STOPPED in round 1.')
+    expect(await answer).toContain('STOPPED in round 1 of the plumbing review.')
     expect(r.interrupted).toHaveLength(1)
     expect(r.store.newestFor('T')!.rounds[0].seats[0]).toMatchObject({ state: 'failed', why: 'stopped' })
   })
@@ -379,12 +421,12 @@ describe('the reviews engine', () => {
     const answer = r.engine.request(r.thread, {}, controller.signal)
     await flush()
     controller.abort()
-    expect(await answer).toMatch(/^NOT REVIEWED YET: Council round 1, Opus reading/)
+    expect(await answer).toMatch(/^NOT REVIEWED YET: Council round 1 of the plumbing review, Opus reading/)
     const seat = r.store.newestFor('T')!.rounds[0].seats[0].reviewerId!
     r.engine.report({ id: seat }, { score: 9, said: 'ok', findings: [] })
     await flush()
     expect(r.reports).toHaveLength(1)
-    expect(r.reports[0].text).toMatch(/^<review-report id="rv_[0-9a-f]+">\nPASSED round 1 on Opus 9\./)
+    expect(r.reports[0].text).toMatch(/^<review-report id="rv_[0-9a-f]+">\nPASSED round 1 of the plumbing review on Opus 9\./)
   })
 })
 
@@ -399,7 +441,7 @@ describe("an Antigravity thread's review_request answers before agy ends the cal
     const first = r.engine.request(agy, {})
     await flush()
     vi.advanceTimersByTime(CALL_HOLD_MS)
-    expect(await first).toMatch(/^NOT REVIEWED YET: Council round 1, Opus reading.* End your turn now and it wakes you/)
+    expect(await first).toMatch(/^NOT REVIEWED YET: Council round 1 of the plumbing review, Opus reading.* End your turn now and it wakes you/)
     const again = r.engine.request(agy, {})
     await flush()
     vi.advanceTimersByTime(CALL_HOLD_MS)
@@ -614,7 +656,7 @@ describe('his one-review skip and his book (slice 4)', () => {
     await flush()
     const review = r.store.newestFor('T')!
     expect(r.engine.skip(review.id, 1, true)).toBeNull()
-    expect(await answer).toMatch(/^PASSED round 1 on Opus 9/)
+    expect(await answer).toMatch(/^PASSED round 1 of the plumbing review on Opus 9/)
     const after = r.store.newestFor('T')!
     expect(after.skips).toEqual([1])
     expect(after.rounds[0].seats[1]).toMatchObject({ state: 'skipped', why: 'his-skip' })
@@ -664,7 +706,7 @@ describe('his one-review skip and his book (slice 4)', () => {
     expect(await r.engine.request(r.thread, {})).toMatch(/^NOT YET, round 2/)
     head = 'head3'
     const answer = await r.engine.request(r.thread, {})
-    expect(answer.split('\n')[0]).toBe('ENDED after round 3: Astra gave no score in 3 rounds running, and this kind passes only when all pass.')
+    expect(answer.split('\n')[0]).toBe('ENDED after round 3 of the plumbing review: Astra gave no score in 3 rounds running, and this kind passes only when all pass.')
     expect(r.store.newestFor('T')!.state).toBe('ended')
   })
 })
