@@ -738,7 +738,8 @@ for the bar above it, and draws nothing where neither can be pressed. Tests of e
 - A window back with everything the screen stands for repaints nothing: his place and his selection stay. After a drop it
   tries at once, then up to every 8 s, for ever. A socket that does not answer a ping in 5 s is given up, or in 1.5 s
   when the computer's own link has just come back, as after a sleep.
-- What he types into a gap goes when the link is back, unless it is over 5 s old.
+- What he types into a gap goes when the link is back, unless it is over 5 s old. So does a key pressed before the service
+  has said who drives: its first screen comes before that word, and the keys go in the order he pressed them.
 
 **Who drives**
 

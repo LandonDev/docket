@@ -237,7 +237,9 @@ export function configArgs(home: SshHome, dir: string, program = sshProgram()): 
   const file = join(dir, 'config')
   // what ssh would look for by itself, it would look for in the real home; a jump's own ssh reads this file too
   const ends = [`UserKnownHostsFile ${quote(join(sshDir(home), 'known_hosts'))}`, 'GlobalKnownHostsFile /dev/null']
-  writeFileSync(file, [...out, 'Host *', ...ends, ...DEFAULT_KEYS.map((k) => `IdentityFile ${quote(join(sshDir(home), k))}`), ''].join('\n'), { mode: 0o600 })
+  const text = [...out, 'Host *', ...ends, ...DEFAULT_KEYS.map((k) => `IdentityFile ${quote(join(sshDir(home), k))}`), ''].join('\n')
+  // several hosts are read at once: an ssh may have the file open, and must not find it empty
+  if (!existsSync(file) || readFileSync(file, 'utf8') !== text) writeFileSync(file, text, { mode: 0o600 })
   return ['-F', file, ...unknown]
 }
 const ignored = (home: SshHome): string[] => {
