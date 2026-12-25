@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { noteChange, SAID_AGAIN, testRunNote as noteOf, TESTS_CHOSEN, testsSkipped, unreadNote, type TestNotes } from './testRunNote'
+import { noteChange, SAID_AGAIN, skippedOn, testRunNote as noteOf, TESTS_CHOSEN, testsSkipped, unreadNote, type TestNotes } from './testRunNote'
 
 const testRunNote = (command: string, output: string, notes: TestNotes, message?: string, cwd = '/nowhere') => noteOf(command, output, cwd, notes, message)
 
@@ -28,6 +28,39 @@ describe('the line on a test run\'s result', () => {
     expect(await testRunNote('mvn test', 'Tests run: 40, Failures: 0, Errors: 0, Skipped: 3', notes)).toBeNull()
     expect(await testRunNote('mvn test', 'Tests run: 40, Failures: 0, Errors: 0, Skipped: 0', notes)).toBeNull()
     expect(await testRunNote('pytest', '3 passed, 1 skipped in 0.2s', notes)).toBe('1 test was skipped and checked nothing. First find out which, and why; only then land, or call this passed.')
+  })
+
+  it('reads the skipped tests of a line whether the word or the number stands first', async () => {
+    for (const [line, skipped] of [
+      ['tests 1882 fail 0 err 0 skipped 3', 3],
+      ['Tests run: 12, Failures: 0, Errors: 0, Skipped: 3', 3],
+      ['      Tests  12 passed | 3 skipped (15)', 3],
+      ['3 skipped 12 passed', 3],
+      ['12 pass 0 fail 3 skip 5 todo', 3],
+      [' 3 skip', 3],
+      ['Tests:       3 skipped, 12 passed, 15 total', 3],
+      ['===== 12 passed, 3 skipped in 1.2s =====', 3],
+      ['test result: ok. 12 passed; 0 failed; 3 ignored', 0],
+      ['run=12 fail=0 skipped=3', 3],
+      ['tests="12" errors="0" skipped="3" failures="0"', 3],
+      ['skipped 0', 0],
+      ['0 skipped', 0],
+      ['tests 12 fail 0 skipped 0', 0],
+      ['Tests 0 failed 3 skipped 12 passed', 3],
+      ['run: 12 skipped: 3 failed: 0', 3],
+      ['total 12 skipped 3', 3],
+      ['12 tests, 3 skipped, 9 passed', 3],
+      ['skip 3 pass 12 fail 0', 3],
+      ['pass 12 skip 3 fail 0', 3],
+      ['12 passed 3 skipped 0 failed', 3],
+      ['3 skipped 12 passed 1 failed', 3],
+      ['tests 12 fail 0 skipped 3 time 5s', 3],
+      ['  tests 919 skipped 9', 9],
+      ['919 tests 0 fail 0 err 9 skipped', 9]
+    ] as const)
+      expect(skippedOn(line), line).toBe(skipped)
+    // The most over all lines of a run.
+    expect(await testRunNote('./sum', 'tests 1882 fail 0 err 0 skipped 3\ntests 40 fail 0 err 0 skipped 0', { changed: true })).toBe(`${testsSkipped(3)}\n${TESTS_CHOSEN}`)
   })
 
   it('leaves every other call alone', async () => {
@@ -93,8 +126,9 @@ describe('the line on a test run\'s result', () => {
       expect(await say(`cd ${root}/clone; python3 - <<'E'\nfor p in glob.glob('target/surefire-reports/TEST-*.xml'): x\nE`)).toBe(`${testsSkipped(9)}\n${TESTS_CHOSEN}`)
       expect(await say('cat clone/target/surefire-reports/*.txt | awk x')).toBe(`${testsSkipped(4)}\n${TESTS_CHOSEN}`)
       expect(await say(`cat ${dir}/TEST-a.V*.xml ${dir}/TEST-*.xml | awk x`)).toBe(`${testsSkipped(9)}\n${TESTS_CHOSEN}`)
-      // What the output says stands: the reports are not asked.
-      expect(await say('cat clone/target/surefire-reports/*.txt', 'Tests run: 5, Failures: 0, Errors: 0, Skipped: 0')).toBe(TESTS_CHOSEN)
+      // The output has a count of its own: the larger of the two.
+      expect(await say('cat clone/target/surefire-reports/*.txt | ./sum', 'tests 5 fail 0 err 0 skipped 0')).toBe(`${testsSkipped(4)}\n${TESTS_CHOSEN}`)
+      expect(await say('cat clone/target/surefire-reports/*.txt | ./sum', 'tests 9 fail 0 err 0 skipped 7')).toBe(`${testsSkipped(7)}\n${TESTS_CHOSEN}`)
       for (const command of ['cat $R/target/surefire-reports/*.txt | awk x', 'cd $C; cat target/surefire-reports/*.txt | awk x', 'cat other/target/surefire-reports/*.txt | awk x', 'ls clone/target/surefire-reports']) expect(await say(command), command).toBeNull()
     } finally {
       rmSync(root, { recursive: true, force: true })
