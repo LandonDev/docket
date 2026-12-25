@@ -6,8 +6,10 @@ import './page.css'
 import type { ServersState } from '../../src/shared/contract-servers'
 import { ConfirmHost } from '../../src/renderer/src/chrome/ConfirmDialog'
 import { Toaster } from '../../src/renderer/src/components/ui/toaster'
+import { createKeyResolver } from '../../src/renderer/src/lib/appCommands'
 import { registry } from '../../src/renderer/src/lib/connection/registry'
 import { bindServer, invokeOn } from '../../src/renderer/src/lib/native'
+import { saveFocused } from '../../src/renderer/src/lib/saveKey'
 import { CopiesList } from '../../src/renderer/src/surfaces/servers/files/CopiesList'
 import type { Computer } from '../../src/renderer/src/surfaces/servers/files/desk'
 import { computerFiles, type Call } from '../../src/renderer/src/surfaces/servers/files/ends'
@@ -22,6 +24,16 @@ const request = async <T,>(method: string, params?: unknown): Promise<T> => {
 const link = { connected: true, request, onOpen: () => () => {}, onPush: () => () => {}, onClose: () => () => {} }
 bindServer({ linkOf: () => link } as never)
 Object.assign(registry, { link: () => link, linkOf: () => link, has: () => true })
+
+// the app hears a key before its pages do, and keeps those it has a use for
+const appKey = createKeyResolver()
+addEventListener('keydown', (e) => {
+  const command = appKey(e, { lightboxOpen: false })
+  if (!command) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (command.id === 'save_all') void saveFocused()
+}, true)
 
 const computers: Computer[] = [{ files: computerFiles((command, args) => invokeOn('local', command, args), { link: 'local', env: 'env_mac', name: 'this Mac' }), label: 'This Mac', here: true }]
 interface Shown {
