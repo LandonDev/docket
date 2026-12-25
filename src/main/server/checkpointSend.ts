@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { lstat as lstatCallback } from 'node:fs'
+import { lstat as lstatCallback, type Stats } from 'node:fs'
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, relative as relativePath, sep } from 'node:path'
 import type { GitChangedFile } from '@shared/contract-fsgit'
@@ -121,14 +121,30 @@ export const changedAfter = (path: string, at: number): Promise<boolean> => lsta
 const MAX_HASHED = 8 * 1024 * 1024
 const hashOf = async (path: string): Promise<string> => createHash('sha1').update(await readFile(path)).digest('hex')
 
+const stampOf = (meta: Stats): string => [meta.ino, meta.size, meta.mtimeMs, meta.ctimeMs].join(':')
+
 /** A file as a turn left it: what a later send tells the person's own change by. The hash is for one the turn itself
  *  may have written (changed since `at`), where a mere touch must not pass for a change of the person's. */
 export async function markOf(path: string, at: number): Promise<string> {
   const meta = await lstat(path).catch(() => null)
   if (!meta) return ''
-  const stamp = [meta.ino, meta.size, meta.mtimeMs, meta.ctimeMs].join(':')
+  const stamp = stampOf(meta)
   const written = meta.isFile() && meta.size <= MAX_HASHED && Math.max(meta.mtimeMs, meta.ctimeMs) >= at
   return written ? `${stamp} ${await hashOf(path).catch(() => '')}` : stamp
+}
+
+/** Which of the `marks` name a file that stands as they say, by its numbers alone: none is read. One that does not answer does not. */
+export async function standing(root: string, marks: ReadonlyMap<string, string>): Promise<Set<string>> {
+  const stand = new Set<string>()
+  let left = marks.size
+  if (left) await new Promise<void>((done) => {
+    for (const [name, mark] of marks) lstatCallback(join(root, name), (error, meta) => {
+      const gone = error?.code === 'ENOENT' || error?.code === 'ENOTDIR'
+      if (error ? gone && !mark : stampOf(meta) === mark.split(' ')[0]) stand.add(name)
+      if (!--left) done()
+    })
+  })
+  return stand
 }
 
 /** What a move leaves as it was: which file it is, by its number, its size and when its bytes were written, since some

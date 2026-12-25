@@ -57,8 +57,9 @@ proof and the sizing rules; the pieces, by name:
   `CheckpointTurns.look` as well, before the tool's write, which Claude's hook
   alone waits for, `LOOK_MS` at most; what the person changed since the last
   settle (`marks`) is read again at the send, as theirs, and left by an Undo
-  before it (`isFree`; a turn no send began marks what its tools wrote,
-  `again`); a folder is never removed, nor a link written through; and
+  before it (`isFree`; as a turn begins that no send began, `woke` notes which
+  known files stand as the settle left them, by `lstat` alone: a change in those
+  is the turn's, one in any other is left and counted); a folder is never removed, nor a link written through; and
   whatever its plan is wrong about, Undo first copies all it will write over
   or remove, what was staged, and the baseline's bytes it does not put back,
   into `undone/` in the data folder, or changes nothing: undoCopies.ts; a file

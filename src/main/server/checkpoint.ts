@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative as relativePath, resolve,
 import type { CheckpointFile, CheckpointStatus } from '@shared/contract-checkpoint'
 import type { GitChangedFile } from '@shared/contract-fsgit'
 import { leftOutBy, leftOutOf, readLeftOut, writeLeftOut, type LeftOut } from './checkpointNames'
-import { blobAt, bornSince, changedAfter, inProject, keepsBirths, markOf, namesIn, sameFile, sameMark, seenAt, sizesOf, type Seen } from './checkpointSend'
+import { blobAt, bornSince, changedAfter, inProject, keepsBirths, markOf, namesIn, sameFile, sameMark, seenAt, sizesOf, standing, type Seen } from './checkpointSend'
 import { gitDiffIndex, gitHeadFiles, gitWholeIndex, restIgnored, type WholeIndex } from './gitops'
 import { keepBeforeUndo, keepMore, sweepUndoCopies, type UndoChange, type UndoHeld } from './undoCopies'
 
@@ -196,20 +196,30 @@ export class CheckpointStore {
     await this.save(sessionId, manifest)
   }
 
+  /** The paths that stand as the last settle left them (`standing`); undefined with no settle since the last send. */
+  stands(sessionId: string, cwd: string): Promise<ReadonlySet<string> | undefined> {
+    return this.serialized(sessionId, async () => {
+      const manifest = await readManifest(this.sessionDir(sessionId))
+      return manifest?.settled && (await sameCwd(manifest.cwd, cwd)) ? standing(await projectRoot(cwd), manifest.marks) : undefined
+    })
+  }
+
   /**
    * The paths a turn touched, merged into the manifest with at most one
    * write; with `sync`, also the newly dirty paths no other session in the
    * project has claimed; `again`: paths known before that a tool wrote in a
-   * turn no send began; `forget` drops paths a turn touched that it also
-   * removed (nothing to show or undo). Answers what the manifest knows
-   * (its touched paths and the person's baseline paths), or null when the
-   * session has no checkpoint for this cwd.
+   * turn no send began; `stood`: the paths that stood as the settle before had
+   * marked them when such a turn began (`stands`): a change in those is the
+   * turn's, one in any other is not, whoever wrote it; `forget` drops paths a
+   * turn touched that it also removed (nothing to show or undo). Answers what
+   * the manifest knows (its touched paths and the person's baseline paths), or
+   * null when the session has no checkpoint for this cwd.
    */
   record(
     sessionId: string,
     cwd: string,
     touched: readonly TouchedPath[],
-    options: { sync?: boolean; forget?: readonly string[]; again?: readonly string[] } = {}
+    options: { sync?: boolean; forget?: readonly string[]; again?: readonly string[]; stood?: ReadonlySet<string> | undefined } = {}
   ): Promise<ManifestPaths | null> {
     return this.serialized(sessionId, async () => {
       const manifest = await this.loadMatching(sessionId, cwd)
@@ -227,10 +237,10 @@ export class CheckpointStore {
       const written = new Set([...touched.map((path) => path.relative), ...(options.again ?? [])])
       if (options.sync) {
         await this.claimDirty(sessionId, cwd, root, manifest, touched)
-        await markAll(root, manifest, written)
+        await markAll(root, manifest, options.stood ?? written)
         dirty = true
       } else if (manifest.settled) {
-        for (const relative of written) if (manifest.marks.has(relative)) manifest.marks.set(relative, await markOf(join(root, relative), manifest.send?.at ?? 0))
+        for (const relative of written) if (manifest.marks.has(relative) && options.stood?.has(relative) !== false) manifest.marks.set(relative, await markOf(join(root, relative), manifest.send?.at ?? 0))
         if (options.again?.length) dirty = true
       }
       if (dirty) await this.save(sessionId, manifest)
@@ -814,8 +824,9 @@ async function settleOwners(
 }
 
 /** The paths whose state a later send, or Undo, must be able to tell the person's change by. With no send since the
- *  settle before, a change in a path no tool wrote (`written`) is not known to be the thread's: its mark stays. */
-async function markAll(root: string, manifest: Manifest, written: ReadonlySet<string>): Promise<void> {
+ *  settle before, a change in a path that is not the `turns` (one a tool wrote, or one that stood as the turn began) is
+ *  not known to be the thread's: its mark stays. */
+async function markAll(root: string, manifest: Manifest, turns: ReadonlySet<string>): Promise<void> {
   const paths = [...new Set([...manifest.files.keys(), ...manifest.touched])].filter((relative) => manifest.files.get(relative) !== 'skipped')
   const { marks } = manifest
   manifest.marks = new Map()
@@ -824,7 +835,7 @@ async function markAll(root: string, manifest: Manifest, written: ReadonlySet<st
     const before = marks.get(relative)
     const same = before && (await sameMark(path, before))
     // One that is gone keeps no mark of its own: its baseline stays, whoever removed it.
-    const theirs = manifest.settled && before !== undefined && !written.has(relative) && (await present(path))
+    const theirs = manifest.settled && before !== undefined && !turns.has(relative) && (await present(path))
     manifest.marks.set(relative, same || (theirs ? before : await markOf(path, manifest.send?.at ?? 0)))
   }
   manifest.settled = true

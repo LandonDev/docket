@@ -79,7 +79,7 @@ const answerKey = (sessionId: string, cwd: string): string => `${sessionId}\0${c
 export type CheckpointChangedPush = Extract<ServerPush, { push: 'checkpoint-changed' }>
 
 export interface CheckpointTurnsDeps {
-  store: Pick<CheckpointStore, 'ensure' | 'record' | 'status' | 'undo' | 'keep'>
+  store: Pick<CheckpointStore, 'ensure' | 'stands' | 'record' | 'status' | 'undo' | 'keep'>
   /** The session row; its cwd is the checkpoint's. */
   session: (sessionId: string) => { cwd?: string } | null | undefined
   /** Every path the index tracks under a root (`git ls-files -z`). */
@@ -103,6 +103,8 @@ interface Turn {
   again: Set<string>
   /** A send began it. */
   sent: boolean
+  /** Where none did: the paths that stood as the settle before had left them when the turn began (`woke`). */
+  stood?: Promise<ReadonlySet<string> | undefined> | undefined
   /** Armed or edited since the last settle. */
   open: boolean
   timer: ReturnType<typeof setTimeout> | null
@@ -130,8 +132,10 @@ export class CheckpointTurns {
    *  at every send); the registry's send calls it. It runs behind the
    *  session's queued writes: the prior turn's settle may still wait on its
    *  listing or the status budget, and a refresh ahead of it would snapshot
-   *  that turn's own files as the person's (gone from review, kept by Undo). */
+   *  that turn's own files as the person's (gone from review, kept by Undo).
+   *  So a message into a turn no send began settles that turn first. */
   ensure(sessionId: string, cwd: string): Promise<void> {
+    if (this.turns.get(sessionId)?.stood) void this.settle(sessionId)
     const ensured = this.queue(sessionId, () => this.deps.store.ensure(sessionId, cwd))
     const turn = this.turnFor(sessionId, cwd)
     // A touch from here on waits for the refreshed manifest (a write tool's
@@ -142,8 +146,25 @@ export class CheckpointTurns {
     turn.known = ensured.then(() => this.read(sessionId, cwd))
     turn.open = true
     turn.sent = true
+    turn.stood = undefined
     this.listings.delete(turn.root)
     return ensured
+  }
+
+  /**
+   * A turn begins that no send began: which of the known paths stand as the last settle left them. What changes in
+   * those is the turn's, by tool or by shell; one that had changed by then stays and is counted, whoever writes to it
+   * after. Nobody waits for it: a path changed before it was read counts as one that had, and so does every path where
+   * it fails. It asks git nothing, reads no file and moves no baseline.
+   */
+  woke(sessionId: string): void {
+    const cwd = checkpointCwd(this.deps.session(sessionId))
+    if (!cwd) return
+    let stood: ReadonlySet<string> | undefined = new Set()
+    const looked = this.queue(sessionId, async () => {
+      stood = await this.deps.store.stands(sessionId, cwd)
+    })
+    this.turnFor(sessionId, cwd).stood = looked.then(() => stood)
   }
 
   /**
@@ -277,6 +298,7 @@ export class CheckpointTurns {
     // to write, whatever turn a send makes meanwhile.
     const turn = this.turns.get(sessionId)
     const knownWhenQueued = turn?.known
+    const stood = turn?.stood
     return this.queue(sessionId, async () => {
       if (!turn || !knownWhenQueued || this.turns.get(sessionId) !== turn) return
       this.stopTimer(turn)
@@ -292,7 +314,7 @@ export class CheckpointTurns {
         turn.unasked.add(relative)
         turn.unsaved.delete(relative)
       }
-      const written = await this.deps.store.record(sessionId, turn.cwd, touched, { again }).catch(() => null)
+      const written = await this.deps.store.record(sessionId, turn.cwd, touched, { again, stood: await stood }).catch(() => null)
       if (this.learn(turn, known, written)) this.changed(sessionId)
     })
   }
@@ -304,14 +326,19 @@ export class CheckpointTurns {
   private settle(sessionId: string): Promise<void> {
     const turn = this.turns.get(sessionId)
     if (!turn) return Promise.resolve()
-    const open = turn.open
+    const { stood } = turn
+    const opened = turn.open
     turn.open = turn.sent = false
+    turn.stood = undefined
     // Captured now: the next send's ensure replaces the turn's promise with
     // one that waits behind this settle.
     const knownWhenQueued = turn.known
     const looks = this.looks.get(sessionId)
-    if (open) this.looks.delete(sessionId)
+    if (opened) this.looks.delete(sessionId)
     return this.queue(sessionId, async () => {
+      // No tool and no new path: a shell may still have changed one the thread knew.
+      const standing = await stood
+      const open = opened || (await this.moved(sessionId, turn.cwd, standing))
       const known = open ? await knownWhenQueued : null
       if (open) this.stopTimer(turn)
       if (known) {
@@ -335,13 +362,20 @@ export class CheckpointTurns {
         }
         // The settle's diff is a review diff: the panels' lane, never the sends'.
         const written = await withBudget(statusBudget, () =>
-          this.deps.store.record(sessionId, turn.cwd, touched, { sync: true, forget, again })
+          this.deps.store.record(sessionId, turn.cwd, touched, { sync: true, forget, again, stood: standing })
         ).catch(() => null)
         for (const relative of forget) known.touched.delete(relative)
         if (this.learn(turn, known, written)) this.changed(sessionId)
       }
       this.release(sessionId, turn)
     })
+  }
+
+  /** Whether a path that stood as the turn began does no more. */
+  private async moved(sessionId: string, cwd: string, stood: ReadonlySet<string> | undefined): Promise<boolean> {
+    if (!stood?.size) return false
+    const now = await this.deps.store.stands(sessionId, cwd).catch(() => undefined)
+    return !now || [...stood].some((relative) => !now.has(relative))
   }
 
   private async act(
@@ -422,7 +456,7 @@ export class CheckpointTurns {
   /** A settled turn with nothing pending is forgotten (its listing too when
    *  no other turn there is open); a later edit reads the manifest again. */
   private release(sessionId: string, turn: Turn): void {
-    if (turn.open || turn.unsaved.size > 0 || turn.unasked.size > 0 || turn.timer) return
+    if (turn.open || turn.stood || turn.unsaved.size > 0 || turn.unasked.size > 0 || turn.timer) return
     if (this.turns.get(sessionId) !== turn) return
     this.turns.delete(sessionId)
     if (![...this.turns.values()].some((other) => other.open && other.root === turn.root)) this.listings.delete(turn.root)

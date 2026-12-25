@@ -44,7 +44,7 @@ const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => {
 
 export class RepoCheckpoints {
   constructor(
-    private readonly turns: Pick<CheckpointTurns, 'ensure' | 'claim' | 'look' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
+    private readonly turns: Pick<CheckpointTurns, 'ensure' | 'woke' | 'claim' | 'look' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
     private readonly store: Pick<CheckpointStore, 'discard'>,
     private readonly get: (sessionId: string) => Row | null | undefined
   ) {}
@@ -81,6 +81,8 @@ export class RepoCheckpoints {
     if (!this.live.has(sessionId)) {
       // `starting` is written before anything reaches the harness, so a look there takes nothing of the turn's.
       if (status === 'starting' || Date.now() - (this.armed.get(sessionId) ?? 0) > ARMED_MS) this.lookAbove(sessionId)
+      // No message began it: the CLI woke the thread.
+      if (status !== 'starting' && !this.armed.has(sessionId)) this.turns.woke(sessionId)
       this.armed.delete(sessionId)
       this.live.add(sessionId)
     }
