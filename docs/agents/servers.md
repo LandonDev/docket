@@ -120,6 +120,10 @@ the program and what its signature covers, the rest linked. macOS knows a runnin
 run out of Docket.app was Docket to it: after a quit Finder, the Dock and `open` answered with the service and opened
 nothing (release 571; `open -n -a Docket` opened it all the same). One that an older Docket started so is replaced once
 nothing is open in it, and ends at the latest as this Docket quits, with the shells in it.
+**Tried on a Mac (macOS 27.3) with that packaged app:** after a quit, a crash and a restart, Finder and the Dock (by the
+call both make), `open` and the keeper's own call each opened Docket again in about a second, on the same service. Who
+quits 571 with its service up meets the old fault once more, and a code-only update brings the mend as well as a
+release does. Not tried: a click on the icon itself, a notarized release.
 
 **When it goes** (`engine/run.ts`). When Docket sends `end`, or its unit stops; when its folder is gone; where nobody
 keeps it (a Mac, a PC, an isolated copy), 10 minutes after the last Docket left with nothing open; and on the box, when
@@ -184,7 +188,8 @@ service.ts), so a newer Docket drives an older service.
   service first; the next Docket starts it, and the kept keys open. A PC takes no code-only update. On a Mac an
   update ends the service too, by Restart to update or by a quit that puts a downloaded one in. It need not for the
   installer's sake: ShipIt waits for a service that runs out of Docket.app, as 571 started it, for as long as that
-  lives (then the update goes in within 1.4 s), and not for one that runs from the copy (both measured).
+  lives (then the update goes in within 1.4 s), and not for one that runs from the copy. Measured on a packaged app
+  built on 571's bundle: after that quit the service is gone in under 0.2 s and the update is in after 1.6 s.
 - A server with `tmux` can keep a terminal through anything (`tmux: true` at open): the service attaches to it again.
 
 ## Trust: what holds, and what does not
@@ -873,6 +878,10 @@ and refuses the second. A tree deeper than 1,000 folders, or with more names tha
 Over SFTP a name with `/` in it, `.` or `..` is dropped.
 busybox's `tar` is enough (Alpine, with OpenSSH and with Dropbear): its sums are matched to the names asked for, since it
 writes a line end in a name as it is, and the folders it would leave open are closed over SFTP at the end.
+
+A Mac's own side of a file, its resource fork and Finder notes, does not come along, and nothing says so. Two files that
+differ in case alone, picked together, land there as `README` and `readme 2`; with "replace" the second takes the
+first's place.
 
 **Fast.** ssh2 lets a server send 2 MB, and says it may send more only when half is used: over 40 ms that is 25 MB/s
 however wide the link is, and OpenSSH's own 2 MB gives 43. `widen` gives the server more room, and `Pace` asks for twice
