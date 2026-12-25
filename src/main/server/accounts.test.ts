@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configure, pinProfile, pinnedProfile, vault, type ServiceView, type UsageReport } from 'aliax-core'
 import { HeadroomStore } from './headroom'
-import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, BROKEN_RETRY_MS, OUT_RETRY_MS, OUT_UNPROBED_MS, READ_ASK_MS, RATE_REFRESH_MS, UNSERVED_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange } from './accounts'
+import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, BROKEN_RETRY_MS, OUT_RETRY_MS, OUT_UNPROBED_MS, READ_ASK_MS, RATE_REFRESH_MS, UNSERVED_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange, withAccountIds } from './accounts'
 import type { AccountHeadroom, AccountsSnapshot } from '@shared/accounts'
 
 /**
@@ -90,6 +90,15 @@ describe('AccountsService', () => {
     expect(snap.providers.codex.profiles.map((p) => p.name)).toEqual(['c@x.com'])
     expect(snap.providers.cursor).toMatchObject({ pinned: null, profiles: [], reports: [] })
     expect(snap.updatedAt).toBeGreaterThan(0)
+  })
+
+  it('sends each profile with its account id from the vault, so a window tells one account on two computers', async () => {
+    ;({ cleanup } = fixture())
+    const { svc } = service({ listServices: async () => withAccountIds(await listFromVault()) })
+    const sent = (await svc.list()).providers.claude.profiles as { name: string; accountId?: string }[]
+    const kept = vault.profiles('claude-code').map((p) => [p.name, p.accountId])
+    expect(kept.every(([, id]) => id)).toBe(true)
+    expect(sent.map((p) => [p.name, p.accountId])).toEqual(kept)
   })
 
   it('lists this host\'s Antigravity rows with their reads, and charges a heard limit to the row', async () => {

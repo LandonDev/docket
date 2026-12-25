@@ -160,8 +160,8 @@ function Master({ item, now, open }: { item: Item; now: number; open: () => void
 
 /**
  * One Docket's bottom bar: one line across the window, on every route. Its left says, with no press, what needs him,
- * what is at work and a master at work elsewhere with its progress and finish; its right holds the usage of the models at
- * work, Away and the thread's menu. Each fact is a press to where it is worked on.
+ * what is at work and a master at work elsewhere with its progress and finish; its right holds each provider's usage,
+ * Away and the thread's menu. Each fact is a press to where it is worked on.
  */
 export function StatusLine({ ports, tools }: { ports: FramePorts; /** Its right end, where a preview draws fixed usage and Away. */ tools?: ReactNode }) {
   const route = ports.getRoute();
@@ -195,7 +195,7 @@ export function StatusLine({ ports, tools }: { ports: FramePorts; /** Its right 
       <div className="one-status-tools">
         {tools ?? (
           <>
-            <LineUsage sessionId={thread?.sessionId} />
+            <LineUsage />
             <LineAway />
           </>
         )}

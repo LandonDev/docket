@@ -443,8 +443,8 @@ Read the file a task touches before changing that subject.
   Only his window's press clears a Needs you (`needClear.ts`). Order, visibility, colour, mascot, stars, places and folds sync by key. 524 pilot (`docs/agents/one-docket-pilot.md`).
   The status line, the window's foot on every route: features/footer/StatusLine.tsx (`sampled`, `LINE_SAMPLE_MS`),
   line.ts (`lineMaster`, `masterProgress`, `firstNeed`), Usage.tsx (`LineUsage`), Away.tsx (`LineAway`), AllChats.tsx
-  and door.ts (`useAllChatsMounted`); usage lines from doors/RunningUsage.tsx (`RunningUsage`, `ModelLine`) and
-  usageLines.ts (`shortNames`); one dataset with Overview (`sharedDataset`, `masterNeeds`, overview/model.ts).
+  and door.ts (`useAllChatsMounted`); usage from UsageBars.tsx (`UsageLine`, `ProviderUsage`),
+  usageWords.ts (`usageRows`, `foldRows`) and src/shared/usageSum.ts (`sumUsage`, `joinAccounts`); one dataset with Overview (`sharedDataset`, `masterNeeds`, overview/model.ts).
   Asks (`docs/agents/asks-list.md`): the list of what he asked for as events (`src/shared/askList.ts` `foldAsks`, `askTimeline`),
   the host's book and tool (`src/main/server/askList.ts` `AskBook`, `noteAsks`, `pressAsk`, `askLanded`, `askReleased`, `askPointed`; `note_asks`,
   `askList.get`, `.set`, `.press`), its sync (`remote/askListSync.ts`), the page (`oneDocket/features/asks/`).

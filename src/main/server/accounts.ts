@@ -38,6 +38,7 @@ import {
   type AccountsSnapshot,
   type PeerState,
   type VaultLockReason,
+  type KeyProfileView,
   type ProviderAccounts, type MintProgress } from '@shared/accounts'
 import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
@@ -306,7 +307,7 @@ export async function liveAccount(
     const cap = await a.capture((suffix) => join(tmpdir(), `temp-code-live-${id}-${suffix}`))
     if (cap.blob) {
       const name = cap.email ?? cap.accountId
-      const profile: ProfileView = { name, email: cap.email, createdAt: 0, active: true, activeOn: ['Active'] }
+      const profile: KeyProfileView = { name, email: cap.email, accountId: cap.accountId, createdAt: 0, active: true, activeOn: ['Active'] }
       const r = await a.usage(cap.blob, true, force, null)
       const report: UsageReport =
         r.note === 'usage temporarily unavailable'
@@ -322,8 +323,16 @@ export async function liveAccount(
   return value
 }
 
+/** Core's services with each profile's account id, which tells a window over several computers that two rows are one account. */
+export function withAccountIds(views: ServiceView[]): ServiceView[] {
+  return views.map((view) => {
+    const ids = new Map(vault.profiles(view.id).map((p) => [p.name, p.accountId]))
+    return { ...view, profiles: view.profiles.map((p): KeyProfileView => ({ ...p, accountId: ids.get(p.name) })) }
+  })
+}
+
 const defaults = (): AccountsDeps => ({
-  listServices: accounts.listServices,
+  listServices: async () => withAccountIds(await accounts.listServices()),
   usage: accounts.usage,
   pinned: pinnedProfile,
   owner: () => {

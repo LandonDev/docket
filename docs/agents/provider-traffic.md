@@ -582,10 +582,8 @@ routed to (aliax-core's `forward`). Two listeners:
   "Limited 3m" while every account is throttled, and its popover lists the
   windows and how many accounts have room; Meta, paid per token, has a row
   only while every key is throttled (Limited and the time, no bar). One Docket's
-  side foot draws a line per model at work instead, from `modelMeter` there: the
-  tightest of the account's general windows and the model's own cap, limited by
-  the model's own windows or the provider's refusal, never the merged cooldown
-  (one-docket.md). Each host pushes
+  status line adds every account up instead (`src/shared/usageSum.ts`,
+  one-docket.md) and reads no model at work. Each host pushes
   its own picture to its peers every 30 s and within a second of a 429
   (`accounts.headroom`, admin; the answer carries the peer's), merged under
   the sender's id, so the Mac and the box pick from one picture. Proof:
@@ -848,25 +846,17 @@ routed to (aliax-core's `forward`). Two listeners:
     cap counts nudges that went in (`triesCounted`); past the third, tries
     are an hour apart (`RESUME_BACKOFF_MS[3]`). A give-up says when room
     returns (`roomReturnsWords`).
-  - *The usage lines say what routing says.* Each picture carries
+  - *A model's room says what routing says.* Each picture carries
     `ProviderAccounts.routing` (accounts.ts `withVerdicts`): the models
     judged, and per account `out` or the models with no room, by `eligible`.
     `modelMeter` reads `limited` from it (`closedFor`); an older host or an
-    unjudged model falls back to the bars. A thread's account is the one its
-    last request went out on, side calls on other models included
-    (`forwardScoped` scans each body's model; `onRouted` restamps the row), so
-    a Fable thread can name an account closed to Fable. On 2026-12-20 his
-    Fable and Opus lines drew empty with a warning-coloured reset for that
-    reason, with Fable room on four accounts. A line reads a model with no
-    room on the named account on the open account with the most room
-    (usageLines.ts `spendsAt`): routing's score weighs more than room
-    (accountScore.ts), so this is close, not exact. The named account stands
-    only when none is open, and always for Muse and Antigravity, whose threads
-    keep their account. A usage poll's throttle closes nothing, so where
-    routing judged the model `modelMeter` reads the windows, not zero.
-    Follow-up: `onRouted` (gatewayCore.ts, its index.ts hook) should stamp
-    the row only from a request on the thread's own model; the stand-in can
-    then go.
+    unjudged model falls back to the bars. A usage poll's throttle closes nothing, so
+    where routing judged the model `modelMeter` reads the windows, not zero.
+    Its readers are the Reviews page (lib/reviewBook.ts), the model tests
+    (modelTests/room.ts) and `model_card` (src/shared/modelsNow.ts); One
+    Docket's status line drew a line per model from it until 2026-12-24.
+    A thread's row names the account its last request went out on, side calls
+    on other models included, so it is no guide to a model's room.
   - *Spent Claude credits do not close an account.* A Claude `Credits`
     window is the extra-usage balance; core counted it full as no room for
     every model, so an account at Fable 0% took no thread from 12-12 while

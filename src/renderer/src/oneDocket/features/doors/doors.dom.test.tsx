@@ -10,6 +10,7 @@ import * as update from "../../../chrome/UpdateRow";
 import * as away from "../../../lib/away";
 import { noteBootResume, resetBootResume } from "../../../lib/bootResume";
 import { registry } from "../../../lib/connection";
+import { IDLE_STATUS } from "../../../lib/connection/types";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { limitStripChunk, menuChunk } from "../../../surfaces/chunks";
 import { warmMenus } from "../../../chrome/menuRows";
@@ -30,6 +31,7 @@ import { workspaceLayout } from "../layout";
 import { Notices } from "./Notices";
 import { StatusLine } from "../footer/StatusLine";
 import { LineUsage } from "../footer/Usage";
+import { FIFTEEN_CLAUDE, madeShape, TWO_CODEX } from "../footer/usageShape.fixtures";
 import { navigationRows, withClear } from "./ThreadActions";
 import { doorKey } from "./shortcut";
 import { asWebPage } from "../../../test/webMode";
@@ -175,7 +177,7 @@ it("puts the existing Away switch and usage per provider on the status line", as
   warmMenus();
   const snapshot = emptyAccounts();
   snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
-  vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
+  vi.spyOn(accounts.accountsStore, "all").mockReturnValue(new Map([["local", { snapshot, loaded: true }]]) as never);
   render(<StatusLine ports={ports} />);
   fireEvent.click(screen.getByRole("switch"));
   expect(toggle).toHaveBeenCalled();
@@ -191,14 +193,14 @@ it("closes the Usage view with its line, so it does not come back open by itself
   warmMenus();
   const snapshot = emptyAccounts();
   snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
-  const read = vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
+  const read = vi.spyOn(accounts.accountsStore, "all").mockReturnValue(new Map([["local", { snapshot, loaded: true }]]) as never);
   const view = render(<LineUsage />);
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   await screen.findByRole("dialog", { name: "Usage" });
-  read.mockReturnValue({ snapshot: emptyAccounts(), loaded: true } as never);
+  read.mockReturnValue(new Map([["local", { snapshot: emptyAccounts(), loaded: true }]]) as never);
   view.rerender(<LineUsage />);
   await waitFor(() => expect(screen.queryByRole("button", { name: "Usage" })).toBeNull());
-  read.mockReturnValue({ snapshot, loaded: true } as never);
+  read.mockReturnValue(new Map([["local", { snapshot, loaded: true }]]) as never);
   view.rerender(<LineUsage />);
   expect(screen.getByRole("button", { name: "Usage" })).toBeTruthy();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
@@ -213,7 +215,7 @@ it("opens Settings at AI accounts from the Usage view's foot and closes the view
   warmMenus();
   const snapshot = emptyAccounts();
   snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
-  vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
+  vi.spyOn(accounts.accountsStore, "all").mockReturnValue(new Map([["local", { snapshot, loaded: true }]]) as never);
   render(<StatusLine ports={ports} />);
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   const view = await screen.findByRole("dialog", { name: "Usage" });
@@ -249,111 +251,101 @@ it("opens Settings at AI accounts from the Usage view's foot and closes the view
   }
 });
 
-it("draws a line for each model a thread runs now, on any computer, names no account in it, and opens Usage on a press", async () => {
+/** The usage on `computers`, with these threads at work on the first. */
+async function usageOn(computers: Record<string, ReturnType<typeof madeShape>>, threads: object[] = []) {
   vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
   vi.spyOn(away, "startAway").mockImplementation(() => {});
   await Promise.all([menuChunk.load(), tooltipChunk.load()]);
   warmTooltips();
   warmMenus();
-  const now = Date.now();
-  const read = (provider: "claude" | "codex", rooms: Record<string, number>) => {
-    const snapshot = emptyAccounts();
-    snapshot.updatedAt = now;
-    snapshot.providers[provider].profiles = Object.keys(rooms).map(name => ({ name, email: "", createdAt: 1, active: true }));
-    snapshot.providers[provider].reports = Object.entries(rooms).map(([profileName, left]) => ({
-      profileName, ok: true, fetchedAt: now, windows: [{ label: "5h", usedPercent: 100 - left, resetsAt: now + 2 * 60 * 60_000 }],
-    })) as never;
-    return { snapshot, loaded: true };
-  };
-  const states = new Map([["local", read("claude", { first: 70, resting: 20 })], ["far", read("codex", { second: 4 })]]);
+  const states = new Map(Object.entries(computers).map(([id, snapshot]) => [id, { snapshot, loaded: true }]));
   vi.spyOn(accounts.accountsStore, "all").mockReturnValue(states as never);
-  vi.spyOn(accounts, "useAccounts").mockReturnValue(states.get("local") as never);
-  const thread = (id: string, over: object) => ({
-    id, title: id, cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
-    provider: "claude", model: "claude-fable-5-2", status: "running", account: "first", ...over,
-  } as never);
-  sessionStore.hydrate([
-    { environmentId: "local", sessions: [thread("a", {}), thread("b", {}), thread("idle", { status: "idle", account: "resting" })] },
-    { environmentId: "far", sessions: [thread("c", { provider: "codex", model: "gpt-6.3-astra", account: "second" })] },
-  ]);
-  const view = render(<StatusLine ports={ports} />);
-  const lines = [...view.container.querySelectorAll("[data-line]")];
-  expect(lines.map(line => line.getAttribute("data-line"))).toEqual(["GPT-6.3 Astra", "Fable 5.2"]);
-  expect(view.container.querySelector("[data-running-usage]")!.textContent).not.toMatch(/first|second/);
-  expect(lines[0]!.lastElementChild!.textContent).toMatch(/^resets \d{1,2}:\d{2} [AP]M$/);
-  expect(lines[0]!.lastElementChild!.className).toContain("text-warning");
-  expect(lines[1]!.lastElementChild!.textContent).toBe("70% left");
-  expect(screen.queryByRole("button", { name: "Usage" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /^Usage: Codex GPT-6\.3 Astra, resets .+, account second\. Claude Fable 5\.2, 70% left, account first$/ }));
-  const view2 = await screen.findByRole("dialog", { name: "Usage" });
-  expect(view2.textContent).toContain("Claude");
-  // Nothing folded above the meters: no "All accounts" heading the view alone.
-  expect(view2.querySelector("[data-pooled]")).toBeNull();
-  // The turns end, as the hosts push it: the lines go and the quiet word keeps the door.
-  act(() => {
-    for (const id of ["a", "b"]) sessionStore.injectPush({ push: "session", session: thread(id, { status: "idle", environmentId: "local" }) }, "local");
-    sessionStore.injectPush({ push: "session", session: thread("c", { status: "idle", provider: "codex", account: "second", environmentId: "far" }) }, "far");
-  });
-  await waitFor(() => expect(view.container.querySelector("[data-line]")).toBeNull());
-  expect(screen.getByRole("button", { name: "Usage" })).toBeTruthy();
-});
-
-it("opens another computer's usage when the one in front reports no account", async () => {
-  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
-  vi.spyOn(away, "startAway").mockImplementation(() => {});
-  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
-  warmTooltips();
-  warmMenus();
-  const now = Date.now();
-  const far = emptyAccounts();
-  far.updatedAt = now;
-  far.providers.codex.profiles = [{ name: "second", email: "", createdAt: 1, active: true }];
-  far.providers.codex.reports = [{ profileName: "second", ok: true, fetchedAt: now, windows: [{ label: "5h", usedPercent: 40, resetsAt: now + 60 * 60_000 }] }] as never;
-  const states = new Map([["local", { snapshot: emptyAccounts(), loaded: true }], ["far", { snapshot: far, loaded: true }]]);
-  vi.spyOn(accounts.accountsStore, "all").mockReturnValue(states as never);
-  vi.spyOn(accounts, "useAccounts").mockReturnValue(states.get("local") as never);
-  sessionStore.hydrate([{ environmentId: "far", sessions: [{
-    id: "c", title: "c", cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
-    provider: "codex", model: "gpt-6.3-astra", status: "running", account: "second",
-  } as never] }]);
-  render(<StatusLine ports={ports} />);
-  fireEvent.click(screen.getByRole("button", { name: "Usage: Codex GPT-6.3 Astra, 60% left, account second" }));
-  expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("60% left");
-});
-
-it("folds past three models to the tightest two and a count, and lists the folded ones first in the view a press opens", async () => {
-  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
-  vi.spyOn(away, "startAway").mockImplementation(() => {});
-  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
-  warmTooltips();
-  warmMenus();
-  const now = Date.now();
-  const made = emptyAccounts();
-  made.updatedAt = now;
-  const running: [provider: "claude" | "codex", model: string, used: number][] = [
-    ["claude", "claude-fable-5-2", 90], ["claude", "claude-opus-5-5", 70], ["codex", "gpt-6.3-astra", 50], ["codex", "gpt-6.2-sol", 30], ["codex", "gpt-9-nova", 10],
-  ];
-  for (const [provider, model, used] of running) {
-    made.providers[provider].profiles.push({ name: model, email: "", createdAt: 1, active: true });
-    (made.providers[provider].reports as unknown[]).push({ profileName: model, ok: true, fetchedAt: now, windows: [{ label: "5h", usedPercent: used, resetsAt: now + 60 * 60_000 }] });
-  }
-  const states = new Map([["local", { snapshot: made, loaded: true }]]);
-  vi.spyOn(accounts.accountsStore, "all").mockReturnValue(states as never);
-  vi.spyOn(accounts, "useAccounts").mockReturnValue(states.get("local") as never);
-  sessionStore.hydrate([{ environmentId: "local", sessions: running.map(([provider, model], at) => ({
-    id: "m" + at, title: model, cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
-    provider, model, status: "running", account: model,
+  sessionStore.hydrate([{ environmentId: Object.keys(computers)[0]!, sessions: threads.map((over, at) => ({
+    id: "t" + at, title: "t" + at, cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
+    provider: "claude", model: "claude-opus-5-6", status: "running", account: "claude-01", ...over,
   }) as never) }]);
   const view = render(<StatusLine ports={ports} />);
-  const door = view.container.querySelector("[data-running-usage]")!;
-  expect([...door.querySelectorAll("[data-line]")].map(line => line.getAttribute("data-line"))).toEqual(["Fable 5.2", "Opus 5.5"]);
-  expect(door.querySelector("[data-more]")!.textContent).toBe("+3");
+  return { view, door: view.container.querySelector<HTMLElement>("[data-usage-line]")! };
+}
+const sums = (root: Element) => [...root.querySelectorAll("[data-sum]")].map(el => el.textContent);
+
+it("draws one bar per provider that adds every account up once over the computers, and names no account or model", async () => {
+  const now = Date.now();
+  const both = { claude: FIFTEEN_CLAUDE, codex: TWO_CODEX };
+  const { door } = await usageOn({ local: madeShape(now, both), far: madeShape(now - 1000, both) });
+  expect(sums(door)).toEqual(["896% of 1450%", "21% of 120%"]);
+  expect(door.textContent).not.toMatch(/claude-|codex-|Fable|Opus/);
+  expect(door.querySelector(".text-warning")).toBeNull();
+  expect(door.getAttribute("aria-label")).toMatch(/^Usage: Claude, 896% of 1450% used, next refill .+\. Codex, 21% of 120% used, next refill in 2d$/);
   fireEvent.click(door);
-  const folded = (await screen.findByRole("dialog", { name: "Usage" })).querySelector("[data-folded]")!;
-  expect([...folded.querySelectorAll("[data-line]")].map(line => line.getAttribute("data-line"))).toEqual(["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-9 Nova"]);
-  // What follows pools every account, and says so: a line's share is its own accounts' alone.
-  expect(folded.nextElementSibling!.textContent).toBe("All accounts");
-  expect(folded.nextElementSibling!.nextElementSibling).toBeTruthy();
+  const view = await screen.findByRole("dialog", { name: "Usage" });
+  expect([...view.querySelectorAll("[data-usage]")].map(el => el.getAttribute("data-usage"))).toEqual(["claude", "codex"]);
+  const claude = view.querySelector('[data-usage="claude"]')!;
+  expect(claude.querySelectorAll("[data-part]")).toHaveLength(15);
+  expect([...claude.querySelectorAll("[data-window]")].map(el => el.getAttribute("data-window"))).toEqual(["5h", "Fable"]);
+  expect(claude.querySelector('[data-window="Fable"]')!.textContent).toContain("1002% of 1450%");
+});
+
+it("says the same whatever threads run: two Opus versions and a Codex thread at work move nothing", async () => {
+  const shape = madeShape(Date.now(), { claude: FIFTEEN_CLAUDE, codex: TWO_CODEX });
+  const said = async (threads: object[]) => {
+    const { view, door } = await usageOn({ local: shape }, threads);
+    fireEvent.click(door);
+    const words = [door.textContent, (await screen.findByRole("dialog", { name: "Usage" })).textContent];
+    view.unmount();
+    cleanup();
+    return words;
+  };
+  const rest = await said([]);
+  expect(await said([{ model: "claude-opus-5-6" }, { model: "claude-opus-5-5", account: "claude-06" }, { provider: "codex", model: "gpt-6.3-astra", account: "codex-01" }])).toEqual(rest);
+  expect(rest.join()).not.toMatch(/Opus|Astra/);
+});
+
+it("walks a bar's accounts with the arrow keys from one tab stop, each named with its plan, its use and its reset", async () => {
+  const { door } = await usageOn({ local: madeShape(Date.now(), { claude: FIFTEEN_CLAUDE }) });
+  fireEvent.click(door);
+  const view = await screen.findByRole("dialog", { name: "Usage" });
+  const parts = () => [...view.querySelectorAll<HTMLElement>("[data-part]")];
+  const stops = () => parts().filter(part => part.tabIndex === 0);
+  expect(stops()).toEqual([parts()[0]]);
+  act(() => parts()[0]!.focus());
+  await waitFor(() => expect(document.activeElement).toBe(parts()[0]));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(parts()[1]);
+  expect(stops()).toEqual([parts()[1]]);
+  expect(parts()[1]!.getAttribute("aria-label")).toBe("claude-02, Max 20x, 46% used, resets in 1d");
+  fireEvent.keyDown(document.activeElement!, { key: "End" });
+  // The half-price plan is half as long, and last.
+  expect(parts()[14]!.getAttribute("aria-label")).toMatch(/^claude-15, Max 5x, 46% used/);
+  expect([parts()[0]!.style.flexGrow, parts()[14]!.style.flexGrow]).toEqual(["1", "0.5"]);
+});
+
+it("says a provider is out, on the line and in the view, once every account is spent", async () => {
+  const spent = FIFTEEN_CLAUDE.map(row => ({ ...row, used: { ...row.used, Weekly: 100 } }));
+  const { door } = await usageOn({ local: madeShape(Date.now(), { claude: spent, codex: TWO_CODEX }) });
+  expect(sums(door)).toEqual(["1450% of 1450%", "21% of 120%"]);
+  expect(door.querySelector('[data-provider="claude"]')!.className).toContain("text-warning");
+  expect(door.querySelector('[data-provider="codex"]')!.className).not.toContain("text-warning");
+  expect(door.querySelector("[data-out]")!.textContent).toMatch(/^Out, next refill \d{1,2}:\d{2} [AP]M$/);
+  fireEvent.click(door);
+  const claude = (await screen.findByRole("dialog", { name: "Usage" })).querySelector('[data-usage="claude"]')!;
+  expect(claude.textContent!.match(/next refill/gi)).toHaveLength(1);
+});
+
+it("leaves out a computer whose link is down while another is up, and folds past three providers to two and a count", async () => {
+  const now = Date.now();
+  const down = { transport: "closed", attempts: 1 } as never;
+  vi.spyOn(registry, "statusOf").mockImplementation(id => (id === "far" ? down : IDLE_STATUS));
+  const one = [{ name: "a", used: { Weekly: 10 } }];
+  const { door } = await usageOn({ local: madeShape(now, { claude: one, codex: one, muse: one, antigravity: one }), far: madeShape(now, { claude: [{ name: "gone", used: { Weekly: 90 } }] }) });
+  expect(sums(door)).toEqual(["10% of 100%", "10% of 100%"]);
+  expect(door.querySelector("[data-more]")!.textContent).toBe("+2");
+});
+
+it("keeps the word Usage while no account has been read, and says so in the view", async () => {
+  const { view } = await usageOn({ local: madeShape(Date.now(), { claude: [{ name: "a", unread: true }] }) });
+  fireEvent.click(view.getByRole("button", { name: "Usage" }));
+  expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("No usage reported yet");
 });
 
 it("reserves computer destinations for the thread menu, away from navigation", () => {
