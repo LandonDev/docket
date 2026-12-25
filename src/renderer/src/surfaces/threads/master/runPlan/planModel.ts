@@ -163,12 +163,12 @@ export function readAlone(plan: RunPlan, recipe: PlanRules["recipe"]): HostView 
 
 /**
  * Whether the app places this plan thread by load (apptools.ts `placeBatchStart`, read there for a start): a build
- * with no computer and no need named and nothing only the master's computer has. The card then names no computer for
+ * or research with no computer and no need named and nothing only the master's computer has. The card then names no computer for
  * it, since which one is Docket's pick at the start.
  */
 export function placedByLoad(thread: PlanThread): boolean {
   return (
-    thread.threadType === "implementation" &&
+    (thread.threadType === "implementation" || thread.threadType === "research") &&
     !thread.computer &&
     !thread.needs?.length &&
     !thread.master &&

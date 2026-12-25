@@ -1153,17 +1153,25 @@ free slot", "Mac mini: tempcode-box is at 97% memory"; `shortWords`). Who calls 
 ### Placement by load
 
 His words, 2026-12-21: "auto load balance -> box first -> mac mini -> then any other available machine". A batch's
-build thread that names no computer and no need is placed by the app, not by the master's good will.
+build or research thread that names no computer and no need is placed by the app, not by the master's good will.
 
 - **Which starts.** `placeBatchStart` (apptools.ts), asked by `app_start_thread` before `placeStart`: an
-  `implementation` thread started by a master or a thread of its batch on this host, in a linked project, with
+  `implementation` or `research` thread started by a master or a thread of its batch on this host, in a linked project, with
   nothing that only this computer has (`planPath`, a plan its starter carries and it would inherit, `seedThreadIds`,
   `after`, `from`, `master`, `workspaceId`). `environmentId: "here"`, this computer's own id, or `box` on the box
   itself pins a start to this computer whatever the load (`pinsHere`, `pinnedHere`: read once at the top of
   `app_start_thread`, so a linked task's start and a run plan thread set to this computer keep it too, and by
-  `placeStart` for `spawn_agent`). A pin with a need this computer lacks is refused in words, never dropped. Never a job's thread, a marked or protected one, a model test's, or one a far master
-  owns: those start as before. A plan, a report and a look stay with their master, which reads their file here, and so does a
-  computer-use thread (`role: "computer"`), which works the screen of the computer its starter is on. A
+  `placeStart` for `spawn_agent`). A pin with a need this computer lacks is refused in words, never dropped. Never a plain protected
+  thread's, a model test's, or one a far master owns: those start as before. A job's thread is placed where its work is
+  a repo of the job with a copy here (`jobRepoProject`): the repo a thread stands in, or the one its `workspaceId` or
+  `projectId` names. It then starts there as one sent by name does, inside the fence and with the job's home asked
+  about the link (workspace-links.md). A Mac or PC he turned off in the job's settings ("Computer use on <computer>",
+  `confirmFarDesktop`) is not in the pick, nor is one the job's home cannot answer for: it is asked before anything is
+  sent, and with no other computer the start runs here. In the job's own folder it stays at the job's home (`placeJob`). A plan and a
+  look stay with their master, which reads their file here. A report stays on the computer its thread ran on: the
+  settle its starter hears carries the report's path there and its TL;DR (`farSettleLines`), and a research thread that
+  must read this computer's threads, logs or live data passes `here`. A
+  computer-use thread (`role: "computer"`) works the screen of the computer its starter is on, so it stays. A
   helper (`spawn_agent` with nothing named) stays with its parent, whose worktree it reads; on a host short of
   memory the running cap holds it ("Waiting for memory"), and nothing else holds it for load.
 - **Among which computers.** `CrossHostAgents.placeBalanced`: this computer, and each of his own reachable from here
@@ -1211,7 +1219,7 @@ build thread that names no computer and no need is placed by the app, not by the
   computer has not taken it. No row is added to the master's transcript: the thread stands on its board under its
   computer. The run plan card names a build the app will place "Docket picks" until it starts
   (`placedByLoad`, `computerNamer`), only where the app places that master's builds at all (`placesBuilds`: his
-  switch on, two computers or more, a master with no plan of its own, not a job's or a marked one), and then the
+  switch on, two computers or more, a master with no plan of its own, not one in a job's folder or a plain protected one), and then the
   computer it runs on, this window's own included; `here` is the master's own computer. The card reads his set
   again when it moves: the box says `hosts-order` again when the switch is flipped (hostsTable.ts). `list_hosts` gives each computer's `load.why`.
 - **His switch.** "Balance across my computers" (Settings › New threads › Computers; `hosts.balance`, beside his
@@ -1222,7 +1230,7 @@ build thread that names no computer and no need is placed by the app, not by the
 
 Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a thread a core, a need beats load, none open,
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
-master's line), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
+master's line), `work/links/across.test.ts` (a job's), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
 
 ### Moving for load
 
@@ -1260,7 +1268,7 @@ is moved to one of his computers with room, by the app, and its master's model i
   does one with several, or one whose own folder is a third place: nothing of the shared checkout, his or a sibling's, is ever pushed or patched across.
 - **What it holds.** A thread with a live dev server on a port, an isolated instance, a simulator or a computer
   session in the ledger, on this computer or on his Mac through the bridge, stays: those would be left behind.
-- **Which threads.** Only one the app could have placed: marked at its start (`markMovable`, by the same
+- **Which threads.** Only a build, never a job's thread or a research thread, whose report is a file of its computer, and only one the app could have placed: marked at its start (`markMovable`, by the same
   `balanceEligible` rule `placeBatchStart` reads) whether it was placed elsewhere or stayed. A thread started on a
   named computer, with a need, with `here`, for computer use, from a plan, a job's or a marked one carries no mark
   and never moves for load. The mark follows a moved thread to its new id.

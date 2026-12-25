@@ -185,6 +185,7 @@ import type { CrossHostAgents } from './crossHostAgents'
 import type { ProjectPlans } from './projectPlan'
 import { successorPlan, successorRefusal, successorStarterRefusal } from './masterSuccessor'
 import {
+  confirmFarDesktop,
   latestTurnRows,
   turnTail,
   turnText,
@@ -1314,7 +1315,8 @@ async function startThreadAs(
   const { needs: _needs, environmentId: _env, placedBy: _placedBy, free: _free, ...rest } = wanted
   const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
   // A start the app may place may also be moved for load later (loadMover.ts): marked by its id in the batch.
-  const movable = !binding && (!!wanted.free || !!wanted.placedBy || !!balanceEligible(reg, caller, wanted))
+  // Not a job's thread, whose batch the mover leaves alone, nor a research thread, whose report is a file of its computer.
+  const movable = !binding && wanted.threadType === 'implementation' && !fencedSession(reg.get(caller.id) ?? caller) && (!!wanted.free || !!wanted.placedBy || !!balanceEligible(reg, caller, wanted))
   const placed = (started: StartedThread | string): StartedThread | string => {
     if (typeof started !== 'string' && movable && !started.pending) crossHost?.markMovable?.(started.threadId)
     if (typeof started === 'string' || !at.placed) return started
@@ -1352,21 +1354,34 @@ async function startThreadAs(
 }
 
 /**
- * Placement by load (docs/agents/several-computers.md "Placement by load"): where a batch's implementation thread
- * starts when the call names no computer and no need. Null when the start is not one the app places, so it goes on
- * as it always did: "Balance across my computers" is off, the caller is in no batch of this host, the start is a
- * job's, a marked or protected thread's or a model test's, it carries something only this computer has (a plan
- * file, seeds, `after`, a master to follow, another workspace), or it is no implementation thread (a plan, a report
- * and a look are files their master reads here). Otherwise the pick: another computer by its id, or this one with
+ * Placement by load (docs/agents/several-computers.md "Placement by load"): where a batch's implementation or
+ * research thread starts when the call names no computer and no need. Null when the start is not one the app places,
+ * so it goes on as it always did: "Balance across my computers" is off, the caller is in no batch of this host, the
+ * start is a job's outside its repos, a plain protected thread's or a model test's, it carries something only this
+ * computer has (a plan file, seeds, `after`, a master to follow, a plain thread's other workspace), or it is of
+ * another type (a plan and a look are files their master reads here; a report's settle names its file). Otherwise the pick: another computer by its id, or this one with
  * nothing to add. The far computer checks the start itself, as it does one sent by name.
  */
+/** The types the app places by load. */
+const PLACED_TYPES: readonly ThreadType[] = ['implementation', 'research']
+
+/** The project a job's thread starts in when that is one of its repos with a copy here; null for the job's own folder,
+ *  which stays at the job's home, and for a repo only another computer has. The start itself checks the link. */
+function jobRepoProject(reg: SessionRegistry, caller: SessionMeta, wanted: StartThreadArgs): ProjectMeta | null {
+  const facts = scopeFactsOf(reg)
+  const across = startsAcross(reg, caller, wanted)
+  const repo = across ? namedWorkspace(reg, facts, across).row : marked(caller) ? workspaceOfSession(facts, caller) : null
+  if (!repo || workspaceKindOf(repo) === 'work') return null
+  return wanted.projectId ? reg.getProject(wanted.projectId) : rootProject(reg, repo, caller)
+}
+
 /**
- * Whether a start is one the app may place, and later move, for load: every check of `placeBatchStart` that reads
+ * Whether a start is one the app may place for load: every check of `placeBatchStart` that reads
  * the start and its starter and no computer. The project's link id when it is, else null.
  */
 export function balanceEligible(reg: SessionRegistry, caller: SessionMeta, wanted: StartThreadArgs): string | null {
   if (!crossHost?.placeBalanced || wanted.here || wanted.placedBy || wanted.environmentId?.trim() || wanted.needs?.length) return null
-  if (wanted.threadType !== 'implementation' || wanted.workspaceId || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
+  if (!PLACED_TYPES.includes(wanted.threadType) || wanted.from || wanted.master || wanted.after || wanted.planPath || wanted.seedThreadIds?.length) return null
   // Computer use works the screen of the computer its starter is on (a Mac master's computer thread on the box
   // would have no screen to work): a need of its own, though the call names none.
   if (wanted.role === 'computer') return null
@@ -1374,10 +1389,13 @@ export function balanceEligible(reg: SessionRegistry, caller: SessionMeta, wante
   const callerNow = reg.get(caller.id) ?? caller
   // A build inherits its starter's plan (startThread's `planPath` default), and that file is here.
   if (callerNow.planPath) return null
-  if (isTrial(callerNow.id) || sessionScopeOf(callerNow) === 'work' || fencedSession(callerNow) || protectedBatchThread(callerNow)) return null
+  if (isTrial(callerNow.id)) return null
+  const job = fencedSession(callerNow)
+  if (!job && (wanted.workspaceId || protectedBatchThread(callerNow))) return null
   const membership = batchMembershipFrom(callerNow, (id) => reg.get(id) ?? null)
   // A far master's batch starts threads only on the computer its starter runs on.
   if (!membership || membership.owner) return null
+  if (job) return jobRepoProject(reg, callerNow, wanted)?.linkId ?? null
   const project = (wanted.projectId ? reg.getProject(wanted.projectId) : callerNow.projectId ? reg.getProject(callerNow.projectId) : null) ?? null
   return project?.linkId ?? null
 }
@@ -1409,7 +1427,12 @@ export async function placeBatchStart(
     const there = startRefusal(filled, view)
     return typeof there !== 'string' && there.provider === asHere.provider && there.model === asHere.model && there.reasoning === asHere.reasoning && !!filled.context1m === !!filledHere.context1m
   }
-  const picked = await crossHost.placeBalanced({ project: linkId, serves: (host) => !except.includes(host) && serves(host) }).catch(() => null)
+  const picked = await crossHost.placeBalanced({
+    project: linkId,
+    serves: (host) => !except.includes(host) && serves(host),
+    // Nobody named the computer, so the job's settings are asked first: "Computer use on" turned off there keeps it off.
+    ...(fencedSession(callerNow) ? { allows: (host: string) => confirmFarDesktop(callerNow, host) } : {})
+  }).catch(() => null)
   if (!picked) return null
   // Every computer that fits is tight or full: it starts here, and the answer says why it was not spread.
   if (picked.here) return picked.stays ? { environmentId: undefined, placed: picked.why } : null

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CATALOG, setInstalledCodexVersion, supportsContext1m, type ProviderId } from '@shared/catalog'
 import { DEFAULT_RULES, defaultApproval, withNewRowDefaults, type OrchestrationRules } from '@shared/rules'
@@ -7,6 +10,7 @@ import type { SessionRegistry } from './sessions'
 import {
   builtInSubagents,
   extraWriteRoots,
+  farSettleLines,
   reportTldr,
   findingsContract,
   isMasterSession,
@@ -926,6 +930,22 @@ it("a research thread's settle carries its report's path and TL;DR to whoever st
   // A report not written yet, or any other type, adds nothing.
   notifyParentOfSettle(stub as unknown as SessionRegistry, { ...research, planPath: `${path}.missing`, status: 'idle' })
   expect(reports[1].text).not.toContain('Report:')
+})
+
+it("a far settle carries a report's path and its TL;DR once the turn is over, as a local one does", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-far-report-'))
+  try {
+    const planPath = join(dir, 'r1.md')
+    const child = { id: 'r1', threadType: 'research', parentId: null, status: 'idle', planPath } as unknown as SessionMeta
+    // No report written yet: the reply alone.
+    expect(farSettleLines(child)).toBe('')
+    writeFileSync(planPath, '# T\n## TL;DR\nOne.\n## Next\nno')
+    expect(farSettleLines(child)).toBe(`\nReport: ${planPath}\nTL;DR:\nOne.`)
+    expect(farSettleLines({ ...child, status: 'watching' })).toBe('')
+    expect(farSettleLines({ ...child, threadType: 'implementation' })).toBe('')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 it('reportTldr reads the TL;DR section, else the summary line, capped', () => {

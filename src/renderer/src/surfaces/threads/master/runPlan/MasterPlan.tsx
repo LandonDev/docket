@@ -48,12 +48,12 @@ export function computerNamer(
 /**
  * Whether the app places this master's unnamed builds by load, as far as the window can know (apptools.ts
  * `placeBatchStart` decides at the start): his switch on, more than one computer to pick between (Settings shows no
- * switch with one), and a master whose builds are placed at all: not one that carries a plan its builds inherit, a
- * job's or a marked one. Unknown until the set is read: then the master's own computer is named, as before.
+ * switch with one), and a master whose builds are placed at all: not one that carries a plan its builds inherit, one
+ * in a job's own folder, whose threads stay at the job's home, or a plain protected one. Unknown until the set is read: then the master's own computer is named, as before.
  */
 export function placesBuilds(master: SessionMeta | null, hosts: HostsState | undefined): boolean {
   if (!master || !hosts || hosts.computers.length < 2 || !balanceOn(hosts.settings)) return false;
-  return !master.planPath && !fencedSession(master) && !protectedBatchThread(master);
+  return !master.planPath && master.scope !== "work" && (fencedSession(master) || !protectedBatchThread(master));
 }
 
 /** `expected`: the host has said a plan is there (its `plan` need, a `run-plan` push, or a plan this window read): the first read draws bones and a failed one says so. Planned rows alone never say it. */

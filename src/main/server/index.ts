@@ -431,7 +431,7 @@ import {
   workspaceOfSession,
   batchMembershipOf,
   playbookFor,
-  prototypeLooksLines,
+  farSettleLines,
   rulesFor,
   suppressSettleReports,
   farCatalogView,
@@ -2202,7 +2202,7 @@ export async function startServer(
     registry,
     // A far master's batch judges a prototype here by this host's own rule, and hears the looks it shows (looks.ts).
     looks: (sessionId) => currentLooks()?.held(sessionId) ?? null,
-    settleLines: (meta) => prototypeLooksLines(meta),
+    settleLines: farSettleLines,
     ensureLinked: (args, from) => ensureLinked(linkedCopies, args, { afar: true, ...from }),
     // Start again (startAgain.ts): a thread from another's work the box keeps, its notes seeded.
     startFromWip: (wip, repo) => startFromWip(wipFromDeps(), wip, repo),

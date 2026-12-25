@@ -118,7 +118,7 @@ function ComputersSection() {
         onOpen={may && !blocked ? () => setOrdering(true) : undefined}
         openLabel="Change the order of computers"
       />
-      <SettingRow id="defaults.balance" saved={may ? balanced : undefined} description="A batch's builds start on the first computer with room.">
+      <SettingRow id="defaults.balance" saved={may ? balanced : undefined} description="A batch's builds and research start on the first computer with room.">
         {may ? (
           <SettingSwitch
             label="Balance across my computers"
