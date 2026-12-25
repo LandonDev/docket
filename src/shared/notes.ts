@@ -49,7 +49,7 @@ export const UPDATE_NOTES_PARAMS = {
  */
 export const POST_STATUS_TOOL_NAME = 'post_status'
 export const POST_STATUS_DESCRIPTION =
-  "Post your status when something happens toward the goal (a part is done, something broke, you need the person; a master: nearly every reply, what it does now and why): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.' Bad: 'M4 landed 6d56832, gate green.'"
+  "Post your status when something happens toward the goal (a part is done, something broke, you need the person; a master: nearly every reply, what it does now and why): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.'"
 /** Asked for at 80, taken to STATUS_MAX_CHARS (100): a model aims at a number and passes it by a little, so the
  *  one it is told is the shorter. */
 export const POST_STATUS_PARAMS = {

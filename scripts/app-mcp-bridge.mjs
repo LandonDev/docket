@@ -521,7 +521,7 @@ export const TOOLS = [
     // POST_STATUS_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'post_status',
     description:
-      "Post your status when something happens toward the goal (a part is done, something broke, you need the person; a master: nearly every reply, what it does now and why): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.' Bad: 'M4 landed 6d56832, gate green.'",
+      "Post your status when something happens toward the goal (a part is done, something broke, you need the person; a master: nearly every reply, what it does now and why): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.'",
     inputSchema: {
       type: 'object',
       properties: {

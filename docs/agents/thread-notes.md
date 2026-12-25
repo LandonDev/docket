@@ -42,8 +42,11 @@
   another ([etas.md](etas.md) "What a master is told"). The tool's
   description is where every harness reads how a status is worded: plain
   words about the goal, the banned words (lane codes, shas, counts of
-  threads, review rounds, "landed", "gate", "green", "rebase"), one good
-  line and one bad one; the notes mechanics say "post_status alone sets that", and
+  threads, review rounds, "landed", "gate", "green", "rebase") and one good
+  line. A post that still says landed, a rebase or a commit's id is turned
+  back once with what to write instead, and the next try stands
+  (`buildWordOnce`): no wording of the description kept a brief's own words
+  out; the notes mechanics say "post_status alone sets that", and
   a master's prompt asks for a post at nearly every reply: what it does
   now and why, or what it just found. After two replies with no post the
   app whispers `STATUS_QUIET_LINE` (`QuietReplies`, statusWake.ts), again

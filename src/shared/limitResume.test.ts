@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Failure } from './events'
 import {
+  continueWords,
   CUT_BACKOFF_MS,
   decideResume,
   gaveUpReport,
@@ -237,5 +238,16 @@ describe('limits read right (round seven)', () => {
     expect(roomReturnsWords(reset, now, 'America/Chicago')).toBe('; room returns Mon 5:47 PM')
     expect(roomReturnsWords(now - 1, now)).toBe('')
     expect(roomReturnsWords(null, now)).toBe('')
+  })
+})
+
+describe('continueWords', () => {
+  it('names the cut, and tells a Claude thread alone that the CLI wrote the refusal of the call it aborted', () => {
+    const said = continueWords('a usage limit', { children: false, provider: 'claude' })
+    expect(said.startsWith('<continue-run>\nThe previous turn was cut off by a usage limit. Continue exactly where you left off:')).toBe(true)
+    expect(said).toContain('the cut wrote that, not the person: make the call again. What they wrote themselves still holds.')
+    const codex = continueWords('a usage limit', { children: true, provider: 'codex' })
+    expect(codex).toContain('Your failed subagents were restarted first')
+    expect(codex).not.toContain('The user doesn')
   })
 })

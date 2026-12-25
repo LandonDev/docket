@@ -89,7 +89,7 @@ import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESS
 import { hisZone } from './zone'
 import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
 import { clockWords } from '@shared/etaWords'
-import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, isFallbackModel, noRoomLine, RESUME_NIGHT_MS, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
+import { continueWords, FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, isFallbackModel, noRoomLine, RESUME_NIGHT_MS, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
 import { backOnWords, decideReturn, fallWords, nextFall, type FableFall } from '@shared/fableReturn'
 import { seedFableFalls } from './fableReturn'
 import { afterLaunch } from './launchFacts'
@@ -10383,7 +10383,8 @@ export class SessionRegistry {
       // What parked while the thread was stopped rides in the same send: it wakes once, with all of it.
       const parked = this.takeReports(sessionId)
       try {
-        const nudge = `${handoff ? `${handoff}\n\n` : ''}<continue-run>\nThe previous turn was cut off by ${reason}. ${restartedDescendants ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. If the work was already complete, say so in one short line.\n</continue-run>${parked.text ? `\n\n${parked.text}` : ''}`
+        const provider = (this.store.getSession(sessionId) ?? meta).provider
+        const nudge = `${handoff ? `${handoff}\n\n` : ''}${continueWords(reason, { children: restartedDescendants, provider })}${parked.text ? `\n\n${parked.text}` : ''}`
         // The last word is the driver's, right before the text enters the harness (`SendOpts.still`). The turn this
         // nudge opens is watched for itself: a silence retries the nudge, never an earlier message.
         const retry: SilenceRetry = { kind: 'host', text: nudge, retried: false }

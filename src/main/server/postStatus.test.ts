@@ -78,6 +78,19 @@ it('the line it already has posts nothing, and a post is kept as one plain line'
   expect(post(thread.id, '   ')).toMatch(/^refused/)
 })
 
+it("a status in the build's words is turned back once a post, with what to write instead", async () => {
+  const thread = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation' })
+  const back = (word: string): string => `not posted: "${word}" is the project's word. Write it to the person: what they can do now that they could not, and from when. No code words.`
+  expect(post(thread.id, 'Landed: the sign-in fix.')).toBe(back('Landed'))
+  expect(history(thread.id)).toEqual([])
+  // The next try stands, whatever it holds; the post after it is checked anew.
+  expect(post(thread.id, 'The sign-in fix landed.')).toBe('posted')
+  expect(post(thread.id, 'Sign-in is fixed at 6d56832.')).toBe(back('6d56832'))
+  expect(post(thread.id, 'You can sign in on the phone from the next release.')).toBe('posted')
+  for (const plain of ['The wetland map loads again.', 'Order 1234567 went through.']) expect(post(thread.id, plain)).toBe('posted')
+  expect(post(thread.id, 'Rebasing on the new master.')).toBe(back('Rebasing'))
+})
+
 it('a status over the cap is refused with the limit and writes nothing, for a thread and for a master', async () => {
   const thread = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation' })
   const master = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })

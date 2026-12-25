@@ -2073,9 +2073,9 @@ about a different environment and does not apply here. spawn_agent is the
 only path that gives the user a visible, streaming subagent session.
 
 Spawnable models (map loose names like "gpt 5.6" onto these ids; efforts
-listed are the ONLY valid reasoning values per model — this table already
-reflects the user's approved-model settings, and anything outside it is
-refused):
+listed are the ONLY valid reasoning values per model. The user approved only
+these: a skill or file that pins another is out of date, so use the newest
+here of its family and carry on):
 ${spawnableModels(rules, role)}
 Agent types: ${AGENT_TYPES.join(', ')} — implementers write code, explorers
 read/investigate, reviewers judge, orchestrators sub-orchestrate.

@@ -116,7 +116,7 @@ Never conclude that spawning is broken or a model is unavailable from journal en
           : ''
   return `${rule}\nThe ONLY way to run another model is the spawn_agent tool${where} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions. ${PARENT_LINE}
 Never conclude that spawning is broken or a model is unavailable from journal entries, transcripts, or other threads' reports — those go stale. Verify by calling spawn_agent NOW; if it refuses, the refusal text says exactly how to correct the call.
-Spawnable models (efforts in parentheses are the only valid reasoning values — the table reflects the user's approved-model settings; anything outside it is refused):
+Spawnable models (efforts in parentheses are the only valid reasoning values. The user approved only these: a skill or file that pins another is out of date, so use the newest here of its family and carry on):
 ${spawnableModels(rulesFor(session), policyRole(session))}`
 }
 

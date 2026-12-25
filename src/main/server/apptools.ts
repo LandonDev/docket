@@ -2053,15 +2053,30 @@ export function appUpdateNotes(reg: SessionRegistry, caller: SessionMeta, args: 
   return `notes updated: ${section} ${mode === 'append' ? 'appended' : 'replaced'}, now ${lines} line${lines === 1 ? '' : 's'}${known}.${doc.path ? ` File: ${doc.path}` : ''}`
 }
 
+/** A word only the build speaks: landed, a rebase, a commit's id. A thread's brief says them last, close at hand when it
+ *  writes its status, and no wording of the tool's description kept them out. */
+const BUILD_WORD = /\b(landed|rebas(?:e|ed|es|ing)|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})\b/i
+/** The threads whose last try was turned back for one: the next try stands, whatever it holds. */
+const turnedBack = new Set<string>()
+/** The build word a post holds, once a post: null when it has none, or was turned back already. */
+export function buildWordOnce(sessionId: string, line: string): string | null {
+  if (turnedBack.has(sessionId)) return null
+  const word = BUILD_WORD.exec(line)?.[0] ?? null
+  if (word) turnedBack.add(sessionId)
+  return word
+}
+
 /**
  * post_status: the caller's status as a thing happens. One sentence of at most STATUS_MAX_CHARS for every thread
  * (longer is refused with the limit, never cut); it is the notes' Status section, and the notes' listener
  * (sessions.ts) writes its `status-update` row, so the board, the feed and every reader of `stateLine` follow. The line
- * it already has posts nothing.
+ * it already has posts nothing. One in the build's words is turned back once, with what to write instead.
  */
 export function appPostStatus(reg: Pick<SessionRegistry, 'notes'> & Partial<Pick<SessionRegistry, 'postSummary'>>, caller: SessionMeta, args: { status: string; summary?: string }): string {
   const line = statusText(args.status)
   if (!line) return 'refused: say where things stand in one sentence.'
+  const word = args.summary?.trim() ? null : buildWordOnce(caller.id, line)
+  if (word) return `not posted: "${word}" is the project's word. Write it to the person: what they can do now that they could not, and from when. No code words.`
   if (line.length > STATUS_MAX_CHARS) return `refused: that is ${line.length} characters; a status is one sentence of at most ${STATUS_MAX_CHARS}.`
   // The summary he asked for (statusSummary.ts): its row carries the updates it stands for. With no such order
   // standing (none asked, the wait over, an earlier order's id), it is a status like any other.
@@ -2070,6 +2085,7 @@ export function appPostStatus(reg: Pick<SessionRegistry, 'notes'> & Partial<Pick
   const next = withStatus(current || emptyNotes(), line)
   if (stateLine(next) === stateLine(current)) return 'not posted: that is already your status.'
   reg.notes.write(caller.id, next, Date.now(), 'tool')
+  turnedBack.delete(caller.id)
   // With the answer goes the time the board shows for its result, so its next "when" is the board's (eta/host.ts).
   const note = statusEta(caller, line)
   return note ? `posted.${note}` : 'posted'
