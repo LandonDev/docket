@@ -381,7 +381,7 @@ export function ModelPicker({
                   variant="ghost"
                   aria-label={triggerLabel(current, effort)}
                   aria-keyshortcuts={claimShortcut ? keyHint("mod+.") : undefined}
-                  data-model-picker=""
+                  data-model-button
                   size={quiet ? "xs" : "sm"}
                   // One recipe in every placement (ModelMark's): the logo 6px from the name,
                   // the effort 4px after it, the chevron 8px after the last word. Each gap is

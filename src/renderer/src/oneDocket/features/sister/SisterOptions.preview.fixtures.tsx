@@ -3,7 +3,7 @@ import { previewClick } from "../../../lib/previewHost.preview";
 
 /** The picker, opened by its own button in her row; the menu lands a turn after the press. */
 const prepare = async (root: HTMLElement) => {
-  previewClick(root, "[data-composer-bar] [data-model-picker]");
+  previewClick(root, "[data-composer-bar] [data-model-button]");
   for (let i = 0; i < 40 && !root.ownerDocument.querySelector("[data-model-picker]"); i++) await new Promise((r) => setTimeout(r, 25));
 };
 /** Her meter's popover, opened by the meter itself. */

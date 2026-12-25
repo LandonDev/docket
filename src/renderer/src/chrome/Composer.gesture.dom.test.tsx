@@ -56,4 +56,11 @@ describe("Composer's gesture", () => {
     fireEvent.input(field);
     expect(onGesture).toHaveBeenCalled();
   });
+
+  // A pane that draws its chat in another view mounts the composer anew: a server opened by `@` in a thread with no message.
+  it("takes the caret as it mounts in the focused pane, whatever stands in its bar", () => {
+    const view = mount(noop);
+    expect(view.container.querySelector("[data-model-button]")).toBeTruthy();
+    expect(view.container.contains(document.activeElement)).toBe(true);
+  });
 });
