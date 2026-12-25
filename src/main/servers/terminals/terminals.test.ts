@@ -9,7 +9,7 @@ import { newOutput, TERMINAL_BEHIND_BYTES, type StreamFrame } from '@shared/serv
 import { engineRig, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
 import { endTmux, folderSaid, startCommand } from './shell'
-import { DRIVER_GRACE_MS } from './terminals'
+import { DRIVER_GRACE_MS, TERMINALS_THREAD_MAX } from './terminals'
 
 const agent: ServerActor = { who: 'agent', sessionId: 'thread_1' }
 const enc = new TextEncoder()
@@ -103,6 +103,23 @@ describe.skipIf(!hasSshd)('terminals on a real server', () => {
     expect([...b.text.matchAll(/line-(\d+)\s/g)].map((m) => Number(m[1])).filter((n, i, all) => all.indexOf(n) === i)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1))
     expect(b.gaps).toBe(0)
   })
+
+  it('tells the windows where a shell stands a few times a second, however often its server says a new place', async () => {
+    const t = await open()
+    const at = (): number => rig.said.filter((p) => p.push === 'servers' && p.change.terminals).length
+    const before = at()
+    await rig.call('servers.terminal.type', { terminalId: t.id, text: 'for i in $(seq 1 3000); do printf "\\033]7;file:///tmp/d$i\\007"; done\r' })
+    await until(() => row(t.id).folder === '/tmp/d3000', 'the last place')
+    expect(at() - before).toBeLessThan(60)
+  })
+
+  it('leaves one thread so many terminals and no more, and him as many as before', async () => {
+    const mine = await Promise.all(Array.from({ length: TERMINALS_THREAD_MAX }, () => open(agent)))
+    await expect(open(agent)).rejects.toThrow(/of this thread are open/)
+    expect((await open()).state).toBe('open')
+    await rig.call('servers.terminal.close', { terminalId: mine[0].id }, agent)
+    expect((await open(agent)).state).toBe('open')
+  }, 60_000)
 
   it('takes keys and sizes from the one who drives alone; Take over is at once, Hand back is the agent’s again', async () => {
     const t = await open(agent)

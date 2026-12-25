@@ -14,6 +14,8 @@ import { READY_MS, readFailure, type OpensshSignIn, type SshRun } from './signIn
  * So here each command, terminal, copy and forward signs in anew, a security key is touched for each, and a round trip
  * cannot be measured. Windows asks for the touch and the PIN in a window of its own.
  */
+/** ssh's own line, from its start: what a server says before it shows a key is in that log too, inside a line of ssh's. */
+export const HOST_KEY = /^debug1: Server host key: (\S+) (SHA256:\S+)/m
 const OPENED = /^Authenticated to |Entering interactive session/m
 const TTY = /\x1b\]docket;([^\x07]*)\x07/
 
@@ -49,7 +51,7 @@ export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client>
     for (;;) {
       o.signal?.throwIfAborted()
       const said = read(heart.log)
-      const key = /Server host key: (\S+) (SHA256:\S+)/.exec(said)
+      const key = HOST_KEY.exec(said)
       if (key && !o.check({ type: key[1], fingerprint: key[2] })) throw new ServersError('host-key-changed', { on: o.on })
       if (key && OPENED.test(said)) break
       if (gone) throw readFailure(said, o.on)

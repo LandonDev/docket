@@ -17,6 +17,9 @@ import { asServersError, ServersError } from '@shared/servers/words'
 /** A line of the control connection is at most a saved file in base64, and some. */
 const LINE_MAX = 12 * 1024 * 1024
 const FIRST_LINE_MS = 5_000
+/** Of one that has not said what it is: anyone who may open the socket can send that much, on as many as there may be. */
+const FIRST_LINE_MAX = 64 * 1024
+const STRANGERS_MOST = 64
 /** `settled` and `ended` pushes kept while no Docket is connected: an act that ends while Docket restarts is still told. */
 const KEPT_SETTLED = 200
 export const BUSY = 'service-busy: another Docket holds the Servers service'
@@ -28,7 +31,7 @@ export interface Door {
 }
 
 /** Splits a socket into lines, until told that what follows is no longer lines. */
-function readLines(socket: Socket, onLine: (line: string) => void, onLong: () => void): { stop(): void; rest(): Buffer } {
+function readLines(socket: Socket, onLine: (line: string) => void, most: () => number, onLong: () => void): { stop(): void; rest(): Buffer } {
   let held: Buffer[] = []
   let size = 0
   let on = true
@@ -47,7 +50,7 @@ function readLines(socket: Socket, onLine: (line: string) => void, onLong: () =>
     if (rest.length) {
       held.push(rest)
       size += rest.length
-      if (on && size > LINE_MAX) onLong()
+      if (on && size > most()) onLong()
     }
   }
   socket.on('data', onData)
@@ -65,6 +68,8 @@ function readLines(socket: Socket, onLine: (line: string) => void, onLong: () =>
 export async function openDoor(service: ServersService, path: string, o: { mode?: number; log?: (line: string) => void } = {}): Promise<Door> {
   const log = o.log ?? (() => {})
   const sockets = new Set<Socket>()
+  /** those that have not said what they are, the oldest first */
+  const strangers = new Set<Socket>()
   let control: Socket | null = null
   const kept: ServicePush[] = []
   const offKept = service.onPush((push) => {
@@ -154,7 +159,9 @@ export async function openDoor(service: ServersService, path: string, o: { mode?
     sockets.add(socket)
     socket.setNoDelay(true)
     socket.on('error', () => socket.destroy())
-    socket.once('close', () => sockets.delete(socket))
+    socket.once('close', () => (sockets.delete(socket), strangers.delete(socket)))
+    strangers.add(socket)
+    if (strangers.size > STRANGERS_MOST) strangers.values().next().value!.destroy()
     const late = setTimeout(() => socket.destroy(), FIRST_LINE_MS)
     socket.once('close', () => clearTimeout(late))
     let onLine: ((line: string) => void) | null = null
@@ -163,6 +170,7 @@ export async function openDoor(service: ServersService, path: string, o: { mode?
       (line) => {
         if (onLine) return onLine(line)
         clearTimeout(late)
+        strangers.delete(socket)
         let first: unknown
         try {
           first = JSON.parse(line)
@@ -190,6 +198,7 @@ export async function openDoor(service: ServersService, path: string, o: { mode?
         onLine = serveControl(socket)
         onLine(line)
       },
+      () => (strangers.has(socket) ? FIRST_LINE_MAX : LINE_MAX),
       () => socket.destroy()
     )
   }

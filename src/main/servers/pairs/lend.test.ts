@@ -6,7 +6,7 @@ import type { Server, ServerRun } from '@shared/contract-servers'
 import { agentTap, askAgent, joinAgent, type AgentTap } from '../../../../scripts/lib/agentTap'
 import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { hasSshd, startTestSshd, type TestSshd } from '../../../../scripts/lib/testSshd'
-import { USES_A_MINUTE } from './agent'
+import { LentAgent, USES_A_MINUTE } from './agent'
 import { namesItself } from './lend'
 import { Reader, str } from './wire'
 
@@ -210,4 +210,23 @@ describe.skipIf(!hasSshd)('a key lent for one session', () => {
 it('takes no ssh that does not name its connection', () => {
   expect(['OpenSSH_8.9p1 Ubuntu-3', 'OpenSSH_10.6p1, LibreSSL 3.3.6', 'OpenSSH_for_Windows_9.5p1'].map(namesItself)).toEqual([true, true, true])
   expect(['OpenSSH_8.8p1', 'OpenSSH_7.4p1', 'Dropbear v2022.83', 'sh: ssh: not found', ''].map(namesItself)).toEqual([false, false, false, false, false])
+})
+
+describe('a server that asks the lent agent and never reads', () => {
+  it('is answered no further than what waits for it, and in order once it reads', async () => {
+    const agent = new LentAgent({ to: [], shut: () => null, used: () => {}, refused: () => {} })
+    const stream = await new Promise<import('node:stream').Duplex>((resolve, reject) => agent.getStream((err, s) => (s ? resolve(s) : reject(err))))
+    const LIST = Buffer.from([0, 0, 0, 1, 11])
+    const chunk = Buffer.concat(Array.from({ length: 4000 }, () => LIST))
+    let taken = 0
+    for (let i = 0; i < 50; i++) stream.write(chunk, () => void taken++)
+    await new Promise((r) => setTimeout(r, 50))
+    // nine bytes an answer: of 1.8 MB of them only the first piece's stand here
+    expect(taken).toBeLessThan(5)
+    expect(stream.readableLength).toBeLessThan(100_000)
+    let got = 0
+    stream.on('data', (d: Buffer) => void (got += d.length))
+    await until(() => got === 50 * 4000 * 9)
+    agent.end()
+  })
 })

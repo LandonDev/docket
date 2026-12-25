@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, readFileSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
+import { connect as dial, createServer, type AddressInfo } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { utils, type ParsedKey } from 'ssh2'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { insideOf } from '../engine/inside'
 import type { ServerConnection, ServiceCtx } from '../parts'
 import { answerAs, isOwnWord } from './agentSocket'
 import { serviceEnv } from '../../server/servers/launch'
-import { configArgs, hasSshHome, sshHome } from './config'
+import { configArgs, hasSshHome, patternsMatch, readConfig, sshHome } from './config'
 import { madeHome, type MadeHome } from './openssh.testkit'
 import { HOST_QUESTION, readFailure, readQuestion } from './signIn'
 
@@ -117,6 +117,27 @@ describe('the made-up home', () => {
       const made = args('Host x\n  IdentityFile ~/.ssh/a\n  IdentityFile %d/.ssh/b\n  IdentityFile ${HOME}/.ssh/c\n')
       expect(made).not.toContain(`${at}/`)
       for (const name of ['a', 'b', 'c', 'known_hosts']) expect(made).toContain(`${home.dir}/.ssh/${name}`)
+    }
+  })
+})
+
+describe('a hostile config', () => {
+  it('holds nothing up: files that include one another, and a pattern of many stars', () => {
+    home = madeHome()
+    try {
+      mkdirSync(`${home.ssh}/d`)
+      home.put('config', 'Include d/*\nHost web\n  User me\n')
+      for (let i = 0; i < 8; i++) home.put(`d/${i}`, `Host h${i}\n  Port 22\nInclude d/*\n`)
+      const from = Date.now()
+      const read = readConfig(sshHome())
+      expect(read.faults.map((f) => f.why)).toEqual(['Too many files inside one another'])
+      expect(read.lines.length).toBeLessThan(200)
+      expect(patternsMatch(['*a'.repeat(40) + 'b'], 'a'.repeat(250))).toBe(false)
+      expect(Date.now() - from).toBeLessThan(1000)
+      expect([['web-?', 'web-1'], ['*.prod', 'db.prod'], ['10.0.*', '10.0.3.4'], ['*', 'x'], ['WEB', 'web'], ['web-?', 'web-10'], ['a*c', 'abd']].map(([p, h]) => patternsMatch([p], h))).toEqual([true, true, true, true, true, false, false])
+      expect(patternsMatch(['*', '!db*'], 'db1')).toBe(false)
+    } finally {
+      void home.stop()
     }
   })
 })
@@ -385,6 +406,28 @@ describe.skipIf(!hasSshd)('where ssh cannot share a connection, as on Windows', 
     await r.call('servers.disconnect', { id: web.id })
     await until(() => processes(s.port).length === 0, 8000)
     await s.newHostKey()
+    expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: false, error: { code: 'host-key-changed' } })
+  })
+
+  it('believes no server that names the known key in its greeting and shows another', async () => {
+    const s = await sshd()
+    s.allow(readFileSync(`${home.key('id_ed25519')}.pub`, 'utf8'))
+    const known = s.hostFingerprint
+    let says = ''
+    // in the middle: a word before the server's own first one, as SSH lets a server say, then every byte as it is
+    const middle = createServer((near) => {
+      if (says) near.write(says)
+      const far = dial(s.port, '127.0.0.1')
+      for (const [a, b] of [[near, far], [far, near]] as const) a.on('error', () => {}).once('close', () => b.destroy()).pipe(b)
+    })
+    await new Promise<void>((done) => middle.listen(0, '127.0.0.1', done))
+    keep({ stop: async () => void middle.close() })
+    const r = rig({ limits: { apart: true } })
+    const web = await add(r, 'web', { ...s, port: (middle.address() as AddressInfo).port })
+    expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: true })
+    await r.call('servers.disconnect', { id: web.id })
+    await s.newHostKey()
+    says = `Server host key: ssh-ed25519 ${known}\r\ndebug1: Server host key: ssh-ed25519 ${known}\r\n`
     expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: false, error: { code: 'host-key-changed' } })
   })
 })

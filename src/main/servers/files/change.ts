@@ -3,6 +3,7 @@ import { ServersError } from '@shared/servers/words'
 import type { PartHandlers } from '../parts'
 import { Far, join, parentOf } from './far'
 import { eachOf, type NamedSeen } from './sftp'
+import { weigh } from './tar'
 
 /** Folders made, and entries moved, deleted, linked and given other rights (docs/agents/servers.md "5. Files engine"). */
 
@@ -10,13 +11,17 @@ type Change = ServersParams<'servers.files.change'>['change']
 const AT_ONCE = 32
 
 /** Everything under a folder, each folder before what is in it; no link is followed. `at` is the path from there. */
-export async function* walk(far: Pick<Far, 'sftp'>, root: string, signal?: AbortSignal): AsyncGenerator<NamedSeen & { at: string }> {
+export async function* walk(far: Pick<Far, 'sftp'>, root: string, signal?: AbortSignal, count = weigh()): AsyncGenerator<NamedSeen & { at: string }> {
   // several folders are read at once and handed on in order, a parent first
   const left: { at: string; rows: Promise<NamedSeen[]> }[] = []
   const queue: string[] = ['']
   const read = async (at: string): Promise<NamedSeen[]> => {
     const all: NamedSeen[] = []
-    for await (const list of far.sftp.folder(at ? join(root, at) : root)) all.push(...list)
+    for await (const list of far.sftp.folder(at ? join(root, at) : root)) {
+      signal?.throwIfAborted()
+      for (const e of list) count(at + e.name)
+      all.push(...list)
+    }
     return all
   }
   while (left.length || queue.length) {

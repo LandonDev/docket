@@ -76,19 +76,27 @@ export class LentAgent extends BaseAgent {
     if (this.over || this.streams.size >= STREAMS_MOST) return cb(new Error('no more'))
     let held = Buffer.alloc(0)
     const talk: { bound: Bound | null; spoilt: boolean } = { bound: null, spoilt: false }
+    // a server that asks and never reads is answered no further than what it has not read
+    let go: (() => void) | null = null
     const stream = new Duplex({
-      read: () => {},
+      read: () => {
+        const next = go
+        go = null
+        next?.()
+      },
       write: (chunk: Buffer, _enc, next) => {
         held = Buffer.concat([held, chunk])
+        let room = true
         while (held.length >= 4) {
           const n = held.readUInt32BE(0)
           if (n < 1 || n > FRAME_MOST) return stream.destroy(), next()
           if (held.length < 4 + n) break
           const frame = held.subarray(4, 4 + n)
           held = held.subarray(4 + n)
-          stream.push(str(this.answer(talk, frame)))
+          room = stream.push(str(this.answer(talk, frame)))
         }
-        next()
+        if (room) next()
+        else go = next
       },
       final: (next) => (stream.push(null), next())
     })

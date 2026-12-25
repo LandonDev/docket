@@ -42,8 +42,8 @@ export function copyOf(ask: Pick<FileAsk, 'file' | 'write' | 'what'>, env: strin
   if (file.split(/[\\/]/).includes('..')) return null
   return (
     state.transfers.find((t) => {
-      // one that was stopped still takes its part away
-      if (['done', 'failed', 'waiting'].includes(t.state) || (t.state === 'stopped' && ask.what !== 'drop')) return ask.what === 'drop' && t.state === 'failed'
+      // one that failed or was stopped still takes its part away
+      if (['done', 'waiting'].includes(t.state) || (['failed', 'stopped'].includes(t.state) && ask.what !== 'drop')) return false
       // where it goes is looked at too, for a name that is taken
       return (ask.write ? [t.to] : ask.what === 'look' ? [...t.from, t.to] : t.from).some((p) => p.at === 'computer' && p.env === env && under(file, expandPath(p.file)))
     }) ?? null

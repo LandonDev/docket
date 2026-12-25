@@ -124,6 +124,8 @@ const FILE_MOST = 1024 * 1024
 
 export function readConfig(home: SshHome, start = join(sshDir(home), 'config')): ConfigRead {
   const out: ConfigRead = { lines: [], faults: [] }
+  // files that include each other's folder would be read three, nine, twenty-seven times: ssh stops at the first too deep, and so does this
+  let deep = false
   const read = (file: string, under: ConfigLine['under'], depth: number): void => {
     let text: string
     try {
@@ -139,16 +141,19 @@ export function readConfig(home: SshHome, start = join(sshDir(home), 'config')):
       if (line.word === 'host') now = line.under = args
       else if (line.word === 'match') now = line.under = 'match'
       out.lines.push(line)
-      if (line.word !== 'include') return
+      if (line.word !== 'include' || deep) return
       for (const arg of args) {
         const at = expand(arg, home)
         const path = isAbsolute(at) ? at : join(sshDir(home), at)
         keepOut(path, home)
         const files = /[*?[]/.test(path) ? globSync(path).sort() : existsSync(path) ? [path] : []
         if (!files.length && !/[*?[]/.test(path)) out.faults.push({ line, why: 'That file is not there' })
-        if (depth >= DEEP) out.faults.push({ line, why: 'Too many files inside one another' })
-        else
+        if (depth >= DEEP) {
+          if (!deep) out.faults.push({ line, why: 'Too many files inside one another' })
+          deep = true
+        } else
           for (const f of files) {
+            if (deep) return
             keepOut(f, home)
             read(f, now, depth + 1)
           }
@@ -159,9 +164,29 @@ export function readConfig(home: SshHome, start = join(sshDir(home), 'config')):
   return out
 }
 
+/** One pattern against one name, in steps no more than their lengths times each other: `*a*a*a*a…` would hold a regular expression for hours. */
+function fits(pattern: string, name: string): boolean {
+  let [p, n] = [0, 0]
+  let star = -1
+  let from = 0
+  while (n < name.length) {
+    if (pattern[p] === '*') {
+      star = p++
+      from = n
+    } else if (p < pattern.length && (pattern[p] === '?' || pattern[p] === name[n])) {
+      p++
+      n++
+    } else if (star >= 0) {
+      p = star + 1
+      n = ++from
+    } else return false
+  }
+  while (pattern[p] === '*') p++
+  return p === pattern.length
+}
 /** Whether a `Host` line's patterns name this host: `*` and `?` stand for anything, `!` takes one out. */
 export function patternsMatch(patterns: readonly string[], host: string): boolean {
-  const is = (p: string): boolean => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i').test(host)
+  const is = (p: string): boolean => fits(p.toLowerCase(), host.toLowerCase())
   return !patterns.some((p) => p.startsWith('!') && is(p.slice(1))) && patterns.some((p) => !p.startsWith('!') && is(p))
 }
 

@@ -4,7 +4,7 @@ import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { badOnWindows, guard, insidePath, readTar, writeTar, type Entry, type Guarded, type Item } from './tar'
+import { badOnWindows, guard, insidePath, readTar, weigh, writeTar, type Entry, type Guarded, type Item } from './tar'
 
 const NAMES = ['a b', "it's", 'new\nline', '-rf', 'back\\slash', 'été', '~', `${'long'.repeat(60)}`]
 async function* bits(whole: Buffer, sizes: () => number): AsyncGenerator<Buffer> {
@@ -76,7 +76,11 @@ describe('tar', () => {
       [{ path: 'h', kind: 'hard', target: 'never sent' }],
       [{ path: '../up', text: 'x' }],
       [{ path: 'a/../../up', text: 'x' }],
-      [{ path: 'a/..', kind: 'folder' }]
+      [{ path: 'a/..', kind: 'folder' }],
+      // the folder's rights are set last, and would be set on /etc
+      [{ path: 'd', kind: 'folder', mode: 0o777 }, { path: 'd', kind: 'link', target: '/etc' }],
+      [{ path: 'd/x', text: 'x' }, { path: 'd', kind: 'link', target: '/etc' }],
+      [{ path: `${'d/'.repeat(1500)}x`, text: 'x' }]
     ] as Parameters<typeof items>[0][]) await expect(paths(await archive(list)), JSON.stringify(list)).rejects.toThrow(/^servers\/failed/)
     expect(() => insidePath('/etc/passwd')).toThrow(/leads out/)
   })
@@ -100,6 +104,16 @@ describe('tar', () => {
     await expect(paths(bad)).rejects.toThrow(/no tar/)
     await expect(collect(writeTar(items([{ path: 'a', text: 'abc', size: 4 }])))).rejects.toThrow(/cut short/)
     await expect(collect(writeTar(items([{ path: 'a', text: 'abc', size: 2 }])))).rejects.toThrow(/grew/)
+  })
+
+  it('stops at a tree without end, as one is that a server makes up', async () => {
+    const endless = async function* (): AsyncGenerator<Item> {
+      for (let i = 0; ; i++) yield { entry: { path: `f${i}`, kind: 'link', target: 'x', size: 0, mode: 0o644, modifiedAt: 0 }, body: bits(Buffer.alloc(0), () => 1) }
+    }
+    const take = async (): Promise<void> => {
+      for await (const _ of guard(endless(), none(), weigh(100_000))) void _
+    }
+    await expect(take()).rejects.toThrow(/more files than/)
   })
 
   it('carries a size past 8 GB', async () => {

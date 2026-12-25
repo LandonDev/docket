@@ -35,6 +35,16 @@ const BLOCK = 512
 /** A name or a link's target; more is no name but an attack on memory. */
 const NAME_MOST = 64 * 1024
 const wrong = (detail: string): ServersError => new ServersError('failed', { what: 'The copy', detail })
+/** What a tree's names may weigh here, some 4 million files: a server can make up more without end. */
+const TREE_MOST = 1024 ** 3
+const DEEP_MOST = 1000
+/** Counts each name of a tree; throws at one too many. */
+export function weigh(most = TREE_MOST): (name: string) => void {
+  let all = 0
+  return (name) => {
+    if ((all += name.length + 200) > most) throw wrong('it holds more files than Docket can keep count of')
+  }
+}
 
 class Bytes {
   private held: Buffer = Buffer.alloc(0)
@@ -188,6 +198,7 @@ export async function* readTar(source: AsyncIterable<Buffer>, onLeft: (name: str
 export function insidePath(path: string): string[] {
   const parts = path.replace(/^(\.\/+)+/, '').replace(/\/+$/, '').split(/\/+/)
   if (path.startsWith('/') || path.includes('\0') || parts.includes('..')) throw wrong('the server sent a path that leads out of the folder')
+  if (parts.length > DEEP_MOST) throw wrong('its folders are too deep')
   return parts.filter((p) => p !== '.' && p !== '')
 }
 
@@ -205,19 +216,25 @@ export interface Guarded {
  * another user, and every link at the very end, so nothing can be written through one, on a disk that takes `A` and `a`
  * for one name either. An entry below a link, or below a file, ends the copy.
  */
-export async function* guard(items: AsyncIterable<Item>, out: Guarded): AsyncGenerator<Item> {
+export async function* guard(items: AsyncIterable<Item>, out: Guarded, count = weigh()): AsyncGenerator<Item> {
   const links: Item[] = []
   const files = new Set<string>()
   const linked = new Set<string>()
+  const folders = new Set<string>()
   for await (const { entry, body } of items) {
     const parts = insidePath(entry.path)
     if (!parts.length) continue
+    count(entry.path)
     const path = parts.join('/')
     for (let i = 1; i < parts.length; i++) {
       const above = parts.slice(0, i).join('/')
       if (linked.has(above) || files.has(above)) throw wrong(`the server sent a file under ${above}, which is no folder`)
+      folders.add(above)
     }
     const safe: Entry = { path, kind: entry.kind, size: entry.size, mode: entry.mode & 0o777, modifiedAt: entry.modifiedAt }
+    if (entry.kind === 'folder') folders.add(path)
+    // it would take the folder's place, and what is done to that folder at the end would be done to where it points
+    else if (folders.has(path)) throw wrong(`the server sent ${path} as a folder and as something else`)
     if (entry.kind === 'link') {
       linked.add(path)
       links.push({ entry: { ...safe, target: entry.target }, body: EMPTY })

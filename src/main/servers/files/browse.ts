@@ -172,6 +172,11 @@ async function find(far: Far, folder: string, name: string, most: number, signal
         }
         paths.push(path)
       }
+      // no path is this long: what comes is no list of names
+      if (held.length > 64 * 1024) {
+        more = true
+        ch.close()
+      }
     })
     await ch.ended
     late.removeEventListener('abort', stop)

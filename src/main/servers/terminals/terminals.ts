@@ -15,6 +15,8 @@ const RESUME_AT = 32 * 1024
 export const DRIVER_GRACE_MS = 10_000
 /** Open at once, on every server together. */
 export const TERMINALS_MAX = 200
+/** A shell's folder is told this often at most. */
+const MOVED_MS = 250
 /** Of one thread, so none can leave him without one. */
 export const TERMINALS_THREAD_MAX = 20
 /** Ended ones kept to be read, until he closes them. */
@@ -51,6 +53,8 @@ const notHere = (): ServersError => new ServersError('not-found', { what: 'such 
 export class Terminals {
   private readonly live = new Map<string, Live>()
   private readonly turns = new Turns()
+  /** where shells say they stand, while it is told no more often than `MOVED_MS` */
+  private readonly moving = new Map<string, string>()
   /** the words of those that ended */
   private readonly last = new Map<string, TerminalText>()
   private stopped = false
@@ -236,8 +240,18 @@ export class Terminals {
           if (waiting < RESUME_AT) live.channel?.stdout.resume()
         },
         moved: (folder) => {
-          const now = this.row(t.id)
-          if (now && now.folder !== folder) this.put(t.id, { folder })
+          // every window hears of it, and a server may say a new one a thousand times a second
+          const wait = this.moving.get(t.id)
+          this.moving.set(t.id, folder)
+          if (wait !== undefined) return
+          const say = (): void => {
+            const to = this.moving.get(t.id)
+            const now = this.row(t.id)
+            if (to === undefined || this.stopped || this.live.get(t.id) !== live || !now || now.folder === to) return void this.moving.delete(t.id)
+            this.put(t.id, { folder: to })
+            setTimeout(say, MOVED_MS).unref()
+          }
+          say()
         }
       })
     }

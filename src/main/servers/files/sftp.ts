@@ -44,6 +44,10 @@ const seen = (s: Pick<Stats, 'mode' | 'size' | 'mtime' | 'uid' | 'gid'>): Seen =
 /** `ls -l`'s line has the names; a server that writes another keeps its numbers. */
 export const NAMES = /^[a-z?-][^\s]*\s+\d+\s+(\S+)\s+(\S+)\s+\d+\s/i
 
+const LEAST = 4096
+/** One name in a folder. A server that sends a path, or the way up, would have what follows done somewhere else. */
+const oneName = (name: string): boolean => name !== '' && name !== '.' && name !== '..' && !/[/\0]/.test(name)
+
 type Inner = SFTPWrapper & { _maxReadLen: number; _maxWriteLen: number; _extensions: Record<string, string> }
 
 export class Sftp {
@@ -62,12 +66,12 @@ export class Sftp {
       }
     })
   }
-  /** the most one read or one write carries; an OpenSSH server says, another takes 32 KB */
+  /** the most one read or one write carries; an OpenSSH server says, another takes 32 KB. One that says a byte would have a file asked for in millions of pieces */
   get readMost(): number {
-    return Math.min((this.raw as Inner)._maxReadLen || 32_000, 255 * 1024)
+    return Math.max(LEAST, Math.min((this.raw as Inner)._maxReadLen || 32_000, 255 * 1024))
   }
   get writeMost(): number {
-    return Math.min((this.raw as Inner)._maxWriteLen || 32_000, 255 * 1024)
+    return Math.max(LEAST, Math.min((this.raw as Inner)._maxWriteLen || 32_000, 255 * 1024))
   }
   has(extension: string): boolean {
     return !!(this.raw as Inner)._extensions?.[extension]
@@ -147,7 +151,7 @@ export class Sftp {
         this.raw.readdir(handle as never, ((err: Error | undefined, list: { filename: string; longname: string; attrs: Stats }[]) => {
           if (err) return codeOf(err) === 1 ? resolve(null) : reject(farError(err, path, this.on))
           resolve(
-            list.map((e) => {
+            list.filter((e) => oneName(e.filename)).map((e) => {
               const names = NAMES.exec(e.longname ?? '')
               return { name: e.filename, ...seen(e.attrs), owner: (names?.[1] ?? String(e.attrs.uid ?? '')).slice(0, 100) || null, group: (names?.[2] ?? String(e.attrs.gid ?? '')).slice(0, 100) || null }
             })

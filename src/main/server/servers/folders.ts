@@ -4,14 +4,15 @@ import { chmod, copyFile, link, lstat, mkdir, open, readdir, readlink, rename, r
 import { basename, join, sep } from 'node:path'
 import type { FarEntry, ServerStream } from '@shared/servers/service'
 import { ServersError } from '@shared/servers/words'
-import { EMPTY, guard, readTar, writeTar, type Entry, type Item } from '../../servers/files/tar'
+import { badOnWindows, EMPTY, guard, readTar, writeTar, type Entry, type Item } from '../../servers/files/tar'
 import type { FileJudge } from './files'
 import { Receiver, Sender, WELL } from './pipes'
 
 /**
  * A folder of this computer, listed, given and taken as one tar stream (docs/agents/servers.md "The private
  * protocol"). What comes is a server's word: tar.ts judges every entry, links are made last, and it is all written
- * into a part beside the place, which holds no link when the writing starts, so nothing is written through one.
+ * into a part beside the place, which holds no link when the writing starts, so nothing is written through one. On a disk
+ * that takes `A` and `a` for one name, a link never takes the place of a folder that was written into.
  */
 
 const NOFOLLOW = process.platform === 'win32' ? 0 : constants.O_NOFOLLOW
@@ -138,15 +139,20 @@ export async function takeFolder(real: string, part: string, stream: ServerStrea
   const from = new Receiver(stream)
   const folders: { at: string; entry: Entry }[] = []
   const made = new Set<string>([part])
+  /** the folders themselves, whatever they are called */
+  const stand = new Set<string>()
+  const idOf = (s: Stats): string => `${s.dev}:${s.ino}`
   const folder = async (at: string): Promise<void> => {
     if (made.has(at)) return
     await folder(at.slice(0, at.lastIndexOf(sep)))
     const s = await exists(at)
     if (s && !s.isDirectory()) await rm(at)
     if (!s?.isDirectory()) await mkdir(at, { mode: 0o700 })
+    stand.add(idOf(await lstat(at)))
     made.add(at)
   }
   for await (const { entry, body } of guard(readTar(from.bytes(), () => {}), { hashes: new Map(), left: [] })) {
+    if (WINDOWS && entry.path.split('/').some(badOnWindows)) throw new ServersError('failed', { what: entry.path, detail: 'Windows allows no such name' })
     const at = join(part, ...entry.path.split('/'))
     // judged by where it will stand
     o.judge.entry(join(real, ...entry.path.split('/')))
@@ -156,7 +162,9 @@ export async function takeFolder(real: string, part: string, stream: ServerStrea
       continue
     }
     await folder(at.slice(0, at.lastIndexOf(sep)))
-    await rm(at, { force: true, recursive: true })
+    const was = await exists(at)
+    if (was?.isDirectory() && stand.has(idOf(was))) throw new ServersError('failed', { what: entry.path, detail: 'two names in the folder are one on this disk' })
+    if (was) await rm(at, { force: true, recursive: true })
     if (entry.kind === 'link') await symlink(entry.target!, at)
     else if (entry.kind === 'hard') {
       const first = join(part, ...entry.target!.split('/'))

@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
+import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -150,6 +150,25 @@ describe('Docket and the service over its own socket', () => {
     fake.release()
     expect(fake.state().runs).toEqual([])
     await expect(connectService(path, me)).rejects.toMatchObject({ code: 'service-away' })
+  })
+
+  it('holds little of a stranger, and lets Docket in however many there are', async () => {
+    const strangers: Socket[] = []
+    const gone = new Set<Socket>()
+    const stranger = async (): Promise<Socket> => {
+      const s = connect(path)
+      strangers.push(s)
+      s.on('error', () => {}).once('close', () => gone.add(s))
+      await new Promise((r) => s.once('connect', r))
+      return s
+    }
+    const loud = await stranger()
+    loud.write(Buffer.alloc(200_000, 'x'))
+    await expect.poll(() => gone.has(loud)).toBe(true)
+    for (let i = 0; i < 100; i++) await stranger()
+    await expect.poll(() => gone.size).toBeGreaterThanOrEqual(36)
+    expect((await come()).welcome().protocol).toBeGreaterThan(0)
+    for (const s of strangers) s.destroy()
   })
 
   it('drops a stranger, and never takes a live service’s place', async () => {
