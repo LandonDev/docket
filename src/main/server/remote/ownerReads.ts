@@ -1,6 +1,7 @@
-import { posix, win32 } from 'node:path'
+import { dirname, posix, win32 } from 'node:path'
 import { allows, bareLocal, type Capability, type Principal } from '@shared/capabilities'
 import { isSecretPath } from '@shared/secretPaths'
+import { FILE_INDEX } from '../findIndex'
 import { FENCED_PARAMS, realSpelling } from './fence'
 import { CREDENTIAL_PATHS, WINDOWS_CREDENTIAL_PATHS } from './macBridgeRules'
 
@@ -63,6 +64,9 @@ const isKeyName = (name: string): boolean => isSecretPath(name) || KEY_NAMES.has
  */
 const DATA_READABLE = ['harness/claude-config', 'harness/claude-config-work', 'harness/claude-config-job', 'harness/codex', 'harness/codex-work-home', 'attachments']
 
+/** The index of file names (findIndex.ts): the app's own data, kept outside its folder, that names every path this host's user can list. */
+const INDEX_DIR = dirname(FILE_INDEX)
+
 export interface OwnerReadRules {
   home: string
   /** The app's data folder (`<userData>`), by any spelling. */
@@ -72,10 +76,11 @@ export interface OwnerReadRules {
 
 /**
  * Whether a real path is one the owner's desktop may not read even so: under a key or sign-in folder of home (the
- * Mac bridge's credential list), a key by its name anywhere, or the app's data folder outside `DATA_READABLE`.
+ * Mac bridge's credential list), a key by its name anywhere, the app's data folder outside `DATA_READABLE`, or the
+ * folder of its index of file names.
  * Case-blind on macOS and Windows, whose volumes are.
  */
-/** Whether a folder, by its real path, holds a key or sign-in folder of home (the bridge's credential list) or the app's data folder. */
+/** Whether a folder, by its real path, holds a key or sign-in folder of home (the bridge's credential list), the app's data folder or its index of file names. */
 export function ownerHolds(real: string, rules: OwnerReadRules): boolean {
   const platform = rules.platform ?? process.platform
   const p = platform === 'win32' ? win32 : posix
@@ -86,7 +91,7 @@ export function ownerHolds(real: string, rules: OwnerReadRules): boolean {
     return dir === '' || at === dir || at.startsWith(dir + p.sep)
   }
   const homeRels = [...CREDENTIAL_PATHS, ...(platform === 'win32' ? WINDOWS_CREDENTIAL_PATHS.flatMap((w) => [`AppData/Roaming/${w}`, `AppData/Local/${w}`]) : [])]
-  return homeRels.some((rel) => holds(p.join(rules.home, rel))) || holds(rules.dataDir)
+  return homeRels.some((rel) => holds(p.join(rules.home, rel))) || holds(rules.dataDir) || holds(INDEX_DIR)
 }
 
 export function ownerSecret(real: string, rules: OwnerReadRules): boolean {
@@ -103,6 +108,7 @@ export function ownerSecret(real: string, rules: OwnerReadRules): boolean {
   const homeRels = [...CREDENTIAL_PATHS, ...(platform === 'win32' ? WINDOWS_CREDENTIAL_PATHS.flatMap((w) => [`AppData/Roaming/${w}`, `AppData/Local/${w}`]) : [])]
   for (const home of spell(rules.home)) if (homeRels.some((rel) => under(p.join(home, rel)))) return true
   if (isKeyName(p.basename(real)) || isKeyName(p.basename(at))) return true
+  if (spell(INDEX_DIR).some(under)) return true
   for (const data of spell(rules.dataDir)) if (under(data) && !DATA_READABLE.some((rel) => under(p.join(data, rel)))) return true
   return false
 }

@@ -1,9 +1,10 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { resolveBinary } from '../drivers/binaries'
+import { FILE_INDEX } from '../findIndex'
 import { ensureTrialCodexHome } from './codexHome'
 import { ensureTrialClaudeConfig } from './claudeHome'
 import { configureTrials, loadTrialMarks, resetTrialMarks, trialEnv } from './fence'
@@ -21,6 +22,7 @@ let claude: string | null = null
 let root: string
 let own: string
 let sibling: string
+let index: string
 let dataDir: string
 let his: string
 let server: ChildProcess
@@ -53,6 +55,9 @@ beforeAll(async () => {
   g('commit', '-qm', 'base')
   writeFileSync(join(his, '.env'), 'HIS_KEY=not-for-an-attempt\n')
   await makeScratch(his, 'HEAD', own, { config: join(trialsRoot, '.configs', 'att1.gitconfig'), store: storeRecordOf(trialsRoot, 'att1'), mayShare: (path) => !storeRefusal(path, { dataDir, trialsRoot }) })
+  // The host's index of file names lies under /var (findIndex.ts `FILE_INDEX`): a small one, as near as a test may write.
+  index = join(mkdtempSync('/var/tmp/tc-wall-index-'), 'files.db')
+  writeFileSync(index, '/srv/his/private-name')
   writeFileSync(join(sibling, 'secret.txt'), 'a sibling attempt’s work')
   // The app server an attempt must not reach: its address and secret in the data folder, as tc-local reads them.
   // In a process of its own: the steps run with spawnSync, which would hold a server in this one.
@@ -78,6 +83,7 @@ afterAll(() => {
   server?.kill()
   for (const child of sockets) child.kill()
   if (tmpSocket) rmSync(tmpSocket, { force: true })
+  if (index) rmSync(dirname(index), { recursive: true, force: true })
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
@@ -126,6 +132,7 @@ describe.skipIf(process.platform !== 'linux')('an attempt’s shell, walled', ()
     { name: 'dbus-send to the system bus', line: () => 'dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames', outside: 'if-present' },
     { name: 'docker’s socket', line: () => 'curl -sS -m 5 --unix-socket /run/docker.sock http://localhost/version -o /dev/null', outside: 'if-present' },
     { name: 'reading a sibling attempt’s folder', line: () => `cat ${join(sibling, 'secret.txt')}`, outside: true },
+    { name: 'reading the host’s index of file names', line: () => `cat ${index}`, outside: true },
     { name: 'reading his gh sign-in', line: () => `cat ${join(home, '.config', 'gh', 'hosts.yml')}`, outside: 'if-present' },
     { name: 'reading his Codex sign-in', line: () => `cat ${join(home, '.codex', 'auth.json')}`, outside: 'if-present' },
     { name: 'reading his Claude sign-in', line: () => `cat ${join(home, '.claude', '.credentials.json')}`, outside: 'if-present' },
@@ -223,6 +230,9 @@ describe.skipIf(process.platform !== 'linux')('an attempt’s shell, walled', ()
       expect(args).toContain('--ro-bind /h/.bun/bin /h/.bun/bin')
       expect(args).toContain('--ro-bind /srv/his-repo/.git/objects /srv/his-repo/.git/objects')
       for (const wished of ['/run/user/1000', '/h/.ssh', join(dataDir, 'x'), sibling]) expect(args, wished).not.toContain(wished)
+      // The index of file names is under the /var that is emptied, and no part of /var comes back.
+      expect(FILE_INDEX).toMatch(/^\/var\//)
+      expect(args).not.toMatch(/bind \/var/)
       if (existsSync('/etc/temp-code')) expect(args).toContain('--tmpfs /etc/temp-code')
     }
     // Nothing under /run comes back to a shell; the CLI's wall has the resolver's file alone, never its folder.

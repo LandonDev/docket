@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
 import type { Capability, Principal } from '@shared/capabilities'
 import { FenceError, fenceRequest } from './fence'
-import { OWNER_READ_METHODS, ownerCaller, ownerReader, ownerSecret } from './ownerReads'
+import { FILE_INDEX } from '../findIndex'
+import { OWNER_READ_METHODS, ownerCaller, ownerHolds, ownerReader, ownerSecret } from './ownerReads'
 
 let dir: string
 let root: string
@@ -118,6 +119,14 @@ describe('his own desktop reads what a thread names', () => {
     expect(codeOf(() => fence(admin, req('fs.deletePath', { path: join(dir, 'shot.png') })))).toBe('outside-roots')
     expect(codeOf(() => fence(admin, req('git.log', { cwd: dir })))).toBe('outside-roots')
     expect(codeOf(() => fence(admin, req('search.project', { options: { cwd: dir } })))).toBe('outside-roots')
+  })
+  it('refuses the index of file names, which names paths no key may list, and a folder that holds it', () => {
+    for (const path of [FILE_INDEX, dirname(FILE_INDEX), `${FILE_INDEX}.start.x`]) for (const method of ['fs.readBase64', 'fs.statFiles', 'fs.readPart']) expect(codeOf(() => fence(admin, req(method, method === 'fs.statFiles' ? { paths: [path] } : { path }))), `${method} ${path}`).toBe('secret')
+    // Every other key keeps the roots, and the index is in none.
+    for (const principal of [reader, mcp, key(['read', 'admin', 'device'])]) expect(codeOf(() => fence(principal, req('fs.readBase64', { path: FILE_INDEX })))).toBe('outside-roots')
+    const rules = { home, dataDir: data, platform: 'linux' as const }
+    expect([dirname(FILE_INDEX), dirname(dirname(FILE_INDEX)), '/'].map((d) => ownerHolds(d, rules))).toEqual([true, true, true])
+    expect(ownerSecret(join(dirname(dirname(FILE_INDEX)), 'apt', 'x'), rules)).toBe(false)
   })
   it('refuses a whole batch that names a key among readable files', () => {
     expect(codeOf(() => fence(admin, req('fs.statFiles', { paths: [join(dir, 'shot.png'), join(home, '.ssh', 'id_ed25519')] })))).toBe('secret')
