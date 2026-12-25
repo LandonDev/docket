@@ -62,8 +62,9 @@ export function manageRule(principal: Principal, method: string, params: unknown
 }
 
 export function givenHostRefusal(principal: Principal, method: string): string | null {
-  if (principal.kind !== 'remote' || !givenHost.current()) return null
-  return GIVEN_HOST_LOCAL.has(method) ? `forbidden: ${method} is this computer's own` : null
+  // The method first: `current` opens the vault under its lock, and this is asked of every remote request.
+  if (principal.kind !== 'remote' || !GIVEN_HOST_LOCAL.has(method) || !givenHost.current()) return null
+  return `forbidden: ${method} is this computer's own`
 }
 
 /** Whether he turned one of his own computers on at this Mac (devices/giverDevices.ts `opened`); set at boot on the giver. */

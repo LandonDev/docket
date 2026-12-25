@@ -10,9 +10,9 @@ import type { LetterAccount, LetterKind } from '@shared/devices/envelope'
 import { canonicalJson, generateDeviceKeys, verifyBytes, type DeviceKeys } from '@shared/devices/keys'
 import { admit } from './admission'
 import { letterFor, type GivenComputer as GiverRow } from './giverDevices'
-import { givenHost } from './hostRules'
+import { GIVEN_HOST_LOCAL, givenHost, givenHostRefusal } from './hostRules'
 import { DeviceIdentities, memoryIdentityStore } from './identity'
-import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, OFFERED_SETTING, storedKind, storedManaged, PINS_NAME, WIPE_SETTING, type GivenDeps } from './given'
+import { DENY_PREFIX, GIVEN_SETTING, GivenComputer, OFFERED_SETTING, storedKind, storedManaged, PINS_NAME, WIPE_SETTING, vaultPinsStore, type GivenDeps } from './given'
 import { offerId, openOffer, type Offer } from '@shared/devices/offer'
 import { AccountSync } from '../remote/accountSync'
 import { AccountsService } from '../accounts'
@@ -144,6 +144,30 @@ describe('the pins', () => {
     expect(givenHost.current()).toBe(true)
     expect(r.given.boxKeyFor(BOX)).toBe(BOX_KEY)
     expect(r.given.boxKeyFor('env_other')).toBeNull()
+  })
+
+  it('are read from the vault only for a method a given computer keeps to itself, and a pin set or cleared shows at once', async () => {
+    let reads = 0
+    const r = rig({ pins: { ...vaultPinsStore, read: () => (reads++, vaultPinsStore.read()) } })
+    const remote = { kind: 'remote', keyId: 'k', name: 'phone', audience: 'client', caps: ['admin', 'read'] } as const
+    const during = (act: () => void): number => {
+      const before = reads
+      act()
+      return reads - before
+    }
+    r.given.start()
+    expect(givenHostRefusal(remote, 'accounts.pull')).toBeNull()
+    await pin(r)
+    expect(givenHostRefusal(remote, 'accounts.pull')).toMatch(/own/)
+    const kept = during(() => {
+      for (const m of GIVEN_HOST_LOCAL) expect(givenHostRefusal(remote, m), m).toMatch(/own/)
+    })
+    const ordinary = during(() => {
+      for (let i = 0; i < 1000; i++) expect(givenHostRefusal(remote, 'session.list')).toBeNull()
+    })
+    expect({ kept, ordinary }).toEqual({ kept: GIVEN_HOST_LOCAL.size, ordinary: 0 })
+    await r.given.abandon()
+    expect(givenHostRefusal(remote, 'accounts.pull')).toBeNull()
   })
 
   it("takes a saved box environment's key out of its row and reads it back from the pins", async () => {
