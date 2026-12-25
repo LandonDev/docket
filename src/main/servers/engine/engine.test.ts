@@ -538,7 +538,8 @@ describe.skipIf(!hasSshd)('connections', () => {
     const [r, s] = [rig({ limits: { tripsMs: 300, keepaliveMs: 60_000 } }), await sshd()]
     const ids = [(await r.add('a', s)).id, (await r.add('b', s)).id]
     for (const id of ids) await run(r, id, 'true')
-    await until(() => ids.every((id) => typeof live(r, id)?.latencyMs === 'number'))
+    // and what each server is, which comes in a push of its own
+    await until(() => ids.every((id) => typeof live(r, id)?.latencyMs === 'number') && r.state().servers.every((x) => x.facts))
     r.state()
     r.said.length = 0
     // far off, as after a move: more than the last few it is the least of
