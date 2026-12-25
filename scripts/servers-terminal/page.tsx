@@ -60,6 +60,14 @@ window.WebSocket = class extends Native {
   }
 }
 
+/** every xterm the page has opened, for the lines above its screen */
+const terms: Terminal[] = []
+const openTerm = Terminal.prototype.open
+Terminal.prototype.open = function (el) {
+  terms.push(this)
+  openTerm.call(this, el)
+}
+
 let set: (panes: Pane[]) => void = () => {}
 function App() {
   const [panes, setPanes] = useState<Pane[]>([])
@@ -111,6 +119,11 @@ const proof = {
   sockets,
   show: (panes: Pane[]) => flushSync(() => set(panes)),
   text: rowsOf,
+  /** Every line the window holds of it, those above the screen too. */
+  lines(id: string): string[] {
+    const buffer = terms.findLast((t) => t.element?.closest(`[data-pane="${id}"]`))!.buffer.active
+    return Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i)!.translateToString(true))
+  },
   /** The computer's link goes, and every socket with it; or comes back. */
   offline(on: boolean): void {
     offline = on

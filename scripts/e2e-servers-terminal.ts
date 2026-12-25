@@ -230,6 +230,18 @@ try {
   await typed('  in the window, all eleven on screen', 'near', 0, loudOnes.map((id) => ({ id, drive: false })))
   await shot('floods')
   for (const id of loudOnes) await call('servers.terminal.close', { terminalId: id })
+  // ten that print and end while he types: nothing of theirs is held back for good, lost or out of its order
+  const counts = await Promise.all(Array.from({ length: 10 }, () => open('loud')))
+  for (const c of counts) await call('servers.terminal.type', { terminalId: c.id, text: 'clear; for i in $(seq 0 299); do seq -f "n%06g" $((i*100+1)) $((i*100+100)); sleep 0.01; done\r' })
+  await typed('  in the window, ten counting beside it', 'near', 0, counts.map(({ id }) => ({ id, drive: false })))
+  await show(counts.map(({ id }) => ({ id, drive: false })))
+  const typedLast = Date.now()
+  const seen = async (id: string): Promise<number[]> => (await page<string[]>(`proof.lines('${id}')`)).flatMap((l) => (/^n\d{6}$/.test(l) ? Number(l.slice(1)) : []))
+  for (const { id } of counts) await until('its last line', async () => (await seen(id)).at(-1) === 30_000, 30_000)
+  const took = Date.now() - typedLast
+  const all = await Promise.all(counts.map(({ id }) => seen(id)))
+  check(`ten that counted while he typed hold every line in its order, ${Math.min(...all.map((n) => n.length))} of them and more (${took} ms after his last key)`, all.every((ns) => ns.length > 1000 && ns.every((n, i) => !i || n === ns[i - 1] + 1)), all.map((ns) => [ns.length, ns.findIndex((n, i) => i > 0 && n !== ns[i - 1] + 1)]))
+  for (const { id } of counts) await call('servers.terminal.close', { terminalId: id })
   const same = await flood('near', 10)
   await path('ten flood on the same connection', 'near', near.port, 0)
   await typed('  in the window, the ten hidden', 'near', 0, same.map((id) => ({ id, shown: false })))
