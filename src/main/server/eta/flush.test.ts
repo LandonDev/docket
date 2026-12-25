@@ -322,6 +322,13 @@ async function life(seed: number, alone: boolean, acts: number) {
 const bare = (): Fleet => ({ metas: new Map(), stored: new Map(), live: new Set(), cap: 16, closed: false, steps: new Map(), each: new Map(), landed: new Map(), held: new Map(), gate: [], resets: null, deploy: 'installed', far: [], branch: 'ahead', cost: 0, midway: null })
 const put = (f: Fleet, id: string, over: Partial<SessionMeta>): void => void f.metas.set(id, { id, parentId: null, title: id, status: 'running', threadType: 'implementation', model: 'claude-opus-5-5', provider: 'claude', archived: false, createdAt: T0, ...over } as unknown as SessionMeta)
 
+/** A thread at work on one task of its own minutes. */
+const works = (host: Host, id: string, minutes: number): void => {
+  const events = [{ type: 'user-text', text: 'x' }, { type: 'status', status: 'running' }, { type: 'tool-call', callId: 'a', name: 'TaskCreate', input: { subject: `Build it (${minutes}m)` } }, { type: 'tool-result', callId: 'a', output: 'Task #1 created' }, { type: 'tool-call', callId: 'b', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } }]
+  for (const [i, event] of events.entries()) host.row({ sessionId: id, seq: i + 1, ts: clock.now, event: event as unknown as AgentEvent })
+}
+const says = (host: Host, id: string, seq: number, event: Record<string, unknown>): void => host.row({ sessionId: id, seq, ts: clock.now, event: event as unknown as AgentEvent })
+
 describe('the batches of one flush', () => {
   it('are told, and leave behind, what working each thread out anew for every batch gives', async () => {
     // The last holds a thread at rest behind a subagent, asked for by two batches of a flush (`behindAgents`).
@@ -334,12 +341,14 @@ describe('the batches of one flush', () => {
     }
   }, 60_000)
 
-  const midways: [string, (h: Host, f: Fleet) => void][] = [
-    ['its minutes', (h: Host) => h.row({ sessionId: 't0', seq: 6, ts: clock.now, event: { type: 'tool-call', callId: 'n', name: 'TaskUpdate', input: { taskId: '1', subject: 'Build it (900m)' } } as unknown as AgentEvent })],
-    ['its landing', (h: Host) => h.etas.landed('t0')],
-    ['its place in the archive', (h: Host, f: Fleet) => { f.metas.set('t0', { ...f.metas.get('t0')!, archived: true }); h.change(f.metas.get('t0')!) }]
+  const midways: [string, (h: Host, f: Fleet) => void, boolean][] = [
+    ['its minutes', (h: Host) => says(h, 't0', 6, { type: 'tool-call', callId: 'n', name: 'TaskUpdate', input: { taskId: '1', subject: 'Build it (900m)' } }), false],
+    ['its landing', (h: Host) => h.etas.landed('t0'), false],
+    // Its job is closed by then, so nothing is learned from this one: only the turn it is noted in moves (`noteLanding`).
+    ['a second landing of its', (h: Host) => h.etas.landed('t0'), true],
+    ['its place in the archive', (h: Host, f: Fleet) => { f.metas.set('t0', { ...f.metas.get('t0')!, archived: true }); h.change(f.metas.get('t0')!) }, false]
   ]
-  it.each(midways)('follow a thread that holds the slot when %s move between two of them', (_, moves) => {
+  it.each(midways)('follow a thread that holds the slot when %s move between two of them', (_, moves, later) => {
     const [alone, shared] = [true, false].map((each) => {
       clock.now = T0
       const f = { ...bare(), cap: 1, live: new Set(['t0']) }
@@ -348,9 +357,13 @@ describe('the batches of one flush', () => {
       put(f, 't0', { masterId: 'm0' })
       put(f, 't1', { masterId: 'm1', status: 'queued' })
       host.row({ sessionId: 't1', seq: 1, ts: T0, event: { type: 'user-text', text: 'x' } as AgentEvent })
-      const events = [{ type: 'user-text', text: 'x' }, { type: 'status', status: 'running' }, { type: 'tool-call', callId: 'a', name: 'TaskCreate', input: { subject: 'Build it (30m)' } }, { type: 'tool-result', callId: 'a', output: 'Task #1 created' }, { type: 'tool-call', callId: 'b', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } }]
-      for (const [i, event] of events.entries()) host.row({ sessionId: 't0', seq: i + 1, ts: T0, event: event as unknown as AgentEvent })
+      works(host, 't0', 30)
       clock.now += MIN
+      if (later) {
+        // Sent on into a second turn, where a landing asked for in the first goes through.
+        for (const [i, event] of [{ type: 'turn-complete' }, { type: 'status', status: 'idle' }, { type: 'user-text', text: 'x' }, { type: 'status', status: 'running' }].entries()) says(host, 't0', 6 + i, event)
+        host.etas.landed('t0', T0)
+      }
       host.etas.board('m0')
       const before = structuredClone(host.etas.board('m1').threads.get('t1'))
       const inner = host.etas as unknown as { dirty: Set<string>; flushLooks(): void }
@@ -362,6 +375,47 @@ describe('the batches of one flush', () => {
       host.close()
       return { before, after }
     })
+    expect(alone.after).not.toEqual(alone.before)
+    expect(shared).toEqual(alone)
+  })
+
+  // One queued to go on, or stopped at a limit, starts when a slot frees, by the times the threads that hold one were last shown (`limitOf`).
+  // Here the first batch asks for it before it has timed the holder anew, and the second after. One queued is placed by the
+  // scheduler's line in what waits for it, so its own answer shows in the finish its status row carries (`finishAt`).
+  it.each<[string, Partial<SessionMeta>]>([
+    ['queued to go on', { status: 'queued' }],
+    ['stopped at a limit', { status: 'error', failure: { kind: 'rate_limited', limit: { window: 'session', resetsAt: T0 } } } as unknown as Partial<SessionMeta>]
+  ])('ask again for a thread that waits for a slot, %s', (_, over) => {
+    const [alone, shared] = [true, false].map((each) => {
+      clock.now = T0
+      const f = { ...bare(), cap: 1, live: new Set(['holder']) }
+      const host = engine(f, each)
+      for (const m of ['m0', 'm1', 'm2']) put(f, m, { isMaster: true, status: 'watching', threadType: 'chat' })
+      put(f, 'first', { masterId: 'm0', status: 'queued', after: 'waits' })
+      put(f, 'holder', { masterId: 'm0' })
+      put(f, 'waits', { masterId: 'm1' })
+      put(f, 'second', { masterId: 'm2', status: 'queued', after: 'waits' })
+      for (const id of ['first', 'second']) says(host, id, 1, { type: 'user-text', text: 'x' })
+      works(host, 'holder', 30)
+      works(host, 'waits', 120)
+      clock.now += MIN
+      says(host, 'waits', 6, { type: 'status', status: over.status })
+      put(f, 'waits', { masterId: 'm1', ...over })
+      host.etas.board('m0')
+      const before = structuredClone(host.etas.board('m2').threads.get('second'))
+      says(host, 'holder', 6, { type: 'tool-call', callId: 'n', name: 'TaskUpdate', input: { taskId: '1', subject: 'Build it (900m)' } })
+      const inner = host.etas as unknown as { dirty: Set<string>; flushLooks(): void }
+      inner.dirty = new Set(['m0', 'm2'])
+      host.said.length = 0
+      inner.flushLooks()
+      const said = host.said.splice(0)
+      const finish = host.etas.finishAt('waits')
+      const after = structuredClone(host.etas.board('m2').threads.get('second'))
+      host.close()
+      return { before, after, said, finish }
+    })
+    expect(alone.before).toBeTruthy()
+    expect(alone.finish).toBeTruthy()
     expect(alone.after).not.toEqual(alone.before)
     expect(shared).toEqual(alone)
   })
