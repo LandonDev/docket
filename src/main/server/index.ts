@@ -43,6 +43,8 @@ import { workEnabled } from './work/scope'
 import { closeWarmPools, retireWarm, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
 import { observeHooks } from './gatewayObserve'
 import { HeadroomStore } from './headroom'
+import { flushLaunchFacts } from './launchFacts'
+import { finishSavesNow } from './saveFile'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
 import { CATALOG, modelInfo, offeredProviders, visibleCatalog } from '@shared/catalog'
@@ -9652,6 +9654,8 @@ export async function startServer(
       m3a.accounts.stop()
       if (headroomRows) clearTimeout(headroomRows)
       headroom.flush()
+      flushLaunchFacts()
+      finishSavesNow()
       admission.stop()
       away.dispose()
       etas.dispose()

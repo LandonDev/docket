@@ -54,6 +54,8 @@
   scutil answers after the launch settles; the lock read (presence.ts) waits
   1.5 s and the keeper's install (keeper.ts) waits for the launch to settle,
   his press running at once. A host with nothing kept waits as before.
+  Facts are written off the loop, the accounts picture at most once a minute,
+  and at quit.
   2026-12-10 on the Mac bench: accounts.list 1.8 to 2.2 s, doctor.get 575 to
   640 ms, before.
 - What starts a CLI waits for `listening` (server/index.ts `startProbes`: the

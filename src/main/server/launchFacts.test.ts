@@ -35,11 +35,12 @@ describe('launch facts', () => {
     expect(existsSync(join(dir, 'launch-facts', 'doctor.json.tmp'))).toBe(false)
   })
 
-  it('writes within a second by itself', () => {
+  it('writes a second later by itself', async () => {
     vi.useFakeTimers()
     writeLaunchFact('jdks', 1, [])
     vi.advanceTimersByTime(1_000)
-    expect(JSON.parse(readFileSync(join(dir, 'launch-facts', 'jdks.json'), 'utf8'))).toEqual({ version: 1, value: [] })
+    vi.useRealTimers()
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(join(dir, 'launch-facts', 'jdks.json'), 'utf8'))).toEqual({ version: 1, value: [] }))
   })
 
   it('keeps nothing on a host that never named a place', () => {
