@@ -14,18 +14,18 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-it('an hour goes by at once, with every timer and the date in it', async () => {
+it('a minute goes by at once, with every timer and the date in it', async () => {
   const from = Date.now()
   const real = performance.now()
   const seen: string[] = []
-  setTimeout(() => seen.push('late'), 3_600_001)
-  setTimeout(() => seen.push('due'), 3_599_000)
-  const beat = setInterval(() => seen.push('beat'), 1_800_000)
-  await sleep(3_600_000)
+  setTimeout(() => seen.push('late'), 60_001)
+  setTimeout(() => seen.push('due'), 59_000)
+  const beat = setInterval(() => seen.push('beat'), 30_000)
+  await sleep(60_000)
   expect(seen).toEqual(['beat', 'due', 'beat'])
-  expect(Date.now() - from).toBe(3_600_000)
+  expect(Date.now() - from).toBe(60_000)
   clearInterval(beat)
-  expect(performance.now() - real).toBeLessThan(60_000)
+  expect(performance.now() - real).toBeLessThan(20_000)
 })
 
 it('stands still while nothing sleeps', async () => {

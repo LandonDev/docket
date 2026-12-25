@@ -352,6 +352,10 @@ import { clockForTest } from "../../lib/turnClock";
 import { rendererErrorLine } from "../../lib/rendererErrors";
 import { PAUSE_ALL_BODY } from "../../lib/threadBatch";
 import { COLUMN_GUTTER_CLASS, columnClass } from "./chatSlots";
+import { dateFrom } from "@shared/dateFrom.testkit";
+
+// Mid-afternoon: updates an hour apart have a day's rule between them just after midnight.
+dateFrom(new Date().setHours(15, 0, 0, 0));
 
 // A landing early today: a Landed row's clock says it as a clock time (a landing
 // before today says its day), in the app's one clock (lib/duration.ts).

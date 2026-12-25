@@ -688,6 +688,8 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
   reads and children go on; not for one that waits on another process's clock.
 - One that waits for a thing: wait for it (`vi.waitFor`, `untilShown`, `bonesGone` in renderer/src/test). `waitFor(() =>
   document.querySelector(x))` waits for nothing. A budget on the loop is `watchLoop` (loopBlock.testkit.ts), never the wall clock.
+- One whose words turn on the hour or the weekday (a finish past midnight says its day, two updates get a day's rule):
+  `dateFrom(new Date(2026, 11, 7, 15, 0))` under the imports (src/shared/dateFrom.testkit.ts), or it fails at night.
 - Not worth a test: what another test already turns red for, what the types prove, a copy of the source's own words,
   order or constants, a feature that is gone, zod or React themselves. Break the code by hand once and see the test go red.
 
