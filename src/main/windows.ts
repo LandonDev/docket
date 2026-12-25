@@ -20,6 +20,7 @@ import { bootMark } from './server/boot'
 import { outFile } from './server/appRoot'
 import { windowsGate } from './windowGate'
 import { CAPTION_HEIGHT, captionInk, frameOptions, isDarkColor, layoutSwitchAvailable, BACKING, readAppearance, withScheme, type WindowAppearance, takeAppearance } from './windowFrame'
+import { watchWindow } from './windowRescue'
 
 /**
  * The window registry. Every window has a *slot*: a stable id that names
@@ -259,6 +260,8 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
     }
   })
   attachLiveFence(win)
+  // Its page is watched from here on: a page that stops answering is logged and can be reloaded (windowRescue.ts).
+  watchWindow(win, slot)
   const id = win.webContents.id
   const hold = new KeyboardHold(win.webContents, () => !win.isDestroyed() && win.isFocused() && isFull(win))
   followHold(hold, win, win.webContents)

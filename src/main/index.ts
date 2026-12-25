@@ -27,6 +27,7 @@ import { registerOfficeLive } from './officeLive'
 import { registerBrowserViews } from './browserViews'
 import { registerMenu } from './menu'
 import { registerDialogs } from './dialogs'
+import { noteOwnerQuit, registerWindowRescue } from './windowRescue'
 import { activateWindows, hasQuitSubscriber, isQuitting, openSavedWindows, registerDock, registerWindows, requestQuit } from './windows'
 import { installWarningLog } from './warningLog'
 import { queueWorkHandoff, registerWorkHandoff } from './workHandoff'
@@ -182,6 +183,8 @@ const handlersIn = deferred<void>()
 /** The first window painted its first frame. */
 const firstPaint = deferred<void>()
 let firstPainted = false
+/** The windows were written to the log for this quit (`before-quit` runs twice when a window confirms it). */
+let quitNoted = false
 /** A quit went through before the server's half loaded: it never starts (`before-quit`). */
 let leaving = false
 /** The longest the server's half waits for the first paint once the window is up: room for a cold launch to fetch
@@ -305,6 +308,8 @@ function prepare(): void {
   if (!headless) {
     registerMenu()
     registerDock()
+    // A window that stops answering is noticed, logged and got back without a quit (windowRescue.ts).
+    registerWindowRescue()
   }
   // Every other handler waits on this: the preload holds a call to one until it answers (src/preload/ipc.ts).
   ipcMain.handle(BOOT_HANDLERS, () => handlersIn.promise)
@@ -362,6 +367,11 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', (e) => {
+  // What lay in and over each window as he left it, once a quit (windowRescue.ts): a window can answer and take no press.
+  if (!quitNoted && !headless) {
+    quitNoted = true
+    noteOwnerQuit()
+  }
   // A renderer that asked for the last word gets it once; after
   // `app:confirm-quit` the gate is open and we shut down for real.
   if (!isQuitting() && hasQuitSubscriber()) {

@@ -90,7 +90,7 @@ import {
   type ComposerInputHandle,
   type ComposerToken
 } from './ComposerInput'
-import { noteComposerSent, registerDraftField, saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
+import { keepComposerDraft, noteComposerSent, registerDraftField, saveComposerDraft, takeComposerDraft, takeComposerFiles } from '../lib/composerDrafts'
 import { projectDrafts, type DraftPlace } from '../lib/projectDrafts'
 import { commandMenuChunk, draftTypeChunk, lightboxChunk, talkChunk, workCanvasChunk, workComposerChunk } from '../surfaces/chunks'
 import { preloadWhenIdle } from '../lib/lazyChunk'
@@ -566,9 +566,12 @@ export function Composer({
     if (draftSaveRef.current) clearTimeout(draftSaveRef.current)
     draftSaveRef.current = setTimeout(() => {
       draftSaveRef.current = null
-      saveProjectDraft()
+      if (saveProjectDraft()) return
+      // A thread's unsent words outlive a reload of the window (lib/composerDrafts.ts `keepComposerDraft`).
+      const el = inputRef.current
+      if (sessionId && el) keepComposerDraft(sessionId, { segments: el.snapshot(), attachments: attachmentsRef.current })
     }, DRAFT_SAVE_DELAY_MS)
-  }, [saveProjectDraft])
+  }, [saveProjectDraft, sessionId])
 
   const syncHasValue = useCallback(
     (text: string, files: Attachment[]) => {

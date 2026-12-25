@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { EDITOR_KEY_IDS, EMPTY_MENU_STATE, MENU_TREE, resolveMenu, runsInMain, sameMenuState, WORK_ONLY_IDS, type MenuNode, type MenuState } from '../shared/menuTree'
 import { createWindow } from './windows'
+import { reloadWindow } from './windowRescue'
 import { windowsGate } from './windowGate'
 import { hostProfileRunning, profileHost } from './server/doctorProfile'
 import { beginAim } from './aim'
@@ -40,10 +41,11 @@ function dispatch(id: string): void {
     beginAim()
     return
   }
-  if (id === 'force_reload') {
-    // In main, so a renderer that stopped answering still reloads, its cache skipped.
-    const win = BrowserWindow.getFocusedWindow() ?? debugTarget
-    if (win && !win.isDestroyed()) win.webContents.reloadIgnoringCache()
+  if (id === 'reload_window' || id === 'force_reload') {
+    // In main, so a page that stopped answering still reloads, and what lay over the window goes (windowRescue.ts);
+    // Force Reload skips the cache. Pressed over a window the page draws (a server's terminal), it is that page's.
+    const win = pageOf(BrowserWindow.getFocusedWindow()) ?? debugTarget
+    if (win && !win.isDestroyed()) reloadWindow(win, { by: 'menu', ignoreCache: id === 'force_reload' })
     return
   }
   const win = pageOf(BrowserWindow.getFocusedWindow()) ?? debugTarget

@@ -408,6 +408,7 @@ import {
   recordLoopBlock,
   timed,
   trackRequest,
+  noteWindowAsk,
   untrackRequest,
   yieldUntilIdle,
   recordLinkRefusal
@@ -6352,6 +6353,8 @@ export async function startServer(
       let gateMs: number | null = null
       const requestKey = `${connection}:${req.id}`
       trackRequest(requestKey, req.method)
+      // His window's own asks, kept for a line about a window that stops answering (stalls.ts `windowAsksField`).
+      if (mine()) noteWindowAsk(req.method)
       // Read and set before the first wait below, so frames keep the order they came in: a build that sends its sync
       // calls right behind peer.register is judged as registered.
       const registeringBefore = registering

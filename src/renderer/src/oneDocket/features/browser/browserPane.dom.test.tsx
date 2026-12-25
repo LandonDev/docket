@@ -219,6 +219,56 @@ describe("the seat beside a thread", () => {
     expect(b.navigate).toHaveBeenCalledWith("p1", "reload");
   });
 
+  describe("a pane that is parked, not unmounted", () => {
+    // Main's view is drawn above the whole window: it must be out of sight whenever its pane is.
+    const box = { left: 10, top: 20, width: 300, height: 200, right: 310, bottom: 220, x: 10, y: 20, toJSON: () => ({}) } as DOMRect;
+    const seat = (threadId: string, parked: boolean) => {
+      const b = bridge();
+      window.tcBrowser = b as never;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(box);
+      browserStore.setPages(threadId, [page({ threadId })]);
+      browserStore.seat(threadId, { open: true, float: false, page: "p1" });
+      b.state.mockResolvedValueOnce({ refusal: null, pages: [page({ threadId })], servers: [5173] });
+      render(
+        <div data-testid="tab" data-parked={parked || undefined}>
+          <TooltipProvider>
+            <BrowserSeat session={{ id: threadId } as Session}>thread</BrowserSeat>
+          </TooltipProvider>
+        </div>,
+      );
+      return b;
+    };
+    const park = (on: boolean) =>
+      act(async () => {
+        if (on) screen.getByTestId("tab").setAttribute("data-parked", "true");
+        else screen.getByTestId("tab").removeAttribute("data-parked");
+        await Promise.resolve();
+      });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("takes the page's view out of sight when another tab comes in front, and brings it back with its own", async () => {
+      const b = seat("t5", false);
+      expect(b.show).toHaveBeenCalledWith("p1", { x: 10, y: 20, width: 300, height: 200 });
+      expect(b.hide).not.toHaveBeenCalled();
+      b.show.mockClear();
+      await park(true);
+      expect(b.hide).toHaveBeenCalledWith("p1");
+      // nothing places it again while it is parked: not a resize of the window, not a render
+      act(() => void window.dispatchEvent(new Event("resize")));
+      expect(b.show).not.toHaveBeenCalled();
+      await park(false);
+      expect(b.show).toHaveBeenCalledWith("p1", { x: 10, y: 20, width: 300, height: 200 });
+    });
+
+    it("shows nothing for a pane that mounts parked: its thread opened a page while another tab was in front", async () => {
+      const b = seat("t6", true);
+      expect(b.show).not.toHaveBeenCalled();
+      expect(b.hide).toHaveBeenCalledWith("p1");
+      await park(false);
+      expect(b.show).toHaveBeenCalledWith("p1", { x: 10, y: 20, width: 300, height: 200 });
+    });
+  });
+
   it("keeps the thread's own box mounted when a page opens beside it, and clips nothing while none is open", async () => {
     window.tcBrowser = bridge() as never;
     browserStore.setPages("t4", []);

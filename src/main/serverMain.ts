@@ -57,7 +57,8 @@ import { aboutPanelOptions, buildInfo } from './buildInfo'
 import { registerRevealWindow } from './revealWindow'
 import { APP_NAME } from '../shared/appName'
 import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath } from './launchSnapshot'
-import { recordLaunchSnapshot } from './server/stalls'
+import { recordLaunchSnapshot, recordWindowLine } from './server/stalls'
+import { setWindowLog } from './windowRescue'
 import { LAUNCH_SNAPSHOT_TOUCH } from '../shared/bootChannels'
 import { windowSecret } from './windowSecret'
 import { hisOwnData, holdOwnerKey, ownerKeyFor } from './ownerKey'
@@ -431,6 +432,8 @@ export function serverFailed(err: unknown): void {
 
 /** Everything that needs the running server; the windows are already up. */
 export function onServerUp(running: RunningServer): void {
+  // The window watch's lines reach stalls.log from here on; what it held until now goes first (windowRescue.ts).
+  setWindowLog(recordWindowLine)
   const { headless } = hooks
   bootMark('server-returned')
   server = running

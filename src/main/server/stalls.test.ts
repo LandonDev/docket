@@ -50,7 +50,11 @@ import {
   untrackRequest,
   untilLoopIdle,
   whenLoopIdle,
-  yieldUntilIdle
+  yieldUntilIdle,
+  noteWindowAsk,
+  recordWindowLine,
+  resetWindowAsksForTests,
+  windowAsksField
 } from './stalls'
 
 let dir: string
@@ -371,6 +375,44 @@ describe('stall recorder', () => {
     setStallLog(null)
     recordSlowRequest('session.list', 900)
     expect(existsSync(join(dir, 'stalls.log'))).toBe(false)
+  })
+})
+
+describe('the window watch’s lines', () => {
+  it('keeps the window’s last asks in a ring, newest first, with how long ago each came', () => {
+    resetWindowAsksForTests()
+    expect(windowAsksField(1_000)).toBe('asked=-')
+    noteWindowAsk('batch.board', 10_000)
+    noteWindowAsk('session.focus', 10_400)
+    noteWindowAsk('batch.log', 11_000)
+    expect(windowAsksField(11_500)).toBe('asked=batch.log@0.5s,session.focus@1.1s,batch.board@1.5s')
+    for (let i = 0; i < 40; i++) noteWindowAsk(`m${i}`, 12_000 + i)
+    const field = windowAsksField(13_000)
+    expect(field.split(',')).toHaveLength(16)
+    expect(field.startsWith('asked=m39@')).toBe(true)
+    expect(field).not.toContain('batch.log')
+  })
+
+  it('a window line carries the asks and the host’s context, on one line', async () => {
+    resetWindowAsksForTests()
+    noteWindowAsk('sister.get')
+    recordWindowLine('window-hang slot=main\nsilent=8000ms')
+    const line = (await log()).trim()
+    expect(line).toMatch(/^\d{4}-\d\d-\d\dT[^ ]+ window-hang slot=main silent=8000ms asked=sister\.get@\d+\.\ds inflight=.* running=3 load=/)
+  })
+
+  it('a line written as the app quits is on disk before the call returns', () => {
+    resetWindowAsksForTests()
+    recordWindowLine('window-quit slot=main', { now: true })
+    recordWindowLine('window-quit slot=main page: silent', { now: true, brief: true })
+    const lines = readFileSync(join(dir, 'stalls.log'), 'utf8').trim().split('\n')
+    expect(lines[0]).toMatch(/ window-quit slot=main asked=- inflight=/)
+    expect(lines[1]).toMatch(/ window-quit slot=main page: silent$/)
+  })
+
+  it('a line that follows another carries neither the asks nor the context', async () => {
+    recordWindowLine('window-back slot=main', { brief: true })
+    expect((await log()).trim()).toMatch(/^\S+ window-back slot=main$/)
   })
 })
 

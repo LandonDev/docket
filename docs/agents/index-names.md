@@ -382,7 +382,10 @@ Read the file a task touches before changing that subject.
   coalescer (src/main/server/lane.ts, focus.ts).
   docs/agents/interactive-lane.md (`docs/agents/interactive-lane.md`)
 - **The renderer over time** — React 19.3.1, the renderer soak and its gate
-  rows, the rules that keep a push re-rendering only what it changed.
+  rows, the rules that keep a push re-rendering only what it changed. A window that stops answering:
+  src/main/windowWatch.ts (`WindowPulse`, `SelfReload`), src/main/windowRescue.ts (`reloadWindow`, `watchWindow`,
+  `noteOwnerQuit`, `onWindowLeaving`), src/shared/windowWatch.ts (`PAGE_PROBE`), stalls.ts `recordWindowLine`,
+  `keepComposerDraft`, `TEMP_CODE_RESCUE_ANSWER`.
   docs/agents/renderer-over-time.md (`docs/agents/renderer-over-time.md`)
 - **The shape that scales** — profiling, checkpoints, the running cap (the cgroup's room), the
   stats worker; a thread's cost: no inherited fds (`spawnLowered`), quiet watches parked (`WATCH_PARK_MS`); what a read

@@ -1,4 +1,4 @@
-import { contextBridge, webUtils } from 'electron'
+import { contextBridge, ipcRenderer as bootIpc, webUtils } from 'electron'
 import { ipc as ipcRenderer } from './ipc'
 import { electronAPI } from '@electron-toolkit/preload'
 // Mirrors the main-process asset URL builder so the renderer can turn a
@@ -10,6 +10,7 @@ import type { LaunchMirrorSnapshot, MirrorWrite } from '../shared/launchMirror'
 import type { LaunchSnapshot } from '../shared/launchSnapshot'
 import { LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ, LAUNCH_SNAPSHOT_TOUCH, WINDOW_SECRET } from '../shared/bootChannels'
 import { aliaxApi } from './aliax'
+import { PULSE_WORDS_MAX, WINDOW_PULSE, WINDOW_PULSE_ACK } from '../shared/windowWatch'
 import type { RevealNavigation } from '@shared/contract-work-reveal'
 import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from '../shared/editor'
 import type { ShowAsk, ShowDisplay, ShowFrames } from '../shared/slidesShow'
@@ -62,6 +63,22 @@ function on<A extends unknown[]>(channel: string, cb: (...args: A) => void): () 
   ipcRenderer.on(channel, listener)
   return () => ipcRenderer.removeListener(channel, listener)
 }
+
+/**
+ * The window watch's pulse (main's windowRescue.ts): answered here, so the answer needs no script of the page's and a
+ * page that stops running any stops answering. What the page says of itself rides on it (`win.pulseWords`). Main
+ * hears it from its first window on, so it never waits for `boot:handlers`.
+ */
+let pulseWords: (() => string) | null = null
+bootIpc.on(WINDOW_PULSE, (_e, seq: number) => {
+  let said = ''
+  try {
+    said = String(pulseWords?.() ?? '').slice(0, PULSE_WORDS_MAX)
+  } catch {
+    // the answer matters, not its words
+  }
+  bootIpc.send(WINDOW_PULSE_ACK, seq, said)
+})
 
 interface UpdateStatus {
   current: string
@@ -239,6 +256,10 @@ const api = {
     close: (): Promise<void> => ipcRenderer.invoke('window:close'),
     isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:is-maximized'),
     isFocused: (): Promise<boolean> => ipcRenderer.invoke('window:is-focused'),
+    /** What this page says of itself with each pulse of the window watch: asked every few seconds, never on a push or a key. */
+    pulseWords: (say: () => string): void => {
+      pulseWords = say
+    },
     setTitle: (title: string): Promise<void> => ipcRenderer.invoke('window:set-title', title),
     /** The theme this window wears; main keeps it with the window's bounds. */
     setAppearance: (appearance: { scheme: 'dark' | 'light' }): void =>

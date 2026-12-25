@@ -463,3 +463,102 @@
   The frames and the detached animations are read and shown in every run and fail
   the gate only once a Mac run reads them under their limits (`IDLE_NAV_JUDGED`
   in scripts/lib/soakIdle.ts).
+
+## A window that stops answering
+
+A window can stop answering while the host and every thread go on. Main
+notices it, writes what it knows to `logs/stalls.log`, and gives the window
+back without a quit. The rules are src/main/windowWatch.ts, the wiring
+src/main/windowRescue.ts, the shared names src/shared/windowWatch.ts.
+
+- **The pulse.** Every 4 s (`PULSE_MS`) main sends each app window's page
+  `window:pulse`. The preload answers with `window:pulse-ack`, so the answer
+  needs no script of the page's. The page's stall recorder gives the words
+  that ride on it (`recorder.words()`: the last switch however old, the
+  thread in the focused pane and its kind, the requests still out, the
+  running count, the visibility). That is all the
+  page does for the watch: nothing on a push, a key or a frame. Electron's
+  `unresponsive` and `responsive` are heard too.
+- **The record.** A page silent for 8 s (`RECORD_MS`) gets one
+  `window-hang` line: the window's slot and state, each native view over it
+  with its box and how much of the window it covers, its guests, the page
+  process's CPU over the last pulse and its memory, every other process by
+  kind (the GPU's among them; CPU is a share of one core, so a loop reads
+  about 100%, where Electron's own figure is a share of every core), how long it has been silent, what the page
+  last said, and the page's JavaScript call stack. The stack comes from
+  `webFrameMain.collectJavaScriptCallStack`, which Chromium allows only to
+  a document served with `Document-Policy:
+  include-js-call-stacks-in-crash-reports` (appScheme.ts `CALL_STACKS`). A
+  loop has a stack. A page held in native code has none, and the line says
+  `stack=none-in-2s`: that, with the CPU, tells a loop from a wait. Every
+  window line ends with the window's last sixteen asks of the host, newest
+  first (`asked=`, stalls.ts `noteWindowAsk`), and the host's own context.
+  `window-back` says it answered again.
+- **The dialog.** After 15 s of silence (`ASK_MS`), or at once on Electron's
+  word, main shows a native dialog on the window: "Docket's window stopped
+  answering." and "Your threads are still running.", with Reload Window as
+  the default and Wait. It comes down by itself when the page answers
+  again. After Wait it comes again only after a minute more.
+- **Reload Window.** The dialog's button and View > Reload Window and Force
+  Reload all run `reloadWindow` in main. It writes a `window-reload` line,
+  takes every native view off the window, and reloads the page. A page not
+  known to be silent is first asked what lies in it and has 0.4 s to say.
+  If no new page has started 3 s after that (`RELOAD_TAKE_MS`) main ends
+  the page's process (`forcefullyCrashRenderer`) and loads the page in a
+  new one (`window-reload-forced`, then `window-reloaded how=ended`). A
+  plain reload never takes on a page that loops: Chromium keeps the page's
+  process, and the process never lets go. The host is the main process: it
+  and its threads are not touched.
+- **A page that dies by itself** is loaded again once (`window-page-gone`,
+  `SelfReload`). If it dies again within a minute, main asks instead
+  ("Docket's window stopped again.").
+- **A window that answers and takes no press.** A reload or a quit by him
+  writes what lay in and over the window (`window-reload`, `window-quit`):
+  the native views and guests as main sees them, and what the page says of
+  itself (`PAGE_PROBE`: open modals, inert parts, the pointer and scroll
+  lock, what is on top at five points, guests and frames with their boxes;
+  tags, roles and boxes only). Main runs the probe in the page only then.
+  The probe is text, not a function turned to text: the bundler wraps a
+  function's inner functions in a helper the page does not have. A quit's
+  page line comes only when the page is still there to answer, as it is
+  when the window is asked to confirm the quit; the line of main's own
+  facts is always written, before the quit goes on.
+  A shown native view over 90% or more of a window that still answers gets
+  one `window-covered` line. `process-gone` names a GPU or helper process
+  that went.
+- **What comes back.** The page restores its tabs and thread as on any
+  reload. A thread's unsent words come back too: the composer keeps them in
+  the window's sessionStorage in the quiet after a keystroke
+  (lib/composerDrafts.ts `keepComposerDraft`), and a send or an emptied box
+  removes them. Pasted bytes are not kept. The browser pane's pages go out
+  of sight with the old page (`onWindowLeaving`) and the pane shows them
+  again when it mounts.
+- **No false alarm.** Silence counts only while the window is shown, not
+  minimised, loaded, with no debugger or DevTools on it, and only after its
+  page has answered once. A tick that comes more than 2 s late means main
+  was held (a native dialog, a menu) or the computer slept: nothing is
+  judged across it. A sleep, a wake, a lock and an unlock each give 30 s of
+  grace. A window behind another is recorded but not asked about until it
+  comes to the front.
+- **No names.** A line holds ids, methods, numbers, tags and roles. What
+  the page says passes `safeWords`, which turns anything else to `_`.
+- A proof answers the dialog with `TEMP_CODE_RESCUE_ANSWER` (`reload`,
+  `wait`, or `show` to show it on a window that is not in front), on an
+  isolated instance alone. A headless host has no window and none of this.
+- Proved on a production build on the Mac, 2026-12-24, One Docket, with
+  three scripted threads in place of a model that never missed a tick. A
+  page in an endless loop: the record at 8 s with the loop's two frames as
+  its stack, the dialog at 16 s, the reload not taken, the process ended
+  3.4 s later, the page back 1.4 s after that with the same tab, thread and
+  unsent words. A page stopped for 13 s: the record with no stack, then
+  `window-back`, and no dialog. The page's process ended: loaded again in
+  134 ms; ended again within a minute: asked. Main held for 20 s: no line.
+  A browser page laid over the whole window: `window-covered`, and Reload
+  Window put it out of sight. Proved again on master a1a54ebb2 with the
+  Servers windows in: the loop, the forced reload and what came back. Not
+  done: a real sleep of the Mac, which was running other work; main and the
+  page were stopped in its place. A window of a server's terminal is drawn
+  by the page (serverWindow.ts `pageOf`): Reload Window pressed over it
+  reloads that page, and the dialog counts it as the page's window in front.
+  Unit tested; no server was opened in the proof.
+
