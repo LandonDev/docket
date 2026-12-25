@@ -14,6 +14,9 @@ const PAUSE_AT = 128 * 1024
 const RESUME_AT = 32 * 1024
 /** A window whose link dropped keeps the keyboard this long, so an agent does not type into the gap. */
 export const DRIVER_GRACE_MS = 10_000
+/** What is typed while a tmux session is joined again waits this long for it, as a window's own keys do (serverStream.ts). */
+const TYPED_MS = 5_000
+const TYPED_MOST = 64 * 1024
 /** Open at once, on every server together. */
 export const TERMINALS_MAX = 200
 /** A shell's folder is told this often at most. */
@@ -30,6 +33,8 @@ interface Live {
   /** null while a tmux terminal has no connection */
   channel: ServerChannel | null
   joining: Promise<void> | null
+  /** what he typed while there was no channel */
+  typed: { at: number; bytes: Uint8Array }[]
   viewers: Map<string, Viewer>
   /** windows that hold a ticket and have not come yet */
   coming: Map<string, NodeJS.Timeout>
@@ -233,7 +238,7 @@ export class Terminals {
 
   private make(t: ServerTerminal, from = 0): Live {
     const live: Live = {
-      channel: null, joining: null, viewers: new Map(), coming: new Map(), grace: null, again: null,
+      channel: null, joining: null, typed: [], viewers: new Map(), coming: new Map(), grace: null, again: null,
       screen: new KeptScreen({
         cols: t.cols,
         rows: t.rows,
@@ -271,6 +276,7 @@ export class Terminals {
   /** From here the shell's bytes go to the screen and to every window on it, at once and in order. */
   private hold(id: string, live: Live, channel: ServerChannel, conn: ServerConnection): void {
     live.channel = channel
+    for (const { at, bytes } of live.typed.splice(0)) if (Date.now() - at < TYPED_MS) channel.stdin.write(bytes)
     let why: ServersError | null | undefined
     const off = conn.onClose((w) => (why = w))
     const came: Uint8Array[] = []
@@ -349,7 +355,7 @@ export class Terminals {
       frame: (f) => {
         const d = this.row(id)?.driver
         if (d?.who !== 'owner' || d.stream !== stream) return
-        if (f.type === 'input') live.channel?.stdin.write(f.bytes)
+        if (f.type === 'input') this.typed(live, f.bytes)
         else if (f.type === 'resize') this.resize(id, live, f.cols, f.rows)
       },
       gone: () => {
@@ -373,6 +379,12 @@ export class Terminals {
     viewer.show()
     viewer.driver(this.put(id, { viewers: live.viewers.size })?.driver ?? null, stream)
     return viewer.end
+  }
+
+  private typed(live: Live, bytes: Uint8Array): void {
+    if (live.channel) return void live.channel.stdin.write(bytes)
+    live.typed = live.typed.filter((t) => Date.now() - t.at < TYPED_MS)
+    if (live.typed.reduce((n, t) => n + t.bytes.length, bytes.length) <= TYPED_MOST) live.typed.push({ at: Date.now(), bytes: bytes.slice() })
   }
 
   private resize(id: string, live: Live, cols: number, rows: number): void {

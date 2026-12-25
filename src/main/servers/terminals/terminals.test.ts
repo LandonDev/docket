@@ -247,7 +247,7 @@ describe.skipIf(!hasSshd)('the terminals of before a restart', () => {
     const line = await delayProxy(sshd.port, 0)
     const bin = mkdtempSync(join(tmpdir(), 'docket-tmux-'))
     const tmux = join(bin, 'tmux')
-    writeFileSync(tmux, `#!/bin/sh\ncase "$1" in -V) echo tmux 3;; new-session) touch ${bin}/on; echo made; cat;; attach-session) [ -e ${bin}/on ] || exit 1; echo joined; cat;; kill-session) rm ${bin}/on;; esac\n`)
+    writeFileSync(tmux, `#!/bin/sh\ncase " $* " in *" new-session "*) touch ${bin}/on; echo made; cat;; *" capture-pane "*) echo above;; *" attach-session "*) [ -e ${bin}/on ] || exit 1; echo joined; cat;; *" kill-session "*) rm ${bin}/on;; esac\n`)
     chmodSync(tmux, 0o755)
     const rig = engineRig()
     try {
@@ -273,8 +273,12 @@ describe.skipIf(!hasSshd)('the terminals of before a restart', () => {
       await new Promise((r) => setTimeout(r, 300))
       expect(rig.state().terminals[0].state).toBe('open')
       expect(w.end).toBeNull()
+      // typed into the gap: it waits for the session
+      w.type('typed in the gap\n')
       line.heal()
-      await until(() => w.text.includes('joined'), 'its session')
+      await until(() => w.text.includes('joined') && w.text.includes('typed in the gap'), 'its session, and what was typed')
+      // the lines tmux kept above come first, on a screen that starts afresh
+      expect(w.text).toMatch(/\x1bcabove[^]*joined/)
       await rig.call('servers.terminal.close', { terminalId: t.id })
       await until(() => !existsSync(join(bin, 'on')), 'the end of its session')
     } finally {
@@ -288,8 +292,8 @@ describe.skipIf(!hasSshd)('the terminals of before a restart', () => {
 
 describe.skipIf(process.platform === 'win32')('the command a terminal starts with', () => {
   it('is none for a plain login shell, and names a folder and a session as they are, whatever is in them', () => {
-    expect(startCommand({ startIn: null, facts: null }, { id: 't', tmux: false })).toBeUndefined()
-    expect(startCommand({ startIn: 'C:/web', facts: { os: 'Windows', tar: true, tmux: false, readAt: 1 } }, { id: 't', tmux: false })).toBeUndefined()
+    expect(startCommand({ startIn: null, facts: null }, { id: 't', rows: 24, tmux: false })).toBeUndefined()
+    expect(startCommand({ startIn: 'C:/web', facts: { os: 'Windows', tar: true, tmux: false, readAt: 1 } }, { id: 't', rows: 24, tmux: false })).toBeUndefined()
     const dir = mkdtempSync(join(tmpdir(), 'docket-start-'))
     try {
       // stand-ins that say what they were given
@@ -304,10 +308,12 @@ describe.skipIf(process.platform === 'win32')('the command a terminal starts wit
         execFileSync('sh', ['-c', command], { cwd: '/', env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, SHELL: join(dir, 'shell'), OUT: join(dir, 'out') } })
         return readFileSync(join(dir, 'out'), 'utf8')
       }
-      expect(run(startCommand({ startIn: `~/${odd}`, facts: null }, { id: 't', tmux: false })!)).toBe(`${join(dir, odd)}\n[-l]\n`)
-      expect(run(startCommand({ startIn: '/', facts: null }, { id: 't', tmux: false }, false, join(dir, odd))!)).toBe(`${join(dir, odd)}\n[-l]\n`)
-      expect(run(startCommand({ startIn: join(dir, odd), facts: null }, { id: 'terminal_1', tmux: true })!)).toBe(`${join(dir, odd)}\n[new-session]\n[-s]\n[docket-terminal_1]\n[;]\n[set-option]\n[status]\n[off]\n`)
-      expect(run(startCommand({ startIn: null, facts: null }, { id: 'terminal_1', tmux: true }, true)!)).toContain('[attach-session]\n[-d]\n[-t]\n[=docket-terminal_1]')
+      expect(run(startCommand({ startIn: `~/${odd}`, facts: null }, { id: 't', rows: 24, tmux: false })!)).toBe(`${join(dir, odd)}\n[-l]\n`)
+      expect(run(startCommand({ startIn: '/', facts: null }, { id: 't', rows: 24, tmux: false }, false, join(dir, odd))!)).toBe(`${join(dir, odd)}\n[-l]\n`)
+      expect(run(startCommand({ startIn: join(dir, odd), facts: null }, { id: 'terminal_1', rows: 2, tmux: true })!)).toMatch(/^[^]*\n\[-u\]\n\[-L\]\n\[docket\]\n\[-f\]\n\[\/dev\/null\]\n\[start-server\]\n[^]*\[prefix\]\n\[None\]\n\[;\]\n[^]*\[;\]\n\[new-session\]\n\[-s\]\n\[docket-terminal_1\]\n$/)
+      const again = run(startCommand({ startIn: null, facts: null }, { id: 'terminal_1', rows: 2, tmux: true }, true)!)
+      expect(again).toContain('[capture-pane]\n[-p]\n[-e]\n[-S]\n[-]\n[-E]\n[-1]\n[-t]\n[=docket-terminal_1:]')
+      expect(again).toContain('[attach-session]\n[-d]\n[-t]\n[=docket-terminal_1]')
       expect(run(endTmux("a';x"))).toContain("[=docket-a--x]")
       expect(() => readFileSync(join(dir, odd, 'ran'))).toThrow()
     } finally {
