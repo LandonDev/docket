@@ -619,10 +619,22 @@ and a PC must show that a key survives a restart and an update.
 What is on it alone: the private keys and saved passwords, the list of servers, access, host keys and the record, all in
 `/var/lib/docket-servers`. What is not lost: the servers, and the public lines on them.
 
-- **With a backup of that folder** (restic, whose password is also in his Mac's Keychain): restore it to the new box,
-  owned by `docket-servers`, 0700, before the service first starts. The database and the `seal-*.key` files belong
-  together: either alone opens nothing. All signs in as before. Whoever holds the backup and its password holds the
-  keys.
+- **With a backup** (restic, whose password is also in his Mac's Keychain): run stage 86 on the new box first, so that
+  the user, the folder and the service are there. Then put back the copy, which the backup holds one folder further
+  down, in `backup/`. As root:
+
+  ```bash
+  set -a; . /etc/restic/box.env; set +a
+  systemctl stop docket-servers
+  restic restore latest --host tempcode-box --target / --include /var/lib/docket-servers/backup
+  cd /var/lib/docket-servers && rm -f servers.db servers.db-wal servers.db-shm seal-*.key
+  cp backup/servers.db backup/seal-*.key . && chown -R docket-servers:docket-servers . && chmod 700 . && chmod 600 servers.db seal-*.key
+  systemctl start docket-servers
+  ```
+
+  The database and the `seal-*.key` files belong together: either alone opens nothing. All signs in as before. Whoever
+  holds the backup and its password holds the keys. Done so on a scratch machine: a kept key and a kept password signed
+  in, and the record went on. Without the copies an empty list came up and said nothing of it.
 - **Without one** the keys are gone for good. He gets back in by any other way: a password, a key on his own laptop, or
   his provider's console. Then he adds the server in Docket, types the password, makes a new key and installs it. The
   old `docket-…` lines in `authorized_keys` open for nobody now and can go.
@@ -1096,8 +1108,9 @@ end and reads no answer is not read further.
 
 What it cannot hold it refuses, in words: a first server whose ssh is older than 8.9 (it names no host) or whose sshd
 passes no agent on, a server that signs in by password or OpenSSH, and one whose host key another server in the list also has, unless
-both are lent. A session with a lent key never stands in tmux, which would outlive it. Lending from a Windows server has not been tried. The first server's
-ssh may not know the second: a thread whose command failed on that is told the identity Docket trusts, to compare.
+both are lent. A session with a lent key never stands in tmux, which would outlive it. Lending from a Windows server
+has not been tried. The first server's ssh may not know the second: a thread whose command failed on that is told the
+identity Docket trusts, to compare.
 
 **A lasting link** (`links.ts`, `farEnd.ts`, `script.ts`). On the first server: `~/.ssh/docket-<alias>`, made there and
 never read by Docket, its `.pub`, its `.known`, and a marked block at the top of `~/.ssh/config`, closed by `Host *` so
