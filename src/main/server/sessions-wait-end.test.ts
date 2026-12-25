@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { logFolder } from './logFolder.testkit'
 import { cancelMirrors } from './mirror'
 import { wireRuns } from './runWiring'
 import type { DriverCtx, DriverHandle } from './drivers/types'
@@ -41,7 +41,7 @@ let root: string
 let db: ReturnType<typeof openDb>
 let registry: SessionRegistry
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'tc-wait-end-'))
+  root = await logFolder('tc-wait-end-')
   db = openDb(join(root, 'test.db'))
   registry = new SessionRegistry(new Store(db))
   registry.taskTail = async (_id, task) => `tail of ${task.command}\n`

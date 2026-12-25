@@ -1,11 +1,12 @@
 import { appendFile, chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry, watchLine } from './sessions'
 import { wireRuns } from './runWiring'
 import { handles, readTaskLog } from './taskLog'
+import { logFolder } from './logFolder.testkit'
 import type { DriverCtx } from './drivers/types'
 import type { AgentEvent, BackgroundTask, BackgroundWork, SessionMeta } from '../../shared/events'
 
@@ -57,7 +58,7 @@ let db: ReturnType<typeof openDb>
 let store: Store
 let registry: SessionRegistry
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'tc-watching-'))
+  root = await logFolder('tc-watching-')
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)

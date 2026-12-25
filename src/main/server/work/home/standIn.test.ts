@@ -718,7 +718,8 @@ it('gives a thread that opened a repo its house rules, journal and past threads,
     const text = (await said()).replaceAll('\\"', '"')
     expect(text).toContain('Run the gate on Site build.')
     expect(text).toContain('skip a step that makes one')
-    expect(text).toContain('The repo you opened is project "Site build"')
+    // The repo's own row goes by the repo's name (docs/agents/one-docket.md "A repo is one project").
+    expect(text).toContain('The repo you opened is project "Site" (branch master)')
     expect(text).toContain(past.title)
     expect(text).toContain(join(tree, '.temp-code', 'PROJECT.md'))
     // The repo's own instruction files, by path in the thread's checkout: never their text.

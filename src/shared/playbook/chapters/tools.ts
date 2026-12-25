@@ -30,6 +30,13 @@ Computers
 - restart_elsewhere: a thread whose computer has been gone 10 minutes, started again elsewhere from the box's copy.
 - move_thread: a resting thread, with its branch, to another of his computers.
 
+His servers (outside machines, over SSH; not his computers)
+- server_list: first: each one's name, state and what you may do there.
+- server_run: a command on one or more; a long one wakes you at its end. server_run_read: more of its output, or stop it.
+- server_terminal: a program that asks questions.
+- server_files, server_transfer: read and edit files there; copy between machines.
+- server_setup, server_key, server_link: the list and its access; SSH keys; one server signing in to another.
+
 Tell him
 - post_status, needs_you, note_decision: playbook: talking.
 - update_notes: playbook: handover. update_plan: your task list, where your harness has no list of its own.
