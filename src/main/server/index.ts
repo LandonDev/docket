@@ -502,6 +502,7 @@ import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
 import { SkillPointers, configureSkillPointers } from './skills/pointers'
 import { configureClaudeSkillRoots, personClaudeDir, personClaudeJson } from './skills/claudeRoots'
+import { configureRefusedSignIns } from './refusedSignIns'
 import { UserServerRules, configureUserServers } from './userServers'
 import { hostLoadSampler, hostSlotWatch } from './load/host'
 import type { RunningBook } from './running/book'
@@ -1822,6 +1823,7 @@ export async function startServer(
     workspaceOf: (s) => workspaceOfThread(s, registry.listWorkspaces(), registry.listProjects())
   })
   configureUserServers(userServers)
+  configureRefusedSignIns(store)
   // The slash menu lists what the CLIs run: the store's skills, never the home folders'.
   configureCommandSkills({
     storeDir: (provider, cwd) =>

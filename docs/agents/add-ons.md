@@ -280,7 +280,11 @@ A stdio server follows his per-computer rule (Settings → Threads,
 thread's repo or a repo linked to the job. A server that wants a sign-in
 says so in its row ("Needs sign-in", from the CLI's own last word, kept per
 app: "Needs sign-in in Codex" when Claude Code is signed in) and to the
-thread that loads it. Claude Code's Work root links his credentials
+thread that loads it. One whose sign-in Claude Code found refused three
+times in a row no longer holds a Claude thread's first request: it is left
+out of the options and handed over once the first turn has begun
+([provider-traffic.md](provider-traffic.md), "A refused sign-in"), and its
+row says "Needs sign-in" after a restart too. Claude Code's Work root links his credentials
 file, so a sign-in the CLI keeps there carries into a job's thread.
 Codex's Work home drops its credentials file at every start, so a server
 he signed in to through Codex asks again in a job's Codex thread; one that

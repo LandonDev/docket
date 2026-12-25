@@ -1960,6 +1960,25 @@ routed to (aliax-core's `forward`). Two listeners:
   the Servers page keeps its last known state until the turn's end,
   where the driver asks again. Not measured on a Mac or Windows: a local server that
   starts cold in more than 3 s there has its tools late, not never.
+- **A refused sign-in** (refusedSignIns.ts). The CLI tries for 10 s to renew
+  a dead sign-in, so such a server used up the whole wait at every start of a
+  job's thread. After three refusals in a row it is left out of the options
+  and handed over at the first init (`setMcpServers` with every other server
+  named again, and `connectInBackground`, which is in the SDK and not in its
+  types). Every start still tries it, beside the turn. No switch makes the CLI
+  wait for some of the servers in its options and not for others.
+  Refused is the CLI's word `needs-auth` and no other, read at the first init,
+  at each turn's end and 12 s after the hand-over. Seen on CLI 2.1.352:
+  a 401 or a 403 of the server, and a 400 at the refresh, end in it; a server
+  that answers 500, a shut port, a server or a sign-in host that never
+  answers end in `failed`. A sign-in host that answers 500 ends in
+  `needs-auth` too, and nothing beside the word tells it apart: so refusals
+  within 10 minutes count as one (the CLI also repeats its last word for 90 s
+  without a try). One good answer to any Claude thread ends it, as does a
+  change of the entry or of the time its sign-in runs out, the one thing read
+  of the CLI's credentials file. A Mac keeps sign-ins in its Keychain: there
+  the good answer alone ends it, one start later. The count is the setting
+  `threads.refusedSignIns`: names, times and a short digest.
 
 ## Persistent mode
 

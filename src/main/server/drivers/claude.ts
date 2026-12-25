@@ -73,6 +73,7 @@ import { routedEndpointFor } from '../endpoint'
 import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
 import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../skills/claudeRoots'
+import { countRefusals, takeRefused } from '../refusedSignIns'
 import { userServersHeldBack } from '../userServers'
 import { noteOwnServers, openServersFor, ownHoldAtStart, ownRulesAtStart, ownSendHeld, ownServerDown, ownServerGone, ownServerRefusal, startedWithRepoHooks } from '../openServers'
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
@@ -2193,6 +2194,8 @@ const PERMISSION_MODE: Record<PermissionPolicy, PermissionMode> = {
 
 /** Unanswered approvals deny themselves after this long. */
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
+/** The CLI's tries on a sign-in that is refused end after 10 s: by then its word is there. */
+const REFUSAL_TAKES_MS = 12_000
 
 /** Web tools the session may use without a prompt. Under Auto-edits the
  *  web is read-only research, so it runs free like an edit (a child's
@@ -2654,7 +2657,11 @@ export const claudeDriver: HarnessDriver = {
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
     }, narrowed, (server) => (mayOpen ? ownServerRefusal('claude', session, server, narrowed) : null), jobThread ? { repoTier } : null)
     // One of them was down at its last word: this start gives servers 1.5 s, not 3. In that time 96% of starts have every good server up; the rest come as they connect.
-    if (ownServerDown('claude', mine)) options.env = { ...options.env, CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '1500' }
+    // One whose sign-in was refused three times in a row is not among them: it joins once the first turn has begun (refusedSignIns.ts).
+    const configDir = options.env?.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
+    const countRefused = countRefusals(Object.fromEntries(mine.map((name) => [name, options.mcpServers![name]!])), configDir)
+    let late = takeRefused(options, mine, configDir)
+    if (ownServerDown('claude', mine.filter((name) => !late || !Object.hasOwn(late, name)))) options.env = { ...options.env, CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '1500' }
     // His hold on sends through his own servers, after the fence: such a call waits for his press (openServers.ts).
     if (mine.length) options.hooks = { ...(options.hooks ?? {}), PreToolUse: [...(options.hooks?.PreToolUse ?? []), { hooks: [holdOwnSends(mine, (tool) => ownSendHeld(session, tool), (req) => ctx.requestApproval(req), repoTier)] }] }
     // A master's sister (docs/agents/sister.md): her options replace all of the above, last, so nothing added survives.
@@ -2786,15 +2793,35 @@ export const claudeDriver: HarnessDriver = {
       ctx.nativeSessionLost?.()
     }
 
+    const askOwnServers = (): void =>
+      void q.mcpServerStatus().then((listed) => {
+        noteOwnServers('claude', listed)
+        countRefused(listed)
+      }, () => {})
+    /** The app's own servers go with them: the call drops every one it does not name, and the SDK keeps those it has. `connectInBackground` is in the SDK and not in its types: without it the turn's next request waits until each has settled. */
+    const handOver = (servers: NonNullable<Options['mcpServers']>): void => {
+      const all = { ...options.mcpServers, ...servers }
+      void (q.setMcpServers as (servers: typeof all, how: { connectInBackground: true }) => Promise<unknown>).call(q, all, { connectInBackground: true }).then(
+        // a turn shorter than the CLI's tries ends before their word
+        () => void setTimeout(() => void (disposed || askOwnServers()), REFUSAL_TAKES_MS).unref(),
+        () => void (disposed || console.warn(`[claude] ${session.id}: a server of his did not join`))
+      )
+    }
+
     // Drain the harness stream for the life of the session.
     void (async () => {
       try {
         for await (const msg of q) {
           if (disposed) continue
           handleMessage(watchedCtx, state, msg)
-          if (msg.type === 'system' && msg.subtype === 'init') noteClaudeInit(q)
+          if (msg.type === 'system' && msg.subtype === 'init') {
+            noteClaudeInit(q)
+            countRefused(msg.mcp_servers)
+            if (late) handOver(late)
+            late = null
+          }
           // A server the first init left connecting (a dead sign-in takes the CLI 10 s) has said how it fared by the turn's end.
-          if (msg.type === 'result' && mine.length) void q.mcpServerStatus().then((listed) => noteOwnServers('claude', listed), () => {})
+          if (msg.type === 'result' && mine.length) askOwnServers()
           if (
             msg.type === 'result' &&
             msg.subtype === 'error_during_execution' &&
