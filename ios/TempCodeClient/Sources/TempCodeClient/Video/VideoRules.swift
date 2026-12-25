@@ -66,9 +66,9 @@ public enum VideoRules {
 
     /// The stream's own socket beside the RPC socket's: the same scheme, host and port, `/video/<stream>`, and the
     /// ticket as the only query (`streamUrl` in messages.ts). A relayed host's stream is on the socket the RPC rides.
-    public static func streamURL(rpc: URL, stream: String, ticket: String) -> URL? {
+    public static func streamURL(rpc: URL, path: String = VideoClose.path, stream: String, ticket: String) -> URL? {
         guard var parts = URLComponents(url: rpc, resolvingAgainstBaseURL: false) else { return nil }
-        parts.percentEncodedPath = VideoClose.path + (stream.addingPercentEncoding(withAllowedCharacters: componentSafe) ?? stream)
+        parts.percentEncodedPath = path + (stream.addingPercentEncoding(withAllowedCharacters: componentSafe) ?? stream)
         let value = (ticket.addingPercentEncoding(withAllowedCharacters: formSafe) ?? ticket).replacingOccurrences(of: "%20", with: "+")
         parts.percentEncodedQuery = "ticket=" + value
         parts.fragment = nil

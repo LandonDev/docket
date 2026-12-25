@@ -21,6 +21,11 @@ public enum ServerList {
     public struct RowState: Hashable, Sendable {
         public let mark: Mark?
         public let word: String?
+
+        public init(mark: Mark? = nil, word: String? = nil) {
+            self.mark = mark
+            self.word = word
+        }
     }
 
     /// The codes of a login that was refused or cannot be made: the server answers, and only he can mend it.

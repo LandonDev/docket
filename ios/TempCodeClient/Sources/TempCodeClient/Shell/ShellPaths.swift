@@ -17,9 +17,9 @@ public enum ShellPaths {
         switch route {
         case .place(let place, _):
             return lifePlaces.contains(place) ? .detail : .sidebar
-        case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder:
+        case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers:
             return .sidebar
-        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
+        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
             return .detail
         }
     }
@@ -33,7 +33,7 @@ public enum ShellPaths {
             return .work
         case .thread, .project, .workspace:
             return isWork(route) ? .work : .home
-        case .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .hosts:
+        case .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
             return .home
         }
     }
@@ -72,6 +72,10 @@ public enum ShellPaths {
         // A folder or a file named from outside stands on Files.
         if case .folder = route { return .place(.files) }
         if case .filesFile = route { return .place(.files) }
+        switch route {
+        case .server, .serverTerminal, .serverFolder, .serverFile: return .servers
+        default: break
+        }
         return nil
     }
 

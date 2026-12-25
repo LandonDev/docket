@@ -44,6 +44,11 @@ packages:
   WorkKit:
     url: https://github.com/LandonDev/work-kit
     revision: e8d7b08fac1b2977f103f059e09b3770c26e7975
+  # A server's terminal (Sources/Servers/TerminalGlass.swift): SwiftTerm, MIT. 1.18.0 is the last release that builds
+  # with no build-tool plugin, which xcodebuild would ask to trust at every build.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.18.0
 targets:
   TempCode:
     type: application
@@ -59,6 +64,8 @@ targets:
         product: LifeKit
       - package: WorkKit
         product: LifeKitUI
+      - package: SwiftTerm
+        product: SwiftTerm
       - target: TempCodeActivity
       - target: TempCodeNotificationService
       - target: TempCodeShare

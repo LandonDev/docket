@@ -573,6 +573,7 @@ public final class EnvironmentClient {
         self.servers = ServersStore(wire: SocketSubscriptionWire(socket: socket))
         self.work = WorkHost(socket: socket, environment: environment)
         ingress.land = { [weak self] items in self?.land(items) }
+        servers.rpcURL = { environment.socketURL }
     }
 
     // MARK: - lifecycle

@@ -177,6 +177,33 @@ private struct ServerSecretForm<Answers: View>: View {
     let home: EnvironmentClient
     let off: Bool
     @ViewBuilder let answers: ([ServerWaitWords.Answer]) -> Answers
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Layout.rowGap) {
+            SecretEntry(home: home, target: target, label: words.exactly.map { $0.odd.map { "[\($0)]" } ?? $0.text }.joined(), words: "The thread never sees it.", press: "Save")
+            answers([])
+        }
+        .disabled(off)
+    }
+
+    private var target: Methods.ServersSecretSet.Params.Of? {
+        switch wait.of?.at {
+        case .server?: wait.of.map { .server(.init(id: $0.id)) }
+        case .key?: wait.of.map { .key(.init(id: $0.id)) }
+        case .unknown?, nil: nil
+        }
+    }
+}
+
+/// A password or a passphrase, typed where it is needed: it goes to the service alone, and is kept there only if he
+/// says so. The phone keeps none of it.
+struct SecretEntry: View {
+    let home: EnvironmentClient
+    /// nil where this build does not know what it is for.
+    let target: Methods.ServersSecretSet.Params.Of?
+    let label: String
+    let words: String
+    let press: String
     @State private var typed = ""
     @State private var keep = true
     @State private var busy = false
@@ -186,7 +213,7 @@ private struct ServerSecretForm<Answers: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.rowGap) {
             VStack(alignment: .leading, spacing: Layout.emptyGap) {
-                Text(words.exactly.map { $0.odd.map { "[\($0)]" } ?? $0.text }.joined())
+                Text(label)
                     .textStep(.meta, tint: Ink.foreground)
                     .accessibilityHidden(true)
                 SecureField("", text: $typed)
@@ -197,30 +224,21 @@ private struct ServerSecretForm<Answers: View>: View {
                     .submitLabel(.send)
                     .onSubmit(send)
                     .tcField(focused: focused, invalid: failure != nil)
-                    .accessibilityLabel(wait.exactly)
+                    .accessibilityLabel(label)
                     .accessibilityIdentifier("server-secret")
-                Text(failure ?? "The thread never sees it.")
+                Text(failure ?? words)
                     .textStep(.meta, tint: failure == nil ? Ink.muted : Tint.destructiveText)
             }
             Toggle("Keep it for next time", isOn: $keep)
                 .textStep(.title)
-            WideButton("Save", prominent: true, busy: busy, corner: Radius.row, action: send)
+            WideButton(press, prominent: true, busy: busy, corner: Radius.row, action: send)
                 .disabled(typed.isEmpty)
-            answers([])
         }
-        .disabled(off || busy || target == nil)
-    }
-
-    private var target: Methods.ServersSecretSet.Params.Of? {
-        switch wait.of?.at {
-        case .server?: wait.of.map { .server(.init(id: $0.id)) }
-        case .key?: wait.of.map { .key(.init(id: $0.id)) }
-        case .unknown?, nil: nil
-        }
+        .disabled(busy || target == nil)
     }
 
     private func send() {
-        guard let target, !typed.isEmpty, !busy, !off else { return }
+        guard let target, !typed.isEmpty, !busy else { return }
         busy = true
         failure = nil
         Task {

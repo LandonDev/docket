@@ -169,7 +169,7 @@ struct FilesNewSheet: View {
     }
 
     /// Photos gives no name: the camera's own form, with the picked type's extension.
-    private static func photoName(_ type: UTType?, now: Date = .now) -> String {
+    static func photoName(_ type: UTType?, now: Date = .now) -> String {
         "IMG_\(WorkFormatters.fixed("yyyyMMdd_HHmmss").string(from: now)).\(type?.preferredFilenameExtension ?? "jpg")"
     }
 }

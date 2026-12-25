@@ -17,6 +17,19 @@ public final class ServersStore {
 
     private static let grace: Duration = .seconds(2)
     private let wire: any SubscriptionWire
+    /// Home's RPC address, whose host a terminal's own socket is opened on; the client sets it.
+    @ObservationIgnored public var rpcURL: () -> URL? = { nil }
+    /// The terminals this phone shows, each on a socket of its own.
+    @ObservationIgnored public private(set) lazy var terminals = ServerTerminals { [weak self] id, drives in
+        TerminalStream(terminalId: id, drives: drives, home: .init(
+            attach: { try await Self.reach(self).call(Methods.ServersTerminalAttach.self, .init(terminalId: id, drive: $0)) },
+            drive: { try await Self.reach(self).call(Methods.ServersTerminalDrive.self, .init(terminalId: id, stream: $0, take: $1)) },
+            rpc: { self?.rpcURL() },
+            socket: URLSessionVideoSocket.terminal
+        ))
+    }
+    /// The folders he looked in, as they were (`folder(_:on:)`).
+    @ObservationIgnored var folders: [String: ServerFolder] = [:]
     @ObservationIgnored private var watchers = 0
     @ObservationIgnored private var asking = 0
     /// Pushes that came while an answer is on its way.
@@ -71,6 +84,7 @@ public final class ServersStore {
 
     func connected() {
         linked = true
+        terminals.check()
         guard watchers > 0 else { return }
         Task { await ask() }
     }
@@ -93,6 +107,12 @@ public final class ServersStore {
             return
         }
         if next != state { self.state = next }
+    }
+
+    /// A computer forgotten while a terminal of its was up is one that does not answer.
+    private static func reach(_ store: ServersStore?) throws -> ServersStore {
+        guard let store else { throw TransportError.notConnected }
+        return store
     }
 
     private func ask() async {

@@ -8,6 +8,8 @@ work-kit (bundled into the app) changes Univer 1.5.2's formula engine (`@univerj
 
 pdf.js's character maps, two standard fonts and two image decoders ship as lazy assets, each beside its own licence notice (`src/renderer/src/work/pdf/pdfjsData.ts`). The JetBrains Mono font ships under the SIL Open Font License 1.1 (`src/renderer/src/assets/fonts/JetBrainsMono-OFL.txt`). Electron carries its own notices for Chromium and Node.js inside the app (`LICENSES.chromium.html`).
 
+The iPhone and iPad app draws a server's terminal with SwiftTerm 1.18.0 (MIT, unchanged; `ios/TempCode/project.yml`): Copyright (c) 2019-2026 Miguel de Icaza, Copyright (c) 2017-2019, The xterm.js authors, Copyright (c) 2014-2016, SourceLair Private Company, Copyright (c) 2012-2013, Christopher Jeffrey.
+
 A file's fonts ship as twenty WOFF2 files from work-kit (`work-kit/src/fonts/files`), each the TrueType file LibreOffice 26.8.3 carries, re-encoded and otherwise unchanged, so each keeps its name and the copyright and licence lines in its name table: Carlito (drawn for Calibri; SIL Open Font License 1.1; Copyright (c) 2010-2013 by tyPoland Lukasz Dziedzic with Reserved Font Name "Carlito"), Liberation Sans, Serif and Mono 2.1.5 (drawn for Arial, Times New Roman and Courier New; SIL Open Font License 1.1; Digitized data copyright (c) 2010 Google Corporation, Copyright (c) 2012 Red Hat, Inc.) and Caladea (drawn for Cambria; Apache-2.0, given below; Copyright (c) 2012 Huerta Tipografia). The licence texts are beside the files (`work-kit/src/fonts/licences`), with a note on why the names are kept: nothing is subsetted or renamed, and anyone who changes these files must rename them.
 
 The in-app browser (src/main/server/browser/) starts from T3 Code's preview browser (github.com/pingdotgg/t3code at abedb259b, MIT, Copyright (c) 2026 T3 Tools Inc., given below). `control.ts` is its `apps/server/src/preview/SessionControl.ts` in plain TypeScript; `mask.ts` is its `dottedPattern` from `ServerBrowserPage.ts`; the browser tool texts follow its `apps/server/src/mcp/toolkits/preview/tools.ts`; the agent pointer follows its `AgentBrowserCursor.tsx`. Each such file says so in its head. No T3 name, mark or art ships.
@@ -47,12 +49,12 @@ The speech models credit their makers as CC BY 4.0 asks: Parakeet TDT 0.6B v2 by
 
 ## Packages shipped in the app
 
-710 packages. A package's builds for each platform (its optional dependencies) ship under its own licence and are not listed apart.
+711 packages. A package's builds for each platform (its optional dependencies) ship under its own licence and are not listed apart.
 
 | Package | Version | Licence | Copyright |
 |---|---|---|---|
 | @antfu/install-pkg | 2.0.1 | MIT | Copyright (c) 2021 Anthony Fu <https://github.com/antfu> |
-| @anthropic-ai/claude-agent-sdk | 0.3.280 | SEE LICENSE IN README.md | © Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements outlined here: https://code.claude.com/docs/en/legal-and-compliance. |
+| @anthropic-ai/claude-agent-sdk | 0.3.352 | SEE LICENSE IN README.md | © Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements outlined here: https://code.claude.com/docs/en/legal-and-compliance. |
 | @babel/runtime | 7.29.7 | MIT | Copyright (c) 2014-present Sebastian McKenzie and other contributors |
 | @base-ui/react | 1.9.0 | MIT | Copyright (c) 2019 Material-UI SAS |
 | @base-ui/utils | 0.5.0 | MIT | Copyright (c) 2019 Material-UI SAS |
@@ -423,6 +425,7 @@ The speech models credit their makers as CC BY 4.0 asks: Parakeet TDT 0.6B v2 by
 | fdir | 6.5.0 | MIT | Copyright 2023 Abdullah Atta |
 | fflate | 0.8.2 | MIT | Copyright (c) 2023 Arjun Barrett |
 | fflate | 0.8.3 | MIT | Copyright (c) 2026 Arjun Barrett |
+| fflate | 0.8.4 | MIT | Copyright (c) 2026 Arjun Barrett |
 | finalhandler | 2.1.1 | MIT | Copyright (c) 2014-2022 Douglas Christopher Wilson <doug@somethingdoug.com> |
 | find-up | 4.1.0 | MIT | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com) |
 | forwarded | 0.2.0 | MIT | Copyright (c) 2014-2017 Douglas Christopher Wilson |

@@ -34,6 +34,14 @@ private let everyRoute: [Route] = [
     .msformAnswers(environmentId: "e", workspaceId: "w", formId: "f")
 ]
 
+private let serverRoutes: [Route] = [
+    .servers,
+    .server(id: "server_1"),
+    .serverTerminal(id: "terminal_1"),
+    .serverFolder(serverId: "server_1", path: nil),
+    .serverFile(serverId: "server_1", path: "/srv/shop.conf")
+]
+
 @Suite struct ShellPathsTests {
     @Test func `every route has a column: the lists in the sidebar, the project's shell and the screens in the detail`() {
         #expect(everyRoute.count == 24)
@@ -86,6 +94,13 @@ private let everyRoute: [Route] = [
         // A folder saved before `through` was a field reads as one of the job's own host.
         let old = #"{"folder":{"environmentId":"e","workspaceId":"w","placeId":"folder","at":{"at":"place","id":"folder"},"title":"Dummy Esports"}}"#
         #expect(try JSONDecoder().decode(Route.self, from: Data(old.utf8)) == .folder(environmentId: "e", workspaceId: "w", placeId: "folder", at: .place(.init(id: "folder")), title: "Dummy Esports"))
+    }
+
+    @Test func `Servers is a list in the sidebar of Home; a server, its terminals and its files take the detail and come back after a launch`() throws {
+        #expect(serverRoutes.map(ShellPaths.column) == [.sidebar, .detail, .detail, .detail, .detail])
+        #expect(serverRoutes.allSatisfy { ShellPaths.tab(of: $0, isWork: { _ in false }) == .home })
+        #expect(serverRoutes.dropFirst().allSatisfy { ShellPaths.list(under: $0) == .servers })
+        #expect(try JSONDecoder().decode([Route].self, from: JSONEncoder().encode(serverRoutes)) == serverRoutes)
     }
 
     @Test func `a LifeOS project's page from Today is a Work detail route a launch restores, standing on Today`() throws {

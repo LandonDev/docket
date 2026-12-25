@@ -123,12 +123,14 @@ final class AppModel: PushHandler {
     func scenePhaseChanged(_ phase: ScenePhase) async {
         switch phase {
         case .active:
+            TerminalGlasses.shared.appCame(registry)
             await registry.setForeground(true)
             await ShareBridge.drain(registry)
             settleAfterReturn()
             await refreshPushPermission()
         case .background:
             settling?.cancel()
+            TerminalGlasses.shared.appLeft(registry)
             await registry.setForeground(false)
         default: break
         }

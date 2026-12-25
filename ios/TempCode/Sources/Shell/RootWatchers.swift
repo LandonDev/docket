@@ -159,6 +159,16 @@ struct RouteDestination: View {
             MastersScreen()
         case .hosts:
             HostsView()
+        case .servers:
+            ServersScreen()
+        case .server(let id):
+            ServerPage(serverId: id)
+        case .serverTerminal(let id):
+            TerminalPage(terminalId: id)
+        case .serverFolder(let serverId, let path):
+            ServerFolderScreen(serverId: serverId, path: path)
+        case .serverFile(let serverId, let path):
+            ServerFileScreen(serverId: serverId, path: path)
         case .place, .outbox, .digest, .computers:
             if case .place(let place, let job) = route.current {
                 WorkPlaceList(place: place, job: job)

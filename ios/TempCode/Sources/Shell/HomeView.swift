@@ -56,6 +56,7 @@ struct HomeView: View {
                     Section {
                         // Masters first: what needs him comes before what he may read (the desktop rail's order).
                         MastersEntryRow()
+                        ServersEntryRow()
                         ForEach(chats) { entry in
                             WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
                                 .launchRow(entry, registry: model.registry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)

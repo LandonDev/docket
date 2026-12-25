@@ -585,6 +585,9 @@ struct RootView: View {
         case "masters":
             // The masters set: the Masters page from Home's row.
             home.open(.masters)
+        case "servers":
+            // the servers proof: the list from Home's row, or a server's page or terminal named after it
+            home.open(.servers)
         case "diagnostics":
             // The access proof's Work Checks: Settings, then Diagnostics (SettingsView opens it on this route).
             home.open(.settings)

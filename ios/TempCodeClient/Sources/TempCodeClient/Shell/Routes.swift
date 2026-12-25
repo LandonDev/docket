@@ -27,6 +27,16 @@ public enum Route: Hashable, Codable, Sendable {
     /// Every master across hosts and what waits on him (Shell/MastersScreen.swift), from Home's Masters row.
     case masters
     case hosts
+    /// His servers by group (Servers/ServersScreen.swift), from Home's Servers row: a list, in the sidebar column.
+    case servers
+    /// One server's page: its state, its terminals, its files and what it signs in with.
+    case server(id: String)
+    /// A terminal on a server, live.
+    case serverTerminal(id: String)
+    /// A folder of a server; nil is the one its login starts in.
+    case serverFolder(serverId: String, path: String?)
+    /// A file on a server: its text to read and edit, or its Quick Look.
+    case serverFile(serverId: String, path: String)
     /// A place of the Work tab: its list, in the sidebar column. `job` narrows it to one Work
     /// workspace (an entry's key, `HomeSections.Entry.id`); nil is every job at once.
     case place(WorkPlace, job: String? = nil)

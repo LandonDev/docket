@@ -31,6 +31,9 @@ enum ServersSamples {
     static func server(_ id: String, _ name: String, host: String = "10.0.0.1", port: Int = 22, group: String? = nil, position: Int = 0) -> ServerRow {
         ServerRow(id: id, name: name, host: host, port: port, user: "root", auth: .password(.init()), hasPassword: true, groupId: group, access: nil, reachFrom: nil, via: nil, startIn: nil, facts: nil, position: position, createdBy: .service(.init()), createdAt: 1, updatedAt: 1)
     }
+    static func terminal(_ id: String, on server: String = "a", title: String = "bash", session: String? = nil, state: ServerTerminal.State = .open, driver: TerminalDriver? = nil) -> ServerTerminal {
+        ServerTerminal(id: id, serverId: server, title: title, sessionId: session, cols: 80, rows: 24, driver: driver, viewers: 1, state: state, ended: nil, tmux: false, openedBy: .service(.init()), openedAt: 1)
+    }
     static func wait(_ id: String, _ act: ServerAct = .run, on: [String] = ["a"], exactly: String = "uptime", thread: String = "t1", of: ServerWait.Of? = nil, at: Int = 1) -> ServerWait {
         ServerWait(id: id, act: act, serverIds: on, exactly: exactly, sessionId: thread, of: of, askedAt: at)
     }
