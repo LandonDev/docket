@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { unzipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
@@ -15,8 +16,20 @@ import { ResourceHost } from './host'
 import { houseOf } from './house'
 import { madeUpBatches, madeUpSources, RUN_NOW, RUN_ZONE } from './run.fixtures'
 import { packRun, RUN_TIMELINE_MAX, runFacts, runFence, safe, unpackRun } from './runFacts'
+import { archiveJob } from './archiveJobs'
+import { zipRun } from './runFile'
 import { refuseRunWrites, RUN_NAME, RunRecords, writeRun, type RunInputs } from './runRecord'
 import { Store } from './store'
+
+// Both as they are, counted: which side of the worker zips a record.
+vi.mock('./archiveJobs', async (real) => {
+  const mod = await real<typeof import('./archiveJobs')>()
+  return { ...mod, archiveJob: vi.fn(mod.archiveJob) }
+})
+vi.mock('./runFile', async (real) => {
+  const mod = await real<typeof import('./runFile')>()
+  return { ...mod, zipRun: vi.fn(mod.zipRun) }
+})
 
 const kinds = (parts: { kind: string }[]) => parts.map((p) => p.kind)
 
@@ -230,6 +243,18 @@ describe('the record on disk', () => {
     const again = (await writeRun(store, inputs, 'm-guide', RUN_NOW + 60_000))!
     expect(again.path).toBe(r.path)
     expect(unpackRun(readFileSync(r.path)).title).toBe('Publish the guide')
+  })
+
+  it('is zipped by the worker, never on the loop; here when the worker fails, so no record is lost', async () => {
+    vi.mocked(zipRun).mockClear()
+    const r = (await writeRun(store, inputs, 'm-guide', RUN_NOW))!
+    expect(zipRun).toHaveBeenCalledTimes(0)
+    const entries = unzipSync(readFileSync(r.path))
+    vi.mocked(archiveJob).mockRejectedValueOnce(new Error('no worker'))
+    await writeRun(store, inputs, 'm-guide', RUN_NOW)
+    expect(zipRun).toHaveBeenCalledTimes(1)
+    expect(unzipSync(readFileSync(r.path))).toEqual(entries)
+    expect(Object.keys(entries)).toEqual(['run.json', 'page.json', 'preview.md'])
   })
 
   it('opens as a stored kit page, one file a version, and Docket alone names and files it', async () => {

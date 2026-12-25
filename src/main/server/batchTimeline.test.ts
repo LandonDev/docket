@@ -504,3 +504,24 @@ describe('TimelineRows', () => {
     expect(await rows.read('c', Number.MAX_SAFE_INTEGER, 50)).toEqual([])
   })
 })
+
+it('the whole timeline read back names the workspace once, and says what the pages say', async () => {
+  let asked = 0
+  const { t } = timeline(undefined, () => (asked++, 'code:l_a'))
+  for (let i = 0; i < 25; i++) store.addBatchFact('m', 10 + i, 'step', null, JSON.stringify({ kind: 'step', at: 10 + i, title: `s${i}` }))
+  store.addBatchFact('', 20, 'away', null, JSON.stringify({ kind: 'away', at: 20, text: 'code:l_a', on: true }))
+  const read = async (page: (before?: number) => Promise<{ entries: TimelineEntry[]; before: number | null }>): Promise<TimelineEntry[]> => {
+    const out: TimelineEntry[] = []
+    for (let before: number | undefined; ; ) {
+      const p = await page(before)
+      out.push(...p.entries)
+      if (p.before === null) return out
+      before = p.before
+    }
+  }
+  const { lines } = t.reader('m')
+  const whole = await read((before) => lines(before, 5))
+  expect(asked).toBe(1)
+  expect(whole).toHaveLength(26)
+  expect(whole).toEqual(await read((before) => t.page('m', before, 5)))
+})

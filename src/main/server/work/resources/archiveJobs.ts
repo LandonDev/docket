@@ -14,6 +14,7 @@ export type ArchiveJob =
   | { kind: 'readPage'; bytes: Uint8Array }
   | { kind: 'readSet'; raw: Uint8Array; method: 0 | 8; size: number }
   | { kind: 'packSet'; doc: PictureSetDoc; entries: Record<string, Uint8Array> }
+  | { kind: 'run'; files: Record<string, string> }
 
 type Answer<T extends ArchiveJob> = T extends { kind: 'readBoard' }
   ? Unpacked
@@ -23,7 +24,9 @@ type Answer<T extends ArchiveJob> = T extends { kind: 'readBoard' }
     ? ReturnType<typeof parseSet>
     : T extends { kind: 'packSet' }
       ? ReturnType<typeof packSet>
-      : ReturnType<typeof packPage>
+      : T extends { kind: 'run' }
+        ? Uint8Array
+        : ReturnType<typeof packPage>
 
 // Use the built entry on the desktop and box. In Vitest, Node loads the same worker from source.
 export function archiveJob<T extends ArchiveJob>(job: T): Promise<Answer<T>> {

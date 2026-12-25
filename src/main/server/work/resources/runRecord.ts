@@ -8,7 +8,9 @@ import { makeFile, versionOf, withFileLocks } from '../files/write'
 import type { MadeSession } from '../../resources/today'
 import { maker } from './filing'
 import { fenced, houseOf } from './house'
-import { packRun, runFacts, type RunSources } from './runFacts'
+import { archiveJob } from './archiveJobs'
+import { runFacts, runFiles, type RunSources } from './runFacts'
+import { zipRun } from './runFile'
 import { fileRef, homeRow, type RecordOf, type Store } from './store'
 import { textThumbs } from './thumbs'
 
@@ -49,7 +51,9 @@ export async function writeRun(store: Store, inputs: RunInputs, masterId: string
     const { ctx } = store
     const h = old?.house ?? houseOf(ctx, master, all)
     const zone = inputs.zone()
-    const { bytes, words } = packRun(facts, zone)
+    const { files, words } = runFiles(facts, zone)
+    // Zipped off the loop; here when the worker cannot, so a batch's last record is never lost to it.
+    const bytes = await archiveJob({ kind: 'run', files }).catch(() => zipRun(files))
     let path = old?.path ?? join(h.folder, RUN_NAME)
     // Git's ignore check runs once, when the record is first made (or made again), not on each minute's write.
     const there = fenced(ctx, h, path, false, !old || !lstatSync(path, { throwIfNoEntry: false }))

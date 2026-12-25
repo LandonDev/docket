@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { unpackBoard } from './boardFile.ts'
 import { packPage, packPictures, unpackPage } from './pageFile.ts'
+import { zipRun } from './runFile.ts'
 import { inflateEntry, packSet, parseSet } from './setFile.ts'
 import type { ArchiveJob } from './archiveJobs'
 
@@ -30,6 +31,11 @@ try {
     case 'packSet': {
       const result = packSet(job.doc, job.entries)
       parentPort!.postMessage({ result }, [result.bytes.buffer as ArrayBuffer])
+      break
+    }
+    case 'run': {
+      const result = zipRun(job.files)
+      parentPort!.postMessage({ result }, [result.buffer as ArrayBuffer])
       break
     }
   }

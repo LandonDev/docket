@@ -3,7 +3,7 @@
  * master's planned threads, the reviews), and the house-kit parts the record shows. No thread writes any of it.
  * `run.json` holds the facts; `page.json` the parts made from them; `preview.md` the plain words.
  */
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { strFromU8, unzipSync } from 'fflate'
 import type { BatchChild, BatchState, TimelineEntry } from '@shared/contract-batch'
 import type { PlannedThread } from '@shared/contract-eta'
 import type { Review } from '@shared/contract-reviews'
@@ -13,6 +13,7 @@ import { FENCED_TITLE, fencedSession, wordsReach } from '@shared/work/ids'
 import type { SessionMeta } from '@shared/events'
 import { clockWords, durationWords, etaWords } from '@shared/etaWords'
 import { readParts } from '@shared/pageKit/schema'
+import { zipRun } from './runFile'
 
 export const RUN_FORMAT = 1
 /** At most this many timeline lines are read for one record, newest first. */
@@ -428,19 +429,22 @@ export function runPreview(f: RunFacts, zone?: string): string {
   return lines.join('\n')
 }
 
-export function packRun(f: RunFacts, zone?: string) {
+/** The record's files as text, and its plain words. */
+export function runFiles(f: RunFacts, zone?: string) {
   const input = runPartsInput(f, zone)
   readParts(input, { fromFile: true })
   const words = runPreview(f, zone)
-  const bytes = zipSync(
-    {
-      'run.json': strToU8(JSON.stringify(f)),
-      'page.json': strToU8(JSON.stringify({ format: 1, kit: 1, title: f.title, parts: input })),
-      'preview.md': strToU8(words)
-    },
-    { level: 6 }
-  )
-  return { bytes, words }
+  const files = {
+    'run.json': JSON.stringify(f),
+    'page.json': JSON.stringify({ format: 1, kit: 1, title: f.title, parts: input }),
+    'preview.md': words
+  }
+  return { files, words }
+}
+
+export function packRun(f: RunFacts, zone?: string) {
+  const { files, words } = runFiles(f, zone)
+  return { bytes: zipRun(files), words }
 }
 
 /** A record's page: its title and its parts, read again as any file's are. */

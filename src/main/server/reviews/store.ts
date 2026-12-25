@@ -41,7 +41,8 @@ export interface ReviewStore {
   /** A finding's new state (a second look closed it, he waived it). */
   replaceFinding(reviewId: string, finding: ReviewFinding): void
   get(id: string): Review | null
-  list(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>): Review[]
+  /** `findings: false` leaves them unread (each review answers none): for a reader of the seats and their scores alone. */
+  list(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>, opts?: { findings?: boolean }): Review[]
   /** Fast summary read matching `list(params).map(summaryOf)` without N+1 queries or finding bodies. */
   listSummaries?(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>): ReviewSummary[]
   /** The newest review of a thread that is not over. */
@@ -185,9 +186,9 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
   }
 
   /** Bulk-hydrate many reviews in 3 queries instead of 3N queries (chunked under SQLite's bind limit). */
-  const wholeMany = (rows: Row[]): Review[] => {
+  const wholeMany = (rows: Row[], findings = true): Review[] => {
     if (rows.length === 0) return []
-    if (rows.length === 1) return [whole(rows[0]!)]
+    if (rows.length === 1 && findings) return [whole(rows[0]!)]
     const seatsByReviewRound = new Map<string, ReviewSeat[]>()
     const roundsByReview = new Map<string, ReviewRound[]>()
     const findingsByReview = new Map<string, ReviewFinding[]>()
@@ -222,7 +223,7 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
           seats: seatsByReviewRound.get(`${rid}\0${n}`) ?? []
         })
       }
-      for (const f of db.prepare(`SELECT * FROM review_findings WHERE review_id IN (${ph}) ORDER BY review_id, round, kind, id`).all(...ids) as Row[]) {
+      if (findings) for (const f of db.prepare(`SELECT * FROM review_findings WHERE review_id IN (${ph}) ORDER BY review_id, round, kind, id`).all(...ids) as Row[]) {
         const rid = String(f.review_id)
         let list = findingsByReview.get(rid)
         if (!list) {
@@ -297,7 +298,7 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       const row = db.prepare('SELECT * FROM reviews WHERE id = ?').get(id) as Row | undefined
       return row ? whole(row) : null
     },
-    list({ scope, id, open, limit }) {
+    list({ scope, id, open, limit }, opts) {
       const where: string[] = []
       const args: string[] = []
       if (scope !== 'all') {
@@ -310,7 +311,7 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       const rows = db
         .prepare(`SELECT * FROM reviews ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY (${OPEN}) DESC, created_at DESC LIMIT ?`)
         .all(...args, Math.min(limit ?? 100, 500)) as Row[]
-      return wholeMany(rows)
+      return wholeMany(rows, opts?.findings)
     },
     listSummaries({ scope, id, open, limit }) {
       const where: string[] = []
