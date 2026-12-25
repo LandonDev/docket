@@ -108,6 +108,23 @@ private func file(_ name: String, _ kind: ServerFile.Kind = .file, leadsTo: Serv
         #expect(ServerTerminalList.open(on: "a", in: state).map(\.id) == ["none", "other", "batch", "kid", "own"])
     }
 
+    @MainActor @Test func `a thread's work on servers is its own, its batch threads', and what each subagent started`() throws {
+        func session(_ id: String, _ more: [String: Any]) throws -> SessionMeta {
+            var row = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(sampleSession(id, title: "The \(id)"))) as? [String: Any])
+            row.merge(more) { $1 }
+            return try JSONDecoder().decode(SessionMeta.self, from: JSONSerialization.data(withJSONObject: row))
+        }
+        func used(_ made: String...) -> [[String: Any]] { [["id": "server_1", "made": made]] }
+        let store = SessionStore()
+        store.put(try session("root", ["servers": used("t1", "t2")]))
+        store.put(try session("kid", ["parentId": "root", "servers": used("t2")]))
+        store.put(try session("batch", ["masterId": "root", "servers": used("t3")]))
+        store.put(try session("idle", ["masterId": "root"]))
+        store.put(try session("other", ["servers": used("t4")]))
+        #expect(ServerWork.of("root", in: store) == ServerWork(threads: ["root": nil, "batch": "The batch"], made: ["t2": "The kid"]))
+        #expect(ServerWork.of("idle", in: store).threads.isEmpty)
+    }
+
     @Test func `a server follows its group's access, and Ask with neither`() {
         let group = ServerGroup(id: "g", name: "Production", access: .free, jobs: nil, position: 0)
         #expect(ServerSaid.access(ServersSamples.server("a", "web", group: "g"), groups: [group]) == .free)

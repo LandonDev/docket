@@ -186,6 +186,7 @@ public final class ServerFolder {
 
     /// The most one write carries (`SERVERS_EDIT_MAX_BYTES`).
     public nonisolated static let largest = 8 * 1024 * 1024
+    public nonisolated static let tooLarge = ServersError(code: "too-large", words: "It is over 8 MB. Copy it with Docket on your computer.")
 
     /// Puts a file of the phone's in this folder, under a name nothing there has. Its row shows until it is there.
     public func upload(_ name: String, _ bytes: @escaping () async throws -> Data) async {
@@ -193,7 +194,7 @@ public final class ServerFolder {
         uploads.append(row)
         do {
             let data = try await bytes()
-            guard data.count <= Self.largest else { throw ServersError(code: "too-large", words: "It is over 8 MB. Copy it from your computer.") }
+            guard data.count <= Self.largest else { throw Self.tooLarge }
             _ = try await store.call(Methods.ServersFilesWrite.self, .init(serverId: serverId, file: ServerPath.join(path, row.name), data: data.base64EncodedString(), base: nil))
             await load()
             dismiss(row.id)

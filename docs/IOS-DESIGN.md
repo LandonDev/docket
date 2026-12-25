@@ -5115,6 +5115,22 @@ press, so no second link is made. A link the read-back finds made shows its
 line ("The link was made. Its address showed once: Replace Address makes a
 new one.") with New Link in the bar.
 
+## Servers
+
+The desktop's Servers page (docs/agents/servers.md, sections 6 and 14) in this design.
+
+- **The list** is Home's Servers row, in the sidebar's column on an iPad: his groups in his order, one line a server, the
+  state's mark in the mark column (a still dot while it is connected, none at rest), and the address, or the one word that
+  matters more: Offline, Can't sign in, Key changed. Its search field is always there.
+- **A server's page** puts what waits for him first: why it will not let him in with the one thing that mends it, then an
+  act that waits. New Terminal and Files follow, then Still running, Copies, and Setup, which is read here.
+- **A terminal** takes the screen: no tab bar, the server's name as the title (a menu when several are open), Take Over or
+  Hand Back in the bar as words, since it is the one press there that matters. While he drives with no keys of his own
+  attached, one row over the keyboard holds what a phone's keyboard lacks: Esc, Tab, Ctrl for the next key, the arrows,
+  which repeat while held, and the keyboard itself. Pinch sets the type size. A state that lasts under a second is not spoken of.
+- **In a thread** its open shells are one card over the composer; a press shows the shell, Back returns to the chat.
+- **Nothing here moves for show.** The marks and the card cross-fade as other rows do; a terminal never animates.
+
 ## Save to TempCode
 
 The share extension's one sheet (`Work/Share/ShareSheetView.swift`,

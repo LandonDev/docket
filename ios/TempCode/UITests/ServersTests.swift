@@ -53,8 +53,10 @@ final class ServersTests: XCTestCase {
         try? png.write(to: URL(fileURLWithPath: out).appending(path: "\(pad ? "pad" : "phone")-\(name).png"))
     }
 
+    @MainActor
     private func wait(_ seconds: TimeInterval) { RunLoop.current.run(until: .now.addingTimeInterval(seconds)) }
 
+    @MainActor
     private func until(_ seconds: TimeInterval = 10, _ test: () -> Bool) -> Bool {
         let end = Date.now.addingTimeInterval(seconds)
         while Date.now < end {
@@ -152,9 +154,7 @@ final class ServersTests: XCTestCase {
         shot("01-list")
 
         let find = app.searchFields.firstMatch
-        if !find.exists { app.swipeDown(velocity: .slow) }
         check("the search is within reach", find.waitForExistence(timeout: 4))
-        shot("02-search-reach", settle: 0.2)
         if find.exists {
             find.tap()
             find.typeText("web")
@@ -211,7 +211,7 @@ final class ServersTests: XCTestCase {
         press(app, "key-up")
         press(app, "key-up")
         check("Up brings the last commands", until { self.screen(id).trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("tail -f access.log") }, screen(id).suffix(200))
-        press(app, "key-escape".replacingOccurrences(of: "escape", with: "esc"))
+        press(app, "key-esc")
         press(app, "key-ctrl")
         app.typeText("u")
 
@@ -308,8 +308,8 @@ final class ServersTests: XCTestCase {
         let app = launch(["TC_TEST_ROUTE": "thread", "TC_TEST_THREAD": "Check the nightly backup"])
         _ = app.wait(for: .runningForeground, timeout: 20)
         wait(8)
-        func run(_ command: String) -> String { (call("servers.run", ["serverId": db, "command": command], thread: "backup")?["id"] as? String) ?? "" }
-        func waits() -> [[String: Any]] { rows("waits") }
+        @MainActor func run(_ command: String) -> String { (call("servers.run", ["serverId": db, "command": command], thread: "backup")?["id"] as? String) ?? "" }
+        @MainActor func waits() -> [[String: Any]] { rows("waits") }
 
         _ = run("rm -rf ./shop/releases/212 && ls ./shop/releases")
         let card = at(app, "server-wait")

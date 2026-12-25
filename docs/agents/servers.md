@@ -1341,12 +1341,38 @@ server ssh2 cannot speak to it fails and is undone.
 ### 14. The phone
 
 Files: `ios/`, the rows it needs in `scripts/gen-swift-contract.ts` `SUBSET`, and `bun run gen:swift`.
-List, a terminal, waits to answer, transfers. The phone asks the box: `serversHome` is the box among its hosts, else the
+The phone asks the box: `serversHome` is the box among its hosts, else the
 first one paired, over that host's own socket, never a relay.
 
-**Built:** the contract in Swift, the page's state (`Client/Servers/ServersStore.swift`: `servers.state` watched, each
-push merged by its `rev`, asked again after a gap), and the answer to an act that waits.
+**Built (2026-12-25)**, for the iPhone and the iPad. `scripts/ios-servers-proof.sh` walks it by XCUITest in a simulator,
+on throwaway servers and a host of its own (`scripts/ios-servers-host.ts`; an agent's part is played by its control panel).
 
+| File (`ios/TempCodeClient/…/Servers`, `ios/TempCode/Sources/Servers`) | Does |
+|---|---|
+| `ServersStore.swift` | the page's state: `servers.state` watched while a screen shows it, each push merged by its `rev`, asked again after a gap |
+| `ServerList.swift`, `ServerSaid.swift` | the desktop page's order and words; `ServerWork`: whose terminals stand beside a thread |
+| `TerminalStream.swift`, `ServerStreamFrame.swift` | `lib/serverStream.ts` in Swift: the socket, joins, acks, who drives |
+| `TerminalGlass.swift`, `TerminalPage.swift` | the screen (SwiftTerm 1.18.0, MIT), its key row, Take Over and Hand Back |
+| `ServersScreen.swift`, `ServerPage.swift` | the list from Home's Servers row; a server's page |
+| `ThreadTerminals.swift` | a thread's open shells, over its composer |
+| `ServerFiles.swift`, `ServerFilesScreen.swift` | folders, a file, uploads, and the copies on the server's page |
+
+- **What sets a server up stays on the desktop**: adding one, its keys, links and access. The page shows them and says so.
+  Two things that stop him are answered here: a password or passphrase it asks for, and a changed host key.
+- **The size is the driver's.** A phone that watches draws the driver's whole screen smaller, down to 5 pt, then pans, and
+  sends no size. Driving, it fits the shell to its own room once the room stands still for 140 ms, so a turn or a
+  keyboard is one resize. His own shell takes his keys at once; an agent's is watched until Take Over.
+- **A server prints to the screen and nothing else**: the sheet answers no query, sets no title, reads or writes no
+  clipboard and changes no colour, and a link opens on his press, its whole address shown first. A paste has its control
+  characters taken out.
+- **A phone put away lets go.** After 20 s in the background its sockets close, so the shell is free for his Mac. The last
+  four terminals keep their screens: he comes back to what he left, and it catches up. After a launch from nothing the app
+  opens on the same screen, which waits for home's first answer: no address, name or output of a server is kept on the phone's disk.
+- **Files** are read and written whole: text up to 8 MB in an editor with no smart quotes, saved over the version he
+  opened (`changed-since` asks: Replace, Open Theirs), with its line ends kept. A log, or longer text, shows its last 128 KB
+  and follows. Everything else up to 64 MB opens in the system's own preview, with Share. An upload is one
+  `servers.files.write` of at most 8 MB under a name nothing there has. Bigger ones, and starting a copy, stay on the desktop.
+- **Left:** a batch thread of a master, or a subagent, that runs on another computer than its root is not among the root's shells.
 - **The card** (`Sources/Servers/ServerWaitCard.swift`) stands above the composer of the thread that asked, with the
   desktop card's words: Allow, "Allow for this thread" where the wait offers it, Deny. An act only he may allow
   (`owner`) offers no wider yes. A password or passphrase a thread asked for (`secret`) is typed on the card, sent by

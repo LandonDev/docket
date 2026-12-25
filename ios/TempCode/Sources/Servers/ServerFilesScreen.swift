@@ -130,8 +130,8 @@ private struct FolderBody: View {
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         // its size first: a film is not read whole to be refused
-                        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > ServerFolder.largest { return Data(count: ServerFolder.largest + 1) }
-                        return try Data(contentsOf: url)
+                        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > ServerFolder.largest { throw ServerFolder.tooLarge }
+                        return try await Task.detached { try Data(contentsOf: url) }.value
                     }
                 }
             }
@@ -407,7 +407,12 @@ private struct FileBody: View {
 
     /// The link, or the way to the server, dropped: what is on screen stays, and it is asked again.
     private static func passes(_ error: any Error) -> Bool {
-        guard let own = ServersError.of(error) else { return error is TransportError }
+        guard let own = ServersError.of(error) else {
+            switch error as? TransportError {
+            case .notConnected?, .closed?: return true
+            default: return false
+            }
+        }
         return ["service-away", "unreachable", "dropped", "timed-out"].contains(own.code)
     }
 

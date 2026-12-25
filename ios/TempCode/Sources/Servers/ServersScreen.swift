@@ -83,7 +83,7 @@ struct ServersScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .searchable(text: $query, prompt: "Find a server")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a server")
         .navigationTitle("Servers")
         .tcTitle("Servers")
         .accessibilityIdentifier("servers")
