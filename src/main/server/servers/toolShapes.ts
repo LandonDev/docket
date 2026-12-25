@@ -112,6 +112,12 @@ export type ServerToolArgs<N extends ServerToolName> = z.infer<z.ZodObject<(type
 export const serversLine = (search: boolean): string =>
   `Servers: the owner's external machines are reached with the server_* tools${search ? ' (find them by tool search)' : ''}, server_list first; never by ssh, scp or sftp in a shell, which goes round the access the owner set.`
 
+/** The same for a thread that was open before a server was. */
+export const serversCame = (search: boolean): string => `Since you started, a server has been opened to you. ${serversLine(search)}`
+/** Its harness lists tools only as it starts, and a restart now would end what the thread is doing. */
+export const SERVERS_LATER =
+  'A server has been opened to you, but you have no server_* tools yet: they come with your first turn after this one and the commands you left running have ended. Until then look for no other way to it. If the owner asks for it now, say that.'
+
 /** What a thread reads at its first server call, before anything runs (toolCalls.ts). */
 export const SERVERS_GUIDE = `Working on the owner's servers
 - They are live. Look before you change: state, config and logs first.

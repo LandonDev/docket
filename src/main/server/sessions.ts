@@ -269,6 +269,7 @@ import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { signInCame, startedUnsigned } from './addons/ownSignIn'
 import { ownRulesAtStart, ownServersStale } from './openServers'
+import { serversCameTo } from './servers/tools'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { jobLaterWords, linkedSectors, listed, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
@@ -6976,6 +6977,7 @@ export class SessionRegistry {
     // turn; a steer into a live turn keeps its stream.
     const at = this.store.getSession(sessionId)?.status
     if (at !== 'running' && at !== 'starting' && at !== 'waiting') await this.rebootIfStale(sessionId, taken?.model)
+    else this.hearServers(sessionId, true)
     if (this.closed) return 'failed'
     // The visible transcript carries only what the user typed; thread-type
     // preambles ride along on the first message, provider-agnostic.
@@ -10510,11 +10512,24 @@ export class SessionRegistry {
     return true
   }
 
+  /** A server opened to a thread since its harness started (servers/tools.ts): the turn that starts goes on a harness
+   *  that lists the tools, and the thread is told; while its own work would end with the old one, only told. */
+  private hearServers(sessionId: string, busy: boolean): void {
+    const meta = this.store.getSession(sessionId)
+    const came = meta && serversCameTo(meta, busy)
+    if (!came) return
+    if (came.restart) this.rebootAtNextTurn(sessionId)
+    // A harness that starts now reads the line in its own prompt, or with the thread's first message.
+    const reads = came.restart && (meta.provider === 'antigravity' || !this.store.hasUserText(sessionId))
+    if (!reads) this.holdNotice(sessionId, came.line)
+  }
+
   /** At a turn start with no turn open: put a stale handle down so the next
    *  handleFor() resumes on the thread's settings. Its background tasks go
    *  with it; the status is left to the turn starting. */
   private async rebootIfStale(sessionId: string, model?: string): Promise<void> {
     if (this.closed) return
+    this.hearServers(sessionId, !!this.watching.get(sessionId)?.length)
     // Its job could not be confirmed when it started: asked for again, so the turn has the job's tools if it can now.
     if (this.lateJobHere && this.lateJobOf(sessionId) && this.store.hasUserText(sessionId)) {
       let timer: ReturnType<typeof setTimeout> | undefined

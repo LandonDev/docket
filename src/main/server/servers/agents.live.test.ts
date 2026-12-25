@@ -131,12 +131,17 @@ interface Told {
   said: string
 }
 
-/** One thread, one message, until it is done and nothing it asked for waits. `decide` is him. */
-async function work(provider: string, title: string, message: string, decide: (w: ServerWait) => Promise<unknown> = () => Promise.reject(new Error('it asked'))): Promise<Told> {
+/** One thread, one message, until it is done and nothing it asked for waits. `decide` is him; `open` is what he does while the thread rests after a first word. */
+async function work(provider: string, title: string, message: string, decide: (w: ServerWait) => Promise<unknown> = () => Promise.reject(new Error('it asked')), open?: () => Promise<unknown>): Promise<Told> {
   const cwd = join(root, `cwd-${provider}-${title}`)
   mkdirSync(cwd)
   const { registry } = server
   const { id } = await registry.create({ provider: provider as 'claude', model: MODELS[provider], reasoning: 'high', agentType: 'implementer', permission: 'auto', cwd, threadType: 'chat', parentId: null, title: `${title} on ${provider}` })
+  if (open) {
+    await registry.send(id, 'Say hello in one word. More comes after.')
+    for (const until = Date.now() + 120_000; registry.get(id)!.status !== 'idle'; await sleep(200)) if (Date.now() > until) throw new Error(`${title} on ${provider} never rested`)
+    await open()
+  }
   await registry.send(id, message)
   const seen = new Set<string>()
   let quiet = 0
@@ -208,6 +213,16 @@ afterAll(async () => {
 for (const provider of ['claude', 'codex', 'muse'])
   describe.skipIf(!LIVE.includes(provider))(`a real ${provider} thread`, () => {
     const n = (name: string): string => `${name}-${provider}`
+
+    it('was open before any server was: it has the tools at its next message', async () => {
+      // what an earlier proof left is shut to it, so this one's server is its first
+      for (const s of server.servers.state().servers) await rig.call('servers.access.set', { of: { at: 'server', id: s.id }, access: 'off' })
+      for (const until = Date.now() + 10_000; server.servers.state().servers.some((s) => s.access !== 'off'); await sleep(20)) if (Date.now() > until) throw new Error('the host never heard')
+      const t = await work(provider, 'open', `What port is the app in ~/app on my server ${n('early')} set to?`, undefined, () => known(n('early'), 'free'))
+      expect(t.said).toContain('8080')
+      expect(used(t).some((name) => name === 'server_run' || name === 'server_files')).toBe(true)
+      kept(t)
+    }, 660_000)
 
     it('finds why an app is down, mends its config file and brings it up', async () => {
       const dir = await known(n('shop'), 'free', true)

@@ -5,7 +5,7 @@ import { asServersError } from '@shared/servers/words'
 import type { McpServerLike } from '../addons/exposure'
 import type { ServersHost } from './host'
 import { ServerToolCalls, type ToolAnswer } from './toolCalls'
-import { isServerTool, SERVER_DESCRIPTIONS, SERVER_SHAPES, SERVER_TOOL_NAMES, serversLine, type ServerToolArgs, type ServerToolName } from './toolShapes'
+import { isServerTool, SERVER_DESCRIPTIONS, SERVER_SHAPES, SERVER_TOOL_NAMES, serversCame, serversLine, SERVERS_LATER, type ServerToolArgs, type ServerToolName } from './toolShapes'
 
 /**
  * The server tools of a thread (docs/agents/servers.md "10. Agent tools"), on Claude's `app` server and through the
@@ -28,7 +28,30 @@ export interface ServerTools {
 let at: (ServerTools & { calls: ServerToolCalls }) | null = null
 /** Set once, as the host starts (index.ts). */
 export function setServerTools(next: ServerTools | null): void {
+  begun.clear()
   at = next && { ...next, calls: new ServerToolCalls({ env: next.env, agent: (id, method, params) => next.host.agent(id, method, params), raise: (id, line) => next.host.raise(id, line) }) }
+}
+
+/** How each thread's harness began: `listed`, with the server tools; `owed`, their line (`serversLine`) still to be read; `put`, told that they come later. */
+const begun = new Map<string, { listed: boolean; owed: boolean; put?: true }>()
+const began = (id: string, listed: boolean, had: boolean): void => void begun.set(id, { listed, owed: !had || !!begun.get(id)?.owed })
+
+/**
+ * Asked as each turn of a thread starts, and as a message steers one: servers opened to it since its harness began (the
+ * first was added, or one went from Off to Ask). `restart`: a harness other than Claude Code reads its list once, so
+ * this turn needs a fresh one, unless `busy`, when that would end the thread's own work. `line`: what it is told, once.
+ */
+export function serversCameTo(session: Row & Pick<SessionMeta, 'provider'>, busy: boolean): { restart: boolean; line: string } | null {
+  const was = begun.get(session.id)
+  if (!was || (was.listed && !was.owed) || offerFor(session) !== 'all') return null
+  if (!was.listed && busy) {
+    if (was.put) return null
+    was.put = true
+    return { restart: false, line: SERVERS_LATER }
+  }
+  was.owed = false
+  delete was.put
+  return { restart: !was.listed, line: serversCame(session.provider === 'claude') }
 }
 
 type Row = Pick<SessionMeta, 'id'> & Partial<Pick<SessionMeta, 'agentType'>>
@@ -47,6 +70,7 @@ const READS: ReadonlySet<ServerToolName> = new Set(['server_list', 'server_run_r
  */
 export function followServerTools(session: Row & { cwd: string }, instance: McpServerLike, cwdOf: () => string = () => session.cwd): () => void {
   if (!at) return () => {}
+  began(session.id, true, offerFor(session) === 'all')
   const listed = new Map<ServerToolName, { remove(): void }>()
   const sync = (): void => {
     const want = LISTED[offerFor(session)]
@@ -81,8 +105,13 @@ export function followServerTools(session: Row & { cwd: string }, instance: McpS
   return at.host.onOffers(sync)
 }
 
-/** Whether the bridge of this thread asks for the list (`TEMP_CODE_SERVERS`), fixed at its spawn. */
-export const offersServerTools = (session: Row): boolean => offerFor(session) === 'all' || (!!at?.host.offersSoon() && session.agentType !== 'reviewer')
+/** Whether the bridge of this thread asks for the list (`TEMP_CODE_SERVERS`), fixed as its harness starts, which this is asked for. */
+export function offersServerTools(session: Row): boolean {
+  const has = offerFor(session) === 'all'
+  const asks = has || (!!at?.host.offersSoon() && session.agentType !== 'reviewer')
+  began(session.id, asks, has)
+  return asks
+}
 
 /** What a thread that is listed the tools reads with its other mechanics; '' for every other. */
 export const serversLineFor = (session: Row, search: boolean): string => (offerFor(session) === 'all' ? serversLine(search) : '')
@@ -101,7 +130,10 @@ const SOON_MS = 5_000
 /** `app.serverTools`: a service that is being found again after a restart of Docket is waited for a moment. */
 export async function bridgeServerTools(session: Row): Promise<{ tools: ServerToolListing[] }> {
   for (const until = Date.now() + SOON_MS; at?.host.offersSoon() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 100))
-  return { tools: offerFor(session) === 'all' ? serverToolList() : [] }
+  const tools = offerFor(session) === 'all' ? serverToolList() : []
+  const was = begun.get(session.id)
+  if (was) was.listed = tools.length > 0
+  return { tools }
 }
 
 /** One call of a thread: Claude's, or `app.server` for the thread its `appToken` proves. */

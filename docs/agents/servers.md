@@ -379,7 +379,12 @@ by its name or id. No tool takes or answers a secret.
 - **Who is listed them** (`offersTo`, host.ts). A server the thread may use: all nine. No server at all: Claude has the
   name of `server_setup` behind tool search, so a thread can add the first, and a bridge has none. All Off, a job with
   no server of its own, a barred thread (servers/threads.ts) or a reviewer: none. Claude's list follows his while it
-  runs. A bridge reads its list once, so its thread has the first server's tools from its next start.
+  runs. Every other harness reads its list once, as it starts.
+- **A thread that was open before the first server**, or before one went from Off to Ask, has the tools by its next turn
+  (`serversCameTo`, tools.ts, asked by `hearServers` in sessions.ts). Claude has them at once. A Codex, Muse or
+  Antigravity thread goes on with its conversation on a fresh harness for that turn, and is told once. While a turn or a
+  command it left running would end with the old harness, it keeps that one and is told that the tools come after, and to
+  look for no other way in: one that was not told went looking, and found what it should not (2026-12-25).
 - **The guide** (`SERVERS_GUIDE`): look before changing, one server before the group, say what will change on a live
   server. It comes with the thread's first `server_list`. A first call of any other tool runs nothing and answers with
   it. It is not a skill, since a skill's name is paid for by every thread.
