@@ -4,20 +4,22 @@ The plan is `.temp-code/plans/r7-resources.md`. This file says what is built. R2
 
 ## What counts
 
-Resources is what a thread, the sister or he made **on purpose** for him to read or use, and nothing else
-(`madeFor`, store.ts). A row counts when its `source` is:
+Resources is what a thread, the sister or he made **on purpose** for him to read or use, and every page a master
+showed in its own transcript. One rule says so (`madeFor` in store.ts, and `MADE_SQL`, both made from `COUNTED`).
+A row counts when its `source` is:
 
 | Source | What it is |
 |---|---|
 | `tool` | filed by a thread with `resource_file`, `board_edit` or `pictures_edit`, or by the sister's one act |
 | `folder` | a real file he or a thread put in the house's folder |
 | `keep` | a turn's page he kept with Keep: Keep moves it to `keep` (a page kept before Keep had its own source moves once per database, at the host's first start (`resource_once`); a `publish` page moved later stays out) |
+| `shown` | a page a master showed with `html_render`, a sub-master's too ("A master's pages" below) |
 
-Run records (`.tcrun`) never count. The by-products stay where they already live and leave the list: a turn's
-`html_render` pages (`publish`, in the thread), looks (`looks`, in the prototype thread), plans and reports (the
+Run records (`.tcrun`) never count. The by-products stay where they already live and leave the list: any other
+thread's `html_render` pages (`publish`, in the thread: a worker's, a subagent's), looks (`looks`, in the prototype thread), plans and reports (the
 plan reader, the reports folder), hand-off files, and Work files nobody filed (the job's Files). Nothing is deleted
-on disk; Keep takes a turn's page, and the rest are read where they live. The list, `counts`, the tab's find, the `resources.made` search source
-and `resources_list` all ask `madeFor`; there is no second "everything made" view, because each by-product already
+on disk; Keep takes such a page, and the rest are read where they live. The list, `counts`, the tab's find, the `resources.made` search source
+and `resources_list` all ask that rule; there is no second "everything made" view, because each by-product already
 has one home where he reads it and a second list would show the same thing twice.
 
 | Kind | File | Window word |
@@ -30,14 +32,55 @@ has one home where he reads it and a second list would show the same thing twice
 | file | anything else | File |
 
 Every list row says its kind as the first fact of its second line, and every tile as the first word of its line
-under the title (`Kind, who` wide, `Kind, when` narrow; a count whose noun is the kind stands for it, "4 pictures"), with the kind's glyph (`KIND_GLYPH`, Resources.tsx). A page opens in the page reader (`page.tsx`), a plan or report in the markdown reader (`open.tsx`), a document, sheet or deck in the job's Files.
+under the title (`Kind, who` wide, `Kind, when` narrow; a master's page says `Page: what it was about`; a count whose noun is the kind stands for it, "4 pictures"), with the kind's glyph (`KIND_GLYPH`, Resources.tsx). A page opens in the page reader (`page.tsx`), a plan or report in the markdown reader (`open.tsx`), a document, sheet or deck in the job's Files.
 
-**A page's title.** A stored page holds no title: the title is in its `html_render` result. `pageTitles.ts` reads
+**A page's title.** A stored page holds no title: the title is in its `html_render` result. A master's pages take
+theirs from `resource_pages` (below). For any other thread `pageTitles.ts` reads
 each thread's results once, then only rows newer than its last read, and keeps the titles in memory. The read is
 on the host's loop, so it goes in slices held to about 8 ms each (`SLICE_MS`): a run of rows that halves when a
 slice ran long and doubles when it ran short (25 to 2,000 rows), with the loop given back after each. On the live
 hot file a 2,000-row slice took about 3 ms and the largest master's 108,000 rows about 110 ms in all. A page whose
 result is in no event row keeps its thread's name. Filing reads these titles; the list reads the filed rows' own.
+
+## A master's pages
+
+A page a master shows is in its Resources by itself, with no Keep (`shown.ts`, `filing.ts`, `ownMaster`). In a
+master's own scope only that master's pages stand; a sub-master's stand in its own. A tab's Resources lists every
+master's. `html_preview` pictures never count.
+
+- **The table.** `resource_pages` holds a line a page: its title, when it was shown, the row of its transcript
+  (`seq`), what it was about and how often its copy was tried. `resource_page_reads` holds how far each master's rows
+  were read. The list reads these and no page file.
+- **What it was about.** `Reading` (shown.ts) folds the master's rows, read on the reader worker. It is his newest
+  message of the turn the page was shown in. In a turn a report started, it is the first sentence the master wrote
+  after the page, else the last before it. A press the host wrote in his name, a forward and a summary order are not
+  his message. `wordsOf` takes out notices, report blocks and picture stand-ins and says a file by its name, never
+  its path. The row carries 200 characters (`ABOUT_LINE_MAX`), the open page the whole.
+- **When it is read.** As the page's answer lands and again at the end of its turn (`heard`), and in the sweep.
+- **Older pages.** 30 s after the start, and when a master's Resources opens, `fileOlder` files what was never
+  filed: one page at a time, 250 ms apart, one try a start of the host and three in all. `meet` first gives every stored page its line, so a page
+  is listed before its copy is made. A page he deleted has its row and never comes back.
+- **A page with no copy** is listed while its live file exists, with no file actions. It is not in search or
+  `resources_list`, which read the copy. When its house cannot be named here (its job's home is another computer),
+  only its own master lists it.
+- **Opening.** `resources.made.change` `open` answers the live page (`{ page }`, `kit` 0 for a page written by hand),
+  and the sealed copy once the live file is gone; both with `about` and `at`, the thread and row. The reader says
+  what it was about over the page, four lines until Show more, and **Show in transcript** closes it on that row
+  (`PageAbout.tsx`). The master page brings its Transcript face forward for any such jump.
+- **Shown again.** One title from one master in one house is one row: the newest, with `earlier` under it
+  (`stackVersions`). Counts say it once. "2 earlier" under the row or the tile opens the rest. A pinned page stands
+  by itself.
+- **Keep** is not offered on a master's own page when its host names `resources.shown`.
+
+**Why pages did not file.** Before 2026-12-24 a page with more than about 8 MB of pictures did not file: the parser held every
+character of a picture's data in the worker's 256 MB. `packPage` and `unpackPage` now take the pictures out before the
+page is parsed and put them back after, and a stored page may be 28 MB (`STORED_PAGE_BYTES`: the publisher's 25 MB and what the host adds).
+On a Mac no copy filed either when the host's PATH held no `lsof` (taskLog.ts names it by its own place now). A page
+still does not file where its job's home is another computer, where Git does not ignore the Resources folder, or past
+the thread's 500 MB a day; the sweep has no daily limit.
+
+**The list's cost.** A list judges each house once (`houseStands`) and each file by its own stat (`plainIn`):
+400 pages took 360 ms before and about 40 ms after on a busy Mac. Opening and changing still ask `fenced`.
 
 ## Scopes
 
@@ -89,13 +132,13 @@ kind filter can say what each holds.
   frame not loaded in 15 s says "This page cannot be reached right now", with Retry. The stored file is drawn as
   it is: no rule is added to it, and the frame, its sandbox and a kit page's CSP are the shared
   `HtmlRenderDocument`'s, unchanged (`page.dom.test.tsx`). What an author chose stays theirs: a page
-  that paints itself dark in the light look, an image wider than 768. A page the sister filed through her act (source `tool`, maker a session with `sister_of`, host.ts `hers`) opens here as a kit page, drawn from its parts the way a run record is (`filedKitPage`); every other filed page, parts or not, opens sealed in the saved reader. Resources opens pages here; Classic, and
+  that paints itself dark in the light look, an image wider than 768. A page the sister filed through her act (source `tool`, maker a session with `sister_of`, host.ts `hers`) opens here as a kit page, drawn from its parts the way a run record is (`filedKitPage`); a master's page opens live; every other filed page, parts or not, opens sealed in the saved reader. Resources opens pages here; Classic, and
   One Docket's transcript Open page and a master's run page, keep `openHtmlRenderOverlay`.
 - **Previews** (look C): the same days as tiles. A page draws its own first screen in the sandboxed page
   frame, in the reader's room (808 wide, the same 20px inset) scaled to the tile, so its text keeps a margin
   at any tile width, and only while its tile is within 600px of the screen; a look shows its thumb; a plan or a
   report draws its first lines (a 40-line head read, `fs.readPreview`) without the heading its caption says;
-  a Work file shows its kind's glyph. Filed rows store light and dark previews. Pages use the isolated
+  a Work file shows its kind's glyph. Filed rows store light and dark previews. Until a master's page has its picture its tile draws the live page. Pages use the isolated
   preview window when available. Headless hosts keep a text preview. Private files keep no thumbnail.
 - **A push redraws only what it changed.** The house names are one string of the masters' and projects' names
   (`houseKey`), equal across pushes that rename none, so `houseOf` and every memoized row and tile stay. The
@@ -138,7 +181,7 @@ each list read pick up files that arrive there. Files marks hold pins and read s
 a Files rename. Resources offers changes only for filed rows. Delete uses the job’s Trash. Undo restores
 the file. A tombstone keeps the original transcript from bringing a deleted copy back.
 
-`html_render` files project and batch pages at publish. Chats wait for **Keep**. The transcript keeps its
+`html_render` files project and batch pages at publish; a master's count at once (above). Chats wait for **Keep**. The transcript keeps its
 own copy. A .tcpage zip holds page.json, preview.md and picture entries keyed by content. The host seals
 the HTML before storage and again before display. The saved copy drops scripts, remote images, frames,
 refresh and external links. Its first meta rule denies all network loads. The reader uses an empty sandbox.
@@ -148,8 +191,8 @@ The saved reader works without the thread. He and threads edit a set as below.
 Archive and Delete try each outstanding page and picture set and proceed even when filing fails.
 The host records failed source ids in `resource_filing_failures`. Backfill can retry surviving sources.
 Deleting a thread can remove the only remaining copy of an item that failed to file. **Review older
-files** in the tab lists batches and source sizes. It saves older pages and looks from loss; they stay by-products,
-out of the list; a page enters it when he keeps it from its thread. Only the owner’s second press files that list. A change
+files** in the tab lists batches and source sizes. It saves other threads' older pages and looks from loss; they stay
+by-products, out of the list; a page enters it when he keeps it from its thread. Only the owner’s second press files that list. A change
 to its contents calls for another review. The scan has no display page limit. The backup script
 `scripts/box/restic-backup.sh` includes /srv/agents, and `70-backups.sh` leaves the job folders in it.
 
@@ -320,7 +363,8 @@ or all in a row; a numbered note on a spot, its answers and Done) and `NewPictur
 
 ## Tests
 
-`resources.test.ts` covers the host, archive, sweep and refusals, and "find (R6)" the words at each filing road,
+`shown.test.ts` covers a master's pages: the rule in code and SQL, what a page was about for each kind of turn, older
+pages, a page that cannot be filed, versions, the fence and the list's cost. `resources.test.ts` covers the host, archive, sweep and refusals, and "find (R6)" the words at each filing road,
 the search source's job and sector, and private and trashed rows. `actions.dom.test.tsx` covers window controls;
 `SearchView.dom.test.tsx` a hit shown by its words.
 What counts: "lists only what was made on purpose" and "files a project page at publish but lists a page only once he

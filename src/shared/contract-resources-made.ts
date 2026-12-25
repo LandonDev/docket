@@ -30,6 +30,12 @@ export type MadeOpen =
   /** A Work document, sheet or deck, opened in its job's Files. `source` is a CanvasSource as the canvas keeps it. */
   | { at: 'work'; workspaceId: string; source: unknown }
 
+/** How much of what a page was about its row carries, on one line; the open page has it whole. */
+export const ABOUT_LINE_MAX = 200
+
+/** An earlier page of a master under the same title (`MadeRow.earlier`): what differs from the newest. */
+export type MadeVersion = Pick<MadeRow, 'id' | 'title' | 'madeAt' | 'changedAt' | 'open' | 'shown' | 'about'>
+
 export interface MadeRow {
   /** Stable for the row's source on this host: `page:<session>:<page>`, `looks:<session>`, `md:<path>`, `work:<key>`. */
   id: string
@@ -52,6 +58,12 @@ export interface MadeRow {
   archived?: boolean
   private?: boolean
   open: MadeOpen
+  /** A page a master showed in its own transcript. */
+  shown?: true
+  /** What a shown page was about, one line: his message its turn answered, else the master's own first sentence. */
+  about?: string
+  /** The same title shown before, newest first: one row stands for them all. */
+  earlier?: MadeVersion[]
 }
 
 export interface MadeList {
@@ -114,10 +126,14 @@ export type ResourceEstimate = {
   filed: number
   failed: number
 }
+/** What an opened page of a master says with it: what it was about, whole, and the row of its thread it was shown at
+ *  (absent once the thread is gone). */
+export type ShownAt = { about?: string; at?: { sessionId: string; seq: number } }
 export type ResourceView =
-  | { html: string }
+  | ({ html: string } & ShownAt)
   // A run record: its page from the house kit, drawn by the host as a stored page the window shows by its usual URL.
-  | { page: { sessionId: string; pageId: string; title: string; kit: number } }
+  // Or a master's live page as its transcript draws it; `kit` 0 is a page written by hand.
+  | ({ page: { sessionId: string; pageId: string; title: string; kit: number } } & ShownAt)
   | { set: string }
   | { text: string }
   | { workspaceId: string; source: unknown }

@@ -60,11 +60,12 @@ export const newestFirst = (a: MadeRow, b: MadeRow): number => Number(!!b.pinned
 /** `<changedAt>|<id>` of the last row a page held. */
 export const cursorOf = (row: Pick<MadeRow, 'changedAt' | 'id' | 'pinned'>): string => `${row.pinned ? 'p' : ''}${row.changedAt}|${row.id}`
 
-/** Filter, count and page rows already newest first. `inside` says a row's own words hold the text. */
-export function pageOf(rows: readonly MadeRow[], params: Omit<MadeListParams, 'scope'>, inside?: (row: MadeRow) => boolean): MadeList {
+/** Filter, count and page rows already newest first. `inside` says a row's own words hold the text; `stack` puts rows
+ *  that are one thing under one, before they are counted. */
+export function pageOf(rows: readonly MadeRow[], params: Omit<MadeListParams, 'scope'>, inside?: (row: MadeRow) => boolean, stack: (rows: readonly MadeRow[]) => readonly MadeRow[] = (same) => same): MadeList {
   const text = params.text?.trim().toLowerCase()
   if (params.pinned !== undefined) rows = rows.filter((row) => !!row.pinned === params.pinned)
-  const named = text ? rows.filter((row) => row.title.toLowerCase().includes(text) || row.by.title.toLowerCase().includes(text) || !!inside?.(row)) : rows
+  const named = stack(text ? rows.filter((row) => row.title.toLowerCase().includes(text) || row.by.title.toLowerCase().includes(text) || !!inside?.(row)) : rows)
   const counts: MadeList['counts'] = {}
   for (const row of named) counts[row.kind] = (counts[row.kind] ?? 0) + 1
   const kinds = params.kind?.length ? new Set(params.kind) : null

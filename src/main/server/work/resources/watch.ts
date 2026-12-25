@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from 'node:fs'
+import { lstatSync, watch, type FSWatcher } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -55,6 +55,11 @@ export class FolderWatch {
       const id = store.db.prepare('SELECT id FROM resources WHERE at=? ORDER BY gone_at IS NULL DESC LIMIT 1').get(path)?.id
       const old = id ? store.get(String(id)) : undefined
       if (old && (old.house.key !== h.key || old.trash)) continue
+      // The file a row already holds, as it was: the folder was judged above, and nothing is read from it.
+      if (old) {
+        const same = lstatSync(path, { throwIfNoEntry: false })
+        if (same?.isFile() && same.nlink === 1 && same.mtimeMs === old.stamp) continue
+      }
       let info
       try {
         info = fenced(store.ctx, h, path, old?.row.private)

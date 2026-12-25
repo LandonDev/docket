@@ -20,6 +20,8 @@ import { resetWorkLog, setWorkLogShown } from "../../../lib/threads/workLog";
 import { faceOf, keepFace, NO_FACE } from "./faceMemory";
 import { bindMasterPage, bindRunPlan, bindSideFace, type SideFace } from "./faces";
 import { MasterPage } from "./MasterPage";
+import { PaneVisibilityContext } from "../../../hooks/paneVisibility";
+import { requestTranscriptJump, takeTranscriptJump } from "../../../lib/transcriptJump";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
 
 function Page({ masterId = "m1", toTranscript = 0 }: { masterId?: string; toTranscript?: number }) {
@@ -549,6 +551,26 @@ describe("the master page", () => {
     view.rerender(<Page toTranscript={4} />);
     expect(screen.getByTestId("transcript")).toBeTruthy();
     expect(screen.getByTestId("board")).toBeTruthy();
+  });
+
+  it("brings the transcript forward for a place in it asked for elsewhere, and waits while the page is covered", () => {
+    bind("resources", resources);
+    keepFace("w1", "m1", { open: true, face: "resources" });
+    const draw = (shown: boolean) => (
+      <PaneVisibilityContext.Provider value={shown}>
+        <Page />
+      </PaneVisibilityContext.Provider>
+    );
+    const view = render(draw(true));
+    act(() => requestTranscriptJump("another", 4));
+    expect(screen.getByTestId("resources")).toBeTruthy();
+    view.rerender(draw(false));
+    act(() => requestTranscriptJump("m1", 41));
+    expect(screen.getByTestId("resources")).toBeTruthy();
+    view.rerender(draw(true));
+    expect(screen.getByTestId("transcript")).toBeTruthy();
+    // The transcript takes the place itself.
+    expect(takeTranscriptJump("m1")?.seq).toBe(41);
   });
 
   it("puts two faces under one toggle, a mark on the one not in front, and keeps the face he left", () => {

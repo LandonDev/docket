@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MadeKind, MadeList } from "@shared/contract-resources-made";
+import type { HostFeature } from "@shared/capabilities";
 import { registry } from "../../../lib/connection";
 import { merge, sumCounts, type Ask, type Made } from "./model";
 
 /** The host feature a computer names when it answers `resources.made.list` (capabilities.ts HOST_FEATURES). */
 export const MADE_FEATURE = "resources.made";
+/** Whether a computer named a host feature when it last answered. */
+export const hasFeature = (environmentId: string, feature: HostFeature): boolean => registry.holds(environmentId) && !!registry.statusOf(environmentId)?.lastHello?.features?.includes(feature);
 const PAGE = 50;
 
 /** Why a computer gave no list: it did not answer, or it runs a Docket from before Resources. */

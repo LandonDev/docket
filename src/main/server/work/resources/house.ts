@@ -8,7 +8,7 @@ import type { MadeRow } from '@shared/contract-resources-made'
 import type { MadeSession } from '../../resources/today'
 import { builtInSector } from '@shared/work/ids'
 import { allLinks } from '../links/rows'
-import { sharedOf, within } from '../files/policy'
+import { sharedKey, sharedOf, within } from '../files/policy'
 import { cleanCommand } from '../../childPriority'
 
 export type Host = {
@@ -176,6 +176,23 @@ export function folderOf(ctx: Host, h: House, create = false) {
     if (!lstatSync(at).isDirectory() || realpathSync(at) !== at) throw new Error('A Resources folder cannot be a link.')
   }
   return at
+}
+
+/** Whether a house stands where it was and in no place others can open: `fenced`'s checks of the folder, which a
+ *  list asks once a house and not once a file. */
+export function houseStands(ctx: Host, h: House): boolean {
+  try {
+    folderOf(ctx, h)
+    return !sharedOf(ctx, { at: 'file', host: ctx.host, path: h.folder })
+  } catch {
+    return false
+  }
+}
+/** A file of a house that stands, by its own checks alone: a plain file, no link, by its own name. */
+export function plainIn(h: House, path: string): boolean {
+  if (!isAbsolute(path) || dirname(path) !== h.folder || resolve(path) !== path || basename(path).startsWith('.') || sharedKey(path)) return false
+  const info = lstatSync(path, { throwIfNoEntry: false })
+  return !!info?.isFile() && info.nlink === 1
 }
 
 export function fenced(ctx: Host, h: House, path: string, privateFile = false, create = false) {

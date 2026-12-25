@@ -964,7 +964,7 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
         const idx = d.byCall(e.callId);
         if (idx >= 0) {
           const b = d.at(idx);
-          if (b.doneTs === undefined) d.set(idx, { ...b, doneTs: row.ts });
+          if (b.doneTs === undefined) d.set(idx, { ...b, doneTs: row.ts, ...(!e.isError && output.includes("htmlRender") ? { pageSeq: row.seq } : {}) });
         }
       }
       break;

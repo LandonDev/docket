@@ -6,6 +6,8 @@ import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from ".
 import { cn } from "../../../lib/cn";
 import { BOARD_LIVE, DUR, EASE_OUT_CSS } from "../../../lib/ease";
 import { reducedMotion } from "../../../lib/motion";
+import { usePaneVisible } from "../../../hooks/paneVisibility";
+import { pendingTranscriptJump, subscribeTranscriptJump } from "../../../lib/transcriptJump";
 import { SwapIcon } from "../../../motion/IconSwap";
 import type { MasterPageProps } from "../../../lib/threads/masterFacesPort";
 import { NARROW_FOLD, SplitShell, useShellWidth } from "../../../surfaces/threads/SplitShell";
@@ -260,6 +262,20 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     setKept({ masterId, face: next });
     keepFace(workspaceId, masterId, next);
   }, [toTranscript, masterId, workspaceId]);
+  // So does a place in it asked for from elsewhere: a page opened in Resources, a search hit. It waits while another
+  // page covers this one.
+  const inView = usePaneVisible();
+  useEffect(() => {
+    if (!inView) return undefined;
+    const bring = () => {
+      if (!pendingTranscriptJump(masterId)) return;
+      const next: MasterFace = { open: true, face: "transcript" };
+      setKept({ masterId, face: next });
+      keepFace(workspaceId, masterId, next);
+    };
+    bring();
+    return subscribeTranscriptJump(bring);
+  }, [inView, masterId, workspaceId]);
   const bound = useBoundFaces();
   const { sign, sent } = useTranscriptSign(masterId);
   const stood = useStood(masterId);

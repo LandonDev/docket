@@ -4,6 +4,8 @@ const MB = 1024 * 1024
 export const FILE_BYTES = 25 * MB
 export const CALL_BYTES = 100 * MB
 export const PAGE_BYTES = 2 * MB
+/** A stored page: the publisher's 25 MB (htmlRender.ts) and what the host adds around it. */
+export const STORED_PAGE_BYTES = 28 * MB
 export const DAILY_BYTES = 500 * MB
 
 const day = () => new Date().toISOString().slice(0, 10)

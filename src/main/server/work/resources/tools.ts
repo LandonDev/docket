@@ -155,9 +155,10 @@ export async function resourceTool(store: Store, watch: FolderWatch, inputs: Too
   if (call.tool === 'resources_list') {
     const text = call.args.text?.toLowerCase()
     const inside = text ? store.find(text) : undefined
+    const stands = new Map<string, boolean>()
     return store
       .all()
-      .filter((r) => allowed(r) && madeFor(r) && (!text || r.row.title.toLowerCase().includes(text) || inside!.has(r.row.id)) && store.visible(r))
+      .filter((r) => allowed(r) && madeFor(r) && (!text || r.row.title.toLowerCase().includes(text) || inside!.has(r.row.id)) && store.visible(r, stands))
       .map(({ row: { id, title, kind, changedAt } }) => ({ id, title, kind, changedAt }))
   }
   const r = store.get(call.args.id)

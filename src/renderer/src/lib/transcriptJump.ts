@@ -93,15 +93,16 @@ export function pageTowardJump(jump: TranscriptJump, store: OlderReach): boolean
   return true;
 }
 
-/** The prose block that holds event row `seq`: a user row is its own block;
+/** The block that holds event row `seq`: the page whose answer it is, else the prose. A user row is its own block;
  *  an assistant stream's final row belongs to the block its first row began.
  *  So: the last user/assistant block born at or before `seq`. */
-export function blockForSeq<T extends { role: string; seq?: number }>(
+export function blockForSeq<T extends { role: string; seq?: number; pageSeq?: number }>(
   blocks: readonly T[],
   seq: number,
 ): T | null {
   let found: T | null = null;
   for (const block of blocks) {
+    if (block.pageSeq === seq) return block;
     if (block.seq === undefined) continue;
     if (block.role !== "user" && block.role !== "assistant") continue;
     if (block.seq > seq) break;

@@ -3,7 +3,7 @@
  * Every row and tile says its kind in its own words, at both widths the pane has (docs/agents/resources.md "What
  * counts"): the wide line and the narrow line are both in the DOM, one hidden by the pane's container query.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MadeRow } from "@shared/contract-resources-made";
 import { TooltipProvider } from "../../../components/ui/tooltip";
@@ -33,6 +33,18 @@ const ROWS: Made[] = [
   made("4", "document", "Release notes"),
   made("5", "file", "Budget.pdf"),
 ];
+
+const { request } = vi.hoisted(() => ({ request: vi.fn((): Promise<unknown> => new Promise(() => {})) }));
+vi.mock("../../../lib/connection", async (original) => {
+  const real = await original<typeof import("../../../lib/connection")>();
+  return { ...real, registry: Object.assign(Object.create(real.registry), { linkOf: () => ({ request }) }) };
+});
+class Still {
+  observe() {}
+  disconnect() {}
+  unobserve() {}
+}
+globalThis.ResizeObserver ??= Still as unknown as typeof ResizeObserver;
 
 const answer = { rows: ROWS as Made[], pending: false };
 vi.mock("./useMade", () => ({
@@ -78,6 +90,72 @@ describe("the kind on every row and tile", () => {
     expect(tile("Header sketches")[1]).toMatch(/^Pictures, /);
     expect(tile("Budget.pdf")[0]).toBe("File, Maker");
     expect(tile("Plan of record")[1]).toMatch(/^Board, /);
+  });
+});
+
+describe("a master's page", () => {
+  const at = (h: number) => new Date(new Date(now).setHours(h, 5, 0, 0)).getTime();
+  const master = { ...by, sessionId: "m", title: "Launch" };
+  const page = made("page:m:p3", "page", "Status", {
+    by: master,
+    shown: true,
+    about: "Where does it stand?",
+    filed: true,
+    madeAt: at(9),
+    changedAt: at(9),
+    earlier: [{ id: "page:m:p1", title: "Status", madeAt: at(8), changedAt: at(8), open: { at: "saved" }, shown: true, about: "What is left?" }],
+  });
+
+  it("says what it was about after its kind, and shows the earlier ones with one press", () => {
+    Object.assign(answer, { rows: [page] });
+    draw();
+    expect(linesOf("Status")).toEqual(expect.arrayContaining(["Page: Where does it stand?"]));
+    expect(screen.queryByText("What is left?")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1 earlier of Status" }));
+    fireEvent.click(screen.getByText("What is left?"));
+    expect(request).toHaveBeenCalledWith("resources.made.change", { act: "open", id: "page:m:p1" }, { retry: false });
+  });
+
+  it("draws the live page in its tile until its host has a picture of it, and earlier pages as tiles", () => {
+    keepView("test", "previews");
+    Object.assign(answer, { rows: [{ ...page, previews: { light: "data:image/svg+xml;base64,x", dark: "data:image/svg+xml;base64,x" } }] });
+    const view = draw();
+    expect(view.container.querySelector("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1 earlier of Status" }));
+    expect(screen.getByRole("button", { name: /^Status, Page: What is left\?, Launch, / })).toBeTruthy();
+    cleanup();
+    Object.assign(answer, { rows: [{ ...page, previews: { light: "data:image/png;base64,x", dark: "data:image/png;base64,x" } }] });
+    expect(draw().container.querySelectorAll("img")).toHaveLength(1);
+  });
+
+  it("opens live with its words, and goes to its place in the transcript with one press", async () => {
+    const about = "Where does it stand?\nAnd what is left?";
+    request.mockResolvedValue({ page: { sessionId: "m", pageId: "p3", title: "Status", kit: 0 }, about, at: { sessionId: "m", seq: 41 } });
+    Object.assign(answer, { rows: [page] });
+    const openThread = vi.fn();
+    render(
+      <TooltipProvider>
+        <Resources ports={{ openThread, identity: { wireHost: (env: string) => env + "-wire" } } as unknown as FramePorts} asks={[]} viewKey="test" />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByText("Status"));
+    await waitFor(() => expect(document.querySelector("[data-page-about]")?.textContent).toContain(about));
+    expect(document.querySelector("iframe")?.getAttribute("src")).toContain("p3");
+    fireEvent.click(screen.getByText("Show in transcript"));
+    await waitFor(() => expect(openThread).toHaveBeenCalledWith({ host: "local-wire", sessionId: "m" }, 41));
+    expect(document.querySelector("[data-page-about]")).toBeNull();
+  });
+
+  it("says the same words over its sealed copy once the live page is gone", async () => {
+    request.mockResolvedValue({ html: "<p>kept</p>", about: "Where does it stand?" });
+    Object.assign(answer, { rows: [page] });
+    draw();
+    fireEvent.click(screen.getByText("Status"));
+    await waitFor(() => expect(document.querySelector("[data-page-about]")?.textContent).toBe("Where does it stand?"));
+    expect(document.querySelector("iframe")?.getAttribute("sandbox")).toBe("");
+    expect(screen.queryByText("Show in transcript")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.querySelector("[data-page-about]")).toBeNull());
   });
 });
 

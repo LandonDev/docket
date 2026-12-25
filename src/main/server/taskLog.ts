@@ -85,7 +85,8 @@ export const handles = {
 /** The path lsof gives for one descriptor of this process, from its field output (`n<path>`). */
 function lsofPath(fd: number): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('lsof', ['-a', '-p', String(process.pid), '-d', String(fd), '-Fn'], { timeout: 3_000 }, (_err, stdout) => resolve(lsofName(String(stdout ?? ''))))
+    // By its own place on a Mac: a host started with a short PATH found none, and then no checked file could be read.
+    execFile('/usr/sbin/lsof', ['-a', '-p', String(process.pid), '-d', String(fd), '-Fn'], { timeout: 3_000 }, (_err, stdout) => resolve(lsofName(String(stdout ?? ''))))
   })
 }
 

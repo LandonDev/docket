@@ -6,7 +6,8 @@ import type { Made } from "./model";
 
 const { request, session, root, toast } = vi.hoisted(() => ({ request: vi.fn(), session: vi.fn(), root: vi.fn(), toast: vi.fn() }));
 vi.mock("../../../lib/tcserver/store", () => ({ useSessionMeta: session, useRootSessionMeta: root }));
-vi.mock("../../../lib/connection", () => ({ registry: { linkOf: () => ({ request }) } }));
+const features = vi.hoisted(() => ({ list: [] as string[] }));
+vi.mock("../../../lib/connection", () => ({ registry: { linkOf: () => ({ request }), holds: () => true, statusOf: () => ({ lastHello: { features: features.list } }) } }));
 vi.mock("../../../components/ui/toaster", () => ({ loadToast: async () => toast }));
 vi.mock("../../../lib/workErrorWords", () => ({ workErrorWords: () => "" }));
 vi.mock("../../../chrome/menuRows", () => ({
@@ -23,6 +24,7 @@ vi.mock("../../../chrome/menuRows", () => ({
   ),
 }));
 vi.mock("../../../chrome/Modal", () => ({
+  useModalClose: () => null,
   Modal: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ModalBody: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -60,6 +62,25 @@ it("offers Keep on any thread with a Resources and sends the page identity", asy
   root.mockReturnValue({ projectId: "p" });
   view.rerender(<Keep reference={reference} host="box" />);
   expect(view.container.textContent).not.toBe("");
+});
+it("offers no Keep on a master's own page, which is listed by itself, unless its host is from before that", () => {
+  const offered = () => {
+    const text = render(<Keep reference={reference} host="box" />).container.textContent;
+    cleanup();
+    return text;
+  };
+  root.mockImplementation(() => session());
+  session.mockReturnValue({ isMaster: true, workspaceId: "w" });
+  features.list = ["resources.made"];
+  expect(offered()).toBe("Keep");
+  features.list = ["resources.made", "resources.shown"];
+  expect(offered()).toBe("");
+  // Its worker's page, and its subagent's, are kept as before.
+  session.mockReturnValue({ masterId: "m", workspaceId: "w" });
+  expect(offered()).toBe("Keep");
+  session.mockReturnValue({ isMaster: true, parentId: "m", workspaceId: "w" });
+  expect(offered()).toBe("Keep");
+  features.list = [];
 });
 it("offers file actions only for filed rows and restores through the Undo action", async () => {
   const view = render(<RowActions row={{ ...row, filed: false }} />);

@@ -1,4 +1,4 @@
-import type { MadeKind, MadeList, MadeRow, MadeScope } from "@shared/contract-resources-made";
+import type { MadeKind, MadeList, MadeRow, MadeScope, MadeVersion } from "@shared/contract-resources-made";
 
 /**
  * The Resources list's model (docs/agents/resources.md): rows from every computer that holds a thread of the
@@ -33,6 +33,19 @@ export function kindFact(row: Pick<MadeRow, "kind" | "count">): string {
   const count = `${row.count.n} ${row.count.noun}`;
   const [noun, kind] = [row.count.noun.toLowerCase(), word.toLowerCase()];
   return noun.startsWith(kind) || kind.startsWith(noun) ? count : `${word}, ${count}`;
+}
+
+/** A row's second line where the pane is wide: a master's page says what it was about after its kind. */
+export const factLine = (row: Pick<MadeRow, "kind" | "count" | "about">): string => (row.about ? `${KIND_WORD[row.kind].one}: ${row.about}` : kindFact(row));
+
+/** An earlier page under a row's title, as a row of its own: the thread and the house are the row's. */
+export const versionRow = (row: Made, version: MadeVersion): Made => ({ ...row, previews: undefined, earlier: undefined, about: undefined, pinned: false, filed: false, ...version });
+
+/** The live page a master's row draws and opens, in its thread's own store. */
+export function livePage(row: Made): { sessionId: string; pageId: string } | null {
+  if (row.open.at === "page") return row.open;
+  const from = `page:${row.by.sessionId}:`;
+  return row.shown && row.id.startsWith(from) ? { sessionId: row.by.sessionId, pageId: row.id.slice(from.length) } : null;
 }
 
 const newest = (a: Made, b: Made): number => Number(!!b.pinned) - Number(!!a.pinned) || b.changedAt - a.changedAt || (a.environmentId + a.id < b.environmentId + b.id ? -1 : 1);
