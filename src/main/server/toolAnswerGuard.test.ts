@@ -46,6 +46,8 @@ const DOORS: Record<string, RegExp> = {
   'src/main/server/apptools.ts': /of repoTools\(opened\)\) \{[^}]*registerTool\(def\.name/,
   // Docket for another program: its text is the same data whole.
   'src/main/server/remote/mcp.ts': /content: \[\{ type: 'text', text: JSON\.stringify\(result, null, 2\) \}\],\s*structuredContent: result/,
+  // Before the bridge, for a harness that ends a long call: the bridge's answer as it is, or its own words alone.
+  'src/main/server/callHold.ts': /result: \{ content: \[\{ type: 'text', text \}\] \} \}/,
   // His own servers, relayed as they answer.
   'src/main/server/drivers/harness/ownServers.ts': /tools\/call/
 }

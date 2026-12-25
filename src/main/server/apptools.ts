@@ -5,6 +5,7 @@ import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt, type Workspa
 import { sisterMethodRefusal } from '@shared/sister'
 import { raiseStart } from '@shared/playbook/floor'
 import type { TaskBinding } from './work/links/task'
+import { CALL_HOLD_MS, type LateAnswer } from './callHold'
 import { isFenced, TRIAL_APP_TOOLS, trialMethodRefusal } from './modelTests/fence'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
@@ -624,11 +625,18 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
 export const asksThroughBridge = (provider: SessionMeta['provider']): boolean => provider === 'antigravity'
 
 /**
- * How long one ask_user_question call waits before it answers that he has not yet. agy ends an MCP call at 3 minutes
- * ("timed out after 3m0s", live 2026-12-10, `timeoutSeconds` on the session's server entry ignored), so a call returns
- * well before that and the model calls again, which picks up the same card (sessions.ts askQuestions).
+ * How long one ask_user_question call waits before it answers that he has not yet: agy ends an MCP call at its own limit
+ * (callHold.ts), so a call returns well before that and the model calls again, which picks up the same card
+ * (sessions.ts askQuestions).
  */
-export const ASK_HOLD_MS = 150_000
+export const ASK_HOLD_MS = CALL_HOLD_MS
+
+/** The answer of an app tool call that was let go of (callHold.ts), into its thread as a report: it wakes an idle one. */
+export function lateToolAnswer(sessionId: string, answer: LateAnswer): void {
+  const meta = registry?.get(sessionId)
+  if (!meta || meta.archived) return
+  registry!.deliverAgentReport(sessionId, { agentId: 'tool', title: answer.tool, status: answer.failed ? 'failed' : 'done', text: answer.text })
+}
 
 /** What the model reads when a call's hold ran out with the card still open. */
 export const ASK_STILL_OPEN =

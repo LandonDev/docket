@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import { COUNCIL, type Recipe } from '@shared/reviewRecipe'
+import { CALL_HOLD_MS } from '../callHold'
 import type { MergeBundle } from '../mergeBranch'
 import type { CanRunDeps } from './canRun'
 import { freeSeatId, requestRefusal, Reviews, SEAT_ID, seatIdBase, seatsAgain, workKindOf, type ReviewsDeps } from './engine'
@@ -392,6 +393,49 @@ describe('the reviews engine', () => {
     await flush()
     expect(r.reports).toHaveLength(1)
     expect(r.reports[0].text).toMatch(/^<review-report id="rv_[0-9a-f]+">\nPASSED round 1 on Opus 9\./)
+  })
+})
+
+describe("an Antigravity thread's review_request answers before agy ends the call (callHold.ts)", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => void vi.useRealTimers())
+  const oneSeat = { acts: { [OPUS]: 'hang' as Act }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } }
+
+  it('says where the review stands, a second call joins it, and its end is a report; a Claude thread waits on', async () => {
+    const r = rig(oneSeat)
+    const agy = { ...r.thread, provider: 'antigravity' } as SessionMeta
+    const first = r.engine.request(agy, {})
+    await flush()
+    vi.advanceTimersByTime(CALL_HOLD_MS)
+    expect(await first).toMatch(/^NOT REVIEWED YET: Council round 1, Opus reading.* End your turn now and it wakes you/)
+    const again = r.engine.request(agy, {})
+    await flush()
+    vi.advanceTimersByTime(CALL_HOLD_MS)
+    expect(await again).toMatch(/^NOT REVIEWED YET \(joined the review in flight\)/)
+    expect(r.created).toHaveLength(1)
+    let out: string | null = null
+    const claude = r.engine.request(r.thread, {}).then((x) => (out = x))
+    await flush()
+    vi.advanceTimersByTime(CALL_HOLD_MS * 10)
+    await flush()
+    expect(out).toBeNull()
+    expect(r.reports).toEqual([])
+    r.engine.report({ id: r.store.newestFor('T')!.rounds[0].seats[0].reviewerId! }, { score: 9, said: 'ok', findings: [] })
+    await claude
+    expect(out).toMatch(/PASSED round 1/)
+  })
+
+  it('with no call left waiting the end reports, to a master that asked for its thread too', async () => {
+    const r = rig(oneSeat)
+    const master = { ...r.thread, id: 'M', masterId: null, isMaster: true, provider: 'antigravity' } as unknown as SessionMeta
+    const asked = r.engine.request(master, { thread: 'T' })
+    await flush()
+    vi.advanceTimersByTime(CALL_HOLD_MS)
+    expect(await asked).toMatch(/^NOT REVIEWED YET/)
+    r.engine.report({ id: r.store.newestFor('T')!.rounds[0].seats[0].reviewerId! }, { score: 9, said: 'ok', findings: [] })
+    await flush()
+    expect(r.reports.map((x) => x.sessionId).sort()).toEqual(['M', 'T'])
+    expect(r.reports[0].text).toMatch(/^<review-report id="rv_[0-9a-f]+">\nPASSED round 1/)
   })
 })
 
