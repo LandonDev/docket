@@ -394,10 +394,20 @@ export class Ledger {
     const ids = this.db
       .prepare('SELECT master_id FROM batch_ledger WHERE workspace_key=? AND ended_at BETWEEN ? AND ? GROUP BY master_id ORDER BY MAX(ended_at) DESC')
       .all(workspaceKey, at - (opts.days ?? FACT_DAYS) * DAY, at) as { master_id: string }[]
-    return ids.map(({ master_id: masterId }) => this.masterEnd(masterId))
+    const threads = this.threadsOf(ids.map((r) => r.master_id))
+    return ids.map(({ master_id: masterId }) => this.masterEnd(masterId, threads.get(masterId) ?? 0))
   }
 
-  private masterEnd(masterId: string): MasterEnd {
+  /** Each master's root threads on this computer, in one walk: `sessions` has no index on `master_id`. A master with none has no entry. */
+  private threadsOf(masterIds: string[]): Map<string, number> {
+    if (!masterIds.length) return new Map()
+    const rows = this.db
+      .prepare('SELECT master_id, COUNT(*) AS n FROM sessions WHERE parent_id IS NULL AND master_id IN (SELECT value FROM json_each(?)) GROUP BY master_id')
+      .all(JSON.stringify(masterIds)) as { master_id: string; n: number }[]
+    return new Map(rows.map((r) => [r.master_id, Number(r.n)]))
+  }
+
+  private masterEnd(masterId: string, threads: number): MasterEnd {
     const raw = this.db.prepare('SELECT value FROM settings WHERE key=?').get(`batch:${masterId}`) as { value: string } | undefined
     let steps: string[] | null = null
     let finishedAt: number | null = null
@@ -429,7 +439,6 @@ export class Ledger {
         runs[name][r.status]++
       }
     }
-    const threads = Number((this.db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE master_id=? AND parent_id IS NULL').get(masterId) as { n: number }).n)
     return { masterId, steps, runs, threads, finishedAt }
   }
 
