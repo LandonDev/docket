@@ -324,6 +324,15 @@ describe('LimitStrip', () => {
     expect(detail(block).className).toContain('text-muted-foreground')
   })
 
+  it("holds the presses while the host is away, the link's words their tooltip", async () => {
+    await linked([stopped('a', { room: true }), stopped('b', { fallback: true })], { transport: 'offline' })
+    probe = mountProbe(<LimitStrip provider="claude" />)
+    await probe.act(flush)
+    const buttons = presses(probe.container)
+    expect(buttons.map((b) => [b.textContent, b.disabled])).toEqual([['Resume 1', true], ['Resume 1 as Opus', true]])
+    for (const b of buttons) expect(b.closest('[data-held]')).not.toBeNull()
+  })
+
   it('judges each press by the hosts of its own threads: one host away holds nothing another host can do', async () => {
     const link = await linked(
       [stopped('far', { room: true }, { environmentId: 'mac' }), stopped('near', { room: true }), stopped('opus', { fallback: true }, { environmentId: 'mac' })],

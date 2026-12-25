@@ -216,6 +216,16 @@ describe("a waiting question for a key that may not answer", () => {
     vi.spyOn(registry, "environment").mockReturnValue({ id: "env_box", name: "The box", routes: [], credentialRef: null });
   }
 
+  it("says who can in place of Skip and Continue, with no key caps", async () => {
+    await readKey();
+    const view = render(<QuestionCard question={meta([spec("Which?", ["A", "B"])])} />);
+    const actions = view.container.querySelector("[data-slot=question-actions]")!;
+    expect(actions.textContent).toBe("Answer from a computer that manages the box");
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Continue/ })).toBeNull();
+    expect(actions.querySelector("kbd")).toBeNull();
+  });
+
   it("keeps Back and Next on a set, Next turning the page with no pick", async () => {
     await readKey();
     const onAnswer = vi.fn();
