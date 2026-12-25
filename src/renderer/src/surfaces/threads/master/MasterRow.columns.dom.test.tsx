@@ -398,9 +398,9 @@ describe("a subagent's line with its host's time", () => {
     expect(line.querySelector("[data-agent-percent]")!.textContent).toBe("70% done");
     expect(line.querySelector("[data-bar]")!.getAttribute("data-fill")).toBe("done-most");
     expect(lineOf(c, "a2").querySelector("[data-bar]")!.getAttribute("data-fill")).toBe("done-low");
-    // The finish in the words the row's own finish is said in, on the clock column's right edge, in the line's size.
+    // The finish in the words the row's own finish is said in (its day too, past midnight), on the clock column's right edge, in the line's size.
     const due = line.querySelector("[data-agent-due]")!;
-    expect(due.textContent).toMatch(/^Done by \d{1,2}:\d{2} [AP]M$/);
+    expect(due.textContent).toMatch(/^Done by (?:\w{3} )?\d{1,2}:\d{2} [AP]M$/);
     expect(classes(due)).toEqual(expect.arrayContaining(["text-right", "text-xs", "tabular-nums"]));
     // Under 28rem: the title and the finish on the first line, the percent under the title on its edge, and no
     // third line for the cell that held what it does.

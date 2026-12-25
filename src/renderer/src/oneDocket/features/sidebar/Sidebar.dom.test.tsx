@@ -1392,7 +1392,10 @@ it("draws a master that is over with no fold: its last status and count under it
 });
 
 it("fills a bar by the percent the card prints, for a master's pass of unequal threads and for a thread's checklist", () => {
-  const forecast = { at: Date.now() + 600_000 } as ActivityRow["forecast"];
+  // Mid-afternoon: a finish past midnight says its day too.
+  const now = new Date(2026, 11, 7, 15, 0).getTime();
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const forecast = { at: now + 600_000 } as ActivityRow["forecast"];
   const master = row("Release", { isMaster: true, passFloor: 1_000, forecast, estimatedPercent: 37 });
   const under = (id: string, partial: Partial<ActivityRow>) => row(id, { master: master.ref, housed: true, createdAt: 2_000, ...partial });
   const { ports } = setup([

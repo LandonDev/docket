@@ -209,7 +209,7 @@ describe("the rail", () => {
     const list = root.querySelector('nav[aria-label="Main"] .overflow-y-auto')!;
     const labels = [...list.querySelectorAll("[data-rail-row] > button")].map((b) => b.textContent);
     // Masters sits under Inbox since D4 (3aa90c383, the Masters page); Load went into the Computers place in J1b.
-    expect(labels.slice(0, 9)).toEqual(["Search", "Inbox", "Masters", "Computers", "Mark all read", "Notes", "Chats", "Accounts", "Stats"]);
+    expect(labels.slice(0, 10)).toEqual(["Search", "Inbox", "Masters", "Computers", "Servers", "Mark all read", "Notes", "Chats", "Accounts", "Stats"]);
     // The landmark holds Search, Inbox and Notes too, so it is "Main" (read "Main navigation"), not "Workspaces".
     expect(root.querySelector("nav")!.getAttribute("aria-label")).toBe("Main");
     // No heading names the navigation or an Accounts group; two threads wait

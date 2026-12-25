@@ -244,7 +244,9 @@ describe("the strip above the composer", () => {
   });
 
   it("says nothing when the host has no time or cannot answer, asks for a subagent in its own view as for a thread, and never for a master", async () => {
-    const now = Date.now();
+    // Mid-afternoon: a finish past midnight says its day too.
+    const now = new Date(2026, 11, 7, 15, 0).getTime();
+    vi.spyOn(Date, "now").mockReturnValue(now);
     const none = host({ eta: null });
     render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
     await settle();

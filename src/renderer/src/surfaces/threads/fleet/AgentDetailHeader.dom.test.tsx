@@ -24,7 +24,9 @@ describe("AgentDetailHeader", () => {
   });
   it("a working agent with its host's time says when it is expected done and how far through it is, after the word", async () => {
     await threadFinishChunk.load();
-    const now = Date.now();
+    // Mid-afternoon: a finish past midnight says its day too.
+    const now = new Date(2026, 11, 7, 15, 0).getTime();
+    vi.spyOn(Date, "now").mockReturnValue(now);
     const eta = { at: now + 18 * 60_000, low: now, high: now + 40 * 60_000, asOf: now, basis: { from: "history" as const, samples: 9 }, progress: { worked: 30 * 60_000, total: 48 * 60_000, rate: 0 } };
     const { container } = render(<AgentDetailHeader meta={FLEET[0].meta} status={{ state: "working", detail: "Thinking", phrase: true }} parts={[]} eta={eta} />);
     const finish = container.querySelector<HTMLElement>("[data-slot=status-detail] [data-thread-finish]")!;
