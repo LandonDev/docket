@@ -446,6 +446,41 @@ describe('the reminder before a compaction', () => {
     }
   })
 
+  it('comes before the point the thread compacts at: a build and a master on 1M at 330k, his own chat at 700k', async () => {
+    await startThread()
+    running()
+    emit!({ type: 'context', tokens: 329_000, window: 1_000_000 })
+    await flush()
+    expect(whispers).toHaveLength(0)
+    emit!({ type: 'context', tokens: 330_000, window: 1_000_000 })
+    await flush()
+    expect(whispers).toHaveLength(1)
+    whispers.length = 0
+    const chat = await registry.create({ projectId: 'p1', threadType: 'chat', provider: 'claude' })
+    await registry.send(chat.id, 'hello')
+    await flush()
+    running()
+    emit!({ type: 'context', tokens: 699_000, window: 1_000_000 })
+    await flush()
+    expect(whispers).toHaveLength(0)
+    emit!({ type: 'context', tokens: 700_000, window: 1_000_000 })
+    await flush()
+    expect(whispers).toHaveLength(1)
+    // Made a master, the same kind of chat compacts at 400k: the reminder reads the row as it stands now.
+    const master = await registry.create({ projectId: 'p1', threadType: 'chat', provider: 'claude' })
+    registry.setMaster(master.id, true)
+    await registry.send(master.id, 'hello')
+    await flush()
+    running()
+    whispers.length = 0
+    emit!({ type: 'context', tokens: 329_000, window: 1_000_000 })
+    await flush()
+    expect(whispers).toHaveLength(0)
+    emit!({ type: 'context', tokens: 330_000, window: 1_000_000 })
+    await flush()
+    expect(whispers).toHaveLength(1)
+  })
+
   it('never fires within 15 minutes of an update_notes call', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {

@@ -1,5 +1,6 @@
 import { altOnly, modKey } from '../lib/keys'
 import { isCompactCommand, isQueuedCommand } from '@shared/compactCommand'
+import { claudeCompactCeiling } from '@shared/compaction'
 import { composerOnScreen } from '../lib/shownSubagent'
 import { registry } from '../lib/connection'
 import { environmentOfCwd, hostOfCwd } from '../lib/tcserver/projects'
@@ -231,6 +232,7 @@ const DRAFT_SAVE_DELAY_MS = 300
 
 const metaEnvironment = (meta: SessionMeta): string => meta.environmentId
 const metaProvider = (meta: SessionMeta): string => meta.provider
+const metaCeiling = (meta: SessionMeta): number | undefined => (meta.provider === 'claude' ? claudeCompactCeiling(meta) : undefined)
 const metaWaiting = (meta: SessionMeta): boolean => meta.status === 'waiting'
 
 export function Composer({
@@ -375,10 +377,11 @@ export function Composer({
   const live = trigger && dismissed !== `${trigger.mode}:${trigger.start}` ? trigger : null
   const commandOpen = live?.mode === 'command'
   const mentionOpen = live?.mode === 'file'
-  // Three values of the thread's meta, each a primitive: a meta push that moves anything else renders nothing here.
+  // Values of the thread's meta, each a primitive: a meta push that moves anything else renders nothing here.
   const metaEnvironmentId = useSessionMetaValue(sessionId, metaEnvironment)
   const threadProvider = useSessionMetaValue(sessionId, metaProvider)
   const compactable = useSessionMetaValue(sessionId, canCompact) ?? false
+  const ceiling = useSessionMetaValue(sessionId, metaCeiling)
   const isMaster = useSessionMetaValue(sessionId, metaIsMaster) === true
   useEffect(() => {
     if (isMaster) preloadWhenIdle(talkChunk)
@@ -1125,6 +1128,7 @@ export function Composer({
       compacting={compacting}
       compactedAt={lastCompacted}
       harness={harness}
+      ceiling={ceiling}
       tokens={work}
       compact={compactOffer}
       finalFocus={fieldTarget}
@@ -1132,7 +1136,7 @@ export function Composer({
   ) : null
   // Compact in one press past 30%: now at rest, mid-turn queued as the command (as a typed /compact is), and the
   // queued one taken back; the meter's popover offers the same.
-  const compactNow = sessionId ? <CompactNow usage={context} compacting={compacting} offer={compactOffer} /> : null
+  const compactNow = sessionId ? <CompactNow usage={context} compacting={compacting} offer={compactOffer} ceiling={ceiling} /> : null
 
   // From what is picked now, so two presses in one breath both land.
   const toggleAlso = useCallback((id: string, on: boolean) => setAlsoTo((was) => (on ? [...was.filter((p) => p !== id), id] : was.filter((p) => p !== id))), [])

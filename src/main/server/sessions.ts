@@ -19,6 +19,7 @@ import { addonTitle } from '@shared/addonNames'
 import { contextThrashRow, isThrashing, recentCompactions } from '@shared/contextThrash'
 import { isStopEcho, steersToAnswer, type HeldSteer } from './stopSteer'
 import { COMPACT_COMMAND, isCompactCommand, isQueuedCommand } from '@shared/compactCommand'
+import { claudeCompactCeiling, COMPACT_SHARE } from '@shared/compaction'
 import { forwardForHarness, materialLineOf } from '@shared/forward'
 import {
   isCommitCall,
@@ -13320,9 +13321,13 @@ export class SessionRegistry {
 
   /** The context meter moved: once per window, near the compaction point,
    *  the thread is told to write its notes while the window still holds
-   *  what they should say. Below half the window counts as a fresh window. */
-  private checkNotesReminder(sessionId: string, tokens: number, window: number | null): void {
-    if (!window || window <= 0) return
+   *  what they should say. Below half the window counts as a fresh window.
+   *  A Claude thread that compacts at its ceiling is measured by the window
+   *  that ceiling is the point of (400k is 85% of 471k). */
+  private checkNotesReminder(sessionId: string, tokens: number, reported: number | null): void {
+    if (!reported || reported <= 0) return
+    const thread = this.row(sessionId)
+    const window = thread?.provider === 'claude' ? Math.min(reported, claudeCompactCeiling(thread) / COMPACT_SHARE) : reported
     if (tokens < window * NOTES_REMINDER_RESET_FRACTION) {
       this.notesReminded.delete(sessionId)
       return
@@ -13336,7 +13341,7 @@ export class SessionRegistry {
     this.notesReminded.add(sessionId)
     this.lastNotesReminderAt.set(sessionId, now)
     // agy's whisper is a steer: nothing compacts it by itself, so the reminder waits for his next message there.
-    if (this.store.getSession(sessionId)?.provider === 'antigravity') this.holdNotice(sessionId, NOTES_REMINDER_CONTEXT)
+    if (thread?.provider === 'antigravity') this.holdNotice(sessionId, NOTES_REMINDER_CONTEXT)
     else this.whisper(sessionId, NOTES_REMINDER_CONTEXT)
   }
 

@@ -1,3 +1,4 @@
+import { CLAUDE_COMPACT_CEILING } from "@shared/compaction";
 import type { SisterMeter, SisterView } from "@shared/contract-sister";
 import { SISTER_PROVIDERS, type SisterPick } from "@shared/sister";
 import { useState } from "react";
@@ -160,7 +161,7 @@ export function SisterOptions({
     <ComposerBar
       harness="claude"
       mode={<ComposerBarWords icon={<Lock />} words="Answers only" />}
-      compact={<CompactNow usage={usage} compacting={meter?.compacting} offer={offer} />}
+      compact={<CompactNow usage={usage} compacting={meter?.compacting} offer={offer} ceiling={CLAUDE_COMPACT_CEILING} />}
       context={
         <ContextMeter
           sessionId={sisterContextKey(environmentId, masterId)}
@@ -171,6 +172,7 @@ export function SisterOptions({
           compacting={meter?.compacting}
           compactedAt={meter?.compactedAt}
           harness="claude"
+          ceiling={CLAUDE_COMPACT_CEILING}
           compact={offer}
           finalFocus={finalFocus}
         />

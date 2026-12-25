@@ -1,6 +1,6 @@
 import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it } from 'vitest'
-import { claudeCompactWindow, claudeWindow } from '@shared/compaction'
+import { CLAUDE_COMPACT_CEILING, claudeCompactWindow, claudeWindow } from '@shared/compaction'
 import { claudeExtraArgs } from '../drivers/claude'
 import { sisterClaudeOptions, sisterHook } from './harness'
 
@@ -47,13 +47,13 @@ describe('sisterClaudeOptions', () => {
     expect(settings.autoCompactEnabled).toBe(true)
   })
 
-  it("keeps the thread's own compaction point, so she compacts by the rule every thread does", () => {
+  it("keeps the compaction point the driver gave her, 400k of a 1M window as her master's", () => {
     for (const context1m of [false, true]) {
-      const built = claudeExtraArgs({ model: 'claude-fable-5-2', context1m })
+      const built = claudeExtraArgs({ model: 'claude-fable-5-2', context1m, threadType: 'chat', sister: true })
       const o = sisterClaudeOptions({ ...dirty(), extraArgs: built }, server, 'p')
       const settings = JSON.parse(o.extraArgs!.settings as string) as Record<string, unknown>
       expect(settings.autoCompactEnabled).toBe(true)
-      expect(settings.autoCompactWindow).toBe(claudeCompactWindow(claudeWindow({ model: 'claude-fable-5-2', context1m })))
+      expect(settings.autoCompactWindow).toBe(claudeCompactWindow(claudeWindow({ model: 'claude-fable-5-2', context1m }), CLAUDE_COMPACT_CEILING))
     }
   })
 

@@ -169,8 +169,9 @@ it, with a thread's own parts and words.
   could not start has no call to answer, so the host writes a `compaction` row of phase `failed` with the reason
   into her own log and her page shows it; so does one whose turn failed before any compaction row said how it
   ended (`sayCompactFailed`).
-- **By itself.** She compacts at the point every Claude thread does (shared/compaction.ts): her options keep the
-  driver's `autoCompactEnabled` and `autoCompactWindow` (harness.test.ts), 157K of a 200k window and 850K of 1M.
+- **By itself.** She compacts at the point her master does (shared/compaction.ts): her options keep the driver's
+  `autoCompactEnabled` and `autoCompactWindow` (harness.test.ts), 157K of a 200k window and 400K of 1M. Her row reads
+  as a chat he opened, which compacts at 850K, so the driver says she is a sister (`ThreadOrigin.sister`).
 - **The result** is her session's own `compaction` rows, folded onto the exchange they fall in or follow
   (`SisterExchange.compactions`, sister/answers.ts): a turn that begins after her answer ended, with no question
   of his, is no answer, so its end, its error (said on the compaction's row) and his Stop of it never move the
