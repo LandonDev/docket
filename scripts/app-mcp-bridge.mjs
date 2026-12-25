@@ -328,7 +328,7 @@ export const TOOLS = [
   {
     name: 'app_start_thread',
     description:
-      'Create a new thread and send its first message — it starts working at once, visibly. Use ONLY when the user asked for a handoff or agreed to one.',
+      'Create a new thread and send its first message — it starts working at once, visibly. For what the user asked for or approved: a handoff, or a worker they want started, one call each.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -379,11 +379,11 @@ export const TOOLS = [
       required: ['threadType', 'provider', 'firstMessage']
     }
   },
-  // ── subagents: the ONLY way to run another model on a subtask ──────
+  // ── subagents: a helper of the thread's own ────────────────────────
   {
     name: 'spawn_agent',
     description:
-      'Spawn a subagent session (any provider/model, freely mixed) and send it its task — the ONLY way to run another model; NEVER shell out to `claude`/`codex exec`/`cursor-agent`. The agent works asynchronously as a visible session; use wait_for_agent to collect its result. To fan out, pass `agents` (up to 16 entries, each with its own task) instead of `task`: one call starts the whole batch and returns every agent id; top-level fields are defaults each entry may override. Give each agent a `title` of 3 to 6 plain words: the person sees it by that name.',
+      'Spawn a subagent (any provider/model), a helper you choose for your own work, and send it its task. A worker the person asks for is a thread (app_start_thread), unless they say subagent or want a change reviewed. NEVER shell out to `claude`/`codex exec`/`cursor-agent`. The agent works asynchronously as a visible session; use wait_for_agent to collect its result. To fan out, pass `agents` (up to 16 entries, each with its own task) instead of `task`: one call starts the batch and returns every agent id; top-level fields are defaults each entry may override. Give each agent a `title` of 3 to 6 plain words: the person sees it by that name.',
     inputSchema: {
       type: 'object',
       properties: {

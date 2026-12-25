@@ -2682,7 +2682,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       ),
       rareTool(tool(
         'app_start_thread',
-        "Start a visible thread ONLY for a handoff the user requested or approved. Any catalog model, independent of subagent policy.",
+        "Start a thread the person asked for or approved: a handoff, or a worker they want started, one call each. Any catalog model, independent of subagent policy.",
         {
           ...(sessionScopeOf(session) === 'work' && master && registry && hasLinks(registry, session) ? {
             linkedTask: LinkedTaskSchema.optional().describe('Only for a master in the job itself. Use the chosen workspace and host. Repeat the same operation to check it.')

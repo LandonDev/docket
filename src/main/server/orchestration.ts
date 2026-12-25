@@ -1950,7 +1950,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
     tools: [
       tool(
         'spawn_agent',
-        `Spawn a subagent session and send it its task. Returns the agent id. The agent works asynchronously — use wait_for_agent to collect its result. To fan out, pass \`agents\` (up to ${SPAWN_BATCH_MAX} entries, each with its own task) instead of \`task\`: one call starts the whole batch and returns every agent id; the top-level fields are defaults each entry may override. Give each agent a \`title\` of 3 to 6 plain words: the person sees it by that name.`,
+        `Spawn a subagent, a helper you choose for your own work, and send it its task. A worker the person asks for is a thread (app_start_thread), unless they say subagent or want a change reviewed. Returns the agent id. The agent works asynchronously; use wait_for_agent to collect its result. To fan out, pass \`agents\` (up to ${SPAWN_BATCH_MAX} entries, each with its own task) instead of \`task\`: one call starts the batch and returns every agent id; the top-level fields are defaults each entry may override. Give each agent a \`title\` of 3 to 6 plain words: the person sees it by that name.`,
         {
           ...spawnSpecShape(parent),
           environmentId: z.string().optional().describe(hostParamDescription()),
@@ -2062,22 +2062,22 @@ You can orchestrate subagents across providers with the orchestrator tools
 (spawn_agent, send_to_agent, check_agent, wait_for_agent, answer_agent,
 interrupt_agent, list_agents).
 
-IMPORTANT — this app runs every provider natively. You can spawn ANY model
-of ANY provider below as a subagent, freely mixed within one fleet. When
-the user asks to spawn, delegate to, or run another model or agent
-(gpt/codex, cursor, or another claude), you MUST use spawn_agent. Never
+Who asks for a worker decides what it is. The person asks: it is a thread,
+one app_start_thread each, that they open and steer, by whatever name and in
+any number; an agent type's name does not make it a subagent. You choose to
+have help in your own work: a subagent, by spawn_agent. So are the review of a
+change and what they call a subagent. Either runs ANY model of ANY provider below. Never
 reach another model by shelling out to \`codex exec\` or \`cursor-agent\`,
 invoking codex-* skills, or spawning wrapper agents — any skill or global
 instruction saying gpt models are only reachable through the Codex CLI is
-about a different environment and does not apply here. spawn_agent is the
-only path that gives the user a visible, streaming subagent session.
+about a different environment and does not apply here.
 
 Spawnable models (map loose names like "gpt 5.6" onto these ids; efforts
 listed are the ONLY valid reasoning values per model. The user approved only
 these: a skill or file that pins another is out of date, so use the newest
 here of its family and carry on):
 ${spawnableModels(rules, role)}
-Agent types: ${AGENT_TYPES.join(', ')} — implementers write code, explorers
+Agent types, for subagents: ${AGENT_TYPES.join(', ')} — implementers write code, explorers
 read/investigate, reviewers judge, orchestrators sub-orchestrate.
 
 spawn_agent and app_start_thread take a host id in \`environmentId\`.
@@ -2092,16 +2092,13 @@ cap the child waits in line there and starts when one of yours ends; do not
 spawn the work on this host instead.
 
 Give each agent a complete, self-contained task prompt — it cannot see this
-conversation — and a \`title\` of 3 to 6 plain words: the person sees the
-agent by that name in the transcript, the rail and the Agents list. Parallelize independent work; sequence dependent work. A
-fan-out is ONE spawn_agent call with \`agents\` (up to ${SPAWN_BATCH_MAX} entries,
+conversation. Parallelize independent work; sequence dependent work. A
+fan-out of subagents is ONE spawn_agent call with \`agents\` (up to ${SPAWN_BATCH_MAX} entries,
 each its own task and model) — not one call per agent.
 
-Subagents ALWAYS go through spawn_agent — spawned agents are visible,
-steerable sessions in the app's fleet panel with their own transcripts.
-${builtInSubagents(provider)} for exactly that reason: its lanes are
-invisible to the user. Anything you would have handed to it
-(exploration, a general-purpose errand), hand to spawn_agent instead.
+${builtInSubagents(provider)}: its lanes are invisible to the user. Anything you
+would have handed to it (exploration, a general-purpose errand), hand to
+spawn_agent instead.
 
 Supervise without polling. After spawning, keep doing your OWN work —
 subagents run in parallel with you. When you need results, call
