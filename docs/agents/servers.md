@@ -175,7 +175,7 @@ service.ts), so a newer Docket drives an older service.
 - Raise `SERVICE_PROTOCOL` only when a frame changes its meaning, and keep `SERVICE_PROTOCOL_MIN` at least two
   published releases back. A new method, field or push needs no raise: name it in `SERVICE_FEATURES`.
 - **A full update of a PC ends its sessions.** Windows cannot replace a program that runs, so the installer stops the
-  service first. A code-only update does not. On a Mac the update ends the service too: ShipIt lists every running
+  service first; the next Docket starts it, and the kept keys open. A PC takes no code-only update. On a Mac the update ends the service too: ShipIt lists every running
   program of the bundle, this one among them, and waits for each to end; one that comes up while it installs stops the
   install (read in its source, not run). So the service cannot live through it.
 - A server with `tmux` can keep a terminal through anything (`tmux: true` at open): the service attaches to it again.
@@ -394,7 +394,8 @@ it, so a thread's shell reaches none of them on Docket's own port.
   `sudo` started ends too. Where nothing says it ended, as with a program in a session of its own (`setsid`), the row, the
   console and the thread are told it may still run (`MAY_RUN`).
 - **The folder a command starts in** (`folder`, else the server's `startIn`) is a `cd` before it, quoted for the shell
-  there: sh, bash, zsh and fish alike, or Windows' cmd or PowerShell (`engine/quote.ts`).
+  there: sh, bash, zsh and fish alike, or Windows' cmd or PowerShell (`engine/quote.ts`). `/C:/x` is `C:/x`. cmd reads one
+  line alone, so a command of several is refused there.
 - **What a server is** (`facts`) is read at its first connection and once a day.
 - **An ask is for one machine.** When a server is pointed elsewhere or removed, every ask that touches it is answered no,
   so what he was shown for one machine never runs on another. The same act asked twice is one ask; a thread may leave
@@ -622,8 +623,14 @@ kept. The server's shared connection proves nothing: it was opened before.
 log, ssh2's debug lines, the console, each push, record, answer and error for the keys, the password and the
 passphrase, as they are, in base64 and in hex. It found the leaks put in on purpose, one in the database, one in an error.
 
-**Not proved:** the Keychain and DPAPI themselves, which the tests replace with a stand-in. The first real run on a Mac
-and a PC must show that a key survives a restart and an update.
+**The Keychain and DPAPI themselves** are a stand-in in the tests. On a real Windows 11 (releases 1.0.570 and 1.0.571) a
+key signed in after a reboot, after the installer run by hand and after the app's own update; DPAPI opened it for its
+own user and for no other. MACKEYS
+
+**The first start on Windows** makes the key that seals the others, ends with code 75 and is started again at once:
+Chromium writes that key to the disk only ten seconds later or at the end, and a service killed before then lost every
+key kept so far. Until it is there nothing is kept. Docket's own sealed settings may have the same first ten seconds: not
+looked at.
 
 #### If the box is lost
 
@@ -877,7 +884,10 @@ writes it. Done, and proved with two hosts, two real services and a real sshd in
   same code, untried;
 - drag from Finder or Explorer and the save dialog are the screen's (8): it names `{at: 'computer', env, file}` with the
   window's own computer. A phone, or a browser with no Docket under it, has no such end;
-- Windows servers were not tried on Windows: a test holds a Linux one to SFTP alone, which is what they get. No
+- Windows servers were tried on Windows 11 with its own OpenSSH 9.5: sign-in, keys, terminals, files, a 300 MB copy cut
+  twice each way, a web port. To one, a name Windows forbids or a path past 259 letters (247 for a folder) is refused, or
+  left out of a folder and named; two names that differ in case alone end the copy before it starts. What comes from a
+  Windows disk goes to a server as 0755 and 0644, since Windows names no such rights. No
   symlinks are made there, and `cp`, `find`, hashes and a change of owner are not used;
 - a folder a computer had half taken goes on by names and hashes, which reads what it has once.
 
@@ -1249,8 +1259,12 @@ page, in a thread's server pane while he opens something there, and above the co
 on; that thread is marked and he gets its notice (`signInAsk`, `threadsOn`). What he types is written nowhere.
 
 **Windows** (`each.ts`): its `ssh` cannot share a connection. Each terminal, command, SFTP session and forward is a
-process that signs in for itself, and one more says the line is up. So a new terminal costs a whole sign-in, a terminal's size is
-set by `stty` over a second one, and nobody is asked for a passphrase. The host key is read from ssh's own log, whole lines
+process that signs in for itself, and one more says the line is up. So a new terminal costs a whole sign-in (0.4 s to a
+Linux server, 1.5 s to a Windows one), a terminal's size is set by `stty` over a second one, and nobody is asked for a
+passphrase. A Windows server's terminal gets its first size by `mode con` and keeps it. Windows' ssh locks its log while
+it runs, so its words are read as they come; its pipes are `overlapped`, without which a big download all but stops. It
+passes no signal on: Stop ends a command by its process number, but on a Windows server reached this way the program may
+go on, and the run says so. The host key is read from ssh's own log, whole lines
 that begin with its mark alone, since a server's greeting stands in that log too. `limits.apart` runs this way on a Mac or Linux.
 
 **Import.** The host of the computer he picks reads the config (its service may not), on his press alone; home asks
@@ -1295,7 +1309,9 @@ lent key and a lasting link, and the walk in the built app.
 
 **Only a Mac can show:** a real USB key with Homebrew's `ssh`, a key in the Secure Enclave, the Keychain's saved
 passphrases, macOS's own ssh-agent, and an import between a real Mac and the box (two services in one process stand for
-them). **Only Windows:** its own `ssh`. A smart card was never tried.
+them). **Windows' own `ssh`** was tried on Windows 11: sign-in, commands, terminals, files both ways, an import from a
+made-up config, and a server that names the known key in its greeting and shows another, refused. Not tried there: a
+security key, a certificate, a passphrase. A smart card was never tried.
 
 **Not built:** the phone shows no sign-in card. Installing a key proves it by ssh2 alone (`keys/prove.ts`), so on a
 server ssh2 cannot speak to it fails and is undone.
