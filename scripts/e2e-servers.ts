@@ -457,11 +457,11 @@ async function main(): Promise<void> {
     await wait('its answer', 15_000, async () => (await words(terminalId)).split('I am ready').length > 2)
   }
   const press = async (name: string): Promise<void> => him.w.clickOn(him.row(id[name]!))
-  const front = async (): Promise<string> => {
+  const front = async (of = him): Promise<string> => {
     let held: string | null = null
-    await wait('the shell in front', 30_000, async () => (held = await him.w.eval<string | null>(`(() => { const l = JSON.parse(localStorage.getItem('docket.servers.layout') ?? '{}'); const t = l.tabs?.find((t) => t.id === l.active); return t?.columns?.flatMap((c) => c.panes).find((p) => p.id === t.focus)?.terminalId ?? null })()`)))
+    await wait('the shell in front', 30_000, async () => (held = await of.w.eval<string | null>(`(() => { const l = JSON.parse(localStorage.getItem('docket.servers.layout') ?? '{}'); const t = l.tabs?.find((t) => t.id === l.active); return t?.columns?.flatMap((c) => c.panes).find((p) => p.id === t.focus)?.terminalId ?? null })()`)))
     // his keys go to it once it has the caret
-    await wait('the caret in it', 10_000, () => him.w.eval<boolean>(`!!document.activeElement?.closest('.docket-terminal')`))
+    await wait('the caret in it', 10_000, () => of.w.eval<boolean>(`!!document.activeElement?.closest('.docket-terminal')`))
     return held!
   }
 
@@ -755,12 +755,14 @@ async function main(): Promise<void> {
     const her = await Seat.at(pc)
     await him.toPage()
     await press('web-1')
-    const shell = await front()
+    await front()
     await her.toPage()
     await her.w.clickOn(her.row(id['web-1']!))
     await wait('the shell on the second', 30_000, () => her.w.eval<boolean>(`!!document.querySelector('.xterm-screen')`))
     await sleep(1_200)
     const count = (await open()).length
+    // with two shells on that server it is the newest one
+    const shell = await front(her)
     await her.shot('29-second')
     // one window has the keyboard at a time: the other watches until he takes it over
     await her.press('Take over')
@@ -770,6 +772,7 @@ async function main(): Promise<void> {
     await wait('it in the one shell', 15_000, async () => (await words(shell)).split('typed-on-the-second').length > 2)
     check('the second computer opened the same shell, and typed in it', (await open()).length === count)
     await him.shot('30-first-sees-it')
+    // his own pane of it, where he has two shells of that server side by side
     await him.press('Take over')
     await sleep(600)
     await him.type('echo and-on-the-first')
