@@ -406,6 +406,76 @@ describe('GitHub gh bridge', () => {
     })
   })
 
+  describe('the two halves of a PR diff', () => {
+    const META = JSON.stringify({ additions: 1, deletions: 0, files: [{ path: 'a.ts', additions: 1, deletions: 0 }] })
+    type Half = { resolve: (stdout: string) => void; reject: (stderr: string) => void }
+    let halves: Partial<Record<'view' | 'diff', Half>>
+    let unhandled: unknown[]
+    const onUnhandled = (reason: unknown): void => void unhandled.push(reason)
+    /** Node reports an unhandled rejection after the microtasks drain. */
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5))
+
+    beforeEach(() => {
+      halves = {}
+      unhandled = []
+      process.on('unhandledRejection', onUnhandled)
+      mocks.execFile.mockImplementation((_program: string, args: string[]) => {
+        if (args[0] === '-lic') return Promise.resolve({ stdout: shellPath, stderr: '' })
+        return new Promise((resolve, reject) => {
+          halves[args[1] as 'view' | 'diff'] = {
+            resolve: (stdout) => resolve({ stdout, stderr: '' }),
+            reject: (stderr) => reject(Object.assign(failure(), { stdout: '', stderr }))
+          }
+        })
+      })
+    })
+
+    afterEach(async () => {
+      await settle()
+      process.off('unhandledRejection', onUnhandled)
+      expect(unhandled).toEqual([])
+    })
+
+    /** Ask for the diff and wait until both children run, neither ended. */
+    async function start(): Promise<{ answer: Promise<unknown>; view: Half; diff: Half }> {
+      // An error comes back as its message, so the test's own promise never counts as unhandled.
+      const answer = github.githubPrDiff('/repo', 7).catch((err: Error) => err.message)
+      await vi.waitFor(() => expect(Object.keys(halves).sort()).toEqual(['diff', 'view']))
+      return { answer, view: halves.view!, diff: halves.diff! }
+    }
+
+    it('starts both before either ends and joins them in either order', async () => {
+      const { answer, view, diff } = await start()
+      diff.resolve('diff --git a/a.ts b/a.ts\n')
+      await settle()
+      view.resolve(META)
+      await expect(answer).resolves.toMatchObject({ additions: 1, patch: 'diff --git a/a.ts b/a.ts', truncated: false })
+    })
+
+    it('shows the file list failure while the patch still runs, whatever the patch does after', async () => {
+      const { answer, view, diff } = await start()
+      view.reject('no such pull request')
+      await expect(answer).resolves.toBe('no such pull request')
+      diff.reject('patch failed late')
+    })
+
+    it('shows the patch failure once the file list is in', async () => {
+      const { answer, view, diff } = await start()
+      diff.reject('patch too large')
+      await settle()
+      view.resolve(META)
+      await expect(answer).resolves.toBe('patch too large')
+    })
+
+    it('shows the file list failure when both fail, even when the patch fails first', async () => {
+      const { answer, view, diff } = await start()
+      diff.reject('patch failed')
+      await settle()
+      view.reject('no such pull request')
+      await expect(answer).resolves.toBe('no such pull request')
+    })
+  })
+
   it('finds the open PR for the current branch and surfaces gh failures', async () => {
     queue(
       {

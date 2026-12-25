@@ -817,10 +817,12 @@ function parsePrDiffMeta(output: string): GitHubPrDiff {
 export async function githubPrDiff(cwd: string, number: number): Promise<GitHubPrDiff> {
   if (!Number.isSafeInteger(number) || number <= 0) throw new Error('Invalid pull request number')
   const numberText = number.toString()
-  const meta = parsePrDiffMeta(
-    await ghRun(cwd, ['pr', 'view', numberText, '--json', 'files,additions,deletions'])
-  )
-  const patch = await ghRun(cwd, ['pr', 'diff', numberText], true)
+  // Both at once, the file list awaited first: when both fail, its error is the one shown.
+  const metaOutput = ghRun(cwd, ['pr', 'view', numberText, '--json', 'files,additions,deletions'])
+  const patchOutput = ghRun(cwd, ['pr', 'diff', numberText], true)
+  patchOutput.catch(() => undefined) // Handled here in case the file list fails before it is awaited.
+  const meta = parsePrDiffMeta(await metaOutput)
+  const patch = await patchOutput
   if (Buffer.byteLength(patch) > MAX_PR_DIFF_BYTES) {
     meta.truncated = true
   } else {
