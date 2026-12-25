@@ -358,7 +358,7 @@ the set the computer last confirmed on a refusal.
   the dialog (its line: "A batch's builds go to the first with room, a Mac thread to the first Mac online."). With no
   order of his own the row lists the order the app uses (`hosts.get`'s `defaultOrder`, placement.ts), never the
   names' order. Balance across my computers (`defaults.balance`, `hosts.balance`), a switch, on until he turns it off,
-  "A batch's builds start on the first computer with room." (several-computers.md "Placement by load"); each row
+  "A batch's builds and research start on the first computer with room." (several-computers.md "Placement by load"); each row
   writes only what it changed, laid on the newest set, so a change made while another saves undoes nothing; Releases run on (`defaults.releaseMac`, with a Mac to choose), a select of "Any Mac" and the Macs. A key
   that may not write them reads the words alone; the box out of reach holds both
   ([several-computers.md](several-computers.md) "The order of computers"). When both of the page's reads fail, one line (`ReadFailure`) says so, naming the

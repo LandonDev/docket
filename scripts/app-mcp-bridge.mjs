@@ -196,7 +196,7 @@ const CITE_TOOL_PARAMS = {
 const HOST_PARAM = {
   type: 'string',
   description:
-    "Which host runs it: omit for this machine (app_start_thread then places a batch's build thread by load); `here` keeps it on this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, or a host's environment id. Use a Mac host for Xcode, the simulator, Mac apps or files on the Mac: the thread runs there, shown under This Mac, and its agent id comes back as `<host>:<id>`."
+    "Which host runs it: omit for this machine (app_start_thread then places a batch's build or research by load); `here` keeps it on this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, or a host's environment id. Use a Mac host for Xcode, the simulator, Mac apps or files on the Mac: the thread runs there, shown under This Mac, and its agent id comes back as `<host>:<id>`."
 }
 
 /** `needs` on a single spawn_agent and app_start_thread (orchestration.ts NEEDS_PARAM_DESCRIPTION). */

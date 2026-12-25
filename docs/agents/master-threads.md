@@ -2092,7 +2092,7 @@ behind and what it costs: docs/box.md "Work in progress on the box".
 ## Where a batch's threads start
 
 The app spreads a batch over his computers by load; the master no longer does it by hand and names a computer only
-for a need. A build thread the master or a thread of its batch starts with no computer named goes to the first of
+for a need. A build or research thread the master or a thread of its batch starts with no computer named goes to the first of
 his computers, in his order, that holds the project, serves the model and is not tight; the start's answer says
 where and why (`placed`), `check_agent` says it again, and a start made by a batch thread is one line to its
 master's model. A thread of the batch at rest on a computer that stays tight is moved by the app to one with room,

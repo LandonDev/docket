@@ -6,16 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadStartArgsSchema } from '@shared/contract-crosshost'
 import type { AgentEvent } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
-import { FENCED_TITLE } from '@shared/work/ids'
+import { FENCED_TITLE, protectedBatchThread } from '@shared/work/ids'
+import { CrossHostAgents } from '../../crossHostAgents'
 import { appLinkedWorkspaces, appListThreads, appStartThread, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { cancelMirrors } from '../../mirror'
-import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry } from '../../orchestration'
+import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry, setPeerCatalogs } from '../../orchestration'
 import { LEGACY_SHARED_MARKED, SessionRegistry } from '../../sessions'
 import { setReadGate } from '../../fleet/keptJobs'
 import { gateFor } from '../../fleet/readGate.fixture'
-import { fenced, marked, setLinkSource } from '../scope'
+import { fenced, marked, scopePart, setLinkSource } from '../scope'
+import { WorkSettingsStore } from '../settings'
 import { JobRepos } from '../repoOpen'
 import { LOST_JOB, notLinkedWords } from './rule'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
@@ -216,6 +218,50 @@ describe('inside one workspace a thread is a thread', () => {
     expect(sent.at(-1)?.link).toBeUndefined()
     // every one of them is a start the wire takes
     for (const args of sent) expect(ThreadStartArgsSchema.safeParse({ provider: 'claude', threadType: 'chat', cwd: '/', ...args, projectId: undefined }).success).toBe(true)
+  })
+
+  it("placed by load: a job master's build or report in a repo of the job, and nothing in the job's own folder", async () => {
+    const { job, code, project, web, webProject, workThread, owned } = await shelf()
+    store.setProjectLink(project.id, 'pl_site')
+    store.setProjectLink(webProject.id, 'pl_web')
+    const sent = farStarts()
+    const asked: (string | null)[] = []
+    const marks: string[] = []
+    setAppCrossHost({
+      startThread: async (_caller: unknown, _host: string, args: (typeof sent)[number]) => (sent.push(args), { threadId: 'env_far:t', title: 'far', host: 'env_far' }),
+      resolveHost: (_id: string, env: string) => env,
+      hostsOnline: () => [],
+      markMovable: (id: string) => marks.push(id),
+      placeBalanced: async (w: { project: string | null; serves: (host: string) => boolean }) => (asked.push(w.project), w.serves('env_far') ? { host: 'env_far', why: 'Mac mini: the box runs a thread for each of its 32 cores' } : null)
+    } as never)
+    setPeerCatalogs({ get: () => ({ claude: { id: 'claude', label: 'Claude', defaultModel: 'claude-fable-5-2', models: [{ id: 'claude-fable-5-2', label: 'F', reasoning: ['high'], defaultReasoning: 'high' }] } }), probedRows: () => [] } as never)
+    try {
+      const run = { model: 'claude-fable-5-2', reasoning: 'high' }
+      const repoMaster = id(await start(owned.id, { master: true }))
+      const jobMaster = id(await start(workThread.id, { master: true }))
+      const placed = { threadId: 'env_far:t', placed: 'Mac mini: the box runs a thread for each of its 32 cores' }
+      for (const threadType of ['implementation', 'research']) {
+        // The repo the master stands in, the job's other repo, and a repo named from the job's folder: each goes inside the fence.
+        expect(await start(repoMaster, { ...run, threadType })).toMatchObject(placed)
+        expect(sent.at(-1)).toMatchObject({ projectId: project.id, link: { kind: 'code', workspaceId: code.id, starter: { workspaceId: code.id } } })
+        expect(await start(repoMaster, { ...run, threadType, workspaceId: web.id })).toMatchObject(placed)
+        expect(sent.at(-1)).toMatchObject({ link: { kind: 'code', workspaceId: web.id } })
+        expect(await start(jobMaster, { ...run, threadType, projectId: webProject.id })).toMatchObject(placed)
+        expect(sent.at(-1)).toMatchObject({ link: { kind: 'code', workspaceId: web.id } })
+      }
+      expect(asked).toEqual(['pl_site', 'pl_web', 'pl_web', 'pl_site', 'pl_web', 'pl_web'])
+      // The job's own folder, a start pinned here and a plan stay: placement is not asked.
+      await start(jobMaster, { ...run, threadType: 'implementation' })
+      await start(repoMaster, { ...run, threadType: 'implementation', workspaceId: job.id })
+      await start(repoMaster, { ...run, threadType: 'research', environmentId: 'here' })
+      await start(repoMaster, { ...run, threadType: 'planning' })
+      expect(asked).toHaveLength(6)
+      expect(sent).toHaveLength(6)
+      // The mover leaves a job's batch alone, so none is marked as one it may move.
+      expect(marks).toEqual([])
+    } finally {
+      setPeerCatalogs(null)
+    }
   })
 
   it('what still refuses says the way through: an unlinked repo, another job of the same repo, a lost link; here and there alike', async () => {
@@ -991,5 +1037,82 @@ describe('the name is a word too (A R9-S4)', () => {
     expect(JSON.stringify([listed, rows])).not.toContain('Acme')
     // His screens keep it.
     expect(registry.get(build)!.title).toBe(title)
+  })
+})
+
+// Last in the file: it mounts the process's own scope rule over this test's registry.
+describe("an automatic pick obeys the job's settings", () => {
+  it('a computer he turned off for the job, or one that is managed, is sent nothing and the start runs here; one he allows gets the brief only after the settings say yes', async () => {
+    const MINI = `env_${'m'.repeat(22)}`
+    const BOOK = `env_${'n'.repeat(22)}`
+    const MANAGED = `env_${'g'.repeat(22)}`
+    const { job, code, project, workThread } = await setup()
+    store.setProjectLink(project.id, 'pl_site')
+    const settings = new WorkSettingsStore(store, () => true, () => [MINI, BOOK, MANAGED])
+    const events: string[] = []
+    const read = settings.workspace.bind(settings)
+    settings.workspace = (id) => (events.push(`asked ${id === job.id ? 'the job' : id}`), read(id))
+    scopePart({ enabled: () => true, settings, lifeos: {}, log: () => {} } as never, { registry, db, store, environmentId: HERE } as never, { mountStandIns: () => {} } as never, () => undefined)
+    // The real engine over a link that records all it is given: this computer is tight, the three others are idle.
+    const row = (environmentId: string, kind: string | null, tight: string[] = []) => ({
+      environmentId, name: environmentId, platform: environmentId === HERE ? 'linux' : 'darwin', link: 'up', ...(kind ? { kind } : { own: true }),
+      facts: { load: { at: 1, cores: 10, cpu: 1, memUsed: 1, memTotal: 4, tight }, checkouts: { at: 1, rows: [{ project: 'pl_site' }] } }
+    })
+    const calls: { host: string; method: string; words: string }[] = []
+    const far = [MANAGED, MINI, BOOK]
+    const agents = new CrossHostAgents({
+      environmentId: HERE,
+      store,
+      sessions: registry,
+      links: {
+        reachable: () => far.map((id) => ({ id, via: 'registered' })),
+        via: () => 'registered',
+        refusal: () => null,
+        offers: () => true,
+        call: async (host: string, method: string, params: { args: { childId?: string } }) => {
+          calls.push({ host, method, words: JSON.stringify(params) })
+          events.push(`${method} ${host}`)
+          return { sessionId: params.args.childId, title: 'far', cwd: '/w', projectId: null }
+        }
+      },
+      macPeerOf: () => null,
+      hosts: () => ({ order: [MANAGED, MINI, BOOK, HERE], hosts: [row(HERE, null, ['memory']), row(MANAGED, 'managed'), row(MINI, 'own'), row(BOOK, 'own')] }),
+      workRoot: () => root,
+      log: () => {}
+    } as never)
+    setPeerCatalogs({ get: () => ({ claude: { id: 'claude', label: 'Claude', defaultModel: 'claude-fable-5-2', models: [{ id: 'claude-fable-5-2', label: 'F', reasoning: ['high'], defaultReasoning: 'high' }] } }), probedRows: () => [] } as never)
+    try {
+      const got = (await start(workThread.id, { workspaceId: code.id, master: true })) as { threadId: string }
+      const master = registry.get(got.threadId)!
+      expect(protectedBatchThread(master)).toBe(true)
+      setAppCrossHost(agents)
+      const build = { threadType: 'implementation', model: 'claude-fable-5-2', reasoning: 'high', firstMessage: 'the brief of the job' }
+      const limit = (mayUseDesktop: string[]) => store.setWorkspaceWorkSettings(job.id, JSON.stringify({ mayUseDesktop }))
+      const hereOf = (answer: unknown) => registry.get((answer as { threadId: string }).threadId)
+
+      // Every computer of his off for the job (the managed one is not even his to allow): here, and no word left.
+      limit([MANAGED])
+      for (const threadType of ['implementation', 'research']) {
+        expect(hereOf(await start(master.id, { ...build, threadType }))).toMatchObject({ threadType, masterId: master.id, linkFrom: { workspaceId: job.id, by: 'thread' } })
+        expect(calls).toEqual([])
+      }
+
+      // One off: the next that is on takes it. Nothing goes to the one that is off or to the managed one.
+      limit([BOOK])
+      events.length = 0
+      expect(await start(master.id, build)).toMatchObject({ host: BOOK })
+      expect(calls.map((c) => [c.host, c.method])).toEqual([[BOOK, 'thread.start']])
+      expect(calls[0].words).toContain('the brief of the job')
+      expect(events.indexOf('asked the job')).toBeGreaterThanOrEqual(0)
+      expect(events.indexOf('asked the job')).toBeLessThan(events.indexOf(`thread.start ${BOOK}`))
+
+      // Turned off again between two starts: the next one is asked anew.
+      limit([])
+      calls.length = 0
+      expect(hereOf(await start(master.id, build))).toMatchObject({ linkFrom: { by: 'thread' } })
+      expect(calls).toEqual([])
+    } finally {
+      setPeerCatalogs(null)
+    }
   })
 })

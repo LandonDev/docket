@@ -622,7 +622,7 @@ export class CrossHostAgents {
    * open, so it stays here and `why` says what is short on each. The far computer still checks the start itself
    * (crossHostThreads.ts), as it does one sent by name.
    */
-  async placeBalanced(start: { project: string | null; serves: (host: string) => boolean }): Promise<{ host: string; why: string; here?: true; stays?: true } | null> {
+  async placeBalanced(start: { project: string | null; serves: (host: string) => boolean; allows?: (host: string) => Promise<boolean> }): Promise<{ host: string; why: string; here?: true; stays?: true } | null> {
     const table = await this.fleetTable()
     if (!table || !start.project) return null
     const self = this.deps.environmentId
@@ -630,7 +630,11 @@ export class CrossHostAgents {
     const holds = (h: HostEntry): boolean => !!h.facts.checkouts?.rows.some((r) => r.project === start.project && !r.notGit)
     // Only his own computers are ever rows here (`placeable`), before anything is asked of them: a given or managed
     // one is not counted, named or offered.
-    const rows = table.hosts.filter((h) => h.environmentId === self || (placeable(h.kind) && reach.has(h.environmentId) && !this.deps.links.refusal(h.environmentId) && holds(h) && start.serves(h.environmentId)))
+    const fit = table.hosts.filter((h) => h.environmentId === self || (placeable(h.kind) && reach.has(h.environmentId) && !this.deps.links.refusal(h.environmentId) && holds(h) && start.serves(h.environmentId)))
+    // A job's own switch for each computer (`allows`), asked before one is picked, so one he turned off is sent nothing;
+    // no answer is no yes. A Linux host has no screen and so no switch there.
+    const allowed = await Promise.all(fit.map((h) => h.environmentId === self || h.platform === 'linux' || !start.allows || start.allows(h.environmentId).catch(() => false)))
+    const rows = fit.filter((_, i) => allowed[i])
     if (rows.length < 2) {
       // No other computer of his can take it. Said only when this one is itself tight or full: the start stays, and
       // its answer says the load was seen and why it was not moved.

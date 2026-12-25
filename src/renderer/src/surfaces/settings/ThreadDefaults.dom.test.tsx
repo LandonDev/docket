@@ -1261,7 +1261,7 @@ describe("Computers: the order and the release Mac", () => {
     render(<ThreadDefaultsPage />);
     const balance = await screen.findByRole("switch", { name: "Balance across my computers" });
     expect(balance.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("A batch's builds start on the first computer with room.")).toBeTruthy();
+    expect(screen.getByText("A batch's builds and research start on the first computer with room.")).toBeTruthy();
     await act(async () => {
       fireEvent.click(balance);
     });
