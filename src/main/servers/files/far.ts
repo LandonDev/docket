@@ -1,3 +1,4 @@
+import type { BaseAgent } from 'ssh2'
 import type { Server } from '@shared/contract-servers'
 import { ServersError } from '@shared/servers/words'
 import { insideOf } from '../engine/inside'
@@ -64,7 +65,7 @@ export class Far {
   }
 
   /** One script for the server's own `sh`; `args` are `$1`… in it, whatever they hold. */
-  async sh(script: string, args: readonly string[] = [], o: { input?: string | Uint8Array; bulk?: boolean; lend?: boolean; signal?: AbortSignal } = {}): Promise<{ code: number | null; out: Buffer; err: string }> {
+  async sh(script: string, args: readonly string[] = [], o: { input?: string | Uint8Array; bulk?: boolean; lend?: BaseAgent | false; signal?: AbortSignal } = {}): Promise<{ code: number | null; out: Buffer; err: string }> {
     const ch = await this.start(script, args, o)
     const out: Buffer[] = []
     let size = 0
@@ -82,7 +83,7 @@ export class Far {
     return { code, out: Buffer.concat(out), err }
   }
   /** The same, its streams the caller's to use. */
-  start(script: string, args: readonly string[] = [], o: { bulk?: boolean; lend?: boolean; signal?: AbortSignal } = {}): Promise<ServerChannel> {
+  start(script: string, args: readonly string[] = [], o: { bulk?: boolean; lend?: BaseAgent | false; signal?: AbortSignal } = {}): Promise<ServerChannel> {
     return this.conn.exec({ command: shLine(script, args), bulk: o.bulk, lend: o.lend, signal: o.signal })
   }
   /** `sh` for an act that prints nothing: anything but success is an error in our words. */

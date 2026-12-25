@@ -8,6 +8,7 @@ import { isEncrypted, KeyTextError, makeKeyText, openKey, publicOf } from './mat
 import { trySignIn } from './prove'
 import { addedByUs, addRow, dropRow, keyOf, makeTables, publish, renameRow, setInstalled } from './rows'
 import { forgetOpened, loginSteps, onlyKey, openStoredKey } from './signIn'
+import { inTurn, loginOf } from './turns'
 
 /**
  * The keys' and the secrets' (docs/agents/servers.md "2. Keys"). Three rules hold in every handler:
@@ -23,22 +24,6 @@ const serverOf = (svc: ServiceCtx, id: string): Server => {
 const setServer = (svc: ServiceCtx, id: string, patch: Partial<Pick<Server, 'auth' | 'hasPassword'>>): void =>
   svc.change({ servers: svc.state().servers.map((s) => (s.id === id ? { ...s, ...patch, updatedAt: svc.now() } : s)) })
 const usesKey = (server: Server, keyId: string): boolean => server.auth.by === 'key' && server.auth.keyId === keyId
-
-/** Two entries of his list may be one login of one machine. */
-const loginOf = (s: Server): string => JSON.stringify([s.host, s.port, s.user, s.via, s.reachFrom])
-/** One change of a login's list at a time: taking a line out writes the list anew, and would lose one added meanwhile. */
-const lines = new WeakMap<object, Map<string, Promise<unknown>>>()
-function inTurn<T>(svc: ServiceCtx, serverId: string, fn: (server: Server) => Promise<T>): Promise<T> {
-  const waiting = lines.get(svc.db) ?? new Map<string, Promise<unknown>>()
-  lines.set(svc.db, waiting)
-  const login = loginOf(serverOf(svc, serverId))
-  // read again when its turn comes: it may have moved
-  const run = (): Promise<T> => Promise.resolve().then(() => fn(serverOf(svc, serverId)))
-  const mine = (waiting.get(login) ?? Promise.resolve()).then(run, run)
-  waiting.set(login, mine)
-  void mine.catch(() => {}).finally(() => waiting.get(login) === mine && waiting.delete(login))
-  return mine
-}
 
 const elsewhere = (key: Pick<ServerKey, 'name' | 'heldAt'>, server: Server): void => {
   if (key.heldAt !== server.reachFrom) throw new ServersError('key-elsewhere', { what: key.name, on: server.name })
@@ -177,6 +162,39 @@ async function replace(svc: ServiceCtx, id: string, other: string | undefined, c
   return { key: keyOf(svc, made.id), places }
 }
 
+/** In the words of a dialog that raises its first letter: the server's name never opens the sentence. */
+function onlyWay(server: Server, err: unknown): ServersError {
+  const why = asServersError(err)
+  const what = why.code === 'no-login' || why.code === 'wrong-login' ? `This key is the only way in to ${server.name}` : `Docket could not sign in to ${server.name} without this key (${why.words.replace(/\.$/, '')})`
+  return new ServersError('no-login', {}, `${what}. Give it another key or a password first.`)
+}
+
+/** Off one server, whoever put it there: he named the two. Never the last way in, which is proved first, by a sign-in without it. */
+const uninstall = (svc: ServiceCtx, id: string, serverId: string, call: PartCall): Promise<ServerKey> =>
+  inTurn(svc, serverId, async (server) => {
+    const key = keyOf(svc, id)
+    elsewhere(key, server)
+    // other entries of his list may be the same login, and lose it too
+    const same = svc.state().servers.filter((s) => loginOf(s) === loginOf(server))
+    const next = new Map<string, Server['auth']>()
+    for (const s of same) {
+      // another key of Docket's that is on it, before a password
+      const other = usesKey(s, id) ? svc.state().keys.find((k) => k.id !== id && k.heldAt === s.reachFrom && k.installs.some((i) => i.serverId === s.id)) : undefined
+      const without: Server = other ? { ...s, auth: { by: 'key', keyId: other.id } } : s
+      await trySignIn(svc, without, loginSteps(svc, without, { without: id }), call.signal).catch((err: unknown) => {
+        throw onlyWay(s, err)
+      })
+      if (usesKey(s, id)) next.set(s.id, other ? without.auth : { by: 'password' })
+    }
+    const after = (s: Server): Server => ({ ...s, auth: next.get(s.id) ?? s.auth })
+    await takeOff(svc, key, server, () => trySignIn(svc, after(server), loginSteps(svc, after(server), { without: id }), call.signal), call.signal)
+    for (const s of same) {
+      if (next.has(s.id)) setServer(svc, s.id, { auth: next.get(s.id)! })
+      setInstalled(svc, id, s.id, null)
+    }
+    return keyOf(svc, id)
+  })
+
 async function remove(svc: ServiceCtx, id: string, call: PartCall): Promise<null> {
   const key = keyOf(svc, id)
   const users = svc.state().servers.filter((s) => usesKey(s, id))
@@ -194,10 +212,7 @@ async function remove(svc: ServiceCtx, id: string, call: PartCall): Promise<null
   if (opens)
     for (const server of users)
       await others(server).catch((err: unknown) => {
-        const why = asServersError(err)
-        // the server's name never opens the sentence: a dialog raises a first letter
-        const what = why.code === 'no-login' || why.code === 'wrong-login' ? `This key is the only way in to ${server.name}` : `Docket could not sign in to ${server.name} without this key (${why.words.replace(/\.$/, '')})`
-        throw new ServersError('no-login', {}, `${what}. Give it another key or a password first.`)
+        throw onlyWay(server, err)
       })
   for (const server of users) setServer(svc, server.id, { auth: { by: 'password' } })
   for (const { serverId } of key.installs)
@@ -254,6 +269,7 @@ export const keysPart: ServicePart = {
     'servers.keys.rename',
     'servers.keys.install',
     'servers.keys.replace',
+    'servers.keys.uninstall',
     'servers.keys.remove'
   ],
   handlers: {
@@ -274,6 +290,7 @@ export const keysPart: ServicePart = {
         return keyOf(svc, id)
       }),
     'servers.keys.replace': (p, call, svc) => replace(svc, p.id, p.with, call),
+    'servers.keys.uninstall': ({ id, serverId }, call, svc) => uninstall(svc, id, serverId, call),
     'servers.keys.remove': ({ id }, call, svc) => remove(svc, id, call)
   },
   start(svc) {

@@ -1,9 +1,10 @@
-import type { Client } from 'ssh2'
+import type { BaseAgent, Client } from 'ssh2'
 import type { Server, ServerHostKey, ServerLive } from '@shared/contract-servers'
-import { hopsOf } from '@shared/servers/rules'
+import { hopsOf, ringed } from '@shared/servers/rules'
 import { asServersError, ServersError, type ServersErrorCode } from '@shared/servers/words'
 import { loginSteps } from '../keys/signIn'
-import type { ServerConnection, ServiceCtx, ServicePart } from '../parts'
+import { fingerprintOf } from '../keys/material'
+import type { ServerConnection, ServiceCtx } from '../parts'
 import { Connection, type FarFacts } from './connection'
 import { readFacts } from './facts'
 import { signIn, type OfferedKey } from './ssh'
@@ -36,7 +37,6 @@ const UNASKED: ReadonlySet<ServersErrorCode> = new Set(['no-login', 'key-locked'
 
 export interface ConnectionsNeeds {
   svc: ServiceCtx
-  parts: readonly ServicePart[]
   /** rows another computer's list sent: a server it reaches from here is this one's to connect */
   mirrored(): boolean
   idleMs?: number
@@ -55,6 +55,7 @@ interface Seat {
 
 export class Connections {
   private readonly seats = new Map<string, Seat>()
+  private readonly identities = new Map<string, Map<string, Buffer>>()
   private readonly sweep: NodeJS.Timeout
 
   constructor(private readonly needs: ConnectionsNeeds) {
@@ -113,6 +114,16 @@ export class Connections {
     }
   }
 
+  /**
+   * The host keys a server is known by, by fingerprint, as public bytes: the kept one, and the others it proved over a
+   * connection that showed that one. Empty until this service has signed in to it.
+   */
+  hostKeys(serverId: string): ReadonlyMap<string, Buffer> {
+    const kept = this.needs.svc.state().hostKeys.find((k) => k.serverId === serverId)
+    const known = this.identities.get(serverId)
+    return kept && !kept.changed && known?.has(kept.trusted.fingerprint) ? known : new Map()
+  }
+
   /** What the server is, read at its first use and once a day after. */
   facts(conn: Connection): Promise<FarFacts> {
     const { svc } = this.needs
@@ -132,6 +143,7 @@ export class Connections {
     this.seats.delete(serverId)
     seat?.stop?.abort(new ServersError('ended'))
     seat?.conn?.end(null)
+    if (state === 'gone') this.identities.delete(serverId)
     if (state === 'gone') this.needs.svc.change({ live: this.needs.svc.state().live.filter((l) => l.serverId !== serverId) })
     else this.live(serverId, { state: 'idle' })
   }
@@ -184,7 +196,7 @@ export class Connections {
       const conn = new Connection(client, {
         serverId,
         on: server.name,
-        again: () => this.signIn(this.server(serverId)),
+        again: (lent) => this.signIn(this.server(serverId), undefined, lent),
         onLatency: (ms) => this.latency(serverId, ms),
         keepaliveMs: this.needs.keepaliveMs
       })
@@ -209,14 +221,17 @@ export class Connections {
     }
   }
 
-  private async signIn(server: Server, signal?: AbortSignal): Promise<Client> {
-    const { svc, parts } = this.needs
+  private async signIn(server: Server, signal?: AbortSignal, agent?: BaseAgent): Promise<Client> {
+    const { svc } = this.needs
     if (server.reachFrom !== null && !this.needs.mirrored()) throw new ServersError('unreachable', { on: server.name, detail: 'it is reached from another computer' })
     if (server.auth.by === 'openssh') throw new ServersError('needs-openssh', { on: server.name })
+    // a list another computer sent was checked there; one with a ring in it would wait for itself for ever
+    if (ringed(server, svc.state().servers)) throw new ServersError('failed', { what: `Reaching ${server.name}`, detail: 'the servers it goes through lead back to one another' })
     if (hopsOf(server, svc.state().servers).length > HOPS_MOST) throw new ServersError('failed', { what: `Reaching ${server.name}`, detail: 'too many servers on the way' })
     const through = server.via ? await (await this.whole(server.via, signal)).dial(server.host, server.port, signal) : undefined
-    const lender = parts.find((p) => p.lend)
     const kept = svc.state().hostKeys.find((k) => k.serverId === server.id)
+    // a further connection adds to what the first one learned; a first one starts anew, so a host key it gave up is forgotten
+    const known = (this.seats.get(server.id)?.conn && this.identities.get(server.id)) || new Map<string, Buffer>()
     return signIn({
       on: server.name,
       host: server.host,
@@ -226,7 +241,11 @@ export class Connections {
       through,
       keyType: kept?.trusted.type,
       check: (key) => this.checkHostKey(server.id, key),
-      agent: lender?.lend?.(server.id, svc) ?? undefined,
+      known: (blob) => {
+        known.set(fingerprintOf(blob), blob)
+        this.identities.set(server.id, known)
+      },
+      agent,
       signal
     })
   }

@@ -41,8 +41,11 @@ describe('the list', () => {
     const before = r.state()
     await r.restart()
     expect({ servers: r.state().servers, groups: r.state().groups }).toEqual({ servers: before.servers, groups: before.groups })
+    // without the one it is reached through, nothing would say how
+    await expect(r.call('servers.remove', { id: a.id })).rejects.toThrow('servers/failed: db is reached through 10.0.0.1. Change that first.')
+    await r.call('servers.remove', { id: b.id })
     await r.call('servers.remove', { id: a.id })
-    expect(r.state().servers).toMatchObject([{ name: 'db', via: null }])
+    expect(r.state().servers).toEqual([])
   })
 
   it('takes one service a folder', async () => {

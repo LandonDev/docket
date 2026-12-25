@@ -2,6 +2,7 @@ import { TERMINAL_SCROLLBACK, type ServerActor, type ServersParams, type ServerT
 import { joined, Turns } from '@shared/servers/turns'
 import { STREAM_TICKET_MS, type StreamEnd } from '@shared/servers/wire'
 import { ServersError } from '@shared/servers/words'
+import { lendTo } from '../pairs/lend'
 import type { ServerChannel, ServerConnection, ServiceCtx } from '../parts'
 import { KeptScreen } from './screen'
 import { endTmux, startCommand } from './shell'
@@ -83,14 +84,18 @@ export class Terminals {
       state: 'open',
       ended: null,
       tmux: false,
+      ...(p.lend ? { lends: p.lend } : {}),
       openedBy: by,
       openedAt: this.svc.now()
     }
     const conn = await this.svc.connect(server.id, signal)
     // what the server has was read as it connected
-    row.tmux = !!p.tmux && this.svc.state().servers.find((s) => s.id === server.id)?.facts?.tmux === true
+    // a session of tmux outlives its connection, and a lent key may not
+    row.tmux = !!p.tmux && !p.lend && this.svc.state().servers.find((s) => s.id === server.id)?.facts?.tmux === true
     // without the call's signal: the shell outlives the call that opened it
-    const channel = await conn.exec({ command: startCommand(server, row, false, p.folder ?? server.startIn), pty: { cols: row.cols, rows: row.rows } })
+    const lent = p.lend ? await lendTo(this.svc, server.id, p.lend, by, signal) : null
+    const channel = await conn.exec({ command: startCommand(server, row, false, p.folder ?? server.startIn), pty: { cols: row.cols, rows: row.rows }, lend: lent?.agent }).catch((err) => (lent?.done(), Promise.reject(err)))
+    if (lent) void channel.ended.then(lent.done)
     if (this.stopped || signal.aborted) {
       channel.close()
       throw new ServersError('service-away')

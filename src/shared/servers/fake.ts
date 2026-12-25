@@ -10,6 +10,7 @@ import {
   type ServerGroup,
   type ServerHostKey,
   type ServerKey,
+  type ServerPair,
   type ServerRun,
   type ServersAnswer,
   type ServersMethod,
@@ -20,7 +21,7 @@ import {
   type ServerWait,
   type TransferPlace
 } from '../contract-servers'
-import { accessFor, accessOf, afterMove, jobsOf, judge, movesServer, passesAfter } from './rules'
+import { accessFor, accessOf, afterMove, aliasFor, jobsOf, judge, movesServer, neededBy, passesAfter } from './rules'
 import { SERVICE_FEATURES, SERVICE_PROTOCOL, SERVICE_PROTOCOL_MIN, type MirrorRows, type ServerStream, type ServersService, type ServiceAnswer, type ServiceCall, type ServicePush, type ServiceStreamAsk, type ServiceWelcome, type StreamGrant } from './service'
 import type { StreamFrame, StreamKind } from './wire'
 import { ServersError, type ServersErrorCode } from './words'
@@ -325,7 +326,7 @@ export class FakeServers implements ServersService {
     if (!this.rows.live.some((l) => l.serverId === serverId && l.state === 'ready')) this.live(serverId, 'ready')
     return server
   }
-  private change<T extends { id: string }>(list: 'servers' | 'groups' | 'keys' | 'terminals' | 'runs' | 'transfers', id: string, patch: Partial<T>): T {
+  private change<T extends { id: string }>(list: 'servers' | 'groups' | 'keys' | 'pairs' | 'terminals' | 'runs' | 'transfers', id: string, patch: Partial<T>): T {
     const rows = this.rows[list] as unknown as T[]
     const row = { ...rows.find((r) => r.id === id)!, ...patch }
     this.put({ [list]: rows.map((r) => (r.id === id ? row : r)) })
@@ -404,7 +405,7 @@ export class FakeServers implements ServersService {
 
   private newRun(p: ServersParams<'servers.run'>, by: ServerActor, waitId: string | null): ServerRun {
     const row: ServerRun = {
-      id: this.id('run'), serverId: p.serverId, command: p.command, folder: p.folder ?? null, sessionId: by.who === 'agent' ? by.sessionId : (p.sessionId ?? null),
+      id: this.id('run'), serverId: p.serverId, command: p.command, folder: p.folder ?? null, ...(p.lend ? { lends: p.lend } : {}), sessionId: by.who === 'agent' ? by.sessionId : (p.sessionId ?? null),
       state: waitId ? 'waiting' : 'running', waitId, exit: null, signal: null, error: null, bytes: 0, by, startedAt: this.now(), endedAt: null
     }
     return row
@@ -566,10 +567,11 @@ export class FakeServers implements ServersService {
       return server
     },
     'servers.remove': ({ id }) => {
-      this.server(id)
+      const needed = neededBy(this.server(id), this.rows.servers)
+      if (needed) throw needed
       for (const t of this.rows.terminals) if (t.serverId === id && t.state === 'open') this.endTerminal(t.id, null, 'The server was removed.')
       this.put({
-        servers: this.rows.servers.filter((s) => s.id !== id).map((s) => (s.via === id ? { ...s, via: null } : s)),
+        servers: this.rows.servers.filter((s) => s.id !== id),
         live: this.rows.live.filter((l) => l.serverId !== id),
         hostKeys: this.rows.hostKeys.filter((k) => k.serverId !== id),
         pairs: this.rows.pairs.filter((p) => p.fromId !== id && p.toId !== id),
@@ -671,13 +673,37 @@ export class FakeServers implements ServersService {
       this.put({ keys: this.rows.keys.filter((k) => k.id !== id) })
       return null
     },
-    'servers.pairs.add': ({ fromId, toId, mode, alias }, by) => {
-      this.connect(fromId)
-      const pair = { id: this.id('pair'), fromId, toId, mode, alias: alias ?? (this.server(toId).name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63) || 'server'), fingerprint: mode === 'lasting' ? `SHA256:fake-pair-${fromId}` : null, state: 'ready' as const, error: null, createdBy: by, createdAt: this.now() }
+    'servers.keys.uninstall': ({ id, serverId }) => {
+      const key = this.key(id)
+      const server = this.connect(serverId)
+      if (server.auth.by === 'key' && server.auth.keyId === id && !server.hasPassword && !this.rows.keys.some((k) => k.id !== id && k.installs.some((i) => i.serverId === serverId))) throw new ServersError('no-login', {}, `This key is the only way in to ${server.name}. Give it another key or a password first.`)
+      if (server.auth.by === 'key' && server.auth.keyId === id) this.change<Server>('servers', serverId, { auth: { by: 'password' } })
+      return this.change<ServerKey>('keys', id, { installs: key.installs.filter((i) => i.serverId !== serverId) })
+    },
+    'servers.pairs.add': ({ fromId, toId, alias, host, port, onlyFrom, command }, by) => {
+      const from = this.connect(fromId)
+      const to = this.connect(toId)
+      if (from.id === to.id) throw new ServersError('bad-request', { detail: 'a server needs no link to itself' })
+      const taken = this.rows.pairs.filter((p) => p.fromId === fromId).map((p) => p.alias)
+      if (alias && taken.includes(alias)) throw new ServersError('exists', { what: alias, on: from.name })
+      const pair: ServerPair = { id: this.id('pair'), fromId, toId, alias: alias ?? aliasFor(to.name, taken), host: host ?? to.host, port: port ?? to.port, onlyFrom: onlyFrom ? from.host : null, command: command ?? null, fingerprint: `SHA256:fake-pair-${fromId}`, state: 'ready', error: null, checkedAt: this.now(), createdBy: by, createdAt: this.now() }
       this.put({ pairs: [...this.rows.pairs, pair] })
       return pair
     },
-    'servers.pairs.remove': ({ id }) => {
+    'servers.pairs.test': ({ id }) => {
+      const pair = this.rows.pairs.find((p) => p.id === id)
+      if (!pair) throw new ServersError('not-found', { what: 'such link' })
+      const away = this.failing.get(pair.toId)
+      return this.change<ServerPair>('pairs', id, away ? { state: 'failed', error: 'It could not sign in.' } : { state: 'ready', error: null, checkedAt: this.now() })
+    },
+    'servers.pairs.remove': ({ id, anyway }) => {
+      const pair = this.rows.pairs.find((p) => p.id === id)
+      const away = pair && [pair.toId, pair.fromId].find((s) => this.failing.has(s))
+      if (away && !anyway) {
+        const error = `${this.server(away).name} did not answer, so the key could not be taken off.`
+        this.change<ServerPair>('pairs', id, { state: 'failed', error })
+        throw new ServersError('failed', {}, error)
+      }
       this.put({ pairs: this.rows.pairs.filter((p) => p.id !== id) })
       return null
     },
@@ -686,7 +712,7 @@ export class FakeServers implements ServersService {
       const sessionId = by.who === 'agent' ? by.sessionId : (p.sessionId ?? null)
       const t: ServerTerminal = {
         id: this.id('terminal'), serverId: p.serverId, title: p.title ?? server.name, sessionId, cols: p.cols, rows: p.rows,
-        driver: by.who === 'agent' ? { who: 'agent', sessionId: by.sessionId } : null, viewers: 0, state: 'open', ended: null, tmux: p.tmux ?? false, openedBy: by, openedAt: this.now()
+        driver: by.who === 'agent' ? { who: 'agent', sessionId: by.sessionId } : null, viewers: 0, state: 'open', ended: null, tmux: !p.lend && (p.tmux ?? false), ...(p.lend ? { lends: p.lend } : {}), openedBy: by, openedAt: this.now()
       }
       this.put({ terminals: [...this.rows.terminals, t] })
       const at = p.folder ?? server.startIn

@@ -1,5 +1,5 @@
 import type { Server, ServerGroup, ServerHostKey, ServerPatch, ServersState, ServerTest } from '@shared/contract-servers'
-import { accessOf, afterMove, hopsOf, jobsOf, movesServer, passesAfter } from '@shared/servers/rules'
+import { accessOf, afterMove, behind, hopsOf, jobsOf, movesServer, neededBy, passesAfter } from '@shared/servers/rules'
 import { asServersError, ServersError } from '@shared/servers/words'
 import type { PartHandlers, ServiceCtx } from '../parts'
 import { insideOf } from './inside'
@@ -41,14 +41,16 @@ export function forgetMachine(svc: ServiceCtx, server: Server, why: ServersError
   // an act he was shown for one machine never runs on another
   inside.dropWaits([server.id], why)
   inside.connections.close(server.id, after)
+  // a server reached through it was reached over that machine: it connects again by the way there is now, and is known by the host key it had
+  for (const id of behind(server.id, svc.state().servers)) inside.connections.close(id)
   svc.secrets.delete(`server:${server.id}`)
-  svc.change({ hostKeys: svc.state().hostKeys.filter((k) => k.serverId !== server.id), passes: svc.state().passes.filter((p) => p.serverId !== server.id) })
+  svc.change({ hostKeys: svc.state().hostKeys.filter((k) => k.serverId !== server.id), passes: svc.state().passes.filter((p) => p.serverId !== server.id), pairs: svc.state().pairs.filter((p) => p.fromId !== server.id && p.toId !== server.id) })
 }
 
 /** Every list without what was only this server's. Its connection has ended already, so its terminals and commands have too. */
 export function withoutServer(state: ServersState, id: string): Partial<ServersState> {
   return {
-    servers: state.servers.filter((s) => s.id !== id).map((s) => (s.via === id ? { ...s, via: null } : s)),
+    servers: state.servers.filter((s) => s.id !== id),
     // the table keeps the line's place until its key goes; keys/rows.ts reads only those of servers that are there
     keys: state.keys.map((k) => (k.installs.some((i) => i.serverId === id) ? { ...k, installs: k.installs.filter((i) => i.serverId !== id) } : k)),
     pairs: state.pairs.filter((p) => p.fromId !== id && p.toId !== id),
@@ -81,13 +83,17 @@ export const listHandlers: PartHandlers = {
     return { ...state, terminals: state.terminals.filter(mine), runs: state.runs.filter(mine), waits: state.waits.filter(mine), web: state.web.filter(mine) }
   },
 
-  'servers.save': ({ id, patch }, { by }, svc) => {
+  'servers.save': async ({ id, patch }, { by }, svc) => {
     ownList(svc)
     checkPatch(svc, id ?? null, patch)
     const at = svc.now()
     if (id) {
+      const moved = movesServer(serverOf(svc, id), patch)
+      if (moved) {
+        await insideOf(svc).leaving(id)
+        checkPatch(svc, id, patch)
+      }
       const before = serverOf(svc, id)
-      const moved = movesServer(before, patch)
       if (moved) forgetMachine(svc, before, new ServersError('failed', { what: 'That request', detail: `${before.name} was pointed at another machine before it was allowed` }), 'idle')
       const next: Server = { ...before, ...patch, ...(moved ? afterMove(before, svc.state().groups) : {}), updatedAt: at }
       svc.change({ servers: svc.state().servers.map((s) => (s.id === id ? next : s)) })
@@ -119,8 +125,15 @@ export const listHandlers: PartHandlers = {
     return server
   },
 
-  'servers.remove': ({ id }, _call, svc) => {
+  'servers.remove': async ({ id }, _call, svc) => {
     ownList(svc)
+    const needed = (): void => {
+      const why = neededBy(serverOf(svc, id), svc.state().servers)
+      if (why) throw why
+    }
+    needed()
+    await insideOf(svc).leaving(id)
+    needed()
     const server = serverOf(svc, id)
     forgetMachine(svc, server, new ServersError('failed', { what: 'That request', detail: `${server.name} was removed before it was allowed` }), 'gone')
     insideOf(svc).store.dropOutput(svc.state().runs.filter((r) => r.serverId === id).map((r) => r.id))

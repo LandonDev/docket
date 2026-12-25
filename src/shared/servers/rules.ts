@@ -73,8 +73,10 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.keys.rename': 'setup',
   'servers.keys.install': 'key',
   'servers.keys.replace': 'key',
+  'servers.keys.uninstall': 'key',
   'servers.keys.remove': 'own',
   'servers.pairs.add': 'link',
+  'servers.pairs.test': 'look',
   'servers.pairs.remove': 'link',
   // opening a shell runs nothing: what is typed into it waits
   'servers.terminal.open': 'look',
@@ -170,14 +172,14 @@ export function touched(method: ServersMethod, params: unknown, state: ServersSt
   else if (method === 'servers.secret.ask') ids = at!.at === 'server' ? [at!.id] : []
   else if (method === 'servers.run.each') ids = p.serverIds as string[]
   else if (method === 'servers.pairs.add') ids = [p.fromId as string, p.toId as string]
-  else if (method === 'servers.pairs.remove') ids = of(state.pairs, p.id, (r) => [r.fromId, r.toId])
+  else if (method === 'servers.pairs.remove' || method === 'servers.pairs.test') ids = of(state.pairs, p.id, (r) => [r.fromId, r.toId])
   else if (method === 'servers.transfers.start') ids = places([...(p.from as TransferPlace[]), p.to as TransferPlace])
   else if (method === 'servers.transfers.act') ids = of(state.transfers, p.id, (t) => places([...t.from, t.to]))
   else if (method === 'servers.web.close') ids = of(state.web, p.id, (w) => [w.serverId])
   else if (method === 'servers.test' || method === 'servers.disconnect' || method === 'servers.save' || method === 'servers.remove') ids = typeof p.id === 'string' ? [p.id] : []
-  else if (typeof p.terminalId === 'string') ids = of(state.terminals, p.terminalId, (t) => [t.serverId])
-  else if (typeof p.runId === 'string') ids = of(state.runs, p.runId, (r) => [r.serverId])
-  else ids = typeof p.serverId === 'string' ? [p.serverId] : []
+  else if (typeof p.terminalId === 'string') ids = of(state.terminals, p.terminalId, (t) => [t.serverId, ...(t.lends ?? [])])
+  else if (typeof p.runId === 'string') ids = of(state.runs, p.runId, (r) => [r.serverId, ...(r.lends ?? [])])
+  else ids = typeof p.serverId === 'string' ? [p.serverId, ...((p.lend as string[] | undefined) ?? [])] : []
   return [...new Set(ids)].filter((id) => state.servers.some((s) => s.id === id))
 }
 
@@ -186,6 +188,33 @@ export function hopsOf(server: Pick<Server, 'id' | 'via'>, servers: readonly Pic
   const out: string[] = []
   for (let via = server.via; via && via !== server.id && !out.includes(via); via = servers.find((s) => s.id === via)?.via ?? null) out.push(via)
   return out
+}
+
+/** Whether a server's way ends in a ring, which no connection can walk. */
+export function ringed(server: Pick<Server, 'id' | 'via'>, servers: readonly Pick<Server, 'id' | 'via'>[]): boolean {
+  const seen = new Set([server.id])
+  for (let via = server.via; via; via = servers.find((s) => s.id === via)?.via ?? null) {
+    if (seen.has(via)) return true
+    seen.add(via)
+  }
+  return false
+}
+/** The servers reached through one, at any distance. */
+export const behind = (id: string, servers: readonly Pick<Server, 'id' | 'via'>[]): string[] => servers.filter((s) => s.id !== id && hopsOf(s, servers).includes(id)).map((s) => s.id)
+
+/** Why a server cannot go yet: others are reached through it, and without it nothing says how. */
+export function neededBy(server: Pick<Server, 'id' | 'name'>, servers: readonly Pick<Server, 'id' | 'name' | 'via'>[]): ServersError | null {
+  const names = servers.filter((s) => s.via === server.id).map((s) => s.name)
+  return names.length ? new ServersError('failed', {}, `${names.length > 2 ? `${names.length} servers are` : `${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'}`} reached through ${server.name}. Change that first.`) : null
+}
+
+/** What `ssh …` on the first server will call the second: its name in small letters, and a number where that is taken there. */
+export function aliasFor(name: string, taken: readonly string[]): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'server'
+  for (let n = 1; ; n++) {
+    const alias = n === 1 ? base : `${base}-${n}`
+    if (!taken.includes(alias)) return alias
+  }
 }
 
 const ACCESS_WORDS: Record<ServerAccess, string> = { off: 'Off', ask: 'Ask', free: 'Run freely' }
@@ -209,6 +238,7 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
     const s = state.servers.find((r) => r.id === id)
     return s ? `${s.name} (${s.user}@${s.host}${s.port === 22 ? '' : `:${s.port}`})` : id
   }
+  const lent = (from: string, to: string[] | undefined, when: string): string => (to ? `\n${nameOf(state.servers, from)} may sign in to ${to.map((id) => server(id)).join(', ')} ${when}, with a key it never holds` : '')
   switch (method) {
     case 'servers.remove':
       return `Remove ${server(p.id)} from Docket, with its saved password, terminals and links`
@@ -241,7 +271,9 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
       return `On ${serverIds.map((id) => nameOf(state.servers, id)).join(', ')}, ${Math.min(atOnce ?? SERVERS_AT_ONCE, serverIds.length)} at a time:\n${folder ? `cd ${folder}\n` : ''}${command}`
     }
     case 'servers.run':
-      return p.folder ? `cd ${p.folder}\n${p.command}` : p.command
+      return `${p.folder ? `cd ${p.folder}\n` : ''}${p.command}${lent(p.serverId, p.lend, 'while it runs')}`
+    case 'servers.terminal.open':
+      return p.lend ? `Open a terminal${lent(p.serverId, p.lend, 'while it is open')}` : method
     case 'servers.terminal.type':
       return p.text
     case 'servers.files.read':
@@ -266,11 +298,18 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
       return `Install the key ${nameOf(state.keys, p.id)}`
     case 'servers.keys.replace':
       return `Replace the key ${nameOf(state.keys, p.id)} everywhere it is installed${p.with ? `, with ${nameOf(state.keys, p.with)}` : ''}`
-    case 'servers.pairs.add':
-      return `Let ${nameOf(state.servers, p.fromId)} sign in to ${nameOf(state.servers, p.toId)}${p.mode === 'lend' ? ' while a session is open' : ' with a key of its own'}`
+    case 'servers.keys.uninstall':
+      return `Take the key ${nameOf(state.keys, p.id)} off ${nameOf(state.servers, p.serverId)}`
+    case 'servers.pairs.add': {
+      const { fromId, toId, alias, host, port, onlyFrom, command } = params as ServersParams<'servers.pairs.add'>
+      const at = host || port ? `, found at ${host ?? 'its own address'}${port ? `:${port}` : ''}` : ''
+      return `Let ${server(fromId)} sign in to ${server(toId)} for good, with a key of its own${alias ? `, as ssh ${alias}` : ''}${at}${onlyFrom ? '\nonly from its own address' : ''}${command ? `\nonly to run: ${command}` : ''}`
+    }
+    case 'servers.pairs.test':
     case 'servers.pairs.remove': {
       const pair = state.pairs.find((r) => r.id === p.id)
-      return pair ? `Stop ${nameOf(state.servers, pair.fromId)} signing in to ${nameOf(state.servers, pair.toId)}` : 'Remove a link between servers'
+      const [from, to] = [nameOf(state.servers, pair?.fromId ?? ''), nameOf(state.servers, pair?.toId ?? '')]
+      return !pair ? 'A link between servers' : method === 'servers.pairs.test' ? `Test the link from ${from} to ${to}` : `Stop ${from} signing in to ${to}`
     }
     case 'servers.web.open':
       return `Open ${p.host ?? '127.0.0.1'}:${p.port} in Docket's browser`
@@ -307,7 +346,8 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
   const to = method === 'servers.save' && (p.patch?.host !== undefined || p.patch?.port !== undefined) ? { host: p.patch.host ?? rows[0]?.host, port: p.patch.port ?? rows[0]?.port ?? 22 } : null
   const twin = to?.host ? state.servers.find((s) => s.id !== p.id && s.host.toLowerCase() === to.host!.toLowerCase() && s.port === to.port && accessFor(by, s, state.groups) === 'off') : undefined
   if (twin) return refuse('agents-off', { on: twin.name })
-  const act = asks ? 'owner' : METHOD_ACT[method]
+  // a session with a lent key is a link for as long as it lives
+  const act = asks ? 'owner' : (params as { lend?: string[] }).lend ? 'link' : METHOD_ACT[method]
   if (act === 'own' || act === 'setup') return { verdict: 'run' }
   if (act === 'owner' || act === 'secret') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }
   if (verdictOver(by, act, rows.map((s) => (accessOf(s, state.groups) === 'ask' && passFor(by, s.id, state.passes) ? 'free' : accessOf(s, state.groups)))) === 'wait') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }

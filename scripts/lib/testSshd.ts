@@ -16,6 +16,9 @@
  * The sshd is the system's, one process, run with `-r -D`: in an agent's shell on the box the usual re-exec of each
  * connection's child fails and every connection is reset (2026-12-24), and `-r` is what turns it off.
  *
+ * A forwarded agent's socket stands in a temp folder too. Since OpenSSH 10.1 sshd puts it in `~/.ssh/agent` of the home
+ * the system names: one that cannot be told another place forwards no agent here (`forwardsAgent`).
+ *
  * What it cannot do, run by a user who is not root: a password login (sshd cannot check one) and another user's login.
  *
  * `delayProxy` adds a delay each way in front of any port. It holds data back and drops none, so it stands for
@@ -57,6 +60,8 @@ export interface TestSshd {
   setAllowed(lines: string[]): void
   /** comes back on the same port with another host key, as a machine that was replaced; its open connections end */
   newHostKey(): Promise<string>
+  /** whether a session on it may use the caller's agent */
+  forwardsAgent: boolean
   /** what sshd wrote, for a failure's message */
   log(): string
   /** ends it and all its connections, and removes the folder; safe to call twice */
@@ -89,6 +94,16 @@ export async function freePort(): Promise<number> {
   const port = (server.address() as { port: number }).port
   await new Promise((resolve) => server.close(resolve))
   return port
+}
+
+/** Where sshd may put an agent's socket: a short path, for a socket's name has 104 letters at most. Null: only in the real home. */
+async function agentLines(config: string, folder: string): Promise<string[] | null> {
+  const said = await run(SSHD!, ['-V']).then((r) => r.stdout + r.stderr, (err: { stderr?: string }) => err.stderr ?? '')
+  const [, major, minor] = /OpenSSH_(\d+)\.(\d+)/.exec(said) ?? []
+  // one too old to say its version has them in /tmp, as every one did before 10.1
+  if (!major || Number(major) < 10 || (Number(major) === 10 && Number(minor) < 1)) return ['AllowAgentForwarding yes']
+  const line = `AgentSocketPath shared:${folder}`
+  return run(SSHD!, ['-t', '-f', config, '-o', line.replace(' ', '=')]).then(() => ['AllowAgentForwarding yes', line], () => null)
 }
 
 /** Ends a process and all it started: each connection's sshd is a session of its own, so no process group holds them. */
@@ -141,6 +156,8 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
   endWithProcess()
   const dir = mkdtempSync(join(tmpdir(), 'docket-sshd-'))
   const at = (name: string): string => join(dir, name)
+  const sockets = mkdtempSync('/tmp/dsshd-')
+  let agent: string[] | null = null
   const home = at('home')
   const list = options.keysElsewhere ? at('authorized_keys') : join(home, '.ssh/authorized_keys')
   const config = options.config ?? []
@@ -148,7 +165,7 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
   let stopped = false
   const killNow = (): void => {
     if (child?.pid && child.exitCode === null && child.signalCode === null) killTree(child.pid)
-    rmSync(dir, { recursive: true, force: true })
+    for (const d of [dir, sockets]) rmSync(d, { recursive: true, force: true })
   }
   const me = { killNow }
   live.add(me)
@@ -178,7 +195,7 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
         'PasswordAuthentication no',
         'KbdInteractiveAuthentication no',
         'PubkeyAuthentication yes',
-        'AllowAgentForwarding yes',
+        ...(agent ?? ['AllowAgentForwarding no']),
         'AllowTcpForwarding yes',
         'PrintMotd no',
         'MaxStartups 100',
@@ -218,6 +235,8 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
     await makeKey(at('user'))
     const userPublicKey = readFileSync(at('user.pub'), 'utf8').trim()
     writeFileSync(list, `${userPublicKey}\n`, { mode: 0o600 })
+    writeFileSync(at('config'), `HostKey ${at('host')}\n`)
+    agent = await agentLines(at('config'), sockets)
     let port = 0
     // a free port may be taken before sshd binds it: another is tried
     for (let i = 0; !port && i < 5; i++) {
@@ -244,6 +263,7 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
       allow: (line) => setAllowed([...allowed(), line.trim()]),
       allowed,
       setAllowed,
+      forwardsAgent: agent !== null,
       newHostKey: async () => {
         await end()
         for (const f of ['host', 'host.pub']) rmSync(at(f), { force: true })
@@ -257,13 +277,13 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
         stopped = true
         await end()
         live.delete(me)
-        rmSync(dir, { recursive: true, force: true })
+        killNow()
       }
     }
   } catch (err) {
     await end()
     live.delete(me)
-    rmSync(dir, { recursive: true, force: true })
+    killNow()
     throw err
   }
 }

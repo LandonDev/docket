@@ -1,5 +1,6 @@
 import { RUN_KEEP_BYTES, RUNS_KEPT, SERVERS_AT_ONCE, SERVERS_PIECE_BYTES, type RunOutput, type RunsStarted, type ServerRun, type ServersParams } from '@shared/contract-servers'
 import { asServersError, ServersError } from '@shared/servers/words'
+import { lendTo } from '../pairs/lend'
 import type { PartCall, ServiceCtx } from '../parts'
 import type { Connections } from './connections'
 import { inFolder } from './quote'
@@ -130,6 +131,7 @@ export class Runs {
       serverId: p.serverId,
       command: p.command,
       folder: p.folder ?? null,
+      ...(p.lend ? { lends: p.lend } : {}),
       sessionId: by.who === 'agent' ? by.sessionId : (p.sessionId ?? null),
       state: waitId || set ? 'waiting' : 'running',
       waitId,
@@ -293,7 +295,10 @@ export class Runs {
       try {
         const folder = row.folder ?? svc.state().servers.find((s) => s.id === row.serverId)?.startIn ?? null
         const command = folder ? inFolder((await this.connections.facts(conn)).shell, folder, row.command) : row.command
-        const ch = await conn.exec({ command, signal: going.stop.signal })
+        const lent = row.lends ? await lendTo(svc, row.serverId, row.lends, row.by, going.stop.signal) : null
+        const ch = await conn.exec({ command, signal: going.stop.signal, lend: lent?.agent }).catch((err) => (lent?.done(), Promise.reject(err)))
+        // with the command, and not with what it left running
+        if (lent) void ch.ended.then(lent.done)
         // it asks nobody anything: a program that reads its input finds the end of it
         ch.stdin.end()
         ch.stdout.on('data', (d: Buffer) => (going.output.add(false, d), this.heard(row.id, going)))

@@ -474,6 +474,28 @@ describe.skipIf(!hasSshd)('on a real sshd', () => {
     expect(svc.ctx.secrets.get(`key:${key.id}`)).toBeNull()
   }, 30_000)
 
+  it('takes one key off one server alone, whoever put it there, and never the last way in', async () => {
+    const [s, far] = [await sshd(), await sshd()]
+    const { server, key: his } = await withKey(s)
+    far.allow(s.userPublicKey)
+    const other = await withKey(far)
+    const twin = svc.add('web again', server.port, { auth: { by: 'key', keyId: his.id } })
+    const key = await svc.call('servers.keys.make', { name: 'main' })
+    for (const x of [server, other.server]) await svc.call('servers.keys.install', { id: key.id, serverId: x.id })
+    // another entry of the same login has no other way in
+    svc.ctx.change({ servers: svc.rows.servers.map((x) => (x.id === twin.id ? { ...x, auth: { by: 'key', keyId: key.id } } : x)) })
+    await expect(svc.call('servers.keys.uninstall', { id: key.id, serverId: server.id })).rejects.toThrow('This key is the only way in to web again.')
+    expect(s.list()).toContain(key.publicKey)
+    await svc.call('servers.keys.install', { id: his.id, serverId: twin.id })
+    expect((await svc.call('servers.keys.uninstall', { id: key.id, serverId: server.id })).installs.map((i) => i.serverId)).toEqual([other.server.id])
+    expect([s.list().includes(key.publicKey), far.list().includes(key.publicKey)]).toEqual([false, true])
+    // it signs in with the key that is left
+    expect(svc.server(twin.id).auth).toEqual({ by: 'key', keyId: his.id })
+    await expect(svc.call('servers.keys.uninstall', { id: his.id, serverId: server.id })).rejects.toThrow(/is the only way in to web\./)
+    expect(s.list()).toBe(`${s.userPublicKey}\n`)
+    await expect(svc.call('servers.keys.uninstall', { id: key.id, serverId: other.server.id }, AGENT)).rejects.toThrow(/^waits: Take the key main off/)
+  }, 30_000)
+
   it("leaves a line that stood there before Docket, which his own machine may use", async () => {
     const s = await sshd()
     const { server } = await withKey(s)

@@ -33,6 +33,13 @@ const DID: Record<string, string> = {
   'servers.service.restart': 'Restarted Servers',
   connect: 'Signed in as',
   drop: 'Lost the connection to',
+  // with a key lent to a session on the row's server
+  lend: 'Used a lent key for',
+  'lend-refused': 'Was refused a lent key',
+  // a lasting link from the row's server, tried by Docket
+  'link-failed': 'Can no longer sign in to',
+  'link-works': 'Signs in again to',
+  'link-left': 'Could not be reached to remove',
   transfer: 'Copied'
 }
 /** What a thread can ask for: an act that waited, or was refused, has not happened. */

@@ -3,10 +3,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { addScript, dropScript, partsOf } from './authorizedKeys'
+import { addScript, dropScript, limitScript, partsOf, quotedLimit } from './authorizedKeys'
 
 const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOne+/Key docket-one'
 const OTHER = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACother== his laptop'
+const LATE = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILate added-by-the-cloud'
 let home: string
 beforeEach(() => void (home = mkdtempSync(join(tmpdir(), 'docket-home-'))))
 afterEach(() => rmSync(home, { recursive: true, force: true }))
@@ -61,6 +62,40 @@ describe.skipIf(process.platform === 'win32')("a login's list of keys", () => {
     chmodSync(join(home, '.ssh'), 0o700)
     expect(readFileSync(file(), 'utf8')).toBe(`${KEY}\n`)
     expect(readdirSync(join(home, '.ssh'))).toEqual(['authorized_keys'])
+  })
+
+  /** The script, where one command does something else first: what another program does to the list meanwhile. */
+  const meanwhile = (script: string, command: string, first: string): string => {
+    const bin = join(home, 'bin')
+    mkdirSync(bin, { recursive: true })
+    const real = execFileSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).trim()
+    writeFileSync(join(bin, command), `#!/bin/sh\nif [ ! -e "$HOME/once" ]; then : >"$HOME/once"; ${first}; fi\nexec ${real} "$@"\n`, { mode: 0o755 })
+    return execFileSync('sh', ['-s'], { input: script, env: { HOME: home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+  }
+  it.each([
+    ['while the new list is made', 'ln', `echo '${LATE}' >>"$HOME/.ssh/authorized_keys"`],
+    ['between the last look and the move', 'mv', `echo '${LATE}' >>"$HOME/.ssh/authorized_keys"`],
+    ['by a program that puts a whole new list in place', 'ln', `{ cat "$HOME/.ssh/authorized_keys"; echo '${LATE}'; } >"$HOME/new"; command -p mv "$HOME/new" "$HOME/.ssh/authorized_keys"`]
+  ])('keeps a line that is added %s', (_when, command, first) => {
+    mkdirSync(join(home, '.ssh'))
+    writeFileSync(file(), `${OTHER}\n${KEY}\n`, { mode: 0o600 })
+    expect(meanwhile(dropScript(KEY), command, first)).toBe('docket:dropped\n')
+    expect(readFileSync(file(), 'utf8')).toBe(`${OTHER}\n${LATE}\n`)
+    expect([readdirSync(join(home, '.ssh')), mode(file())]).toEqual([['authorized_keys'], 0o600])
+  })
+
+  it('gives a key limits, and other ones, on the one line it has', () => {
+    const command = `echo "it's \\"mine\\"" | tr 'a\\\\' b`
+    const limits = `${quotedLimit('from', '10.0.0.1')},${quotedLimit('command', command)},no-pty`
+    sh(addScript(OTHER.replace(' laptop', '')))
+    expect(sh(addScript(KEY, 'command="true"'))).toBe('docket:added\n')
+    expect(sh(limitScript(KEY, limits))).toBe('docket:limited\n')
+    expect(readFileSync(file(), 'utf8')).toBe(`${OTHER.replace(' laptop', '')}\n${limits} ${KEY}\n`)
+    expect(sh(limitScript(KEY))).toBe('docket:limited\n')
+    expect(readFileSync(file(), 'utf8')).toBe(`${OTHER.replace(' laptop', '')}\n${KEY}\n`)
+    expect(sh(dropScript(KEY))).toBe('docket:dropped\n')
+    expect(sh(limitScript(KEY))).toBe('docket:none\n')
+    expect(() => addScript(KEY, `command="true"\n${OTHER}`)).toThrow(/^servers\/bad-request/)
   })
 
   it('takes no words that could be read as a script', () => {

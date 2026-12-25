@@ -14,6 +14,8 @@ export interface Inside {
   decide(waitId: string, allow: boolean, by: ServerActor, thread?: boolean): void
   /** asks that touch these servers are answered no, for a reason of the service's own */
   dropWaits(serverIds: readonly string[], why: ServersError): void
+  /** the parts take back what they put on a server, or on others for it, before it goes */
+  leaving(serverId: string): Promise<void>
   /** the list is another computer's, sent here (`mirror`) */
   mirrored(): boolean
 }

@@ -80,7 +80,8 @@ describe.skipIf(!hasSshd)('copies', { timeout: 90_000 }, () => {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'docket-copies-'))
     for (const f of ['from', 'to']) mkdirSync(join(dir, f))
-    rig = engineRig()
+    // through the service, which is what most of these are about; straight copies have a way of their own (pairs/straight.test.ts)
+    rig = engineRig({ parts: PARTS.map((p) => (p.id === 'pairs' ? { ...p, straight: undefined } : p)) })
     a = await rig.add('a', await machine())
     b = await rig.add('b', await machine())
   })

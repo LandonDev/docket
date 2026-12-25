@@ -17,7 +17,7 @@ export const SERVICE_PROTOCOL = 1
 /** The oldest this build still speaks. */
 export const SERVICE_PROTOCOL_MIN = 1
 /** What this build's service does beyond protocol 1; the host reads the service's own list before it asks for one. */
-export const SERVICE_FEATURES: readonly string[] = ['each', 'ended', 'asks']
+export const SERVICE_FEATURES: readonly string[] = ['each', 'ended', 'asks', 'links']
 
 /** The argument that makes Docket's own program the service (boot.ts), and the two variables that tell it, and the box's unit, where it lives. */
 export const SERVICE_FLAG = '--docket-servers'

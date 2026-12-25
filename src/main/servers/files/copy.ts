@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ServerTransfer, TransferPlace } from '@shared/contract-servers'
 import type { FarEntry } from '@shared/servers/service'
 import type { FileSeen } from '@shared/servers/wire'
-import { ServersError } from '@shared/servers/words'
+import { asServersError, ServersError } from '@shared/servers/words'
 import { accessFor } from '@shared/servers/rules'
 import type { ServiceCtx, StraightWay } from '../parts'
 import { ComputerSide, type HostAsks } from './computerSide'
@@ -32,6 +32,7 @@ export interface Progress {
   totalBytes?: number
   totalFiles?: number
   route?: ServerTransfer['route']
+  routeWhy?: string | null
   shape?: ServerTransfer['shape']
 }
 export interface CopyNeeds {
@@ -231,10 +232,24 @@ export class Copy {
   // ── one thing ───────────────────────────────────────────────────────────
 
   /** The server that has it copies it itself, or hands it straight to the other; null when the bytes go through here. */
-  private async way(from: Side): Promise<'there' | StraightWay | null> {
-    if (!(from instanceof ServerSide) || !(this.to instanceof ServerSide) || !(await from.server.shell())) return null
-    if (from.serverId === this.to.serverId) return 'there'
-    return (await this.to.server.shell()) ? ((await this.needs.svc.straight?.(from.serverId, this.to.serverId)) ?? null) : null
+  private async way(from: Side, seen: FileSeen): Promise<'there' | StraightWay | null> {
+    if (!(from instanceof ServerSide) || !(this.to instanceof ServerSide)) return null
+    const itself = from.serverId === this.to.serverId
+    const [a, b] = [await from.server.shell(), await this.to.server.shell()]
+    if (itself) return a ? 'there' : null
+    // a small file is over before the two have met
+    if (seen.kind === 'file' && seen.size <= SMALL) return null
+    const way = a && b ? await this.needs.svc.straight?.(from.serverId, this.to.serverId, this.t.by) : { why: `${(a ? this.to : from).server.on} runs Windows, and copies through Docket.` }
+    if (!way || !('why' in way)) return way ?? null
+    this.needs.say({ routeWhy: way.why })
+    return null
+  }
+  /** What went wrong between the two is no end of the copy: the rest comes through here. A full disk is full either way. */
+  private apart(err: unknown): string {
+    const why = asServersError(err)
+    if (this.needs.signal.aborted || why.code === 'disk-full') throw err
+    this.needs.say({ routeWhy: `The two stopped speaking to each other: ${why.words}`.slice(0, 500) })
+    return why.words
   }
 
   private async straight(way: 'there' | StraightWay, o: One): Promise<void> {
@@ -311,15 +326,17 @@ export class Copy {
     const { to } = this
     let { seen } = o
     if (await this.placed(o)) return { bytes: seen.size, files: 1 }
-    let way = await this.way(from)
+    let way = await this.way(from, seen)
     for (let tries = 1; ; tries++) {
       signal.throwIfAborted()
       say({ now: path, shape: 'files', route: way ? 'direct' : 'through' })
       let hash: string | null = null
       let bad: string | null = null
       if (way) {
-        await this.straight(way, { ...o, seen })
-        if ((await to.part(spot))?.size !== seen.size) bad = 'it did not arrive whole'
+        if (way === 'there') await this.straight(way, { ...o, seen })
+        else bad = await this.straight(way, { ...o, seen }).then(() => null, (err) => this.apart(err))
+        if (bad) hash = null
+        else if ((await to.part(spot))?.size !== seen.size) bad = 'it did not arrive whole'
         else if (way !== 'there') hash = await from.hash(path)
       } else {
         const part = await to.part(spot)
@@ -393,7 +410,7 @@ export class Copy {
     const { to } = this
     const windows = await to.windows()
     if (await this.placed(o)) return sum(await from.list(path))
-    let way = await this.way(from)
+    let way = await this.way(from, o.seen)
     say({ now: path, shape: from.tars && to.tars ? 'tar' : 'files' })
     for (let round = 0; round <= TRIES; round++) {
       signal.throwIfAborted()
@@ -418,13 +435,15 @@ export class Copy {
       if (way) {
         say({ route: 'direct' })
         const there = way === 'there'
-        await this.straight(way, o)
+        if (there) {
+          await this.straight(way, o)
+          return place(await listing)
+        }
+        await this.straight(way, o).catch((err) => void this.apart(err))
         way = null
-        if (there) return place(await listing)
         // what one server handed the other is looked at like any part, and what is missing comes through here
         continue
       }
-      say({ route: 'through' })
       const part = await to.part(spot)
       let only: FarEntry[] | null = null
       let had = { bytes: 0, files: 0 }
@@ -436,6 +455,7 @@ export class Copy {
         const need = sum(only)
         had = { bytes: sum(list).bytes - need.bytes, files: sum(list).files - need.files }
       }
+      say({ route: 'through' })
       this.count(ix, had)
       const got: Guarded = { hashes: new Map(), left: [] }
       const onLeft = (name: string, why: string): void => void left.set(name.replace(/^\.\//, ''), why)

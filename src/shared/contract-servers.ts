@@ -156,22 +156,43 @@ export const ServerHostKeySchema = z.object({
 })
 export type ServerHostKey = z.infer<typeof ServerHostKeySchema>
 
+/** What `ssh <alias>` says on the first server of a link. */
+export const PairAliasSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'small letters, digits and dashes')
+/** One line of a shell. A backslash at its end would open the quotes it stands in on the server's list of keys. */
+export const PairCommandSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2000)
+  // eslint-disable-next-line no-control-regex
+  .regex(/^[^\u0000-\u001f\u007f]*[^\\\u0000-\u001f\u007f]$/, 'one line, with no backslash at its end')
+/** Servers one session may sign in to with a lent key. */
+export const LEND_MOST = 20
+const lend = z.array(id).min(1).max(LEND_MOST)
+
 /**
- * One server may SSH to another. `lend`: the service answers for the key while a session of Docket's on the first lives,
- * so nothing is left there. `lasting`: a key made on the first for this alone, installed on the second, removed with the
- * link.
+ * A lasting link: the first server signs in to the second with a key made there for this alone, whose public half stands
+ * on the second. Both go with the link. A key lent for one session leaves no row here: `ServerTerminal.lends`.
  */
 export const ServerPairSchema = z.object({
   id,
   fromId: id,
   toId: id,
-  mode: z.enum(['lend', 'lasting']),
-  /** what `ssh <alias>` on the first says */
-  alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
-  /** the lasting key's fingerprint; null when lent */
+  alias: PairAliasSchema,
+  /** where the first finds the second, which may be another address than Docket's own way there */
+  host: ServerHostSchema,
+  port,
+  /** the one address the second takes the key from; null is any */
+  onlyFrom: z.string().max(100).nullable(),
+  /** the one command it runs, whatever is asked; null is any */
+  command: z.string().max(2000).nullable(),
+  /** null until its key is made */
   fingerprint: z.string().max(100).nullable(),
+  /** `failed`: it was not made whole, or it no longer works; `error` says which */
   state: z.enum(['making', 'ready', 'failed']),
   error: line.nullable(),
+  /** when it last signed in, in a test of Docket's own */
+  checkedAt: at.nullable(),
   createdBy: ServerActorSchema,
   createdAt: at
 })
@@ -197,6 +218,8 @@ export const ServerTerminalSchema = z.object({
   tmux: z.boolean(),
   /** where its shell stands, as the shell itself told its terminal; absent or null where it tells nothing */
   folder: ServerPathSchema.nullable().optional(),
+  /** the servers it may sign in to with a key lent for as long as it is open */
+  lends: z.array(id).max(LEND_MOST).optional(),
   openedBy: ServerActorSchema,
   openedAt: at
 })
@@ -210,6 +233,8 @@ export const ServerRunSchema = z.object({
   /** where it started; null is the server's `startIn` */
   folder: ServerPathSchema.nullable(),
   sessionId: z.string().min(1).max(200).nullable(),
+  /** the servers it may sign in to with a key lent while it runs */
+  lends: z.array(id).max(LEND_MOST).optional(),
   /** `waiting` with no `waitId`: for its turn in its set, not for him */
   state: z.enum(['waiting', 'running', 'done', 'failed', 'refused', 'stopped']),
   /** the ask it waits on (`ServerWait`) */
@@ -291,6 +316,8 @@ export const ServerTransferSchema = z.object({
   to: TransferPlaceSchema,
   /** `direct`: the two servers speak to each other; `through`: streamed through the service; null while it finds out */
   route: z.enum(['direct', 'through']).nullable(),
+  /** between two servers, why the bytes go through the service */
+  routeWhy: line.nullable().optional(),
   /** `tar`: one stream for a folder; `files`: SFTP, one by one */
   shape: z.enum(['tar', 'files']).nullable(),
   state: z.enum(['waiting', 'queued', 'running', 'paused', 'clash', 'done', 'failed', 'stopped']),
@@ -496,18 +523,22 @@ export const ServersRequestSchemas = [
   request('servers.keys.install', z.object({ id, serverId: id, use: z.boolean().optional() })),
   /** → KeyReplaceAnswer: a new key, installed and proved everywhere the old one was, before the old one is taken off; one that fails keeps the old. `with`: a key there is already, so the ones that failed can be tried again with the same new key */
   request('servers.keys.replace', z.object({ id, with: id.optional() })),
+  /** → ServerKey: its line is taken off this one server. Refused while the server signs in no other way */
+  request('servers.keys.uninstall', z.object({ id, serverId: id })),
   /** → null: gone from the service, and from each server it can still take it off. His press */
   request('servers.keys.remove', z.object({ id })),
 
   // one server to another
-  /** → ServerPair */
-  request('servers.pairs.add', z.object({ fromId: id, toId: id, mode: z.enum(['lend', 'lasting']), alias: z.string().max(63).optional() })),
-  /** → null: a lasting key is taken off both ends */
-  request('servers.pairs.remove', z.object({ id })),
+  /** → ServerPair, once it signs in. `host`, `port`: where the first finds the second, if not where Docket does. `onlyFrom`: the second takes the key from the first's own address alone */
+  request('servers.pairs.add', z.object({ fromId: id, toId: id, alias: PairAliasSchema.optional(), host: ServerHostSchema.optional(), port: port.optional(), onlyFrom: z.boolean().optional(), command: PairCommandSchema.optional() })),
+  /** → ServerPair: signs in over it, with what the first knows of the second brought up to date */
+  request('servers.pairs.test', z.object({ id })),
+  /** → null: its key is taken off both ends. An end that cannot be reached keeps the link, `failed`; with `anyway` it goes, and that end is cleaned when it is next reached */
+  request('servers.pairs.remove', z.object({ id, anyway: z.boolean().optional() })),
 
   // terminals
-  /** → ServerTerminal, with its first size; attach to see it. `folder`: it starts there, not in the server's `startIn`; a Windows server starts in the login's home */
-  request('servers.terminal.open', z.object({ serverId: id, sessionId: sessionId.optional(), ...cells.shape, title: z.string().trim().min(1).max(200).optional(), tmux: z.boolean().optional(), folder: ServerPathSchema.optional() })),
+  /** → ServerTerminal, with its first size; attach to see it. `folder`: it starts there, not in the server's `startIn`; a Windows server starts in the login's home. `lend`: the servers it may sign in to from there, with a key that never leaves the service */
+  request('servers.terminal.open', z.object({ serverId: id, sessionId: sessionId.optional(), ...cells.shape, title: z.string().trim().min(1).max(200).optional(), tmux: z.boolean().optional(), folder: ServerPathSchema.optional(), lend: lend.optional() })),
   /** → StreamOpenAnswer: `drive` asks for the keyboard too, given when nobody holds it */
   request('servers.terminal.attach', z.object({ terminalId: id, drive: z.boolean().optional() })),
   /** → ServerTerminal: Take over (`take: true`, from anyone, the caller's own stream) or Hand back */
@@ -523,7 +554,7 @@ export const ServersRequestSchemas = [
 
   // commands
   /** → ServerRun, at once: running, or waiting on his press */
-  request('servers.run', z.object({ serverId: id, command: z.string().min(1).max(100_000), folder: ServerPathSchema.optional(), sessionId: sessionId.optional(), timeoutMs: z.number().int().min(1000).max(86_400_000).optional() })),
+  request('servers.run', z.object({ serverId: id, command: z.string().min(1).max(100_000), folder: ServerPathSchema.optional(), sessionId: sessionId.optional(), timeoutMs: z.number().int().min(1000).max(86_400_000).optional(), lend: lend.optional() })),
   /** → RunsStarted: one command on several servers, `atOnce` of them at a time, each with a row of its own. One ask for all of them */
   request(
     'servers.run.each',
@@ -642,8 +673,10 @@ export const SERVERS_CAPS = {
   'servers.keys.rename': 'approve',
   'servers.keys.install': 'approve',
   'servers.keys.replace': 'approve',
+  'servers.keys.uninstall': 'approve',
   'servers.keys.remove': 'approve',
   'servers.pairs.add': 'approve',
+  'servers.pairs.test': 'approve',
   'servers.pairs.remove': 'approve',
   'servers.terminal.open': 'approve',
   'servers.terminal.attach': 'approve',
@@ -784,8 +817,10 @@ export const SERVERS_ANSWERS = {
   'servers.keys.rename': ServerKeySchema,
   'servers.keys.install': ServerKeySchema,
   'servers.keys.replace': KeyReplaceAnswerSchema,
+  'servers.keys.uninstall': ServerKeySchema,
   'servers.keys.remove': nothing,
   'servers.pairs.add': ServerPairSchema,
+  'servers.pairs.test': ServerPairSchema,
   'servers.pairs.remove': nothing,
   'servers.terminal.open': ServerTerminalSchema,
   'servers.terminal.attach': StreamOpenAnswerSchema,

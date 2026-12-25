@@ -1,5 +1,5 @@
 import type { Duplex } from 'node:stream'
-import type { Client, ClientChannel, SFTPWrapper } from 'ssh2'
+import type { BaseAgent, Client, ClientChannel, SFTPWrapper } from 'ssh2'
 import type { ServerFacts } from '@shared/contract-servers'
 import { ServersError } from '@shared/servers/words'
 import type { ServerChannel, ServerConnection } from '../parts'
@@ -13,6 +13,9 @@ import { ping } from './ssh'
  *
  * Bytes in bulk (a transfer) have one more connection of their own, since a keystroke on the same one would wait behind
  * megabytes. That one falls alone: the transfer goes on over the next, and no terminal ends.
+ *
+ * A session with a lent key has one of its own too. A server that asks for the agent does not say for which session, so
+ * on a shared connection a key lent to one would answer for all of them, and for as long as any lives.
  */
 
 export const KEEPALIVE_MS = 15_000
@@ -37,9 +40,9 @@ interface Wire {
   sessions: number
   /** the server refused a further session on it: not asked again until one ends */
   full: boolean
-  /** for bytes in bulk alone */
-  bulk: boolean
-  /** keepalives of a bulk one with no answer */
+  /** what it is kept for; one that is not `shared` falls alone */
+  for: 'shared' | 'bulk' | 'lent'
+  /** keepalives with no answer, of one that falls alone */
   missed: number
   spare?: NodeJS.Timeout
 }
@@ -51,8 +54,8 @@ export interface ConnectionNeeds {
   serverId: string
   /** the server's name, for the words of an error */
   on: string
-  /** signs in once more, for a further wire */
-  again(): Promise<Client>
+  /** signs in once more, for a further wire; `lent` answers for keys to the session on it */
+  again(lent?: BaseAgent): Promise<Client>
   onLatency(ms: number): void
   keepaliveMs?: number
 }
@@ -114,12 +117,12 @@ export class Connection implements ServerConnection {
   async measure(): Promise<number | null> {
     this.missed++
     for (const w of this.wires) {
-      if (!w.bulk) continue
+      if (w.for === 'shared') continue
       if (w.missed >= KEEPALIVE_MISSES) w.client.destroy()
       else void (w.missed++, ping(w.client).then(() => (w.missed = 0), () => {}))
     }
     try {
-      const all = await Promise.all(this.wires.filter((w) => !w.bulk).map((w) => ping(w.client)))
+      const all = await Promise.all(this.wires.filter((w) => w.for === 'shared').map((w) => ping(w.client)))
       this.missed = 0
       const ms = Math.max(0, Math.round(all[0]))
       if (!this.over) this.needs.onLatency(ms)
@@ -133,17 +136,15 @@ export class Connection implements ServerConnection {
 
   async exec(o: Parameters<ServerConnection['exec']>[0]): Promise<ServerChannel> {
     o.signal?.throwIfAborted()
-    const { wire, channel } = await this.counted(
-      (client) =>
-        new Promise<ClientChannel>((resolve, reject) => {
-          const back = (err: Error | undefined, ch: ClientChannel): void => (err ? reject(err) : resolve(ch))
-          const pty = o.pty && { cols: o.pty.cols, rows: o.pty.rows, width: 0, height: 0, term: 'xterm-256color' }
-          const more = { ...(o.env ? { env: o.env } : {}), ...(o.lend ? { agentForward: true } : {}) }
-          if (o.command === undefined) client.shell(pty ?? false, more as never, back)
-          else client.exec(o.command, { ...(pty ? { pty } : {}), ...more } as never, back)
-        }),
-      o.bulk
-    )
+    const open = (client: Client): Promise<ClientChannel> =>
+      new Promise((resolve, reject) => {
+        const back = (err: Error | undefined, ch: ClientChannel): void => (err ? reject(err) : resolve(ch))
+        const pty = o.pty && { cols: o.pty.cols, rows: o.pty.rows, width: 0, height: 0, term: 'xterm-256color' }
+        const more = { ...(o.env ? { env: o.env } : {}), ...(o.lend ? { agentForward: true } : {}) }
+        if (o.command === undefined) client.shell(pty ?? false, more as never, back)
+        else client.exec(o.command, { ...(pty ? { pty } : {}), ...more } as never, back)
+      })
+    const { wire, channel } = await (o.lend ? this.lent(open, o.lend) : this.counted(open, o.bulk))
     const held = this.hold(wire, channel)
     if (o.signal?.aborted) {
       held.close()
@@ -264,12 +265,12 @@ export class Connection implements ServerConnection {
     for (const w of this.wires) w.client.destroy()
   }
 
-  private take(client: Client, bulk = false): Wire {
-    const wire: Wire = { client, sessions: 0, full: false, bulk, missed: 0 }
+  private take(client: Client, use: Wire['for'] = 'shared'): Wire {
+    const wire: Wire = { client, sessions: 0, full: false, for: use, missed: 0 }
     client.once('close', () => {
       const at = this.wires.indexOf(wire)
       if (at < 0) return
-      if (bulk) this.wires.splice(at, 1)
+      if (use !== 'shared') this.wires.splice(at, 1)
       else this.drop()
     })
     return wire
@@ -291,7 +292,7 @@ export class Connection implements ServerConnection {
     this.lastUse = Date.now()
     for (;;) {
       if (this.over) throw this.why()
-      const wire = (bulk ? await this.bulkWire() : undefined) ?? this.wires.find((w) => !w.full && !w.bulk)
+      const wire = (bulk ? await this.bulkWire() : undefined) ?? this.wires.find((w) => !w.full && w.for === 'shared')
       if (!wire) {
         await this.grow()
         continue
@@ -313,9 +314,38 @@ export class Connection implements ServerConnection {
     }
   }
 
+  /** One session on a connection made for it, whose agent answers it and goes with it. */
+  private async lent(open: (client: Client) => Promise<ClientChannel>, agent: BaseAgent): Promise<{ wire: Wire; channel: ClientChannel }> {
+    this.carried++
+    this.lastUse = Date.now()
+    let wire: Wire | null = null
+    try {
+      const client = await this.needs.again(agent)
+      wire = this.take(client, 'lent')
+      if (this.over) throw this.why()
+      this.wires.push(wire)
+      wire.sessions++
+      return { wire, channel: await open(client) }
+    } catch (err) {
+      this.carried--
+      if (wire?.sessions) this.leave(wire)
+      else wire?.client.destroy()
+      if (err instanceof ServersError) throw err
+      const why = (err as Error).message.replace(/^\(SSH\) /, '')
+      throw /agent forwarding/i.test(why) ? new ServersError('failed', {}, `${this.needs.on} takes no lent key: its SSH server does not allow agent forwarding. Link the two for good instead.`) : new ServersError('failed', { what: `A session on ${this.needs.on}`, detail: why })
+    }
+  }
+
   private leave(wire: Wire, roomier = true): void {
     wire.sessions--
     this.lastUse = Date.now()
+    if (wire.for === 'lent') {
+      const at = this.wires.indexOf(wire)
+      if (at >= 0) this.wires.splice(at, 1)
+      wire.client.end()
+      setTimeout(() => wire.client.destroy(), 1_000).unref()
+      return
+    }
     if (roomier) wire.full = false
     if (wire.sessions > 0 || wire === this.wires[0] || this.over) return
     clearTimeout(wire.spare)
@@ -329,13 +359,13 @@ export class Connection implements ServerConnection {
 
   /** The connection for bytes in bulk, made at its first use; undefined where the server gives none, or no more on it. */
   private async bulkWire(): Promise<Wire | undefined> {
-    const have = this.wires.find((w) => w.bulk)
+    const have = this.wires.find((w) => w.for === 'bulk')
     if (have) return have.full ? undefined : have
     if (Date.now() < this.noBulkUntil) return undefined
     this.growingBulk ??= this.needs
       .again()
       .then((client) => {
-        const wire = this.take(client, true)
+        const wire = this.take(client, 'bulk')
         if (this.over) client.destroy()
         else this.wires.push(wire)
         return wire
@@ -355,7 +385,7 @@ export class Connection implements ServerConnection {
   private grow(): Promise<void> {
     return (this.growing ??= (async () => {
       const full = new ServersError('failed', { what: `A session on ${this.needs.on}`, detail: 'the server allows no more at once' })
-      if (this.wires.filter((w) => !w.bulk).length >= WIRES_MOST) throw full
+      if (this.wires.filter((w) => w.for === 'shared').length >= WIRES_MOST) throw full
       const client = await this.needs.again().catch(() => {
         throw full
       })

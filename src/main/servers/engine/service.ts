@@ -31,6 +31,7 @@ const NOT_NOTED: ReadonlySet<ServersMethod> = new Set([
   'servers.files.stat',
   'servers.files.find',
   'servers.files.space',
+  'servers.pairs.test',
   // written with what he decided on (`decide`)
   'servers.waits.decide'
 ])
@@ -100,10 +101,10 @@ export class ServersEngine implements ServersService {
       secrets: o.secrets({ db: this.store.db, dir: o.dir }),
       connect: (serverId, signal) => this.connections.connect(serverId, signal),
       reconnect: (serverId, signal) => this.connections.reconnect(serverId, signal),
-      straight: async (fromId, toId) => (await this.parts.find((p) => p.straight)?.straight?.(fromId, toId, this.svc)) ?? null,
+      straight: async (fromId, toId, by) => (await this.parts.find((p) => p.straight)?.straight?.(fromId, toId, by, this.svc)) ?? null,
       grant: (kind, open) => this.grant(kind, open)
     }
-    this.connections = new Connections({ svc: this.svc, parts: this.parts, mirrored: () => this.isMirror, ...o.limits })
+    this.connections = new Connections({ svc: this.svc, mirrored: () => this.isMirror, ...o.limits })
     this.runs = new Runs(this.svc, this.store, this.connections, (waitId, why) => this.settle(waitId, false, why), o.limits?.graceMs)
     setInside(this.svc, {
       store: this.store,
@@ -114,6 +115,7 @@ export class ServersEngine implements ServersService {
         for (const key of this.allowedReads.keys()) if (serverIds.some((id) => key.includes(`\0${id}\0`))) this.allowedReads.delete(key)
         for (const w of this.rows.waits) if (w.serverIds.some((id) => serverIds.includes(id))) this.settle(w.id, false, why)
       },
+      leaving: async (serverId) => void (await Promise.allSettled(this.parts.map((p) => p.leaving?.(serverId, this.svc)))),
       mirrored: () => this.isMirror
     })
     this.runs.recover()
@@ -244,8 +246,10 @@ export class ServersEngine implements ServersService {
     if (call.by.who === 'agent') this.untell(call)
     try {
       const handler = handlerFor(call.method) as (params: unknown, call: unknown, svc: ServiceCtx) => unknown
+      // what it was about may be gone with it, and is named as it was
+      const { rows } = this
       const done = await handler(call.params, { by: call.by, signal: signal ? AbortSignal.any([signal, ended]) : ended, ...(waitId ? { waitId } : {}) }, this.svc)
-      this.note(call, 'ok')
+      this.note(call, 'ok', rows)
       // what failed for want of this key or password may be asked again now
       if (call.method === 'servers.secret.set' || call.method.startsWith('servers.keys.')) this.connections.forgive()
       if (call.method === 'servers.secret.set') this.typed(call.params as ServersParams<'servers.secret.set'>)
@@ -402,13 +406,17 @@ export class ServersEngine implements ServersService {
     return { stream, ticket, kind }
   }
 
-  private note(call: ServiceCall, outcome: 'ok' | 'failed' | 'refused' | 'asked'): void {
+  private note(call: ServiceCall, outcome: 'ok' | 'failed' | 'refused' | 'asked', rows = this.rows): void {
     if (call.by.who === 'service' || (outcome !== 'refused' && NOT_NOTED.has(call.method))) return
-    const serverIds = touched(call.method, call.params, this.rows)
-    this.store.note({ at: this.now(), by: call.by, act: call.method, serverId: serverIds[0] ?? null, what: whatOf(call, this.rows), outcome })
+    // a row it made has its name now, and one it took away had it then
+    const serverIds = touched(call.method, call.params, rows)
+    const named = REMOVES.has(call.method) ? rows : this.rows
+    this.store.note({ at: this.now(), by: call.by, act: call.method, serverId: serverIds[0] ?? null, what: whatOf(call, named), outcome })
   }
 }
 
+/** What these were about is gone once they are done. */
+const REMOVES: ReadonlySet<ServersMethod> = new Set(['servers.remove', 'servers.group.remove', 'servers.keys.remove', 'servers.pairs.remove', 'servers.terminal.close', 'servers.web.close'])
 /** Where a copy stops until someone acts: ended, or at a name that is taken. */
 const COPY_STOPS: ReadonlySet<string> = new Set(['done', 'failed', 'stopped', 'clash'])
 /** One thread's read of one file. */
@@ -419,7 +427,7 @@ const readKey = ({ by, params }: ServiceCall): string => {
 
 /** What a line of the record says of a call: the act itself, or the name of the row it was about. Never a secret. */
 export function whatOf(call: ServiceCall, state: ServersState): string {
-  const p = call.params as { id?: string; serverId?: string; patch?: Record<string, unknown>; name?: string; text?: string; of?: { at: string; id: string }; access?: string | null; jobs?: string[] | null; title?: string; runId?: string; terminalId?: string }
+  const p = call.params as { id?: string; serverId?: string; patch?: Record<string, unknown>; name?: string; text?: string; of?: { at: string; id: string }; access?: string | null; jobs?: string[] | null; title?: string; runId?: string; terminalId?: string; lend?: string[] }
   const nameOf = (id: string | undefined): string => [...state.servers, ...state.groups, ...state.keys].find((r) => r.id === id)?.name ?? id ?? ''
   switch (call.method) {
     case 'servers.secret.set':
@@ -446,6 +454,7 @@ export function whatOf(call: ServiceCall, state: ServersState): string {
       // his own typing may be a password at a prompt; a thread's is what it did
       return call.by.who === 'agent' ? (p.text ?? '') : `${p.text?.length ?? 0} characters`
     case 'servers.terminal.open':
+      return `${p.title ?? 'a terminal'}${p.lend ? ` that may sign in to ${p.lend.map(nameOf).join(', ')}` : ''}`
     case 'servers.terminal.rename':
       return p.title ?? 'a terminal'
     case 'servers.terminal.close':

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { connect as dial, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { Client, type BaseAgent, type ConnectConfig } from 'ssh2'
+import { Client, type BaseAgent, type ConnectConfig, type ParsedKey } from 'ssh2'
 import { ServersError } from '@shared/servers/words'
 import type { Login } from '../keys/signIn'
 
@@ -34,7 +34,9 @@ export interface SignIn {
   keyType?: string | null
   /** whether this host key may stand; the caller remembers what it said */
   check(key: OfferedKey): boolean
-  /** answers for keys to sessions that ask for it (a link that lends) */
+  /** each host key it is known by, as public bytes: the one it showed, then the others it proved it holds */
+  known?(blob: Buffer): void
+  /** answers for keys to a session that asks for it (servers/pairs) */
   agent?: BaseAgent
   signal?: AbortSignal
   readyMs?: number
@@ -108,6 +110,7 @@ export async function signIn(o: SignIn): Promise<Client> {
   }
   sock.setMaxListeners(0)
   const client = new Client()
+  if (o.known) client.on('hostkeys' as never, ((keys: ParsedKey[]) => keys.forEach((k) => o.known!(k.getPublicSSH()))) as never)
   let refused = false
   try {
     await new Promise<void>((resolve, reject) => {
@@ -129,7 +132,11 @@ export async function signIn(o: SignIn): Promise<Client> {
         // `agentForward` here would lend it to every command
         ...(o.agent ? { agent: o.agent } : {}),
         algorithms: { serverHostKey: hostKeyOrder(o.keyType) as never },
-        hostVerifier: (blob: Buffer) => !(refused = !o.check(readHostKey(blob))),
+        hostVerifier: (blob: Buffer) => {
+          refused = !o.check(readHostKey(blob))
+          if (!refused) o.known?.(Buffer.from(blob))
+          return !refused
+        },
         // ours, so the round trip is measured too (connection.ts)
         keepaliveInterval: 0,
         readyTimeout: o.readyMs ?? READY_MS
