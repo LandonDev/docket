@@ -5095,6 +5095,23 @@ describe('activity summaries', () => {
     expect(readRows).not.toHaveBeenCalled()
   })
 
+  it('answers whole ms for threads still to start that will wait for one another to land', async () => {
+    const r = rig({ lands: () => 0, slots: () => ({ cap: 4, running: 0 }) })
+    // A landing's check longer than the threads differ, so each waits for those before it.
+    r.etas.gateRan(90 * MIN, { label: 'land' })
+    r.meta('m', { isMaster: true })
+    started(r, 'at work', { masterId: 'm' })
+    estimate(r, 'at work', [20, 10, 5])
+    const ids = ['a', 'b', 'c']
+    for (const id of ids) r.meta(id, { masterId: 'm', status: 'queued', createdAt: T0 + ids.indexOf(id) })
+    for (const id of ids) await r.etas.ensure(id)
+    await flushed()
+    const { rows } = r.etas.summaries(['m', ...ids])
+    const waits = [...r.etas.board('m').threads.values()].map((eta) => eta?.basis.waits?.find((w) => w.kind === 'gate-queue')?.ms)
+    expect(waits.filter(Boolean).length).toBeGreaterThan(0)
+    expect(rows.every((row) => Number.isInteger(row.time?.progress?.total))).toBe(true)
+  })
+
   it('uses the indexed run anchor and skips posts from the last run', () => {
     const summaryMeta = vi.fn((id: string) => ({ id, busySince: T0, status: 'done' }) as SessionMeta)
     const r = rig({ summaryMeta, latestPost: () => ({ line: 'Last run', at: T0 - 1 }) })
