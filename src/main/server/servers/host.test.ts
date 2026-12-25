@@ -10,6 +10,7 @@ import type { StreamFrame } from '@shared/servers/wire'
 import { openDoor, type Door } from '../../servers/door'
 import { PeerCallDropped } from '../remote/peerCalls'
 import { ServersHost, type ServersCaller, type ServersHostDeps } from './host'
+import { serviceProcesses } from './serviceProcess.testkit'
 import { STREAM_CLOSE } from './streams'
 import { streamHost, Window } from './streams.testkit'
 import { judgeFile } from './threads'
@@ -184,6 +185,31 @@ describe('the state', () => {
     expect(box.host.state().servers).toHaveLength(4)
     await expect(me(box, 'servers.test', { id: 'server_a' })).rejects.toMatchObject({ code: expect.stringMatching(/service-away|not-set-up/) })
   })
+
+  it('replaces a service of other code as the call that closed the last thing answers, and waits for no news', async () => {
+    const kit = serviceProcesses()
+    closing.push(() => kit.stop())
+    const hostOver = (code: string): ServersHost => {
+      const host = new ServersHost({
+        env: HOME, build: '1.0.2', runtime: kit.runtime({ code }), home: () => null,
+        far: { mayServe: () => false, online: () => false, name: (id) => id, call: () => Promise.reject(new Error('no')) },
+        threads: { root: (id) => id, barred: () => false, wake: () => {}, raise: () => {}, mark: () => {} },
+        streams: box.net.streams, judgeFile: () => {}, log: () => {}
+      })
+      closing.unshift(() => host.close())
+      return host
+    }
+    const old = hostOver('one')
+    await old.call('servers.state', {}, caller())
+    const t = (await old.call('servers.terminal.open', { serverId: 'server_a', cols: 80, rows: 24 }, caller())) as { id: string }
+    const pid = kit.pid()
+    old.close()
+    const next = hostOver('two')
+    await expect.poll(() => next.call('servers.state', {}, caller()).then(() => next.service()), { timeout: 10_000 }).toMatchObject({ state: 'ready', updateWaits: true })
+    expect(kit.pid()).toBe(pid)
+    await next.call('servers.terminal.close', { terminalId: t.id }, caller())
+    await expect.poll(() => kit.pid() !== pid && next.service(), { timeout: 5_000 }).toMatchObject({ state: 'ready', updateWaits: false })
+  }, 30_000)
 })
 
 describe('an act that waits', () => {

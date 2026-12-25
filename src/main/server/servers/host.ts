@@ -345,7 +345,8 @@ export class ServersHost {
     try {
       return await c.call({ method, params, by }, signal)
     } finally {
-      this.inFlight--
+      // what this call closed was told while it was still on its way, when a service of other code may not be replaced yet
+      if (!--this.inFlight) this.link.look()
     }
   }
 
