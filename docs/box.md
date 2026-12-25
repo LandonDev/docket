@@ -587,9 +587,15 @@ command whose glob matches nothing as bash does (`mac_run` passes
 
 The result of a test run in such a thread says what it does not prove
 (`testRunNote`, src/main/server/testRunNote.ts, from the same hook): how
-many tests were skipped, each time that number changes, and once a message
-that the tests were the thread's own choice. Only once the thread has
-changed something: a question starts no work.
+many tests were skipped, each time that number changes, and that the tests
+were the thread's own choice, once a message and again 30 calls after the
+last time (`SAID_AGAIN`). Where the command names surefire or failsafe report
+files outright, the skipped tests in those files count too: the larger of the
+two is said. Only once the thread has changed something: a question starts no
+work.
+A `review_request` or `merge_branch` sent in one message with a run whose
+result carries such a line is turned back (`HELD`, a PreToolUse hook): the
+thread had not read it. Any later message has, so nothing is held twice.
 
 Muse does the same through `task/background { taskId }` (the tool row's
 item id; drivers/muse.ts), for its `bash` tool, a shell the person ran and

@@ -27,7 +27,7 @@ import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
 import { runLabel } from '@shared/runWords'
 import { detached } from '../runItems'
 import { claudeShellEnv, jobStartedHook } from '../shellEnv'
-import { noteChange, testRunNote, type TestNotes } from '../testRunNote'
+import { HELD, LANDS, noteChange, testRunNote, unreadNote, type TestNotes } from '../testRunNote'
 import { STEER_MOVED_NOTE } from '../notesPrompts'
 import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import { updatersOffEnv } from '@shared/agentApps'
@@ -2341,14 +2341,18 @@ export const claudeDriver: HarnessDriver = {
     // A shell call that opened a dev server: the host forwards it to the Mac
     // and the result's tail names the Mac's URL (threadPorts.ts, portTail.ts). A test run's says what it does not prove.
     const bashTailHook = async (hookInput: unknown): Promise<HookJSONOutput> => {
-      const i = hookInput as { tool_use_id?: string; tool_input?: { command?: unknown }; tool_response?: unknown }
+      const i = hookInput as { tool_use_id?: string; cwd?: string; tool_input?: { command?: unknown }; tool_response?: unknown }
       const r = i.tool_response
       const output = typeof r === 'string' ? r : r && typeof r === 'object' ? [(r as { stdout?: unknown }).stdout, (r as { stderr?: unknown }).stderr].filter((x) => typeof x === 'string').join('\n') : ''
       const port = ctx.toolResultTail && i.tool_use_id ? await ctx.toolResultTail(i.tool_use_id, output).catch(() => null) : null
       noteChange('Bash', i.tool_input, state.testNotes)
-      const lines = [port, testRunNote(String(i.tool_input?.command ?? ''), output, state.testNotes)].filter((l): l is string => !!l)
+      const lines = [port, await testRunNote(String(i.tool_input?.command ?? ''), output, i.cwd ?? session.cwd, state.testNotes, state.currentMsgId.get(''))].filter((l): l is string => !!l)
       return lines.length ? { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: lines.join('\n') } } : { continue: true }
     }
+
+    // A review or landing sent beside a test run whose line nobody has read yet waits for the next message (testRunNote.ts).
+    const unreadNoteHook = async (): Promise<HookJSONOutput> =>
+      unreadNote(state.testNotes, state.currentMsgId.get('')) ? { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: HELD } } : { continue: true }
 
     // Approval flow (docs/PLAN.md M4): the harness asks, we emit an
     // approval-request event, the user answers through session.approve.
@@ -2498,10 +2502,12 @@ export const claudeDriver: HarnessDriver = {
           { matcher: 'AskUserQuestion', hooks: [askUserQuestionHook], timeout: QUESTION_HOOK_TIMEOUT_S },
           { matcher: EDIT_TOOLS.join('|'), hooks: [masterEditHook, folderConfigHook] },
           { matcher: 'Bash', hooks: [longSleepHook] },
+          { matcher: LANDS, hooks: [unreadNoteHook] },
           { matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [baselineHook] },
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])
         ],
         PostToolUse: postToolUseHooks(bashTailHook, async (hookInput) => {
+          state.testNotes.calls = (state.testNotes.calls ?? 0) + 1
           noteChange(String((hookInput as { tool_name?: unknown }).tool_name), (hookInput as { tool_input?: { command?: unknown } }).tool_input, state.testNotes)
           const ended = await endedWaitResult(state, hookInput, (taskId) => q.stopTask(taskId))
           return whisperHookOutput(state, hookInput, ended)
