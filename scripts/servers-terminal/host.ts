@@ -1,13 +1,16 @@
 /**
- * The processes behind scripts/e2e-servers-terminal.ts and its fellows, one bundle run by Node: `service`, the Servers
- * service over real SSH behind its own socket; and `host`, Docket's end of that socket with the window's streams and the page.
+ * The processes behind scripts/e2e-servers-terminal.ts, e2e-servers-speed.ts and their fellows, one bundle run by Node:
+ * `service`, the Servers service over real SSH behind its own socket; and `host`, Docket's end of that socket with the
+ * window's streams, the files of this computer a copy asks for, and the page.
  */
 import { createReadStream, existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
 import { openDoor } from '../../src/main/servers/door'
 import { connectService } from '../../src/main/server/servers/client'
+import { pipeFile, realFile } from '../../src/main/server/servers/files'
 import { ServerStreams } from '../../src/main/server/servers/streams'
 import { WebDoors } from '../../src/main/server/servers/web'
 import type { ServerActor, ServersMethod, ServersState, ServerWeb, StreamOpenAnswer } from '../../src/shared/contract-servers'
@@ -25,10 +28,21 @@ const memory = async (): Promise<{ held: number; given: number }> => {
   const m = process.memoryUsage()
   return { held: m.heapUsed + m.external, given: m.rss }
 }
+/** What it cost since the last time it was asked: processor time, rows written, pushes and their size. */
+const spent = { cpu: process.cpuUsage(), at: performance.now(), writes: 0, pushes: 0, pushed: 0 }
+let writes = (): number => 0
+const cost = (): object => {
+  const { user, system } = process.cpuUsage(spent.cpu)
+  const now = performance.now()
+  const said = { cpu: ((user + system) / 1000 / (now - spent.at)) * 100, seconds: (now - spent.at) / 1000, writes: writes() - spent.writes, pushes: spent.pushes, pushed: spent.pushed }
+  Object.assign(spent, { cpu: process.cpuUsage(), at: now, writes: writes(), pushes: 0, pushed: 0 })
+  return said
+}
 let stop: () => Promise<void> | void = () => {}
 process.on('disconnect', () => void Promise.resolve(stop()).finally(() => process.exit()))
 process.on('message', (m) => {
   if (m === 'memory') void memory().then((memory) => process.send!({ memory }))
+  if (m === 'cost') process.send!({ cost: cost() })
 })
 
 async function main(): Promise<void> {
@@ -43,6 +57,8 @@ async function main(): Promise<void> {
       await rig.call('servers.access.set', { of: { at: 'server', id }, access: 'free' })
     }
     await openDoor(rig.engine, socket)
+    const all = (rig.engine as unknown as { store: { db: DatabaseSync } }).store.db.prepare('SELECT total_changes() AS n')
+    writes = () => (all.get() as { n: number }).n
     process.send!({ ready: true, ids })
     stop = () => rig.stop()
   } else if (role === 'app') {
@@ -53,6 +69,12 @@ async function main(): Promise<void> {
     process.send!({ ready: true, port: app.port })
   } else {
     const client = await connectService(socket, { build: 'proof', env: 'home' })
+    client.onPush((push) => {
+      spent.pushes++
+      spent.pushed += JSON.stringify(push).length
+      // the host judges the path first; nothing is judged here
+      if (push.push === 'file') void client.stream({ kind: 'file', ask: push.ask }).then((g) => client.joinStream(g)).then((s) => pipeFile(push, s, { root: () => realFile(push.file), entry: () => {} }))
+    })
     const tickets = new Map<string, unknown>()
     const streams = new ServerStreams({
       mintStreamTicket: (claim) => {
