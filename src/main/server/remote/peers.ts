@@ -7,6 +7,7 @@ import type { ServerFrame, ServerPush } from '@shared/contract'
 import type { SavedEnvironment } from '@shared/contract-remote'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { BuildFacts } from '@shared/deployDrift'
+import { wakePeer, type PeerWoke } from './peerWake'
 import { PeerAnswerLost, PeerCallDropped, PeerRefusal, type LinkRequestOptions } from './peerCalls'
 import { ENVIRONMENTS_PREFIX, HostError, environmentKey, listEnvironments, mintTicket, rememberName, rememberPlatform, type HostContext } from './environments'
 
@@ -91,6 +92,11 @@ export class PeerLink {
   heardAt = 0
   private missedPongs = 0
   private ping: NodeJS.Timeout | null = null
+  /** Frames, pings and pongs heard, on any socket. */
+  private frames = 0
+  /** A socket still waiting for its hello. */
+  private opening: WebSocket | null = null
+  private wakes = 0
   /** The route the open socket was made on; null while there is none. Code-only updates cross only a secure one (shared/codeUpdate.ts routeIsSecure). */
   route: { url: string; kind: string } | null = null
 
@@ -150,6 +156,7 @@ export class PeerLink {
   private open(url: string): Promise<string> {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(url)
+      this.opening = ws
       let settled = false
       const hello = setTimeout(() => {
         if (settled) return
@@ -161,6 +168,7 @@ export class PeerLink {
         if (this.ws === ws) {
           this.heardAt = Date.now()
           this.missedPongs = 0
+          this.frames++
         }
         let frame: ServerFrame
         try {
@@ -186,6 +194,7 @@ export class PeerLink {
               return
             }
             this.ws = ws
+            this.opening = null
             this.connected = true
             this.heard(ws)
             this.features = frame.features ?? []
@@ -276,6 +285,7 @@ export class PeerLink {
       if (this.ws === ws) {
         this.heardAt = Date.now()
         this.missedPongs = 0
+        this.frames++
       }
     }
     ws.on('pong', mark)
@@ -371,6 +381,36 @@ export class PeerLink {
     this.attempts = 0
     this.recovering = false
     void this.connect()
+  }
+
+  /** This machine woke: the link is pinged now, and one whose socket went in the sleep dials again (peerWake.ts). */
+  wake(step = 0): Promise<PeerWoke> {
+    const wake = ++this.wakes
+    return wakePeer({
+      current: () => !this.closed && this.wakes === wake,
+      socket: () => this.ws,
+      heard: () => this.frames,
+      ping: () => {
+        try {
+          this.ws?.ping()
+        } catch {
+          // a socket on its way out: its close dials
+        }
+      },
+      reach: async () => void (await mintTicket(this.ctx, this.env.id, this.route?.url ?? this.env.routes[0]!.url)),
+      refused: (err) => err instanceof HostError && err.reason === 'unauthorized',
+      drop: () => {
+        this.log(`${this.env.name}: silent after a wake while the host answers, dialling again`)
+        this.ws?.terminate()
+      },
+      dial: () => {
+        // A dial from before the sleep hangs on a path that may be gone; its end dials again at the short waits.
+        this.attempts = 0
+        this.recovering = true
+        if (this.connecting) this.opening?.terminate()
+        else if (this.timer) this.retry()
+      }
+    }, step)
   }
 
   state(): PeerState {
@@ -508,6 +548,11 @@ export class Peers {
 
   all(): PeerLink[] {
     return [...this.links.values()]
+  }
+
+  /** This machine woke: every link is asked at once; one stall line says how each came through. */
+  async wake(): Promise<PeerWoke[]> {
+    return Promise.all(this.all().filter((link) => !link.refused).map((link, step) => link.wake(step)))
   }
 
   states(): Record<string, PeerState> {

@@ -90,6 +90,7 @@ import { MasterReleaseWatcher } from '../deployDrift'
 import { resetUnread, usageAnswers, usageSamples } from './usageSamples'
 import { AccountSync, accountSyncHooks } from './remote/accountSync'
 import { Peers, openKeyProbe, type WorkspaceSnapshot } from './remote/peers'
+import { peerWakeLine } from './remote/peerWake'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
 import { fenceOpen, givenHost, givenHostRefusal, hereTarget, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
@@ -391,6 +392,7 @@ import {
   currentLag,
   inFlightRequests,
   recordBackpressure,
+  recordPeerWake,
   recordSlowRequest,
   isSlowRequest,
   countWorkCall,
@@ -705,6 +707,8 @@ export interface RunningServer {
   uiOpen: { set(opener: UiOpener | null): void }
   /** This app's own window mounted its app shell (windows.ts): one of the two signs a code-only update started (codeUpdates.ts). */
   codeWindowMounted: () => void
+  /** This machine woke from sleep: its links to its saved hosts are asked now (remote/peerWake.ts). */
+  woke: () => void
   /** Continue a validated macOS activity as the local user through the same Work route. */
   revealLocal(params: RevealParams): Promise<void>
   /** The Work switch, for the main process's capture key (src/main/capture.ts): off, and never on, when Work could not come up. */
@@ -9704,6 +9708,7 @@ export async function startServer(
     port,
     uiOpen: { set: (opener) => void (uiOpener.current = opener) },
     codeWindowMounted: () => codeUpdates.windowMounted(),
+    woke: () => void peers.wake().then((ends) => ends.length && recordPeerWake(peerWakeLine(ends))),
     environmentId,
     accountSync,
     projectLinker,
