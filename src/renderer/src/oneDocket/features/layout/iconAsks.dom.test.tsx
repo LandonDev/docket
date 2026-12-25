@@ -11,14 +11,19 @@ const PNG = "data:image/png;base64,AAAA";
 const ROW = { id: "w1", name: "w1", path: "/home/me/w1", git: true, createdAt: 1 };
 /** One computer: `opens` and `drops` its link, and refuses an ask while it is down, as a link does. */
 function computer() {
-  const open = new Set<() => void>(), asked: string[] = [];
+  const open = new Set<() => void>(), close = new Set<() => void>(), asked: string[] = [], cut = new Set<(why: Error) => void>();
+  let answers = true;
   const link = {
     environmentId: "a", profile: "local", connected: false,
-    onPush: () => () => {}, onClose: () => () => {},
+    onPush: () => () => {},
+    onClose: (l: () => void) => (close.add(l), () => close.delete(l)),
     onOpen: (l: () => void) => (open.add(l), () => open.delete(l)),
     request: async (method: string) => {
       if (!link.connected) throw new Error("not connected");
-      if (method === "workspace.icon") return asked.push(method), { dataUrl: PNG, host: null };
+      if (method === "workspace.icon") {
+        asked.push(method);
+        return answers ? { dataUrl: PNG, host: null } : new Promise((_, refuse) => cut.add(refuse));
+      }
       return method === "workspace.list" ? [{ ...ROW }] : method === "project.list" ? [] : { defaults: null };
     },
   };
@@ -27,7 +32,9 @@ function computer() {
     asked,
     attach: () => act(() => workspaceStore.attach(link as unknown as Link)),
     opens: async () => { link.connected = true; for (const l of open) l(); await settle(); },
-    drops: async () => { link.connected = false; await settle(); },
+    /** As a socket does: what is out is refused, then the close is told. */
+    drops: async () => { link.connected = false; for (const refuse of cut) refuse(new Error("closed")); cut.clear(); act(() => close.forEach((l) => l())); await settle(); },
+    hold: (on: boolean) => { answers = !on; },
   };
 }
 const fromMirror = () => workspaceStore.hydrate([{ environmentId: "a", workspaces: [ROW], projects: [] }]);
@@ -72,5 +79,20 @@ for (const [name, mark] of Object.entries(marks))
       await a.opens();
       expect(image(view.container)).toBe(PNG);
       expect(a.asked).toHaveLength(1);
+    });
+
+    it("asks again for an icon whose ask the link's fall cut off", async () => {
+      const a = computer();
+      fromMirror();
+      const view = render(mark());
+      await a.attach();
+      a.hold(true);
+      await a.opens();
+      expect(a.asked).toHaveLength(1);
+      await a.drops();
+      a.hold(false);
+      await a.opens();
+      expect(image(view.container)).toBe(PNG);
+      expect(a.asked).toHaveLength(2);
     });
   });
