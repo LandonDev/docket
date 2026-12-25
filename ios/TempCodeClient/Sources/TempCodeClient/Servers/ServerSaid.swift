@@ -63,12 +63,21 @@ public enum ServerSaid {
         return date.formatted(style)
     }
 
-    /// The servers it can log in to by a link of its own, by name.
-    public static func links(_ server: ServerRow, in state: ServersState) -> [String] {
-        state.pairs.filter { $0.fromId == server.id && $0.state == .ready }
-            .compactMap { pair in state.servers.first { $0.id == pair.toId }?.name }
-            .sorted()
+    /// The servers it can sign in to by a lasting link, and those that may sign in to it, by name.
+    public static func links(_ server: ServerRow, in state: ServersState) -> (out: [String], into: [String]) {
+        func names(_ ids: [String]) -> [String] { ids.compactMap { id in state.servers.first { $0.id == id }?.name }.sorted() }
+        let ready = state.pairs.filter { $0.state == .ready }
+        return (names(ready.filter { $0.fromId == server.id }.map(\.toId)), names(ready.filter { $0.toId == server.id }.map(\.fromId)))
     }
+
+    /// The servers a terminal may sign in to while it is open, with a key lent to it.
+    public static func lent(_ terminal: ServerTerminal?, in state: ServersState) -> [ServerRow] {
+        guard let terminal, terminal.state == .open else { return [] }
+        return (terminal.lends ?? []).compactMap { id in state.servers.first { $0.id == id } }
+    }
+
+    /// "ssh deploy@db.example.com -p 2222": what signs in from a session with the key lent to it.
+    public static func ssh(_ server: ServerRow) -> String { "ssh \(server.user)@\(server.host)\(server.port == 22 ? "" : " -p \(server.port)")" }
 
     /// "2 open terminals": what a Disconnect ends.
     public static func openTerminals(_ count: Int) -> String { "\(count) open terminal\(count == 1 ? "" : "s")" }

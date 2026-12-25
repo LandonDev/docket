@@ -109,8 +109,11 @@ private struct ServerBody: View {
             if let env = server.reachFrom, env != home.environment.id {
                 PageRow("Reached from", value: navigatorName(env)).tcRow(.ruled)
             }
-            if !links.isEmpty {
-                PageRow("Logs in to", value: links.joined(separator: ", ")).tcRow(.ruled)
+            if !links.out.isEmpty {
+                PageRow("Can sign in to", value: links.out.joined(separator: ", ")).tcRow(.ruled)
+            }
+            if !links.into.isEmpty {
+                PageRow("Lets in", value: links.into.joined(separator: ", ")).tcRow(.ruled)
             }
             SectionNote("Keys, links and access change in Docket on your computer.")
         } header: {

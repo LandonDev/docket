@@ -64,14 +64,16 @@ private func file(_ name: String, _ kind: ServerFile.Kind = .file, leadsTo: Serv
         #expect(ServerText(Data())?.text == "")
     }
 
-    private func copy(_ state: ServerTransfer.State, bytes: Int = 50, total: Int? = 100, speed: Int? = nil, error: String? = nil, clashes: [String] = [], at: Int = 1, id: String = "c") -> ServerTransfer {
-        ServerTransfer(id: id, from: [.server(.init(serverId: "a", file: "/srv/db.sql"))], to: .server(.init(serverId: "b", file: "/backup")), route: nil, shape: nil, state: state, waitId: nil, clash: .ask, clashes: clashes, bytes: bytes, totalBytes: total, files: 0, totalFiles: 1, now: nil, bytesPerSecond: speed, error: error, tell: nil, by: .service(.init()), startedAt: at, endedAt: nil)
+    private func copy(_ state: ServerTransfer.State, bytes: Int = 50, total: Int? = 100, speed: Int? = nil, error: String? = nil, clashes: [String] = [], at: Int = 1, id: String = "c", route: ServerTransfer.Route? = nil, why: String? = nil) -> ServerTransfer {
+        ServerTransfer(id: id, from: [.server(.init(serverId: "a", file: "/srv/db.sql"))], to: .server(.init(serverId: "b", file: "/backup")), route: route, routeWhy: why, shape: nil, state: state, waitId: nil, clash: .ask, clashes: clashes, bytes: bytes, totalBytes: total, files: 0, totalFiles: 1, now: nil, bytesPerSecond: speed, error: error, tell: nil, by: .service(.init()), startedAt: at, endedAt: nil)
     }
 
     @Test func `a copy says its way, how far it is, and what it waits on`() {
         let servers = [ServersSamples.server("a", "db-1"), ServersSamples.server("b", "db-2")]
         #expect(CopyWords.name(copy(.running)) == "db.sql")
         #expect(CopyWords.route(copy(.running), servers: servers) { _ in nil } == "db-1 to db-2")
+        #expect(CopyWords.route(copy(.running, route: .through, why: "db-1 could not reach db-2."), servers: servers) { _ in nil } == "db-1 to db-2, through Docket")
+        #expect(CopyWords.route(copy(.running, route: .through), servers: servers) { _ in nil } == "db-1 to db-2", "a small file always comes through here, and says nothing")
         #expect(CopyWords.left(copy(.running, speed: 25)) == "2 s left")
         #expect(CopyWords.left(copy(.running, bytes: 0, total: 9000, speed: 25)) == "6 min left")
         #expect(CopyWords.line(copy(.paused)) == "Paused at 50%")

@@ -259,7 +259,9 @@ public enum CopyWords {
             }
         }
         let (from, to) = (place(copy.from.first), place(copy.to))
-        return from == to ? "on \(to)" : "\(from) to \(to)"
+        // two servers that do not reach each other; a small file always goes this way, and says nothing
+        let round = copy.route == .through && copy.routeWhy?.isEmpty == false
+        return from == to ? "on \(to)" : "\(from) to \(to)\(round ? ", through Docket" : "")"
     }
 
     public static func touches(_ copy: ServerTransfer, _ serverId: String) -> Bool {

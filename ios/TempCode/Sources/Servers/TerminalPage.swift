@@ -9,9 +9,9 @@ enum NewTerminal {
     static var typesIn: String?
 
     static func open(on serverId: String, home: EnvironmentClient, session: String? = nil, folder: String? = nil) async throws -> ServerTerminal {
-        let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.effectiveGeometry.coordinateSpace.bounds.size }.first ?? CGSize(width: 390, height: 844)
+        let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.effectiveGeometry.coordinateSpace.bounds.size }.first
         // the bar, the key row and the keyboard take about half of a phone's height
-        let room = TerminalGlass.holds(CGSize(width: screen.width, height: screen.height / 2), at: TerminalFont.now) ?? .init(cols: 80, rows: 24)
+        let room = screen.flatMap { TerminalGlass.holds(CGSize(width: $0.width, height: $0.height / 2), at: TerminalFont.now) } ?? .init(cols: 80, rows: 24)
         let made = try await home.servers.call(Methods.ServersTerminalOpen.self, .init(serverId: serverId, sessionId: session, cols: room.cols, rows: room.rows, folder: folder))
         typesIn = made.id
         return made
@@ -115,6 +115,15 @@ private struct TerminalBody: View {
                 .disabled(points >= TerminalRoom.largest)
             Button("Smaller Text", icon: .textformatSizeSmaller) { points = max(TerminalRoom.smallest, points - 1) }
                 .disabled(points <= TerminalRoom.smallest)
+            let lent = ServerSaid.lent(terminal, in: state)
+            if !lent.isEmpty {
+                // each copies its command, as on the desktop
+                Section("Can sign in to") {
+                    ForEach(lent, id: \.id) { other in
+                        Button(other.name, icon: .docOnDoc) { UIPasteboard.general.string = ServerSaid.ssh(other) }
+                    }
+                }
+            }
             if server != nil {
                 Divider()
                 Button("New Terminal", icon: .terminal, action: another).disabled(opening)

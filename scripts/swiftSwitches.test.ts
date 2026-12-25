@@ -41,6 +41,8 @@ export function contractEnums(): { name: string; cases: string[] }[] {
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.swift'))) {
     const source = readFileSync(join(dir, file), 'utf8')
     for (const m of source.matchAll(/\benum (\w+):[^{\n]*\{/g)) {
+      // a type's own private keys: no switch elsewhere is over them
+      if (m[1] === 'CodingKeys') continue
       const body = source.slice(m.index + m[0].length).split(/\n\s*(?:public init|init\(|public var|private enum|public static)/)[0]!
       const cases = [...body.matchAll(/^\s*case\s+([a-z]\w*)\s*(?:\(|$)/gm)].map((c) => c[1]!).filter((c) => c !== 'unknown')
       if (cases.length) found.set(cases.join(','), { name: `${m[1]} (Generated/${file})`, cases })

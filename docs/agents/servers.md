@@ -1358,6 +1358,7 @@ on throwaway servers and a host of its own (`scripts/ios-servers-host.ts`; an ag
 | `ServerFiles.swift`, `ServerFilesScreen.swift` | folders, a file, uploads, and the copies on the server's page |
 
 - **What sets a server up stays on the desktop**: adding one, its keys, links and access. The page shows them and says so.
+  Its links are named both ways, and a terminal with a key lent to it names in its menu the servers it can sign in to.
   Two things that stop him are answered here: a password or passphrase it asks for, and a changed host key.
 - **The size is the driver's.** A phone that watches draws the driver's whole screen smaller, down to 5 pt, then pans, and
   sends no size. Driving, it fits the shell to its own room once the room stands still for 140 ms, so a turn or a

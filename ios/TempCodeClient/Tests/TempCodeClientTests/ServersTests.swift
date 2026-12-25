@@ -25,14 +25,14 @@ private final class Home: SubscriptionWire {
 }
 
 enum ServersSamples {
-    static func state(rev: Int = 1, servers: [ServerRow] = [], groups: [ServerGroup] = [], waits: [ServerWait] = [], terminals: [ServerTerminal] = []) -> ServersState {
-        ServersState(rev: rev, service: .init(state: .ready, why: nil, build: nil, updateWaits: false, startedAt: nil), groups: groups, servers: servers, live: [], keys: [], hostKeys: [], pairs: [], terminals: terminals, runs: [], waits: waits, passes: [], transfers: [], web: [])
+    static func state(rev: Int = 1, servers: [ServerRow] = [], groups: [ServerGroup] = [], waits: [ServerWait] = [], terminals: [ServerTerminal] = [], pairs: [ServerPair] = []) -> ServersState {
+        ServersState(rev: rev, service: .init(state: .ready, why: nil, build: nil, updateWaits: false, startedAt: nil), groups: groups, servers: servers, live: [], keys: [], hostKeys: [], pairs: pairs, terminals: terminals, runs: [], waits: waits, passes: [], transfers: [], web: [])
     }
     static func server(_ id: String, _ name: String, host: String = "10.0.0.1", port: Int = 22, group: String? = nil, position: Int = 0) -> ServerRow {
         ServerRow(id: id, name: name, host: host, port: port, user: "root", auth: .password(.init()), hasPassword: true, groupId: group, access: nil, reachFrom: nil, via: nil, startIn: nil, facts: nil, position: position, createdBy: .service(.init()), createdAt: 1, updatedAt: 1)
     }
-    static func terminal(_ id: String, on server: String = "a", title: String = "bash", session: String? = nil, state: ServerTerminal.State = .open, driver: TerminalDriver? = nil) -> ServerTerminal {
-        ServerTerminal(id: id, serverId: server, title: title, sessionId: session, cols: 80, rows: 24, driver: driver, viewers: 1, state: state, ended: nil, tmux: false, openedBy: .service(.init()), openedAt: 1)
+    static func terminal(_ id: String, on server: String = "a", title: String = "bash", session: String? = nil, state: ServerTerminal.State = .open, driver: TerminalDriver? = nil, lends: [String]? = nil) -> ServerTerminal {
+        ServerTerminal(id: id, serverId: server, title: title, sessionId: session, cols: 80, rows: 24, driver: driver, viewers: 1, state: state, ended: nil, tmux: false, lends: lends, openedBy: .service(.init()), openedAt: 1)
     }
     static func wait(_ id: String, _ act: ServerAct = .run, on: [String] = ["a"], exactly: String = "uptime", thread: String = "t1", of: ServerWait.Of? = nil, at: Int = 1) -> ServerWait {
         ServerWait(id: id, act: act, serverIds: on, exactly: exactly, sessionId: thread, of: of, askedAt: at)
@@ -199,6 +199,19 @@ enum ServersSamples {
         #expect(ServerList.rowState(live(.failed), asks: true) == .init(mark: .needsYou, word: "Offline"))
         #expect(ServerList.rowState(live(.failed, "disk-full"), asks: false) == .init(mark: nil, word: "Failed"))
         #expect(ServerList.rowState(live(.failed, "host-key-changed"), asks: false) == .init(mark: .needsYou, word: "Key changed"))
+    }
+
+    @Test func `a server's links are named both ways, and a lent key only while its terminal is open`() {
+        func pair(_ from: String, _ to: String, _ state: ServerPair.State = .ready) -> ServerPair {
+            ServerPair(id: from + to, fromId: from, toId: to, alias: to, host: "10.0.0.1", port: 22, onlyFrom: nil, command: nil, fingerprint: nil, state: state, error: nil, checkedAt: nil, createdBy: .service(.init()), createdAt: 1)
+        }
+        let servers = [ServersSamples.server("a", "web-1"), ServersSamples.server("b", "db-1", port: 2222), ServersSamples.server("c", "backup")]
+        let state = ServersSamples.state(servers: servers, pairs: [pair("a", "b"), pair("a", "c"), pair("c", "a"), pair("b", "a", .making)])
+        #expect(ServerSaid.links(servers[0], in: state).out == ["backup", "db-1"])
+        #expect(ServerSaid.links(servers[0], in: state).into == ["backup"], "one still being made lets nobody in")
+        #expect(ServerSaid.lent(ServersSamples.terminal("t", lends: ["b", "gone"]), in: state).map(\.name) == ["db-1"])
+        #expect(ServerSaid.lent(ServersSamples.terminal("t", state: .ended, lends: ["b"]), in: state).isEmpty)
+        #expect(ServerSaid.ssh(servers[1]) == "ssh root@10.0.0.1 -p 2222")
     }
 
     @Test func `Servers' own refusal reads as its code and its words`() {
