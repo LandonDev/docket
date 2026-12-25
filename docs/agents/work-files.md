@@ -418,7 +418,8 @@ where it is kept 12/16 muted, both on one left edge. `FilePreviewPane` draws the
 down the pane (the first two at once, two more as he nears the end, or at
 once where the pages drawn already end in sight, 20 at most), a picture
 fitted, a text file's first lines, a video's frame with Play under it, a
-sound's Play, a zip's listing (`work.files.archive`), else its facts in one
+sound's Play, a zip's listing (`work.files.archive`), an HTML file's live page (in Quick Look
+alone: "An HTML file is its live page"), else its facts in one
 comma sentence (`factsLine`) and the host's one sentence. **A text file's
 first lines** (`useTextHead`): a text file, and a file of no known kind the
 `file` kind would try as text (`triedAsText`), is read as that kind reads it,
@@ -2391,6 +2392,52 @@ render. A listing never waits on a picture: `list` and `stat` draw none.
   removed when the render ends; a dead process's are removed at the module's
   start.
 
+## An HTML file is its live page
+
+An `.html`, `.htm` or `.xhtml` file opens as the page it is, whole and usable:
+its styles, scripts, modules, pictures and fonts load, its forms and links
+work, and what it stores is there when it opens again while Docket runs.
+`surfaces/LivePage.tsx` draws it in the editor's pane (`FileEditor.tsx`), in a
+Files tab and a file at the side (`FileKind.tsx`), and in Quick Look. Preview
+and Source is Markdown's switch and its remembered choice (`useMarkdownMode`).
+A list, a tile, a column and a file beside a list show its first lines and run
+nothing. A browser window (`/ui`) and the phone show its source.
+
+- **What he sees.** Nothing runs before the page is first on screen; then it
+  lives as a browser's tab does, through a look at Source and back. His unsaved
+  text is drawn in the file's place. It draws again when the file changes, by a
+  reload, which keeps the scroll place. A change to a file beside it needs
+  Reload.
+- **The guest.** `src/main/htmlPage.ts` fences a `<webview>` through the one gate
+  every guest passes (`officeLive.ts attachLiveFence`). It lies in the window's own
+  stacking order, so menus and dialogs stand over it: never draw a page in a
+  `WebContentsView`. Its address is `docket-page://<id>/<path>`, a real origin, so
+  storage, module scripts and `fetch` of a sibling work. The id is random, names
+  one view, and answers nothing once the view closes. The rules are
+  `htmlPageRules.ts`, tested alone.
+- **Its files.** `fs.page {path, cwd?}` and `work.files.page {workspaceId, ref,
+  itemId?}` admit the file as any read of it is admitted, on the computer it lies
+  on, and answer a token. `fs.pagePart {token, at, offset, length}` reads by that
+  token (`server/pageFiles.ts`): the project the page is in, else its own folder (a
+  job's folder is no project, so a page saved there cannot read the job's other files);
+  links resolved first; never a dotfile, a key, a sign-in, the app's data, a denied
+  folder or a file still in a cloud. `/assets/x.js` is looked for from the root,
+  then from each folder over the page. A file of another computer is read over the
+  window's own lane, since main has no link to a computer behind the box. A Files
+  tab's copy asks the computer its file lies on first; with that one away the page
+  is the copy alone.
+- **The web** passes the in-app browser's fence (`browser/fence.ts`, `socks.ts`): the
+  public web, never this computer, his networks or Docket. The page can read the
+  files above and reach the web, so a script in it could send them out. **A job with
+  its own rules (`ONE_KIND_WITHHELD`) therefore has no web**: its pages run on a second
+  session with a dead proxy and a policy of its own, and a link out asks him first,
+  with the address. The rule covers the job's folder, its projects and, on a computer
+  that holds the job, every place others can open.
+- **His press.** A link out opens in his browser, one for each press; with no press
+  nothing opens and no `alert` or `confirm` shows (`prompt` never does: Electron has
+  none). The clipboard may be written just after a press. Every other permission, a
+  download, a new window and full screen are refused.
+
 ## An archive's listing
 
 `work.files.archive {workspaceId, ref}` (needs `read`) answers `{ entries:
@@ -2445,6 +2492,7 @@ while its screen is unlocked.
 | `project {ref, projectId, on}` | operate, and `approve` where others can open the file | screen | Add to a project… and Take out of this project: `{ projects: { id, name }[] }`, the file's projects after the change ("LifeOS, From mail and Projects") |
 | `read {ref, offset, length, version?, itemId?}` | read | screen | bytes of a file whose bytes are here, by version |
 | `preview {ref, page?, width}`, `thumbs {refs, size}` | read | screen | a PNG made on the file's own host, or a plain tile ("Previews") |
+| `page {ref, itemId?}` | read | screen | an HTML file's token for its live page, never a thread's ("An HTML file is its live page") |
 | `archive {ref}` | read | yes | a zip's entries from its directory ("An archive's listing") |
 | any of the above with a Drive folder (`{at: 'drive'}`), a Google file (`{at: 'google'}`) or a Drive place's id | | | the same answers, from Drive ("Google Drive"); `copy`, `upload`, `write`, `read`, `preview`, `thumbs` and `archive` refuse it in a sentence |
 | push `work.files {workspaceId, at?, tabs?, places?}` | | | a folder a tab shows changed (`at`: its key; sent with `{ path }`, so a key that could not name the folder never hears of it), or the tabs changed (`tabs`: their new revision; a client asks for the list again) |

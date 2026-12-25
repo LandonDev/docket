@@ -2003,6 +2003,11 @@ thread; nothing answers inside the canvas.
   the selected tab keeps its name and every other gives up the same part
   of its own, down to 128px (`tabShrink`, `tabMin`, the Files row's rule),
   and then the row scrolls.
+- **An HTML file** is drawn as its live page, edge to edge under the file's
+  one header row, on `paper` in both themes, as a browser draws one that
+  names no colour. The row ends in Reload, Open in browser (the editor's
+  pane, for a file on this computer) and Preview or Source, Markdown's
+  switch. A page that cannot be read says so in one sentence.
 - **The kind's bar** is 32px on `background` (the editor's `FileHeader`
   row), 12px muted, in a fixed order: other people as 20px avatars (a
   guest whose address his window knows wears the face Mail finds for it,

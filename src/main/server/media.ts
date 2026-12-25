@@ -174,6 +174,9 @@ function servable(realPath: string): boolean {
   return insideRealRoots(realPath, allRoots()) && !insideRealRoots(realPath, deniedProvider())
 }
 
+/** Under a directory no address of this host serves from (the computer history), by the real path. */
+export const underDenied = (realPath: string): boolean => insideRealRoots(realPath, deniedProvider())
+
 /** `servable`, or for his own desktop (`owner` given: true for a key, a sign-in or the app's data) any file but those, never a denied one. */
 function admitted(realPath: string, owner?: (real: string) => boolean): boolean {
   return servable(realPath) || (!!owner && !owner(realPath) && !insideRealRoots(realPath, deniedProvider()))

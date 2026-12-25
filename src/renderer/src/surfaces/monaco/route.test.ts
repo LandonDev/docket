@@ -13,7 +13,6 @@ describe("editorForPath", () => {
       "/p/a.tsx",
       "/p/a.js",
       "/p/style.css",
-      "/p/index.html",
       "/p/data.json",
       "/p/Makefile",
       "/p/main.rs",
@@ -27,5 +26,8 @@ describe("editorForPath", () => {
     for (const path of ["/p/README.md", "/p/notes.markdown", "/p/page.MDX"]) {
       expect(editorForPath(path)).toBe("codemirror");
     }
+  });
+  it("sends an HTML file to CodeMirror, whose pane carries its live page", () => {
+    for (const path of ["/p/index.html", "/p/old.HTM"]) expect(editorForPath(path)).toBe("codemirror");
   });
 });

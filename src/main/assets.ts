@@ -5,6 +5,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ASSET_SCHEME, HTML_RENDERS_DIR, logoAssetUrl } from '@shared/assets'
 import { APP_SCHEME } from './appScheme'
+import { PAGE_SCHEME } from './htmlPageRules'
 import { previewPageHtml } from './htmlPreviewPages'
 import { MEDIA_READ_CHUNK_BYTES, parseRange, serveFileAsset } from './server/media'
 import type { MediaRange } from '@shared/contract-fsgit'
@@ -39,6 +40,12 @@ export function registerSchemes(): void {
         corsEnabled: true,
         codeCache: true
       }
+    },
+    {
+      // An HTML file's live page (htmlPage.ts): a real origin of its own, so storage, modules and fetch work. It is
+      // handled on that page's sessions alone, never on the app's.
+      scheme: PAGE_SCHEME,
+      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true }
     }
   ])
 }
@@ -91,17 +98,20 @@ const MEDIA_TOKEN_PATH = /^\/([a-f0-9]{32})\/[^/]*$/
 export async function serveRemoteMedia(host: string, url: URL, request: Request): Promise<Response> {
   const token = MEDIA_TOKEN_PATH.exec(url.pathname)?.[1]
   if (!token || !remoteMedia) return new Response('not found', { status: 404 })
-  const read = (offset: number, length: number) => remoteMedia!.read(host, token, offset, length)
-  // The first read answers the size with its bytes; a suffix range (`bytes=-N`)
-  // needs the size first, so it reads again from where the suffix starts.
-  const asked = /^bytes=(\d+)-/.exec(request.headers.get('range')?.trim() ?? '')
-  let first: MediaRange | null
   try {
-    first = await read(asked ? Number(asked[1]) : 0, MEDIA_READ_CHUNK_BYTES)
+    return (await rangedResponse(request, (offset, length) => remoteMedia!.read(host, token, offset, length))) ?? new Response('not found', { status: 404 })
   } catch (err) {
     return new Response(`The file is on another host that is not reachable right now (${err instanceof Error ? err.message : err})`, { status: 503 })
   }
-  if (!first) return new Response('not found', { status: 404 })
+}
+
+/** A file read in parts, answered in the range asked and streamed; null where there is no such file. The first read's failure is the caller's to word. */
+export async function rangedResponse(request: Request, read: (offset: number, length: number) => Promise<MediaRange | null>): Promise<Response | null> {
+  // The first read answers the size with its bytes; a suffix range (`bytes=-N`)
+  // needs the size first, so it reads again from where the suffix starts.
+  const asked = /^bytes=(\d+)-/.exec(request.headers.get('range')?.trim() ?? '')
+  const first = await read(asked ? Number(asked[1]) : 0, MEDIA_READ_CHUNK_BYTES)
+  if (!first) return null
   const { size } = first
   const headers = new Headers({
     'Content-Type': first.mime,

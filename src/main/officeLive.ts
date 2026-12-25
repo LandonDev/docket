@@ -1,6 +1,8 @@
 import { app, ipcMain, session, shell, type BrowserWindow, type Session, type WebContents } from 'electron'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { forwardedKey, keyInit, type LiveInput } from './guestKeys'
+import { attachPage, pageAttached, registerHtmlPages } from './htmlPage'
 import { attachLook, lookAttached, registerLookLive } from './lookLive'
 import { appRoot } from './server/appRoot'
 import { isMicrosoftUrl, plainChromeUa } from './server/work/office/addin/web'
@@ -246,43 +248,7 @@ export function openTarget(url: string): 'guest' | 'browser' | 'none' {
 export const navigationAllowed = (url: string, frame: 'main' | 'sub'): boolean =>
   frame === 'main' ? /^https:/i.test(url) && !blockedRequest(url) : /^(about:|blob:|data:)/i.test(url) || (/^https:/i.test(url) && !blockedRequest(url))
 
-// ── Keys ──────────────────────────────────────────────────────────────
-
-/** What a key is to the guest's `before-input-event` (Electron's `Input`, the fields read here). */
-export interface LiveInput {
-  type: string
-  key: string
-  code: string
-  meta: boolean
-  control: boolean
-  shift: boolean
-  alt: boolean
-  isAutoRepeat?: boolean
-}
-
-/**
- * The guest's keys that are TempCode's, not Word's (docs/agents/work-office-live.md "Keys and menus"): Close Tab,
- * the tab chords (⌃Tab, ⌃⇧Tab, ⌘1 to ⌘9), Search Work, Settings, and Escape while the tab fills the window. Each is
- * stopped at the guest and played to the window's page as the same keydown. Every other key is Word's: ⌘S, ⌘F, ⌘P,
- * ⌘Z, ⌘B, ⌘K and the arrows among them.
- */
-export function forwardedKey(input: LiveInput, platform: NodeJS.Platform, fullWindow: boolean): boolean {
-  if (input.type !== 'keyDown') return false
-  const mod = platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
-  if (input.key === 'Escape') return fullWindow && !input.meta && !input.control && !input.alt && !input.shift
-  if (input.code === 'Tab' || input.key === 'Tab') return input.control && !input.meta && !input.alt
-  if (!mod || input.alt) return false
-  if (input.code === 'KeyW' || input.key.toLowerCase() === 'w') return !input.shift
-  if (/^Digit[1-9]$/.test(input.code)) return !input.shift
-  if (input.code === 'KeyK' || input.key.toLowerCase() === 'k') return input.shift
-  if (input.code === 'Comma' || input.key === ',') return !input.shift
-  return false
-}
-
-/** The keydown the page is played for a forwarded key. */
-export function keyInit(input: LiveInput): { key: string; code: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean } {
-  return { key: input.key, code: input.code, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt }
-}
+// ── Keys (what is TempCode's of a guest's keys: guestKeys.ts) ─────────
 
 /** Whether a key changes the file (a character, Enter, Backspace, Delete, or paste, cut, undo, redo), counted for the switch back. */
 /** ms from his last key (`at`, 0 when he typed nothing) to now; null when he typed nothing. */
@@ -421,21 +387,22 @@ function ownGuest(event: TicketSender, guestId: unknown): Guest | null {
   return entry && entry.owner === event.sender.id && !entry.contents.isDestroyed() ? entry : null
 }
 
-/** The fence on one of his windows: every `<webview>` it would make is refused unless its page holds a ticket, a live file's or a live look's. */
+/** The fence on one of his windows: every `<webview>` it would make is refused unless its page holds a ticket: a live file's, a live look's or an HTML file's page. */
 export function attachLiveFence(win: BrowserWindow): void {
   const owner = win.webContents.id
   win.webContents.on('will-attach-webview', (event, prefs, params) => {
     const ticket = store.take(owner, params.src, params.partition)
     if (!ticket) {
       // A prototype look that runs live holds a ticket of its own, and a fence of its own (lookLive.ts).
-      if (!attachLook(owner, prefs as unknown as Record<string, unknown>, params)) event.preventDefault()
+      // So does an HTML file's live page (htmlPage.ts).
+      if (!attachLook(owner, prefs as unknown as Record<string, unknown>, params) && !attachPage(owner, prefs as unknown as Record<string, unknown>, params)) event.preventDefault()
       return
     }
     liveSession(ticket.partition)
     hardenAttach(prefs as unknown as Record<string, unknown>, params, ticket)
   })
   win.webContents.on('did-attach-webview', (_event, guest) => {
-    if (lookAttached(win, guest)) return
+    if (lookAttached(win, guest) || pageAttached(win, guest)) return
     // Only a guest the attach let through runs: on one of the live sessions.
     if (!sessions.has(guest.session)) {
       guest.close()
@@ -492,4 +459,5 @@ export function registerOfficeLive(): void {
   cleared = clearLiveCaches().catch(() => undefined)
   // A live look's tickets ride the same gate (`attachLiveFence`).
   registerLookLive()
+  registerHtmlPages()
 }

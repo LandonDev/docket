@@ -317,7 +317,8 @@ import { migrateHousePreamble, seedHousePreamble } from './projectPreamble'
 import { EventReader, startCheckpointWorker } from './dbWorkers'
 import { handleFsGit } from './fsgit'
 import { workRoot } from './workRoot'
-import { readMediaRange, serverMediaRoots, setMediaDenied, setMediaHost, setMediaRoots, workMediaRoot } from './media'
+import { setPageRules } from './pageFiles'
+import { insideRealRoots, readMediaRange, serverMediaRoots, setMediaDenied, setMediaHost, setMediaRoots, workMediaRoot } from './media'
 import { setSearchDenied } from './search'
 import { CheckpointStore, inHeadMany, listTracked } from './checkpoint'
 import { handleCheckpoint } from './checkpointRpc'
@@ -478,6 +479,7 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
+import { ONE_KIND_WITHHELD } from '@shared/work/oneKind'
 import { carriesJob, fencedSession, protectedBatchThread, workAdmissionFor, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
@@ -1033,6 +1035,23 @@ export async function startServer(
   /** What his own desktop may not read past the roots (remote/ownerReads.ts): keys, sign-ins, the app's data. */
   const ownerReadRules = { home: homedir(), dataDir: options.dataDir ?? dirname(dbPath) }
   const isOwnerSecret = (real: string): boolean => ownerSecret(real, ownerReadRules)
+  // What the page of an HTML file may read, and whether it may use the web (pageFiles.ts). A job with its own rules
+  // keeps its files to itself: its folders, its projects and, on a computer that holds it, the places others open.
+  setPageRules({
+    // A job's folder is no project: a page saved there reads its own folder, never the job's other files.
+    projects: () => [...registry.listProjects().map((p) => p.cwd), ...registry.listWorkspaces().filter((w) => w.kind !== 'work').map((w) => w.path)],
+    secret: isOwnerSecret,
+    holds: (real) => ownerHolds(real, ownerReadRules),
+    walled: async (real) => {
+      const jobs = registry.listWorkspaces().filter((w) => ONE_KIND_WITHHELD.includes(w.sector ?? ''))
+      if (!jobs.length) return false
+      const ids = new Set(jobs.map((w) => w.id))
+      const folders = [...jobs.map((w) => w.path), ...registry.listProjects().filter((p) => p.workspaceId && ids.has(p.workspaceId)).map((p) => p.cwd)]
+      if (insideRealRoots(real, folders.filter(Boolean))) return true
+      const { placeShared } = await import('./work/files/policy')
+      return placeShared({ db, host: environmentId, dataDir: options.dataDir ?? dirname(dbPath) }, real)
+    }
+  })
   /** What a remote key may name by path (remote/fence.ts): the media
    *  roots plus the work root new workspaces go under — unless that is the
    *  bare home directory, which no key gets to browse. */

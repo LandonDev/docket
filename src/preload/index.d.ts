@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { BrowserViewApi, LiveLookApi, LiveOfficeApi, ShowApi, TempCodeApi } from './index'
+import type { BrowserViewApi, HtmlPageApi, LiveLookApi, LiveOfficeApi, ShowApi, TempCodeApi } from './index'
 import type { AliaxApi } from './aliax'
 
 declare global {
@@ -14,6 +14,7 @@ declare global {
     tcLive?: LiveOfficeApi
     /** A live look's ticket and theme (src/main/lookLive.ts); absent in a browser. */
     tcLook?: LiveLookApi
+    tcPage?: HtmlPageApi
     /** The in-app browser's pane (src/main/browserViews.ts); absent in a browser. */
     tcBrowser?: BrowserViewApi
   }

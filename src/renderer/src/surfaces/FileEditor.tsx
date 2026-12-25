@@ -25,7 +25,8 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
-import { RotateCcw } from "../chrome/icons";
+import { isHtmlName } from "@shared/htmlPage";
+import { ExternalLink, RefreshCw, RotateCcw } from "../chrome/icons";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { Bones } from "../components/bones";
@@ -44,6 +45,7 @@ import { isLightScheme } from "../lib/appearance";
 import { formatText } from "../lib/format";
 import {
   basename,
+  filePage,
   gitFileDiff,
   gitStageContents,
   notifyGitChanged,
@@ -64,7 +66,8 @@ import { displayPath } from "../lib/paths";
 import type { EditorNavigation } from "../lib/search";
 import { MarkdownPreview } from "./AgentMarkdown";
 import { ConflictBar } from "./ConflictBar";
-import { FileHeader, fileFolder, type SaveState } from "./FileHeader";
+import { FileHeader, StepButton, fileFolder, type SaveState } from "./FileHeader";
+import { LivePage, livePagesHere, type LivePageApi } from "./LivePage";
 import { editorAutocomplete } from "./editorAutocomplete";
 import { editorFolding, languageForPath, schemeExtensions } from "./editorChrome";
 import { preserveEditorViewport, replaceEditorDoc } from "./editorDoc";
@@ -150,7 +153,11 @@ export function FileEditor({
     path: string;
     original: string | null;
   }>({ path, original: null });
-  const markdown = isMarkdownPath(path);
+  // An HTML file is shown as the page it is (LivePage.tsx), where this window can run one.
+  const page = isHtmlName(path) && livePagesHere();
+  /** Drawn as well as written: the header switches Preview and Source. */
+  const markdown = page || isMarkdownPath(path);
+  const pageRef = useRef<LivePageApi | null>(null);
   const [mode, setMode] = useMarkdownMode(path);
   const [chunkNav, setChunkNav] = useState<ChunkNav | null>(null);
   const stepChunk = useRef<((delta: -1 | 1) => void) | null>(null);
@@ -460,8 +467,8 @@ export function FileEditor({
   const folder = fileFolder(path, cwd);
   if (loadState.status === "loading") return <EditorLoading name={basename(path)} />;
 
-  if (loadState.status === "error") {
-    return (
+  const failed =
+    loadState.status === "error" ? (
       <EditorOpenError
         name={basename(path)}
         line={openFailureText(
@@ -470,14 +477,16 @@ export function FileEditor({
         )}
         onRetry={() => setReloadKey((value) => value + 1)}
       />
-    );
-  }
+    ) : null;
+  // A page too large to edit is still a page.
+  if (failed && !page) return failed;
+  const content = loadState.status === "ready" ? loadState.content : "";
 
-  const editor = (
+  const editor = failed ?? (
     <CodeMirrorEditor
       key={`${path}:${reloadKey}:${readOnly}`}
       path={path}
-      value={loadState.content}
+      value={content}
       readOnly={readOnly}
       showDiff={showDiff}
       gitOriginal={gitOriginal}
@@ -508,7 +517,7 @@ export function FileEditor({
       <FileHeader
         folder={folder}
         save={conflict ? IDLE_SAVE : saveState}
-        markdown={markdown ? { mode, onModeChange: setMode } : undefined}
+        markdown={markdown ? { mode, onModeChange: setMode, ...(page ? { label: "Page view" } : {}) } : undefined}
         diff={
           showDiff
             ? {
@@ -521,11 +530,42 @@ export function FileEditor({
               }
             : undefined
         }
+        before={
+          page && mode === "preview" ? (
+            <div className="flex shrink-0 items-center">
+              <StepButton label="Reload" onClick={() => pageRef.current?.reload()}>
+                <RefreshCw />
+              </StepButton>
+              {/* A file of another computer has nothing here a browser could open. */}
+              {host === registry.primaryEnvironmentId ? (
+                <StepButton label="Open in browser" onClick={() => pageRef.current?.openInBrowser()}>
+                  <ExternalLink />
+                </StepButton>
+              ) : null}
+            </div>
+          ) : null
+        }
       />
       {markdown ? (
         <div className="relative min-h-0 min-w-0 flex-1">
           <div className={mode === "preview" ? "absolute inset-0" : "pointer-events-none invisible absolute inset-0"}>
-            <MarkdownPreview text={draft} cwd={cwd} onOpenFile={onOpenFile} />
+            {page ? (
+              <LivePage
+                ref={pageRef}
+                name={basename(path)}
+                file={path}
+                place="editor"
+                grant={async () => {
+                  const got = await filePage(host, path, cwd);
+                  return got && { ...got, host };
+                }}
+                draft={failed || draft === content ? null : draft}
+                version={content}
+                shown={mode === "preview"}
+              />
+            ) : (
+              <MarkdownPreview text={draft} cwd={cwd} onOpenFile={onOpenFile} />
+            )}
           </div>
           <div
             className={

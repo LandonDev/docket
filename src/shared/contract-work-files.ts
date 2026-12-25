@@ -317,6 +317,11 @@ export const FilesRequestSchemas = [
   /** → { thumbs: (string | null)[] }: a small picture of each file, base64 PNG; null where there is none to show. */
   request('work.files.thumbs', z.object({ workspaceId: Workspace, refs: z.array(CanvasSourceSchema).min(1).max(40), size: z.union([z.literal(THUMB_SIZES[0]), z.literal(THUMB_SIZES[1]), z.literal(THUMB_SIZES[2])]) })),
   /**
+   * → FsPage: an HTML file as a live page (server/pageFiles.ts), admitted as `read` is; its files are then read by
+   * `fs.pagePart`. `itemId`: a Files tab's own copy, whose page is that one file.
+   */
+  request('work.files.page', z.object({ workspaceId: Workspace, ref: CanvasSourceSchema, itemId: z.string().max(100).optional() })),
+  /**
    * → FileArchive: the entries of a `.zip` as its central directory names them, the first `ARCHIVE_ENTRIES_MAX`
    * in its order; nothing is extracted and no entry's bytes are read. Read as `read` is: a file of the workspace's
    * folder for every caller that may read, a shared library's for his own window alone. Another archive type
@@ -800,6 +805,7 @@ export const FILES_CAPS = {
   'work.files.preview': 'read',
   'work.files.thumbs': 'read',
   'work.files.archive': 'read',
+  'work.files.page': 'read',
   'work.files.tabs': 'read',
   'work.files.open': 'operate',
   'work.files.toThread': 'operate',
@@ -855,6 +861,7 @@ export const FILES_CAPS = {
 export const FILES_RELAY = {
   'work.files.fetch': 'screen',
   'work.files.read': 'screen',
+  'work.files.page': 'screen',
   'work.files.export': 'screen',
   'work.files.preview': 'screen',
   'work.files.thumbs': 'screen',

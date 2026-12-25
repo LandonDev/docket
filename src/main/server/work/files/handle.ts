@@ -55,6 +55,8 @@ import { accountOfPlace, driveAccounts, driveList, drivePlace, driveStat, driveT
 import { admitDrive, DRIVE_APART, driveMake, driveMove, driveRename, driveTrash, namesDrive } from './driveVerbs'
 import { archiveListing } from './zipdir'
 import { exportFile } from './exportFile'
+import { grantPage } from '../../pageFiles'
+import { ONE_KIND_WITHHELD } from '@shared/work/oneKind'
 import { withPresent } from './present'
 import { waitingFiles, withWaiting } from './waiting'
 import { readOnlyOf } from './readOnly'
@@ -1346,6 +1348,17 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       return handled(await previewOf(ctx, by, p as never, m, signal))
     case 'work.files.thumbs':
       return handled(await thumbsOf(ctx, by, p as never, m, signal))
+    // An HTML file as its live page (pageFiles.ts), admitted as a read of its bytes is. A thread draws no page.
+    case 'work.files.page': {
+      if (by.kind === 'model') throw new Error(THREADS_BY_TOOLS)
+      const own = canvasSourcePath(p.ref as CanvasSource)
+      const job = p.itemId ? await jobEditor(ctx, by, p as never) : null
+      const copy = job ? null : p.itemId ? await readCopy(ctx, by, { ...(p as { workspaceId: string; ref: CanvasSource; itemId: string }), offset: 0, length: 1 }) : null
+      const path = job?.path ?? (copy ? own : null)
+      const page = await (path ? grantPage(path, { alone: true }) : grantPage(bytesFence(ctx, by, locate(ctx, by, p.workspaceId, p.ref as CanvasSource, m)).path))
+      if (!page) throw new Error('That is not a file.')
+      return handled({ ...page, web: page.web && !ONE_KIND_WITHHELD.includes(workspaceHere(ctx.db, p.workspaceId)?.sector ?? '') })
+    }
     case 'work.files.archive': {
       const { roots, path } = bytesFence(ctx, by, locate(ctx, by, p.workspaceId, p.ref as CanvasSource, m))
       return handled(await archiveListing({ roots }, path))

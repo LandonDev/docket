@@ -2,10 +2,11 @@
  * Which editor opens a path. Monaco is the editor for text: every file it
  * can hold as a model goes there, whatever the language. CodeMirror keeps
  * only what Monaco has no surface for: Markdown, whose CodeMirror pane
- * carries the rendered preview.
+ * carries the rendered preview, and an HTML file, whose pane carries the
+ * live page (surfaces/LivePage.tsx).
  */
 
-const CODEMIRROR_EXTENSIONS = new Set([".md", ".markdown", ".mdx"]);
+const CODEMIRROR_EXTENSIONS = new Set([".md", ".markdown", ".mdx", ".html", ".htm", ".xhtml"]);
 
 export type EditorKind = "monaco" | "codemirror";
 

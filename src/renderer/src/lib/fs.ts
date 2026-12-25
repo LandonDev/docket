@@ -1,4 +1,4 @@
-import type { FsFileDigest, FsMedia, GitFileMedia, MediaRange } from "@server/shared/contract-fsgit";
+import type { FsFileDigest, FsMedia, FsPage, FsPagePart, GitFileMedia, MediaRange } from "@server/shared/contract-fsgit";
 import type { CompareResult } from "@server/shared/domain";
 import { invoke, invokeOn, open } from "./native";
 
@@ -354,6 +354,16 @@ export type FileMedia = FsMedia;
 /** What the viewer shows for an image, video or audio file; null for anything else. */
 export function fileMedia(environmentId: string, path: string): Promise<FileMedia | null> {
   return invokeOn<FileMedia | null>(environmentId, "file_media", { path });
+}
+
+/** An HTML file as a live page: the token its files are read by; null where it may not be read (server/pageFiles.ts). */
+export function filePage(environmentId: string, path: string, cwd?: string): Promise<FsPage | null> {
+  return invokeOn<FsPage | null>(environmentId, "file_page", { path, cwd });
+}
+
+/** Bytes of one of a live page's files, by that token and the file's address under the page's root. */
+export function filePagePart(environmentId: string, token: string, at: string, offset: number, length: number): Promise<FsPagePart | null> {
+  return invokeOn<FsPagePart | null>(environmentId, "file_page_part", { token, at, offset, length });
 }
 
 /** Bytes [offset, offset + length) of a media file by the token its host's `fs.media` minted (lib/farMedia.ts). */

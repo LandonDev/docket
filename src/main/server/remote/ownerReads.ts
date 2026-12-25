@@ -21,7 +21,8 @@ export const OWNER_READ_METHODS: ReadonlySet<string> = new Set([
   'fs.statFiles',
   'fs.inspectPaths',
   'fs.digest',
-  'fs.media'
+  'fs.media',
+  'fs.page'
 ])
 
 /**
