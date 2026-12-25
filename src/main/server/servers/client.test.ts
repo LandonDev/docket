@@ -55,7 +55,7 @@ describe('Docket and the service over its own socket', () => {
     await until(() => c.state().rev === fake.state().rev)
     expect(c.state()).toEqual(fake.state())
     await expect(c.call({ method: 'servers.test', params: { id: 'gone' }, by: owner })).rejects.toMatchObject({ code: 'not-found' })
-    await expect(c.call({ method: 'servers.remove', params: { id: 'server_a' }, by: { who: 'agent', sessionId: 't' } })).rejects.toMatchObject({ code: 'his-press' })
+    await expect(c.call({ method: 'servers.secret.set', params: { of: { at: 'server', id: 'server_a' }, secret: 'x', keep: true }, by: { who: 'agent', sessionId: 't' } })).rejects.toMatchObject({ code: 'his-press' })
   })
 
   it('asks again for the whole state after a missed push', async () => {

@@ -89,11 +89,15 @@ export class Queue {
     return this.row(t.id)!
   }
 
-  async act(id: string, act: 'pause' | 'resume' | 'stop' | 'clear' | 'answer', clash: 'replace' | 'skip' | 'both' | undefined, by: ServerActor): Promise<ServerTransfer | null> {
+  async act(id: string, act: 'pause' | 'resume' | 'stop' | 'clear' | 'answer' | 'tell', clash: 'replace' | 'skip' | 'both' | undefined, by: ServerActor): Promise<ServerTransfer | null> {
     const t = this.row(id)
     // a thread has a say in its own copies alone
     if (!t || (by.who === 'agent' && !(t.by.who === 'agent' && t.by.sessionId === by.sessionId))) throw new ServersError('not-found', { what: 'such transfer' })
     switch (act) {
+      case 'tell':
+        // the engine tells its thread when it stops (service.ts `change`); one that has is told by this answer
+        if (by.who === 'agent' && !OVER.has(t.state) && t.state !== 'clash') this.put(id, { tell: true })
+        return this.row(id)!
       case 'pause':
         if (!ACTIVE.has(t.state)) return t
         await this.halt(id, { state: 'paused', error: null })

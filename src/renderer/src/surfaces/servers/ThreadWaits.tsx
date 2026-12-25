@@ -34,7 +34,8 @@ export function ThreadWaits({ threadId, fallback = null, className }: ThreadWait
   if (state && waits.length)
     return (
       // A row under it opens the thread at a press: the card's presses are its own.
-      <div data-server-waits="" className={cn("flex min-w-0 flex-col gap-3", className)} onClick={stop} onKeyDown={stop} onMouseDown={stop}>
+      // Tall ones scroll with their presses at the end, so what would run is passed whole before it is allowed.
+      <div data-server-waits="" className={cn("flex max-h-[45vh] min-w-0 flex-col gap-3 overflow-x-hidden overflow-y-auto pb-1", className)} onClick={stop} onKeyDown={stop} onMouseDown={stop}>
         {waits.map((wait) => (
           <WaitCard key={wait.id} wait={wait} state={state} call={servers.call} held={linked ? null : OUT_OF_REACH} />
         ))}

@@ -135,6 +135,10 @@ export class FakeServers implements ServersService {
   private readonly waiting = new Map<string, { call: ServiceCall; run: () => Promise<unknown> }>()
   private readonly failing = new Map<string, ServersErrorCode>()
   private readonly fileAsks = new Map<string, (near: ServerStream) => void>()
+  private readonly secretAsks = new Map<string, string>()
+  private readonly readAsks = new Map<string, string>()
+  /** reads he allowed, which run again for their thread */
+  private readonly allowedReads = new Set<string>()
   private held: { release: Promise<void>; go: () => void } | null = null
   /** Who signed in with what, for a test to look at: never a secret's words, only that one was given. */
   readonly secrets = new Set<string>()
@@ -209,10 +213,16 @@ export class FakeServers implements ServersService {
       this.note(asked, 'refused')
       throw judged.error
     }
-    if (judged.verdict === 'run') return { done: await this.run(asked) }
+    const again = asked.method === 'servers.files.read' ? readKey(asked) : null
+    if (judged.verdict === 'run' || (again && this.allowedReads.has(again))) return { done: await this.run(asked) }
     // An agent's act on Ask: it stays until he decides, whatever becomes of the call.
-    const wait: ServerWait = { id: this.id('wait'), act: judged.act, serverIds: judged.serverIds, exactly: judged.exactly, sessionId: (call.by as { sessionId: string }).sessionId, askedAt: this.now() }
+    const wait: ServerWait = { id: this.id('wait'), act: judged.act, serverIds: judged.serverIds, exactly: judged.exactly, sessionId: (call.by as { sessionId: string }).sessionId, ...(asked.method === 'servers.secret.ask' ? { of: (asked.params as ServersParams<'servers.secret.ask'>).of } : {}), askedAt: this.now() }
     this.waiting.set(wait.id, { call: asked as ServiceCall, run: () => this.run(asked) })
+    if (again) this.readAsks.set(wait.id, again)
+    if (asked.method === 'servers.secret.ask') {
+      const { of } = asked.params as ServersParams<'servers.secret.ask'>
+      this.secretAsks.set(wait.id, `${of.at}:${of.id}`)
+    }
     if (asked.method === 'servers.run') this.put({ runs: [...this.rows.runs, this.newRun(asked.params as ServersParams<'servers.run'>, call.by, wait.id)] })
     this.put({ waits: [...this.rows.waits, wait] })
     this.note(asked, 'asked')
@@ -614,8 +624,13 @@ export class FakeServers implements ServersService {
       else this.secrets.add(at)
       if (of.at === 'server') this.change<Server>('servers', of.id, { hasPassword: secret !== null })
       else this.change<ServerKey>('keys', of.id, { locked: secret === null })
+      // the threads that asked him for it hear that it is there
+      const asked = secret === null ? [] : this.rows.waits.filter((w) => w.act === 'secret' && this.secretAsks.get(w.id) === at)
+      this.put({ waits: this.rows.waits.filter((w) => !asked.includes(w)) })
+      for (const wait of asked) for (const fn of this.listeners) fn({ push: 'settled', wait, allowed: true, error: null, result: null })
       return null
     },
+    'servers.secret.ask': () => null,
     'servers.keys.make': (p, by) => this.newKey(p, 'made', by),
     'servers.keys.import': (p, by) => {
       if (!/PRIVATE KEY/.test(p.privateKey)) throw new ServersError('bad-request', { detail: 'that is not a private key' })
@@ -726,9 +741,26 @@ export class FakeServers implements ServersService {
       this.output.set(row.id, { text: ran.text, dropped: 0 })
       return this.change<ServerRun>('runs', row.id, { state: ran.code === 0 ? 'done' : 'failed', exit: ran.code, bytes: enc.encode(ran.text).length, endedAt: this.now() })
     },
-    'servers.run.output': ({ runId, after }) => {
+    'servers.run.each': (p, by) => {
+      const set = this.id('set')
+      const runs = p.serverIds.map((serverId) => {
+        const row = { ...this.newRun({ serverId, command: p.command }, by, null), set }
+        this.put({ runs: [...this.rows.runs, row] })
+        try {
+          const server = this.connect(serverId)
+          const ran = this.shellRun(serverId, p.command, realPath(p.folder ?? server.startIn ?? '~'))
+          this.output.set(row.id, { text: ran.text, dropped: 0 })
+          return this.change<ServerRun>('runs', row.id, { state: ran.code === 0 ? 'done' : 'failed', exit: ran.code, bytes: enc.encode(ran.text).length, endedAt: this.now() })
+        } catch (err) {
+          return this.change<ServerRun>('runs', row.id, { state: 'failed', error: (err as ServersError).words, endedAt: this.now() })
+        }
+      })
+      return { set, runs }
+    },
+    'servers.run.output': ({ runId, after, tell }, by) => {
       const run = this.rows.runs.find((r) => r.id === runId)
       if (!run) throw new ServersError('not-found', { what: 'such command' })
+      if (tell && by.who === 'agent' && !run.endedAt) return { text: '', next: after ?? 0, dropped: 0, run: this.change<ServerRun>('runs', runId, { tell: true }) }
       const bytes = enc.encode(this.output.get(runId)?.text ?? '')
       const from = Math.min(after ?? 0, bytes.length)
       const next = Math.min(bytes.length, from + SERVERS_PIECE_BYTES)
@@ -747,6 +779,7 @@ export class FakeServers implements ServersService {
       const wait = this.rows.waits.find((w) => w.id === waitId)
       const act = this.waiting.get(waitId)
       if (!wait || !act) throw new ServersError('not-found', { what: 'such request' })
+      if (allow && wait.act === 'secret') throw new ServersError('bad-request', { detail: 'this one is answered by typing it' })
       this.waiting.delete(waitId)
       this.put({ waits: this.rows.waits.filter((w) => w.id !== waitId) })
       const shut = wait.serverIds.map((id) => this.rows.servers.find((s) => s.id === id)).find((s) => !s || accessFor(act.call.by, s, this.rows.groups) === 'off')
@@ -756,12 +789,15 @@ export class FakeServers implements ServersService {
       else if (shut !== undefined) error = new ServersError('agents-off', { on: shut?.name }).message
       else {
         try {
-          if (thread) this.put({ passes: [...this.rows.passes, ...wait.serverIds.map((serverId) => ({ id: this.id('pass'), sessionId: wait.sessionId, serverId, at: this.now() }))] })
+          if (thread && wait.act !== 'owner') this.put({ passes: [...this.rows.passes, ...wait.serverIds.map((serverId) => ({ id: this.id('pass'), sessionId: wait.sessionId, serverId, at: this.now() }))] })
           result = await act.run()
           if (thread) for (const w of this.rows.waits) if (w.sessionId === wait.sessionId && judge(this.waiting.get(w.id)!.call, this.rows).verdict === 'run') await this.handlers['servers.waits.decide']({ waitId: w.id, allow: true }, by)
         } catch (err) {
           error = (err as Error).message
         }
+        const read = this.readAsks.get(waitId)
+        if (read && !error) this.allowedReads.add(read)
+        if (read) result = null
       }
       const run = this.rows.runs.find((r) => r.waitId === waitId && r.state === 'waiting')
       if (run) this.change<ServerRun>('runs', run.id, { state: allow ? 'failed' : 'refused', error, endedAt: this.now() })
@@ -861,6 +897,7 @@ export class FakeServers implements ServersService {
         this.put({ transfers: this.rows.transfers.filter((x) => x.id !== id) })
         return null
       }
+      if (act === 'tell') return t.endedAt || t.state === 'clash' ? t : this.change<ServerTransfer>('transfers', id, { tell: true })
       if (act === 'answer') return this.copy(this.change<ServerTransfer>('transfers', id, { clash: clash ?? 'skip' }))
       if (act === 'resume') return this.copy(this.change<ServerTransfer>('transfers', id, { state: 'running' }))
       return this.change<ServerTransfer>('transfers', id, act === 'stop' ? { state: 'stopped', endedAt: this.now() } : { state: 'paused' })
@@ -882,6 +919,11 @@ export class FakeServers implements ServersService {
       return { rows: rows.slice(0, limit ?? 100), more: rows.length > (limit ?? 100) }
     }
   }
+}
+
+const readKey = (call: { params: unknown; by: ServerActor }): string => {
+  const { serverId, file } = call.params as ServersParams<'servers.files.read'>
+  return `${call.by.who === 'agent' ? call.by.sessionId : ''} ${serverId} ${file}`
 }
 
 /** Two groups, four servers in each kind of state, a key and a wait: what a preview or a screen's test starts from. */

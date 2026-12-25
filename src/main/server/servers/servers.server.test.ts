@@ -224,7 +224,7 @@ describe('Servers on a host that keeps one', () => {
     expect(await c.request('servers.files.read', { serverId: id, file: '/none' })).toMatchObject({ ok: false, error: 'servers/no-file: /none is not there.' })
     // its own thread's call comes to home as that computer's, and its push is joined
     expect(await mac.request('peer.servers', { op: 'call', method: 'servers.run', params: { serverId: 'server_a', command: 'ls' }, sessionId: 'm1' })).toMatchObject({ ok: true, result: { waits: { sessionId: 'env_mac:m1' } } })
-    expect(await mac.request('peer.servers', { op: 'call', method: 'servers.remove', params: { id: 'server_a' }, sessionId: 'm1' })).toMatchObject({ ok: false, error: expect.stringMatching(/^servers\/his-press/) })
+    expect(await mac.request('peer.servers', { op: 'call', method: 'servers.keys.import', params: { name: 'k', privateKey: 'x' }, sessionId: 'm1' })).toMatchObject({ ok: false, error: expect.stringMatching(/^servers\/his-press/) })
     hold = true
     expect(await c.request('servers.run', { serverId: id, command: 'reboot' })).toMatchObject({ ok: false, error: expect.stringMatching(/^servers\/dropped: The link to .* dropped before it answered\. What this did there is not known\.$/) })
     await expect.poll(async () => (await live())?.error?.code).toBe('unreachable')

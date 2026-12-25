@@ -12,6 +12,8 @@ it('says an act in the past, a command as code, an error as itself', () => {
   expect(recordWords({ act: 'servers.pass.end', what: 'pass_1', outcome: 'ok' })).toMatchObject({ did: 'Ended an allowance', what: '' })
   for (const outcome of ['asked', 'allowed', 'refused'] as const) expect(recordWords({ act: 'servers.run', what: 'uptime', outcome }).did).toBe('Run')
   expect(recordWords({ act: 'servers.run', what: 'uptime', outcome: 'failed' })).toMatchObject({ did: 'Ran', what: 'uptime' })
+  expect(recordWords({ act: 'servers.remove', what: 'web-1', outcome: 'asked' }).did).toBe('Remove')
+  expect(recordWords({ act: 'servers.secret.ask', what: 'password of web-1', outcome: 'refused' }).did).toBe('Type the')
   expect(recordWords({ act: 'servers.newer.act', what: '', outcome: 'ok' }).did).toBe('servers.newer.act')
 })
 

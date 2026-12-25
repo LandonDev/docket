@@ -21,6 +21,7 @@ const DID: Record<string, string> = {
   'servers.jobs.set': 'Set who sees',
   'servers.hostKey.accept': 'Trusted the new key of',
   'servers.secret.set': 'Set the',
+  'servers.secret.ask': 'Asked for the',
   'servers.keys.make': 'Made the key',
   'servers.keys.import': 'Imported the key',
   'servers.keys.rename': 'Renamed the key',
@@ -42,11 +43,17 @@ const DO: Record<string, string> = {
   'servers.terminal.close': 'Close',
   'servers.terminal.rename': 'Rename a terminal to',
   'servers.terminal.type': 'Type',
-  'servers.terminal.drive': 'Take the keyboard of'
+  'servers.terminal.drive': 'Take the keyboard of',
+  'servers.save': 'Change',
+  'servers.remove': 'Remove',
+  'servers.group.remove': 'Remove the group',
+  'servers.hostKey.accept': 'Trust the new key of',
+  'servers.keys.remove': 'Delete the key',
+  'servers.secret.ask': 'Type the'
 }
 /** Acts whose `what` is only an id of ours, so the words before it say it all. */
 const ALONE = new Set(['servers.pass.end', 'servers.transfers.act', 'servers.web.close', 'servers.service.restart'])
-const CODE = new Set(['servers.run', 'servers.run.stop', 'servers.terminal.type'])
+const CODE = new Set(['servers.run', 'servers.run.each', 'servers.run.stop', 'servers.terminal.type'])
 const ACCESS: Record<string, string> = { off: 'Off', ask: 'Ask', free: 'Run freely' }
 
 export function recordWords(row: Pick<ServerRecord, 'act' | 'what' | 'outcome'>): { did: string; what: string; code: boolean } {

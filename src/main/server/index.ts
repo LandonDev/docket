@@ -235,7 +235,7 @@ import type { ServiceRuntime } from './servers/link'
 import { SERVERS_FAR } from '@shared/contract-servers'
 import { FAR_CALL_MS } from '@shared/servers/peer'
 import { ServerStreams } from './servers/streams'
-import { bridgeServerTools, callServerTool } from './servers/tools'
+import { bridgeServerTools, callServerTool, setServerTools } from './servers/tools'
 import { SERVER_STREAM_PATH } from '@shared/servers/wire'
 import { VIDEO_PATH } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH } from '@shared/contract-videopublish'
@@ -3610,6 +3610,7 @@ export async function startServer(
         by
       )
   })
+  setServerTools({ host: serversHost, env: environmentId })
   peerCalls.onRegister((id) => serversHost.farUp(id))
   peerCalls.onDrop((id) => serversHost.farDown(id))
   registry.asksElsewhere = (id) => serversHost.waitsFor(id)
@@ -8852,7 +8853,7 @@ export async function startServer(
             break
           }
           case 'app.serverTools': {
-            sendFrame({ id: req.id, ok: true, result: bridgeServerTools(callerOf(registry, req.params.sessionId)) })
+            sendFrame({ id: req.id, ok: true, result: await bridgeServerTools(callerOf(registry, req.params.sessionId)) })
             break
           }
           case 'peer.servers': {

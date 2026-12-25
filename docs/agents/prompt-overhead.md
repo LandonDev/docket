@@ -460,3 +460,10 @@ The test checks the 6,144-byte single-server cap and a combined average
 of at most 43 bytes per name, including separators. The bridge adds
 only `addon_find` and `addon_call`, 907 bytes for either case. These
 figures measure registration overhead, not model tokens.
+
+## The server tools
+
+A thread with no server open to it pays nothing for them, but one name (`server_setup`) behind Claude's tool search
+([servers.md](servers.md) "The tools"). With one, a Codex, Muse or Antigravity thread carries the list on every request,
+6,192 bytes (`servers.tools`), and each reads one line, 202 (`servers.line`). The guide, 1,336 bytes, comes with the
+first call and not before (`servers.guide`). Leaving the lengths out of the listed shapes took the list from 6,809.

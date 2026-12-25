@@ -38,8 +38,8 @@ export const SERVERS_ERROR_CODES = [
 export type ServersErrorCode = (typeof SERVERS_ERROR_CODES)[number]
 const CODES: ReadonlySet<string> = new Set(SERVERS_ERROR_CODES)
 
-/** What an agent's act does, before the names of the servers it touches: "Run on web-1". */
-export const ACT_VERB: Record<ServerAct, string> = { look: 'Look at', run: 'Run on', type: 'Type on', read: 'Read from', write: 'Change files on', transfer: 'Copy with', key: 'Install a key on', link: 'Link', web: 'Open a web app on' }
+/** What an agent's act does, before the names of the servers it touches: "Run on web-1". The last two name their server in their own words. */
+export const ACT_VERB: Record<ServerAct, string> = { look: 'Look at', run: 'Run on', type: 'Type on', read: 'Read from', write: 'Change files on', transfer: 'Copy with', key: 'Install a key on', link: 'Link', web: 'Open a web app on', owner: 'Your decision', secret: 'Type it in Docket' }
 
 /** `on`: the server's name; `what`: the thing asked for; `detail`: the far side's own words. */
 export interface ErrorFacts {

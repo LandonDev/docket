@@ -54,10 +54,12 @@ export const lentCalls = (): number => lent.size
 
 /** The app's own tags: a tool's answer that carries one must not read as the app speaking. */
 const APP_TAGS = /<(?=\/?(?:tool-report|merge-report|review-report|subagent-report|batch-report|master-message|parent-message|user-steer|away|system-reminder)\b)/gi
+/** Words from outside with none of the app's own tags whole. */
+export const defuseTags = (text: string): string => text.replace(APP_TAGS, '&lt;')
 
 function wordsOf(reply: Reply): string {
   const parts = Array.isArray(reply?.result?.content) ? (reply.result.content as { text?: unknown }[]) : []
-  const words = parts.flatMap((p) => (typeof p?.text === 'string' ? [p.text.replace(APP_TAGS, '&lt;')] : []))
+  const words = parts.flatMap((p) => (typeof p?.text === 'string' ? [defuseTags(p.text)] : []))
   return [...words, ...(words.length < parts.length ? ['(a picture is left out of this report: call the tool again to see it)'] : [])].join('\n')
 }
 

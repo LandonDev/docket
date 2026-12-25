@@ -1,11 +1,14 @@
 /** An agent's act that waits for his press (docs/agents/servers.md "Access"): where, exactly what, for which thread. */
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { ServerWait } from "@shared/contract-servers";
 import { hides, pieces, type Piece } from "@shared/servers/oddText";
 import { ACT_VERB } from "@shared/servers/words";
 import { ErrorLine } from "../../chrome/ConfirmDialog";
+import { Field } from "../../chrome/DialogField";
 import { Tip } from "../../components/tip";
-import { Button } from "../../components/ui/button";
+import { BusyLabel, Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Input } from "../../components/ui/input";
 import { StatusMark } from "../../components/ui/status";
 import { cn } from "../../lib/cn";
 import type { ServersPartProps } from "./parts";
@@ -53,7 +56,9 @@ export function WaitCard({ wait, state, call, onThread, held, className }: WaitC
   const [error, setError] = useState<string | null>(null);
   const nameOf = useThreadNames(onThread ? [wait.sessionId] : []);
   const on = listed(wait.serverIds.map((id) => state.servers.find((s) => s.id === id)?.name ?? "a removed server"));
-  const title = `${ACT_VERB[wait.act]} ${on}`;
+  const owner = wait.act === "owner";
+  const secret = wait.act === "secret";
+  const title = owner ? "Only you can allow this" : secret ? (wait.of?.at === "key" ? "A passphrase to type" : "A password to type") : `${ACT_VERB[wait.act]} ${on}`;
   const decide = (how: "once" | "thread" | "deny") => {
     setSent(how);
     setError(null);
@@ -65,19 +70,24 @@ export function WaitCard({ wait, state, call, onThread, held, className }: WaitC
     });
   };
   const off = !!sent || !!held;
+  const deny = (
+    <Button type="button" size="sm" variant="secondary" disabled={off} onClick={() => decide("deny")}>
+      Deny
+    </Button>
+  );
   const presses = (
     <span className="mt-2 flex w-fit flex-wrap items-center gap-2">
       <Button size="sm" disabled={off} onClick={() => decide("once")}>
-        Allow once
+        {owner ? "Allow" : "Allow once"}
       </Button>
-      <Tip label={`Until you end it, this thread does anything on ${on} without asking`}>
-        <Button size="sm" variant="secondary" disabled={off} onClick={() => decide("thread")}>
-          Allow for this thread
-        </Button>
-      </Tip>
-      <Button size="sm" variant="secondary" disabled={off} onClick={() => decide("deny")}>
-        Deny
-      </Button>
+      {owner ? null : (
+        <Tip label={`Until you end it, this thread does anything on ${on} without asking`}>
+          <Button size="sm" variant="secondary" disabled={off} onClick={() => decide("thread")}>
+            Allow for this thread
+          </Button>
+        </Tip>
+      )}
+      {deny}
     </span>
   );
   return (
@@ -92,10 +102,70 @@ export function WaitCard({ wait, state, call, onThread, held, className }: WaitC
             <span className="min-w-0 truncate">{nameOf(wait.sessionId)}</span>
           </Button>
         ) : null}
-        <Exactly wait={wait} className="mt-0.5" />
-        {held ? <Tip label={held}>{presses}</Tip> : presses}
+        {secret ? (
+          <TypeIt wait={wait} call={call} off={off} held={held} deny={deny} />
+        ) : (
+          <>
+            <Exactly wait={wait} className="mt-0.5" />
+            {held ? <Tip label={held}>{presses}</Tip> : presses}
+          </>
+        )}
         <ErrorLine error={error} />
       </div>
     </div>
+  );
+}
+
+/** A password or a passphrase a thread asks him for. It goes to the service alone, and that answers the ask: the thread hears that it is there. */
+function TypeIt({ wait, call, off, held, deny }: Pick<WaitCardProps, "wait" | "call" | "held"> & { off: boolean; deny: ReactNode }) {
+  const [typed, setTyped] = useState("");
+  const [keep, setKeep] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const keepId = useId();
+  const of = wait.of;
+  const send = async () => {
+    if (!of || !typed || busy || off) return;
+    setBusy(true);
+    setError(null);
+    const why = await call("servers.secret.set", { of, secret: typed, keep }).then(() => null, lineOf);
+    // it stays while it is wrong, so he can mend it; once taken it is gone from here before the card is
+    if (why === null) setTyped("");
+    setError(why);
+    setBusy(false);
+  };
+  const presses = (
+    <span className="flex w-fit flex-wrap items-center gap-2">
+      <Button type="submit" size="sm" disabled={!of || !typed || busy || off}>
+        <BusyLabel busy={busy} label="Save" />
+      </Button>
+      {deny}
+    </span>
+  );
+  return (
+    <form
+      className="mt-1 flex w-full max-w-96 flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      <Field
+        label={
+          <span className="[overflow-wrap:anywhere]">
+            <Pieces all={pieces(wait.exactly, false)} />
+          </span>
+        }
+        hint="The thread never sees it."
+        error={error}
+      >
+        <Input type="password" autoComplete="off" disabled={!of || off} value={typed} onChange={(event) => setTyped(event.target.value)} />
+      </Field>
+      <label htmlFor={keepId} className="flex w-fit items-center gap-2 text-[13px] leading-5 text-foreground">
+        <Checkbox id={keepId} checked={keep} disabled={!of || off} onCheckedChange={(on) => setKeep(on === true)} />
+        Keep it for next time
+      </label>
+      {held ? <Tip label={held}>{presses}</Tip> : presses}
+    </form>
   );
 }

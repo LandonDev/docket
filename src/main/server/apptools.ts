@@ -178,7 +178,8 @@ import { MacThreadTokens, macToolsHooks, toolUseIdOf } from './macTools'
 import { COMPUTER_APP_TOOLS, computerHooks, computerTools, eagerComputer, type ComputerHost } from './computer/mcp'
 import { browserHooks } from './browser/hooks'
 import { BROWSER_TOOL_NAMES, browserTools } from './browser/tools'
-import { offersServerTools, serverTools } from './servers/tools'
+import { followServerTools, offersServerTools } from './servers/tools'
+import { SERVER_TOOL_NAMES } from './servers/toolShapes'
 import { browserRouteOf } from './browser/bridgeTools'
 import { computerBridgeHooks } from './computer/bridge'
 import { provenanceOf, renderComputerMechanics, wordsFor } from './computer/prompts'
@@ -2916,8 +2917,6 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       ...(computerHooks.current?.available() || farDesktopOk(session.id) ? computerTools(session) : []),
       // The in-app browser on a computer with Docket's window: every thread, deferred behind tool search until it is used (browser/tools.ts).
       ...browserTools(session, (id) => registry?.get(id)),
-      // His servers over SSH (servers/tools.ts): none until Servers is set up.
-      ...serverTools(session),
       // The add-on registry's management tools: deferred, found by tool search like the add-on tools themselves.
       deferredTool(
         tool(ADDON_LIST_TOOL, ADDON_LIST_DESCRIPTION, {}, async () => {
@@ -2971,8 +2970,10 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
     ])
   })
   // The thread's add-on tools join the live server and follow the store (addons/exposure.ts).
-  const release = addons?.exposure.attach(session, server.instance as unknown as McpServerLike)
-  if (release) addonReleases.set(server, release)
+  const instance = server.instance as unknown as McpServerLike
+  // His servers over SSH, behind tool search, in step with his list: none in a thread that may use none (servers/tools.ts).
+  const releases = [addons?.exposure.attach(session, instance), followServerTools(session, instance, () => registry?.get(session.id)?.cwd ?? session.cwd)]
+  addonReleases.set(server, () => releases.forEach((release) => release?.()))
   return server
 }
 
@@ -3044,6 +3045,7 @@ export const LINKED_WORKSPACES_DESCRIPTION = 'Linked jobs and repos by copy. Pre
 
 export const APP_TOOLS = [
   'mcp__app__links_propose',
+  ...SERVER_TOOL_NAMES.map((name) => `mcp__app__${name}`),
   'mcp__app__plan_complete',
   `mcp__app__${LINKED_WORKSPACES_TOOL_NAME}`,
   'mcp__app__app_list_threads',

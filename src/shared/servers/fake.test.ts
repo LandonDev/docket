@@ -51,6 +51,8 @@ describe('the fake service', () => {
     const run = await ask('servers.run', { serverId: server.id, command: 'echo hello' })
     expect((await ask('servers.run.output', { runId: run.id })).text).toBe('hello\n')
     await ask('servers.run.stop', { runId: run.id })
+    expect((await ask('servers.run.each', { serverIds: [server.id], command: 'echo hello' })).runs).toMatchObject([{ state: 'done', exit: 0 }])
+    await ask('servers.secret.ask', { of: { at: 'server', id: server.id } })
     await ask('servers.files.change', { serverId: server.id, change: { op: 'folder', at: '~/site' } })
     const made = await ask('servers.files.write', { serverId: server.id, file: '~/site/a.txt', data: toBase64(new TextEncoder().encode('one')), base: null })
     const read = await ask('servers.files.read', { serverId: server.id, file: '~/site/a.txt' })

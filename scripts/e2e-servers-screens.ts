@@ -226,6 +226,33 @@ try {
   await says('Threads that need not ask')
   await shot('passes', { narrow: false, dark: false })
 
+  // ── what only he can answer ─────────────────────────────────────────────
+  await call('servers.access.set', { of: { at: 'server', id: ids.nas }, access: 'ask' })
+  await call('servers.access.set', { of: { at: 'server', id: ids.nas }, access: 'free' }, agent(['shop']))
+  await call('servers.secret.ask', { of: { at: 'server', id: ids.nas } }, agent(['shop']))
+  await until('both asks', async () => (await state()).waits.length === 2)
+  for (const at of ['thread', 'board', 'needs']) {
+    await show(at)
+    if (at === 'needs') await page(`[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Needs you')).click()`)
+    await says('Only you can allow this')
+    await says('The password for nas')
+    check(`${at}: his own act has no Allow for this thread`, !(await text()).includes('Allow for this thread'))
+    await shot(`only-you-${at}`)
+  }
+  const passes = (await state()).passes.length
+  await press('Allow')
+  await until('the access', async () => (await state()).servers.find((s) => s.id === ids.nas)?.access === 'free')
+  check('his yes did that act and left no pass', (await state()).passes.length === passes)
+  await show('board')
+  await says('The password for nas')
+  await page(`proof.fill(${JSON.stringify((await state()).waits[0]!.exactly)}, 'typed-on-the-card')`)
+  await press('Save')
+  await until('the password', async () => (await state()).waits.length === 0)
+  const after = await state()
+  check('typed on the board, it is kept and the ask is answered', after.servers.find((s) => s.id === ids.nas)?.hasPassword === true)
+  check('no list and no record holds what he typed', !(JSON.stringify(after) + JSON.stringify(await call('servers.record', {}))).includes('typed-on-the-card'))
+  await call('servers.access.set', { of: { at: 'server', id: ids.nas }, access: 'ask' })
+
   // ── all of it in its page ───────────────────────────────────────────────
   await size(1280, 800)
   const inPlace = async (name: string, act: string, words: string): Promise<void> => {

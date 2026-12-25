@@ -38,6 +38,8 @@ import { browserHooks } from './browser/hooks'
 import { browserTools } from './browser/tools'
 import { browserBridgeList } from './browser/bridgeTools'
 import { FAR_WORDS } from './browser/remote'
+import { serverToolList } from './servers/tools'
+import { SERVERS_GUIDE, serversLine } from './servers/toolShapes'
 
 vi.mock('./drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 
@@ -185,6 +187,10 @@ beforeAll(async () => {
   // The same eight as the app bridge lists them to a Codex, Muse or Antigravity thread, with the note for pages on another computer.
   measured.set('bridge.browserTools', bytes(JSON.stringify(browserBridgeList(false, FAR_WORDS.onComputer('N'.repeat(40))))))
   void browserHooks
+  // The server tools (servers/tools.ts): one list, which Claude defers behind tool search and a bridge pays on every request.
+  measured.set('servers.tools', bytes(JSON.stringify(serverToolList())))
+  measured.set('servers.line', Math.max(bytes(serversLine(true)), bytes(serversLine(false))))
+  measured.set('servers.guide', bytes(SERVERS_GUIDE))
 
   // One kind of thread: a project thread of the kind carries its repo's instruction files and their headings, nothing
   // else; with none in its checkout, nothing at all.

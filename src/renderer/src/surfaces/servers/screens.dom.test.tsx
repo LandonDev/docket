@@ -194,6 +194,44 @@ describe("an act that waits", () => {
     await waitFor(() => expect(fake.state().runs.at(-1)!.state).toBe("refused"));
   });
 
+  it("one of his own acts has a yes for that act alone, on a server that is free to agents too", async () => {
+    const fake = fakeOf();
+    const { id } = fake.state().servers.find((s) => s.access === "free") ?? fake.state().servers[0]!;
+    await fake.call({ method: "servers.access.set", params: { of: { at: "server", id }, access: "free" }, by: HIM });
+    await fake.call({ method: "servers.remove", params: { id }, by: agent("t1") });
+    render(<Live fake={fake}>{(p) => <Waits {...p} />}</Live>);
+    const card = within(screen.getByRole("group"));
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["Fix the shop", "Allow", "Deny"]);
+    expect(card.getByText(/^Remove .* from Docket/)).toBeTruthy();
+    press("Allow", card);
+    await waitFor(() => expect(fake.state().servers.some((s) => s.id === id)).toBe(false));
+    expect(fake.state().passes).toHaveLength(0);
+  });
+
+  it("a password or a passphrase is typed on the card, for what the ask names, and an answer that is wrong stays", async () => {
+    const fake = fakeOf();
+    const key = fake.state().keys[0]!;
+    await fake.call({ method: "servers.secret.ask", params: { of: { at: "key", id: key.id } }, by: agent("t1") });
+    servers.store.setState({ env: "env_box", state: fake.state(), linked: true, refused: null });
+    const call = vi.spyOn(servers, "call").mockRejectedValueOnce(new Error("servers/wrong-login: That passphrase does not open it.")).mockResolvedValue(null as never);
+    render(<ThreadWaits threadId="t1" />);
+    expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
+    const field = screen.getByLabelText(`The passphrase of the key ${key.name}`) as HTMLInputElement;
+    expect(field.type).toBe("password");
+    press("Save");
+    expect(call).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "hunter2" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    press("Save");
+    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+    expect(field.value).toBe("hunter2");
+    press("Save");
+    await waitFor(() => expect(field.value).toBe(""));
+    expect(call).toHaveBeenLastCalledWith("servers.secret.set", { of: { at: "key", id: key.id }, secret: "hunter2", keep: false });
+    press("Deny");
+    expect(call).toHaveBeenLastCalledWith("servers.waits.decide", { waitId: fake.state().waits[0]!.id, allow: false });
+  });
+
   it("stands with its own thread, whichever computer that runs on, and its presses never reach the row under it", async () => {
     const fake = fakeOf();
     await ask(fake, "uptime", "env_mac:t1");

@@ -533,8 +533,7 @@ export function useThreadChat({
     strip: (
       <>
         {serverAsks ? (
-          // Tall ones scroll with their presses at the end, so what would run is passed whole before it is allowed.
-          <ThreadWaits threadId={sessionId} className="max-h-[45vh] overflow-x-hidden overflow-y-auto py-2" />
+          <ThreadWaits threadId={sessionId} className="py-2" />
         ) : null}
         <WorkingStrip session={chrome} onStop={stop} onResume={resume} onStart={start} onOpenSession={onOpenSession} bare={blocks.length === 0} />
       </>

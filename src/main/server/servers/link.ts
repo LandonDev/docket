@@ -78,6 +78,11 @@ export class ServiceLink {
     return !!this.runtime && existsSync(this.runtime.place.by === 'unit' ? this.runtime.place.socket : this.runtime.place.dir)
   }
 
+  /** Whether one is set up here, or may be started: what `need` can hope for. */
+  possible(): boolean {
+    return !!this.runtime && !this.shut && (this.runtime.place.by === 'docket' || this.known())
+  }
+
   /** The service, connected and started where that is needed, or the plain reason why not. */
   need(): Promise<ServersClient> {
     if (this.client) return Promise.resolve(this.client)

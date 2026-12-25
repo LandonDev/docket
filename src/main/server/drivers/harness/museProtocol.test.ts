@@ -70,6 +70,9 @@ describe('items', () => {
     // 1.4.14's bash tool: the command in the JSON args, the final visibleOutput a receipt
     const bash = item({ tool: 'bash', callId: 'c2', args: '{"command":"ls -la","description":"List"}' })
     expect(foldItem('started', bash)).toEqual([{ type: 'tool.started', callId: 'c2', title: 'bash: ls -la', kind: 'execute', input: { command: 'ls -la' } }])
+    // a command on one of his servers keeps its tool's name and says which server
+    const there = item({ tool: 'mcp__app__server_run', callId: 'c2', args: JSON.stringify({ on: ['web-1'], command: 'ls -la' }) })
+    expect(foldItem('started', there)).toEqual([{ type: 'tool.started', callId: 'c2', title: 'mcp__app__server_run', input: { on: ['web-1'], command: 'ls -la' } }])
     const receipt = JSON.stringify({ chunk_id: 'exec-1-1', command: 'ls -la', exit_code: 2, terminal_status: 'completed', output: 'total 16\n', truncated: false })
     expect(foldItem('completed', item({ tool: 'bash', callId: 'c2', args: '{"command":"ls -la"}', status: 'completed', visibleOutput: receipt }))[0]).toMatchObject({ status: 'completed', detail: 'total 16\n\nexit 2' })
     expect(foldItem('started', item({ kind: 'hookRun', hookKey: 'pre' }))[0]).toMatchObject({ type: 'tool.started', title: 'Hook', callId: 'i1' })
