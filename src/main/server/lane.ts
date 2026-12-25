@@ -30,12 +30,10 @@ import { currentLag } from './stalls'
  * loses the last one. After BULK_MAX_WAIT_MS, lag no longer holds a request; at most twice
  * the normal cap may run.
  *
- * What another computer's sync asks of this host (SYNC_TAKES) runs one at a
- * time, a second only once it waited BULK_MAX_WAIT_MS, and all of it holds
- * one slot at most as the reads count them: a sync that takes 45 s leaves
- * the reads the other. A second sync's opening ask (SYNC_OPENS) does not
- * wait for the first: its handler turns it away at once ("later"), and one
- * that waited would open its round over the first one's.
+ * The syncs with other computers (SYNC_METHODS) start as any bulk request
+ * does, but a read counts them as one however many run: two that take 45 s,
+ * or wait on a computer that does not answer, leave the reads a slot. So at
+ * most one read runs beside two syncs, and only while the loop keeps up.
  *
  * `request.cancel {id}` (index.ts) names a bulk read the same socket sent: its
  * answer is never sent, and once no asker is left the read leaves the queue,
@@ -100,10 +98,8 @@ const BULK_PREFIXES = ['github.']
  */
 const HELD_METHODS: ReadonlySet<string> = new Set(['github.inbox'])
 
-/** The asks another computer's sync makes of this host: each walks, hashes or writes files here. */
-const SYNC_TAKES: ReadonlySet<string> = new Set(['harness.manifest', 'harness.file', 'harness.commit', 'memory.exchange', 'memory.files'])
-/** Of those, the ones that open a round: refused at once while another of the same method is under way. */
-const SYNC_OPENS: ReadonlySet<string> = new Set(['harness.manifest', 'memory.exchange'])
+/** The syncs with other computers: what one asks of this host, and his press here, which waits on the other. */
+const SYNC_METHODS: ReadonlySet<string> = new Set(['harness.manifest', 'harness.file', 'harness.commit', 'harness.sync', 'memory.exchange', 'memory.files', 'memory.sync', 'accounts.sync'])
 
 /** Subscriptions kept per socket: a duplicate from another socket must run for that socket. */
 const PER_SOCKET: ReadonlySet<string> = new Set(['fs.watch'])
@@ -151,8 +147,8 @@ interface Waiter {
 
 interface Entry {
   key: string | null
-  /** The sync ask it is (SYNC_TAKES); null for a read or any other bulk request. */
-  sync: string | null
+  /** One of SYNC_METHODS. */
+  sync: boolean
   enqueuedAt: number
   run: (signal: AbortSignal) => Promise<unknown>
   waiters: Set<Waiter>
@@ -186,8 +182,8 @@ export class LaneGate {
   private readonly waiting: Entry[] = []
   private readonly byKey = new Map<string, Entry>()
   private running = 0
-  /** The sync asks running, by method: among `running`. */
-  private readonly syncs: string[] = []
+  /** How many of `running` are syncs. */
+  private syncs = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly maxRunning: number
   private readonly lagMs: number
@@ -208,7 +204,7 @@ export class LaneGate {
   /** Run `task` in its lane: at once unless bulk; a bulk duplicate of `key`
    *  shares the first one's outcome, and a null key never joins. `owner`
    *  (`socket\0requestId`) makes a read cancellable by that socket alone;
-   *  `method` tells a sync's ask from a read. */
+   *  `method` tells a sync from a read. */
   run<T>(lane: Lane, key: string | null, task: (signal: AbortSignal) => Promise<T>, owner: string | null = null, method = ''): Promise<T> {
     if (lane !== 'bulk') return task(NEVER_ABORTED)
     // Only a read that may join (a key) is its socket's to cancel.
@@ -218,7 +214,7 @@ export class LaneGate {
       this.joins++
       return this.wait(known, cancellable) as Promise<T>
     }
-    const entry: Entry = { key, sync: SYNC_TAKES.has(method) ? method : null, enqueuedAt: this.now(), run: task, waiters: new Set(), controller: new AbortController(), started: false }
+    const entry: Entry = { key, sync: SYNC_METHODS.has(method), enqueuedAt: this.now(), run: task, waiters: new Set(), controller: new AbortController(), started: false }
     const promise = this.wait(entry, cancellable)
     if (key !== null) this.byKey.set(key, entry)
     this.waiting.push(entry)
@@ -283,16 +279,11 @@ export class LaneGate {
     this.timer = null
   }
 
-  /** Whether a waiting request may start now: the lag, its cap, and for a sync's ask the one before it. */
+  /** Whether a waiting request may start now: the lag and its cap, a read counting the syncs as one. */
   private mayStart(entry: Entry, now: number): boolean {
-    const overdue = now - entry.enqueuedAt >= this.maxWaitMs
-    if (!overdue && this.lag() >= this.lagMs) return false
-    const syncs = this.syncs.length
-    if (overdue && this.running >= this.maxRunning * 2) return false
-    // The syncs take one of the slots at most, however many run.
-    if (entry.sync === null) return overdue || this.running - syncs + Math.min(syncs, 1) < this.maxRunning
-    if (!overdue && this.running >= this.maxRunning) return false
-    return syncs < (overdue ? 2 : 1) || (SYNC_OPENS.has(entry.sync) && this.syncs.includes(entry.sync))
+    if (now - entry.enqueuedAt >= this.maxWaitMs) return this.running < this.maxRunning * 2
+    if (this.lag() >= this.lagMs) return false
+    return this.running - (entry.sync ? 0 : Math.max(0, this.syncs - 1)) < this.maxRunning
   }
 
   /** Start what may start, in order: reads never pass reads, nor syncs syncs. */
@@ -318,7 +309,7 @@ export class LaneGate {
 
   private start(entry: Entry): void {
     this.running++
-    if (entry.sync !== null) this.syncs.push(entry.sync)
+    if (entry.sync) this.syncs++
     entry.started = true
     let settled: Promise<unknown>
     try {
@@ -333,7 +324,7 @@ export class LaneGate {
       )
       .finally(() => {
         this.running--
-        if (entry.sync !== null) this.syncs.splice(this.syncs.indexOf(entry.sync), 1)
+        if (entry.sync) this.syncs--
         if (entry.key !== null && this.byKey.get(entry.key) === entry) this.byKey.delete(entry.key)
         this.pump()
       })

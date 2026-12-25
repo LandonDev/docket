@@ -278,6 +278,16 @@ export class ResourceHost extends FilingHost {
       title: (house.masterId && all.get(house.masterId)?.title) || basename(house.folder)
     }))
   }
+  /** The lists being read, by what was asked: windows that ask the same at once share one read. */
+  private readonly lists = new Map<string, ReturnType<ResourceHost['list']>>()
+  listOnce(p: MadeListParams) {
+    const key = JSON.stringify(p)
+    const busy = this.lists.get(key)
+    if (busy) return busy
+    const run = this.list(p).finally(() => this.lists.delete(key))
+    this.lists.set(key, run)
+    return run
+  }
   async change(a: ResourceAction) {
     if (a.act === 'backfill') return this.backfill(a.master, a.confirm)
     if (a.act === 'keep') {

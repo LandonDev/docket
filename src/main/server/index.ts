@@ -7178,7 +7178,7 @@ export async function startServer(
               throw new Error('Only your window can open or change Resources.')
             }
             const home = await resourceHost()
-            const result = req.method === 'resources.made.list' ? await home.list(req.params) : await home.change(req.params)
+            const result = req.method === 'resources.made.list' ? await home.listOnce(req.params) : await home.change(req.params)
             sendFrame({ id: req.id, ok: true, result })
             break
           }

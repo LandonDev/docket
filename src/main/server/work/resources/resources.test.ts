@@ -186,6 +186,17 @@ it('lists only what was made on purpose: never a turn\'s page, looks or a run re
   // Nothing left the disk: a by-product is still filed and opens where it lives.
   expect(host.store.all().map((r) => r.source).sort()).toEqual(['folder', 'looks', 'publish', 'tool'])
 })
+it('five windows that ask one list at once share one read; another ask, or a later one, reads again', async () => {
+  write(join(house().folder, 'Dropped.pdf'), 'pdf')
+  const reads = vi.spyOn(host.store, 'all')
+  const ask = (limit?: number) => host.listOnce({ scope: { workspace: WS }, ...(limit ? { limit } : {}) })
+  const answers = await Promise.all([ask(), ask(), ask(), ask(), ask(), ask(5)])
+  expect(reads).toHaveBeenCalledTimes(2)
+  expect(answers.map((a) => a.rows.map((r) => r.title))).toEqual(Array(6).fill(['Dropped']))
+  write(join(house().folder, 'Later.pdf'), 'pdf')
+  expect((await ask()).rows.map((r) => r.title).sort()).toEqual(['Dropped', 'Later'])
+  expect(reads).toHaveBeenCalledTimes(3)
+})
 it('estimates without filing, rejects stale presses and retains pages and looks across sweep and deletion', async () => {
   page('child')
   const first = await host.backfill()

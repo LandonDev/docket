@@ -227,7 +227,7 @@ it('overdue requests bypass lag but stop at twice the running cap', async () => 
   gate.dispose()
 })
 
-describe("LaneGate: another computer's sync", () => {
+describe("LaneGate: the syncs with other computers", () => {
   /** A gate on fake time whose asks note when they start, and end when the test says so. */
   function rig(lag: () => number = () => 0) {
     vi.useFakeTimers()
@@ -243,56 +243,52 @@ describe("LaneGate: another computer's sync", () => {
     return { gate, started, ask, end }
   }
 
-  it('a slow sync and one behind it leave a slot for the reads, and no more than two run', async () => {
+  it('two syncs start at once, and the reads still have a slot beside them, one at a time', async () => {
     const { gate, started, ask, end } = rig()
     void ask('exchange', 'memory.exchange')
-    void ask('commit', 'harness.commit')
+    void ask('manifest', 'harness.manifest')
+    expect(started, 'the second sync does not wait while a slot is free').toEqual(['exchange', 'manifest'])
+    void ask('chunk', 'harness.file')
     for (let i = 0; i < 5; i++) {
       void ask(`read${i}`, 'git.diffStats')
-      expect(started.at(-1), 'the read starts beside the sync').toBe(`read${i}`)
-      expect(gate.stats()).toEqual({ running: 2, held: 1 })
+      void ask(`next${i}`, 'git.diffStats')
+      expect(started.at(-1), 'one read starts beside the syncs').toBe(`read${i}`)
+      expect(gate.stats().running).toBe(3)
       await end(`read${i}`)
+      expect(started.at(-1)).toBe(`next${i}`)
+      await end(`next${i}`)
     }
-    // The first sync over, the one behind it runs.
-    expect(started).not.toContain('commit')
+    // A sync ends: the one behind it runs.
+    expect(started).not.toContain('chunk')
     await end('exchange')
-    expect(started.at(-1)).toBe('commit')
-    await end('commit')
-    expect(gate.stats()).toEqual({ running: 0, held: 0 })
+    expect(started.at(-1)).toBe('chunk')
     gate.dispose()
   })
 
-  it('no sync starves: the next takes the first free slot in its turn, and one that waited 20 s runs beside a slow one', async () => {
-    const { gate, started, ask, end } = rig()
+  it('two presses of Sync now that wait on silent computers leave the reads a slot', () => {
+    const { gate, started, ask } = rig()
+    void ask('memory', 'memory.sync')
+    void ask('harness', 'harness.sync')
+    void ask('read', 'git.diffStats')
+    expect(started).toEqual(['memory', 'harness', 'read'])
+    gate.dispose()
+  })
+
+  it('syncs add nothing beside two reads, wait out the lag as the reads do, and four stay the most after 20 s', async () => {
+    let lag = 0
+    const { gate, started, ask } = rig(() => lag)
     void ask('r1', 'git.diffStats')
     void ask('r2', 'git.diffStats')
     void ask('exchange', 'memory.exchange')
+    expect(started).toEqual(['r1', 'r2'])
+    lag = 80
+    for (const name of ['manifest', 'chunk']) void ask(name, 'harness.file')
     void ask('r3', 'git.diffStats')
-    await end('r1')
-    expect(started).toEqual(['r1', 'r2', 'exchange'])
-    void ask('chunk', 'harness.file')
-    void ask('chunk2', 'harness.file')
     await vi.advanceTimersByTimeAsync(BULK_MAX_WAIT_MS - 1)
-    expect(started).toEqual(['r1', 'r2', 'exchange'])
-    await vi.advanceTimersByTimeAsync(1)
-    // Two syncs at once is the most, however long the third waits; a read still finds a slot beside them.
-    expect(started).toEqual(['r1', 'r2', 'exchange', 'r3', 'chunk'])
-    await end('r2')
-    await end('r3')
-    void ask('r4', 'git.diffStats')
-    expect(started.at(-1)).toBe('r4')
-    await end('chunk')
-    expect(started.at(-1)).toBe('chunk2')
-    gate.dispose()
-  })
-
-  it("a second round's opening ask goes to its handler at once, to be turned away, not after the first round", async () => {
-    const { gate, started, ask } = rig()
-    void ask('first', 'memory.exchange')
-    void ask('second', 'memory.exchange')
-    expect(started).toEqual(['first', 'second'])
-    void ask('other kind', 'harness.manifest')
-    expect(started).toEqual(['first', 'second'])
+    expect(started).toEqual(['r1', 'r2'])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(started).toEqual(['r1', 'r2', 'exchange', 'manifest'])
+    expect(gate.stats()).toEqual({ running: 4, held: 2 })
     gate.dispose()
   })
 })

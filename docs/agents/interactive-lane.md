@@ -50,8 +50,8 @@
   loop's mean lag is under 50 ms, joins a duplicate read (method and a
   digest of params, from any socket) to the one waiting or running, runs a
   write or fs.watch each in its turn (dropped if its socket closed first),
-  and runs anything that waited 20 s, up to twice the bulk cap at once. What another computer's sync asks here
-  (`SYNC_TAKES`) runs one at a time, a second only after its 20 s, and leaves the reads a slot. The
+  and runs anything that waited 20 s, up to twice the bulk cap at once. A read counts the syncs with
+  other computers (`SYNC_METHODS`) as one, so two of them leave the reads a slot. The
   path fence runs before the gate. `request.cancel {id}` (capability read)
   names a bulk read the same socket sent: its answer is never sent; once no
   socket waits on it, it leaves the queue, or, running, its signal aborts
