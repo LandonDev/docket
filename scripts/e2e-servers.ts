@@ -551,7 +551,7 @@ async function main(): Promise<void> {
     await him.shot('18-copied')
 
     // straight between two servers, the thin line cut in the middle
-    const on = (name: string, file: string): object => ({ serverId: id[name], file })
+    const on = (name: string, file: string): object => ({ at: 'server', serverId: id[name], file })
     await call('servers.transfers.start', { from: [on('web-1', join(web, 'dump.sql'))], to: on('nas', join(nas, 'backup')) })
     const dump = async (): Promise<ServerTransfer> => (await copies()).find((t) => t.from[0]!.file.endsWith('dump.sql'))!
     await wait('a part of it', 60_000, async () => (await dump()).bytes > 8e6)

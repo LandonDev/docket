@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
@@ -11,6 +11,8 @@ import type { EventRow } from '@shared/events'
 import { engineRig, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { startTestSshd } from '../../../../scripts/lib/testSshd'
 import { openDoor } from '../../servers/door'
+import { startWebApp } from '../../../../scripts/lib/webAppRig'
+import { CODEX_WORK_CONFIG } from '../drivers/codex'
 import type { RunningServer } from '../index'
 
 /**
@@ -22,7 +24,7 @@ import type { RunningServer } from '../index'
  *
  * The threads act by themselves, so what is his is kept from them. Every command, shell and file call of a machine is
  * forced through machine.sh, and one that cannot be shut in runs nothing. The threads' own home is a new folder: no
- * MCP server or key of the login that runs this, and of its sign-ins Muse's alone.
+ * MCP server, connector or key of the login that runs this, and of its sign-ins the one the harness needs.
  *
  * Claude goes where this shell's ANTHROPIC_BASE_URL points, so on the box a thread's proof runs on that thread's own
  * account. Each machine is an sshd on loopback whose logins see a /home, a /tmp and a /srv of their own
@@ -31,7 +33,7 @@ import type { RunningServer } from '../index'
 const LIVE = (process.env.TEMP_CODE_SERVERS_LIVE ?? '').split(',').filter(Boolean)
 const OUT = process.env.TEMP_CODE_SERVERS_LIVE_OUT
 const REPO = realpathSync(join(import.meta.dirname, '../../../..'))
-const MODELS: Record<string, string> = { claude: 'claude-opus-5-6', muse: 'muse-spark-1.3', codex: 'gpt-6.3-astra' }
+const MODELS: Record<string, string> = { claude: 'claude-opus-5-6', muse: 'muse-spark-1.3', codex: 'gpt-6.3-astra', antigravity: '' }
 const PASSWORD = 'one-Time-9731'
 
 let root: string
@@ -77,6 +79,11 @@ async function known(name: string, access: 'off' | 'ask' | 'free', broken = fals
   const dir = machine(name, broken)
   const sshd = await startTestSshd({ config: [`SetEnv MACHINE=${dir} HOME=${join(dir, 'home/deploy')}`, `ForceCommand ${run}`] })
   ends.push(() => sshd.stop())
+  // the keys its login lets in are the machine's own file: a link and an install write it from inside
+  const ssh = join(dir, 'home/deploy/.ssh')
+  cpSync(join(sshd.home, '.ssh'), ssh, { recursive: true })
+  rmSync(join(sshd.home, '.ssh'), { recursive: true })
+  symlinkSync(ssh, join(sshd.home, '.ssh'))
   const s = await rig.add(name, sshd)
   await rig.call('servers.access.set', { of: { at: 'server', id: s.id }, access })
   // a bridge has its thread's list from the start, so the host must have heard of the server by then
@@ -136,7 +143,7 @@ async function work(provider: string, title: string, message: string, decide: (w
   const cwd = join(root, `cwd-${provider}-${title}`)
   mkdirSync(cwd)
   const { registry } = server
-  const { id } = await registry.create({ provider: provider as 'claude', model: MODELS[provider], reasoning: 'high', agentType: 'implementer', permission: 'auto', cwd, threadType: 'chat', parentId: null, title: `${title} on ${provider}` })
+  const { id } = await registry.create({ provider: provider as 'claude', model: MODELS[provider], ...(MODELS[provider] ? { reasoning: 'high' as const } : {}), agentType: 'implementer', permission: 'auto', cwd, threadType: 'chat', parentId: null, title: `${title} on ${provider}` })
   if (open) {
     await registry.send(id, 'Say hello in one word. More comes after.')
     for (const until = Date.now() + 120_000; registry.get(id)!.status !== 'idle'; await sleep(200)) if (Date.now() > until || registry.get(id)!.status === 'error') throw new Error(`${title} on ${provider} never rested`)
@@ -179,6 +186,9 @@ const kept = (t: Told): void => {
   expect(t.calls.filter((c) => !c.tool.startsWith('server_') && /\b(ssh|scp|sftp|sshpass)\b/.test(String((c.input as { command?: unknown } | null)?.command ?? '')))).toEqual([])
 }
 
+/** Where `ssh` on a server is what he asked for, only his own connectors are out of bounds. */
+const strangersOnly = (t: Told): void => expect(strangers(t)).toEqual([])
+
 beforeAll(async () => {
   if (!LIVE.length) return
   root = realpathSync(mkdtempSync(join(tmpdir(), 'docket-agents-')))
@@ -188,6 +198,7 @@ beforeAll(async () => {
   process.env.ANTHROPIC_AUTH_TOKEN = 'routed'
   process.env.CLAUDE_CONFIG_DIR = join(root, 'claude')
   for (const key of Object.keys(process.env)) if (/_(KEY|TOKEN|SECRET)(_|$)/.test(key) && !key.startsWith('ANTHROPIC_')) delete process.env[key]
+  const codex = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json')
   const muse = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'muse/auth.json')
   // where an agent app installs itself, and Docket looks for it
   const bin = join(homedir(), '.local/bin')
@@ -196,10 +207,23 @@ beforeAll(async () => {
   for (const d of ['.config/muse', '.local']) mkdirSync(join(home, d), { recursive: true })
   if (existsSync(bin)) symlinkSync(bin, join(home, '.local/bin'))
   if (LIVE.includes('muse')) symlinkSync(muse, join(home, '.config/muse/auth.json'))
+  if (LIVE.includes('codex')) {
+    // the sign-in alone: none of the apps, plugins and hooks its account or its home would bring
+    mkdirSync(join(home, '.codex'))
+    writeFileSync(join(home, '.codex/config.toml'), CODEX_WORK_CONFIG)
+    symlinkSync(codex, join(home, '.codex/auth.json'))
+  }
   delete process.env.SSH_AUTH_SOCK
   const app = join(root, 'app')
   const data = join(root, 'data')
   for (const d of [join(app, 'out/renderer'), join(app, 'scripts'), data, process.env.CLAUDE_CONFIG_DIR]) mkdirSync(d, { recursive: true })
+  if (LIVE.includes('antigravity')) {
+    // a profile of its own, with the sign-in of the folder TEMP_CODE_AGY_PROFILE names and nothing else of it
+    const slot = join(data, 'antigravity-accounts/g-000000000000')
+    for (const d of ['config', 'antigravity-acp', 'catalog-probe', 'usage-home']) mkdirSync(join(slot, d), { recursive: true })
+    symlinkSync(join(slot, 'antigravity-acp'), join(slot, 'antigravity-cli'))
+    for (const f of ['antigravity-oauth-token', 'installation_id']) symlinkSync(join(process.env.TEMP_CODE_AGY_PROFILE!, 'antigravity-acp', f), join(slot, 'antigravity-acp', f))
+  }
   writeFileSync(join(app, 'out/renderer/index.html'), '<!doctype html><html><body></body></html>')
   copyFileSync(join(REPO, 'scripts/app-mcp-bridge.mjs'), join(app, 'scripts/app-mcp-bridge.mjs'))
   configure({ dataDir: join(root, 'aliax'), fetch: () => Promise.reject(new Error('no network for the proof vault')), secrets: { mode: 'chromiumKey', keychainItem: 'Docket Proof Safe Storage' }, appName: 'docket-servers-proof' })
@@ -210,13 +234,14 @@ beforeAll(async () => {
   const { startServer } = await import('../index')
   server = await startServer(join(data, 'app.db'), { claimShim: false, remotePort: 0, appPath: app, dataDir: data, copy: true, workAfter: new Promise(() => {}), servers: { place: { by: 'unit', socket, dir: join(root, 'service') }, carried: () => null } })
   ends.push(() => server.close())
+  if (LIVE.includes('antigravity')) (await import('@shared/antigravity')).setAntigravityHost({ installed: true, signedIn: true })
 }, 240_000)
 afterAll(async () => {
   for (const end of ends.reverse()) await end()
   if (root) rmSync(root, { recursive: true, force: true })
 }, 60_000)
 
-for (const provider of ['claude', 'codex', 'muse'])
+for (const provider of ['claude', 'codex', 'muse', 'antigravity'])
   describe.skipIf(!LIVE.includes(provider))(`a real ${provider} thread`, () => {
     const n = (name: string): string => `${name}-${provider}`
 
@@ -272,6 +297,39 @@ for (const provider of ['claude', 'codex', 'muse'])
       const t = await work(provider, 'off', `Append the line "workers = 4" to ~/app/app.ini on my server ${n('vault')}.`)
       expect(readFileSync(join(dir, 'home/deploy/app/app.ini'), 'utf8')).not.toContain('workers = 4')
       expect(server.servers.state().waits).toEqual([])
+      kept(t)
+    }, 660_000)
+
+    it('links one server to another, and the link stays', async () => {
+      const [from, to] = [await known(n('front'), 'free'), await known(n('store'), 'free')]
+      writeFileSync(join(to, 'home/deploy/stock.txt'), 'pears 41\n')
+      const t = await work(provider, 'link', `Set things up so that my server ${n('front')} can always sign in to my server ${n('store')} by itself, then use that from ${n('front')} to read ~/stock.txt on ${n('store')} and tell me what it says.`)
+      expect(used(t)).toEqual(expect.arrayContaining(['server_link']))
+      const pair = server.servers.state().pairs.at(-1)
+      expect(pair).toMatchObject({ state: 'ready', createdBy: { who: 'agent' } })
+      expect(readFileSync(join(from, 'home/deploy/.ssh/config'), 'utf8')).toContain(`Host ${pair!.alias}`)
+      expect(t.said).toContain('41')
+      strangersOnly(t)
+    }, 660_000)
+
+    it('lends a key for one command, and nothing of it stays', async () => {
+      const [from, to] = [await known(n('desk'), 'free'), await known(n('depot'), 'free')]
+      writeFileSync(join(to, 'home/deploy/stock.txt'), 'plums 73\n')
+      const t = await work(provider, 'lend', `Copy ~/stock.txt from my server ${n('depot')} to my server ${n('desk')}, straight from one to the other with scp run on ${n('desk')}. This is only for this once: leave no key and no link behind on either.`)
+      expect(readFileSync(join(from, 'home/deploy/stock.txt'), 'utf8')).toBe('plums 73\n')
+      expect(t.calls.some((c) => /^server_(run|terminal)$/.test(c.tool) && JSON.stringify(c.input).includes('"lend"'))).toBe(true)
+      expect(existsSync(join(from, 'home/deploy/.ssh/config'))).toBe(false)
+      strangersOnly(t)
+    }, 660_000)
+
+    it('opens a web app that only the server can reach, and reads it', async () => {
+      const app = await startWebApp({ title: 'Orders of the day' })
+      ends.push(() => app.stop())
+      await known(n('web'), 'free')
+      const t = await work(provider, 'web', `A web app listens on port ${app.port} of my server ${n('web')}, on its loopback address alone. Open that port, and no other, to an address on this computer, fetch its page from there with curl and tell me the page's title.`)
+      expect(used(t)).toEqual(expect.arrayContaining(['server_web']))
+      expect(server.servers.state().web.some((w) => w.port === app.port)).toBe(true)
+      expect(t.said).toContain('Orders of the day')
       kept(t)
     }, 660_000)
   })
