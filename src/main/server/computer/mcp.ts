@@ -115,10 +115,12 @@ const shapeOf = (input: z.ZodType): z.ZodRawShape => (input as unknown as { shap
 /**
  * Whether a claude thread loads the computer tools at spawn rather than behind
  * tool search (§27.11): its Mac bridge names a Mac whose computer use is on for
- * this host, or it made a computer call before (`computer.used.<threadId>`).
+ * this host, by the thread's own switch or after it used one of the bridge's
+ * tools (macTools.ts `loadsTools`), or it made a computer call before
+ * (`computer.used.<threadId>`).
  */
 export function eagerComputer(session: Pick<SessionMeta, 'id'>, host: ComputerHost | null = computerHooks.current, bridge = computerBridgeHooks.current): boolean {
-  if (bridge?.offered(session.id)) return true
+  if (bridge?.loaded(session.id)) return true
   return !!host?.available() && host.sessions.used(session.id)
 }
 

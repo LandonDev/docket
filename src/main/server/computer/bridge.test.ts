@@ -47,7 +47,7 @@ afterEach(() => {
   for (const b of bridges.splice(0)) b.close()
 })
 
-function box(opts: { mayUseDesktop?: ComputerBridgeDeps['mayUseDesktop']; bridged?: string[]; offers?: string[]; trace?: boolean; chooseMac?: (bridged: Set<string>) => ComputerBridgeDeps['chooseMac'] } = {}) {
+function box(opts: { loads?: ComputerBridgeDeps['loads']; mayUseDesktop?: ComputerBridgeDeps['mayUseDesktop']; bridged?: string[]; offers?: string[]; trace?: boolean; chooseMac?: (bridged: Set<string>) => ComputerBridgeDeps['chooseMac'] } = {}) {
   const sessions = new Map<string, SessionMeta>([
     ['t1', meta('t1')],
     ['t2', meta('t2')],
@@ -94,6 +94,7 @@ function box(opts: { mayUseDesktop?: ComputerBridgeDeps['mayUseDesktop']; bridge
       return null
     },
     pause,
+    ...(opts.loads ? { loads: opts.loads } : {}),
     sessions: { get: (id) => sessions.get(id) ?? null, list: () => [...sessions.values()] },
     store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => void (v === null ? settings.delete(k) : settings.set(k, v)) },
     landing: (s) => join(landingRoot, s.id, 'computer'),
@@ -136,6 +137,18 @@ const observe = { app: 'TextEdit' }
 const click = { app: 'TextEdit', action: 'left_click', coordinate: [5, 5] }
 
 describe('ComputerBridge: the offer', () => {
+  it('loads the tools at spawn where the Mac tools load, and a call marks the thread as one that uses them', async () => {
+    const used = new Set<string>()
+    const b = box({ offers: ['mac-bridge', 'computer'], loads: { loadsTools: (id) => id === 't1' || used.has(id), markUsed: (id) => void used.add(id) } })
+    expect([b.bridge.loaded('t1'), b.bridge.loaded('child'), b.bridge.loaded('plain')]).toEqual([true, false, false])
+    expect(b.bridge.offered('child')).toBe(true)
+    // words that are no call leave no mark
+    await b.run('computer_act', { app: 'TextEdit' }, 'child')
+    expect(used.size).toBe(0)
+    void b.run('computer_observe', observe, 'child')
+    expect(b.bridge.loaded('child')).toBe(true)
+  })
+
   it('a thread is offered the tools only when its bridge names a Mac that offers computer use, kept while that Mac is offline', () => {
     const b = box({ offers: ['mac-bridge'] })
     expect(b.bridge.offered('plain')).toBe(false)

@@ -2202,7 +2202,10 @@ subagent inherits its parent's. It is set when the Mac's renderer creates a
 thread on the box while the Mac's policy for the box is not off, or from the
 thread menu ("Mac bridge"; `macBridge.thread.set` needs approve, since it lets
 a thread act without a box prompt). A change restarts the thread's harness
-once it is idle, so the tools come and go with it. Claude reaches the tools
+once it is idle, so the tools come and go with it. A Claude thread whose own
+switch it is, or that has used one, carries the tools in every request; one that
+inherited its Mac, or reaches a computer through the box alone, lists them by
+name and loads them on a tool search (`loadsTools`). Claude reaches the tools
 in-process (`mcpServers.mac`, allowed without a box prompt: the Mac asks for
 itself); Codex reaches them through `scripts/app-mcp-bridge.mjs`, which lists
 them only when `TEMP_CODE_MAC_TOKEN` is in its environment. The `mac.*`
