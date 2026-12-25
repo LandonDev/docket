@@ -42,7 +42,7 @@ export const inputOf = (block: Block): Record<string, unknown> => {
 };
 /** `mcp__app__server_run`, `app.server_run`, `server_run` → `server_run` */
 export const toolOf = (block: Block): string => (block.tool?.name ?? "").replace(/^.*(?:__|\.)/, "");
-export const isServerCall = (block: Block): boolean => /^server_(list|run|run_read|terminal|files|transfer|setup|key|link)$/.test(toolOf(block));
+export const isServerCall = (block: Block): boolean => /^server_(list|run|run_read|terminal|files|transfer|setup|key|link|web)$/.test(toolOf(block));
 
 /** The server an answer is from, for a call that named only a terminal or a command. The host writes that line first. */
 const answered = (block: Block): string[] => {
@@ -145,6 +145,13 @@ function stepOf(block: Block, live: boolean): ServerStep | null {
       return step(say(KEY[act], KEY.list), act === "list" ? "the keys" : str(i.key) || str(i.name) || "a key", { on: act === "install" || act === "uninstall" ? names(i.server) : [], glyph: "tool" });
     case "server_link":
       return step(act === "remove" ? (live ? "Unlinking" : "Unlinked") : act === "test" ? (live ? "Testing the link from" : "Tested the link from") : live ? "Linking" : "Linked", `${str(i.from)} to ${str(i.to)}`, { glyph: "tool" });
+    case "server_web": {
+      const port = i.port ? `port ${i.port}` : "a web app";
+      const on = names(i.server);
+      if (act === "ports") return step(live ? "Listing" : "Listed", "the ports", { on, glyph: "list" });
+      if (act === "list") return step(live ? "Listing" : "Listed", "its web apps", { glyph: "list" });
+      return step(act === "open" ? (live ? "Opening" : "Opened") : live ? "Closing" : "Closed", act === "open" && str(i.host) ? `${str(i.host)}:${i.port}` : port, { on, glyph: "tool" });
+    }
     default:
       return step(live ? "Listing" : "Listed", "the servers", { glyph: "list" });
   }

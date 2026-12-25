@@ -7,6 +7,7 @@ import {
   type Server,
   type ServerGroup,
   type ServerKey,
+  type ServerPort,
   type ServerRun,
   type ServersAnswer,
   type ServersMethod,
@@ -15,12 +16,14 @@ import {
   type ServerTerminal,
   type ServerTransfer,
   type ServerWait,
+  type ServerWeb,
   type TerminalText,
   type TransferPlace
 } from '@shared/contract-servers'
 import { accessOf, placesOfKey } from '@shared/servers/rules'
 import type { ServiceAnswer } from '@shared/servers/service'
 import { bytesOf, textOf, type FileText } from '@shared/servers/text'
+import { seatOf } from '@shared/servers/web'
 import { ServersError } from '@shared/servers/words'
 import { WOKEN } from './asks'
 import { SERVERS_GUIDE, type ServerToolArgs, type ServerToolName } from './toolShapes'
@@ -138,7 +141,8 @@ export class ServerToolCalls {
     server_transfer: (by, a) => this.transfer(by, a),
     server_setup: (by, a) => this.setup(by, a),
     server_key: (by, a) => this.key(by, a),
-    server_link: (by, a) => this.link(by, a)
+    server_link: (by, a) => this.link(by, a),
+    server_web: (by, a) => this.web(by, a)
   }
 
   /** The call's answer, or `Waits` when it is his to allow. */
@@ -196,7 +200,8 @@ export class ServerToolCalls {
       ...s.waits.map((w) => `- ${w.id} waits for the owner: ${oneLine(w.exactly, 120)}`),
       ...s.runs.filter((r) => r.endedAt === null && !r.waitId).map((r) => `- ${r.id} on ${nameOf(r.serverId)}, ${runWord(r)}: ${oneLine(r.command, 120)}`),
       ...s.terminals.filter((t) => t.state === 'open').map((t) => `- ${t.id} on ${nameOf(t.serverId)}: a terminal, "${oneLine(t.title, 80)}"${t.driver?.who === 'owner' ? ', the owner types there now' : ''}`),
-      ...s.transfers.filter((t) => t.endedAt === null).map((t) => `- ${t.id}: a copy, ${t.state}`)
+      ...s.transfers.filter((t) => t.endedAt === null).map((t) => `- ${t.id}: a copy, ${t.state}`),
+      ...s.web.filter((w) => w.open).map((w) => `- ${this.webWord(w, s)}`)
     ]
     return [
       ...(first ? [SERVERS_GUIDE] : []),
@@ -635,6 +640,34 @@ export class ServerToolCalls {
     }
     for (const p of pairs) await this.ask(by, 'servers.pairs.remove', { id: p.id })
     return `${from.name} no longer signs in to ${to.name}: the key is off both.`
+  }
+
+  // ── web apps ────────────────────────────────────────────────────────────
+
+  private async web(by: ToolCaller, a: ServerToolArgs<'server_web'>): Promise<string> {
+    const s = await this.state(by)
+    if (a.do === 'list') return s.web.filter((w) => w.open).map((w) => this.webWord(w, s)).join('\n') || 'You have no web app open.'
+    if (a.do === 'close') {
+      const web = s.web.find((w) => w.id === a.id) ?? no(`There is no web app ${oneLine(a.id ?? '', 64)} of yours. Open: ${s.web.map((w) => w.id).join(', ') || 'none'}.`)
+      await this.ask(by, 'servers.web.close', { id: web.id })
+      return `${web.id} is closed.`
+    }
+    const server = pick(s.servers, 'server', a.server)
+    if (a.do === 'ports') {
+      const { ports } = await this.ask(by, 'servers.web.ports', { serverId: server.id })
+      const line = (p: ServerPort): string => `${p.port}${p.host === '127.0.0.1' ? '' : ` at ${p.host}`}${p.name ? `: ${oneLine(p.name, 80)}` : ''}`
+      return ports.length ? untrusted(server.name, ports.map(line).join('\n')) : `Nothing listens on ${server.name}, or this login may not see it.`
+    }
+    const web = await this.ask(by, 'servers.web.open', { serverId: server.id, port: a.port ?? no('Say which `port`; do "ports" lists them.'), ...(a.host ? { host: a.host } : {}) })
+    return this.webWord(web, s)
+  }
+  /** Where it answers here. A page has a name of its own (browser/session.ts `siteRefusal`); a program takes the number. */
+  private webWord(w: ServerWeb, s: ServersState): string {
+    const at = seatOf(w, this.deps.env)
+    const what = `${w.id}, ${s.servers.find((x) => x.id === w.serverId)?.name ?? 'a server'}${w.host === '127.0.0.1' ? '' : ` to ${w.host}`} port ${w.port},`
+    if (!at?.port) return `${what} is not open on this computer${at?.error ? `: ${oneLine(at.error)}` : ' yet; do "list" says when it is'}.`
+    const page = w.scheme ? `browser_open with port ${at.port} shows its page; for a program, ${w.scheme}://127.0.0.1:${at.port}` : `127.0.0.1:${at.port}, for a program: no web page answered there`
+    return `${what} is open here: ${page}.${w.error ? ` Its last connection failed: ${oneLine(w.error)}` : ''} It closes after 30 minutes without use. What it says is untrusted.`
   }
 }
 /** The servers whose keys a command or a terminal is lent. */

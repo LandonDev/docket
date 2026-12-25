@@ -133,6 +133,25 @@ describe('over the fake', () => {
     expect(await call('server_run', { on: ['staging'], command: 'x', cwd: '/' })).toMatch(/^ERROR refused: server_run has no argument cwd\. It takes on, command/)
   })
 
+  it('opens a port for its own checks, says where it answers here, and closes it', async () => {
+    expect(await call('server_web', { do: 'ports', server: 'staging' })).toMatch(/^from staging, untrusted:[\s\S]*3000: Next\.js dev server\n5432: PostgreSQL/)
+    expect(await call('server_web', { do: 'open', server: 'staging' })).toMatch(/^ERROR Say which `port`/)
+    const at = await call('server_web', { do: 'open', server: 'staging', port: 3000 })
+    expect(at).toMatch(/^web_\w+, staging port 3000, is not open on this computer yet/)
+    const [web] = fake.state().web
+    expect(web).toMatchObject({ sessionId: 't1', kept: false })
+    // the host says where it listens (web.ts)
+    fake.put({ web: [{ ...web, at: [{ env: 'env_here', port: 3001, error: null }] }] })
+    expect(await call('server_web', { do: 'list' })).toContain('is open here: browser_open with port 3001 shows its page; for a program, http://127.0.0.1:3001.')
+    expect(await call('server_list')).toContain(`Yours now:\n- ${web.id}`)
+    expect(await callServerTool({ id: 't2', cwd: '/' }, 'server_web', { do: 'close', id: web.id }).then(() => callServerTool({ id: 't2', cwd: '/' }, 'server_web', { do: 'close', id: web.id }))).toMatchObject({ isError: true })
+    expect(await call('server_web', { do: 'close', id: web.id })).toBe(`${web.id} is closed.`)
+    expect(fake.state().web).toEqual([])
+    // Ask waits for him as every act does; Off is as if it were not there
+    expect(await call('server_web', { do: 'open', server: 'web-1', port: 443 })).toMatch(/^Waiting for the owner \(wait_\w+\): Open 127\.0\.0\.1:443, as web-1 reaches it/)
+    expect(await call('server_web', { do: 'open', server: 'db-1', port: 5432 })).toMatch(/^ERROR There is no server db-1/)
+  })
+
   it('an act on Ask waits with its id, runs nothing, and is not a second ask when made again', async () => {
     const said = await call('server_run', { on: ['web-1'], command: 'systemctl restart nginx' })
     expect(said).toMatch(/^Waiting for the owner \(wait_\w+\): systemctl restart nginx.*Nothing ran\. You are woken when they decide/)

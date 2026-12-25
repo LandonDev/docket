@@ -77,7 +77,7 @@ export const PROMPT_BUDGET = {
    */
   'bridge.browserTools': 6_000,
   /**
-   * The nine server tools (servers/toolShapes.ts), listed only to a thread that may use a server (docs/agents/servers.md
+   * The ten server tools (servers/toolShapes.ts), listed only to a thread that may use a server (docs/agents/servers.md
    * "10. Agent tools"): behind tool search on Claude, on every request of a Codex, Muse or Antigravity thread.
    * Measured 6,809 on 2026-12-25, then 6,192 with the lengths left out of the shapes, which the app checks itself.
    * Raised from 6,656 the same day for the links between servers: `lend` on a run and a terminal, `server_link`'s test

@@ -6,7 +6,7 @@ import { LEND_MOST, SERVER_ACCESS, SERVERS_AT_ONCE, SERVERS_EACH_MAX, TERMINAL_S
  * for the bridge of every other harness. Where a harness has no tool search every word here is paid on each request, so
  * the budget holds them (promptBudget.ts `bridge.serverTools`).
  */
-export const SERVER_TOOL_NAMES = ['server_list', 'server_run', 'server_run_read', 'server_terminal', 'server_files', 'server_transfer', 'server_setup', 'server_key', 'server_link'] as const
+export const SERVER_TOOL_NAMES = ['server_list', 'server_run', 'server_run_read', 'server_terminal', 'server_files', 'server_transfer', 'server_setup', 'server_key', 'server_link', 'server_web'] as const
 export type ServerToolName = (typeof SERVER_TOOL_NAMES)[number]
 export const isServerTool = (name: string): name is ServerToolName => (SERVER_TOOL_NAMES as readonly string[]).includes(name)
 
@@ -24,7 +24,8 @@ export const SERVER_DESCRIPTIONS: Record<ServerToolName, string> = {
   server_transfer: 'Copy files and folders between servers, or to and from this computer, checked and picked up after a cut. A long copy goes on and wakes you.',
   server_setup: 'The list itself: add, change, group and test servers, lower access. What only the owner may do (type a password, trust a changed identity, raise access, remove) is asked of them for you.',
   server_key: 'SSH keys Docket keeps: you see the public half alone. `install` puts one on a server and proves it; `uninstall` takes it off that one.',
-  server_link: 'A lasting link: `ssh <alias>` on one server signs in to another, with a key of its own. For one command or terminal use `lend` there: it leaves nothing behind.'
+  server_link: 'A lasting link: `ssh <alias>` on one server signs in to another, with a key of its own. For one command or terminal use `lend` there: it leaves nothing behind.',
+  server_web: 'What listens on a server: `ports` lists it, `open` gives a port an address on this computer, for browser_open or a program.'
 }
 
 const server = z.string().max(80)
@@ -116,6 +117,13 @@ export const SERVER_SHAPES = {
     port: z.number().int().min(1).max(65535).optional(),
     onlyFrom: z.boolean().optional().describe('good from the address of `from` alone'),
     command: z.string().max(2000).optional().describe('all it may run')
+  },
+  server_web: {
+    do: z.enum(['ports', 'open', 'close', 'list']),
+    server: server.optional(),
+    port: z.number().int().min(1).max(65535).optional(),
+    host: z.string().max(253).optional().describe('a machine the server reaches'),
+    id: z.string().max(64).optional()
   }
 } as const satisfies Record<ServerToolName, z.ZodRawShape>
 export type ServerToolArgs<N extends ServerToolName> = z.infer<z.ZodObject<(typeof SERVER_SHAPES)[N]>>

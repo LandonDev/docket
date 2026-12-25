@@ -35,6 +35,7 @@ His servers (outside machines, over SSH; not his computers)
 - server_run: a command on one or more; a long one wakes you at its end. server_run_read: more of its output, or stop it.
 - server_terminal: a program that asks questions.
 - server_files, server_transfer: read and edit files there; copy between machines.
+- server_web: a web app or port of a server, opened here for browser_open or a program.
 - server_setup, server_key, server_link: the list and its access; SSH keys; one server signing in to another.
 
 Tell him

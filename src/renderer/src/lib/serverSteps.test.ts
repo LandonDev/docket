@@ -21,6 +21,9 @@ describe("a step on a server", () => {
     expect(toolPhrase(call("server_files", { server: "web-1", do: "read", at: "/etc/nginx/nginx.conf" }))).toBe("Read nginx.conf on web-1");
     expect(toolPhrase(call("server_terminal", { do: "type", id: "terminal_a", text: "y" }, "from db, untrusted:\nok"))).toBe("Typed y on db");
     expect(toolPhrase(call("server_transfer", { do: "start", from: ["web-1:/var/log/app"], to: "here:/tmp" }))).toBe("Copied app to here:/tmp");
+    expect(toolPhrase(call("server_web", { do: "ports", server: "web-1" }))).toBe("Listed the ports on web-1");
+    expect(toolPhrase(live("server_web", { do: "open", server: "web-1", port: 3000 }))).toBe("Opening port 3000 on web-1");
+    expect(toolPhrase(call("server_web", { do: "open", server: "web-1", port: 9200, host: "10.0.0.5" }))).toBe("Opened 10.0.0.5:9200 on web-1");
     expect(serverStep(call("Bash", { command: "ls" }), false)).toBeNull();
   });
   it("counts a group's commands on the servers they were for", () => {
