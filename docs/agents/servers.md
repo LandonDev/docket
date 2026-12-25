@@ -625,7 +625,10 @@ passphrase, as they are, in base64 and in hex. It found the leaks put in on purp
 
 **The Keychain and DPAPI themselves** are a stand-in in the tests. On a real Windows 11 (releases 1.0.570 and 1.0.571) a
 key signed in after a reboot, after the installer run by hand and after the app's own update; DPAPI opened it for its
-own user and for no other. MACKEYS
+own user and for no other. On a real Mac (macOS 27.3, the signed programs of 1.0.570 and 1.0.571, a test keychain of its
+own) a key kept by 571's service signed in under the mended one and under the other release, and macOS asked nothing: it
+knows the program by its signer, not by its folder. A program signed otherwise under the same name is asked about, so a
+test copy never keeps a key in a login keychain.
 
 **The first start on Windows** makes the key that seals the others, ends with code 75 and is started again at once:
 Chromium writes that key to the disk only ten seconds later or at the end, and a service killed before then lost every
