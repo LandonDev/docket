@@ -28,9 +28,11 @@ import { gitDiffIndex, gitHeadFiles } from './gitops'
  * A send git gives no whole answer to leaves the manifest not `complete`:
  * until a send has the whole list, nothing new is claimed or undone. One
  * outside a repository (`outside`) has no list either: a repository made
- * during the turn calls the person's files new, so a sync claims none, and
- * a touched file HEAD lacks may be theirs: it is undone only when the look
- * before the tool's write (`there`) found none, else left and counted.
+ * during the turn calls the person's files new, so a sync claims none.
+ * A touched file that neither HEAD nor git's list names (an ignored one, any
+ * one outside a repository) may be the person's: it is undone only when the
+ * manifest knows the agent `made` it, because the look before the tool's
+ * write (`there`) found none or a sync claimed it, else left and counted.
  * `status` lists touched paths that still differ from their baseline and
  * counts the `skipped` ones a turn changed, which Undo leaves (`left`);
  * `undo` restores bytes, missing state or HEAD and resets the index entry;
@@ -57,6 +59,8 @@ interface Manifest {
   complete: boolean
   /** The last send found no repository here; undefined until a send of a version that asks. */
   outside?: boolean
+  /** Touched paths known to be the agent's own new files. */
+  made: Set<string>
 }
 interface ManifestJson {
   cwd: string
@@ -66,6 +70,7 @@ interface ManifestJson {
   /** Absent in a manifest of the versions that stopped at the first MAX_SNAPSHOT_FILES dirty paths; false after a send git gave no whole answer to. */
   complete?: boolean
   outside?: boolean
+  made?: string[]
 }
 
 /** A repo-relative path a turn touched, and whether HEAD has it (null: not asked yet). */
@@ -119,7 +124,7 @@ export class CheckpointStore {
       if (existing && (await sameCwd(existing.cwd, cwd))) return this.refresh(sessionId, dir, root, existing)
       if (existing) await this.drop(sessionId)
       await mkdir(join(dir, 'files'), { recursive: true })
-      const manifest: Manifest = { cwd: root, files: new Map(), touched: new Set(), tracked: new Set(), complete: false }
+      const manifest: Manifest = { cwd: root, files: new Map(), touched: new Set(), tracked: new Set(), complete: false, made: new Set() }
       await this.refresh(sessionId, dir, root, manifest)
     })
   }
@@ -133,7 +138,7 @@ export class CheckpointStore {
    *  too. */
   private async refresh(sessionId: string, dir: string, root: string, manifest: Manifest): Promise<void> {
     // Touched with no snapshot where there was no repository: nobody knows whose, whatever git says of it from here on.
-    if (manifest.outside) for (const relative of manifest.touched) if (!manifest.files.has(relative)) manifest.files.set(relative, 'skipped')
+    if (manifest.outside) for (const relative of manifest.touched) if (!manifest.files.has(relative) && !manifest.made.has(relative)) manifest.files.set(relative, 'skipped')
     const index = await wholeIndex(root).catch(() => undefined)
     const fresh = repoPaths(index ?? []).filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative))
     const outside = index === null
@@ -165,9 +170,10 @@ export class CheckpointStore {
       let dirty = await markTouched(root, manifest, touched)
       for (const relative of options.forget ?? []) {
         if (manifest.touched.delete(relative)) dirty = true
+        manifest.made.delete(relative)
         if (manifest.files.get(relative) === 'missing' && manifest.files.delete(relative)) dirty = true
       }
-      if (options.sync && (await this.claimDirty(sessionId, cwd, root, manifest))) dirty = true
+      if (options.sync && (await this.claimDirty(sessionId, cwd, root, manifest, touched))) dirty = true
       if (dirty) await this.save(sessionId, manifest)
       return manifestPaths(manifest)
     })
@@ -194,8 +200,11 @@ export class CheckpointStore {
   /** Claim the paths dirty now that were clean at the send (a baseline
    *  path is the person's), untouched so far and unclaimed by any other
    *  session in the project; none while the manifest may lack a path that
-   *  was dirty at the send, or was made outside the repository there is now. */
-  private async claimDirty(sessionId: string, cwd: string, root: string, manifest: Manifest): Promise<boolean> {
+   *  was dirty at the send, or was made outside the repository there is now.
+   *  Of the `touched` paths this record named, one the index was told to hide
+   *  (assume-unchanged) may hold the person's own change, which git's list
+   *  never named: it is marked `skipped`. */
+  private async claimDirty(sessionId: string, cwd: string, root: string, manifest: Manifest, touched: readonly TouchedPath[]): Promise<boolean> {
     if (!manifest.complete || manifest.outside !== false) return false
     const index = (await gitDiffIndex(root, { whole: true }).catch(() => null))?.files
     if (!index) return false
@@ -217,7 +226,13 @@ export class CheckpointStore {
     for (const relative of candidates) {
       if (!(await fileDiffers(this.sessionDir(sessionId), root, manifest, relative, gitDirty, head))) continue
       if (head.has(relative)) manifest.tracked.add(relative)
+      else manifest.made.add(relative)
       touch(relative)
+      dirty = true
+    }
+    const quiet = touched.filter(({ relative, inHead }) => inHead && !gitDirty.has(relative) && !manifest.files.has(relative))
+    for (const relative of await hiddenMany(root, quiet.map((path) => path.relative))) {
+      manifest.files.set(relative, 'skipped')
       dirty = true
     }
     return dirty
@@ -382,17 +397,17 @@ async function diffFromManifest(
   // app's shared child budget.
   const head = await inHead(
     root,
-    [...manifest.touched].filter((relative) =>
-      manifest.outside && !manifest.files.has(relative)
-        ? true
-        : !gitDirty.has(relative) && !manifest.tracked.has(relative) && manifest.files.get(relative) !== 'skipped')
+    [...manifest.touched].filter((relative) => (manifest.outside && !manifest.files.has(relative)) || (!gitDirty.has(relative) && !manifest.tracked.has(relative)))
   )
+  const hidden = await hiddenMany(root, [...manifest.touched].filter((relative) => manifest.files.get(relative) === 'skipped' && !gitDirty.has(relative)))
   const files: CheckpointFile[] = []
   let left = 0
   for (const relative of manifest.touched) {
     const kind = manifest.files.get(relative)
-    if (kind === 'skipped' || (!kind && manifest.outside && !head.has(relative))) {
-      if (gitDirty.has(relative) || (manifest.outside && (await exists(join(root, relative))))) left++
+    const listed = gitDirty.has(relative)
+    const known = head.has(relative) || (!manifest.outside && (listed || manifest.tracked.has(relative)))
+    if (kind === 'skipped' || (!kind && !known && !manifest.made.has(relative))) {
+      if (listed || hidden.has(relative) || (!known && (await exists(join(root, relative))))) left++
       continue
     }
     if (!(await fileDiffers(dir, root, manifest, relative, gitDirty, head))) continue
@@ -516,8 +531,11 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
       dirty = true
     }
     if (manifest.files.has(relative)) continue
-    const made = there === false && (manifest.outside || (manifest.outside === undefined && inHead === false))
-    if (!made && (inHead !== false || (there && manifest.outside !== false) || (await exists(join(root, relative))))) continue
+    if (there === false && !manifest.made.has(relative)) {
+      manifest.made.add(relative)
+      dirty = true
+    }
+    if (inHead !== false || there !== undefined || (await exists(join(root, relative)))) continue
     manifest.files.set(relative, 'missing')
     dirty = true
   }
@@ -650,7 +668,8 @@ async function readManifest(dir: string): Promise<Manifest | null> {
     touched: new Set(json.touched ?? []),
     tracked: new Set(json.tracked ?? []),
     complete: json.complete === true,
-    outside: json.outside
+    outside: json.outside,
+    made: new Set(json.made ?? [])
   }
   if (json.complete !== undefined) return manifest
   // A listing that was cut left MAX_SNAPSHOT_FILES paths or more here, so a smaller manifest is whole.
@@ -669,7 +688,8 @@ async function writeManifest(dir: string, manifest: Manifest): Promise<void> {
     touched: sorted(manifest.touched),
     tracked: sorted(manifest.tracked),
     complete: manifest.complete,
-    outside: manifest.outside
+    outside: manifest.outside,
+    ...(manifest.made.size ? { made: sorted(manifest.made) } : {})
   }
   const dest = join(dir, 'manifest.json')
   const tmp = join(dir, 'manifest.json.tmp')
@@ -766,6 +786,13 @@ export async function inHeadMany(root: string, relatives: string[]): Promise<Set
   if (relatives.length === 0) return new Set()
   const out = await git(root, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...relatives]).catch(() => '')
   return new Set(out.split('\0').filter(Boolean))
+}
+
+/** Which of `relatives` the index was told to hide from git's list (assume-unchanged, skip-worktree); one git child, for any. */
+async function hiddenMany(root: string, relatives: string[]): Promise<Set<string>> {
+  if (relatives.length === 0) return new Set()
+  const out = await git(root, ['ls-files', '-v', '-z', '--', ...relatives]).catch(() => '')
+  return new Set(out.split('\0').filter((entry) => /^[a-zS] /.test(entry)).map((entry) => entry.slice(2)))
 }
 
 /** Every path the index tracks under `root`, from one git child; none outside a repo. */

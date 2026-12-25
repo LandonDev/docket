@@ -109,6 +109,7 @@ describe('checkpoint turns', () => {
     await t.turns.ensure('s1', t.dir)
     t.file('a.txt', 'agent\n')
     t.file('new.txt', 'made\n')
+    git.dirty = ['a.txt', 'new.txt']
     await t.edit('a.txt')
     await t.edit('new.txt')
     await t.edit('scratch.txt') // made and deleted again within the turn
@@ -344,6 +345,7 @@ describe('checkpoint turns', () => {
     await Promise.all([armed, touched])
     spy.mockRestore()
     t.file('made.txt')
+    git.dirty = ['made.txt']
     await t.end()
     expect(t.manifest().touched).toEqual(['made.txt'])
     expect((await t.turns.status('s1')).files.map((f) => f.relative)).toEqual(['made.txt'])
@@ -424,6 +426,7 @@ describe('checkpoint turns', () => {
     await t.turns.ensure('s1', t.dir)
     await t.call('Write', { file_path: 'b.txt', content: 'x' })
     t.file('b.txt', 'x\n')
+    git.dirty = ['a.txt', 'b.txt']
     await t.end()
     await vi.waitFor(async () => expect((await t.turns.status('s1')).files.map((f) => f.relative)).toEqual(['b.txt']))
     // Everything behind the answer is stuck: the store's status never returns.
