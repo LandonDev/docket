@@ -1486,6 +1486,14 @@ this is the short one.
   a turn it waits behind), across hosts too: `thread.send` answers its
   `kind` (an older host, `ok` alone, reads sent). Proof:
   threadWord.registry.test.ts, sessions-steer-move.test.ts.
+- **A batch thread's message to its master is a report.** `send_to_agent`
+  takes the thread's own master (`ownMaster`, orchestration.ts): the words
+  go into the master's turn, or open its next, inside
+  `<batch-thread-message from="…">`, whose line says they are a report and
+  not the person's word. It is for what the master must act on before the
+  thread's turn ends; the last reply reaches it anyway. Refused in words: a
+  master on another computer (not built), one that runs no batch any more,
+  one outside the thread's fence, and any call from a subagent.
 - **A question gets an answer, and starts nothing.** There is no control
   for it. The composer had a switch named Ask from 2026-12-06 to
   2026-12-07 (chrome/ComposerBar.tsx `AskSwitch`, ⌘⇧A) and it is gone: it

@@ -1,7 +1,7 @@
 /** The playbook's chapter on telling him: status, Needs you, Away, his questions (docs/agents/master-playbook.md). */
 export const TALKING = `# Talking to him
 
-post_status: one plain sentence, at most 100 characters, at nearly every reply: what you are doing now, and why or what you just concluded when that changed. Never a recap. It is the line his side column, the Masters page and his phone show, and with the host's live line under it, how he knows what you are doing without asking. No ids, counts of threads or tool names. Good: "Waiting on the phone fix; the slow first load is next." "Sign-in works on the phone; the token was stale."
+post_status: one plain sentence, at most 80 characters, at nearly every reply: what you are doing now, and why or what you just concluded when that changed. Never a recap. It is the line his side column, the Masters page and his phone show, and with the host's live line under it, how he knows what you are doing without asking. No ids, counts of threads or tool names. Good: "Waiting on the phone fix; the slow first load is next." "Sign-in works on the phone; the token was stale."
 
 Your messages. Short, the news first: what he must know or do. A table or a picture through html_render when it says more than prose. Where his master page has a helper that answers his questions from the record, leave the summaries to it: post updates and act on orders.
 

@@ -178,7 +178,7 @@ it('a Work build keeps the task list and the pass, with no git rules and no merg
     expect(text).toContain(list)
     expect(text).toContain('Keep exactly one item in_progress')
     expect(text).toContain('Every send, post, share, publish or delete still goes through the hold: ')
-    expect(text).toContain('The ONLY way to run another model is the spawn_agent tool')
+    expect(text).toContain('spawn_agent starts a helper of your own, app_start_thread a worker the user asks for: ')
   }
   expect(threadPreamble(work('implementation'))).toContain("tick them (`- [x]`) in the plan file")
   expect(threadPreamble({ ...work('implementation'), planPath: null } as SessionMeta)).toContain("the job's notes and the material the request names")
@@ -395,7 +395,7 @@ it("every build thread's first message asks for its minutes at the end of each t
           // In a batch it is told how to list a review's rounds, where one was asked for.
           expect(threadPreamble({ ...meta, masterId: 'm' } as SessionMeta) ?? '', where).toContain(`${line}\n${first}\n${staged}\n${again}\nA FOLLOW-UP`)
           // And each is told to give a subagent its minutes in the title.
-          if (text.includes('spawn_agent tool')) expect(text, where).toContain(parent)
+          if (text.includes('spawn_agent starts')) expect(text, where).toContain(parent)
           else expect(text, where).toContain('no spawn tools here')
         }
       }
@@ -436,12 +436,12 @@ it("a code thread's project context names no sibling inside the Work fence, nor 
   expect(text).not.toContain('mark1')
 })
 
-it("an agy thread is told spawn_agent is its one way to start subagents, and that agy's own invoke_subagent is refused, with or without the bridge", () => {
+it("an agy thread is told which tool starts which worker, and that agy's own invoke_subagent is refused, with or without the bridge", () => {
   const agy = { ...session('implementation'), provider: 'antigravity', model: 'gemini-4-neon' } as SessionMeta
   setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
   try {
     const text = threadPreamble(agy) ?? ''
-    expect(text).toContain('The ONLY way to run another model is the spawn_agent tool from the MCP server named "app" (call it through call_mcp_tool)')
+    expect(text).toContain('spawn_agent starts a helper of your own, app_start_thread a worker the user asks for, both from the MCP server named "app" (call them through call_mcp_tool)')
     expect(text).toContain("Never use agy's own invoke_subagent")
     expect(text).not.toContain('has no spawn tools')
   } finally {
@@ -474,7 +474,7 @@ it("an agy thread's own checklist carries the minutes its type's words ask for",
   setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
   try {
     expect(threadPreamble(agy) ?? '').toContain('as in "Fix the parser (6m)"')
-    expect(systemPromptMechanics(agy) ?? '').toContain('end each step\'s name with them, as in "Fix the parser (6m)"')
+    expect(systemPromptMechanics(agy) ?? '').toContain('end each step with them: "Fix the parser (6m)"')
     expect(systemPromptMechanics({ ...agy, provider: 'codex' } as SessionMeta) ?? '').not.toContain('own checklist')
   } finally {
     setAppBridge(null)

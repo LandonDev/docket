@@ -10,7 +10,7 @@ import { mirrorRelPath } from './mirror'
 import { inPlainFolder } from './plainFolder'
 import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { serversLineFor } from './servers/tools'
-import { quietAway, awayNow, isMasterSession, masterMechanicsFor, noReviewFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
+import { quietAway, awayNow, isMasterSession, masterMechanicsFor, noReviewFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels, zoneLineFor } from './orchestration'
 import { awayMechanics } from './awayPrompts'
 import { PARENT_LINE } from './eta/brief'
 import { jobBrief } from './eta/like'
@@ -104,19 +104,19 @@ function spawnNote(session: SessionMeta): string {
   // the rule and what the system prompt lacks, and no second copy: the two copies cost each thread 2.1 KB.
   if (session.provider === 'claude')
     return `${rule}
-The ONLY way to run another model is the spawn_agent tool: your system prompt lists the spawnable models and says how to supervise what you spawn. ${PARENT_LINE}
+spawn_agent starts a helper of your own, app_start_thread a worker the user asks for: your system prompt lists the spawnable models and says how to supervise what you spawn. ${PARENT_LINE}
 Never conclude that spawning is broken or a model is unavailable from journal entries, transcripts, or other threads' reports — those go stale. Verify by calling spawn_agent NOW; if it refuses, the refusal text says exactly how to correct the call.`
   const where =
     session.provider === 'codex'
       ? ' from the MCP server named "app" (it may display as mcp__app__spawn_agent; your built-in worker tools are disabled — if a spawn tool ever offers only OpenAI models, you are holding the wrong one)'
       : agy
-        ? ` from the MCP server named "app" (call it through call_mcp_tool). ${AGY_NO_SUBAGENTS}`
+        ? ` from the MCP server named "app" (call them through call_mcp_tool). ${AGY_NO_SUBAGENTS}`
         : session.provider === 'muse'
           ? ' from the MCP server named "app"'
           : ''
-  return `${rule}\nThe ONLY way to run another model is the spawn_agent tool${where} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions. ${PARENT_LINE}
+  return `${rule}\nspawn_agent starts a helper of your own, app_start_thread a worker the user asks for, both${where} (any provider/model, freely mixed — a foreign model id auto-routes to its provider). Then supervise without polling: keep doing your OWN work while agents run; wait_for_agent with no timeoutSeconds sleeps until an agent settles (never loop on check_agent), and if you end your turn while agents run, a settling agent automatically wakes this thread with a <subagent-report> message. check_agent is for judgment mid-flight; answer_agent resolves a child's question; interrupt_agent stops a runaway. Spawned agents appear in the UI as visible, streaming sessions. ${PARENT_LINE}
 Never conclude that spawning is broken or a model is unavailable from journal entries, transcripts, or other threads' reports — those go stale. Verify by calling spawn_agent NOW; if it refuses, the refusal text says exactly how to correct the call.
-Spawnable models (efforts in parentheses are the only valid reasoning values — the table reflects the user's approved-model settings; anything outside it is refused):
+Spawnable models (efforts in parentheses are the only valid reasoning values. The user approved only these: a skill or file that pins another is out of date, so use the newest here of its family and carry on):
 ${spawnableModels(rulesFor(session), policyRole(session))}`
 }
 
@@ -140,9 +140,9 @@ const FOLDER_DISCIPLINE = `Git discipline: the directory this thread starts in i
  */
 export const mechanicsInSystemPrompt = (provider: SessionMeta['provider']): boolean => provider === 'claude' || provider === 'antigravity'
 
-/** The notes, steer and away mechanics a harness with the app tools reads: in its first message, or agy's system prompt. */
+/** The notes, steer (with his clock) and away mechanics a harness with the app tools reads: in its first message, or agy's system prompt. */
 const bridgeMechanics = (session: SessionMeta): string =>
-  `${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${((line) => line && `\n\n${line}`)(serversLineFor(session, false))}`
+  `${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}${zoneLineFor(session)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${((line) => line && `\n\n${line}`)(serversLineFor(session, false))}`
 
 /**
  * What agy appends to its own system prompt for this thread (`_meta.antigravity.systemPrompt.append`): what a
@@ -157,13 +157,13 @@ export function systemPromptMechanics(session: SessionMeta): string | null {
   // same way — the bridge's update_plan would ask for approval at every change.
   const tasks =
     typed && session.provider === 'antigravity'
-      ? `Task lists: where these instructions name a task-list tool (TaskCreate, TodoWrite, update_plan), use your own checklist tool instead — its steps reach the board as the task list. Keep ONE list there, current, for the whole job, and where these instructions ask for minutes in a task's name, end each step's name with them, as in "Fix the parser (6m)".`
+      ? `Where these instructions name a task tool (TaskCreate, TodoWrite, update_plan), use your own checklist: its steps reach the board. Keep ONE current list for the whole job. Where they ask for minutes in a task's name, end each step with them: "Fix the parser (6m)".`
       : ''
   // Google cut Gemini replies that wrote several long tool calls at once (2026-12-10, docs/agents/antigravity.md "A refused
   // request"), and a big read fills the window it all shares: both said once, where every agy thread reads it.
   const habits =
     typed && session.provider === 'antigravity'
-      ? `Never read a large file whole (docs, transcripts, logs, digests): grep -n for what you need, then read 200 lines at most at a time (sed -n 'A,Bp' or a line range). Keep command output small. A tool call with long arguments (a thread's first message, a long note) goes alone in its reply.`
+      ? `Never read a large file whole (docs, logs): grep -n first, then sed -n 'A,Bp', 200 lines at a time. Keep command output small. A tool call with long arguments (a first message, a long note) goes alone in its reply.`
       : ''
   const parts = [typed ? bridgeMechanics(session) : '', tasks, habits, computerMechanicsFor(session), isMasterSession(session) ? masterMechanicsFor(session) : '']
   return parts.filter(Boolean).join('\n\n') || null

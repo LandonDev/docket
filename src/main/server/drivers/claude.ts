@@ -26,6 +26,8 @@ import type { AgentEvent, Attachment, BackgroundTask, BackgroundTaskKind, Permis
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
 import { runLabel } from '@shared/runWords'
 import { detached } from '../runItems'
+import { claudeShellEnv, jobStartedHook } from '../shellEnv'
+import { noteChange, testRunNote, type TestNotes } from '../testRunNote'
 import { STEER_MOVED_NOTE } from '../notesPrompts'
 import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import { updatersOffEnv } from '@shared/agentApps'
@@ -279,6 +281,8 @@ export interface StreamState {
   /** the pending send has had content of its own (text, thinking, a tool
    *  call outside a notice turn) */
   contentSinceSend: boolean
+  /** what the thread was told of its tests since the last message to it (testRunNote.ts) */
+  testNotes: TestNotes
   /** a task's notification arrived ahead of the pending send's content: the
    *  CLI is answering the notice first, and the next result is the notice
    *  turn's, not the send's */
@@ -356,6 +360,7 @@ export function newStreamState(): StreamState {
     sentAt: null,
     pendingSend: false,
     contentSinceSend: false,
+    testNotes: {},
     noticeTurn: false,
     noticeResult: null,
     steers: new Map(),
@@ -458,13 +463,13 @@ export function returnWhispers(ctx: Pick<DriverCtx, 'returnWhispers'>, state: Pi
   if (lines.length) ctx.returnWhispers?.(lines)
 }
 
-/** PostToolUse: the dev-server tail on Bash alone, the host's whispers on
- *  every tool. The SDK runs both on a Bash call and joins their contexts. */
+/** PostToolUse: the dev-server tail and the line after a background start
+ *  (shellEnv.ts) on Bash alone, the host's whispers on every tool. The SDK runs all on a Bash call and joins their contexts. */
 export function postToolUseHooks(
   bashTail: (input: unknown) => Promise<HookJSONOutput>,
   whisper: (input: unknown) => Promise<HookJSONOutput>
 ): { matcher?: string; hooks: ((input: unknown) => Promise<HookJSONOutput>)[] }[] {
-  return [{ matcher: 'Bash', hooks: [bashTail] }, { hooks: [whisper] }]
+  return [{ matcher: 'Bash', hooks: [bashTail, jobStartedHook] }, { hooks: [whisper] }]
 }
 
 /** A pushed steer the model has read: the CLI lists the client uuids a
@@ -490,6 +495,7 @@ export function readSteers(ctx: DriverCtx, state: StreamState, msg: SDKMessage):
 export function noteSend(state: StreamState): void {
   state.pendingSend = true
   state.contentSinceSend = false
+  state.testNotes = { changed: state.testNotes.changed }
 }
 
 /** The word a send says right after its `running`: `waiting-provider` once
@@ -2333,14 +2339,15 @@ export const claudeDriver: HarnessDriver = {
     }
 
     // A shell call that opened a dev server: the host forwards it to the Mac
-    // and the result's tail names the Mac's URL (threadPorts.ts, portTail.ts).
+    // and the result's tail names the Mac's URL (threadPorts.ts, portTail.ts). A test run's says what it does not prove.
     const bashTailHook = async (hookInput: unknown): Promise<HookJSONOutput> => {
-      const i = hookInput as { tool_use_id?: string; tool_response?: unknown }
-      if (!ctx.toolResultTail || !i.tool_use_id) return { continue: true }
+      const i = hookInput as { tool_use_id?: string; tool_input?: { command?: unknown }; tool_response?: unknown }
       const r = i.tool_response
       const output = typeof r === 'string' ? r : r && typeof r === 'object' ? [(r as { stdout?: unknown }).stdout, (r as { stderr?: unknown }).stderr].filter((x) => typeof x === 'string').join('\n') : ''
-      const tail = await ctx.toolResultTail(i.tool_use_id, output).catch(() => null)
-      return tail ? { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: tail } } : { continue: true }
+      const port = ctx.toolResultTail && i.tool_use_id ? await ctx.toolResultTail(i.tool_use_id, output).catch(() => null) : null
+      noteChange('Bash', i.tool_input, state.testNotes)
+      const lines = [port, testRunNote(String(i.tool_input?.command ?? ''), output, state.testNotes)].filter((l): l is string => !!l)
+      return lines.length ? { continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: lines.join('\n') } } : { continue: true }
     }
 
     // Approval flow (docs/PLAN.md M4): the harness asks, we emit an
@@ -2449,7 +2456,7 @@ export const claudeDriver: HarnessDriver = {
       // Its own updater off: the version moves only on his press (agentApps.ts).
       env: {
         // A model-test attempt starts with no git, GitHub or other credential of the host's (modelTests/fence.ts).
-        ...harnessEnvFor(session.id, withoutHostKeys(process.env)),
+        ...harnessEnvFor(session.id, claudeShellEnv(withoutHostKeys(process.env))),
         ...threadCaps('claude'),
         ...updatersOffEnv(),
         CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
@@ -2495,6 +2502,7 @@ export const claudeDriver: HarnessDriver = {
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])
         ],
         PostToolUse: postToolUseHooks(bashTailHook, async (hookInput) => {
+          noteChange(String((hookInput as { tool_name?: unknown }).tool_name), (hookInput as { tool_input?: { command?: unknown } }).tool_input, state.testNotes)
           const ended = await endedWaitResult(state, hookInput, (taskId) => q.stopTask(taskId))
           return whisperHookOutput(state, hookInput, ended)
         }),

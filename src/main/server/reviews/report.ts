@@ -1,5 +1,5 @@
 import { etaClockless } from './words'
-import { ReportReviewSchema, type ReportReview, type Review, type ReviewFinding, type ReviewSeat } from '@shared/contract-reviews'
+import { ReportReviewSchema, type ReportReview, type Review, type ReviewFinding, type ReviewSeat, type WorkKind } from '@shared/contract-reviews'
 import type { Recipe } from '@shared/reviewRecipe'
 
 /*
@@ -135,8 +135,12 @@ export function stuckSeats(review: Pick<Review, 'rounds' | 'recipe'>): string[] 
     .map((s) => s.label)
 }
 
+/** " of the plumbing review": whose round an answer tells of. Work of no kind has no name to give. */
+export const ofKind = (kind: WorkKind): string => (kind === 'other' ? '' : ` of the ${kind} review`)
+
 /** A round's result in a line and a list, for the thread and its report: who ran with their scores, who did not and why. */
-export function roundResult(review: Pick<Review, 'id' | 'state' | 'until' | 'rounds' | 'findings' | 'recipe'>, now: number): string {
+export function roundResult(review: Pick<Review, 'id' | 'state' | 'until' | 'rounds' | 'findings' | 'recipe' | 'workKind'>, now: number): string {
+  const of = ofKind(review.workKind)
   const round = review.rounds[review.rounds.length - 1]
   if (!round) return `Review ${review.id} has no round yet.`
   const ran = round.seats.filter((s) => s.state === 'scored')
@@ -144,23 +148,23 @@ export function roundResult(review: Pick<Review, 'id' | 'state' | 'until' | 'rou
   const scores = named(ran.map((s) => `${s.score !== null ? `${s.label} ${s.score}` : s.label}${s.fence === 'by-rule' ? ' (read-only by its own word)' : ''}`))
   const head =
     review.state === 'passed'
-      ? `PASSED round ${round.n} on ${scores}.`
+      ? `PASSED round ${round.n}${of} on ${scores}.`
       : review.state === 'waiting'
         ? `WAITING: no reviewer can run now${review.until !== null ? `; the review starts by itself at ${etaClockless(review.until, now)}` : ''}.`
         : review.state === 'stopped'
-          ? `STOPPED in round ${round.n}.`
+          ? `STOPPED in round ${round.n}${of}.`
           : round.verdict === 'none-ran'
-            ? `NOT REVIEWED: no reviewer ran in round ${round.n}.`
+            ? `NOT REVIEWED: no reviewer ran in round ${round.n}${of}.`
             : review.state === 'ended' && stuckSeats(review).length
-              ? `ENDED after round ${round.n}: ${named(stuckSeats(review))} gave no score in ${STUCK_ROUNDS} rounds running, and this kind passes only when all pass.`
-              : `NOT YET, round ${round.n}: ${scores || 'no score'}.`
+              ? `ENDED after round ${round.n}${of}: ${named(stuckSeats(review))} gave no score in ${STUCK_ROUNDS} rounds running, and this kind passes only when all pass.`
+              : `NOT YET, round ${round.n}${of}: ${scores || 'no score'}.`
   // A failed seat's line carries the host's own words on why (a failure's summary, a change too large), quoted.
   const skipped = didNot.map((s) => `${s.label} ${s.state === 'skipped' ? 'skipped' : 'failed'}: ${seatWhyWords(s, now)}${s.state === 'failed' && s.said ? ` (${quoted(s.said)})` : ''}.`)
   const list = findingsList(review.findings)
   const tail =
     review.state === 'fixing'
       ? list.length
-        ? 'Fix what you agree with, commit, and call review_request again for the second look; review_read {id} gives one finding in full.'
+        ? `Fix what you agree with, commit, and call review_request again for the second look; review_read {id, review: "${review.id}"} gives one finding in full.`
         : 'Commit your changes and call review_request again for the second look.'
       : review.state === 'ended' && list.length
         ? 'The review ended with these open.'

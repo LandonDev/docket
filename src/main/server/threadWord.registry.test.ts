@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_STANDING } from '@shared/standingRules'
-import { MASTER_TAG, MASTER_WORD_RULE, STARTER_TAG } from '@shared/threadWord'
+import { BATCH_TAG, MASTER_TAG, MASTER_WORD_RULE, STARTER_TAG } from '@shared/threadWord'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import type { CheckpointStore } from './checkpoint'
@@ -155,6 +155,44 @@ describe("a master's word to its batch thread", () => {
     expect(answer.status).toBe('steered')
     expect(answer.from).toBeUndefined()
     expect(answer.note).toContain('the person sent a message into your turn')
+  })
+})
+
+describe("a batch thread's word to its own master", () => {
+  it("reaches the master's running turn as a report under its own tag, stamped as the thread's", async () => {
+    const m = await master()
+    const c = await child(m, 'Fix the parser')
+    expect(await orchSendToAgent(registry.get(c)!, m, 'The brief names a file that is gone.')).toBe('sent')
+    expect(heard(m).at(-1)!.startsWith(`<${BATCH_TAG} from="Fix the parser">\nThe brief names a file that is gone.\n</${BATCH_TAG}>\n`)).toBe(true)
+    const row = registry.eventsAfter(m, 0).map((r) => r.event).findLast((e) => e.type === 'user-text') as { by?: unknown }
+    expect(row.by).toEqual({ kind: 'thread', sessionId: c })
+  })
+
+  it("ends the master's wait as the batch thread's word, never the person's", async () => {
+    const m = await master()
+    const c = await child(m, 'Fix the parser')
+    const other = await child(m, 'Fix the docs')
+    const wait = orchWaitForAgent(registry.get(m)!, { agentId: other })
+    await Promise.resolve()
+    await orchSendToAgent(registry.get(c)!, m, 'I am blocked.')
+    const answer = JSON.parse(await wait) as { status: string; from?: string; message: string; note: string }
+    expect(answer).toMatchObject({ status: 'steered', from: 'a thread of your batch: Fix the parser', message: 'I am blocked.' })
+    expect(answer.note).toContain("not the person's word")
+  })
+
+  it('is refused in plain words to a master that is gone, on another computer, or not its own', async () => {
+    const m = await master()
+    const c = await child(m)
+    const stranger = await master('Another')
+    expect(await orchSendToAgent(registry.get(c)!, stranger, 'x')).toMatch(/^refused: /)
+    const far = { ...registry.get(c)!, id: 'not-here', masterId: 'far-master' }
+    for (const id of ['far-master', `env_${'b'.repeat(22)}:far-master`])
+      expect(await orchSendToAgent(far, id, 'x')).toContain('refused: your master is on another computer, and a message to it cannot go from here yet.')
+    // A subagent writes to the thread that spawned it, by its reply; the master is not its own.
+    expect(await orchSendToAgent({ ...registry.get(c)!, id: 'sub', parentId: c }, m, 'x')).toMatch(/^refused: /)
+    registry.setMaster(m, false)
+    expect(await orchSendToAgent(registry.get(c)!, m, 'x')).toContain('refused: your master runs no batch any more.')
+    expect(heard(m)).toHaveLength(1)
   })
 })
 

@@ -25,7 +25,7 @@ describe('the notes sent back after a compaction', () => {
     expect(out).toContain("A master's goal, two lines.")
     expect(out).toContain('- docs/agents/master-threads.md')
     expect(out).toContain('- impeccable: Operate surface, precision and restraint.')
-    // A long one keeps its first lines (State's first is the status) and its newest.
+    // A long one keeps its first lines and its newest.
     expect(out).toContain('The status line he reads.')
     expect(out).toContain('- state 2500:')
     expect(out).toContain('- decision 1:')

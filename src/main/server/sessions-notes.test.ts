@@ -15,7 +15,8 @@ import {
   isNotesCall,
   wrapSteer
 } from './notesPrompts'
-import { MASTER_MECHANICS, chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt } from './orchestration'
+import { zoneLine } from './zone'
+import { MASTER_MECHANICS, chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, setOrchestrationRegistry } from './orchestration'
 import { threadPreamble } from './threads'
 import { appNoteDecision, appUpdateNotes, setAppBridge } from './apptools'
 import { NOTES_STREAK_STOP } from '@shared/notes'
@@ -675,6 +676,41 @@ describe('the mechanics text', () => {
     } finally {
       setAppBridge(null)
     }
+  })
+
+  it('his clock ends the steer section of every thread that talks to him, and with no zone said each prompt is as it was', async () => {
+    setOrchestrationRegistry(registry)
+    const make = (over: object) => registry.create({ projectId: 'p1', provider: 'claude', ...over } as Parameters<typeof registry.create>[0])
+    const impl = await make({ threadType: 'implementation' })
+    const master = registry.get((await make({ threadType: 'chat', master: true })).id)!
+    const orch = await make({ threadType: 'orchestration' })
+    const child = await make({ threadType: 'implementation', parentId: impl.id })
+    setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
+    try {
+      const codex = await make({ threadType: 'chat', provider: 'codex' })
+      const prompts = [() => implementerSpawnPrompt(impl), () => chatSpawnPrompt(master), () => orchestratorPrompt(orch), () => threadPreamble(codex)!]
+      const before = prompts.map((p) => p())
+      const ofChild = implementerSpawnPrompt(child)
+      registry.saidZone = () => null
+      expect(prompts.map((p) => p())).toEqual(before)
+      registry.saidZone = () => 'Asia/Tokyo'
+      const line = zoneLine('Asia/Tokyo')
+      prompts.forEach((p, i) => {
+        expect(p()).toContain(`${STEER_MECHANICS}\n${line}\n\n`)
+        expect(p().replace(`\n${line}`, '')).toBe(before[i])
+      })
+      expect(implementerSpawnPrompt(child)).toBe(ofChild)
+    } finally {
+      setAppBridge(null)
+      setOrchestrationRegistry(null as never)
+    }
+  })
+
+  it("a build thread's report names what it never opened, and a subagent, which answers a thread, is not asked to", async () => {
+    const impl = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude' })
+    const child = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude', parentId: impl.id })
+    expect(implementerSpawnPrompt(impl)).toMatch(/that you never opened\.$/)
+    expect(implementerSpawnPrompt(child)).toMatch(/supervise what you spawn\.$/)
   })
 
   it('the steer rule rides beside the notes in every prompt, and the wrapper holds the text and the one-line answer', async () => {

@@ -11,7 +11,7 @@ import type { MergeBundle } from '../mergeBranch'
 import type { SessionRegistry } from '../sessions'
 import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
 import { seatCanRun, type CanRunDeps } from './canRun'
-import { applyEarlier, checkReport, findingLine, numberFindings, quoted, roundResult, stuckSeats } from './report'
+import { applyEarlier, checkReport, findingLine, numberFindings, ofKind, quoted, roundResult, stuckSeats } from './report'
 import { setSeatCheck } from './seats'
 import { REVIEW_KEEP_MS, type ReviewStore } from './store'
 
@@ -241,18 +241,20 @@ export class Reviews {
 
   /** Under the thread's turn: stop, join, wait, or start a review or its next round. */
   private async startOrJoin(caller: SessionMeta, thread: SessionMeta, args: ReviewRequest): Promise<string | { reviewId: string; round: number; bundle: MergeBundle; repo: string } | { joined: string } | { said: string }> {
-    const open = this.deps.store.openFor(thread.id)
+    // A kind of work is a review of its own, beside one of another kind; with none named, the newest open one is meant.
+    const open = this.deps.store.openFor(thread.id, args.kind)
     if (args.cancel) {
       if (!open) return { said: 'Nothing to stop: this thread has no review open.' }
       this.stop(open.id)
-      return { said: `Stopped review ${open.id}. Nothing it found is lost; call ${REVIEW_REQUEST_TOOL_NAME} again for a fresh one.` }
+      return { said: `Stopped review ${open.id}${ofKind(open.workKind)}. Nothing it found is lost; call ${REVIEW_REQUEST_TOOL_NAME} again for a fresh one.${this.othersOpen(open)}` }
     }
     // One review a thread: another branch of its (a second repo it opened) is not read as the one under review.
     const asked = args.branch?.trim()
-    if (open?.subject.kind === 'branch' && asked && asked !== open.subject.branch)
-      return `refused: this thread's review of ${open.subject.branch} is still open. Finish it, or stop it with cancel: true, then ask for ${asked}.`
+    const any = open ?? this.deps.store.openFor(thread.id)
+    if (any?.subject.kind === 'branch' && asked && asked !== any.subject.branch)
+      return `refused: this thread's review of ${any.subject.branch} is still open. Finish it, or stop it with cancel: true, then ask for ${asked}.`
     if (open?.state === 'reading') return { joined: open.id }
-    if (open?.state === 'waiting') return { said: roundResult(open, this.now()) }
+    if (open?.state === 'waiting') return { said: this.resultOf(open) }
     return open?.state === 'fixing' ? this.again(thread, open, args) : this.begin(caller, thread, args)
   }
 
@@ -412,14 +414,14 @@ export class Reviews {
     const last = review.rounds[review.rounds.length - 1]!
     const subject = await this.subjectOf(thread, args.branch ?? (review.subject.kind === 'branch' ? review.subject.branch : undefined))
     if (typeof subject === 'string') return subject
-    if (subject.bundle.head === last.head) return `Nothing new since round ${last.n} (${last.head.slice(0, 10)}): commit your fixes, then call ${REVIEW_REQUEST_TOOL_NAME} again.`
+    if (subject.bundle.head === last.head) return `Nothing new since round ${last.n}${ofKind(review.workKind)} (${last.head.slice(0, 10)}): commit your fixes, then call ${REVIEW_REQUEST_TOOL_NAME} again.`
     if (review.recipe.rounds !== null && last.n >= review.recipe.rounds) {
       this.deps.store.setReview(review.id, { state: 'ended', endedAt: this.now() })
       this.tellChanged(review.id)
-      return `The review ended at its cap of ${review.recipe.rounds} rounds.\n${roundResult({ ...review, state: 'ended' }, this.now())}`
+      return `The review ended at its cap of ${review.recipe.rounds} rounds.\n${this.resultOf({ ...review, state: 'ended' })}`
     }
     this.deps.store.setRound(review.id, last.n, { fixedAt: this.now() })
-    this.deps.store.setReview(review.id, { state: 'reading' })
+    this.deps.store.setReview(review.id, { state: 'reading', ...(args.note ? { note: args.note.slice(0, 4_000) } : {}) })
     await this.startRound(review.id, last.n + 1, seatsAgain(review), subject.bundle, subject.repo, true)
     return { reviewId: review.id, round: last.n + 1, bundle: subject.bundle, repo: subject.repo }
   }
@@ -475,7 +477,7 @@ export class Reviews {
     review = this.deps.store.get(reviewId)!
     const task = this.taskOf(review.sessionId)
     const open = review.findings.filter((f) => f.state === 'open')
-    for (const { seat } of able) void this.runSeat(review, seat, live, reviewBrief({ recipe: review.recipe, seat: review.recipe.seats[seat.seat]!, round: n, repo, branch: bundle.branch, target: bundle.target, base: bundle.base, head: bundle.head, commits: bundle.commits, files: bundle.files, diff: bundle.diff, task, note: review.note, open, byRule: seat.fence === 'by-rule' }))
+    for (const { seat } of able) void this.runSeat(review, seat, live, reviewBrief({ recipe: review.recipe, kind: review.workKind, seat: review.recipe.seats[seat.seat]!, round: n, repo, branch: bundle.branch, target: bundle.target, base: bundle.base, head: bundle.head, commits: bundle.commits, files: bundle.files, diff: bundle.diff, task, note: review.note, open, byRule: seat.fence === 'by-rule' }))
   }
 
   /** One seat: its reviewer started, its report taken, or how it ended without one. */
@@ -752,13 +754,23 @@ export class Reviews {
     this.reportTo(review.sessionId, review)
   }
 
+  /** A round's result, with the thread's reviews of other kinds that are still open: one kind's pass is no other's. */
+  private resultOf(review: Review): string {
+    return `${roundResult(review, this.now())}${this.othersOpen(review)}`
+  }
+
+  private othersOpen(review: Pick<Review, 'id' | 'sessionId'>): string {
+    const others = this.deps.store.openAll().filter((r) => r.sessionId === review.sessionId && r.id !== review.id)
+    return others.map((r) => `\nThe ${r.workKind} review is still ${r.state === 'fixing' ? `open at round ${r.rounds.length}: call with kind "${r.workKind}" for its next look` : r.state}.`).join('')
+  }
+
   private reportTo(sessionId: string, review: Review): void {
     this.deps.registry.deliverAgentReport(sessionId, {
       agentId: `review:${review.id}`,
       title: `Review ${review.recipe.name}`,
       status: review.state,
       settle: true,
-      text: `<review-report id="${review.id}">\n${roundResult(review, this.now())}\n</review-report>`
+      text: `<review-report id="${review.id}">\n${this.resultOf(review)}\n</review-report>`
     })
   }
 
@@ -769,7 +781,7 @@ export class Reviews {
     const review = this.deps.store.get(reviewId)
     if (live) live.owedToCall = false
     if (!review) return 'refused: the review is gone.'
-    if (!live || !reviewOpen(review.state) || review.state !== 'reading') return roundResult(review, this.now())
+    if (!live || !reviewOpen(review.state) || review.state !== 'reading') return this.resultOf(review)
     live.waiters++
     live.askers.delete(caller.id)
     const steer = this.deps.registry.nextSteer(thread.id)
@@ -781,7 +793,7 @@ export class Reviews {
     })
     try {
       const first = await Promise.race([live.done.then(() => 'done' as const), steer.promise.then(() => 'let-go' as const), aborted, hold.promise])
-      if (first === 'done') return roundResult(this.deps.store.get(reviewId)!, this.now())
+      if (first === 'done') return this.resultOf(this.deps.store.get(reviewId)!)
       if (first === HELD_LONG && caller.id !== thread.id) live.askers.add(caller.id)
       return this.letGo(reviewId, joined, first === HELD_LONG)
     } finally {
@@ -797,7 +809,7 @@ export class Reviews {
     const now = this.now()
     const minutes = (from: number | null): string => (from === null ? '' : ` ${Math.max(0, Math.round((now - from) / 60_000))} min`)
     const seats = (round?.seats ?? []).map((s) => `${s.label} ${s.state === 'scored' ? s.score : s.state === 'reading' ? `reading${minutes(s.beganAt)}` : s.state}`).join(', ')
-    return `NOT REVIEWED YET${joined ? ' (joined the review in flight)' : ''}: ${review.recipe.name} round ${round?.n ?? 1}, ${seats}. The review goes on; its result comes to you as a <review-report>.${held ? ' End your turn now and it wakes you, or go on with other work; do not call again to wait.' : ''}`
+    return `NOT REVIEWED YET${joined ? ' (joined the review in flight)' : ''}: ${review.recipe.name} round ${round?.n ?? 1}${ofKind(review.workKind)}, ${seats}. The review goes on; its result comes to you as a <review-report>.${held ? ' End your turn now and it wakes you, or go on with other work; do not call again to wait.' : ''}`
   }
 
   private taskOf(sessionId: string): string {

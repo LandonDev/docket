@@ -20,6 +20,8 @@
  *                      (src/main/server/macTools.ts, docs/box.md)
  *   TEMP_CODE_MAC_HOME   the Mac's home directory when the box has heard it,
  *                      named in the mac_* tools' descriptions
+ *   TEMP_CODE_MAC_HOSTS  '1' when the thread reaches more computers than its
+ *                      own Mac: the mac_* tools take `host`
  *   TEMP_CODE_ADDONS   '1' when the thread's scope held an enabled add-on at
  *                      spawn: addon_find and addon_call are listed
  *                      (src/main/server/addons/tools.ts)
@@ -79,6 +81,7 @@ const SESSION = process.env.TEMP_CODE_SESSION
 const APP_TOKEN = process.env.TEMP_CODE_APP_TOKEN
 const MAC_TOKEN = process.env.TEMP_CODE_MAC_TOKEN
 const MAC_HOME = process.env.TEMP_CODE_MAC_HOME
+const MAC_HOSTS = process.env.TEMP_CODE_MAC_HOSTS === '1'
 const ADDONS = process.env.TEMP_CODE_ADDONS === '1'
 const COMPUTER_TOKEN = process.env.TEMP_CODE_COMPUTER_TOKEN
 const WORK_TOKEN = process.env.TEMP_CODE_WORK_TOKEN
@@ -325,7 +328,7 @@ export const TOOLS = [
   {
     name: 'app_start_thread',
     description:
-      'Create a new thread and send its first message — it starts working at once, visibly. Use ONLY when the user asked for a handoff or agreed to one.',
+      'Create a new thread and send its first message — it starts working at once, visibly. For what the user asked for or approved: a handoff, or a worker they want started, one call each.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -376,11 +379,11 @@ export const TOOLS = [
       required: ['threadType', 'provider', 'firstMessage']
     }
   },
-  // ── subagents: the ONLY way to run another model on a subtask ──────
+  // ── subagents: a helper of the thread's own ────────────────────────
   {
     name: 'spawn_agent',
     description:
-      'Spawn a subagent session (any provider/model, freely mixed) and send it its task — the ONLY way to run another model; NEVER shell out to `claude`/`codex exec`/`cursor-agent`. The agent works asynchronously as a visible session; use wait_for_agent to collect its result. To fan out, pass `agents` (up to 16 entries, each with its own task) instead of `task`: one call starts the whole batch and returns every agent id; top-level fields are defaults each entry may override. Give each agent a `title` of 3 to 6 plain words: the person sees it by that name.',
+      'Spawn a subagent (any provider/model), a helper you choose for your own work, and send it its task. A worker the person asks for is a thread (app_start_thread), unless they say subagent or want a change reviewed. NEVER shell out to `claude`/`codex exec`/`cursor-agent`. The agent works asynchronously as a visible session; use wait_for_agent to collect its result. To fan out, pass `agents` (up to 16 entries, each with its own task) instead of `task`: one call starts the batch and returns every agent id; top-level fields are defaults each entry may override. Give each agent a `title` of 3 to 6 plain words: the person sees it by that name.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -410,7 +413,7 @@ export const TOOLS = [
   },
   {
     name: 'send_to_agent',
-    description: 'Send a follow-up message to a subagent you spawned or a batch thread.',
+    description: 'Send a message to a subagent you spawned or a thread of your batch; or, from a batch thread, to your master, only what it must act on before your turn ends (your last reply reaches it by itself).',
     inputSchema: {
       type: 'object',
       properties: { agentId: { type: 'string' }, message: { type: 'string' } },
@@ -430,7 +433,7 @@ export const TOOLS = [
   {
     name: 'wait_for_agent',
     description:
-      'Block until a subagent (or the first of several) finishes its current turn, then return its latest reply and status. Timeouts are normal for long tasks — check_agent, then wait again.',
+      'Block until a subagent (or the first of several) finishes its current turn, then return its latest reply and status.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -518,11 +521,11 @@ export const TOOLS = [
     // POST_STATUS_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'post_status',
     description:
-      "Post your status when something happens toward the goal (a part is done, something broke, you need the person; a master: nearly every reply, what it does now and why): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.' Bad: 'M4 landed 6d56832, gate green.'",
+      "Post your status when something happens toward the goal (a part is done, something broke, you need the person; a master: nearly every reply, what it does now and why): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.'",
     inputSchema: {
       type: 'object',
       properties: {
-        status: { type: 'string', description: 'One sentence, 100 characters at most.' },
+        status: { type: 'string', description: 'One sentence, 80 characters at most.' },
         summary: { type: 'string', description: 'Only when asked to summarize: the order id.' }
       },
       required: ['status']
@@ -787,21 +790,22 @@ export function macToolDescriptions(home) {
 }
 const macPath = { type: 'string', description: MAC_TOOL_PARAMS.path }
 const macHost = { type: 'string', description: MAC_TOOL_PARAMS.host }
-/** The four tools as this thread lists them. */
-export function macTools(home = MAC_HOME) {
+/** The tools as this thread lists them: `host` only where it reaches another computer than its own Mac (`hosts`). */
+export function macTools(home = MAC_HOME, hosts = MAC_HOSTS) {
   const d = macToolDescriptions(home)
+  const where = hosts ? { host: macHost } : {}
   return [
     {
       name: 'mac_read_file',
       description: d.mac_read_file,
       inputSchema: {
         type: 'object',
-        properties: { path: macPath, maxBytes: { type: 'integer', minimum: 1, maximum: 8388608, description: MAC_TOOL_PARAMS.maxBytes }, host: macHost },
+        properties: { path: macPath, maxBytes: { type: 'integer', minimum: 1, maximum: 8388608, description: MAC_TOOL_PARAMS.maxBytes }, ...where },
         required: ['path']
       }
     },
-    { name: 'mac_list_dir', description: d.mac_list_dir, inputSchema: { type: 'object', properties: { path: macPath, host: macHost }, required: ['path'] } },
-    { name: 'mac_fetch_file', description: d.mac_fetch_file, inputSchema: { type: 'object', properties: { path: macPath, host: macHost }, required: ['path'] } },
+    { name: 'mac_list_dir', description: d.mac_list_dir, inputSchema: { type: 'object', properties: { path: macPath, ...where }, required: ['path'] } },
+    { name: 'mac_fetch_file', description: d.mac_fetch_file, inputSchema: { type: 'object', properties: { path: macPath, ...where }, required: ['path'] } },
     {
       name: 'mac_run',
       description: d.mac_run,
@@ -813,7 +817,7 @@ export function macTools(home = MAC_HOME) {
           command: { type: 'string', description: MAC_TOOL_PARAMS.command },
           cwd: { type: 'string', description: MAC_TOOL_PARAMS.cwd },
           timeoutMs: { type: 'integer', minimum: 1000, maximum: 1800000, description: MAC_TOOL_PARAMS.timeoutMs },
-          host: macHost
+          ...where
         }
       }
     },
@@ -828,7 +832,7 @@ export function macTools(home = MAC_HOME) {
           text: { type: 'string', description: MAC_TOOL_PARAMS.text },
           mode: { type: 'string', enum: ['create', 'overwrite', 'append'], description: MAC_TOOL_PARAMS.mode },
           fileMode: { type: 'integer', minimum: 0, maximum: 511, description: MAC_TOOL_PARAMS.fileMode },
-          host: macHost
+          ...where
         },
         required: ['path']
       }
@@ -1687,7 +1691,7 @@ export function bridgeFor(env, send) {
   const browserImages = env.TEMP_CODE_BROWSER_IMAGES === 'parts' ? 'parts' : 'none'
   const list = {
     tools: toolsOf((env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)),
-    macTools: env.TEMP_CODE_MAC_HOME === MAC_HOME ? MAC_TOOLS : macTools(env.TEMP_CODE_MAC_HOME),
+    macTools: env.TEMP_CODE_MAC_HOME === MAC_HOME && (env.TEMP_CODE_MAC_HOSTS === '1') === MAC_HOSTS ? MAC_TOOLS : macTools(env.TEMP_CODE_MAC_HOME, env.TEMP_CODE_MAC_HOSTS === '1'),
     macToken,
     addons: env.TEMP_CODE_ADDONS === '1',
     work: env.TEMP_CODE_SCOPE === 'work',

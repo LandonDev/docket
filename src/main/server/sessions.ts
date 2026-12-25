@@ -10,7 +10,7 @@ import { nanoid } from 'nanoid'
 import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
-import { boundNotes, emptyNotes, NOTES_AFTER_COMPACTION_MAX, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
+import { boundNotes, emptyNotes, NOTES_AFTER_COMPACTION_MAX, NOTES_STREAK_LIMIT, statusChange, withStatus } from '@shared/notes'
 import { SISTER_REFUSED, sisterProviderRefusal } from '@shared/sister'
 import { ORDER_HELD_PAUSED, ORDER_HELD_RECOVERY, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import type { SummarySpan } from './statusSummary'
@@ -89,7 +89,7 @@ import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESS
 import { hisZone } from './zone'
 import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
 import { clockWords } from '@shared/etaWords'
-import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, isFallbackModel, noRoomLine, RESUME_NIGHT_MS, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
+import { continueWords, FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, isFallbackModel, noRoomLine, RESUME_NIGHT_MS, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
 import { backOnWords, decideReturn, fallWords, nextFall, type FableFall } from '@shared/fableReturn'
 import { seedFableFalls } from './fableReturn'
 import { afterLaunch } from './launchFacts'
@@ -1410,6 +1410,8 @@ export class SessionRegistry {
   /** The key of a thread's workspace as this host reads it now (workspaceKeys.ts, the window's rule). Set by the
    *  server; null names no workspace, and a thread with no workspace is never away. */
   awayKeyOf: (((thread: KeyThread) => string | undefined) & { sweep?: () => (thread: KeyThread) => string | undefined }) | null = null
+  /** The zone his desktop said, or null (zone.ts `saidZone`). Set by the server; a thread's prompt names it. */
+  saidZone: (() => string | null) | null = null
   /** Asked before a workspace is removed; what it answers runs once the workspace is gone (the server: Away's own
    *  record of a workspace that lived here alone is written off, away.ts `forget`). */
   workspaceGoing: ((workspaceId: string) => (() => void) | undefined) | null = null
@@ -1766,7 +1768,7 @@ export class SessionRegistry {
       }
     })
     this.notes.onChange((sessionId, doc, source, previous) => {
-      // Each change of the State line is kept as its own timed row: a thread's status history.
+      // Each change of the status line is kept as its own timed row: a thread's status history.
       const line = statusChange(previous, doc.text)
       const row = line !== null ? this.row(sessionId) : null
       // The summary he asked for (postSummary): its row carries what it stands for.
@@ -10383,7 +10385,8 @@ export class SessionRegistry {
       // What parked while the thread was stopped rides in the same send: it wakes once, with all of it.
       const parked = this.takeReports(sessionId)
       try {
-        const nudge = `${handoff ? `${handoff}\n\n` : ''}<continue-run>\nThe previous turn was cut off by ${reason}. ${restartedDescendants ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. If the work was already complete, say so in one short line.\n</continue-run>${parked.text ? `\n\n${parked.text}` : ''}`
+        const provider = (this.store.getSession(sessionId) ?? meta).provider
+        const nudge = `${handoff ? `${handoff}\n\n` : ''}${continueWords(reason, { children: restartedDescendants, provider })}${parked.text ? `\n\n${parked.text}` : ''}`
         // The last word is the driver's, right before the text enters the harness (`SendOpts.still`). The turn this
         // nudge opens is watched for itself: a silence retries the nudge, never an earlier message.
         const retry: SilenceRetry = { kind: 'host', text: nudge, retried: false }
@@ -11784,7 +11787,7 @@ export class SessionRegistry {
     return () => set.delete(listener)
   }
 
-  /** A master posted an update of its own (a tool's post that moved its State line); `summary`: it is the summary he
+  /** A master posted an update of its own (a tool's post that moved its status); `summary`: it is the summary he
    *  asked for. The notifier tells him of that one alone. */
   onMasterPost(listener: (masterId: string, line: string, summary: boolean) => void): () => void {
     this.masterPostListeners.add(listener)
@@ -11951,12 +11954,12 @@ export class SessionRegistry {
     if (!span || !row) return false
     this.summarySpans.set(sessionId, span)
     try {
-      this.notes.write(sessionId, withStateLine(this.notes.read(sessionId).text || emptyNotes(), line), Date.now(), 'tool')
+      this.notes.write(sessionId, withStatus(this.notes.read(sessionId).text || emptyNotes(), line), Date.now(), 'tool')
     } catch (err) {
       this.summarySpans.delete(sessionId)
       throw err
     }
-    // No change of the State line wrote the row: it is written here.
+    // No change of the status line wrote the row: it is written here.
     if (this.summarySpans.delete(sessionId)) {
       this.append(sessionId, { type: 'status-update', line: fitLine(line, STATUS_MAX_CHARS), summary: span })
       this.masterPosted(row, line, true)
@@ -12609,8 +12612,8 @@ export class SessionRegistry {
   }
 
   /** Whose word a thread's message to `meta` is (threadWord.ts): its batch's master's, the thread's that started it
-   *  (a subagent's parent; a thread on another host, which that host's `own` let through), or another thread's (a
-   *  linked workspace's), which is never wrapped as his. Null for the person and the app. */
+   *  (a subagent's parent; a thread on another host, which that host's `own` let through), a thread's of the
+   *  batch `meta` runs, or another thread's (a linked workspace's), which is never wrapped as his. Null for the person and the app. */
   private wordFrom(meta: SessionMeta, by: UserTextBy | undefined): WordFrom | null {
     if (by?.kind !== 'thread') return null
     const title = this.row(by.sessionId)?.title
@@ -12619,6 +12622,9 @@ export class SessionRegistry {
     // master's message is its starter's.
     const isMaster = by.environmentId ? by.master === true : this.row(by.sessionId)?.isMaster !== false
     if (!meta.parentId && meta.masterId === by.sessionId && isMaster) return { kind: 'master', ...(title ? { title } : {}) }
+    // A thread of this master's own batch, writing to it (orchestration.ts `ownMaster`), whoever started whom.
+    const writer = by.environmentId ? null : this.row(by.sessionId)
+    if (meta.isMaster && writer && !writer.parentId && writer.masterId === meta.id) return { kind: 'batch', ...(title ? { title } : {}) }
     if (meta.parentId === by.sessionId || meta.startedBy === by.sessionId || by.environmentId) return { kind: 'starter', ...(title ? { title } : {}) }
     return { kind: 'thread', ...(title ? { title } : {}) }
   }

@@ -104,6 +104,8 @@ beforeAll(async () => {
   await mkdir(ws)
   const store = (registry as unknown as { store: Store }).store
   registry.awayKeyOf = storeWorkspaceKeys(store, 'env_test', () => [])
+  // His clock is in the prompts, under the longest name likely.
+  registry.saidZone = () => 'America/Argentina/Buenos_Aires'
   store.insertWorkspace({ id: 'ws1', name: 'repo', path: ws, git: false, createdAt: 1 })
   store.insertProject({ id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local', branch: null, cwd: ws, archived: false, createdAt: 1 })
 

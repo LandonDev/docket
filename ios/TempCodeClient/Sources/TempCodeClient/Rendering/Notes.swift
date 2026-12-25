@@ -35,12 +35,14 @@ public enum NotesEditMode: Sendable {
 /// the same text. Pure, regex-free, line for line with the TypeScript.
 public enum Notes {
     public static let sections = ["Goal", "Decisions", "State", "Pointers", "Open questions"]
+    /// Where a posted status stands: first in the file, there only once one is posted (notes.ts `STATUS_SECTION`).
+    public static let status = "Status"
 
     /// The canonical heading for a name the model or person typed (`state`, `Open Questions`).
     public static func canonical(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = trimmed.lowercased()
-        return sections.first { $0.lowercased() == key } ?? trimmed
+        return ([status] + sections).first { $0.lowercased() == key } ?? trimmed
     }
 
     /// A `## Heading` line's name, or nil for any other line.
@@ -78,11 +80,12 @@ public enum Notes {
         return ParsedNotes(preamble: trim(preamble.joined(separator: "\n")), sections: sections)
     }
 
-    /// The fixed headings first, in their order (duplicates merged), then any the thread added.
+    /// The status where one stands, the fixed headings in their order (duplicates merged), then any the thread added.
     public static func ordered(_ sections: [NoteSection]) -> [NoteSection] {
         var byHeading: [String: String] = [:]
         var extras: [NoteSection] = []
-        for section in sections {
+        let status = sections.first { $0.heading == Self.status && !$0.body.isEmpty }
+        for section in sections where section.heading != Self.status {
             if Self.sections.contains(section.heading) {
                 if let previous = byHeading[section.heading] {
                     byHeading[section.heading] = trim("\(previous)\n\n\(section.body)")
@@ -93,7 +96,7 @@ public enum Notes {
                 extras.append(section)
             }
         }
-        return Self.sections.map { NoteSection(heading: $0, body: byHeading[$0] ?? "") } + extras
+        return (status.map { [$0] } ?? []) + Self.sections.map { NoteSection(heading: $0, body: byHeading[$0] ?? "") } + extras
     }
 
     /// Serialize with the fixed headings first, in their order, then any the
@@ -139,11 +142,11 @@ public enum Notes {
         return parse(text).sections.first { $0.heading == heading }?.body ?? ""
     }
 
-    /// Whether all the notes say is under State.
+    /// Whether all the notes say is the status and what is under State.
     public static func onlyState(_ text: String) -> Bool {
         let parsed = parse(text)
-        let written = parsed.sections.filter { !$0.body.isEmpty }
-        return parsed.preamble.isEmpty && written.count == 1 && written[0].heading == canonical("State")
+        let written = parsed.sections.filter { !$0.body.isEmpty }.map(\.heading)
+        return parsed.preamble.isEmpty && !written.isEmpty && written.allSatisfy { $0 == status || $0 == canonical("State") }
     }
 
     /// Whether the notes count as written for the iPad's panel, which opens a column for written notes. A master's
@@ -154,12 +157,14 @@ public enum Notes {
         !isEmpty(text) && !(master && onlyState(text))
     }
 
-    /// The first line under State, stripped of list and checkbox markers:
-    /// what a row shows while the thread waits on the person.
+    /// The thread's status: the line it posted, else the first line under State (a thread that posted none, notes
+    /// from before a status had its own section), stripped of list and checkbox markers.
     public static func stateLine(_ text: String) -> String? {
-        for raw in body(of: text, section: "State").components(separatedBy: "\n") {
-            let line = trim(boldLabel(dropCheckbox(dropListMarker(raw))))
-            if !line.isEmpty { return line }
+        for section in [status, "State"] {
+            for raw in body(of: text, section: section).components(separatedBy: "\n") {
+                let line = trim(boldLabel(dropCheckbox(dropListMarker(raw))))
+                if !line.isEmpty { return line }
+            }
         }
         return nil
     }

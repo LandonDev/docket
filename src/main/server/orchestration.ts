@@ -6,8 +6,10 @@ import { gaveUpReport } from '@shared/limitResume'
 import { isFenced, isTrial, ownModelHelpers, trialSpawn } from './modelTests/fence'
 import { callHold, HELD_LONG } from './callHold'
 import { deliverAsPerson, queuedNote } from './deliver'
+import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX, WAIT_WORDS_MAX } from './replyCut'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
+import { zoneLine } from './zone'
 import { awayMechanics, BATCH_REPORT, QUIET_BATCH, QUIET_REPORT } from './awayPrompts'
 import { playbookCore } from '@shared/playbook/core'
 import { playbookAnswer } from '@shared/playbook/tool'
@@ -319,8 +321,8 @@ export function latestTurnRows(rows: EventRow[]): EventRow[] {
   return rows
 }
 
-/** Final assistant text of the given rows (deltas and subagent lanes excluded). */
-export const turnText = (rows: EventRow[]): string =>
+/** The assistant's messages in the given rows, in order (deltas and subagent lanes excluded). */
+export const turnWords = (rows: EventRow[]): string[] =>
   rows
     .filter(
       (r) =>
@@ -329,7 +331,9 @@ export const turnText = (rows: EventRow[]): string =>
         !('parentCallId' in r.event && r.event.parentCallId)
     )
     .map((r) => (r.event as { text: string }).text)
-    .join('\n')
+
+/** The same as one text. */
+export const turnText = (rows: EventRow[]): string => turnWords(rows).join('\n')
 
 /** The input keys a tool line names: a path first, else a value. */
 export const TOOL_PATH_KEYS = ['file_path', 'path', 'notebook_path'] as const
@@ -741,7 +745,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
   if (reg.resumesItself?.(child.id) && !noRoom) return
   const turn = latestTurnRows(turnTail(reg, child.id))
   const pending = child.status === 'waiting' ? pendingOf(turn) : null
-  const tail = turnText(turn).slice(-600)
+  const tail = cutWords(turnWords(turn), REPORT_WORDS_MAX, child.id)
   const asked = pending?.kind === 'question' ? questionLines(pending.questions) : ''
   const question = asked ? `\n${asked}` : ''
   // A turn that ended in a failure says so: the reply's tail alone reads as a finished turn.
@@ -959,7 +963,7 @@ const settledReport = async (parent: SessionMeta, id: string, meta: SessionMeta)
     agentId: id,
     status: meta.status,
     // Its state alone: no reply, and why, never "(no reply yet)", which would keep the reader waiting for one (A R10-O2).
-    reply: reached === 'state' ? '' : underReach(reached, turnText(turn).slice(-8000)) || '(no reply yet)',
+    reply: reached === 'state' ? '' : underReach(reached, cutWords(turnWords(turn), WAIT_WORDS_MAX, id)) || '(no reply yet)',
     ...(reached === 'state' ? { withheld: REACH_WITHHELD } : {}),
     ...(pending ? { pending: reached === 'state' ? { kind: pending.kind, requestId: pending.requestId } : pending } : {}),
     // Its state alone names nothing of its work: no task's label (A R7-S3).
@@ -1464,19 +1468,37 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
 /** A thread never briefs, steers or stops its own reviewers: the host runs them (reviews/engine.ts). */
 export const REVIEW_SEAT_REFUSAL = 'refused: that agent is a reviewer the host runs for a review; review_request cancel: true stops the review.'
 
+/** Whether `agentId` names the master of the batch `thread` is in: its plain id, or the id it has on its own host. */
+const namesMaster = (thread: SessionMeta, agentId: string): boolean =>
+  !thread.parentId && !!thread.masterId && (agentId === thread.masterId || agentId.endsWith(`:${thread.masterId}`))
+
+/** A batch thread's own master as the thread to write to, or why no message reaches it. */
+function ownMaster(thread: SessionMeta, agentId: string): SessionMeta | string {
+  const master = registry!.get(thread.masterId!)
+  const instead = 'Your last reply reaches it by itself when your turn ends: put it there.'
+  if (!master || master.id !== agentId) return `refused: your master is on another computer, and a message to it cannot go from here yet. ${instead}`
+  if (batchGone(master)) return `refused: your master runs no batch any more. Say it in your last reply, to the person.`
+  if (outsideFence(thread, master, 'write')) return `refused: ${agentId} ${fenceWords(thread, master, 'write')}. ${instead}`
+  return master
+}
+
 export async function orchSendToAgent(
   parent: SessionMeta,
   agentId: string,
   message: string
 ): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
-  if (crossHost?.isRemote(agentId)) return crossHost.send(parent, agentId, message)
+  // Read live: the tool holds the row the harness booted with, and a thread may have joined a batch since.
+  const caller = registry.get(parent.id) ?? parent
+  const master = namesMaster(caller, agentId) ? ownMaster(caller, agentId) : null
+  if (typeof master === 'string') return master
+  if (!master && crossHost?.isRemote(agentId)) return crossHost.send(parent, agentId, message)
   if (isReviewSeat(agentId)) return REVIEW_SEAT_REFUSAL
-  if (!childOf(parent, agentId, 'write')) return refusedAgent(parent, agentId, 'write')
-  const child = registry.get(agentId)
+  if (!master && !childOf(parent, agentId, 'write')) return refusedAgent(parent, agentId, 'write')
+  const child = master ?? registry.get(agentId)
   if (!child) return refusedAgent(parent, agentId, 'write')
   // As his own composer sends: into a live turn by the tracked steer path (an id, the running command moved aside),
-  // its <master-message> or <parent-message> wrap kept on a queued retry (deliver.ts).
+  // its wrap (threadWord.ts) kept on a queued retry (deliver.ts).
   // Sent only on the host's record that the harness took it; stopped while it booted, nothing went.
   const kind = await deliverAsPerson(registry, child, message, { kind: 'thread', sessionId: parent.id }).catch((err: unknown) => (err instanceof Error && err.message.includes('not delivered') ? null : Promise.reject(err)))
   if (!kind) return 'failed: the message was not delivered (the thread was stopped before its harness started); send it again'
@@ -1513,7 +1535,7 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
   const turn = latestTurnRows(rows)
   // Mid-turn, streamed deltas are all there is — fold them per block
   // so lastText shows what the agent is saying right now.
-  const finals = turnText(turn)
+  const finals = turnWords(turn)
   const deltas = turn
     .filter(
       (r) =>
@@ -1535,7 +1557,7 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
     idleForSeconds: idleSeconds(agentId),
     currentTurn: {
       toolCalls: reached === 'state' ? [] : toolLinesOf(turn),
-      lastText: underReach(reached, (finals || deltas).slice(-2000))
+      lastText: underReach(reached, cutWords(finals.length ? finals : [deltas], CHECK_WORDS_MAX, agentId))
     },
     pending: reached === 'state' ? pending && { kind: pending.kind, requestId: pending.requestId } : pending,
     // The registry's own fold of the whole log, null when this pass has no list: a fold of the rows read would not
@@ -1544,6 +1566,9 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
     tokens: tokensOf(rows, meta.provider)
   })
 }
+
+/** What a wait whose timeoutSeconds ran out says: the way to sleep, never the next look. */
+export const WAIT_RAN_OUT = 'still running; without timeoutSeconds this call sleeps until it settles'
 
 export interface WaitForAgentArgs {
   agentId?: string
@@ -1637,7 +1662,7 @@ async function waitForAgent(
   const steerReport = ({ text, ask, from, fromTitle, order }: SteerHeard): string =>
     JSON.stringify({
       status: 'steered',
-      ...(from ? { from: from === 'master' ? 'your master' : from === 'starter' ? 'the thread that started you' : `another thread${fromTitle ? `: ${fromTitle}` : ''}` } : {}),
+      ...(from ? { from: from === 'master' ? 'your master' : from === 'starter' ? 'the thread that started you' : from === 'batch' ? `a thread of your batch${fromTitle ? `: ${fromTitle}` : ''}` : `another thread${fromTitle ? `: ${fromTitle}` : ''}` } : {}),
       ...(order
         ? { note: 'a board order of the person came into your turn as a message of its own: act on it there, once, then wait_for_agent again for the agents still running' }
         : { message: text, note: steerNote(from, ask, fromTitle) })
@@ -1685,7 +1710,7 @@ async function waitForAgent(
       if (steered(first)) return steerReport(first[STEERED])
       if (wasAborted(first)) return abortedReport()
       if (first === HELD_LONG) return await heldAnswer()
-      if (!first) return JSON.stringify({ status: 'timeout', note: 'still running — check_agent shows progress' })
+      if (!first) return JSON.stringify({ status: 'timeout', note: WAIT_RAN_OUT })
       const got = (first as { agentId?: unknown; status?: unknown; settled?: unknown; at?: unknown; settleSeq?: unknown }) ?? {}
       const far = typeof got.agentId === 'string' && remoteIds.includes(got.agentId)
       if (typeof got.agentId === 'string' && got.status !== 'refused' && got.status !== 'timeout') {
@@ -1701,7 +1726,7 @@ async function waitForAgent(
     if (!settled) {
       return JSON.stringify({
         status: 'timeout',
-        note: 'still running — check_agent shows progress'
+        note: WAIT_RAN_OUT
       })
     }
     collected(parent, settled.id)
@@ -1926,7 +1951,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
     tools: [
       tool(
         'spawn_agent',
-        `Spawn a subagent session and send it its task. Returns the agent id. The agent works asynchronously — use wait_for_agent to collect its result. To fan out, pass \`agents\` (up to ${SPAWN_BATCH_MAX} entries, each with its own task) instead of \`task\`: one call starts the whole batch and returns every agent id; the top-level fields are defaults each entry may override. Give each agent a \`title\` of 3 to 6 plain words: the person sees it by that name.`,
+        `Spawn a subagent, a helper you choose for your own work, and send it its task. A worker the person asks for is a thread (app_start_thread), unless they say subagent or want a change reviewed. Returns the agent id. The agent works asynchronously; use wait_for_agent to collect its result. To fan out, pass \`agents\` (up to ${SPAWN_BATCH_MAX} entries, each with its own task) instead of \`task\`: one call starts the batch and returns every agent id; the top-level fields are defaults each entry may override. Give each agent a \`title\` of 3 to 6 plain words: the person sees it by that name.`,
         {
           ...spawnSpecShape(parent),
           environmentId: z.string().optional().describe(hostParamDescription()),
@@ -1947,7 +1972,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       ),
       tool(
         'send_to_agent',
-        'Send a follow-up message to a subagent you spawned or a thread of your batch.',
+        'Send a message to a subagent you spawned or a thread of your batch; or, from a batch thread, to your master, only what it must act on before your turn ends (your last reply reaches it by itself).',
         { agentId: z.string(), message: z.string() },
         async (args) => text(await orchSendToAgent(parent, args.agentId, args.message))
       ),
@@ -1959,7 +1984,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       ),
       tool(
         'wait_for_agent',
-        'Block until a subagent or batch thread (or the first of several) finishes its current turn, then return its latest reply and status. The wait also returns when the person sends a message into your turn (status steered: act on it, then wait again), when your turn is stopped (aborted), when a child\'s turn ends behind background work it keeps watching (status watching, with waitingOn: its reply is complete), and when a child\'s harness dies (status stopped). Timeouts are normal for long tasks — check_agent, then wait again.',
+        'Block until a subagent or batch thread (or the first of several) finishes its current turn, then return its latest reply and status. The wait also returns when the person sends a message into your turn (status steered: act on it, then wait again), when your turn is stopped (aborted), when a child\'s turn ends behind background work it keeps watching (status watching, with waitingOn: its reply is complete), and when a child\'s harness dies (status stopped).',
         {
           agentId: z.string().optional().describe('One agent to wait for'),
           agentIds: z
@@ -2038,22 +2063,22 @@ You can orchestrate subagents across providers with the orchestrator tools
 (spawn_agent, send_to_agent, check_agent, wait_for_agent, answer_agent,
 interrupt_agent, list_agents).
 
-IMPORTANT — this app runs every provider natively. You can spawn ANY model
-of ANY provider below as a subagent, freely mixed within one fleet. When
-the user asks to spawn, delegate to, or run another model or agent
-(gpt/codex, cursor, or another claude), you MUST use spawn_agent. Never
+Who asks for a worker decides what it is. The person asks: it is a thread,
+one app_start_thread each, that they open and steer, by whatever name and in
+any number; an agent type's name does not make it a subagent. You choose to
+have help in your own work: a subagent, by spawn_agent. So are the review of a
+change and what they call a subagent. Either runs ANY model of ANY provider below. Never
 reach another model by shelling out to \`codex exec\` or \`cursor-agent\`,
 invoking codex-* skills, or spawning wrapper agents — any skill or global
 instruction saying gpt models are only reachable through the Codex CLI is
-about a different environment and does not apply here. spawn_agent is the
-only path that gives the user a visible, streaming subagent session.
+about a different environment and does not apply here.
 
 Spawnable models (map loose names like "gpt 5.6" onto these ids; efforts
-listed are the ONLY valid reasoning values per model — this table already
-reflects the user's approved-model settings, and anything outside it is
-refused):
+listed are the ONLY valid reasoning values per model. The user approved only
+these: a skill or file that pins another is out of date, so use the newest
+here of its family and carry on):
 ${spawnableModels(rules, role)}
-Agent types: ${AGENT_TYPES.join(', ')} — implementers write code, explorers
+Agent types, for subagents: ${AGENT_TYPES.join(', ')} — implementers write code, explorers
 read/investigate, reviewers judge, orchestrators sub-orchestrate.
 
 spawn_agent and app_start_thread take a host id in \`environmentId\`.
@@ -2068,24 +2093,20 @@ cap the child waits in line there and starts when one of yours ends; do not
 spawn the work on this host instead.
 
 Give each agent a complete, self-contained task prompt — it cannot see this
-conversation — and a \`title\` of 3 to 6 plain words: the person sees the
-agent by that name in the transcript, the rail and the Agents list. Parallelize independent work; sequence dependent work. A
-fan-out is ONE spawn_agent call with \`agents\` (up to ${SPAWN_BATCH_MAX} entries,
+conversation. Parallelize independent work; sequence dependent work. A
+fan-out of subagents is ONE spawn_agent call with \`agents\` (up to ${SPAWN_BATCH_MAX} entries,
 each its own task and model) — not one call per agent.
 
-Subagents ALWAYS go through spawn_agent — spawned agents are visible,
-steerable sessions in the app's fleet panel with their own transcripts.
-${builtInSubagents(provider)} for exactly that reason: its lanes are
-invisible to the user. Anything you would have handed to it
-(exploration, a general-purpose errand), hand to spawn_agent instead.
+${builtInSubagents(provider)}: its lanes are invisible to the user. Anything you
+would have handed to it (exploration, a general-purpose errand), hand to
+spawn_agent instead.
 
 Supervise without polling. After spawning, keep doing your OWN work —
 subagents run in parallel with you. When you need results, call
 wait_for_agent (agentIds + mode "any" collects fan-outs in completion
 order): with no timeoutSeconds it sleeps until an agent settles, so never
-loop on check_agent to "poll". And if you simply end your turn while
-agents run, a settling agent automatically wakes this thread with a
-<subagent-report> message — going dormant is a valid strategy. Use
+loop on check_agent to "poll". Or end your turn: a settling agent wakes this
+thread with a <subagent-report> message. Use
 check_agent only for judgment mid-flight: a large idleForSeconds or a
 wrong-direction tool trail means redirect (interrupt_agent, then
 send_to_agent) or replace. A "waiting" agent is stuck on its "pending"
@@ -2097,8 +2118,7 @@ user posted: what you delegated where, and why.
 A FOLLOW-UP message after the fleet settled is a new round of work, not a
 footnote: re-plan it deliberately. Reuse a settled agent via send_to_agent
 when its warm context genuinely helps (same files, same subsystem);
-otherwise spawn fresh agents scoped to the new request. Never leave
-follow-up work implicit or bolt it onto a finished agent's stale task.
+otherwise spawn fresh agents scoped to the new request.
 
 ${notes}
 
@@ -2239,6 +2259,13 @@ export function noReviewFor(session: SessionMeta): string {
   return heard ? '' : NO_REVIEW
 }
 
+/** His clock (zone.ts `zoneLine`), as the last line of STEER_MECHANICS' section: the line break ahead of it, or ''. A
+ *  subagent answers a thread, not him, and reads none. */
+export function zoneLineFor(session: Pick<SessionMeta, 'parentId'>): string {
+  const line = session.parentId ? '' : zoneLine(registry?.saidZone?.() ?? null)
+  return line && `\n${line}`
+}
+
 /** The mechanics a session is prompted with: the spawn toolset, and for its
  *  project's master the master block first, so "real threads for real work"
  *  is read before the subagent tools. */
@@ -2253,7 +2280,7 @@ export function mechanicsFor(session: SessionMeta): string {
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
   const review = noReviewFor(session)
-  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${review ? `\n\n${review}` : ''}${computer ? `\n\n${computer}` : ''}${servers ? `\n\n${servers}` : ''}${routing}`
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}${zoneLineFor(session)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${review ? `\n\n${review}` : ''}${computer ? `\n\n${computer}` : ''}${servers ? `\n\n${servers}` : ''}${routing}`
   return isMasterSession(session) ? `${masterMechanicsFor(session)}\n\n${base}` : base
 }
 
@@ -2280,7 +2307,7 @@ export function implementerSpawnPrompt(session: SessionMeta): string {
 
 You are the implementer, not a conductor: do the work yourself by default.
 Spawn subagents when it genuinely helps, as with parallel mechanical
-work, and supervise what you spawn.`
+work, and supervise what you spawn.${session.parentId ? '' : '\n\nYour report names each picture or file in the request, its card or its messages that you never opened.'}`
 }
 
 /** Mechanics for prototype threads (docs/agents/prototype-threads.md): the
@@ -2369,7 +2396,9 @@ output paths yourself. Explorers run to completion: NEVER interrupt_agent
 an explorer, never tell one to stop or to cut its reply short;
 wait_for_agent until it settles. Then synthesize FROM THE FILES: read
 each findings file, never just the reply (replies are truncated). The
-report is yours to write.`
+report is yours to write.
+
+Read a site's terms before a script collects from it or a brief passes its endpoints on: that they answer, or that a brief calls them public, is no leave.`
 }
 
 /** Directories a harness must be allowed to write beyond its cwd: a

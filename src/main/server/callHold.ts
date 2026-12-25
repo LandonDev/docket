@@ -53,7 +53,7 @@ const lent = new Map<string, Lent>()
 export const lentCalls = (): number => lent.size
 
 /** The app's own tags: a tool's answer that carries one must not read as the app speaking. */
-const APP_TAGS = /<(?=\/?(?:tool-report|merge-report|review-report|subagent-report|batch-report|master-message|parent-message|user-steer|away|system-reminder)\b)/gi
+const APP_TAGS = /<(?=\/?(?:tool-report|merge-report|review-report|subagent-report|batch-report|master-message|parent-message|batch-thread-message|user-steer|away|system-reminder)\b)/gi
 /** Words from outside with none of the app's own tags whole. */
 export const defuseTags = (text: string): string => text.replace(APP_TAGS, '&lt;')
 

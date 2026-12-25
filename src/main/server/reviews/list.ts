@@ -45,7 +45,7 @@ export type ReviewsDeps = {
   meta: (id: string) => SessionMeta | null
   /** The threads of a master's batch, a workspace or a project, unarchived unless `archived`. */
   threads: (scope: 'master' | 'workspace' | 'project', id: string, archived?: boolean) => readonly SessionMeta[]
-  /** The thread's notes, whose State's first line is its status. */
+  /** The thread's notes, which hold its status (`stateLine`). */
   notes: (id: string) => string | null
   /** Where its job stands and whether its master reads it now (Etas.reviewing). */
   reviewing?: (meta: SessionMeta) => { stage?: EtaStage; masterReading: boolean }

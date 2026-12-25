@@ -15,10 +15,10 @@ import { StatusSummaries, SUMMARY_WAIT_MS } from './statusSummary'
 
 /**
  * post_status (lane S1): a status is posted as a thing happens, never
- * rewritten. One line of at most STATUS_MAX_CHARS for every thread; it takes
- * the first line of State's place and is one `status-update` row, so the
- * board's digest, the master's timeline and every reader of State follow
- * with no code of their own; update_notes on State still moves the line.
+ * rewritten. One line of at most STATUS_MAX_CHARS for every thread; it stands
+ * in the notes' Status section and is one `status-update` row, so the
+ * board's digest, the master's timeline and every reader of the status follow
+ * with no code of their own. A State note is saved whole and moves no posted status.
  */
 
 vi.mock('./drivers', () => ({
@@ -55,7 +55,7 @@ afterEach(async () => {
 const history = (id: string): string[] => registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'status-update' ? [r.event.line] : []))
 const post = (id: string, status: string): string => appPostStatus(registry, registry.get(id)!, { status })
 
-it('a post is one status row and the first line of State; what the thread wrote under it stays', async () => {
+it('a post is one status row and the Status section; what the thread wrote under State stays, first line and all', async () => {
   const thread = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation' })
   appUpdateNotes(registry, registry.get(thread.id)!, { section: 'State', content: 'Reading the sign-in code.\n- Branch: sign-in\n- Next: the phone' })
   appUpdateNotes(registry, registry.get(thread.id)!, { section: 'Pointers', content: 'src/auth.ts' })
@@ -63,7 +63,7 @@ it('a post is one status row and the first line of State; what the thread wrote 
   expect(post(thread.id, 'Sign-in works on the phone; fixing the slow first load.')).toBe('posted')
   expect(registry.notes.stateLine(thread.id)).toBe('Sign-in works on the phone; fixing the slow first load.')
   const text = registry.notes.read(thread.id).text
-  expect(sectionBody(text, 'State')).toBe('Sign-in works on the phone; fixing the slow first load.\n- Branch: sign-in\n- Next: the phone')
+  expect(sectionBody(text, 'State')).toBe('Reading the sign-in code.\n- Branch: sign-in\n- Next: the phone')
   expect(sectionBody(text, 'Pointers')).toBe('src/auth.ts')
   expect(history(thread.id)).toEqual(['Reading the sign-in code.', 'Sign-in works on the phone; fixing the slow first load.'])
 })
@@ -76,6 +76,19 @@ it('the line it already has posts nothing, and a post is kept as one plain line'
   expect(post(thread.id, '## The export is fixed; writing its test.')).toBe('not posted: that is already your status.')
   expect(history(thread.id)).toHaveLength(1)
   expect(post(thread.id, '   ')).toMatch(/^refused/)
+})
+
+it("a status in the build's words is turned back once a post, with what to write instead", async () => {
+  const thread = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation' })
+  const back = (word: string): string => `not posted: "${word}" is the project's word. Write it to the person: what they can do now that they could not, and from when. No code words.`
+  expect(post(thread.id, 'Landed: the sign-in fix.')).toBe(back('Landed'))
+  expect(history(thread.id)).toEqual([])
+  // The next try stands, whatever it holds; the post after it is checked anew.
+  expect(post(thread.id, 'The sign-in fix landed.')).toBe('posted')
+  expect(post(thread.id, 'Sign-in is fixed at 6d56832.')).toBe(back('6d56832'))
+  expect(post(thread.id, 'You can sign in on the phone from the next release.')).toBe('posted')
+  for (const plain of ['The wetland map loads again.', 'Order 1234567 went through.']) expect(post(thread.id, plain)).toBe('posted')
+  expect(post(thread.id, 'Rebasing on the new master.')).toBe(back('Rebasing'))
 })
 
 it('a status over the cap is refused with the limit and writes nothing, for a thread and for a master', async () => {
@@ -91,7 +104,7 @@ it('a status over the cap is refused with the limit and writes nothing, for a th
   }
 })
 
-it("update_notes on State still moves the status, and a master's post reaches its board head and its timeline", async () => {
+it("a master's post reaches its board head and its timeline, and a State note after a post moves no status", async () => {
   const master = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
   registry.setMaster(master.id, true)
   const child = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation', masterId: master.id })
@@ -100,43 +113,46 @@ it("update_notes on State still moves the status, and a master's post reaches it
   const board = () => digests.board(master.id, () => emptyBatch(master.id))
 
   expect(post(master.id, 'The search page is half built; nothing needs you.')).toBe('posted')
-  expect(post(child.id, 'The search box filters as you type; the results list is next.')).toBe('posted')
+  // No post yet: State's first line stands for the status.
+  expect(appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: 'The results list is built.\n- Branch pushed' })).toMatch(/^notes updated/)
   const first = await board()
   expect(first.status?.line).toBe('The search page is half built; nothing needs you.')
-  expect(first.digests[child.id].state).toBe('The search box filters as you type; the results list is next.')
+  expect(first.digests[child.id].state).toBe('The results list is built.')
 
-  expect(appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: 'The results list is built.\n- Branch pushed' })).toMatch(/^notes updated/)
-  expect((await board()).digests[child.id].state).toBe('The results list is built.')
-  expect(history(child.id)).toEqual(['The search box filters as you type; the results list is next.', 'The results list is built.'])
+  expect(post(child.id, 'The search box filters as you type; the results list is next.')).toBe('posted')
+  expect(appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: 'Results: src/results.tsx' })).toMatch(/^notes updated/)
+  expect((await board()).digests[child.id].state).toBe('The search box filters as you type; the results list is next.')
+  expect(history(child.id)).toEqual(['The results list is built.', 'The search box filters as you type; the results list is next.'])
   detach()
 })
 
-it("a batch thread's State line is held to the cap like a master's: refused through update_notes, cut at a word from his panel, and the board agrees", async () => {
+it('a State note is saved whole however long its first line; with no post it stands for the status, cut at a word on the board', async () => {
   const master = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
   registry.setMaster(master.id, true)
   const child = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation', masterId: master.id })
   const digests = hostBoardDigests(registry, store, () => true)
   const detach = digests.attach()
-  const board = () => digests.board(master.id, () => emptyBatch(master.id))
   const long = 'Done: typecheck green; landed the fix via merge_branch after the rebase; next: the phone half and its proof'
   expect(long.length).toBeGreaterThan(STATUS_MAX_CHARS)
 
-  // The model's rewrite of State is refused with the limit, as a master's is.
-  expect(appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: `${long}\n- Branch pushed` })).toBe(
-    `refused: your status, the first line of State, is ${long.length} characters; make it one sentence of at most ${STATUS_MAX_CHARS}, and post it with post_status.`
-  )
-  expect(history(child.id)).toEqual([])
-
-  // His panel's edit is never refused: the notes keep it whole, the row and the board cut it at a word, with the row's time.
-  registry.notes.write(child.id, `## State\n${long}\n`, Date.now(), 'person')
+  expect(appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: `${long}\n- Branch pushed` })).toMatch(/^notes updated: State replaced, now 2 lines/)
+  expect(sectionBody(registry.notes.read(child.id).text, 'State')).toBe(`${long}\n- Branch pushed`)
   expect(registry.notes.stateLine(child.id)).toBe(long)
   const [row] = history(child.id)
   expect(row.length).toBeLessThanOrEqual(STATUS_MAX_CHARS)
   expect(long.startsWith(row.replace(/…$/, ''))).toBe(true)
-  const digest = (await board()).digests[child.id]
+  const digest = (await digests.board(master.id, () => emptyBatch(master.id))).digests[child.id]
   expect(digest.state).toBe(row)
   expect(digest.stateAt).toBeTypeOf('number')
   detach()
+})
+
+it('a Status section given to update_notes is a post, held to the same rules', async () => {
+  const thread = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
+  const write = (content: string): string => appUpdateNotes(registry, registry.get(thread.id)!, { section: 'status', content })
+  expect(write('The export works again.')).toBe('posted')
+  expect(registry.notes.stateLine(thread.id)).toBe('The export works again.')
+  expect(write('x'.repeat(STATUS_MAX_CHARS + 1))).toMatch(/^refused: that is/)
 })
 
 it('every thread is offered the tool, and its call reads as a note, not as other work', () => {

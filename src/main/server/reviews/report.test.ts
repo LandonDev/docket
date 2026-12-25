@@ -144,8 +144,8 @@ const seat = (over: Partial<ReviewSeat>): ReviewSeat => ({
   round: 1, seat: 0, provider: 'claude', model: 'claude-opus-5-5', effort: 'high', context1m: false, label: 'Opus', state: 'scored', why: null, until: null, fence: 'fenced', reviewerId: null,
   score: null, passAt: 9, said: null, checked: [], unchecked: [], beganAt: null, endedAt: null, tokensIn: null, tokensOut: null, ...over
 })
-const review = (state: Review['state'], seats: ReviewSeat[], findings: ReviewFinding[] = [], verdict: 'pass' | 'not-yet' | 'none-ran' | null = null): Pick<Review, 'id' | 'state' | 'until' | 'rounds' | 'findings' | 'recipe'> => ({
-  id: 'r1', state, until: null, recipe: COUNCIL, findings,
+const review = (state: Review['state'], seats: ReviewSeat[], findings: ReviewFinding[] = [], verdict: 'pass' | 'not-yet' | 'none-ran' | null = null): Pick<Review, 'id' | 'state' | 'until' | 'rounds' | 'findings' | 'recipe' | 'workKind'> => ({
+  id: 'r1', workKind: 'other', state, until: null, recipe: COUNCIL, findings,
   rounds: [{ n: 1, head: 'b', beganAt: 0, readEndedAt: 1, fixedAt: null, verdict, given: { diffBytes: 0, cut: false, pictures: [], files: [] }, seats }]
 })
 

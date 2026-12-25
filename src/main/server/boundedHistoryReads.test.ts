@@ -4,6 +4,7 @@ import type { SessionRegistry } from './sessions'
 import { PENDING_TAIL_MAX_ROWS, TURN_TAIL_MAX_ROWS } from './historyReadGate'
 import { INLINE_DIGEST_MAX_CHARS, renderMirror, threadDigest } from './mirror'
 import { MergeReviews } from './mergeReview'
+import { cutWords } from './replyCut'
 import {
   latestTurnRows,
   notifyParentOfSettle,
@@ -14,7 +15,8 @@ import {
   pendingRows,
   setOrchestrationRegistry,
   turnTail,
-  turnText
+  turnText,
+  turnWords
 } from './orchestration'
 
 /** The most rows a read of a 50,000-row log may take: its newest turn (1,000 rows) and the pages that find its start. */
@@ -106,7 +108,7 @@ describe('the agent tools read a 50,000-row thread from its end', () => {
     const { reg, read } = countingRegistry(idle, kid('idle'))
     setOrchestrationRegistry(reg as unknown as SessionRegistry)
     notifyParentOfSettle(reg as unknown as SessionRegistry, kid('idle'))
-    expect(reports[0]).toContain(`Latest reply:\n${turnText(latestTurnRows(idle)).slice(-600)}\n`)
+    expect(reports[0]).toContain(`Latest reply:\n${cutWords(turnWords(latestTurnRows(idle)), 1_200, ID)}\n`)
     expect(read.rows).toBeLessThan(TURN_READ_CEILING)
     expect(read.whole).toBe(0)
   })
@@ -115,7 +117,7 @@ describe('the agent tools read a 50,000-row thread from its end', () => {
     const { reg, read } = countingRegistry(idle, kid('idle'))
     setOrchestrationRegistry(reg as unknown as SessionRegistry)
     const report = JSON.parse(await orchWaitForAgent(parent, { agentId: ID }))
-    expect(report.reply).toBe(turnText(latestTurnRows(idle)).slice(-8000))
+    expect(report.reply).toBe(cutWords(turnWords(latestTurnRows(idle)), 8_000, ID))
     expect(read.rows).toBeLessThan(TURN_READ_CEILING)
     expect(read.whole).toBe(0)
   })

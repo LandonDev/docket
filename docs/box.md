@@ -576,6 +576,21 @@ in a background command and an ended turn, never a foreground loop
 (`MASTER_MECHANICS` got no line of its own: the master's prompt was at its
 byte budget, and it carries `STEER_MECHANICS` already).
 
+A Claude thread's own background start carries a line on its result too
+(`JOB_STARTED`, src/main/server/shellEnv.ts, a PostToolUse hook on Bash):
+its end wakes the thread, so it goes on or ends its turn, and never sleeps,
+loops or tails beside it, and seldom meets the refusal of a long foreground
+sleep (drivers/longSleep.ts). The same module gives its shell two more
+things: `shell-env.sh` in the data folder, written at boot and named by `CLAUDE_ENV_FILE`, so zsh runs a
+command whose glob matches nothing as bash does (`mac_run` passes
+`-o nonomatch` for the same); and `~/.bun/bin` at the end of its PATH.
+
+The result of a test run in such a thread says what it does not prove
+(`testRunNote`, src/main/server/testRunNote.ts, from the same hook): how
+many tests were skipped, each time that number changes, and once a message
+that the tests were the thread's own choice. Only once the thread has
+changed something: a question starts no work.
+
 Muse does the same through `task/background { taskId }` (the tool row's
 item id; drivers/muse.ts), for its `bash` tool, a shell the person ran and
 a subagent, never another tool that takes a `command` (an MCP tool reads
@@ -2545,7 +2560,9 @@ other. While the box this computer links to names the `bridge.forward`
 feature and lists another of his computers up (kind `own` or `giver`) that
 names it too, every Code thread started here gets the bridge tools (a
 thread that started before keeps its tools until its harness comes back),
-each with a `host` argument: that computer's name or environment id. A call with no
+each with a `host` argument: that computer's name or environment id (a thread that
+reaches only its own Mac, as every thread on the box, is not shown the argument:
+`namesHosts`, and `TEMP_CODE_MAC_HOSTS` for the bridge). A call with no
 `host` goes to the thread's own Mac (its `macBridge.thread` setting, the
 box's way); with neither, the call says which computers it may name. A Work
 thread, or a code thread a job started (fenced), reaches only its own Mac. A

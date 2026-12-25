@@ -162,6 +162,16 @@ export function resumeReason(why: StopWhy | 'fallback', summary: string | null |
     : `the provider cutting the turn${summary ? ` (${summary})` : ''}, not by anything you did; the app resumed this thread by itself`
 }
 
+/** What a thread whose turn was cut reads when it goes on. The Claude CLI answers a call it aborts as if the person had
+ *  refused it, also when it dies itself, and a thread kept that stop: so for Claude it says who wrote that line. */
+export function continueWords(reason: string, opts: { children: boolean; provider: SessionMeta['provider'] }): string {
+  const children = opts.children ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''
+  const aborted = opts.provider === 'claude'
+    ? 'If the last call was answered "The user doesn\'t want to take this action right now", the cut wrote that, not the person: make the call again. What they wrote themselves still holds. '
+    : ''
+  return `<continue-run>\nThe previous turn was cut off by ${reason}. ${children}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. ${aborted}If the work was already complete, say so in one short line.\n</continue-run>`
+}
+
 /** The settings row's one line under its name. */
 export const RESUME_CAP_WORDS = `Up to ${RESUME_CAP} times in ${RESUME_NIGHT_HOURS} hours`
 

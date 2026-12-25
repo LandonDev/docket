@@ -15,7 +15,7 @@ import {
   statusChange,
   statusText,
   ThreadNotes,
-  withStateLine,
+  withStatus,
   type NotesRow,
   type NotesStore
 } from './threadNotes'
@@ -109,21 +109,23 @@ describe('note sections', () => {
 })
 
 describe('a posted status', () => {
-  it('replaces the line the status is read from, not a bare marker above it', () => {
-    const text = applyNoteEdit(emptyNotes(), { section: 'State', content: '- [ ]\n- Reading the code\n- Branch: search' })
-    expect(stateLine(text)).toBe('Reading the code')
-    const next = withStateLine(text, 'The search box filters as you type.')
+  it('stands in a section of its own, first in the file, and leaves State whole', () => {
+    const text = applyNoteEdit(applyNoteEdit(emptyNotes(), { section: 'Goal', content: 'Ship search.' }), { section: 'State', content: '- Reading the code\n- Branch: search' })
+    const next = withStatus(text, 'The search box filters as you type.')
+    expect(next.startsWith('## Status\n\nThe search box filters as you type.\n\n## Goal\n\nShip search.')).toBe(true)
     expect(stateLine(next)).toBe('The search box filters as you type.')
-    expect(sectionBody(next, 'State')).toBe('- [ ]\nThe search box filters as you type.\n- Branch: search')
-    // Only bare markers under State: the post goes above them and they stay.
-    const bare = withStateLine(applyNoteEdit(emptyNotes(), { section: 'State', content: '- [ ]\n- [ ]' }), 'Starting.')
-    expect(sectionBody(bare, 'State')).toBe('Starting.\n- [ ]\n- [ ]')
-    expect(stateLine(bare)).toBe('Starting.')
+    expect(sectionBody(next, 'State')).toBe('- Reading the code\n- Branch: search')
+    expect(statusChange(text, next)).toBe('The search box filters as you type.')
+    // The next one takes its place, and a State note after it moves nothing.
+    const later = withStatus(next, 'Search works on the phone.')
+    expect(later.match(/## Status/g)).toHaveLength(1)
+    expect(statusChange(later, applyNoteEdit(later, { section: 'State', content: 'A long fact first.' }))).toBeNull()
   })
 
-  it('starts State in notes that have none, and in a file with no headings', () => {
-    expect(sectionBody(withStateLine(emptyNotes(), 'Starting.'), 'State')).toBe('Starting.')
-    expect(stateLine(withStateLine('', 'Starting.'))).toBe('Starting.')
+  it("is State's first line where none was posted: older notes, and a thread that posts none", () => {
+    expect(stateLine(applyNoteEdit(emptyNotes(), { section: 'State', content: '- [ ]\n- Reading the code' }))).toBe('Reading the code')
+    expect(emptyNotes()).not.toContain('## Status')
+    expect(stateLine(withStatus('', 'Starting.'))).toBe('Starting.')
   })
 
   it('is one line with no marker to lead it', () => {

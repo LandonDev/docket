@@ -218,6 +218,11 @@ export class MacTools {
     if (!this.loadsTools(sessionId)) this.deps.store.setSetting(`${MAC_USED_PREFIX}${sessionId}`, String(Date.now()))
   }
 
+  /** Whether a call may name a computer (`host`): one is reached besides the thread's own Mac. */
+  namesHosts(): boolean {
+    return this.carried().length > 0
+  }
+
   private carried(): BridgeHost[] {
     return this.deps.carried?.() ?? []
   }
@@ -300,7 +305,8 @@ export class MacTools {
     const home = this.macHomeOf(sessionId)
     return {
       TEMP_CODE_MAC_TOKEN: this.deps.tokens.tokenFor(sessionId),
-      ...(home ? { TEMP_CODE_MAC_HOME: home } : {})
+      ...(home ? { TEMP_CODE_MAC_HOME: home } : {}),
+      ...(this.namesHosts() ? { TEMP_CODE_MAC_HOSTS: '1' } : {})
     }
   }
 
@@ -666,13 +672,17 @@ export const MAC_TOOL_NAMES = [
 ] as const
 export const MAC_TOOLS = MAC_TOOL_NAMES.map((n) => `mcp__mac__${n}`)
 
-/** The Mac's tools for one Claude thread (in-process; the token never leaves this process), by name alone unless `loaded`. */
+/** The Mac's tools for one Claude thread (in-process; the token never leaves this process), by name alone unless `loaded`.
+ *  They take `host` only where it reaches a computer: on the box every other one is refused, so the field would only
+ *  teach a dead end. */
 export function macToolsMcp(
   session: SessionMeta,
   home: string | null = macToolsHooks.current?.macHomeOf(session.id) ?? null,
-  loaded = macToolsHooks.current?.loadsTools(session.id) ?? true
+  loaded = macToolsHooks.current?.loadsTools(session.id) ?? true,
+  hosts: boolean = macToolsHooks.current?.namesHosts() ?? false
 ): McpSdkServerConfigWithInstance {
   const p = MAC_TOOL_PARAMS
+  const where: z.ZodRawShape = hosts ? { host: z.string().optional().describe(p.host) } : {}
   const d = macToolDescriptions(home)
   return createSdkMcpServer({
     name: 'mac',
@@ -687,20 +697,20 @@ export function macToolsMcp(
         {
           path: z.string().describe(p.path),
           maxBytes: z.number().int().min(1).max(MAC_READ_MAX_BYTES).optional().describe(p.maxBytes),
-          host: z.string().optional().describe(p.host)
+          ...where
         },
         callTool(session, 'mac.readFile')
       ),
       tool(
         'mac_list_dir',
         d.mac_list_dir,
-        { path: z.string().describe(p.path), host: z.string().optional().describe(p.host) },
+        { path: z.string().describe(p.path), ...where },
         callTool(session, 'mac.listDir')
       ),
       tool(
         'mac_fetch_file',
         d.mac_fetch_file,
-        { path: z.string().describe(p.path), host: z.string().optional().describe(p.host) },
+        { path: z.string().describe(p.path), ...where },
         callTool(session, 'mac.fetchFile')
       ),
       tool(
@@ -718,7 +728,7 @@ export function macToolsMcp(
             .max(MAC_RUN_MAX_TIMEOUT_MS)
             .optional()
             .describe(p.timeoutMs),
-          host: z.string().optional().describe(p.host)
+          ...where
         },
         callTool(session, 'mac.run')
       ),
@@ -731,7 +741,7 @@ export function macToolsMcp(
           text: z.string().max(MAC_WRITE_MAX_BYTES).optional().describe(p.text),
           mode: MacWriteModeSchema.optional().describe(p.mode),
           fileMode: z.number().int().min(0).max(0o777).optional().describe(p.fileMode),
-          host: z.string().optional().describe(p.host)
+          ...where
         },
         callTool(session, 'mac.writeFile')
       )

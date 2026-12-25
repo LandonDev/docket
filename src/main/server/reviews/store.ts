@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { reviewOpen, type Review, type ReviewFinding, type ReviewRound, type ReviewSeat, type ReviewsListParams, type ReviewState, type ReviewSummary } from '@shared/contract-reviews'
+import { reviewOpen, type Review, type ReviewFinding, type ReviewRound, type ReviewSeat, type ReviewsListParams, type ReviewState, type ReviewSummary, type WorkKind } from '@shared/contract-reviews'
 import { registerMoveModule, tableMoveModule } from '../sessionMove'
 
 /*
@@ -32,7 +32,7 @@ export type NewReview = Omit<Review, 'rounds' | 'findings'>
 
 export interface ReviewStore {
   create(review: NewReview): void
-  setReview(id: string, patch: { state?: ReviewState; until?: number | null; endedAt?: number | null; skips?: number[] }): void
+  setReview(id: string, patch: { state?: ReviewState; until?: number | null; endedAt?: number | null; skips?: number[]; note?: string }): void
   addRound(reviewId: string, round: Omit<ReviewRound, 'seats'>): void
   setRound(reviewId: string, n: number, patch: Partial<Pick<ReviewRound, 'readEndedAt' | 'fixedAt' | 'verdict' | 'given' | 'beganAt'>>): void
   /** Insert or replace one seat of one round. */
@@ -45,8 +45,8 @@ export interface ReviewStore {
   list(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>, opts?: { findings?: boolean }): Review[]
   /** Fast summary read matching `list(params).map(summaryOf)` without N+1 queries or finding bodies. */
   listSummaries?(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>): ReviewSummary[]
-  /** The newest review of a thread that is not over. */
-  openFor(sessionId: string): Review | null
+  /** The newest review of a thread that is not over; of one kind of work where it is named. */
+  openFor(sessionId: string, kind?: WorkKind): Review | null
   /** The newest review of a thread, over or not. */
   newestFor(sessionId: string): Review | null
   /** Every review that is not over, on this host. */
@@ -256,6 +256,7 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
     setReview(id, patch) {
       if (patch.state !== undefined) db.prepare('UPDATE reviews SET state = ? WHERE id = ?').run(patch.state, id)
       if (patch.until !== undefined) db.prepare('UPDATE reviews SET until = ? WHERE id = ?').run(patch.until, id)
+      if (patch.note !== undefined) db.prepare('UPDATE reviews SET note = ? WHERE id = ?').run(patch.note, id)
       if (patch.endedAt !== undefined) db.prepare('UPDATE reviews SET ended_at = ? WHERE id = ?').run(patch.endedAt, id)
       if (patch.skips !== undefined) db.prepare('UPDATE reviews SET skips = ? WHERE id = ?').run(JSON.stringify(patch.skips), id)
     },
@@ -415,8 +416,8 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
         }
       })
     },
-    openFor(sessionId) {
-      const row = db.prepare(`SELECT * FROM reviews WHERE session_id = ? AND ${OPEN} ORDER BY created_at DESC LIMIT 1`).get(sessionId) as Row | undefined
+    openFor(sessionId, kind) {
+      const row = db.prepare(`SELECT * FROM reviews WHERE session_id = ? AND ${OPEN}${kind ? ' AND work_kind = ?' : ''} ORDER BY created_at DESC LIMIT 1`).get(sessionId, ...(kind ? [kind] : [])) as Row | undefined
       return row ? whole(row) : null
     },
     newestFor(sessionId) {
