@@ -22,9 +22,8 @@ export function askAtOnce(client: Client): void {
     channel._callbacks.push((refused) => {
       if (!refused) return
       // the shell it would open has no terminal to run in: whoever waits for it hears that instead
-      const last = channel._callbacks.length - 1
-      const opened = channel._callbacks[last]
-      if (opened) channel._callbacks[last] = () => {}
+      const opened = channel._callbacks.pop()
+      if (opened) channel._callbacks.push(() => {})
       channel.close()
       opened?.(refused === true ? new Error('Unable to request a pseudo-terminal') : refused)
     })

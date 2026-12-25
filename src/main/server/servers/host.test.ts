@@ -222,7 +222,7 @@ async function sideOn(was: Side): Promise<{ host: ServersHost; raised: string[] 
     env: was.env, build: '1.0.3', runtime: { place: { by: 'unit', socket: join(root, was.env, 's.sock'), dir: join(root, was.env) }, carried: () => null }, home: () => null,
     far: { mayServe: () => false, online: () => false, name: (id) => id, call: () => Promise.reject(new Error('no')) },
     threads: { root: (id) => id, barred: () => false, wake: () => {}, raise: (id, line) => void raised.push(`${id}: ${line}`), mark: () => {} },
-    streams: { offer: (a) => a, expect: () => Promise.reject(new Error('no')) as never, dial: () => Promise.reject(new Error('no')) }, judgeFile: () => {}, log: () => {}
+    streams: { offer: (a) => a, expect: () => Promise.reject(new Error('no')) as never, dial: () => Promise.reject(new Error('no')), drop: () => {}, end: () => {} }, judgeFile: () => {}, log: () => {}
   })
   closing.push(() => host.close())
   host.start()
