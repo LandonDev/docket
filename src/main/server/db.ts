@@ -8,7 +8,7 @@ import {
   type WorkspaceSnapshot
 } from '@shared/contract-m3a'
 import { mkdirSync } from 'node:fs'
-import { recordFlush, recordSlowFlush, timed } from './stalls'
+import { recordFlush, recordSlowFlush, timed, type ReadKind } from './stalls'
 import { ftsAnyQuery, ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL, type BackfillOptions } from './turnIndex'
 import type { EventReader } from './dbWorkers'
 import type { LastAnswer } from './accountScore'
@@ -2640,19 +2640,20 @@ export class Store {
     const table = this.eventsTable(sessionId)
     const newest = (where: string): string => `SELECT ts, payload FROM ${table} WHERE session_id = ? AND ${where} ORDER BY seq DESC LIMIT 1`
     type Raw = { ts: number; payload: string }
+    const as = { read: 'status-facts' } as const
     let post: Raw[]
     let state: Raw[]
     let last: { seq: number | null }[]
     let shared = false
     try {
       ;[post, state, last] = await Promise.all([
-        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status-update'`), [sessionId]),
-        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status' AND json_extract(payload, '$.parentCallId') IS NULL`), [sessionId]),
-        reader.query<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM ${table} WHERE session_id = ?`, [sessionId])
+        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status-update'`), [sessionId], as),
+        reader.query<Raw>(newest(`json_extract(payload, '$.type') = 'status' AND json_extract(payload, '$.parentCallId') IS NULL`), [sessionId], as),
+        reader.query<{ seq: number | null }>(`SELECT MAX(seq) AS seq FROM ${table} WHERE session_id = ?`, [sessionId], as)
       ])
       // Statuses stored with one time, from before the host kept them apart (`settleStatusTimes`): looked for here,
       // on the worker, so a thread with none (every one in practice) costs the writer nothing.
-      shared = !!opts.repair && !this.statusSettled.has(sessionId) && (await reader.query(sharedStatusTimesSql(table), [sessionId, sessionId])).length > 0
+      shared = !!opts.repair && !this.statusSettled.has(sessionId) && (await reader.query(sharedStatusTimesSql(table), [sessionId, sessionId], as)).length > 0
     } catch {
       return false
     }
@@ -3305,7 +3306,7 @@ export class Store {
   private async searchRows<T>(sql: string, params: (string | number)[]): Promise<T[]> {
     if (this.reader?.available) {
       try {
-        return await this.reader.query<T>(sql, params)
+        return await this.reader.query<T>(sql, params, { read: 'search' })
       } catch {
         // The worker ended under this call: answer from the writer, as
         // every later call will.
@@ -3444,7 +3445,7 @@ export class Store {
     const tableBefore = this.eventsTable(sessionId)
     try {
       const result = await run(<T,>(sql: string, params: (string | number)[]) =>
-        this.reader!.query<T>(sql, params, { priority: 'interactive' })
+        this.reader!.query<T>(sql, params, { priority: 'interactive', read: 'page' })
       )
       if (this.moving === sessionId || tableBefore !== this.eventsTable(sessionId)) return syncRun()
       return result
@@ -3507,7 +3508,7 @@ export class Store {
       let step = read.next()
       while (!step.done) {
         const { sql, params } = step.value
-        step = read.next(await this.reader.query<PageRaw>(sql, params, { priority: 'interactive' }))
+        step = read.next(await this.reader.query<PageRaw>(sql, params, { priority: 'interactive', read: 'page' }))
       }
       if (this.moving === sessionId || table !== this.eventsTable(sessionId)) return this.eventPageSync(sessionId, opts, true)
       return step.value
@@ -3636,11 +3637,12 @@ export class Store {
    * deltas) in the worker, before anything crosses to this thread; in
    * `payloadSql`, `{events}` stands for the table the rows are read from
    * (a session's rows may be in the cold file). The rows through
-   * `throughSeq` that this tick appended land first.
+   * `throughSeq` that this tick appended land first. `read` is the word the
+   * read's lines in the stall log carry (stalls.ts READ_KINDS).
    */
   async readRows(
     sessionId: string,
-    opts: { afterSeq: number; throughSeq?: number; limit: number; payloadSql?: string; whereSql?: string; newest?: boolean }
+    opts: { afterSeq: number; throughSeq?: number; limit: number; payloadSql?: string; whereSql?: string; newest?: boolean; read?: ReadKind }
   ): Promise<EventRow[]> {
     this.flushEvents()
     const sqlFor = (table: string): string =>
@@ -3653,7 +3655,7 @@ export class Store {
     let rows: Raw[] | null = null
     if (this.reader?.available) {
       try {
-        rows = await this.reader.query<Raw>(sqlFor(table), params)
+        rows = await this.reader.query<Raw>(sqlFor(table), params, { read: opts.read })
       } catch {
         // The worker ended under this call: the writer answers.
         rows = null

@@ -319,7 +319,7 @@ export async function renderMirrorOffLoop(
   const r = new MirrorRenderer(meta.cwd)
   let after = 0
   for (;;) {
-    const rows = await reg.readLogRows(meta.id, { afterSeq: after, limit: chunk, payloadSql: MIRROR_PAYLOAD_SQL(), whereSql: MIRROR_ROWS_SQL })
+    const rows = await reg.readLogRows(meta.id, { afterSeq: after, limit: chunk, payloadSql: MIRROR_PAYLOAD_SQL(), whereSql: MIRROR_ROWS_SQL, read: 'mirror' })
     for (const row of rows) r.push(row)
     if (rows.length < chunk) break
     after = rows[rows.length - 1].seq

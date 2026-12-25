@@ -48,7 +48,7 @@ export function createAwayHistory(
     store.flushEvents()
     if (!reader.available) throw Error('Away history reader unavailable')
     const high = new Map(
-      (await reader.query<{ id: string; hi: number }>(ranges, [])).map((r) => [r.id, r.hi])
+      (await reader.query<{ id: string; hi: number }>(ranges, [], { read: 'away-history' })).map((r) => [r.id, r.hi])
     )
     const changes = new Map<string, number[]>()
     for (const [id, hi] of high) {
@@ -62,7 +62,8 @@ export function createAwayHistory(
       const params = JSON.stringify(Object.fromEntries(changes))
       const rows = await reader.query<AwayCursor>(
         `${scan('events')} UNION ${scan('cold.events')}`,
-        [params, params]
+        [params, params],
+        { read: 'away-history' }
       )
       keep.push(...rows)
       keep.sort(order)

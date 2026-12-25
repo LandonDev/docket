@@ -137,7 +137,7 @@ export async function foldLog(
   let after = Math.min(state.seq, todoSeq)
   for (;;) {
     if (after >= through) return
-    const rows = await store.readRows(sessionId, { afterSeq: after, throughSeq: through, limit: chunk, payloadSql: FOLD_PAYLOAD_SQL })
+    const rows = await store.readRows(sessionId, { afterSeq: after, throughSeq: through, limit: chunk, payloadSql: FOLD_PAYLOAD_SQL, read: 'folds' })
     for (const row of rows) {
       if (row.seq > todoSeq) foldTodo(state.todo, row.event, row.ts)
       if (row.seq > state.seq) {

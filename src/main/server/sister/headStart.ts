@@ -178,7 +178,7 @@ export class HeadStarts {
     // With its date whatever the day ("Dec 14, 9:15 AM"): she keeps the block, and a bare time would be another day's by then.
     const when = (at: number): string => clockWords(at, at + 30 * 86_400_000, this.deps.timeZone)
     const item = (key: string, text: string, max: number, lead = ''): Item => ({ key, text: `${lead}${cutMiddle(unTagged(text).replace(/\n(?=.)/g, lead ? '\n  ' : '\n'), max)}` })
-    const rows = await store.readRows(masterId, { afterSeq: -1, limit: HIS_MESSAGES * 2, newest: true, whereSql: HIS_ROWS_SQL })
+    const rows = await store.readRows(masterId, { afterSeq: -1, limit: HIS_MESSAGES * 2, newest: true, whereSql: HIS_ROWS_SQL, read: 'sister' })
     const his = rows.map((row) => ({ row, words: hisWords(row) })).filter((m) => m.words).slice(0, HIS_MESSAGES)
     const notes = this.deps.notes(masterId)
     const decisions = sectionBody(notes, 'Decisions').split('\n').map((l) => l.trim()).filter(Boolean).reverse()

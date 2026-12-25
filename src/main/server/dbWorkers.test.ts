@@ -5,7 +5,7 @@ import type { Worker } from 'node:worker_threads'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb } from './db'
 import { CHECKPOINT_IDLE_POLL_MS, EventReader, READER_POOL_MAX, READER_RESTART_MS, startCheckpointWorker, type ReaderOptions, type ReaderPriority } from './dbWorkers'
-import { flushStallLog, setStallLog } from './stalls'
+import { flushStallLog, READ_KINDS, setStallLog } from './stalls'
 
 /**
  * The reader pool (dbWorkers.ts `EventReader`): one worker until queries
@@ -201,8 +201,49 @@ it('times the wait apart from the run, and the stall log keeps an interactive re
   expect(existsSync(join(root, 'stalls.log'))).toBe(false)
   await Promise.all([reader.query(slow(3_000_000), [], as('interactive')), reader.query('SELECT 1', [], as('interactive'))])
   await flushStallLog()
-  expect(readFileSync(join(root, 'stalls.log'), 'utf8')).toMatch(/ reader-wait priority=interactive lock_wait_ms=\d+ run_ms=\d+ queued=0 busy=0 workers=1 inflight=/)
+  expect(readFileSync(join(root, 'stalls.log'), 'utf8')).toMatch(/ reader-wait priority=interactive lock_wait_ms=\d+ run_ms=\d+ queued=0 busy=0 workers=1 read=other n=\d+ inflight=/)
 })
+
+it('says of a long read that it still runs, while it runs, with the word its caller gave and nothing of what it asked', async () => {
+  setStallLog(root)
+  const lines = async (): Promise<string[]> => {
+    await flushStallLog()
+    return existsSync(join(root, 'stalls.log')) ? readFileSync(join(root, 'stalls.log'), 'utf8').split('\n').filter((l) => l.includes(' reader-')) : []
+  }
+  const reader = await start({ max: 1, onQuery: undefined, stillAtMs: [150, 300], sweepMs: 20 })
+  // Short reads one after another, longer than a mark in all: each is judged by itself.
+  for (let i = 0; i < 20; i++) {
+    await reader.query('SELECT ? AS q', ['Jane Example'], { read: 'search' })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  expect(await lines()).toEqual([])
+
+  let ended = false
+  const long = reader.query(`${slow(6_000_000)} WHERE ? != ''`, ['Jane Example'], { read: 'eta' }).then(() => (ended = true))
+  await vi.waitFor(async () => expect(await lines()).toHaveLength(2), { timeout: 10_000 })
+  expect(ended).toBe(false)
+  await long
+  const [first, second, end, ...more] = await lines()
+  expect(more).toEqual([])
+  const still = / reader-still read=(\S+) n=(\d+) run_ms=(\d+) reader=(\d+) priority=bulk inflight=/
+  const [, word, n, ms, thread] = still.exec(first)!
+  expect(word).toBe('eta')
+  expect(READ_KINDS).toContain(word)
+  expect(Number(ms)).toBeGreaterThanOrEqual(150)
+  if (process.platform === 'linux') expect(existsSync(`/proc/${process.pid}/task/${thread}`)).toBe(true)
+  // its second mark, then its end: the same read by its number
+  expect(still.exec(second)!.slice(1, 3)).toEqual(['eta', n])
+  expect(Number(still.exec(second)![3])).toBeGreaterThanOrEqual(300)
+  expect(end).toMatch(new RegExp(` reader-wait priority=bulk .* read=eta n=${n} inflight=`))
+  for (const line of [first, second, end]) expect(line).not.toMatch(/Jane|Example|SELECT|RECURSIVE/)
+
+  // One that never ends leaves its line and no end.
+  const never = reader.query('WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c) SELECT count(*) FROM c', [], { read: 'away-history' }).catch(() => 'ended with the reader')
+  await vi.waitFor(async () => expect((await lines()).at(-1)).toMatch(/ reader-still read=away-history n=\d+ /), { timeout: 10_000 })
+  await reader.stop()
+  expect(await never).toBe('ended with the reader')
+  expect((await lines()).filter((l) => l.includes('away-history') && l.includes('reader-wait'))).toEqual([])
+}, 30_000)
 
 it('checkpoint worker backs off to idlePollMs when quiet and snaps back to pollMs when WAL grows', async () => {
   expect(CHECKPOINT_IDLE_POLL_MS).toBeGreaterThanOrEqual(1_000)

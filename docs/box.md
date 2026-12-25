@@ -4279,10 +4279,21 @@ All times below are in milliseconds.
   a checkpoint of 500 ms or more (`CHECKPOINT_LINE_MS`); the rest are in
   the hourly `checkpoints n=<n> frames=<n> p95=<ms> max=<ms>`.
 - `reader-wait priority=<interactive|bulk> lock_wait_ms=<ms> run_ms=<ms>
-  queued=<n> busy=<n> workers=<n>` is a query that waited for a reader
-  worker or ran long on one: an interactive read from a 50 ms wait or
-  500 ms in all, a bulk read from a 500 ms run (stalls.ts
-  `recordReaderWait`).
+  queued=<n> busy=<n> workers=<n> read=<word> n=<n>` is a query that waited
+  for a reader worker or ran long on one: an interactive read from a 50 ms
+  wait or 500 ms in all, a bulk read from a 500 ms run (stalls.ts
+  `recordReaderWait`). It is written when the read has ended. `read` is what
+  the read is for, a word its caller gives in code (`READ_KINDS`: `page`,
+  `search`, `eta`, `batch-log`, …; `other` where it gives none).
+- `reader-still read=<word> n=<n> run_ms=<ms> reader=<thread>
+  priority=<interactive|bulk>` is a read that has run past 5 s, and once
+  more past 30 s, with no answer yet (`recordReaderStill`,
+  `READER_STILL_AT_MS`), so a host that is killed leaves the read it was in.
+  The `reader-wait` line with the same `n` later in the same run is its end;
+  with none, the read never answered: the host ended first, or its reader
+  did. `n` starts again with the host. `reader` is the thread's number in the
+  watchdog's `loop-threads` line on Linux. The main thread writes the line,
+  so a stopped loop writes none, and `loop-threads` names the reader then.
 
 Both stall report scripts read these stamps and keep the older formats.
 They also read the window's lines below.
