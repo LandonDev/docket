@@ -7841,28 +7841,6 @@ public struct ServerHostKey: Codable, Hashable, Sendable {
 }
 
 public struct ServerPair: Codable, Hashable, Sendable {
-    public enum Mode: RawRepresentable, Codable, Hashable, Sendable {
-        case lend
-        case lasting
-        /// A value this build does not know; `rawValue` keeps it.
-        case unknown(String)
-
-        public init(rawValue: String) {
-            switch rawValue {
-            case "lend": self = .lend
-            case "lasting": self = .lasting
-            default: self = .unknown(rawValue)
-            }
-        }
-
-        public var rawValue: String {
-            switch self {
-            case .lend: "lend"
-            case .lasting: "lasting"
-            case .unknown(let value): value
-            }
-        }
-    }
     public enum State: RawRepresentable, Codable, Hashable, Sendable {
         case making
         case ready
@@ -7892,29 +7870,37 @@ public struct ServerPair: Codable, Hashable, Sendable {
     public let id: String
     public let fromId: String
     public let toId: String
-    public let mode: Mode
     public let alias: String
+    public let host: String
+    public let port: Int
+    public let onlyFrom: String?
+    public let command: String?
     public let fingerprint: String?
     public let state: State
     public let error: String?
+    public let checkedAt: Int?
     public let createdBy: ServerActor
     public let createdAt: Int
 
-    public init(id: String, fromId: String, toId: String, mode: Mode, alias: String, fingerprint: String?, state: State, error: String?, createdBy: ServerActor, createdAt: Int) {
+    public init(id: String, fromId: String, toId: String, alias: String, host: String, port: Int, onlyFrom: String?, command: String?, fingerprint: String?, state: State, error: String?, checkedAt: Int?, createdBy: ServerActor, createdAt: Int) {
         self.id = id
         self.fromId = fromId
         self.toId = toId
-        self.mode = mode
         self.alias = alias
+        self.host = host
+        self.port = port
+        self.onlyFrom = onlyFrom
+        self.command = command
         self.fingerprint = fingerprint
         self.state = state
         self.error = error
+        self.checkedAt = checkedAt
         self.createdBy = createdBy
         self.createdAt = createdAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, fromId, toId, mode, alias, fingerprint, state, error, createdBy, createdAt
+        case id, fromId, toId, alias, host, port, onlyFrom, command, fingerprint, state, error, checkedAt, createdBy, createdAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -7922,11 +7908,15 @@ public struct ServerPair: Codable, Hashable, Sendable {
         try container.encode(id, forKey: .id)
         try container.encode(fromId, forKey: .fromId)
         try container.encode(toId, forKey: .toId)
-        try container.encode(mode, forKey: .mode)
         try container.encode(alias, forKey: .alias)
+        try container.encode(host, forKey: .host)
+        try container.encode(port, forKey: .port)
+        try container.encode(onlyFrom, forKey: .onlyFrom)
+        try container.encode(command, forKey: .command)
         try container.encode(fingerprint, forKey: .fingerprint)
         try container.encode(state, forKey: .state)
         try container.encode(error, forKey: .error)
+        try container.encode(checkedAt, forKey: .checkedAt)
         try container.encode(createdBy, forKey: .createdBy)
         try container.encode(createdAt, forKey: .createdAt)
     }
@@ -8042,10 +8032,11 @@ public struct ServerTerminal: Codable, Hashable, Sendable {
     public let ended: Ended?
     public let tmux: Bool
     public let folder: String?
+    public let lends: [String]?
     public let openedBy: ServerActor
     public let openedAt: Int
 
-    public init(id: String, serverId: String, title: String, sessionId: String?, cols: Int, rows: Int, driver: TerminalDriver?, viewers: Int, state: State, ended: Ended?, tmux: Bool, folder: String? = nil, openedBy: ServerActor, openedAt: Int) {
+    public init(id: String, serverId: String, title: String, sessionId: String?, cols: Int, rows: Int, driver: TerminalDriver?, viewers: Int, state: State, ended: Ended?, tmux: Bool, folder: String? = nil, lends: [String]? = nil, openedBy: ServerActor, openedAt: Int) {
         self.id = id
         self.serverId = serverId
         self.title = title
@@ -8058,12 +8049,13 @@ public struct ServerTerminal: Codable, Hashable, Sendable {
         self.ended = ended
         self.tmux = tmux
         self.folder = folder
+        self.lends = lends
         self.openedBy = openedBy
         self.openedAt = openedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, serverId, title, sessionId, cols, rows, driver, viewers, state, ended, tmux, folder, openedBy, openedAt
+        case id, serverId, title, sessionId, cols, rows, driver, viewers, state, ended, tmux, folder, lends, openedBy, openedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -8080,6 +8072,7 @@ public struct ServerTerminal: Codable, Hashable, Sendable {
         try container.encode(ended, forKey: .ended)
         try container.encode(tmux, forKey: .tmux)
         try container.encodeIfPresent(folder, forKey: .folder)
+        try container.encodeIfPresent(lends, forKey: .lends)
         try container.encode(openedBy, forKey: .openedBy)
         try container.encode(openedAt, forKey: .openedAt)
     }
@@ -8126,6 +8119,7 @@ public struct ServerRun: Codable, Hashable, Sendable {
     public let command: String
     public let folder: String?
     public let sessionId: String?
+    public let lends: [String]?
     public let state: State
     public let waitId: String?
     public let exit: Int?
@@ -8138,12 +8132,13 @@ public struct ServerRun: Codable, Hashable, Sendable {
     public let startedAt: Int
     public let endedAt: Int?
 
-    public init(id: String, serverId: String, command: String, folder: String?, sessionId: String?, state: State, waitId: String?, exit: Int?, signal: String?, error: String?, bytes: Int, set: String? = nil, tell: Bool? = nil, by: ServerActor, startedAt: Int, endedAt: Int?) {
+    public init(id: String, serverId: String, command: String, folder: String?, sessionId: String?, lends: [String]? = nil, state: State, waitId: String?, exit: Int?, signal: String?, error: String?, bytes: Int, set: String? = nil, tell: Bool? = nil, by: ServerActor, startedAt: Int, endedAt: Int?) {
         self.id = id
         self.serverId = serverId
         self.command = command
         self.folder = folder
         self.sessionId = sessionId
+        self.lends = lends
         self.state = state
         self.waitId = waitId
         self.exit = exit
@@ -8158,7 +8153,7 @@ public struct ServerRun: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, serverId, command, folder, sessionId, state, waitId, exit, signal, error, bytes, set, tell, by, startedAt, endedAt
+        case id, serverId, command, folder, sessionId, lends, state, waitId, exit, signal, error, bytes, set, tell, by, startedAt, endedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -8168,6 +8163,7 @@ public struct ServerRun: Codable, Hashable, Sendable {
         try container.encode(command, forKey: .command)
         try container.encode(folder, forKey: .folder)
         try container.encode(sessionId, forKey: .sessionId)
+        try container.encodeIfPresent(lends, forKey: .lends)
         try container.encode(state, forKey: .state)
         try container.encode(waitId, forKey: .waitId)
         try container.encode(exit, forKey: .exit)
@@ -8515,6 +8511,7 @@ public struct ServerTransfer: Codable, Hashable, Sendable {
     public let from: [TransferPlace]
     public let to: TransferPlace
     public let route: Route?
+    public let routeWhy: String?
     public let shape: Shape?
     public let state: State
     public let waitId: String?
@@ -8532,11 +8529,12 @@ public struct ServerTransfer: Codable, Hashable, Sendable {
     public let startedAt: Int
     public let endedAt: Int?
 
-    public init(id: String, from: [TransferPlace], to: TransferPlace, route: Route?, shape: Shape?, state: State, waitId: String?, clash: Clash, clashes: [String], bytes: Int, totalBytes: Int?, files: Int, totalFiles: Int?, now: String?, bytesPerSecond: Int?, error: String?, tell: Bool? = nil, by: ServerActor, startedAt: Int, endedAt: Int?) {
+    public init(id: String, from: [TransferPlace], to: TransferPlace, route: Route?, routeWhy: String? = nil, shape: Shape?, state: State, waitId: String?, clash: Clash, clashes: [String], bytes: Int, totalBytes: Int?, files: Int, totalFiles: Int?, now: String?, bytesPerSecond: Int?, error: String?, tell: Bool? = nil, by: ServerActor, startedAt: Int, endedAt: Int?) {
         self.id = id
         self.from = from
         self.to = to
         self.route = route
+        self.routeWhy = routeWhy
         self.shape = shape
         self.state = state
         self.waitId = waitId
@@ -8556,7 +8554,7 @@ public struct ServerTransfer: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, from, to, route, shape, state, waitId, clash, clashes, bytes, totalBytes, files, totalFiles, now, bytesPerSecond, error, tell, by, startedAt, endedAt
+        case id, from, to, route, routeWhy, shape, state, waitId, clash, clashes, bytes, totalBytes, files, totalFiles, now, bytesPerSecond, error, tell, by, startedAt, endedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -8565,6 +8563,7 @@ public struct ServerTransfer: Codable, Hashable, Sendable {
         try container.encode(from, forKey: .from)
         try container.encode(to, forKey: .to)
         try container.encode(route, forKey: .route)
+        try container.encodeIfPresent(routeWhy, forKey: .routeWhy)
         try container.encode(shape, forKey: .shape)
         try container.encode(state, forKey: .state)
         try container.encode(waitId, forKey: .waitId)

@@ -184,8 +184,9 @@ public enum Methods {
             public let title: String?
             public let tmux: Bool?
             public let folder: String?
+            public let lend: [String]?
 
-            public init(serverId: String, sessionId: String? = nil, cols: Int, rows: Int, title: String? = nil, tmux: Bool? = nil, folder: String? = nil) {
+            public init(serverId: String, sessionId: String? = nil, cols: Int, rows: Int, title: String? = nil, tmux: Bool? = nil, folder: String? = nil, lend: [String]? = nil) {
                 self.serverId = serverId
                 self.sessionId = sessionId
                 self.cols = cols
@@ -193,6 +194,7 @@ public enum Methods {
                 self.title = title
                 self.tmux = tmux
                 self.folder = folder
+                self.lend = lend
             }
         }
 
