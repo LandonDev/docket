@@ -9,8 +9,9 @@ import { houseOf } from './house'
 import { checkedBytes, file } from './file'
 import type { Picture } from './pageFile'
 import { archiveJob } from './archiveJobs'
-import { FILE_BYTES, CALL_BYTES, checkDaily } from './limits'
+import { FILE_BYTES, CALL_BYTES, STORED_PAGE_BYTES, checkDaily } from './limits'
 import { addLooks } from './pictures'
+import { pageKey, ShownPages, type ReadRows } from './shown'
 import { Store } from './store'
 
 export type Thread = MadeSession & { archived?: boolean; threadType?: string | null }
@@ -20,7 +21,16 @@ export type Inputs = {
   looks(id: string): ThreadLooks
   attachments(id: string): string[]
   pageTitles(id: string): Promise<ReadonlyMap<string, string>>
+  /** A thread's rows, read off the host's loop, and its last one: what a master's page was about (shown.ts). */
+  rows?: ReadRows
+  lastSeq?(id: string): number
 }
+/** A master's own transcript: its pages are resources by themselves, a worker's or a subagent's are not. */
+export const ownMaster = (s: Pick<Thread, 'isMaster' | 'parentId'>) => !!s.isMaster && !s.parentId
+/** A page newer than this is still being filed by its own call. */
+const SETTLED_MS = 60_000
+/** A page that did not file is tried once a start of the host and this often in all; it is listed from its live copy meanwhile. */
+const TRIES = 3
 export const maker = (s: MadeSession): MadeRow['by'] => ({
   sessionId: s.id,
   title: s.title,
@@ -82,10 +92,90 @@ function exact(path: string) {
   return info
 }
 export class FilingHost {
+  readonly shown: ShownPages
+  /** The rest between two older pages, so filing them never holds the host. */
+  restMs = 250
+  private readonly met = new Map<string, Promise<void>>()
+  private readonly sweeps = new Map<string, Promise<void>>()
+  /** Pages whose copy this run of the host has tried: a try that failed waits for the next start. */
+  private readonly tried = new Set<string>()
   constructor(
     readonly store: Store,
     readonly inputs: Inputs
-  ) {}
+  ) {
+    this.shown = new ShownPages(store.db, inputs.rows, inputs.lastSeq)
+  }
+  /** A page's live file, or null when it is gone. */
+  livePage(id: string, page: string) {
+    try {
+      return this.pagePath(id, page)
+    } catch {
+      return null
+    }
+  }
+  /**
+   * What a master's list needs before its pages are filed, once a run of the host: every page still stored has its
+   * line in `resource_pages`, and a page filed before a master's pages counted counts. Names and stats, no page read.
+   */
+  meet(s: Thread): Promise<void> {
+    let done = this.met.get(s.id)
+    if (!done) {
+      done = this.notice(s).catch(() => void this.met.delete(s.id))
+      this.met.set(s.id, done)
+    }
+    return done
+  }
+  private async notice(s: Thread) {
+    for (const row of this.store.db.prepare("SELECT id FROM resources WHERE source='publish' AND kind='page' AND made_by=?").all(s.id)) {
+      const r = this.store.get(String(row.id))
+      if (r) this.store.put({ ...r, source: 'shown' })
+    }
+    const pages = this.inputs.pagesRoot()
+    const root = pages && canonicalRoot(pages)
+    if (!root || !validId(s.id)) return
+    const known = this.shown.by(s.id)
+    for (const name of await readdir(join(root, s.id)).catch(() => [] as string[])) {
+      const page = name.endsWith('.html') ? name.slice(0, -5) : ''
+      if (!validId(page) || known.has(pageKey(s.id, page))) continue
+      const live = this.livePage(s.id, page)
+      if (live) this.shown.add(s.id, page, live.info.mtimeMs)
+    }
+  }
+  /** File the older pages of one master, or of every master: one at a time, with a rest between, off the busy path. */
+  fileOlder(only?: string): Promise<void> {
+    const key = only ?? ''
+    let run = this.sweeps.get(key) ?? this.sweeps.get('')
+    if (!run) {
+      run = this.sweep(only).finally(() => this.sweeps.delete(key))
+      this.sweeps.set(key, run)
+    }
+    return run
+  }
+  private async sweep(only?: string) {
+    const masters = [...threadMap(this.inputs).values()].filter((s) => ownMaster(s) && (!only || s.id === only))
+    for (const s of masters) {
+      await this.meet(s)
+      await this.shown.read(s.id)
+      for (const p of this.shown.by(s.id).values()) {
+        if (p.tries >= TRIES || this.tried.has(p.id) || Date.now() - p.at < SETTLED_MS || this.store.get(p.id) || !this.livePage(s.id, p.page)) continue
+        this.tried.add(p.id)
+        this.shown.tried(p.id)
+        await this.page(s.id, p.page, p.title ?? undefined, false, undefined, false).catch(() => this.store.filingFailed(s.id, p.id))
+        await new Promise((done) => setTimeout(done, this.restMs))
+      }
+    }
+  }
+  /** A page just shown. A master's is listed whether or not its copy files; the sweep tries that copy again. */
+  async publish(id: string, page: string, title: string) {
+    try {
+      return await this.page(id, page, title)
+    } catch (e) {
+      const s = threadMap(this.inputs).get(id)
+      if (!s || !ownMaster(s)) throw e
+      this.store.filingFailed(id, pageKey(id, page))
+      return undefined
+    }
+  }
   private pagePath(id: string, page: string) {
     const pages = this.inputs.pagesRoot()
     const root = pages && canonicalRoot(pages)
@@ -96,13 +186,15 @@ export class FilingHost {
   async page(id: string, page: string, title?: string, keep = false, all = threadMap(this.inputs), automatic = true) {
     const s = all.get(id)
     if (!s || (!keep && !shouldFile(s, all))) return
-    const key = 'page:' + id + ':' + page
+    const key = pageKey(id, page)
     if (this.store.get(key)) return
-    const h = houseOf(this.store.ctx, s, all)
     const { path, info } = this.pagePath(id, page)
+    const own = ownMaster(s)
+    if (own) this.shown.add(id, page, info.mtimeMs, title)
+    const h = houseOf(this.store.ctx, s, all)
     const sourceBytes = automatic && !keep ? info.size : undefined
     if (sourceBytes !== undefined) checkDaily(this.store.db, id, sourceBytes)
-    const html = (await checkedBytes(path, (real) => real === path, Math.min(info.size, FILE_BYTES))).toString('utf8')
+    const html = (await checkedBytes(path, (real) => real === path, Math.min(info.size, STORED_PAGE_BYTES))).toString('utf8')
     const name = title || (await this.inputs.pageTitles(id)).get(page) || pageTitle(html) || s.title
     return file(this.store, {
       id: key,
@@ -110,8 +202,8 @@ export class FilingHost {
       house: h,
       title: name,
       ext: '.tcpage',
-      source: 'publish',
-      at: info.mtimeMs,
+      source: own ? 'shown' : 'publish',
+      at: (own && this.shown.get(key)?.at) || info.mtimeMs,
       sourceBytes,
       ...(await archiveJob({ kind: 'page', title: name, html }))
     })

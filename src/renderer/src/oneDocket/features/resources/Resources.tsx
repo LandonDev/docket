@@ -5,11 +5,13 @@ import { NewBoard } from "./board/Cover";
 import { useColorScheme } from "../../../hooks/useColorScheme";
 import type { MadeKind } from "@shared/contract-resources-made";
 import type { SessionMeta } from "@shared/events";
-import { Activity, File, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope, Workflow } from "../../../chrome/icons";
+import { Activity, ChevronRight, File, FileText, GridView, ListChecks, ListFilter, ListView, Search, Telescope, Workflow } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Bones, Region } from "../../../components/bones";
 import { Tip } from "../../../components/tip";
 import { BusyLabel, Button } from "../../../components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, DISCLOSURE_CHEVRON } from "../../../components/ui/collapsible";
+import { ROW_PRESS } from "../../../components/ui/press";
 import { GroupInput, InputGroup } from "../../../components/ui/input";
 import { Spinner } from "../../../components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-group";
@@ -22,7 +24,7 @@ import { LookPicture } from "../../../surfaces/threads/prototype/LookPicture";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { Doc, Media, Slides, Table } from "../../../work/icons";
 import type { FramePorts } from "../../ports";
-import { bodyOf, byDay, clockGroup, keepView, oneHouse, KIND_ORDER, KIND_WORD, kindFact, viewOf, type Ask, type Made, type MadeView } from "./model";
+import { bodyOf, byDay, clockGroup, dayGroup, factLine, keepView, livePage, oneHouse, KIND_ORDER, KIND_WORD, kindFact, versionRow, viewOf, type Ask, type Made, type MadeView } from "./model";
 import { MarkdownReader, openMade } from "./open";
 import { PageReader, PageThumb } from "./page";
 import { useMade, type Unanswered } from "./useMade";
@@ -74,6 +76,12 @@ const INSET = "mx-auto w-full px-6 @max-[640px]/pane:px-3";
 /** The time a row says: the hour today and yesterday, the day before that (the heading names the rest). */
 const whenOf = (row: Made, group: string): string => (clockGroup(group) ? clockTime(row.changedAt) : dayShort(row.changedAt));
 
+/** An earlier page's own time: the hour when it is of its row's day, else the day. */
+const versionTime = (at: number, group: string): string => (clockGroup(group) && dayGroup(at) === group ? clockTime(at) : dayShort(at));
+
+/** "2 earlier": the press that shows the pages one title was shown as before. */
+const EARLIER = cn("flex h-6 items-center gap-1 rounded-md pe-2 text-xs text-muted-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", ROW_PRESS);
+
 /** Where it is housed, unless that is its maker's own name: a master's own page says the master once. */
 const placeOf = (row: Made, houseOf?: HouseOf): string | null => {
   const place = houseOf?.(row) ?? null;
@@ -85,21 +93,21 @@ const placeOf = (row: Made, houseOf?: HouseOf): string | null => {
 
 const ListRow = memo(function ListRow({
   row,
-  when,
+  group,
   place,
   housed,
   columns,
   onOpen,
 }: {
   row: Made;
-  when: string;
+  group: string;
   place: string | null;
   housed: boolean;
   columns: string;
   onOpen: (row: Made) => void;
 }) {
   const Glyph = KIND_GLYPH[row.kind];
-  return (
+  const line = (
     <div className="grid grid-cols-[minmax(0,1fr)_32px] items-center">
       <button
         type="button"
@@ -114,8 +122,9 @@ const ListRow = memo(function ListRow({
           <Glyph className="mt-0.5 size-4 text-muted-foreground" />
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-[13px] leading-5 text-foreground">{row.title}</span>
-            <span className="truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{kindFact(row)}</span>
-            <span className="truncate text-xs leading-4 text-muted-foreground @min-[641px]/pane:hidden">{`${KIND_WORD[row.kind].one}, ${row.by.title}`}</span>
+            <span className="truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{factLine(row)}</span>
+            {/* What a page was about runs on under the time (its 84px and the gap): the line has the row to itself. */}
+            <span className={cn("truncate text-xs leading-4 text-muted-foreground @min-[641px]/pane:hidden", row.about && "@max-[640px]/pane:-me-[100px]")}>{row.about ? factLine(row) : `${KIND_WORD[row.kind].one}, ${row.by.title}`}</span>
           </span>
         </span>
         <span className="flex min-w-0 flex-col @max-[640px]/pane:hidden">
@@ -129,10 +138,34 @@ const ListRow = memo(function ListRow({
           )}
         </span>
         {housed && <span className="truncate text-[13px] leading-5 text-muted-foreground @max-[640px]/pane:hidden">{place}</span>}
-        <span className="h-5 text-end text-xs leading-5 text-muted-foreground tabular-nums">{when}</span>
+        <span className="h-5 text-end text-xs leading-5 text-muted-foreground tabular-nums">{whenOf(row, group)}</span>
       </button>
       <RowActions row={row} />
     </div>
+  );
+  if (!row.earlier?.length) return line;
+  return (
+    <Collapsible className="group/earlier">
+      {line}
+      {/* Its chevron and words start on the name's edge, as each page under it does. */}
+      <CollapsibleTrigger className={cn(EARLIER, "ms-8 ps-1")} aria-label={`${row.earlier.length} earlier of ${row.title}`}>
+        <ChevronRight aria-hidden className={cn("size-3 group-data-[open]/earlier:rotate-90", DISCLOSURE_CHEVRON)} />
+        {row.earlier.length} earlier
+      </CollapsibleTrigger>
+      <CollapsibleContent className="me-8">
+        {row.earlier.map((version) => (
+          <button
+            key={version.id}
+            type="button"
+            onClick={() => onOpen(versionRow(row, version))}
+            className={cn("grid h-8 w-full grid-cols-[minmax(0,1fr)_84px] items-center gap-x-4 rounded-md ps-9 pe-2 text-start text-[13px] text-muted-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring", ROW_HOVER)}
+          >
+            <span className="truncate">{version.about ?? version.title}</span>
+            <span className="text-end text-xs tabular-nums">{versionTime(version.changedAt, group)}</span>
+          </button>
+        ))}
+      </CollapsibleContent>
+    </Collapsible>
   );
 });
 
@@ -153,7 +186,7 @@ function ByDay({ rows, onOpen, houseOf }: { rows: readonly Made[]; onOpen: (row:
         <section key={group.name} className="mt-3 first:mt-0" aria-label={group.name}>
           <h3 className={HEADING}>{group.name}</h3>
           {group.rows.map((row) => (
-            <ListRow key={row.environmentId + row.id} row={row} when={whenOf(row, group.name)} place={housed ? placeOf(row, houseOf) : null} housed={housed} columns={columns} onOpen={onOpen} />
+            <ListRow key={row.environmentId + row.id} row={row} group={group.name} place={housed ? placeOf(row, houseOf) : null} housed={housed} columns={columns} onOpen={onOpen} />
           ))}
         </section>
       ))}
@@ -213,6 +246,9 @@ function Picture({ row }: { row: Made }) {
   const Glyph = KIND_GLYPH[row.kind];
   const scheme = useColorScheme();
   const open = row.open;
+  const live = livePage(row);
+  // Words stand in for a page's picture until its host has drawn one: the live page is drawn here instead.
+  const drawn = row.previews && !(live && row.previews[scheme].startsWith("data:image/svg")) ? row.previews[scheme] : null;
   const glyph = (
     <span className="flex size-full items-center justify-center text-muted-foreground">
       <Glyph className="size-6" />
@@ -220,11 +256,11 @@ function Picture({ row }: { row: Made }) {
   );
   return (
     <div ref={ref} className="pointer-events-none relative aspect-[16/10] overflow-hidden rounded-lg bg-(--stage) outline-1 -outline-offset-1 outline-(--image-outline)" aria-hidden>
-      {row.previews ? (
-        <img alt="" src={row.previews[scheme]} className="size-full object-cover object-top" loading="lazy" />
-      ) : open.at === "page" ? (
+      {drawn ? (
+        <img alt="" src={drawn} className="size-full object-cover object-top" loading="lazy" />
+      ) : live ? (
         near && width > 0 ? (
-          <PageThumb environmentId={row.environmentId} sessionId={open.sessionId} pageId={open.pageId} title={row.title} width={width} />
+          <PageThumb environmentId={row.environmentId} sessionId={live.sessionId} pageId={live.pageId} title={row.title} width={width} />
         ) : null
       ) : open.at === "looks" && row.thumb ? (
         <LookPicture environmentId={row.environmentId} look={{ title: row.title, thumb: row.thumb }} small className="size-full object-cover object-top" />
@@ -243,16 +279,36 @@ function Picture({ row }: { row: Made }) {
   );
 }
 
-const Tile = memo(function Tile({ row, when, place, onOpen }: { row: Made; when: string; place: string | null; onOpen: (row: Made) => void }) {
+/** A row's tile, and once he opens them a tile for each page its title was shown as before, right after it. */
+const Tiles = memo(function Tiles({ row, group, place, onOpen }: { row: Made; group: string; place: string | null; onOpen: (row: Made) => void }) {
+  const [open, setOpen] = useState(false);
+  const { earlier } = row;
+  return (
+    <>
+      <Tile row={row} when={whenOf(row, group)} place={place} onOpen={onOpen}>
+        {earlier?.length ? (
+          <button type="button" aria-expanded={open} aria-label={`${earlier.length} earlier of ${row.title}`} onClick={() => setOpen(!open)} className={cn(EARLIER, "ms-5 ps-1")}>
+            <ChevronRight aria-hidden className={cn("size-3", DISCLOSURE_CHEVRON, open && "rotate-90")} />
+            {earlier.length} earlier
+          </button>
+        ) : null}
+      </Tile>
+      {open ? earlier?.map((version) => <Tile key={version.id} row={versionRow(row, version)} when={versionTime(version.changedAt, group)} place={place} onOpen={onOpen} />) : null}
+    </>
+  );
+});
+
+const Tile = memo(function Tile({ row, when, place, onOpen, children }: { row: Made; when: string; place: string | null; onOpen: (row: Made) => void; children?: ReactNode }) {
   const Glyph = KIND_GLYPH[row.kind];
   const who = place ? `${row.by.title}, ${place}` : row.by.title;
   const kind = kindFact(row);
   return (
-    <div className="relative min-w-0">
+    <div className="min-w-0">
+    <div className="relative">
       <button
         type="button"
         onClick={() => onOpen(row)}
-        aria-label={`${row.title}, ${kind}, ${who}, ${when}`}
+        aria-label={[row.title, factLine(row), who, when].join(", ")}
         className="group/tile flex w-full min-w-0 flex-col rounded-lg text-start outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <Picture row={row} />
@@ -260,13 +316,16 @@ const Tile = memo(function Tile({ row, when, place, onOpen }: { row: Made; when:
           <Glyph className="mt-0.5 size-4 text-muted-foreground" />
           <span className="truncate text-[13px] leading-5 text-foreground group-hover/tile:underline group-hover/tile:underline-offset-2">{row.title}</span>
           <span className="text-xs leading-5 text-muted-foreground tabular-nums @max-[640px]/pane:hidden">{when}</span>
-          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{`${kind}, ${who}`}</span>
+          <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground @max-[640px]/pane:hidden">{row.about ? factLine(row) : `${kind}, ${who}`}</span>
           <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground tabular-nums @min-[641px]/pane:hidden">{`${KIND_WORD[row.kind].one}, ${when}`}</span>
+          {row.about && <span className="col-span-2 col-start-2 truncate text-xs leading-4 text-muted-foreground @min-[641px]/pane:hidden">{row.about}</span>}
         </span>
       </button>
       <div className="absolute end-0 bottom-1">
         <RowActions row={row} />
       </div>
+    </div>
+    {children}
     </div>
   );
 });
@@ -281,7 +340,7 @@ function Previews({ rows, onOpen, houseOf }: { rows: readonly Made[]; onOpen: (r
           <h3 className={HEADING}>{group.name}</h3>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(216px,1fr))] gap-x-4 gap-y-6 px-2 pt-1 @max-[640px]/pane:grid-cols-2">
             {group.rows.map((row) => (
-              <Tile key={row.environmentId + row.id} row={row} when={whenOf(row, group.name)} place={housed ? placeOf(row, houseOf) : null} onOpen={onOpen} />
+              <Tiles key={row.environmentId + row.id} row={row} group={group.name} place={housed ? placeOf(row, houseOf) : null} onOpen={onOpen} />
             ))}
           </div>
         </section>
@@ -461,7 +520,7 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf, again }:
               <Empty className="py-12">
                 <EmptyHeader>
                   <EmptyTitle>{filtered ? "Nothing matches" : "Nothing made for you yet"}</EmptyTitle>
-                  <EmptyDescription>{filtered ? `Narrowed to ${[kind && KIND_WORD[kind].many, text.trim() && `“${text.trim()}”`].filter(Boolean).join(" and ")}` : "What a thread or the sister files for you, and pages you keep"}</EmptyDescription>
+                  <EmptyDescription>{filtered ? `Narrowed to ${[kind && KIND_WORD[kind].many, text.trim() && `“${text.trim()}”`].filter(Boolean).join(" and ")}` : "Pages a master shows, what a thread or the sister files for you, and pages you keep"}</EmptyDescription>
                 </EmptyHeader>
                 {filtered && (
                   <Button

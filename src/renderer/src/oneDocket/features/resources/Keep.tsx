@@ -4,6 +4,7 @@ import { useRootSessionMeta, useSessionMeta } from "../../../lib/tcserver/store"
 import { registry } from "../../../lib/connection";
 import { loadToast } from "../../../components/ui/toaster";
 import type { PageProps } from "../../../surfaces/pageAction";
+import { hasFeature } from "./useMade";
 
 export function Keep({ reference, host }: PageProps) {
   const thread = useSessionMeta(reference.sessionId);
@@ -12,6 +13,8 @@ export function Keep({ reference, host }: PageProps) {
   const [state, setState] = useState<"ready" | "saving" | "kept">("ready");
   // A page reaches Resources only when he keeps it (docs/agents/resources.md "What counts"); a home chat has no Resources.
   if (!thread || !root || !(root.workspaceId || root.projectId || root.masterId || root.isMaster)) return null;
+  // A master's own page is in its Resources as it is shown: there is nothing to keep, unless its host is from before that.
+  if (thread.isMaster && !thread.parentId && hasFeature(host ?? thread.environmentId, "resources.shown")) return null;
   async function keep() {
     setState("saving");
     // A promise, not try/catch: the React Compiler refuses a component whose try holds `??`.

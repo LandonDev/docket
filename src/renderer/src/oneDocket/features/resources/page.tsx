@@ -7,6 +7,7 @@ import { Button } from "../../../components/ui/button";
 import { hostStateNow } from "../../../lib/hostState";
 import { assetHref } from "../../../lib/nativeWeb";
 import { HtmlRenderDocument } from "../../../surfaces/HtmlRenderFrame";
+import { PageAbout, type PageWords } from "./PageAbout";
 
 /**
  * A page's room (docs/agents/resources.md "Reading a page"): the column it was drawn for, the dialog's 20px inset round
@@ -44,7 +45,7 @@ export type PageShown = {
   /** Who made it and when, said once under the title. */
   made: string;
   kit: boolean;
-};
+} & PageWords;
 
 let shown: PageShown | null = null;
 const listeners = new Set<() => void>();
@@ -81,6 +82,7 @@ export function PageModal({ page, onClose }: { page: PageShown; onClose: () => v
       className="h-[calc(100vh-4rem)] bg-background sm:max-w-[min(808px,calc(100%-2rem))]"
       data-page-reader=""
     >
+      <PageAbout about={page.about} show={page.show} onClose={onClose} />
       <PageBody key={`${page.environmentId}/${page.sessionId}/${page.pageId}/${attempt}`} page={page} onClose={onClose} retry={() => setAttempt((n) => n + 1)} />
     </Modal>
   );
@@ -109,7 +111,8 @@ function PageBody({ page, onClose, retry }: { page: PageShown; onClose: () => vo
   const size = useCallback((want: number): boolean => {
     const scroller = room.current?.parentElement;
     if (!scroller) return false;
-    const space = scroller.clientHeight - PAGE_TOP - PAGE_BOTTOM;
+    const lead = room.current?.previousElementSibling as HTMLElement | null;
+    const space = scroller.clientHeight - (lead?.offsetHeight ?? 0) - PAGE_TOP - PAGE_BOTTOM;
     const next = want > space ? want : null;
     if (next === held.current) return false;
     held.current = next;
@@ -124,6 +127,9 @@ function PageBody({ page, onClose, retry }: { page: PageShown; onClose: () => vo
       if (last.current !== null && size(last.current)) echo.current = null;
     });
     watch.observe(scroller);
+    // What the page was about stands over it and can be opened whole: the room under it changes with it.
+    const lead = room.current?.previousElementSibling;
+    if (lead) watch.observe(lead);
     return () => watch.disconnect();
   }, [size]);
   const fit = (reported: number) => {

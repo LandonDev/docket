@@ -10,6 +10,7 @@ import { loadToast } from "../../../components/ui/toaster";
 import { registry } from "../../../lib/connection";
 import { workErrorWords } from "../../../lib/workErrorWords";
 import type { Ask, Made } from "./model";
+import { PageAbout, type PageWords } from "./PageAbout";
 
 export async function change<T = unknown>(host: string, params: ResourceAction) {
   return (await registry.linkOf(host).request("resources.made.change", params, { retry: false })) as T;
@@ -179,7 +180,7 @@ export function Backfill({ asks, refresh }: { asks: readonly Ask[]; refresh: () 
               <p className="text-sm text-muted-foreground">No older files to save.</p>
             ) : (
               <>
-                <p className="text-sm">Save a copy of {size(listed.reduce((n, e) => n + e.bytes, 0))} across the batches below. Copies stay out of this list; keep a page from its thread to list it.</p>
+                <p className="text-sm">Save a copy of {size(listed.reduce((n, e) => n + e.bytes, 0))} across the batches below. A page another thread showed stays out of this list; keep it from its thread to list it.</p>
                 {listed.flatMap((e) =>
                   e.groups.map((g, i) => (
                     <div key={e.host + i} className="grid grid-cols-[minmax(0,1fr)_auto_6rem] gap-3 text-[13px] tabular-nums">
@@ -199,9 +200,10 @@ export function Backfill({ asks, refresh }: { asks: readonly Ask[]; refresh: () 
   );
 }
 
-export function SavedReader({ title, value, close }: { title: string; value: ResourceView; close: () => void }) {
+export function SavedReader({ title, value, close, made, about, show }: { title: string; value: ResourceView; close: () => void; made?: string } & PageWords) {
   return (
-    <Modal title={title} onClose={close} size="lg" className="h-[calc(100vh-4rem)] sm:max-w-[min(1080px,calc(100%-2rem))]">
+    <Modal title={title} description={made} onClose={close} size="lg" className="h-[calc(100vh-4rem)] sm:max-w-[min(1080px,calc(100%-2rem))]">
+      <PageAbout about={about} show={show} onClose={close} />
       {"html" in value ? (
         <iframe className="mt-4 min-h-0 w-full flex-1 border-0" title={title} sandbox="" referrerPolicy="no-referrer" srcDoc={value.html} />
       ) : (

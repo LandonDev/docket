@@ -764,6 +764,8 @@ export interface RunningServer {
 let firstListMarked = false
 /** Read once: a slow remote peer for the launch-mirror proof (peerDelay.ts). */
 const PEER_DELAY_MS = peerDelayMs()
+/** How long after the start the host looks for masters' pages never filed. */
+const OLDER_PAGES_MS = 30_000
 /** WS requests slower than this land in the boot log. */
 
 /**
@@ -4128,6 +4130,8 @@ export async function startServer(
             sessions: () => registry.listRaw({ archived: undefined }),
             pagesRoot: htmlRenderRoot,
             pageTitles: (id) => madeTitles.of(id),
+            rows: (id, opts) => store.readRows(id, opts),
+            lastSeq: (id) => store.lastSeq(id),
             attachments: (id) => attachmentDirsOf(id),
             looks: (id) => threadLooks.get(id),
             ownFile: (id, path) => threadLooks.ownFile(callerOf(registry, id), path),
@@ -4137,6 +4141,13 @@ export async function startServer(
         )
     ))
   registry.resourceHost = resourceHost
+  // A master's page is listed with what it was about: its rows say so as they land. Only a host that has filed a page is told.
+  registry.onEvent((row) => {
+    if (row.event.type === 'tool-result' || row.event.type === 'turn-complete') void resourceHome?.then((host) => host.heard(row)).catch(() => {})
+  })
+  // Masters' pages from before they were listed by themselves, once the start is over (docs/agents/resources.md).
+  const olderPages = setTimeout(() => void resourceHost().then((host) => host.fileOlder()).catch(() => {}), OLDER_PAGES_MS)
+  olderPages.unref?.()
   const saveLooks = (id: string) =>
     void resourceHost()
       .then((host) => host.looks(id, undefined, true))

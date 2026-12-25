@@ -2176,7 +2176,7 @@ export async function appHtmlRender(
   let message = HTML_RENDER_SHOWN_MESSAGE
   if (registry?.resourceHost) {
     try {
-      await (await registry.resourceHost()).page(sessionId, reference.pageId, reference.title)
+      await (await registry.resourceHost()).publish(sessionId, reference.pageId, reference.title)
     } catch {
       message += ' The page remains in this thread. Its Resources folder was unavailable.'
     }

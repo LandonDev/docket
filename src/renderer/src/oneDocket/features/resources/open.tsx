@@ -1,5 +1,5 @@
 import { change, failed, SavedReader } from "./actions";
-import type { ResourceView } from "@shared/contract-resources-made";
+import type { ResourceView, ShownAt } from "@shared/contract-resources-made";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { clockWords } from "@shared/etaWords";
 import type { CanvasSource } from "@shared/work";
@@ -15,6 +15,7 @@ import type { FramePorts } from "../../ports";
 import { openBoard } from "./board/store";
 import { bodyOf, type Made } from "./model";
 import { showPage } from "./page";
+import type { PageWords } from "./PageAbout";
 import { showSet } from "./pictures/PictureSet";
 
 /**
@@ -33,15 +34,18 @@ export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "iden
   const open = row.open;
   switch (open.at) {
     case "saved":
+    case "page":
       void change<ResourceView>(row.environmentId, { act: "open", id: row.id }).then((value) => {
-        if ("page" in value) showPage({ environmentId: row.environmentId, ...value.page, made: madeWords(row), kit: true });
+        if ("page" in value) showPage({ environmentId: row.environmentId, ...value.page, made: madeWords(row), kit: value.page.kit > 0, ...wordsOf(value, row, ports) });
         else if ("workspaceId" in value) openMade({ ...row, open: { at: "work", ...value } }, ports);
         else if ("set" in value) showSet(row.environmentId, value.set, row.title);
-        else showMarkdown({ environmentId: row.environmentId, path: row.id, title: row.title, value });
-      }, failed);
+        else showMarkdown({ environmentId: row.environmentId, path: row.id, title: row.title, value, ...("html" in value ? { made: madeWords(row), ...wordsOf(value, row, ports) } : {}) });
+      }, (err: unknown) => {
+        // A page with no filed copy, on a computer that knows it only by its thread: the live page says why it cannot be shown.
+        if (open.at === "page") showPage({ environmentId: row.environmentId, sessionId: open.sessionId, pageId: open.pageId, title: row.title, made: madeWords(row), kit: false });
+        else failed(err);
+      });
       return;
-    case "page":
-      return showPage({ environmentId: row.environmentId, sessionId: open.sessionId, pageId: open.pageId, title: row.title, made: madeWords(row), kit: false });
     case "looks":
       return ports.openThread({ host: ports.identity.wireHost(row.environmentId), sessionId: open.sessionId });
     case "markdown":
@@ -55,12 +59,18 @@ export function openMade(row: Made, ports: Pick<FramePorts, "openThread" | "iden
   }
 }
 
+/** What a master's page was about, and the way to where it was shown, as its host answered them. */
+const wordsOf = ({ about, at }: ShownAt, row: Made, ports: Pick<FramePorts, "openThread" | "identity">): PageWords => ({
+  ...(about ? { about } : {}),
+  ...(at ? { show: () => ports.openThread({ host: ports.identity.wireHost(row.environmentId), sessionId: at.sessionId }, at.seq) } : {}),
+});
+
 /** Who made a page and when, under its title in the reader. */
 const madeWords = (row: Made): string => `${row.by.title}, ${clockWords(row.madeAt, Date.now())}`;
 
 /* ---------------------------------------------------------------- the markdown reader */
 
-type Reading = { environmentId: string; path: string; title: string; value?: ResourceView };
+type Reading = { environmentId: string; path: string; title: string; value?: ResourceView; made?: string } & PageWords;
 let reading: Reading | null = null;
 const listeners = new Set<() => void>();
 const emit = (): void => listeners.forEach((f) => f());
@@ -91,7 +101,7 @@ export function MarkdownReader() {
     };
   }, [shown]);
   if (!shown) return null;
-  if (shown.value) return <SavedReader title={shown.title} value={shown.value} close={closeMarkdown} />;
+  if (shown.value) return <SavedReader title={shown.title} value={shown.value} made={shown.made} about={shown.about} show={shown.show} close={closeMarkdown} />;
   const read = text?.path === shown.path ? text : null;
   return (
     <Modal onClose={closeMarkdown} title={shown.title} size="lg" className="h-[calc(100vh-4rem)] sm:max-w-[min(960px,calc(100%-2rem))]">

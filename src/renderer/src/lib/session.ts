@@ -262,6 +262,8 @@ export type Block = {
   /** Event log row that opened this block (user and assistant text only);
    *  session search jumps land on it. */
   seq?: number;
+  /** The row a page's answer landed at (`html_render`): a jump to it lands on the page itself. */
+  pageSeq?: number;
   doneTs?: number;
   /** Which user request this block answers (0-based); see ThreadState. */
   round?: number;

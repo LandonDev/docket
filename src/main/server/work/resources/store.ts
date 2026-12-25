@@ -4,7 +4,9 @@ import type { MadeRow, MadeScope } from '@shared/contract-resources-made'
 import { refKey } from '@shared/work/files'
 import { MarkStore } from '../files/marks'
 import { ensureFilesTables } from '../files/tables'
-import { fenced, type Host, type House } from './house'
+import { fenced, houseStands, plainIn, type Host, type House } from './house'
+import { within } from '../files/policy'
+import { ensureShown } from './shown'
 import { ftsQuery } from './words'
 
 export function ensureResources(db: DatabaseSync) {
@@ -30,6 +32,7 @@ export function ensureResources(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS resource_set_sums(id TEXT PRIMARY KEY,sum TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS resource_thumbs(id TEXT PRIMARY KEY,version REAL,light TEXT,dark TEXT)
   `)
+  ensureShown(db)
 }
 export interface RecordOf {
   row: MadeRow
@@ -37,13 +40,17 @@ export interface RecordOf {
   path: string
   stamp: number
   /** How it came: `tool` (a thread's or the sister's filing, his own set or board), `folder` (a file put in the
-   *  folder), `keep` (his Keep of a page), or a by-product Docket files on its own: `publish` (a turn's page),
-   *  `looks` (a prototype's pinned looks), `run` (a run record). */
-  source: 'publish' | 'looks' | 'tool' | 'folder' | 'run' | 'keep'
+   *  folder), `keep` (his Keep of a page), `shown` (a page a master showed in its own transcript), or a by-product
+   *  Docket files on its own: `publish` (any other thread's page), `looks` (a prototype's pinned looks), `run` (a run record). */
+  source: 'publish' | 'looks' | 'tool' | 'folder' | 'run' | 'keep' | 'shown'
   trash?: string
 }
-/** What Resources lists (docs/agents/resources.md "What counts"): a thing made on purpose for him, never a by-product. */
-export const madeFor = (r: Pick<RecordOf, 'source' | 'row'>) => (r.source === 'tool' || r.source === 'folder' || r.source === 'keep') && r.row.kind !== 'run'
+const COUNTED = ['tool', 'folder', 'keep', 'shown'] as const satisfies readonly RecordOf['source'][]
+/** What Resources lists (docs/agents/resources.md "What counts"): the one rule, here and as `MADE_SQL`, both from
+ *  `COUNTED`. In a master's own Resources a shown page is that master's alone: a sub-master's stands in its own. */
+export const madeFor = (r: Pick<RecordOf, 'source' | 'row'>, scope?: MadeScope) =>
+  (COUNTED as readonly string[]).includes(r.source) && r.row.kind !== 'run' && !(r.source === 'shown' && scope && 'master' in scope && r.row.by.sessionId !== scope.master)
+export const MADE_SQL = `r.source IN (${COUNTED.map((s) => `'${s}'`).join(',')}) AND r.kind != 'run'`
 export const homeRow = (h: House) => ({ masterId: h.masterId, projectId: h.projectId, workspaceId: h.workspaceId })
 export const isIn = (h: House, s: MadeScope) =>
   'master' in s ? h.masters.includes(s.master) : 'project' in s ? h.projectId === s.project : h.workspaceId === s.workspace
@@ -141,13 +148,19 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT w.id AS id, snippet(resource_words, 2, '', '', '…', 16) AS snip FROM resource_words w JOIN resources r ON r.id = w.id
-        WHERE resource_words MATCH ? AND r.source IN ('tool','folder','keep') AND r.kind != 'run' ORDER BY bm25(resource_words, 0, 4, 1) LIMIT ?`
+        WHERE resource_words MATCH ? AND ${MADE_SQL} ORDER BY bm25(resource_words, 0, 4, 1) LIMIT ?`
       )
       .all(q, limit)
     return new Map(rows.map((r) => [String(r.id), String(r.snip ?? '')]))
   }
-  visible(r: RecordOf) {
+  /** `stands`: a list's own memory of the houses it has judged, so hundreds of rows ask each house once. */
+  visible(r: RecordOf, stands?: Map<string, boolean>) {
     if (r.trash) return false
+    if (stands && !r.row.private && !within(r.house.root, this.ctx.dataDir)) {
+      const key = JSON.stringify([r.house.key, r.house.folder, r.house.root, r.house.fallback])
+      if (!stands.has(key)) stands.set(key, houseStands(this.ctx, r.house))
+      return stands.get(key)! && plainIn(r.house, r.path)
+    }
     try {
       return !!fenced(this.ctx, r.house, r.path, r.row.private)
     } catch {

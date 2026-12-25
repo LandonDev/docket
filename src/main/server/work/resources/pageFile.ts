@@ -53,14 +53,30 @@ export function sealedPage(html: string) {
   return { html: out, words: words.join(' ').replace(/\s+/g, ' ').trim() }
 }
 
+/** Pictures leave the page before it is parsed: the parser keeps one string per character of an attribute, so a page
+ *  with 8 MB of pictures in it ran the worker out of memory. A stand-in is itself a data picture, so the seal judges it as one. */
+const DATA_PICTURE = /data:image\/(png|jpeg|gif|webp|avif);base64,([a-z0-9+/=]+)/gi
+const STAND_IN = /data:image\/(png|jpeg|gif|webp|avif);base64,tc-([a-f0-9]{64})/g
+const ENTRY = /tc-entry:pictures\/([a-f0-9]{64})\.(png|jpeg|gif|webp|avif)/g
+const standIn = (key: string, ext: string) => 'data:image/' + ext + ';base64,tc-' + key
+
 const pictureKey = (bytes: Uint8Array, ext: string) => 'pictures/' + createHash('sha256').update(bytes).digest('hex') + '.' + ext
 /** `parts`: a kit page's parts, kept beside its sealed copy so the page opens as the kit drew it (runPage.ts). */
 export function packPage(title: string, source: string, parts?: unknown) {
   const entries: Record<string, Uint8Array> = {}
-  const { html, words } = sealedPage(source)
-  const body = html.replace(/data:image\/(png|jpeg|gif|webp|avif);base64,([a-z0-9+/=]+)/gi, (_, ext: string, data: string) => {
+  const held = new Map<string, Uint8Array>()
+  const light = source.replace(DATA_PICTURE, (_, type: string, data: string) => {
     const bytes = Buffer.from(data, 'base64')
-    const key = pictureKey(bytes, ext.toLowerCase())
+    const ext = type.toLowerCase()
+    const key = pictureKey(bytes, ext)
+    held.set(key, bytes)
+    return standIn(key.slice('pictures/'.length, 'pictures/'.length + 64), ext)
+  })
+  const { html, words } = sealedPage(light)
+  const body = html.replace(STAND_IN, (whole, ext: string, hash: string) => {
+    const key = 'pictures/' + hash + '.' + ext
+    const bytes = held.get(key)
+    if (!bytes) return whole
     entries[key] = bytes
     return 'tc-entry:' + key
   })
@@ -108,10 +124,11 @@ export function unpackPage(bytes: Uint8Array): { html: string; parts: unknown } 
   const entries = entriesOf(bytes)
   const page = JSON.parse(strFromU8(entries['page.json']))
   if (typeof page.html !== 'string') throw new Error('This file has no page.')
-  const html = page.html.replace(
-    /tc-entry:(pictures\/[a-f0-9]{64}\.(png|jpeg|gif|webp|avif))/g,
-    (_: string, key: string, ext: string) =>
-      entries[key] ? 'data:image/' + ext + ';base64,' + Buffer.from(entries[key]).toString('base64') : ''
-  )
-  return { html: sealedPage(html).html, parts: page.parts }
+  // Sealed again with stand-ins, then the pictures go back in: base64 of the file's own bytes, which no attribute can break out of.
+  const light = page.html.replace(ENTRY, (_: string, hash: string, ext: string) => (entries['pictures/' + hash + '.' + ext] ? standIn(hash, ext) : ''))
+  const html = sealedPage(light).html.replace(STAND_IN, (whole, ext: string, hash: string) => {
+    const bytes = entries['pictures/' + hash + '.' + ext]
+    return bytes ? 'data:image/' + ext + ';base64,' + Buffer.from(bytes).toString('base64') : whole
+  })
+  return { html, parts: page.parts }
 }

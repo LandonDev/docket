@@ -39,6 +39,24 @@ describe("blockForSeq", () => {
   });
 });
 
+describe("a jump to a page's answer", () => {
+  it("lands on the page, not on the message before it", () => {
+    const page = JSON.stringify({ htmlRender: { sessionId: "s", pageId: "p", title: "T", height: 300 } });
+    const { blocks } = foldAll(
+      rows([
+        { type: "user-text", text: "show me" }, // seq 1
+        { type: "tool-call", callId: "c1", name: "mcp__app__html_render", input: { title: "T" } }, // seq 2
+        { type: "tool-call", callId: "c2", name: "Bash", input: {} }, // seq 3
+        { type: "tool-result", callId: "c1", output: page }, // seq 4
+        { type: "tool-result", callId: "c2", output: "" }, // seq 5
+      ]),
+      "/repo",
+    );
+    expect(blockForSeq(blocks, 4)?.tool?.callId).toBe("c1");
+    expect(blockForSeq(blocks, 5)?.id).toBe("u:1");
+  });
+});
+
 describe("transcript jump requests", () => {
   it("waits for the named session and is consumed once", () => {
     requestTranscriptJump("a", 7);

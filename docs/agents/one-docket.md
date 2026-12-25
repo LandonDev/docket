@@ -1421,7 +1421,8 @@ this section is drawn or read.
   while it is the face in front of an open pane, never with the field (that
   stays under the board; a host that gives the chat whole, without slots,
   leaves the field in it), and a jump from a log line or a card brings it
-  forward at its row (`toTranscript`). A master with no board has no
+  forward at its row (`toTranscript`), as does a place in it asked for elsewhere
+  (`pendingTranscriptJump`: a page opened in Resources, a search hit). A master with no board has no
   Transcript face: its chat is already the page. The faces sit under one
   segmented toggle; the pane folds from the header's toggle named for them
   ("Transcript, Sister and Resources"). Folded on a wide window no
@@ -1815,7 +1816,7 @@ or `registry.holds` before using it.
 
 Pages lists **Resources** for the tab in front: what its threads made, by day or as previews. It covers the
 pane and keeps the side column; pin it to head the column. A master's Resources is its page's third face. The
-thread menu's clean-up row reads **Clean up…** here. The More menu on a filed row offers Pin, Rename, Move and Delete. Undo puts a file back from Trash. Keep on a chat page files it. See [Resources](resources.md).
+thread menu's clean-up row reads **Clean up…** here. The More menu on a filed row offers Pin, Rename, Move and Delete. Undo puts a file back from Trash. Keep on a chat page files it; a master's own pages are there as they are shown, and Show in transcript goes to where one was shown. See [Resources](resources.md).
 
 ## Checks
 

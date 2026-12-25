@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import type { MadeListParams, MadeRow, MadeScope, ResourceAction, ResourceCall, ResourceView } from '@shared/contract-resources-made'
+import { KIT } from '@shared/pageKit/schema'
+import type { EventRow } from '@shared/events'
+import type { MadeListParams, MadeRow, MadeScope, ResourceAction, ResourceCall, ResourceView, ShownAt } from '@shared/contract-resources-made'
 import type { PictureOp } from '@shared/contract-resources-pictures'
 import type { SessionMeta } from '@shared/events'
 import type { WorkCtx, Caller } from '../modules'
@@ -8,9 +11,10 @@ import { newestFirst, pageOf, scopeThreads } from '../../resources/today'
 import { restoreRows, trashFiles } from '../files/trash'
 import { renameVerb, moveVerb } from '../files/verbs'
 import { workspaceHere } from '../files/policy'
-import { FilingHost, threadMap } from './filing'
+import { FilingHost, ownMaster, threadMap, type Thread } from './filing'
+import { aboutLine, stackVersions, type Shown } from './shown'
 import type { MadeSession } from '../../resources/today'
-import { fileRef, isIn, madeFor, Store, type RecordOf } from './store'
+import { fileRef, homeRow, isIn, madeFor, Store, type RecordOf } from './store'
 import { fenced, houseOf, leaf, short, type Host, type House } from './house'
 import { FolderWatch } from './watch'
 import { resourceTool, toolHouse, type ToolInputs } from './tools'
@@ -51,6 +55,8 @@ function checkData(ops: readonly PictureOp[]) {
   const sum = ops.reduce((n, op) => n + (op.op === 'add' ? (op.data?.length ?? 0) : 0), 0)
   if (sum > Math.ceil((CALL_BYTES * 4) / 3)) throw new Error('A set can be at most 100 MB.')
 }
+/** How long a master's list waits for the titles of pages it knows only by their file. */
+const FIRST_READ_MS = 800
 export type HostInputs = ToolInputs & { work(): Promise<WorkCtx> }
 export class ResourceHost extends FilingHost {
   readonly watch: FolderWatch
@@ -78,6 +84,16 @@ export class ResourceHost extends FilingHost {
     const r = await fileSisterPage(this.store, this.deps, master, sister, title, parts)
     return { id: r.row.id, title: r.row.title, changedAt: r.row.changedAt }
   }
+  /** A master's row as it lands: a page's answer, or the end of the turn it was shown in, says when and what about. */
+  heard({ sessionId, event: e }: Pick<EventRow, 'sessionId' | 'event'>) {
+    if (e.type === 'tool-result' ? !e.output.includes('pageId') : e.type !== 'turn-complete' || !this.awaited.has(sessionId)) return
+    const s = threadMap(this.deps).get(sessionId)
+    if (!s || !ownMaster(s)) return
+    if (e.type === 'turn-complete') this.awaited.delete(sessionId)
+    else this.awaited.add(sessionId)
+    void this.shown.read(sessionId).then(() => this.shown.read(sessionId))
+  }
+  private readonly awaited = new Set<string>()
   tool(s: SessionMeta, call: ResourceCall) {
     if (call.tool === 'board_edit') return this.boardTool(s, call.args)
     return resourceTool(this.store, this.watch, this.deps, s, call)
@@ -196,20 +212,71 @@ export class ResourceHost extends FilingHost {
     }
     return [...houses.values()]
   }
+  /** The masters whose own pages a scope lists: a master's Resources its own, a wider scope every master's in it. */
+  private masters(scope: MadeScope, all: Map<string, Thread>): Thread[] {
+    if ('master' in scope) {
+      const s = all.get(scope.master)
+      return s && ownMaster(s) ? [s] : []
+    }
+    const workspace = (id: string) => String(this.store.db.prepare('SELECT workspace_id FROM projects WHERE id=?').get(id)?.workspace_id ?? '')
+    return [...scopeThreads(scope, [...all.values()], workspace).values()].filter(ownMaster)
+  }
+  /** A page with no filed copy, from its live one. A master whose house cannot be named here (its job's home is another
+   *  computer) keeps such a page to its own Resources, so no wider list can show what a job's fence would hold. */
+  private unfiled(s: Thread, p: Shown, scope: MadeScope, all: Map<string, Thread>): MadeRow | null {
+    if (!this.livePage(s.id, p.page)) return null
+    let house: MadeRow['house'] = { masterId: s.id, projectId: s.projectId, workspaceId: s.workspaceId }
+    try {
+      const h = houseOf(this.store.ctx, s, all)
+      if (!isIn(h, scope)) return null
+      house = homeRow(h)
+    } catch {
+      if (!('master' in scope)) return null
+    }
+    return { id: p.id, kind: 'page', title: p.title ?? s.title, by: maker(s), house, madeAt: p.at, changedAt: p.at, open: { at: 'page', sessionId: s.id, pageId: p.page }, archived: !!s.archived }
+  }
   async list(p: MadeListParams) {
     const all = threadMap(this.deps)
     const houses = this.houses(p.scope)
     for (const h of houses) await this.watch.scan(h)
-    // Only what was made on purpose for him (`madeFor`): a turn's pages, looks, plans, reports, run records and Work
-    // files stay where they live (the thread, Files, the plan reader) and are not listed here.
+    const pages = new Map<string, Shown>()
+    const masters = this.masters(p.scope, all)
+    for (const s of masters) {
+      await this.meet(s)
+      let own = this.shown.by(s.id)
+      // Pages known only by their file have no title yet: the master's rows are read for one, and a list waits a moment for it.
+      if ('master' in p.scope && [...own.values()].some((page) => page.title === null)) {
+        await Promise.race([this.shown.read(s.id), new Promise((done) => setTimeout(done, FIRST_READ_MS))])
+        own = this.shown.by(s.id)
+      }
+      for (const [id, page] of own) pages.set(id, page)
+    }
+    if ('master' in p.scope && masters.length) void this.fileOlder(p.scope.master).catch(() => {})
+    // Only what `madeFor` counts: any other thread's pages, looks, plans, reports, run records and Work files stay
+    // where they live (the thread, Files, the plan reader) and are not listed here.
     const rows: MadeRow[] = []
+    const filed = new Set<string>()
+    const stands = new Map<string, boolean>()
     for (const r of this.store.all()) {
-      if (!madeFor(r) || !isIn(r.house, p.scope) || !this.store.visible(r)) continue
+      filed.add(r.row.id)
+      if (!madeFor(r, p.scope) || !isIn(r.house, p.scope) || !this.store.visible(r, stands)) continue
       const m = this.store.marked(r)
       m.archived = !!(r.house.masterId && all.get(r.house.masterId)?.archived)
       rows.push(m)
     }
-    const page = pageOf(rows.sort(newestFirst), p, p.text ? this.inside(p.text) : undefined)
+    for (const page of pages.values()) {
+      const row = filed.has(page.id) ? null : this.unfiled(all.get(page.session)!, page, p.scope, all)
+      if (row) rows.push(row)
+    }
+    for (const m of rows) {
+      const page = pages.get(m.id)
+      if (!page) continue
+      m.shown = true
+      if (page.about) m.about = aboutLine(page.about)
+    }
+    const text = p.text?.trim().toLowerCase()
+    const inside = text ? this.inside(text) : undefined
+    const page = pageOf(rows.sort(newestFirst), p, inside && ((m) => inside(m) || !!pages.get(m.id)?.about?.toLowerCase().includes(text!)), stackVersions)
     page.rows = page.rows.map((m) => {
       if (m.private || !m.filed) return m
       let previews = this.store.previews(m)
@@ -235,17 +302,34 @@ export class ResourceHost extends FilingHost {
       return false
     }
   }
+  /** What a master's page was about, whole, and where in its thread it stands, while that thread is here. */
+  private shownAt(p: Shown | undefined): ShownAt {
+    if (!p) return {}
+    const here = p.seq !== null && threadMap(this.deps).has(p.session)
+    return { ...(p.about ? { about: p.about } : {}), ...(here ? { at: { sessionId: p.session, seq: p.seq! } } : {}) }
+  }
+  /** A master's page as its transcript draws it, from the stored live page; null once that is gone. */
+  private live(p: Shown | undefined, title: string): ResourceView | null {
+    const file = p && this.livePage(p.session, p.page)
+    if (!p || !file) return null
+    // A page sent as parts has them beside it (htmlRender.ts): only its script may ask the frame to copy.
+    const kit = existsSync(file.path.replace(/\.html$/, '.page.json')) ? KIT : 0
+    return { page: { sessionId: p.session, pageId: p.page, title, kit }, ...this.shownAt(p) }
+  }
   private async open(r: RecordOf): Promise<ResourceView> {
     const { row: m, path } = r
     this.store.mark(r, 'seen')
     if (m.kind === 'page') {
+      const page = this.shown.get(m.id)
+      const live = this.live(page, m.title)
+      if (live) return live
       const bytes = await readBytes(this.store, r)
       // The sister's page (its parts read in the worker, with the sealed copy) opens as the kit drew it, with its script and the kit's wall,
       // when what the file holds now still passes her act's checks (`herParts`); any other page, or hers changed on disk, opens sealed.
       const { html, parts } = await archiveJob({ kind: 'readPage', bytes })
       const root = this.inputs.pagesRoot()
       const kit = parts !== undefined && root && this.hers(r) ? kitOf(parts) : null
-      return kit ? { page: await filedKitPage(root, r, bytes, kit) } : { html }
+      return kit ? { page: await filedKitPage(root, r, bytes, kit) } : { html, ...this.shownAt(page) }
     }
     if (isSet(r)) return { set: m.id }
     if (m.kind === 'run') return { page: await runPage(this.inputs.pagesRoot(), r, await readBytes(this.store, r)) }
@@ -285,11 +369,16 @@ export class ResourceHost extends FilingHost {
       await this.page(a.sessionId, a.pageId, undefined, true)
       const r = this.store.get(key)
       if (!r || !this.store.visible(r)) throw new Error('This page is unavailable or in Trash.')
-      // A page filed at publish is kept in its folder already; his Keep is what lists it.
-      if (r.source !== 'keep') this.store.put({ ...r, source: 'keep' })
+      // A page filed at publish is kept in its folder already; his Keep is what lists it. A master's is listed as it is.
+      if (r.source === 'publish') this.store.put({ ...r, source: 'keep' })
       return { id: key }
     }
     const r = this.store.get(a.id)
+    if (!r && a.act === 'open') {
+      const page = this.shown.get(a.id)
+      const live = this.live(page, page?.title ?? '')
+      if (live) return live
+    }
     if (!r || (a.act !== 'undo' && !this.store.visible(r))) throw new Error('This resource has moved or is in Trash.')
     if (a.act === 'open') return this.open(r)
     if (a.act === 'pin') {
