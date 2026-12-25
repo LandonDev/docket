@@ -105,7 +105,7 @@ async function main(): Promise<void> {
 
   // ── the import ──────────────────────────────────────────────────────────
   const openImport = async (): Promise<void> => {
-    await press(button((await state()).servers.length ? 'Add servers' : 'Add servers…'))
+    await press(button((await state()).servers.length ? 'Add…' : 'Add servers…'))
     await press(button('From SSH config…'))
     await drawn(`document.querySelector('[role=dialog]')`)
   }

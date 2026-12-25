@@ -1119,9 +1119,15 @@ nobody holds its socket, so a killed service leaves none.
   not changed, and nothing is said on screen. Pointing the server elsewhere forgets it.
 - **His setup is read, not taken over.** The config, agent, certificates and `ProxyCommand` are ssh's own to read.
   Docket sets the address, port, login, host key and what a held connection must not do (forwards, `RemoteCommand`,
-  a lent agent). `via` is Docket's: the connection comes through a port of this computer for one use.
-- **Host keys** are the engine's: known hosts are off, ssh asks by our own name for the server, and the answer is the
-  fingerprint only where `check()` says yes. A machine on the way that the list does not hold is refused by name.
+  lending his own agent). `via` is Docket's: the connection comes through a port of this computer for one use.
+- **Host keys** are the engine's: the known hosts are an empty file of this sign-in, ssh asks by our own name for the
+  server, and the answer is the fingerprint only where `check()` says yes. ssh then writes the key into that file, and
+  `known` takes it from there: links and lent keys go by its bytes. A machine on the way that the list does not hold is
+  refused by name.
+- **A lent key** (section 11) goes to one session, on a sign-in of its own with `ForwardAgent` at a socket of ours
+  (`lentSocket`). ssh lends nothing where it finds no agent for itself, so the lent one stands in; it shows a sign-in no
+  key. ssh's first word on that socket names its own connection and says "forwarded", which the lent agent refuses from
+  anybody: we answer that one word ourselves. A sign-in that asked him asks again here.
 - **A key the service holds** signs in through an agent of ours on a socket in the sign-in's own folder
   (`agentSocket.ts`); it is never written out. ssh2's own agent server loses its place at OpenSSH's first message.
 - **On a Mac** Apple's `ssh` is used, which knows the Keychain. It has no library for a USB security key, so for one
@@ -1155,17 +1161,30 @@ another computer by `servers.far` `sshConfig` and `sshKeys`, and an older Docket
 - Lines Docket does not do are named with file, line and reason (`UNDONE`): remote command, forwards, X11, agent
   forwarding, tunnels, sent variables, host-key checks turned off, a missing Include, names it cannot take.
 
-**Tests** never read his `~/.ssh`. OpenSSH takes the home from the system, whatever `$HOME` says, so `madeHome()`
-(`openssh.testkit.ts`) names one in `DOCKET_SSH_HOME`, the config is written out whole for `-F`, and `sshHome()` throws in
-a test without it or for the real home. `DOCKET_SSH_AGENT` and `DOCKET_SSH_PROGRAM` name a proof's own.
-`openssh.test.ts`, `importing.test.ts` and `host.test.ts` run on throwaway sshds with a test certificate authority.
-The three on a security key need `DOCKET_SK_DUMMY`, a built OpenSSH source folder (`./configure --without-openssl`, then
-`make ssh ssh-keygen ssh-sk-helper regress/misc/sk-dummy/sk-dummy.so`); its `sk_sign` answers `SSH_SK_ERR_PIN_REQUIRED`
-without the PIN 1234, a line added for the PIN's test.
+**Tests** never read his `~/.ssh`. OpenSSH takes the home from the system, whatever `$HOME` says, and on the box that one
+holds real keys. So `sshHome()` answers only what a process may read, by the path alone:
 
-**Not proved:** a real USB key, Homebrew's `ssh`, a smart card, a key in a Mac's Secure Enclave, Windows' own `ssh`, the Keychain's saved passphrases, and an import
-between two real computers (two services in one process stand for them). **Not built:** the phone shows no sign-in card.
-Installing a key proves it by ssh2 alone (`keys/prove.ts`), so on a server ssh2 cannot speak to it fails and is undone.
+| process | its ssh home |
+| --- | --- |
+| a test | `DOCKET_SSH_HOME` (`madeHome()`, `openssh.testkit.ts`), else it throws |
+| an isolated instance (`TEMP_CODE_USER_DATA`) and its service | its own `$HOME`; none where that is the real one |
+| the service a host with no window starts, and the box's own unit | none |
+| his app | the system's |
+
+The real home, its `.ssh`, anything under it and a link to it are refused by any name. A made-up config is written out
+whole for `-F`; an Include, a key or a command in it that names the real home throws, and the known hosts of a jump's own
+`ssh` are the made-up ones. `DOCKET_SSH_AGENT` and `DOCKET_SSH_PROGRAM` name a proof's own.
+
+`openssh.test.ts`, `importing.test.ts` and `host.test.ts` run on throwaway sshds with a test certificate authority. The
+three on a security key need `DOCKET_SK_DUMMY`, a built OpenSSH source folder (`./configure --without-openssl
+--without-zlib`, then `make ssh ssh-keygen ssh-sk-helper regress/misc/sk-dummy/sk-dummy.so`); its `sk_sign` answers
+`SSH_SK_ERR_PIN_REQUIRED` without the PIN 1234, a line added for the PIN's test. `bun scripts/e2e-servers-openssh.ts` is
+the import, a terminal on each server and the card, in the built app.
+
+RESULTS_HERE
+
+**Not built:** the phone shows no sign-in card. Installing a key proves it by ssh2 alone (`keys/prove.ts`), so on a
+server ssh2 cannot speak to it fails and is undone.
 
 ### 14. The phone
 

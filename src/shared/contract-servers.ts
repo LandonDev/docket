@@ -132,7 +132,7 @@ export const ServerLiveSchema = z.object({
   /** the round trip of its last keepalive */
   latencyMs: count.nullable(),
   since: at,
-  /** while `connecting`: its sign-in waits for him (`servers.signIn.answer`) */
+  /** a sign-in waits for him (`servers.signIn.answer`): its first, or while `ready` one more for a lent key */
   asks: SignInAskSchema.optional()
 })
 export type ServerLive = z.infer<typeof ServerLiveSchema>
