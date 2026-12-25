@@ -1,6 +1,8 @@
+import { CopiesList } from "../files/CopiesList";
+import { useComputers } from "../files/computers";
 import type { ServersPartProps } from "../parts";
 
-/** What is on its way (docs/agents/servers.md "8. Files screen"). Not built: it draws nothing. */
-export function Body(_props: ServersPartProps) {
-  return null;
+/** Every copy under way and ended (docs/agents/servers.md "8. Files screen"); nothing while there is none. */
+export function Body({ state, call }: ServersPartProps) {
+  return <CopiesList state={state} computers={useComputers()} call={call} />;
 }

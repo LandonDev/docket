@@ -9,9 +9,9 @@ private protocol (`src/shared/servers/`), the socket both ends speak over (`src/
 The keys (section 2) are built too: kept, made, installed, replaced. So are the service itself (section 1: the engine,
 its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
 terminals, from the shell to the window (section 4), files and copies (section 5), the Servers page (section 6), the
-screens of keys, access, the record and setup with the card of an act that waits (section 7), and the threads' tools
-(section 10).
-**Not built:** the screens of files, web apps and import (each has its seat on the page), links between servers (their
+screens of keys, access, the record and setup with the card of an act that waits (section 7), the files screen
+(section 8) and the threads' tools (section 10).
+**Not built:** the screens of web apps and import (each has its seat on the page), links between servers (their
 screen is there, their engine is not), and terminals inside threads. Where the service does not run, `servers.state` answers
 `absent`, every other call is refused with "Servers is not set up on this computer.", the page says so, and threads are
 listed no tool.
@@ -449,7 +449,8 @@ fake grows in the same commit: `fake.test.ts` asks it every method and checks ea
 
 `scripts/lib/testSshd.ts`: `startTestSshd()` runs the system's sshd on 127.0.0.1 with keys made on the spot in a temp
 folder of its own, and `stop()` ends it with every connection and removes the folder. `allow`, `setAllowed` and
-`newHostKey` change it under a client. `delayProxy(port, ms)` puts it further away; `cut()` drops the line.
+`newHostKey` change it under a client. `delayProxy(port, ms, perSecond?)` puts it further away, on a line as slow as you
+say; `cut()` drops it.
 
 - Its login has a throwaway home, `home`, with the list of keys sshd reads; a command, a shell and SFTP start there. The
   login is the user who runs the test, and a proof once wrote its keys into the real `~/.ssh/authorized_keys`
@@ -859,7 +860,54 @@ act on the server itself: `--shots <dir>` for pictures.
 
 ### 8. Files screen
 
-Files: `parts/Files.tsx`, `parts/Transfers.tsx`, and files beside them. Edits open in the app's own editor.
+**Built (2026-12-25)**, in look B, and used in a real browser over real SSH, every copy checked by its hashes
+(`bun scripts/e2e-servers-files.ts --shots <dir>`). `surfaces/servers/files/`; `parts/Files.tsx` and
+`parts/Transfers.tsx` only seat it.
+
+| File | What |
+|---|---|
+| `ends.ts` | a server or a computer behind one port (`EndFiles`): list, read, save, move, delete, and its name in a copy |
+| `pane.ts` | one side: its folder, rows, order, history, what he picked. No React in it |
+| `desk.ts` | a tab: its two panes, what he does in them, undo, the clipboard, what a relaunch opens |
+| `openFile.ts`, `log.ts` | a file open in a pane: text he edits, a picture, a PDF, the end of a log |
+| `watch.ts`, `copyWords.ts` | his copies followed to their end; how one is said |
+| `PaneView.tsx`, `RowLine.tsx`, `PathBar.tsx`, `FileView.tsx`, `CopiesList.tsx`, the dialogs | what draws them |
+
+**A tab outlives its drawing.** `deskOf(seat)` makes a desk at the tab's first draw and keeps it while the app runs, so
+another tab and back loses no place, no undo and no unsaved word. The folders are kept on this computer
+(`docket.servers.files.<tab>`). The desk holds its tab (`holds.ts`): `page.close` asks about unsaved text first. A quit
+of the app does not ask.
+
+- **Rows.** A server's folder comes in pages and is shown as it comes, merged in order, never sorted again; a reload is
+  shown whole. Only rows near the view are mounted, and the list alone hears presses, keys and drags.
+- **A folder a link leads to** is shown by its real path, so Up goes from there. Back goes where he came from.
+- **Copies.** One end of a copy is a server, or it is refused: within one computer its host copies, and between two
+  computers he is sent to Files. Moving is within one machine; cut and paste across two copies and leaves the source.
+- **Undo** is for a rename, a move, a new folder while it is empty, and permissions (not "everything inside", nor an
+  owner). A delete has none and its question says so.
+- **A file that changed on the server** since he opened it is asked about at the save: Replace, or open theirs. One he
+  has not touched is read again when he comes back to the window.
+- **A log** (`LOG` in rows.ts, or text past the editor's 8 MB) opens at its last 256 KB and is asked for its new bytes
+  each second (`servers.files.read {now}`) while it is on screen. It stays at the foot unless he scrolled up.
+- **A copy that ends** while no list is on screen is told by a toast and the system's notice (`watch.ts`): one that
+  took 10 seconds or that he left, and any that failed or asks. It polls `servers.state` every 3 seconds, and only while
+  a copy he started runs and no list shows it.
+- **Retry** on a copy that failed goes on from its part (`act: resume`). One he stopped has no part left and the engine
+  does not take it up again, so the list starts it anew and clears the old one.
+- **Drags.** Between panes, onto a folder, onto a folder in the path, and in from the desktop. A computer's rows drag
+  out with the system's own drag (`drag_files_out`). A server's cannot: Electron has no promise of a file, so its menu
+  has "Copy to a folder on this Mac…".
+- **Measured** on the box, 20 ms from the server, with no graphics card: 10,000 rows show their first after 0.2 s and are
+  all there after 0.6 s; 300 frames of scrolling, 15 rows each, took 22 ms or less in 95% and 30 ms at most, with 33 rows
+  drawn; an added log line shows after 1.0 s on average, 1.2 s at most.
+- **The list's box** of the folder he leaves is taken away after the next one's has come (`Region` fades it), so its ref
+  clears only itself (`takeScroller`). Cleared blindly, a long folder went blank as he scrolled.
+- **React Compiler** keeps the answer of a call on an object that never changes, so a part reads a pane through
+  `useStore`, never by a method that looks at what moved.
+
+**Left:** a search in a folder (`servers.files.find` has no screen), dragging a server's file out, and a question at quit.
+
+Tests: `files/*.test.ts` on the fake, `files/FilesScreen.dom.test.tsx`.
 
 ### 9. Terminals in threads
 

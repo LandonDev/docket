@@ -1,0 +1,25 @@
+<!doctype html>
+<html class="theme-light">
+  <head>
+    <meta charset="utf-8" />
+    <title>Servers files proof</title>
+    <style>
+      html, body, #root { height: 100%; margin: 0; }
+    </style>
+    <script>
+      // the desktop's own bridge, as far as this screen uses it
+      window.dropped = {}
+      window.dragged = []
+      window.notices = []
+      window.api = {
+        getPathForFile: (file) => window.dropped[file.name] ?? '',
+        dragFilesOut: async (paths) => void window.dragged.push(paths),
+        app: { notice: { show: async (ask) => void window.notices.push(ask), close: async () => {}, onOpen: () => () => {} } }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./page.tsx"></script>
+  </body>
+</html>
