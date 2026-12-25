@@ -102,7 +102,9 @@ for an older release shows “No release notes for this version”.
     package's `.build`; the gate never cleans either. typecheck is skipped
     when no .ts/.tsx/.json (or generated Swift) file changed since the
     last green run, by a hash of that set stored in
-    `<git-dir>/temp-code-gate/typecheck`; `--full` runs it anyway.
+    `<git-dir>/temp-code-gate/typecheck`; `--full` runs it anyway. A green
+    run on a clean checkout leaves `record.json` beside it, and `--reuse`
+    leaves out the rows it holds for the same commit.
   - The path map: a commit touching `ios/**`, scripts/gen-swift-contract.ts,
     src/shared/wireSchemas.ts, `src/shared/contract*.ts`,
     `src/main/server/remote/**`, `infra/hub/**`, the fence proof, the iOS
@@ -140,6 +142,13 @@ for an older release shows “No release notes for this version”.
      Publish button pass theirs that way, since Linux refuses one argv or
      environment string over 128 KiB (a batch of forty landings once failed
      with `spawn E2BIG`).
+   - A batch's release runs no second gate. Its gate step (`batch_gate`'s
+     too) runs with `--since release-N`, so the publish tier's rows join
+     there, and leaves a record in the app's own checkout; the release takes
+     that record and packs that checkout's `out/`
+     ([release-gate.md](../release-gate.md) "A release takes its gate's
+     result"). The hook, a hand run and `--full` run the whole gate, and so
+     does a release whose record does not stand.
    - The pack never fails the release and builds nothing: it refuses an
      `out/` that is not the gated commit's clean build and says why in one
      line (`code-only update: not packed: …`). Its lines come before

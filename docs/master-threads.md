@@ -1021,9 +1021,10 @@ gate's turn begins and again as the release's does: a branch that landed
 between them is not tagged unchecked; nothing is tagged, and the report
 says to call `batch_gate` again. The release passes that head to
 release.ts (`--expect <branch>@<sha>`, with `--green-from <the gate's own
-checkout>`, whose typecheck green record it carries over where this
-checkout's typecheck inputs hash the same, so it does not run that typecheck
-again; the build and any release-only tier still run), which reads the checkout again
+checkout>`, whose record of the rows that passed and whose `out/` it takes,
+so it runs none of them again: docs/release-gate.md "A release takes its
+gate's result"; a gate that a release follows runs with `--since release-N`,
+so the rows that release needs run in it), which reads the checkout again
 before and after its own gate and after the origin read, makes the bump as
 a commit on that commit alone (a scratch index; the branch moves to it only
 while it still names that commit, so a checkout switched meanwhile cannot

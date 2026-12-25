@@ -613,7 +613,7 @@ Findings (`.temp-code/plan-bXciwrVNLfYK.md`) has the rest.
 
 ```
 bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
-             [--only a,b] [--skip a,b] [--after-release <ref>] [--verbose]
+             [--only a,b] [--skip a,b] [--after-release <ref>] [--reuse] [--verbose]
 ```
 
 - Steps in one lane run in array order, one at a time; lanes run at once.
@@ -694,6 +694,44 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
   /dev/shm, and the host takes nothing under /dev for a log.
 - Not worth a test: what another test already turns red for, what the types prove, a copy of the source's own words,
   order or constants, a feature that is gone, zod or React themselves. Break the code by hand once and see the test go red.
+
+## A release takes its gate's result
+
+A batch's end runs the gate step, then the release step, on one commit. Until
+2026-12-24 release.ts ran the whole gate a second time in the project checkout.
+`--green-from` carried the typecheck's hash alone, and that never matched while
+the shared checkout held an untracked `.ts` or `.json` file: `typecheckHash`
+counts untracked files anywhere, whether tsc reads them or not, and the gate's
+own checkout has none.
+
+- **The gate step runs all of it.** Where a release follows, batch.ts gives the
+  gate `--since release-N` (`releaseTagAt`: the tag the commit's own
+  release.json names), so changed paths pull the publish tier in there. A gate
+  no release follows runs the commit tier as before.
+- **The record** (scripts/lib/gateRecord.ts, `<git-dir>/temp-code-gate/record.json`
+  of the checkout the gate ran in): the commit, its tree, the SHA-256 of
+  bun.lock, the rows that passed, and a digest of every file of `out/`. Every
+  gate run removes it at its start. Only a green run writes it, on a checkout
+  that was exactly one commit before and after (`node_modules` aside).
+- **The release** (`release.ts --expect <branch>@<sha> --green-from <dir>`) asks
+  `recordRefusal`, then runs `gate.ts --since release-N --reuse` in that
+  checkout. The rows are selected as ever, so the record never says what a
+  release needs; a row it lacks runs there, beside that `out/`. Then it bumps,
+  tags, pushes, and packs that `out/` (`code-pack.ts --from <dir>`, which still
+  refuses one that is not the commit's clean build). The shared checkout's own
+  files are no part of it.
+- **The whole gate, in the project checkout, as before**: no record, a record
+  of another commit, a checkout that moved or holds another file, a changed
+  bun.lock or `out/`, `--full`, a hand run, the post-commit hook. release.ts
+  prints which ("the whole gate runs: …"). A restart between the two steps runs
+  the gate again first (batch.ts `resumeAfterBoot`), which makes the record anew.
+
+Proof: `bun run script:e2e-release-record`, the real scripts and the real batch
+engine on a scratch repo with a bare origin, only the rows' commands stand-ins.
+
+The last release cut the old way (v568 on the box, 2026-12-24, under load):
+260 s for the gate step, then 478.6 s for the release step, 258 s of it the same
+typecheck and 207 s the same build.
 
 ## Measured times
 
