@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Meeting } from "@shared/contract-work-meetings";
 import type { CanvasItem } from "@shared/work";
+import { untilShown } from "../../test/untilShown";
 import { openMenus } from "../../chrome/menuRows";
 import { canvasItem, fakeHost } from "../canvas/testkit";
 import { SAMPLE_NOTES, sampleMeeting } from "./sample";
@@ -184,7 +185,7 @@ describe("the meeting canvas", () => {
     // The host's "not connected" is any state but connected: the line never claims he is signed out.
     host.decide = () => ({ meeting: host.meeting, failed: [{ id: "a1", error: "LifeOS is not connected on this host." }] });
     const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+    const bar = await untilShown("[data-canvas-bar]", container);
     await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
     fireEvent.click(within(bar).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(container.querySelector("[data-canvas-state=failed]")?.textContent).toContain("cannot use LifeOS now. See why under Settings, Connections."));
@@ -201,7 +202,7 @@ describe("the meeting canvas", () => {
     host.decide = () => ({ meeting: host.meeting, failed: [{ id: "a1", error: "LifeOS is not connected on this host." }] });
     try {
       const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-      const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+      const bar = await untilShown("[data-canvas-bar]", container);
       await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
       // A filing that failed before the drop gives way to the line: a new cause replaces the old.
       fireEvent.click(within(bar).getByRole("button", { name: "Accept" }));
@@ -238,7 +239,7 @@ describe("the meeting canvas", () => {
     try {
       act(() => setLifeosStatus("local", st("connected")));
       const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-      const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+      const bar = await untilShown("[data-canvas-bar]", container);
       await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
       fireEvent.click(within(bar).getByRole("button", { name: "Accept" }));
       await waitFor(() => expect(container.querySelector("[data-canvas-state=failed]")).toBeTruthy());
@@ -246,7 +247,7 @@ describe("the meeting canvas", () => {
       act(() => setLifeosStatus("local", st("connected")));
       await waitFor(() => expect(container.querySelector("[data-canvas-state=failed]")).toBeNull());
       act(() => setLifeosStatus("local", st("connecting")));
-      const wait = await waitFor(() => container.querySelector("[data-tasks-down]") as HTMLElement);
+      const wait = await untilShown("[data-tasks-down]", container);
       expect(wait.textContent).toBe("LifeOS is still connecting on the box");
       expect(within(wait).queryByRole("button")).toBeNull();
       expect(within(bar).queryByRole("button", { name: "Accept" })).toBeNull();
@@ -520,7 +521,7 @@ describe("the meeting canvas", () => {
       return { meeting: host.meeting, failed: [] };
     };
     const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+    const bar = await untilShown("[data-canvas-bar]", container);
     await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
     expect(within(bar).queryByRole("button", { name: "Find" })).toBeNull();
     const waiting = SAMPLE_NOTES.actions.filter((a) => a.state === "proposed").map((a) => a.id);

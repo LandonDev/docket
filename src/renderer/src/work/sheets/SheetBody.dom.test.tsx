@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { SheetMutationJson, SheetView } from "@shared/contract-work-sheets";
 import { SHEET_EDIT_MAX, SHEET_LOAD_MAX, SHEET_NOTES } from "@shared/contract-work-sheets";
 import type { CanvasItem } from "@shared/work";
+import { untilShown } from "../../test/untilShown";
 import { openMenus } from "../../chrome/menuRows";
 import { defineChunk } from "../../lib/lazyChunk";
 import { CANVAS } from "../canvas/registry";
@@ -1255,7 +1256,7 @@ describe("the sheet kind", () => {
   it("says what waits in Excel on the bar of an opened Excel file, beside the switch, and nothing on any other sheet", async () => {
     open(sheetView({ store: "package", reach: { parts: ["2 pivot tables", "macros"], to: "excel" } }));
     await gridUp();
-    const bar = await waitFor(() => document.querySelector("[data-canvas-bar]")!);
+    const bar = await untilShown("[data-canvas-bar]");
     expect(bar.querySelector("[data-sheet-waits]")?.textContent).toBe("2 pivot tables and macros open in Excel");
     // Round 2 R1-O6c: never cut to a stub ("A pivot table opens…"): whole, or gone whole where the bar cannot hold it.
     const waits = bar.querySelector<HTMLElement>("[data-sheet-waits]")!;
@@ -1987,7 +1988,7 @@ describe("charts and pictures", () => {
   it("puts a picture he picks on the grid and sends it with its bytes", async () => {
     openWith(sheetView({ row: OBJECTS_ROW }));
     await gridUp();
-    const input = await waitFor(() => document.querySelector<HTMLInputElement>("[data-sheet-picture-input]")!);
+    const input = await untilShown<HTMLInputElement>("[data-sheet-picture-input]");
     expect(input.accept).toBe("image/png,image/jpeg,image/gif,image/bmp");
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const file = new File([bytes], "Team photo.png", { type: "image/png" });

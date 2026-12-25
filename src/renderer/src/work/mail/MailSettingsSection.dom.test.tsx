@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MailClientProvider, type MailView } from "work-kit/mail";
 import { corpusSignatures, corpusThreads, createFixtureMailClient } from "work-kit/mail/fixtures";
+import { untilShown } from "../../test/untilShown";
 
 const lifeos = vi.hoisted(() => ({
   state: { environmentId: "local", sector: null, client: null as unknown, state: "signed-out", withheld: undefined as true | undefined },
@@ -144,7 +145,7 @@ describe("Settings → Mail", () => {
         <MailSettingsBody />
       </MailClientProvider>,
     );
-    const row = await waitFor(() => document.querySelector<HTMLElement>("[data-signature]")!);
+    const row = await untilShown("[data-signature]");
     expect(row.querySelector("[data-slot=open-cue]")).toBeTruthy();
   });
 

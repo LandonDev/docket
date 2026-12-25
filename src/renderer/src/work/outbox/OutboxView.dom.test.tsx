@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { untilShown } from "../../test/untilShown";
 import { registry as linkRegistry } from "../../lib/connection/registry";
 import { IDLE_STATUS } from "../../lib/connection/types";
 /**
@@ -494,7 +495,7 @@ describe("the Outbox", () => {
     world.getCause = "This host is not signed in to LifeOS";
     try {
       await open();
-      const line = await waitFor(() => document.querySelector("[data-mail-unread]")!);
+      const line = await untilShown("[data-mail-unread]");
       expect(line.getAttribute("data-mail-unread")).toBe("signed-out");
       expect(line.textContent).toContain("Not signed in to LifeOS on the box");
       expect(line.textContent).not.toContain("did not load");
@@ -515,7 +516,7 @@ describe("the Outbox", () => {
       // Silence is red with Retry, which reads the mail again.
       world.getCause = "LifeOS is unreachable";
       await open();
-      const silent = await waitFor(() => document.querySelector("[data-mail-unread]")!);
+      const silent = await untilShown("[data-mail-unread]");
       expect(silent.textContent).toContain("LifeOS did not answer the box");
       // Silence is the red note: the failed mark, read out as an alert.
       expect(silent.closest("[data-outbox-note]")?.getAttribute("role")).toBe("alert");
@@ -1032,7 +1033,7 @@ describe("a grant he has earned", () => {
   it("waits under the sent item that completed the run; Stop holding names only the offer, and the line turns to the grant with Undo", async () => {
     world.offers.set("box", [offer(sentDana())]);
     await openSent();
-    const line = await waitFor(() => document.querySelector("[data-offer-line]") as HTMLElement);
+    const line = await untilShown("[data-offer-line]");
     expect(line.textContent).toContain("Mail to Dana Lee: you sent the last 5 as written.");
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Stop holding" })));
     expect(world.calls.filter((c) => c.method === "work.outbox.takeOffer").map((c) => c.params)).toEqual([{ id: "go_1" }]);
@@ -1058,7 +1059,7 @@ describe("a grant he has earned", () => {
     world.offers.set("box", [offer(sentDana())]);
     Object.assign(world.items.get("box")![1]!, { state: "sent", decidedBy: "owner", decidedAt: 1_500 });
     await openSent();
-    const line = await waitFor(() => document.querySelector("[data-offer-line]") as HTMLElement);
+    const line = await untilShown("[data-offer-line]");
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Dismiss" })));
     expect(world.calls.filter((c) => c.method === "work.outbox.dismissOffer").map((c) => c.params)).toEqual([{ id: "go_1" }]);
     await waitFor(() => expect(document.querySelector("[data-offer-line]")).toBeNull());
@@ -1070,13 +1071,15 @@ describe("a grant he has earned", () => {
     const { Toaster } = await import("../../components/ui/toaster");
     render(<Toaster />);
     await open();
+    // Send waits until the mail is read whole
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(false));
     // the host makes the offer before the press answers
     const send = world.calls.length;
     await act(async () => {
       world.offers.set("box", [offer(world.items.get("box")![0]!)]);
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
     });
-    expect(world.calls.slice(send).map((c) => c.method)).toContain("work.outbox.offers");
+    await waitFor(() => expect(world.calls.slice(send).map((c) => c.method)).toContain("work.outbox.offers"));
     const review = await screen.findByRole("button", { name: "Review" }, { timeout: 5000 });
     expect(document.body.textContent).toContain("Mail to Dana Lee: you sent the last 5 as written.");
     await act(async () => fireEvent.click(review));
@@ -1294,7 +1297,9 @@ describe("a thread's request in the Outbox", () => {
     world.requests.set("box", [asking()]);
     render(<OutboxView besideRail onClose={() => undefined} />);
     fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
-    await waitFor(() => expect(document.querySelector('[data-outbox-section="asked"]')).toBeTruthy(), { timeout: 5000 });
+    await untilShown('[data-outbox-section="asked"]');
+    // the bones, which hold sections of their own, are gone
+    await waitFor(() => expect(document.querySelector("[skullet-loading]")).toBeNull());
     const sections = [...document.querySelectorAll("[data-outbox-section]")];
     expect(sections[0]!.getAttribute("data-outbox-section")).toBe("asked");
     expect(sections[0]!.querySelectorAll("li")).toHaveLength(1);

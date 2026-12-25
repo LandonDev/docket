@@ -7,6 +7,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { untilShown } from "../../test/untilShown";
 import { workSwitch } from "../../lib/workSwitch";
 import { LIVE } from "./data";
 import { placeOf, setPlace } from "./place";
@@ -267,7 +268,7 @@ describe("sharing a booking page", () => {
     });
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={refused.lifeos} page="page_intro" onClose={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Make…" }));
-    const line = await waitFor(() => document.querySelector<HTMLElement>('[data-meet-missing="read"]')!);
+    const line = await untilShown('[data-meet-missing="read"]');
     expect(line.textContent).toBe("LifeOS is not answeringRetry");
     expect(screen.queryByText("No one in this job has an email address")).toBeNull();
   });

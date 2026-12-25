@@ -8,6 +8,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DECK_THEMES, themeEdit } from "@shared/work/deckThemes";
+import { untilShown } from "../../test/untilShown";
 import { openMenus } from "../../chrome/menuRows";
 import { pictureAt, shapeAt, tableAt, textBoxAt } from "./edit/add";
 import { BOX, harness, handView } from "./stage.testkit";
@@ -145,7 +146,7 @@ describe("Insert", () => {
     const { layer } = await t.stage();
     await open();
     fireEvent.click(await row("Table"));
-    const cell = await waitFor(() => document.querySelector<HTMLElement>('[data-table-cell="3x4"]')!);
+    const cell = await untilShown('[data-table-cell="3x4"]');
     fireEvent.pointerEnter(cell);
     expect(screen.getByText("3 × 4")).toBeTruthy();
     fireEvent.click(cell);
