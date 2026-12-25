@@ -12,6 +12,8 @@ export interface ServiceRuntime {
   launch?(): void
   /** ends one that no longer answers; true when it was ours and is told to go */
   kill?(): boolean
+  /** true when the service that runs was started from Docket.app itself, as 1.0.571 did: macOS then opens no Docket beside it (macProgram.ts) */
+  inTheWay?(): boolean
   /** `code:…` of the service this Docket carries (service.ts `codeFeature`); null: not known, so nothing is out of date */
   carried(): string | null
 }
@@ -49,6 +51,10 @@ export class ServiceLink {
   /** the code that ran when it was last replaced: the same again means whoever keeps it has no newer one */
   private replaced: string | null = null
   private replacing = false
+  /** the service on the line was started from Docket.app itself (`ServiceRuntime.inTheWay`) */
+  private inTheWay = false
+  /** replaced once: where no copy can be made the next one is in the way too, and stays */
+  private movedOut = false
 
   constructor(
     private readonly runtime: ServiceRuntime | null,
@@ -141,6 +147,7 @@ export class ServiceLink {
       throw new ServersError('service-away')
     }
     this.client = client
+    this.inTheWay = !this.movedOut && !!this.runtime!.inTheWay?.()
     const since = Date.now()
     this.seen = true
     client.onLost(() => {
@@ -165,6 +172,7 @@ export class ServiceLink {
   }
   private outdated(client: ServersClient): boolean {
     const runs = codeOf(client.welcome().features)
+    if (this.inTheWay) return true
     const carried = this.runtime!.carried()
     return !!runs && !!carried && runs !== carried && runs !== this.replaced
   }
@@ -192,6 +200,7 @@ export class ServiceLink {
     this.replacing = true
     try {
       this.replaced = c ? codeOf(c.welcome().features) : null
+      this.movedOut = true
       await this.stop()
       this.launchedAt = 0
       await this.need()
@@ -241,9 +250,10 @@ export class ServiceLink {
     if (!this.runtime.kill?.()) void this.client?.end().catch(() => undefined)
   }
 
-  /** Docket ends; the service goes on. */
+  /** Docket ends; the service goes on, unless Docket could not be opened again beside it. */
   close(): void {
     this.shut = true
+    if (this.runtime?.inTheWay?.()) this.runtime.kill?.()
     if (this.timer) clearTimeout(this.timer)
     this.client?.close()
     this.client = null

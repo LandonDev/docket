@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { codeFeature, SERVICE_AGAIN_ENV, SERVICE_AGAIN_EXIT, SERVICE_DIR_ENV, SERVICE_FLAG, SERVICE_SOCKET_ENV } from '@shared/servers/service'
 import { namedHome, SSH_AGENT_ENV, SSH_HOME_ENV, SSH_PROGRAM_ENV } from '../../servers/openssh/config'
 import type { ServiceRuntime } from './link'
+import { copyProgram, inApp, PROGRAM_ARGS, PROGRAM_DIR } from './macProgram'
 import type { ServicePlace } from './place'
 
 /** What the service is given of this process's environment: never a token or a Docket variable of its host's. */
@@ -58,7 +59,31 @@ export function serviceRuntime(o: LaunchOptions): ServiceRuntime | undefined {
     }
   }
   if (place.by === 'unit') return runtime
+  const platform = o.platform ?? process.platform
   const pidFile = join(place.dir, 'service.pid')
+  const copied = platform === 'darwin' && inApp(o.program)
+  const program = (): [string, readonly string[]] => {
+    if (copied) {
+      try {
+        return [copyProgram(place.dir, o.program), PROGRAM_ARGS]
+      } catch (err) {
+        console.log(`[servers] the service runs Docket's own program: ${(err as Error).message}`)
+      }
+    }
+    return [o.program, []]
+  }
+  /** The service that was started last, if it still runs. */
+  const running = (): { pid: number; line: string } | null => {
+    let pid = 0
+    try {
+      pid = Number(readFileSync(pidFile, 'utf8'))
+    } catch {
+      return null
+    }
+    const line = Number.isInteger(pid) && pid > 1 ? commandLine(pid, platform) : ''
+    // not another program that got its number since
+    return line.includes(SERVICE_FLAG) ? { pid, line } : null
+  }
   const launch = (again: boolean): void => {
     mkdirSync(place.dir, { recursive: true, mode: 0o700 })
     const log = join(place.dir, 'service.log')
@@ -71,7 +96,8 @@ export function serviceRuntime(o: LaunchOptions): ServiceRuntime | undefined {
     const out = openSync(log, size > LOG_MAX ? 'w' : 'a', 0o600)
     try {
       // its own process group and no pipe to this one: Docket's end, a crash or an update of its code ends nothing of it
-      const child = spawn(o.program, [...o.args, SERVICE_FLAG], { detached: true, stdio: ['ignore', out, out], env: { ...serviceEnv(o.env ?? process.env, place, o.tree ?? undefined), ...(again ? { [SERVICE_AGAIN_ENV]: '1' } : {}) }, windowsHide: true })
+      const [file, more] = program()
+      const child = spawn(file, [...o.args, SERVICE_FLAG, ...more], { detached: true, stdio: ['ignore', out, out], env: { ...serviceEnv(o.env ?? process.env, place, o.tree ?? undefined), ...(again ? { [SERVICE_AGAIN_ENV]: '1' } : {}) }, windowsHide: true })
       child.on('error', (err) => console.log(`[servers] the service did not start: ${err.message}`))
       // its first start on Windows: it made the key that seals its keys, and ended to have it written down
       child.once('exit', (code) => void (code === SERVICE_AGAIN_EXIT && !again && launch(true)))
@@ -85,32 +111,28 @@ export function serviceRuntime(o: LaunchOptions): ServiceRuntime | undefined {
     ...runtime,
     launch: () => launch(false),
     kill: () => {
-      let pid = 0
+      const service = running()
+      if (!service) return false
       try {
-        pid = Number(readFileSync(pidFile, 'utf8'))
-      } catch {
-        return false
-      }
-      if (!Number.isInteger(pid) || pid < 2 || !isService(pid, o.platform ?? process.platform)) return false
-      try {
-        process.kill(pid, 'SIGTERM')
+        process.kill(service.pid, 'SIGTERM')
         return true
       } catch {
         return false
       }
+    },
+    inTheWay: () => {
+      const line = copied ? running()?.line : undefined
+      return !!line && !line.includes(join(place.dir, PROGRAM_DIR))
     }
   }
 }
 
-/** Whether a pid is still the service and not another program that got its number since. */
-function isService(pid: number, platform: NodeJS.Platform): boolean {
+function commandLine(pid: number, platform: NodeJS.Platform): string {
   try {
-    const line =
-      platform === 'win32'
-        ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: 'utf8', timeout: 10_000, windowsHide: true })
-        : execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], { encoding: 'utf8', timeout: 2_000 })
-    return line.includes(SERVICE_FLAG)
+    return platform === 'win32'
+      ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: 'utf8', timeout: 10_000, windowsHide: true })
+      : execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], { encoding: 'utf8', timeout: 2_000 })
   } catch {
-    return false
+    return ''
   }
 }
