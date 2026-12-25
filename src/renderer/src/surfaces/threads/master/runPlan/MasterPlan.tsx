@@ -68,6 +68,44 @@ export const PlanSlotContext = createContext<PlanSlotFacts | null>(null);
 
 const AT_REST: ReadonlySet<string> = new Set(["idle", "done"]);
 
+type StatesFrom = Pick<PlanBoard, "digests" | "view"> & { stands: readonly Stands[]; statuses: ReturnType<typeof useEnvironmentStatuses>; masterHost: string; masterId: string; held: string | null };
+
+/** The read under `useStates`: it keeps the marks it last gave, so it stands outside the hook. */
+function statesReader({ digests, view, stands, statuses, masterHost, masterId, held }: StatesFrom): () => ReadonlyMap<string, RowMark> {
+  const facts: LayoutFacts = { landed: view.landed, landedAt: view.landedAt, finishedAt: view.finishedAt, blocked: view.blocked, hostIdOf: (slot) => sessionStore.hostIdOf(slot), asks: agentAsks };
+  const drawn = new Map<string, { meta: SessionMeta | null; digest: unknown; mark: RowMark | null }>();
+  let last: ReadonlyMap<string, RowMark> = new Map();
+  const markOf = (thread: Stands, stored: SessionMeta | null, digest: ReturnType<BoardDigests["get"]>): RowMark | null => {
+    const env = thread.host === "here" ? masterHost : (sessionStore.attachedEnvironmentFor(thread.host) ?? thread.host);
+    const reached = env === masterHost ? !held : statuses.get(env)?.transport === "open";
+    const meta = stored && (reached || !thread.status) ? stored : thread.status ? { ...(stored ?? standInMeta({ sessionId: thread.sessionId, environmentId: env, title: thread.title, threadType: thread.threadType }, masterId)), status: thread.status, archived: !!thread.archived } : null;
+    if (!meta) return null;
+    const down = (env === masterHost ? !!held : !reached && !!thread.stale) && !AT_REST.has(meta.status);
+    const { group, state, word, why } = rowStateOf(meta, digest, facts, { down });
+    const finished = group === "landed";
+    return { state, word: finished && thread.landed ? "Landed" : word, ...(why ? { why } : {}), ...(finished ? { finished: true } : {}) };
+  };
+  return (): ReadonlyMap<string, RowMark> => {
+    const next = new Map<string, RowMark>();
+    let same = true;
+    for (const thread of stands) {
+      const meta = sessionStore.metaOf(thread.sessionId);
+      const digest = digests.get(thread.sessionId);
+      const had = drawn.get(thread.sessionId);
+      // A thread that asks through a subagent moves with no row of its own: a live one is judged each time.
+      const settled = had && had.meta === meta && had.digest === digest && had.mark?.finished;
+      const mark = settled ? had.mark : markOf(thread, meta, digest);
+      const kept = had?.mark && mark && had.mark.state === mark.state && had.mark.word === mark.word && had.mark.why === mark.why && had.mark.finished === mark.finished ? had.mark : mark;
+      drawn.set(thread.sessionId, { meta, digest, mark: kept });
+      if (kept) next.set(thread.sessionId, kept);
+      if (last.get(thread.sessionId) !== (kept ?? undefined)) same = false;
+    }
+    if (same && last.size === next.size) return last;
+    last = next;
+    return next;
+  };
+}
+
 /**
  * Each thread that began, as the board says it (rowState.ts): from this window's own row of it, which moves with
  * every push, so a state shows here in the same moment as on the board. A thread this window holds no row of, or only
@@ -78,40 +116,11 @@ function useStates(master: SessionMeta | null, masterHost: string, stands: reado
   const statuses = useEnvironmentStatuses();
   const { digests, view } = board;
   const masterId = master?.id ?? "";
-  const read = useMemo(() => {
-    const facts: LayoutFacts = { landed: view.landed, landedAt: view.landedAt, finishedAt: view.finishedAt, blocked: view.blocked, hostIdOf: (slot) => sessionStore.hostIdOf(slot), asks: agentAsks };
-    const drawn = new Map<string, { meta: SessionMeta | null; digest: unknown; mark: RowMark | null }>();
-    let last: ReadonlyMap<string, RowMark> = new Map();
-    const markOf = (thread: Stands, stored: SessionMeta | null, digest: ReturnType<BoardDigests["get"]>): RowMark | null => {
-      const env = thread.host === "here" ? masterHost : (sessionStore.attachedEnvironmentFor(thread.host) ?? thread.host);
-      const reached = env === masterHost ? !held : statuses.get(env)?.transport === "open";
-      const meta = stored && (reached || !thread.status) ? stored : thread.status ? { ...(stored ?? standInMeta({ sessionId: thread.sessionId, environmentId: env, title: thread.title, threadType: thread.threadType }, masterId)), status: thread.status, archived: !!thread.archived } : null;
-      if (!meta) return null;
-      const down = (env === masterHost ? !!held : !reached && !!thread.stale) && !AT_REST.has(meta.status);
-      const { group, state, word, why } = rowStateOf(meta, digest, facts, { down });
-      const finished = group === "landed";
-      return { state, word: finished && thread.landed ? "Landed" : word, ...(why ? { why } : {}), ...(finished ? { finished: true } : {}) };
-    };
-    return (): ReadonlyMap<string, RowMark> => {
-      const next = new Map<string, RowMark>();
-      let same = true;
-      for (const thread of stands) {
-        const meta = sessionStore.metaOf(thread.sessionId);
-        const digest = digests.get(thread.sessionId);
-        const had = drawn.get(thread.sessionId);
-        // A thread that asks through a subagent moves with no row of its own: a live one is judged each time.
-        const settled = had && had.meta === meta && had.digest === digest && had.mark?.finished;
-        const mark = settled ? had.mark : markOf(thread, meta, digest);
-        const kept = had?.mark && mark && had.mark.state === mark.state && had.mark.word === mark.word && had.mark.why === mark.why && had.mark.finished === mark.finished ? had.mark : mark;
-        drawn.set(thread.sessionId, { meta, digest, mark: kept });
-        if (kept) next.set(thread.sessionId, kept);
-        if (last.get(thread.sessionId) !== (kept ?? undefined)) same = false;
-      }
-      if (same && last.size === next.size) return last;
-      last = next;
-      return next;
-    };
-  }, [stands, digests, view.landed, view.landedAt, view.finishedAt, view.blocked, statuses, masterHost, masterId, held]);
+  const { landed, landedAt, finishedAt, blocked } = view;
+  const read = useMemo(
+    () => statesReader({ digests, view: { landed, landedAt, finishedAt, blocked }, stands, statuses, masterHost, masterId, held }),
+    [stands, digests, landed, landedAt, finishedAt, blocked, statuses, masterHost, masterId, held],
+  );
   const subscribe = useCallback(
     (listener: () => void) => {
       const offs = [sessionStore.onMetaChange(listener), digests.subscribeFacts(listener)];
