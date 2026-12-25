@@ -838,12 +838,11 @@ toolText.ts (a server's words made plain, marked and cut), tools.ts (`followServ
   packet that opens the channel, before anyone listens. The engine reads what ssh2 kept (`hold`, connection.ts).
 - **Tests:** tools.test.ts, over the fake and over real sshds. **Proof with real threads:** agents.live.test.ts, run by
   hand (its head says how), on machines whose logins are shut in a namespace with a home of their own
-  (scripts/servers-agents/machine.sh). On 2026-12-25
-  a Claude thread (Opus 5.6) and a Muse one (Spark 1.3) each did all four on the box, with no `ssh` of their own: found
-  why an app was down and mended its config file (23 s, 92 s); added a server from nothing with a new key, the password
-  typed by him once and in no answer (28 s, 137 s); stopped when he refused a restart (19 s, 43 s); and left a server
-  that is Off alone (15 s, 22 s). Codex and Antigravity take the same list and calls over the same bridge, not tried
-  with a live thread.
+  (scripts/servers-agents/machine.sh). On 2026-12-25 a Claude thread (Opus 5.6) and a Muse one (Spark 1.3) did all
+  four on the box, with no `ssh` of their own: found why an app was down and mended its config file (23 s, 92 s); added
+  a server from nothing with a new key, the password typed by him once and in no answer (28 s, 137 s); stopped when he
+  refused a restart (19 s, 43 s); and left a server that is Off alone (15 s, 22 s). Codex and Antigravity get the same
+  list and calls over the same bridge; no live thread of theirs was tried.
 - Muse's driver showed any tool with a `command` as a shell row; a `server_*` call keeps its name and says its server.
 
 ### 11. Links between servers

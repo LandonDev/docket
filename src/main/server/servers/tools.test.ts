@@ -220,8 +220,7 @@ describe.skipIf(!hasSshd)('on real test servers', () => {
   let call: ReturnType<typeof over>
   const start = async (names: string[], patch?: ServerPatch): Promise<void> => {
     for (const name of names) {
-      // the login is whoever runs the test: its home is this test's own, and every path below is named whole
-      const sshd = await startTestSshd({ config: [`SetEnv HOME=${dir}`] })
+      const sshd = await startTestSshd()
       hosts.push(sshd)
       const s = await rig.add(name, sshd, patch)
       await rig.call('servers.access.set', { of: { at: 'server', id: s.id }, access: 'free' })
@@ -294,7 +293,7 @@ describe.skipIf(!hasSshd)('on real test servers', () => {
     expect(await call('server_terminal', { do: 'type', id, text: 'read -p "Go on? " x; echo "you said $x"', keys: ['enter'], wait: 5 })).toContain('Go on?')
     expect(await call('server_terminal', { do: 'type', id, text: 'yes', keys: ['enter'], wait: 5 })).toContain('you said yes')
     // his own home is not this shell's
-    expect(await call('server_terminal', { do: 'type', id, text: 'echo "at $HOME"', keys: ['enter'], wait: 5 })).toContain(`at ${dir}`)
+    expect(await call('server_terminal', { do: 'type', id, text: 'echo "at $HOME"', keys: ['enter'], wait: 5 })).toContain(`at ${hosts[0].home}`)
     expect(await call('server_terminal', { do: 'type', id, text: 'exit', keys: ['enter'], wait: 5 })).toContain('This terminal has ended')
   }, 30_000)
 })
