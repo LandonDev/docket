@@ -51,6 +51,7 @@ async function side(env: string, o: FakeOptions, deps: Partial<ServersHostDeps>)
     far: { mayServe: () => false, online: () => false, name: (id) => id, call: () => Promise.reject(new Error('no')) },
     threads: {
       root: (id) => (id === 'gone' ? null : id.replace(/\.child$/, '')), barred: (id) => id.startsWith('barred'),
+      jobs: (id) => (id === 'jobbed' ? ['job_a'] : []),
       wake: (id, line) => void out.woke.push(`${id}: ${line}`), raise: (id, line) => void out.raised.push(`${id}: ${line}`), mark: (ids) => void out.marked.push(ids)
     },
     streams: net.streams,
@@ -121,6 +122,16 @@ describe('who asked', () => {
     for (const call of [box.host.agent('t1', 'servers.remove', { id: 'server_c' }), box.host.agent('t1', 'servers.access.set', { of: { at: 'server', id: 'server_a' }, access: 'free' }), box.host.agent('t1', 'servers.waits.decide', { waitId: 'w', allow: true })])
       await expect(call).rejects.toMatchObject({ code: 'his-press' })
     for (const id of ['barred1', 'gone']) await expect(box.host.agent(id, 'servers.state', {})).rejects.toMatchObject({ code: 'refused' })
+  })
+
+  it('keeps a server to the jobs he picked: a thread of no such job neither sees nor uses it, here or from another computer', async () => {
+    await me(box, 'servers.jobs.set', { of: { at: 'server', id: 'server_c' }, jobs: ['job_a'] })
+    const names = async (s: Side, id: string): Promise<string[]> => ((await s.host.agent(id, 'servers.state', {})) as { done: ServersState }).done.servers.map((x) => x.name)
+    expect(await names(box, 't1')).not.toContain('staging')
+    await expect(box.host.agent('t1', 'servers.run', { serverId: 'server_c', command: 'id' })).rejects.toMatchObject({ code: 'agents-off' })
+    expect(await names(box, 'jobbed')).toContain('staging')
+    expect(await names(mac, 'jobbed')).toContain('staging')
+    expect(await names(mac, 't1')).not.toContain('staging')
   })
 
   it('shows a thread no server that is Off, and no other thread’s commands', async () => {

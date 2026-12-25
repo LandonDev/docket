@@ -35,7 +35,8 @@ const cells = z.object({ cols: z.number().int().min(2).max(1000), rows: z.number
 export const ServerActorSchema = z.discriminatedUnion('who', [
   /** `via`: how the press was proved (hisPress.ts): `window`, `key:<id>`, `operator`; null for a call that needs no proof */
   z.object({ who: z.literal('owner'), via: z.string().max(200).nullable() }),
-  z.object({ who: z.literal('agent'), sessionId: z.string().min(1).max(200) }),
+  /** `jobs`: the jobs whose things the thread has now, by workspace id, as its computer says; a server kept to some jobs is judged by it */
+  z.object({ who: z.literal('agent'), sessionId: z.string().min(1).max(200), jobs: z.array(z.string().max(200)).max(50).optional() }),
   z.object({ who: z.literal('service') })
 ])
 export type ServerActor = z.infer<typeof ServerActorSchema>
@@ -63,7 +64,10 @@ export const ServerUserSchema = z
   .regex(/^[^\s@:/\\'"`$-][^\s@:/\\'"`$]*$/, 'a login name')
 const port = z.number().int().min(1).max(65535)
 
-export const ServerGroupSchema = z.object({ id, name, access: ServerAccessSchema.nullable(), position: count })
+/** The jobs whose threads may see a server, by workspace id; null is every thread (on a server: as its group has it). */
+const jobs = z.array(z.string().min(1).max(200)).min(1).max(200).nullable()
+
+export const ServerGroupSchema = z.object({ id, name, access: ServerAccessSchema.nullable(), jobs: jobs.optional(), position: count })
 export type ServerGroup = z.infer<typeof ServerGroupSchema>
 
 /** How Docket signs in: a key by id, a password the service keeps, or the system's OpenSSH (hardware keys, certificates). */
@@ -90,6 +94,7 @@ export const ServerSchema = z.object({
   groupId: id.nullable(),
   /** null: its group's, else Ask */
   access: ServerAccessSchema.nullable(),
+  jobs: jobs.optional(),
   /** the computer whose service holds the connection; null is home (the box, or this computer with no box) */
   reachFrom: env.nullable(),
   /** reached through another server (OpenSSH's ProxyJump) */
@@ -235,6 +240,13 @@ export const ServerWaitSchema = z.object({
 })
 export type ServerWait = z.infer<typeof ServerWaitSchema>
 
+/**
+ * His Allow for this thread: its acts on this server run without a wait while the server is on Ask. It goes when he
+ * ends it, when access is set there again, and when the server is removed or pointed elsewhere.
+ */
+export const ServerPassSchema = z.object({ id, sessionId: z.string().min(1).max(200), serverId: id, at })
+export type ServerPass = z.infer<typeof ServerPassSchema>
+
 export const ServerFileSchema = z.object({
   name: z.string().min(1).max(1024),
   kind: z.enum(['file', 'folder', 'link', 'other']),
@@ -350,6 +362,7 @@ export const ServersStateSchema = z.object({
   /** the newest RUNS_KEPT */
   runs: z.array(ServerRunSchema),
   waits: z.array(ServerWaitSchema),
+  passes: z.array(ServerPassSchema),
   /** live ones, and the ended ones he has not cleared */
   transfers: z.array(ServerTransferSchema),
   web: z.array(ServerWebSchema)
@@ -367,6 +380,7 @@ export const emptyServersState = (service: ServersServiceState): ServersState =>
   terminals: [],
   runs: [],
   waits: [],
+  passes: [],
   transfers: [],
   web: []
 })
@@ -439,6 +453,8 @@ export const ServersRequestSchemas = [
   request('servers.disconnect', z.object({ id })),
   /** → null. null follows the group (a server) or is Ask (a group). Raising it is his press; lowering it anyone's */
   request('servers.access.set', z.object({ of: z.discriminatedUnion('at', [z.object({ at: z.literal('server'), id }), z.object({ at: z.literal('group'), id })]), access: ServerAccessSchema.nullable() })),
+  /** → null: which jobs' threads may see a server or a group's; null is every one (a server: as its group). His press */
+  request('servers.jobs.set', z.object({ of: z.discriminatedUnion('at', [z.object({ at: z.literal('server'), id }), z.object({ at: z.literal('group'), id })]), jobs })),
   /** → ServerHostKey: `fingerprint` is the one he saw, so another change in between is refused. His press */
   request('servers.hostKey.accept', z.object({ serverId: id, fingerprint: z.string().min(1).max(100) })),
   /**
@@ -490,8 +506,10 @@ export const ServersRequestSchemas = [
   request('servers.run.output', z.object({ runId: id, after: count.optional(), waitMs: z.number().int().min(0).max(30_000).optional(), only: z.enum(['out', 'err']).optional() })),
   /** → ServerRun */
   request('servers.run.stop', z.object({ runId: id })),
-  /** → null: his answer to an agent's act that waits. His press; Away answers none */
-  request('servers.waits.decide', z.object({ waitId: id, allow: z.boolean() })),
+  /** → null: his answer to an agent's act that waits. `thread`: with an allow, a pass for that thread on every server it touches. His press; Away answers none */
+  request('servers.waits.decide', z.object({ waitId: id, allow: z.boolean(), thread: z.boolean().optional() })),
+  /** → null: a pass ends, and that thread waits there again */
+  request('servers.pass.end', z.object({ id })),
 
   // files
   /** → FileList, the folder's real path with it */
@@ -543,8 +561,8 @@ export const ServersRequestSchemas = [
   request('servers.import.read', z.object({ env: env.nullable() })),
   /** → { servers: Server[] }: the rows he picked; `withKeys` copies the key files they name into the service. His press */
   request('servers.import.take', z.object({ env: env.nullable(), hosts: z.array(ServerHostSchema).min(1).max(500), withKeys: z.boolean() })),
-  /** → RecordPage, newest first */
-  request('servers.record', z.object({ serverId: id.optional(), before: count.optional(), limit: z.number().int().min(1).max(500).optional() })),
+  /** → RecordPage, newest first. `env`: the record of the computer a server is reached from, each service keeping its own; `find`: words in what was done */
+  request('servers.record', z.object({ serverId: id.optional(), sessionId: sessionId.optional(), find: z.string().trim().min(1).max(200).optional(), env: env.nullable().optional(), before: count.optional(), limit: z.number().int().min(1).max(500).optional() })),
 
   // the bridge of a harness with no in-process tools (scripts/app-mcp-bridge.mjs); its calls carry the thread's `appToken`
   /** → { tools }: what this thread is listed */
@@ -561,7 +579,7 @@ export const ServersRequestSchemas = [
       /** → { up }: a copy of the service there needs a file of home's, or of another computer: it dials home, and has the file on that stream */
       z.object({ op: z.literal('file'), ask: FileAskSchema }),
       /** → ServiceAnswer: a thread of that computer asks home, as that thread. No press travels this way */
-      z.object({ op: z.literal('call'), method: z.string().max(60), params: z.unknown(), sessionId: z.string().min(1).max(100) })
+      z.object({ op: z.literal('call'), method: z.string().max(60), params: z.unknown(), sessionId: z.string().min(1).max(100), jobs: z.array(z.string().max(200)).max(50).optional() })
     ])
   )
 ] as const
@@ -585,6 +603,7 @@ export const SERVERS_CAPS = {
   'servers.test': 'approve',
   'servers.disconnect': 'approve',
   'servers.access.set': 'approve',
+  'servers.jobs.set': 'approve',
   'servers.hostKey.accept': 'approve',
   'servers.secret.set': 'approve',
   'servers.keys.make': 'approve',
@@ -606,6 +625,7 @@ export const SERVERS_CAPS = {
   'servers.run.output': 'approve',
   'servers.run.stop': 'approve',
   'servers.waits.decide': 'approve',
+  'servers.pass.end': 'approve',
   'servers.files.list': 'approve',
   'servers.files.stat': 'approve',
   'servers.files.find': 'approve',
@@ -631,11 +651,13 @@ export const SERVERS_HIS_PRESS: ReadonlySet<ServersMethod> = new Set([
   'servers.service.restart',
   'servers.remove',
   'servers.group.remove',
+  'servers.jobs.set',
   'servers.hostKey.accept',
   'servers.secret.set',
   'servers.keys.import',
   'servers.keys.remove',
   'servers.waits.decide',
+  'servers.pass.end',
   'servers.import.read',
   'servers.import.take'
 ] satisfies ServersMethod[])
@@ -716,6 +738,7 @@ export const SERVERS_ANSWERS = {
   'servers.test': ServerTestSchema,
   'servers.disconnect': nothing,
   'servers.access.set': nothing,
+  'servers.jobs.set': nothing,
   'servers.hostKey.accept': ServerHostKeySchema,
   'servers.secret.set': nothing,
   'servers.keys.make': ServerKeySchema,
@@ -737,6 +760,7 @@ export const SERVERS_ANSWERS = {
   'servers.run.output': RunOutputSchema,
   'servers.run.stop': ServerRunSchema,
   'servers.waits.decide': nothing,
+  'servers.pass.end': nothing,
   'servers.files.list': FileListSchema,
   'servers.files.stat': FileStatSchema,
   'servers.files.find': FileFoundSchema,

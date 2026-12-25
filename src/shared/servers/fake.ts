@@ -20,7 +20,7 @@ import {
   type ServerWait,
   type TransferPlace
 } from '../contract-servers'
-import { accessOf, afterMove, judge, movesServer } from './rules'
+import { accessFor, accessOf, afterMove, jobsOf, judge, movesServer, passesAfter } from './rules'
 import { SERVICE_FEATURES, SERVICE_PROTOCOL, SERVICE_PROTOCOL_MIN, type MirrorRows, type ServerStream, type ServersService, type ServiceAnswer, type ServiceCall, type ServicePush, type ServiceStreamAsk, type ServiceWelcome, type StreamGrant } from './service'
 import type { StreamFrame, StreamKind } from './wire'
 import { ServersError, type ServersErrorCode } from './words'
@@ -132,7 +132,7 @@ export class FakeServers implements ServersService {
   private readonly shells = new Map<string, FakeShell>()
   private readonly output = new Map<string, { text: string; dropped: number }>()
   private readonly tickets = new Map<string, { stream: string; make: () => ServerStream }>()
-  private readonly waiting = new Map<string, () => Promise<unknown>>()
+  private readonly waiting = new Map<string, { call: ServiceCall; run: () => Promise<unknown> }>()
   private readonly failing = new Map<string, ServersErrorCode>()
   private readonly fileAsks = new Map<string, (near: ServerStream) => void>()
   private held: { release: Promise<void>; go: () => void } | null = null
@@ -212,7 +212,7 @@ export class FakeServers implements ServersService {
     if (judged.verdict === 'run') return { done: await this.run(asked) }
     // An agent's act on Ask: it stays until he decides, whatever becomes of the call.
     const wait: ServerWait = { id: this.id('wait'), act: judged.act, serverIds: judged.serverIds, exactly: judged.exactly, sessionId: (call.by as { sessionId: string }).sessionId, askedAt: this.now() }
-    this.waiting.set(wait.id, () => this.run(asked))
+    this.waiting.set(wait.id, { call: asked as ServiceCall, run: () => this.run(asked) })
     if (asked.method === 'servers.run') this.put({ runs: [...this.rows.runs, this.newRun(asked.params as ServersParams<'servers.run'>, call.by, wait.id)] })
     this.put({ waits: [...this.rows.waits, wait] })
     this.note(asked, 'asked')
@@ -322,6 +322,12 @@ export class FakeServers implements ServersService {
     return row
   }
 
+  private setAt(of: { at: 'server' | 'group'; id: string }, patch: Pick<Partial<Server>, 'access' | 'jobs'>): null {
+    if (of.at === 'server') this.server(of.id)
+    this.change<Server>(of.at === 'server' ? 'servers' : 'groups', of.id, patch)
+    this.put({ passes: passesAfter(of, this.rows) })
+    return null
+  }
   private folder(disk: Disk, path: string): void {
     if (path !== '/') this.folder(disk, parentOf(path))
     if (!disk.has(path)) disk.set(path, { kind: 'folder', bytes: new Uint8Array(), mode: 0o755, modifiedAt: this.now() })
@@ -568,7 +574,7 @@ export class FakeServers implements ServersService {
       return group
     },
     'servers.group.remove': ({ id }) => {
-      this.put({ groups: this.rows.groups.filter((g) => g.id !== id), servers: this.rows.servers.map((s) => (s.groupId === id ? { ...s, access: accessOf(s, this.rows.groups), groupId: null } : s)) })
+      this.put({ groups: this.rows.groups.filter((g) => g.id !== id), servers: this.rows.servers.map((s) => (s.groupId === id ? { ...s, access: accessOf(s, this.rows.groups), jobs: jobsOf(s, this.rows.groups) as Server['jobs'], groupId: null } : s)) })
       return null
     },
     'servers.test': ({ id }) => {
@@ -590,13 +596,8 @@ export class FakeServers implements ServersService {
       this.live(id, 'idle')
       return null
     },
-    'servers.access.set': ({ of, access }) => {
-      if (of.at === 'server') {
-        this.server(of.id)
-        this.change<Server>('servers', of.id, { access })
-      } else this.change<ServerGroup>('groups', of.id, { access })
-      return null
-    },
+    'servers.access.set': ({ of, access }) => this.setAt(of, { access }),
+    'servers.jobs.set': ({ of, jobs }) => this.setAt(of, { jobs }),
     'servers.hostKey.accept': ({ serverId, fingerprint }) => {
       const row = this.rows.hostKeys.find((k) => k.serverId === serverId)
       if (row?.changed?.fingerprint !== fingerprint) throw new ServersError('changed-since', { what: 'Its identity', on: this.server(serverId).name })
@@ -733,20 +734,26 @@ export class FakeServers implements ServersService {
       if (!run) throw new ServersError('not-found', { what: 'such command' })
       return run.endedAt ? run : this.change<ServerRun>('runs', runId, { state: 'stopped', endedAt: this.now() })
     },
-    'servers.waits.decide': async ({ waitId, allow }) => {
+    'servers.pass.end': ({ id }) => {
+      this.put({ passes: this.rows.passes.filter((p) => p.id !== id) })
+      return null
+    },
+    'servers.waits.decide': async ({ waitId, allow, thread }, by) => {
       const wait = this.rows.waits.find((w) => w.id === waitId)
       const act = this.waiting.get(waitId)
       if (!wait || !act) throw new ServersError('not-found', { what: 'such request' })
       this.waiting.delete(waitId)
       this.put({ waits: this.rows.waits.filter((w) => w.id !== waitId) })
-      const shut = wait.serverIds.map((id) => this.rows.servers.find((s) => s.id === id)).find((s) => !s || accessOf(s, this.rows.groups) === 'off')
+      const shut = wait.serverIds.map((id) => this.rows.servers.find((s) => s.id === id)).find((s) => !s || accessFor(act.call.by, s, this.rows.groups) === 'off')
       let error: string | null = null
       let result: unknown = null
       if (!allow) error = new ServersError('refused', { on: this.rows.servers.find((s) => s.id === wait.serverIds[0])?.name }).message
       else if (shut !== undefined) error = new ServersError('agents-off', { on: shut?.name }).message
       else {
         try {
-          result = await act()
+          if (thread) this.put({ passes: [...this.rows.passes, ...wait.serverIds.map((serverId) => ({ id: this.id('pass'), sessionId: wait.sessionId, serverId, at: this.now() }))] })
+          result = await act.run()
+          if (thread) for (const w of this.rows.waits) if (w.sessionId === wait.sessionId && judge(this.waiting.get(w.id)!.call, this.rows).verdict === 'run') await this.handlers['servers.waits.decide']({ waitId: w.id, allow: true }, by)
         } catch (err) {
           error = (err as Error).message
         }
@@ -865,8 +872,8 @@ export class FakeServers implements ServersService {
     },
     'servers.import.read': () => ({ hosts: [{ configHost: 'old-box', host: '10.0.0.9', port: 22, user: 'root', via: null, keyFiles: ['~/.ssh/id_ed25519'], needsOpenssh: false, have: null }] }),
     'servers.import.take': ({ hosts }, by) => ({ servers: hosts.map((h) => this.handlers['servers.save']({ patch: { name: h, host: h, user: 'root' } }, by) as Server) }),
-    'servers.record': ({ serverId, before, limit }) => {
-      const rows = this.record.filter((r) => (!serverId || r.serverId === serverId) && (before === undefined || r.seq < before)).reverse()
+    'servers.record': ({ serverId, sessionId, find, before, limit }) => {
+      const rows = this.record.filter((r) => (!serverId || r.serverId === serverId) && (!sessionId || (r.by.who === 'agent' && r.by.sessionId === sessionId)) && (!find || r.what.toLowerCase().includes(find.toLowerCase())) && (before === undefined || r.seq < before)).reverse()
       return { rows: rows.slice(0, limit ?? 100), more: rows.length > (limit ?? 100) }
     }
   }

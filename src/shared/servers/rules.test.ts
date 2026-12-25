@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyServersState, type Server, type ServerActor, type ServerGroup, type ServersState } from '../contract-servers'
-import { accessChanges, accessOf, afterMove, exactly, hopsOf, judge, movesServer, needsHisPress, setupRefusal, verdictOf, verdictOver } from './rules'
+import { accessChanges, accessFor, accessOf, afterMove, exactly, hopsOf, judge, movesServer, needsHisPress, passesAfter, setupRefusal, verdictOf, verdictOver } from './rules'
 
 const owner: ServerActor = { who: 'owner', via: 'window' }
 const agent: ServerActor = { who: 'agent', sessionId: 't1' }
@@ -99,6 +99,24 @@ describe('the one decision on a call', () => {
     expect(run('s1')).toEqual({ verdict: 'wait', act: 'run', serverIds: ['s1'], exactly: 'cd /srv\nuptime' })
     expect(run('s2').verdict).toBe('run')
     expect(run('s3')).toMatchObject({ verdict: 'refuse', error: { code: 'agents-off' } })
+  })
+
+  it('lets a thread he allowed on a server act there, on that server alone, and never past Off', () => {
+    const run = (serverId: string, sessionId = 't1') => judge({ method: 'servers.run', params: { serverId, command: 'ls' }, by: { who: 'agent', sessionId } }, { ...state, passes: ['s1', 's3'].map((id) => ({ id: `p-${id}`, sessionId: 't1', serverId: id, at: 1 })) }).verdict
+    expect([run('s1'), run('s1', 't2'), run('s3')]).toEqual(['run', 'wait', 'refuse'])
+    expect(passesAfter({ at: 'server', id: 's1' }, { servers: state.servers, passes: [{ id: 'p', sessionId: 't1', serverId: 's1', at: 1 }] })).toEqual([])
+  })
+
+  it('keeps a server from the threads of every job but the ones he picked, its group first', () => {
+    const by = (jobs?: string[]): ServerActor => ({ who: 'agent', sessionId: 't1', jobs })
+    const kept = groups.map((g) => ({ ...g, jobs: ['job_a'] }))
+    expect(accessFor(by(['job_a', 'x']), server({ groupId: 'open' }), kept)).toBe('free')
+    expect([by([]), by(), by(['job_b'])].map((b) => accessFor(b, server({ groupId: 'open' }), kept))).toEqual(['off', 'off', 'off'])
+    expect(accessFor(by(['job_b']), server({ groupId: 'open', jobs: ['job_b'] }), kept)).toBe('free')
+    expect(accessFor(owner, server({ groupId: 'open' }), kept)).toBe('free')
+    expect(judge({ method: 'servers.jobs.set', params: { of: { at: 'server', id: 's1' }, jobs: null }, by: agent }, state).verdict).toBe('refuse')
+    // out of a group kept to one job is a raise too
+    expect(setupRefusal(agent, server({ groupId: 'open' }), { groupId: null }, kept)).toMatch(/more jobs/)
   })
 
   it('refuses a server reached through one that is Off, and ends a loop of hops', () => {

@@ -3,7 +3,7 @@ import type { ServerTransfer, TransferPlace } from '@shared/contract-servers'
 import type { FarEntry } from '@shared/servers/service'
 import type { FileSeen } from '@shared/servers/wire'
 import { ServersError } from '@shared/servers/words'
-import { accessOf } from '@shared/servers/rules'
+import { accessFor } from '@shared/servers/rules'
 import type { ServiceCtx, StraightWay } from '../parts'
 import { ComputerSide, type HostAsks } from './computerSide'
 import { shLine } from './far'
@@ -163,7 +163,7 @@ export class Copy {
     for (const id of new Set([...this.t.from, this.t.to].flatMap((p) => (p.at === 'server' ? [p.serverId] : [])))) {
       const s = servers.find((x) => x.id === id)
       if (!s) throw new ServersError('not-found', { what: 'such server' })
-      if (judged && this.t.by.who === 'agent' && accessOf(s, groups) === 'off') throw new ServersError('agents-off', { on: s.name })
+      if (judged && this.t.by.who === 'agent' && accessFor(this.t.by, s, groups) === 'off') throw new ServersError('agents-off', { on: s.name })
       if (!plans.sameMachine(this.t.id, s)) throw new ServersError('failed', { what: 'The copy', detail: `${s.name} points at another machine now. Start it again` })
     }
   }

@@ -1,5 +1,5 @@
-import type { Server, ServersMethod, ServersParams, ServersState, TransferPlace } from '@shared/contract-servers'
-import { accessOf, touched } from '@shared/servers/rules'
+import type { Server, ServerActor, ServersMethod, ServersParams, ServersState, TransferPlace } from '@shared/contract-servers'
+import { accessFor, accessOf, jobsOf, touched } from '@shared/servers/rules'
 import type { MirrorRows } from '@shared/servers/service'
 import { ServersError } from '@shared/servers/words'
 
@@ -17,9 +17,9 @@ export interface FarView {
 }
 export type Lists = Omit<ServersState, 'rev' | 'service'>
 export type ListName = keyof Lists
-export const LISTS: readonly ListName[] = ['groups', 'servers', 'live', 'keys', 'hostKeys', 'pairs', 'terminals', 'runs', 'waits', 'transfers', 'web']
+export const LISTS: readonly ListName[] = ['groups', 'servers', 'live', 'keys', 'hostKeys', 'pairs', 'terminals', 'runs', 'waits', 'passes', 'transfers', 'web']
 /** Lists that are one service's after another's. */
-type Plain = 'pairs' | 'hostKeys' | 'terminals' | 'runs' | 'waits' | 'transfers' | 'web'
+type Plain = 'pairs' | 'hostKeys' | 'terminals' | 'runs' | 'waits' | 'passes' | 'transfers' | 'web'
 
 /** One list, joined. */
 export function joinList<K extends ListName>(name: K, home: ServersState, far: ReadonlyMap<string, FarView>): Lists[K] {
@@ -45,7 +45,7 @@ export const joinLists = (home: ServersState, far: ReadonlyMap<string, FarView>)
 
 /** The rows a computer is sent: the servers reached from it, each with the access it has at home. */
 export const rowsFor = (env: string, home: ServersState): MirrorRows => ({
-  servers: home.servers.filter((s) => s.reachFrom === env).map((s) => ({ ...s, access: accessOf(s, home.groups), groupId: null })),
+  servers: home.servers.filter((s) => s.reachFrom === env).map((s) => ({ ...s, access: accessOf(s, home.groups), jobs: jobsOf(s, home.groups) as Server['jobs'], groupId: null })),
   groups: []
 })
 
@@ -75,9 +75,15 @@ export function whereOf(method: ServersMethod, params: unknown, state: ServersSt
     case 'servers.group.save':
     case 'servers.group.remove':
     case 'servers.access.set':
+    case 'servers.jobs.set':
       return null
     case 'servers.waits.decide':
       return [...far].find(([, v]) => v.state?.waits.some((w) => w.id === p.waitId))?.[0] ?? null
+    case 'servers.pass.end':
+      return [...far].find(([, v]) => v.state?.passes.some((x) => x.id === p.id))?.[0] ?? null
+    case 'servers.record':
+      if (p.env !== undefined) return p.env
+      break
     case 'servers.secret.set': {
       const { of } = params as ServersParams<'servers.secret.set'>
       return of.at === 'server' ? server(of.id) : key(of.id)
@@ -108,8 +114,9 @@ export const placesHere = (params: ServersParams<'servers.transfers.start'>, env
 }
 
 /** What an agent is shown of the state: no server that is Off to it, and of what runs and waits its own thread's alone. */
-export function agentView(state: ServersState, sessionId: string): ServersState {
-  const servers = state.servers.filter((s) => accessOf(s, state.groups) !== 'off')
+export function agentView(state: ServersState, by: Extract<ServerActor, { who: 'agent' }>): ServersState {
+  const { sessionId } = by
+  const servers = state.servers.filter((s) => accessFor(by, s, state.groups) !== 'off')
   const seen = new Set(servers.map((s) => s.id))
   const mine = <T extends { sessionId: string | null }>(rows: readonly T[]): T[] => rows.filter((r) => r.sessionId === sessionId)
   const on = <T extends { serverId: string }>(rows: readonly T[]): T[] => rows.filter((r) => seen.has(r.serverId))
@@ -123,6 +130,7 @@ export function agentView(state: ServersState, sessionId: string): ServersState 
     terminals: mine(state.terminals),
     runs: mine(state.runs),
     waits: mine(state.waits),
+    passes: mine(state.passes),
     web: mine(state.web),
     transfers: state.transfers.filter((t) => t.by.who === 'agent' && t.by.sessionId === sessionId)
   }

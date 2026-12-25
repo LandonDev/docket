@@ -13,11 +13,13 @@ export const enginePart: ServicePart = {
     'servers.test',
     'servers.disconnect',
     'servers.access.set',
+    'servers.jobs.set',
     'servers.hostKey.accept',
     'servers.run',
     'servers.run.output',
     'servers.run.stop',
     'servers.waits.decide',
+    'servers.pass.end',
     'servers.record'
   ],
   handlers: listHandlers

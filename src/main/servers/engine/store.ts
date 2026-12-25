@@ -11,7 +11,7 @@ import type { ServiceCall } from '@shared/servers/service'
  */
 
 /** Every list of the state but `live`, which is about connections of this run, and the two whose parts keep tables of their own: `keys` and `terminals`. */
-export const KEPT_LISTS = ['groups', 'servers', 'hostKeys', 'pairs', 'runs', 'waits', 'transfers', 'web'] as const
+export const KEPT_LISTS = ['groups', 'servers', 'hostKeys', 'pairs', 'runs', 'waits', 'passes', 'transfers', 'web'] as const
 type KeptList = (typeof KEPT_LISTS)[number]
 type Lists = Pick<ServersState, KeptList>
 type Row = { id?: string; serverId?: string }
@@ -133,11 +133,11 @@ export class Store {
     const { lastInsertRowid } = this.db.prepare('INSERT INTO record (at, by, act, server_id, what, outcome) VALUES (?, ?, ?, ?, ?, ?)').run(row.at, JSON.stringify(row.by), row.act, row.serverId, what, row.outcome)
     if (Number(lastInsertRowid) % 1000 === 0) this.db.prepare('DELETE FROM record WHERE seq <= ?').run(Number(lastInsertRowid) - RECORD_KEPT)
   }
-  /** Newest first. `sessionId`: that thread's own acts alone. */
-  record(o: { serverId?: string; before?: number; limit: number; sessionId?: string }): { rows: ServerRecord[]; more: boolean } {
+  /** Newest first. `sessionId`: that thread's own acts alone; `find`: words in what was done, in any case. */
+  record(o: { serverId?: string; before?: number; limit: number; sessionId?: string; find?: string }): { rows: ServerRecord[]; more: boolean } {
     const rows = this.db
-      .prepare(`SELECT * FROM record WHERE seq < ? ${o.serverId ? 'AND server_id = ?' : ''} ${o.sessionId ? "AND json_extract(by, '$.sessionId') = ?" : ''} ORDER BY seq DESC LIMIT ?`)
-      .all(...[o.before ?? Number.MAX_SAFE_INTEGER, ...(o.serverId ? [o.serverId] : []), ...(o.sessionId ? [o.sessionId] : []), o.limit + 1]) as { seq: number; at: number; by: string; act: string; server_id: string | null; what: string; outcome: ServerRecord['outcome'] }[]
+      .prepare(`SELECT * FROM record WHERE seq < ? ${o.serverId ? 'AND server_id = ?' : ''} ${o.sessionId ? "AND json_extract(by, '$.sessionId') = ?" : ''} ${o.find ? "AND what LIKE ? ESCAPE '!'" : ''} ORDER BY seq DESC LIMIT ?`)
+      .all(...[o.before ?? Number.MAX_SAFE_INTEGER, ...(o.serverId ? [o.serverId] : []), ...(o.sessionId ? [o.sessionId] : []), ...(o.find ? [`%${o.find.replace(/[!%_]/g, '!$&')}%`] : []), o.limit + 1]) as { seq: number; at: number; by: string; act: string; server_id: string | null; what: string; outcome: ServerRecord['outcome'] }[]
     return { rows: rows.slice(0, o.limit).map((r) => ({ seq: r.seq, at: r.at, by: JSON.parse(r.by), act: r.act, serverId: r.server_id, what: r.what, outcome: r.outcome })), more: rows.length > o.limit }
   }
 

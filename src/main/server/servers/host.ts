@@ -83,6 +83,8 @@ export interface ServersHostDeps {
     root(sessionId: string): string | null
     /** a thread that may use no server (threads.ts) */
     barred(sessionId: string): boolean
+    /** the jobs whose things it has now, by workspace id: a server may be kept to some */
+    jobs?(sessionId: string): string[]
     /** one line that starts its next turn */
     wake(sessionId: string, line: string): void
     /** he is told that an act waits */
@@ -421,26 +423,27 @@ export class ServersHost {
     const root = this.deps.threads.root(sessionId)
     if (!root || this.deps.threads.barred(sessionId)) throw new ServersError('refused', {}, 'This thread may not use servers.')
     const home = this.deps.home()
-    if (!home) return this.asAgent(root, method, params)
+    const jobs = this.deps.threads.jobs?.(root) ?? []
+    if (!home) return this.asAgent({ who: 'agent', sessionId: root, jobs }, method, params)
     if (!home.request) throw new ServersError('unreachable', { on: home.name, detail: 'its link is down' })
     try {
-      return (await home.request('peer.servers', { op: 'call', method, params, sessionId: root })) as ServiceAnswer<M>
+      return (await home.request('peer.servers', { op: 'call', method, params, sessionId: root, jobs })) as ServiceAnswer<M>
     } catch (err) {
       throw farError(err, home.name)
     }
   }
 
-  private async asAgent<M extends ServersMethod>(sessionId: string, method: M, params: ServersParams<M>): Promise<ServiceAnswer<M>> {
+  private async asAgent<M extends ServersMethod>(by: Extract<ServerActor, { who: 'agent' }>, method: M, params: ServersParams<M>): Promise<ServiceAnswer<M>> {
     if (method === 'servers.state') {
       await this.link.need()
-      return { done: agentView(this.state(), sessionId) as ServersAnswer<M> }
+      return { done: agentView(this.state(), by) as ServersAnswer<M> }
     }
     // his own presses never leave this host as a thread's; the service refuses them again
     if (method === 'servers.terminal.attach' || needsHisPress(method, params, this.state())) throw new ServersError('his-press')
     // whose thread it is comes from who asked, never from what it says
     const rest = { ...params } as { sessionId?: string }
     delete rest.sessionId
-    return this.route(method, rest as ServersParams<M>, { who: 'agent', sessionId }, false)
+    return this.route(method, rest as ServersParams<M>, by, false)
   }
 
   private async route<M extends ServersMethod>(method: M, given: ServersParams<M>, by: ServerActor, wide: boolean): Promise<ServiceAnswer<M>> {
@@ -452,8 +455,9 @@ export class ServersHost {
   }
   /** Home by its own id is home: the rows say null. */
   private named<M extends ServersMethod>(method: M, params: ServersParams<M>): ServersParams<M> {
-    const p = params as { heldAt?: string | null; patch?: { reachFrom?: string | null } }
+    const p = params as { heldAt?: string | null; env?: string | null; patch?: { reachFrom?: string | null } }
     if ((method === 'servers.keys.make' || method === 'servers.keys.import') && p.heldAt === this.deps.env) return { ...p, heldAt: null } as ServersParams<M>
+    if (method === 'servers.record' && p.env === this.deps.env) return { ...p, env: null } as ServersParams<M>
     if (method === 'servers.save' && p.patch?.reachFrom === this.deps.env) return { ...p, patch: { ...p.patch, reachFrom: null } } as ServersParams<M>
     return params
   }
@@ -591,7 +595,7 @@ export class ServersHost {
     if (this.deps.home() || !this.deps.far.mayServe(from)) throw new ServersError('refused', {}, 'Servers is not kept here for that computer.')
     if (params.op === 'call') {
       const read = requestOf(params.method, params.params)
-      return this.asAgent(farThread(from, params.sessionId), read.method, read.params as never)
+      return this.asAgent({ who: 'agent', sessionId: farThread(from, params.sessionId), jobs: params.jobs ?? [] }, read.method, read.params as never)
     }
     const view = this.far.get(from)
     if (params.op === 'file') {

@@ -1,4 +1,4 @@
-import type { Server, ServerAccess, ServerAct, ServerActor, ServerGroup, ServerPatch, ServersMethod, ServersParams, ServersState, TransferPlace } from '../contract-servers'
+import type { Server, ServerAccess, ServerAct, ServerActor, ServerGroup, ServerPass, ServerPatch, ServersMethod, ServersParams, ServersState, TransferPlace } from '../contract-servers'
 import { SERVERS_HIS_PRESS } from '../contract-servers'
 import { ServersError } from './words'
 
@@ -11,6 +11,20 @@ import { ServersError } from './words'
 export function accessOf(server: Pick<Server, 'access' | 'groupId'>, groups: readonly Pick<ServerGroup, 'id' | 'access'>[]): ServerAccess {
   return server.access ?? groups.find((g) => g.id === server.groupId)?.access ?? 'ask'
 }
+
+/** The jobs whose threads may see a server: its own word, else its group's; null is every thread. */
+export function jobsOf(server: Pick<Server, 'jobs' | 'groupId'>, groups: readonly Pick<ServerGroup, 'id' | 'jobs'>[]): readonly string[] | null {
+  return server.jobs ?? groups.find((g) => g.id === server.groupId)?.jobs ?? null
+}
+
+/** What this caller may do there: a thread of none of the jobs a server is kept to finds it Off, as if it were not there. */
+export function accessFor(by: ServerActor, server: Pick<Server, 'access' | 'jobs' | 'groupId'>, groups: readonly ServerGroup[]): ServerAccess {
+  const jobs = by.who === 'agent' ? jobsOf(server, groups) : null
+  return jobs && !(by.who === 'agent' && by.jobs?.some((id) => jobs.includes(id))) ? 'off' : accessOf(server, groups)
+}
+
+/** Whether he allowed this thread on a server until he says otherwise (`ServerPass`). */
+export const passFor = (by: ServerActor, serverId: string, passes: readonly ServerPass[]): boolean => by.who === 'agent' && passes.some((p) => p.sessionId === by.sessionId && p.serverId === serverId)
 
 const RANK: Record<ServerAccess, number> = { off: 0, ask: 1, free: 2 }
 /** Whether `to` lets agents do more than `from`: his press alone. */
@@ -49,6 +63,7 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.test': 'look',
   'servers.disconnect': 'look',
   'servers.access.set': 'setup',
+  'servers.jobs.set': 'own',
   'servers.hostKey.accept': 'own',
   'servers.secret.set': 'own',
   'servers.keys.make': 'setup',
@@ -71,6 +86,7 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.run.output': 'look',
   'servers.run.stop': 'look',
   'servers.waits.decide': 'own',
+  'servers.pass.end': 'own',
   'servers.files.list': 'look',
   'servers.files.stat': 'look',
   'servers.files.find': 'look',
@@ -112,6 +128,9 @@ export const movesServer = (before: Server, patch: ServerPatch): boolean => POIN
 /** Why an agent may not make this change to the list, or null. A group with more access is a raise by another door. */
 export function setupRefusal(by: ServerActor, before: Server | null, patch: ServerPatch, groups: readonly ServerGroup[]): string | null {
   if (by.who !== 'agent' || patch.groupId === undefined) return null
+  const kept = before ? jobsOf(before, groups) : null
+  const open = jobsOf({ jobs: before?.jobs, groupId: patch.groupId }, groups)
+  if (kept && (!open || open.some((id) => !kept.includes(id)))) return 'that group is open to more jobs, so moving a server into it is his'
   const access = before?.access ?? null
   const was = before ? accessOf(before, groups) : 'ask'
   const next = accessOf({ access, groupId: patch.groupId }, groups)
@@ -126,6 +145,10 @@ export function afterMove(server: Server, groups: readonly ServerGroup[]): Pick<
 /** Where a key is on a server: where Docket installed it, and where a server signs in with it (one imported, say, was there before). */
 export const placesOfKey = (keyId: string, state: Pick<ServersState, 'servers' | 'keys'>): string[] =>
   state.servers.filter((s) => (s.auth.by === 'key' && s.auth.keyId === keyId) || state.keys.some((k) => k.id === keyId && k.installs.some((i) => i.serverId === s.id))).map((s) => s.id)
+
+/** The passes left when access or the jobs are set anew on a server, or on a group for every server in it. */
+export const passesAfter = (of: { at: 'server' | 'group'; id: string }, state: Pick<ServersState, 'servers' | 'passes'>): ServerPass[] =>
+  state.passes.filter((p) => (of.at === 'server' ? p.serverId !== of.id : state.servers.find((s) => s.id === p.serverId)?.groupId !== of.id))
 
 /** The servers a call touches, by the rows it names. Empty when the row is gone: the handler then says so. */
 export function touched(method: ServersMethod, params: unknown, state: ServersState): string[] {
@@ -221,10 +244,10 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
     if (why) return refuse('his-press', { what: why })
   }
   const hops = rows.flatMap((s) => hopsOf(s, state.servers)).map((id) => state.servers.find((s) => s.id === id)).filter((s) => !!s)
-  const shut = [...rows, ...hops].find((s) => accessOf(s, state.groups) === 'off')
+  const shut = [...rows, ...hops].find((s) => accessFor(by, s, state.groups) === 'off')
   if (shut) return refuse('agents-off', { on: shut.name })
   const act = METHOD_ACT[method]
   if (act === 'own' || act === 'setup') return { verdict: 'run' }
-  if (verdictOver(by, act, rows.map((s) => accessOf(s, state.groups))) === 'wait') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }
+  if (verdictOver(by, act, rows.map((s) => (accessOf(s, state.groups) === 'ask' && passFor(by, s.id, state.passes) ? 'free' : accessOf(s, state.groups)))) === 'wait') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }
   return { verdict: 'run' }
 }

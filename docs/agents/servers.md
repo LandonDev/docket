@@ -189,6 +189,14 @@ messages (`plainDetail`), and handed to a model as material.
 - **Ask holds under Away.** Away's allow never reaches `servers.waits.decide`; the act waits until he decides.
 - A wait shows what would run whole (`exactly`), never shortened. It is judged again when he allows it, so a server he
   set to Off since runs nothing.
+- **Allow for this thread** (`servers.waits.decide {thread: true}`) leaves a pass (`passes`): that thread's acts on those
+  servers run while they are on Ask, and what it had asked for there meanwhile runs too. It stands through restarts. It
+  goes when access or jobs are set there again, when the server is removed or pointed elsewhere, or by his
+  `servers.pass.end`. Off beats a pass.
+- **A server kept to some jobs** (`jobs` on a server, else its group's; null is every thread) is Off to a thread of none
+  of them (`accessFor`): not listed, and refused. The host says a thread's jobs in `ServerActor.jobs` (`workspaceIdsOf`,
+  work/scope.ts): its own job, those of a plain repo thread, and its project's workspace. Another computer names its
+  threads' jobs by its own ids, so one it does not share with home fails closed. Only he sets it (`servers.jobs.set`).
 - An act on several servers takes the strictest answer. A server reached through another (`via`) is refused when that
   other is Off.
 - An agent reads and types only in terminals and commands of its own root thread. The host sends the root's id, so a
@@ -214,14 +222,14 @@ it, so a thread's shell reaches none of them on Docket's own port.
 |---|---|
 | `servers.state` | the whole state; `watch: true` then sends this socket `servers` pushes, each with the lists that changed, whole. `applyServers` (state.ts) joins a push, or says one was missed |
 | `servers.service.restart` | start or replace the service: the host's own, never sent to it |
-| `servers.save`, `.remove`, `.group.save`, `.group.remove`, `.access.set`, `.test`, `.disconnect`, `.hostKey.accept` | the list |
+| `servers.save`, `.remove`, `.group.save`, `.group.remove`, `.access.set`, `.jobs.set`, `.test`, `.disconnect`, `.hostKey.accept` | the list |
 | `servers.keys.make`, `.import`, `.rename`, `.install`, `.replace`, `.remove`, `servers.secret.set` | keys and typed secrets |
 | `servers.pairs.add`, `.remove` | one server signing in to another |
 | `servers.terminal.open`, `.attach`, `.drive`, `.rename`, `.text`, `.type`, `.close` | terminals |
-| `servers.run`, `.run.output`, `.run.stop`, `servers.waits.decide` | commands, and his answer to one that waits |
+| `servers.run`, `.run.output`, `.run.stop`, `servers.waits.decide`, `servers.pass.end` | commands, his answer to one that waits, and the end of a pass |
 | `servers.files.list`, `.stat`, `.find`, `.space`, `.read`, `.write`, `.change`, `servers.transfers.start`, `.act` | files |
 | `servers.web.open`, `.close` | a web app on a server |
-| `servers.import.read`, `.take`, `servers.record` | hosts of an ssh config; who did what |
+| `servers.import.read`, `.take`, `servers.record` | hosts of an ssh config; who did what, by server, thread or word. Each service keeps its own: `env` asks another computer's |
 | `app.serverTools`, `app.server` | the bridge's |
 | `peer.servers` | a computer's own Docket to home: its service's pushes, and its threads' calls |
 

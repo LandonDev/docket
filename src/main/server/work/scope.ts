@@ -758,6 +758,13 @@ export function plainJobsOf(facts: ScopeFacts, session: SessionMeta): WorkspaceM
     .sort((a, b) => (a.name === b.name ? (a.id < b.id ? -1 : 1) : a.name < b.name ? -1 : 1))
 }
 
+/** Every job whose things a thread has now, and the workspace its project is in, by id: what a server kept to some jobs is judged by (servers/). */
+export function workspaceIdsOf(facts: ScopeFacts, session: SessionMeta, projectWorkspace: string | null): string[] {
+  const own = jobOf(facts, session)
+  const marked = sessionScopeOf(session) === 'work' ? null : markedJob(facts, session)
+  return [...new Set([own, marked, ...plainJobsOf(facts, session)].flatMap((job) => (job && typeof job === 'object' ? [job.id] : [])).concat(projectWorkspace ?? []))]
+}
+
 /**
  * The one job a plain repo thread has now: the one `of` names, else the one its act is for (`asJob`), else its repo's
  * one job. Null where the job named is none of its jobs (he unlinked it, or set it apart, since), however many are

@@ -103,6 +103,31 @@ describe('who may', () => {
     expect(r.said.filter((p) => p.push === 'settled')).toMatchObject([{ allowed: false, error: expect.stringMatching(/^servers\/refused/) }])
   })
 
+  it('runs what a thread he allowed asks for from then on, through a restart, until he sets access again', async () => {
+    const r = rig()
+    const s = await r.call('servers.save', { patch: { host: '127.0.0.1', port: 1, user: 'root' } })
+    const [one, two, other] = await Promise.all((['t1', 't1', 't2'] as const).map((t, i) => r.ask('servers.run', { serverId: s.id, command: `echo ${i}` }, thread(t))))
+    if (!('waits' in one && 'waits' in two && 'waits' in other)) throw new Error('it ran')
+    await r.call('servers.waits.decide', { waitId: one.waits.id, allow: true, thread: true })
+    // what it had asked for there runs too; another thread's still waits
+    expect(r.state()).toMatchObject({ waits: [{ id: other.waits.id }], passes: [{ sessionId: 't1', serverId: s.id }] })
+    await r.restart()
+    expect(await r.ask('servers.run', { serverId: s.id, command: 'echo 3' }, thread('t1'))).toHaveProperty('done')
+    await r.call('servers.access.set', { of: { at: 'server', id: s.id }, access: 'ask' })
+    expect(r.state().passes).toEqual([])
+    expect(await r.ask('servers.run', { serverId: s.id, command: 'echo 4' }, thread('t1'))).toHaveProperty('waits')
+  })
+
+  it('finds the record by thread and by word, as it is typed', async () => {
+    const r = rig()
+    const s = await r.call('servers.save', { patch: { host: '127.0.0.1', port: 1, user: 'root' } })
+    for (const [t, command] of [['t1', 'df -h 100%'], ['t2', 'df -h'], ['t1', 'uptime']] as const) await r.ask('servers.run', { serverId: s.id, command }, thread(t))
+    const found = async (p: { sessionId?: string; find?: string }): Promise<string[]> => (await r.call('servers.record', p)).rows.map((x) => x.what)
+    expect(await found({ sessionId: 't1' })).toEqual(['uptime', 'df -h 100%'])
+    expect(await found({ find: 'DF' })).toEqual(['df -h', 'df -h 100%'])
+    expect(await found({ find: '0%' })).toEqual(['df -h 100%'])
+  })
+
   it('judges an ask again when he allows it', async () => {
     const r = rig()
     const s = await r.call('servers.save', { patch: { host: '127.0.0.1', port: 1, user: 'root' } })

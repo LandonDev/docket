@@ -103,7 +103,7 @@ export class ServersEngine implements ServersService {
       store: this.store,
       connections: this.connections,
       runs: this.runs,
-      decide: (waitId, allow, by) => this.decide(waitId, allow, by),
+      decide: (waitId, allow, by, thread) => this.decide(waitId, allow, by, thread),
       dropWaits: (serverIds, why) => {
         for (const w of this.rows.waits) if (w.serverIds.some((id) => serverIds.includes(id))) this.settle(w.id, false, why)
       },
@@ -171,7 +171,7 @@ export class ServersEngine implements ServersService {
       // this computer kept a list of its own until it had a home: it is put aside, with its passwords, not lost
       this.store.setFact('own-list', { servers: this.rows.servers, groups: this.rows.groups })
       for (const s of this.rows.servers) this.connections.close(s.id, 'gone')
-      this.change({ servers: [], groups: [], waits: [] })
+      this.change({ servers: [], groups: [], waits: [], passes: [] })
       this.store.setFact('mirror', (this.isMirror = true))
     }
     const next = new Map(servers.map((s) => [s.id, s]))
@@ -190,7 +190,12 @@ export class ServersEngine implements ServersService {
       const was = this.rows.servers.find((x) => x.id === s.id)
       return { ...s, hasPassword: was?.hasPassword ?? false, facts: was?.facts ?? null }
     }
-    this.change({ servers: servers.map(mine), groups })
+    // set anew at home: a thread he allowed there before asks again
+    const same = (id: string): boolean => {
+      const [was, now] = [this.rows.servers.find((s) => s.id === id), next.get(id)]
+      return !!was && !!now && was.access === now.access && JSON.stringify(was.jobs ?? null) === JSON.stringify(now.jobs ?? null)
+    }
+    this.change({ servers: servers.map(mine), groups, passes: this.rows.passes.filter((p) => same(p.serverId)) })
   }
 
   /** Docket asked it to go: the door has answered already. systemd, or Docket, starts the next one. */
@@ -256,7 +261,7 @@ export class ServersEngine implements ServersService {
     return wait
   }
 
-  private decide(waitId: string, allow: boolean, by: ServerActor): void {
+  private decide(waitId: string, allow: boolean, by: ServerActor, thread = false): void {
     const wait = this.rows.waits.find((w) => w.id === waitId)
     const call = wait && this.store.callOf(waitId)
     if (!call) throw new ServersError('not-found', { what: 'such request' })
@@ -267,6 +272,7 @@ export class ServersEngine implements ServersService {
     const judged = judge(call, this.rows)
     if (judged.verdict === 'refuse') return this.settle(waitId, true, judged.error, true)
     this.take(waitId)
+    if (thread) this.pass(wait, by)
     void this.run(call, undefined, waitId)
       .then(async (done) => (call.method === 'servers.run' ? this.runs.settled((done as ServerRun).id, SETTLE_MS) : done))
       .then(
@@ -277,6 +283,17 @@ export class ServersEngine implements ServersService {
           this.tell({ push: 'settled', wait, allowed: true, error: error.message, result: null })
         }
       )
+  }
+
+  /** His Allow for this thread: it may act on these servers from now on, and what it asked for there meanwhile runs too. */
+  private pass(wait: ServerWait, by: ServerActor): void {
+    const had = this.rows.passes
+    const fresh = wait.serverIds.filter((id) => !had.some((p) => p.sessionId === wait.sessionId && p.serverId === id)).map((serverId) => ({ id: this.svc.id('pass'), sessionId: wait.sessionId, serverId, at: this.now() }))
+    if (fresh.length) this.change({ passes: [...had, ...fresh] })
+    for (const other of this.rows.waits) {
+      const call = other.sessionId === wait.sessionId ? this.store.callOf(other.id) : null
+      if (call && judge(call, this.rows).verdict === 'run') this.decide(other.id, true, by)
+    }
   }
 
   /** Answers an ask with no: his, or the service's own (`decided` false) when what it was about is gone. */
@@ -327,7 +344,7 @@ export class ServersEngine implements ServersService {
 
 /** What a line of the record says of a call: the act itself, or the name of the row it was about. Never a secret. */
 export function whatOf(call: ServiceCall, state: ServersState): string {
-  const p = call.params as { id?: string; serverId?: string; patch?: Record<string, unknown>; name?: string; text?: string; of?: { at: string; id: string }; access?: string | null; title?: string; runId?: string; terminalId?: string }
+  const p = call.params as { id?: string; serverId?: string; patch?: Record<string, unknown>; name?: string; text?: string; of?: { at: string; id: string }; access?: string | null; jobs?: string[] | null; title?: string; runId?: string; terminalId?: string }
   const nameOf = (id: string | undefined): string => [...state.servers, ...state.groups, ...state.keys].find((r) => r.id === id)?.name ?? id ?? ''
   switch (call.method) {
     case 'servers.secret.set':
@@ -337,6 +354,8 @@ export function whatOf(call: ServiceCall, state: ServersState): string {
       return p.name ?? ''
     case 'servers.access.set':
       return `${nameOf(p.of?.id)}: ${p.access ?? 'as its group'}`
+    case 'servers.jobs.set':
+      return `${nameOf(p.of?.id)}: ${p.jobs ? `${p.jobs.length} jobs` : 'every thread'}`
     case 'servers.save':
       return `${p.id ? nameOf(p.id) : ''} ${Object.entries(p.patch ?? {}).map(([k, v]) => `${k} ${typeof v === 'string' || typeof v === 'number' ? v : JSON.stringify(v)}`).join(', ')}`.trim()
     case 'servers.terminal.type':

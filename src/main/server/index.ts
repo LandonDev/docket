@@ -39,7 +39,7 @@ import { AwayService } from './away'
 import { placesOf, soleKeyOf, storeWorkspaceKeys } from './workspaceKeys'
 import { allLinks } from './work/links/rows'
 import { configureJobShelf, JobShelf } from './work/shelf'
-import { workEnabled } from './work/scope'
+import { workEnabled, workspaceIdsOf } from './work/scope'
 import { closeWarmPools, retireWarm, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
 import { observeHooks } from './gatewayObserve'
 import { HeadroomStore } from './headroom'
@@ -3579,6 +3579,10 @@ export async function startServer(
       barred: (id) => {
         const row = registry.get(id)
         return !row || serversBarred(row, (up) => registry.get(up), managedHere.current() !== null)
+      },
+      jobs: (id) => {
+        const row = registry.get(id)
+        return row ? workspaceIdsOf(scopeFactsOf(registry), row, (row.projectId ? registry.getProject(row.projectId)?.workspaceId : null) ?? row.workspaceId ?? null) : []
       },
       wake: (id, line) => void (registry.get(id) && registry.deliverAgentReport(id, { agentId: 'servers', title: 'Servers', status: 'notice', text: line })),
       raise: (id, line) => needsNotifier.current?.needsYou(registry.rootSessionOf(id), line),

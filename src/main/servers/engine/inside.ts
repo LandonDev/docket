@@ -11,7 +11,7 @@ export interface Inside {
   connections: Connections
   runs: Runs
   /** his answer to an ask */
-  decide(waitId: string, allow: boolean, by: ServerActor): void
+  decide(waitId: string, allow: boolean, by: ServerActor, thread?: boolean): void
   /** asks that touch these servers are answered no, for a reason of the service's own */
   dropWaits(serverIds: readonly string[], why: ServersError): void
   /** the list is another computer's, sent here (`mirror`) */

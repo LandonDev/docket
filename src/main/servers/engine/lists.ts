@@ -1,5 +1,5 @@
 import type { Server, ServerGroup, ServerHostKey, ServerPatch, ServersState, ServerTest } from '@shared/contract-servers'
-import { accessOf, afterMove, hopsOf, movesServer } from '@shared/servers/rules'
+import { accessOf, afterMove, hopsOf, jobsOf, movesServer, passesAfter } from '@shared/servers/rules'
 import { asServersError, ServersError } from '@shared/servers/words'
 import type { PartHandlers, ServiceCtx } from '../parts'
 import { insideOf } from './inside'
@@ -42,7 +42,7 @@ export function forgetMachine(svc: ServiceCtx, server: Server, why: ServersError
   inside.dropWaits([server.id], why)
   inside.connections.close(server.id, after)
   svc.secrets.delete(`server:${server.id}`)
-  svc.change({ hostKeys: svc.state().hostKeys.filter((k) => k.serverId !== server.id) })
+  svc.change({ hostKeys: svc.state().hostKeys.filter((k) => k.serverId !== server.id), passes: svc.state().passes.filter((p) => p.serverId !== server.id) })
 }
 
 /** Every list without what was only this server's. Its connection has ended already, so its terminals and commands have too. */
@@ -57,6 +57,19 @@ export function withoutServer(state: ServersState, id: string): Partial<ServersS
     web: state.web.filter((w) => w.serverId !== id),
     live: state.live.filter((l) => l.serverId !== id)
   }
+}
+
+function setAt(svc: ServiceCtx, of: { at: 'server' | 'group'; id: string }, patch: Pick<Partial<Server>, 'access' | 'jobs'>): null {
+  ownList(svc)
+  const passes = passesAfter(of, svc.state())
+  if (of.at === 'server') {
+    const next = { ...serverOf(svc, of.id), ...patch, updatedAt: svc.now() }
+    svc.change({ servers: svc.state().servers.map((s) => (s.id === of.id ? next : s)), passes })
+  } else {
+    const next = { ...groupOf(svc, of.id), ...patch }
+    svc.change({ groups: svc.state().groups.map((g) => (g.id === of.id ? next : g)), passes })
+  }
+  return null
 }
 
 export const listHandlers: PartHandlers = {
@@ -133,21 +146,13 @@ export const listHandlers: PartHandlers = {
     ownList(svc)
     groupOf(svc, id)
     const { groups, servers } = svc.state()
-    svc.change({ groups: groups.filter((g) => g.id !== id), servers: servers.map((s) => (s.groupId === id ? { ...s, access: accessOf(s, groups), groupId: null } : s)) })
+    svc.change({ groups: groups.filter((g) => g.id !== id), servers: servers.map((s) => (s.groupId === id ? { ...s, access: accessOf(s, groups), jobs: jobsOf(s, groups) as Server['jobs'], groupId: null } : s)) })
     return null
   },
 
-  'servers.access.set': ({ of, access }, _call, svc) => {
-    ownList(svc)
-    if (of.at === 'server') {
-      const next = { ...serverOf(svc, of.id), access, updatedAt: svc.now() }
-      svc.change({ servers: svc.state().servers.map((s) => (s.id === of.id ? next : s)) })
-    } else {
-      const next = { ...groupOf(svc, of.id), access }
-      svc.change({ groups: svc.state().groups.map((g) => (g.id === of.id ? next : g)) })
-    }
-    return null
-  },
+  // what he sets counts from now, for every thread: one he allowed there before asks again
+  'servers.access.set': ({ of, access }, _call, svc) => setAt(svc, of, { access }),
+  'servers.jobs.set': ({ of, jobs }, _call, svc) => setAt(svc, of, { jobs }),
 
   'servers.test': async ({ id }, { by, signal }, svc): Promise<ServerTest> => {
     const { connections } = insideOf(svc)
@@ -182,13 +187,17 @@ export const listHandlers: PartHandlers = {
     return next
   },
 
-  'servers.record': ({ serverId, before, limit }, { by }, svc) => insideOf(svc).store.record({ serverId, before, limit: limit ?? 100, ...(by.who === 'agent' ? { sessionId: by.sessionId } : {}) }),
+  'servers.record': ({ serverId, sessionId, find, before, limit }, { by }, svc) => insideOf(svc).store.record({ serverId, find, before, limit: limit ?? 100, sessionId: by.who === 'agent' ? by.sessionId : sessionId }),
 
   'servers.run': (params, call, svc) => insideOf(svc).runs.start(params, call),
   'servers.run.output': (params, call, svc) => insideOf(svc).runs.output(params, call.signal),
   'servers.run.stop': ({ runId }, _call, svc) => insideOf(svc).runs.stop(runId),
-  'servers.waits.decide': ({ waitId, allow }, { by }, svc) => {
-    insideOf(svc).decide(waitId, allow, by)
+  'servers.waits.decide': ({ waitId, allow, thread }, { by }, svc) => {
+    insideOf(svc).decide(waitId, allow, by, thread)
+    return null
+  },
+  'servers.pass.end': ({ id }, _call, svc) => {
+    svc.change({ passes: svc.state().passes.filter((p) => p.id !== id) })
     return null
   }
 }
