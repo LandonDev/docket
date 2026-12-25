@@ -139,7 +139,7 @@ describe('a linked code thread reads its job', () => {
     const project = await registry.createProject(code.id, 'main', 'local')
     expect(appLinkedWorkspaces(registry, registry.get(thread.id)!)).toEqual([expect.objectContaining({ kind: 'job', name: 'Purdue', workspaceId: jobs[0]!.id, host: HERE })])
     const workThread = await registry.create({ threadType: 'chat', workspaceId: jobs[0]!.id })
-    expect(appLinkedWorkspaces(registry, workThread)).toEqual([expect.objectContaining({ kind: 'code', name: 'Site', workspaceId: code.id, folder: code.path, projects: [{ projectId: project.id, name: 'main' }] })])
+    expect(appLinkedWorkspaces(registry, workThread)).toEqual([expect.objectContaining({ kind: 'code', name: 'Site', workspaceId: code.id, folder: code.path, projects: [{ projectId: project.id, name: 'Site' }] })])
   })
 })
 
