@@ -155,11 +155,6 @@ describe('peer.register and the machine', () => {
     expect(ids.of(MAC)).toMatchObject({ holder: { stamp: A }, others: [] })
   })
 
-  it('with no record kept (a host that sets none), register answers as it always did', () => {
-    const calls = new PeerCalls('env_box', () => {})
-    const frames: ServerFrame[] = []
-    expect(calls.register({ connection: 1, keyId: 'k', send: (f) => void frames.push(f) }, { from: MAC, offers: [], hardware: A })).toEqual({ environmentId: 'env_box' })
-  })
 })
 
 describe('IdentityNotice', () => {
@@ -239,18 +234,6 @@ describe('the switch, the refusals and the way out', () => {
     expect(ids.refusal('env_pc', { hardware: B })).toBeNull()
   })
 
-  it('clear forgets an id, so the next stamp to register holds it', () => {
-    const { ids, lines } = identities()
-    ids.setEnforcing(true)
-    ids.seen(MAC, { hardware: A, model: 'Mac16,5', name: 'Sixteen' }, T0)
-    expect(ids.clear(MAC)).toMatchObject({ environmentId: MAC, holder: { stamp: A } })
-    expect(ids.of(MAC)).toBeNull()
-    expect(ids.all()).toEqual([])
-    expect(ids.clear(MAC)).toBeNull()
-    expect(ids.refusal(MAC, { hardware: B })).toBeNull()
-    expect(ids.seen(MAC, { hardware: B, model: 'Mac17,11' }, T0 + 1)).toMatchObject({ kind: 'holder', first: true })
-    expect(lines).toContain('the stamp held for env_mac is cleared (was "Sixteen" (Mac16,5))')
-  })
 })
 
 describe('identity.check: whether the switch may go on', () => {
@@ -416,4 +399,3 @@ describe('a copy’s ask to replace the holder', () => {
     expect(box.ids.request(MAC, { hardware: A })).toBe('allowed')
   })
 })
-

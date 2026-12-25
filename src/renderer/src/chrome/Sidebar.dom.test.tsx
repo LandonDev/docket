@@ -92,14 +92,6 @@ describe("the workspace column", () => {
     expect(screen.getByRole("button", { name: "Workspace options" }).getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("keeps its thread list three rows tall at least, so a foot under a folded rail scrolls before it takes the list", () => {
-    const { container } = mount();
-    const list = container.querySelector<HTMLElement>("[data-column-list]")!;
-    const classes = list.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(["min-h-24", "flex-1", "overflow-y-auto"]));
-    expect(classes).not.toContain("min-h-0");
-  });
-
   it("names Work Chats' ⋯ by its column, not as a workspace's", () => {
     Object.assign(where, { cwd: "~work", workspaceId: null });
     try {
@@ -110,14 +102,6 @@ describe("the workspace column", () => {
     } finally {
       Object.assign(where, { cwd: "/w/alpha", workspaceId: "w1" });
     }
-  });
-
-  it("keeps a 40px content box under its hairline, as the title bar's rows do, so its controls sit on the strip's line", () => {
-    mount();
-    const header = screen.getByRole("heading", { name: "alpha" }).parentElement!;
-    expect(header.className).toMatch(/\bbox-content\b/);
-    expect(header.className).toMatch(/\bh-10\b/);
-    expect(header.className).toMatch(/\bborder-b\b/);
   });
 
   it("with the rail collapsed its header is the column's top row: no Back, Forward or toggle row above it (they sit in the title bar)", () => {

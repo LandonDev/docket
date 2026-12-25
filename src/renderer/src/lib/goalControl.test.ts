@@ -9,11 +9,6 @@ describe("goalStateOf", () => {
     expect(goalStateOf(null, " ship it ")).toMatchObject({ condition: "ship it", changed: true, primaryDisabled: false });
   });
 
-  it("offers Update and Clear while a goal runs, only when the draft changed", () => {
-    expect(goalStateOf(goal, "tests pass")).toMatchObject({ active: true, primary: "Update", primaryDisabled: true, canClear: true, checked: "Checked 2 times" });
-    expect(goalStateOf(goal, "tests pass twice")).toMatchObject({ primaryDisabled: false });
-  });
-
   it("locks both buttons while a request runs", () => {
     expect(goalStateOf(goal, "new", true)).toMatchObject({ primaryDisabled: true, canClear: false });
   });

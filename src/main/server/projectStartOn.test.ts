@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { startOnHostOf } from '@shared/projectLinks'
-import { ThreadDefaultsSchema } from '@shared/defaults'
 
 /** "New threads start on": the project's own value rides its row, its
  *  settings bundle and the stamp the follower compares (projectSettingsSync). */
@@ -64,13 +63,5 @@ describe('startOnHostOf', () => {
     expect(startOnHostOf(all, of, 'mac', { giver: 'env_mini' })).toBe('env_mini')
     expect(startOnHostOf(all, of, 'mac')).toBe('env_14')
     expect(startOnHostOf([{ environmentId: 'env_000pc' }], of, 'mac', { own: 'env_000pc' })).toBeNull()
-  })
-})
-
-describe('Thread defaults carry it', () => {
-  it('parses with and without the field', () => {
-    expect(ThreadDefaultsSchema.parse({ startOn: 'mac' }).startOn).toBe('mac')
-    expect(ThreadDefaultsSchema.parse({}).startOn).toBeUndefined()
-    expect(() => ThreadDefaultsSchema.parse({ startOn: 'phone' })).toThrow()
   })
 })

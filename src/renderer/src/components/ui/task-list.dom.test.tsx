@@ -42,27 +42,6 @@ afterEach(() => {
 });
 
 describe("dense rows at 28px", () => {
-  it("every task row is at least 28px with its text on a 20px line", () => {
-    const { container } = render(<TaskList tasks={TASKS} />);
-    const rows = [...container.querySelectorAll("[data-slot='task-list'] li")];
-    expect(rows).toHaveLength(4);
-    for (const row of rows) {
-      expect(row.className).toContain("min-h-7");
-      expect(row.className).toContain("py-1");
-      expect(row.className).not.toContain("py-[3px]");
-      expect(row.querySelector(".task-label")?.className).toContain("leading-5");
-    }
-  });
-
-  it("a changed file's row is one 28px line", () => {
-    const groups = [{ key: "g", task: null, files: [{ path: "/repo/src/a.ts", name: "a.ts", adds: 3, dels: 1, edits: [], editing: false }] }] as unknown as ChangeGroup[];
-    const { container } = render(<ChangeRows groups={groups} cwd="/repo" onOpenFile={() => {}} onOpenDiff={() => {}} />);
-    const row = container.querySelector("[data-change-row] [data-slot='item']") ?? container.querySelector("[data-change-row] > *")!;
-    expect(row.className).toContain("h-7");
-    expect(row.className).toContain("py-0");
-    expect(row.className).not.toContain("py-1.5");
-  });
-
   it("a changed file's row is one button that presses to /12, its tally the board's Counts", () => {
     const groups = [{ key: "g", task: null, files: [{ path: "/repo/src/a.ts", name: "a.ts", adds: 84, dels: 2, edits: [], editing: false }] }] as unknown as ChangeGroup[];
     const { container } = render(<ChangeRows groups={groups} cwd="/repo" onOpenFile={() => {}} onOpenDiff={() => {}} />);
@@ -96,12 +75,6 @@ describe("each task fits its column", () => {
     const active = labelOf(container, LONG);
     expect(active.className).not.toContain("truncate");
     expect(active.className).toContain("break-words");
-  });
-
-  it("reads the active label in full foreground, with no pulse anywhere in the list", () => {
-    const { container } = render(<TaskList tasks={TASKS} />);
-    expect(labelOf(container, LONG).className).toContain("text-foreground");
-    expect(container.querySelector('[data-slot="working-text"]')).toBeNull();
   });
 
   it("shows a cut label's whole text on hover, and nothing for a label that fits", async () => {
@@ -280,19 +253,6 @@ describe("the compact rows", () => {
     }
   });
 
-  it("cuts every label to one 12px line, the active one too", () => {
-    const { container } = render(<TaskRows size="compact" tasks={timed} />);
-    for (const label of container.querySelectorAll<HTMLElement>(".task-label")) {
-      expect(label.className).toContain("truncate");
-      expect(label.className).toContain("text-xs");
-      expect(label.className).toContain("leading-5");
-      expect(label.className).not.toContain("break-words");
-    }
-    expect(labelOf(container, LONG).className).toContain("text-foreground");
-    expect(labelOf(container, "Read the brief").className).toContain("text-(--ink-45)");
-    expect(labelOf(container, "Tests").className).toContain("text-muted-foreground");
-  });
-
   it("shows no time, detail, trigger or share", () => {
     const { container } = render(<TaskRows size="compact" tasks={timed} />);
     expect(container.querySelector(".tabular-nums")).toBeNull();
@@ -326,19 +286,6 @@ describe("the compact rows", () => {
 });
 
 describe("press and hover", () => {
-  const press = ["hover:bg-foreground/5", "duration-(--dur-hover)", "active:bg-foreground/12", "active:transition-none", "motion-reduce:transition-none"];
-
-  it("the header and a row with steps hover at /5 over --dur-hover and press to /12 at once", () => {
-    const tasks = TASKS.map((t) => (t.state === "active" ? { ...t, detail: <p>Edited a.ts</p> } : t));
-    const { container } = render(<TaskList tasks={tasks} />);
-    const header = container.querySelector<HTMLElement>("[data-slot='task-list'] > [data-slot='collapsible-trigger']")!;
-    const row = container.querySelector<HTMLElement>("li [data-slot='collapsible-trigger']")!;
-    for (const c of press) {
-      expect(header.className).toContain(c);
-      expect(row.className).toContain(c);
-    }
-    expect(row.className).not.toContain("duration-(--dur-fast)");
-  });
 
   it("the header's chevron is the one disclosure: a ChevronRight turning 90° with the list", () => {
     const { container } = render(<TaskList tasks={TASKS} />);

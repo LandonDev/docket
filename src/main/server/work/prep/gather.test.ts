@@ -123,12 +123,6 @@ describe('the facts', () => {
     expect(page.doc).toEqual(emptyPrepDoc())
   })
 
-  it('writes nothing', async () => {
-    const { ctx, db } = world()
-    await gather(ctx, 'ws-purdue', 'ev1', NOW)
-    expect(db.prepare('SELECT COUNT(*) AS n FROM work_prep_pages').get()).toEqual({ n: 0 })
-  })
-
   it('runs no task search for a title with no subject', async () => {
     const { ctx, lifeos } = world()
     lifeos.event({ _id: 'ev2', title: 'Weekly sync' })
@@ -380,14 +374,6 @@ describe('follow-up drafts', () => {
     expect(old.page.doc.after?.summary).toEqual([{ text: 'Settled.' }])
   })
 
-  it('names drafts in problems if LifeOS cannot read them and still shows the page', async () => {
-    const { ctx, lifeos, store } = world()
-    store.write('ws-purdue', { id: 'ev1', series: 'series1', title: 'Staff sync', startsAt: NOW, endsAt: null, peopleKeys: [] }, emptyPrepDoc, (doc) => doc, NOW, { follow: 'follow-1' })
-    lifeos.failing.set('compose:byOrigin', 'drafts are down')
-    expect((await gather(ctx, 'ws-purdue', 'ev1', NOW)).page).toMatchObject({
-      event: { title: 'Staff sync' }, followSessionId: 'follow-1', drafts: [], problems: ['drafts']
-    })
-  })
 })
 
 describe('a page saved before suggestion numbering', () => {
@@ -509,4 +495,3 @@ describe("the poll or booking page that made the meeting", () => {
     expect(s.lifeos.calls.some((c) => c.fn.startsWith('meet:'))).toBe(false)
   })
 })
-

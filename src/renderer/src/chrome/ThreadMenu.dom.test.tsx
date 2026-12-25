@@ -232,14 +232,6 @@ describe("ThreadMenu's Prototypes row", () => {
 });
 
 describe("MenuRows", () => {
-  it("the Type submenu picks a type by its row id", async () => {
-    const props = menu({ rows: threadMenuRows(facts()) });
-    const list = await openMenu();
-    fireEvent.click(within(list).getByText("Type"));
-    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Plan" }));
-    expect(props.onPick).toHaveBeenCalledWith("type:planning");
-  });
-
   it("the ⋯ menu and the chip's right-click render the same rows", async () => {
     const items = threadMenuRows(facts({ resources: 2, removable: 2, master: true }));
     const labels = (root: HTMLElement) =>

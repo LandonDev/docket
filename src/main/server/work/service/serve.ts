@@ -55,6 +55,8 @@ import { queuedHistory } from '../history/hostQueue'
 export const PRESENCE_GATHER_MS = 100
 
 export interface ServiceIo {
+  /** How long a document waits for more writes before it is stored; a test's waits next to nothing, the app's the kit's second. */
+  storeMs?: number
   /** An unfenced LifeOS device JWT for the owner, from main. */
   jwt(): Promise<string>
   log(line: string): void
@@ -216,6 +218,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   const liveLifeos = stores.wrap(lifeosStore)
   const verifier = createCollabVerifier(() => trusted)
   const collab = createCollabServer({
+    ...(io.storeMs === undefined ? {} : { debounceMs: io.storeMs }),
     // No client is given a document newer than it knows, and a document's schema rises only by this service's hand.
     schemaGate: true,
     // A window that says no schema is from before the gate, and v1.0.362 among those empties a document it opens

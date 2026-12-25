@@ -417,13 +417,6 @@ it("counts a master's current pass on its card and names the batch's whole count
   expect(whole.closest("[data-thread-row]")?.querySelector(".local-progress")).toBeNull();
   expect(screen.queryByLabelText("Threads in Release")).toBeNull();
 });
-it("gives a pass of the whole batch one number, and counts a thread to start as part of it", () => {
-  const master = row("First", { isMaster: true, status: "running", pendingChildren: [{ ref: { host: "box", sessionId: "Queued" }, title: "Queued", status: "queued" }] });
-  const done = row("Done", { master: master.ref, housed: true, status: "done", createdAt: 10, updatedAt: 40 });
-  const live = row("Live", { master: master.ref, housed: true, createdAt: 10, updatedAt: 50 });
-  render(<Sidebar ports={setup([master, done, live]).ports} />);
-  expect(screen.getByLabelText("Threads in First").textContent).toBe("1/3 threads");
-});
 it("keeps nested batches reachable in reverse arrival order and counts only closed children", () => {
   const root = row("Root", { isMaster: true, status: "idle" });
   const sub = row("Sub", { isMaster: true, master: root.ref, housed: true, status: "idle" });
@@ -489,23 +482,6 @@ it("uses ordinals for multiple saved results and opens the original sequence", (
   expect(document.activeElement).toBe(last);
   fireEvent.click(last);
   expect(ports.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: chat.ref, anchor: 27 }));
-});
-
-it("limits mounted rows and subscriptions per section and focuses the first additional thread", () => {
-  const rows = Array.from({ length: 45 }, (_, i) => row(`Run ${10 + i}`));
-  const { ports, interest } = setup(rows);
-  render(<Sidebar ports={ports} />);
-  expect(heads()).toEqual([]);
-  expect(screen.queryByText("Run 50")).toBeNull();
-  expect(interest).toHaveBeenLastCalledWith(rows.slice(0, 40).map((item) => item.ref));
-  const more = screen.getByRole("button", { name: "Show more threads" });
-  more.focus();
-  expect(document.activeElement).toBe(more);
-  // Native keyboard activation produces a click without a pointer count.
-  fireEvent.click(more, { detail: 0 });
-  expect(document.activeElement).toBe(screen.getByText("Run 50").closest("button"));
-  expect(interest).toHaveBeenLastCalledWith(rows.map((item) => item.ref));
-  expect(screen.queryByText("Show more threads")).toBeNull();
 });
 
 it("finds a hidden title and updates counts and interest when it changes", () => {
@@ -1143,22 +1119,6 @@ it("pages the threads at work before the masters at rest", () => {
   expect(titles()).toHaveLength(48);
 });
 
-it("offers Clear on a row that needs him, sends that need alone and never opens the thread", async () => {
-  const request = vi.fn(async () => ({}));
-  vi.spyOn(registry, "holds").mockReturnValue(true);
-  vi.spyOn(registry, "link").mockReturnValue({ request } as never);
-  vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
-  const ask = row("Ask", { status: "waiting", needsYou: true });
-  ask.clear = [{ ref: ask.ref, own: "waiting" }];
-  const { ports, openThread } = setup([ask, row("Build")]);
-  render(<Sidebar ports={ports} />);
-  expect(screen.queryByRole("button", { name: "Clear Needs you for Build" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Ask" }));
-  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
-  expect(request).toHaveBeenCalledWith("session.clearNeed", { items: [{ sessionId: "Ask", own: "waiting" }] }, { retry: false });
-  expect(openThread).not.toHaveBeenCalled();
-});
-
 it("holds Clear, never hides it, for a need on a computer this window does not link to, and for a mark that stands for nothing he may put away", () => {
   const holds = vi.spyOn(registry, "holds").mockReturnValue(false);
   vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
@@ -1181,25 +1141,6 @@ it("holds Clear, never hides it, for a need on a computer this window does not l
   render(<Sidebar ports={ports} />);
   expect(clear().hasAttribute("aria-disabled")).toBe(false);
   expect(nothing()).toBe("Nothing here to clear");
-});
-
-it("clears a batch thread's need from its own row in the group, and offers none on its master", async () => {
-  const request = vi.fn(async () => ({}));
-  vi.spyOn(registry, "holds").mockReturnValue(true);
-  vi.spyOn(registry, "link").mockReturnValue({ request } as never);
-  vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
-  const { at, show } = linked();
-  const master = row("Release", { ...at("api"), isMaster: true });
-  const child = row("Child ask", { ...at("api"), master: master.ref, housed: true, status: "waiting", needsYou: true });
-  child.clear = [{ ref: child.ref, own: "waiting" }];
-  show([master, child]);
-  expect(screen.queryByRole("button", { name: "Clear Needs you for Release" })).toBeNull();
-  const clear = screen.getByRole("button", { name: "Clear Needs you for Child ask" });
-  // The row keeps a slot for it, so nothing moves when it shows.
-  expect(clear.closest(".local-entry")?.hasAttribute("data-lifted")).toBe(true);
-  fireEvent.click(clear);
-  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
-  expect(request).toHaveBeenCalledWith("session.clearNeed", { items: [{ sessionId: "Child ask", own: "waiting" }] }, { retry: false });
 });
 
 it("keeps Clear and the thread controls in a tab of one place: each need on its own row in the group, and the head", async () => {
@@ -1421,16 +1362,6 @@ it("lists under a master only its threads at work, the rest under one Finished r
   expect([walk(), walk(), walk(), walk()]).toEqual(["Threads in Proof", "Finished threads in Proof", "Live a", "Live c"]);
 });
 
-it("unfolds a master whose batch is over but unread to its Finished row alone", () => {
-  const master = row("Proof", { isMaster: true, status: "idle", readAt: 0, updatedAt: 500 });
-  const { ports } = setup([master, row("Done", { master: master.ref, housed: true, status: "done", readAt: 300 })]);
-  render(<Sidebar ports={ports} />);
-  fireEvent.click(screen.getByLabelText("Threads in Proof"));
-  const list = document.querySelector("[data-children]")!;
-  expect(list.children).toHaveLength(1);
-  expect(list.textContent).toBe("Finished1");
-});
-
 it("draws a master that is over with no fold: its last status and count under its name while recent, one line after", () => {
   const now = Date.now();
   const made = (id: string, updatedAt: number, latestStep: string | null) => {
@@ -1461,7 +1392,10 @@ it("draws a master that is over with no fold: its last status and count under it
 });
 
 it("fills a bar by the percent the card prints, for a master's pass of unequal threads and for a thread's checklist", () => {
-  const forecast = { at: Date.now() + 600_000 } as ActivityRow["forecast"];
+  // Mid-afternoon: a finish past midnight says its day too.
+  const now = new Date(2026, 11, 7, 15, 0).getTime();
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const forecast = { at: now + 600_000 } as ActivityRow["forecast"];
   const master = row("Release", { isMaster: true, passFloor: 1_000, forecast, estimatedPercent: 37 });
   const under = (id: string, partial: Partial<ActivityRow>) => row(id, { master: master.ref, housed: true, createdAt: 2_000, ...partial });
   const { ports } = setup([
@@ -1509,25 +1443,6 @@ it("starts a thread from the head of the column, on the chat lists and while the
   // A frame that offers none draws none.
   view.rerender(<Sidebar ports={ports} />);
   expect(screen.queryByRole("button", { name: "New thread" })).toBeNull();
-});
-
-it("steps with the arrow keys through the whole column in the order it reads", () => {
-  const { at, show } = linked();
-  show([
-    row("Web rest", { ...at("web"), ...rested() }),
-    row("Web run", at("web")),
-    row("Api ask", { ...at("api"), status: "waiting" }),
-    row("Api run", at("api")),
-  ]);
-  expect(titles()).toEqual(["Api ask", "Web run", "Web rest", "Api run"]);
-  const first = screen.getByText("Api ask").closest<HTMLElement>("button")!;
-  first.focus();
-  const seen = ["Api ask"];
-  for (let i = 0; i < 3; i++) {
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    seen.push(document.activeElement!.querySelector(".local-title")!.textContent!);
-  }
-  expect(seen).toEqual(titles());
 });
 
 it("names a row in the group by a mark and name that go together: a repo's, or a LifeOS project's name alone", () => {

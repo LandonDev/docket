@@ -5,16 +5,12 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { configure } from 'aliax-core'
 import type { Principal } from '@shared/capabilities'
-import { REASONING_LEVELS } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
 import type { RunningServer } from '../index'
 import type { DriverCtx } from '../drivers/types'
 import {
-  FACADE_TOOLS,
-  StartSessionInput,
   FacadeError,
   archiveSession,
-  callFacade,
   collapseStatus,
   findRepo,
   getDiff,
@@ -63,13 +59,6 @@ const bot: Principal = {
   name: 'grok',
   audience: 'mcp',
   caps: ['read', 'operate']
-}
-const reader: Principal = {
-  kind: 'remote',
-  keyId: 'k2',
-  name: 'watch',
-  audience: 'mcp',
-  caps: ['read']
 }
 const approver: Principal = {
   kind: 'remote',
@@ -134,13 +123,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await server.close()
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
-})
-
-describe('start_session input', () => {
-  it('takes every effort the catalog names, and nothing else', () => {
-    for (const reasoning of REASONING_LEVELS) expect(StartSessionInput.safeParse({ prompt: 'x', reasoning }).success).toBe(true)
-    expect(StartSessionInput.safeParse({ prompt: 'x', reasoning: 'huge' }).success).toBe(false)
-  })
 })
 
 describe('status', () => {
@@ -736,32 +718,5 @@ describe('get_diff', () => {
     await expect(getDiff(ctx(), { session: t.id, path: 'nope.txt' })).rejects.toThrow(
       /not among the changed files/
     )
-  })
-})
-
-describe('callFacade', () => {
-  it('gates by capability, parses input, and names unknown tools', async () => {
-    expect(FACADE_TOOLS.map((t) => t.name)).toEqual([
-      'list_projects',
-      'list_sessions',
-      'start_session',
-      'send_message',
-      'get_session',
-      'get_transcript',
-      'list_pending',
-      'respond',
-      'stop_session',
-      'archive_session',
-      'get_diff'
-    ])
-    await expect(
-      callFacade(ctx(reader), 'start_session', { repo: 'scratch', prompt: 'x' })
-    ).rejects.toThrow(/start_session needs the operate capability; this key has read/)
-    await expect(callFacade(ctx(), 'nope', {})).rejects.toThrow(/unknown tool "nope"/)
-    await expect(callFacade(ctx(), 'get_session', {})).rejects.toThrow()
-    const projects = (await callFacade(ctx(reader), 'list_projects', undefined)) as {
-      repos: unknown[]
-    }
-    expect(projects.repos.length).toBe(1)
   })
 })

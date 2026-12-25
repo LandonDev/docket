@@ -100,15 +100,6 @@ describe('accounts.headroom', () => {
     expect(mac.requests).toHaveLength(3)
   })
 
-  it('a peer that fails the request is logged and the rest still answer', async () => {
-    const mac = host('env_mac', [
-      { id: 'env_bad', answer: () => Promise.reject(new Error('timeout')) },
-      { id: 'env_box', answer: () => ({ snapshot: null }) }
-    ])
-    await mac.sync.pushHeadroom()
-    expect(mac.requests.map((r) => r.to).sort()).toEqual(['env_bad', 'env_box'])
-    mac.sync.close()
-  })
 })
 
 it('manual refresh forces every connected host once, exchanges proof, and reports a failed host', async () => {

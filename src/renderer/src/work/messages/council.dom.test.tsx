@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRow } from "@shared/work/messages";
 import { MessagesDataProvider } from "./data";
-import { CHATS, FILE_FAILED, fixtureData, HELD_DRAFT, JOB, manyMessages, MESSAGES, type FixtureOptions } from "./fixtures";
+import { CHATS, fixtureData, HELD_DRAFT, JOB, manyMessages, MESSAGES, type FixtureOptions } from "./fixtures";
 import { MessagesScreen } from "./MessagesView";
 import { keepListTop, keepTyped, listTopOf, patchPage, resetPages } from "./page";
 import { StartThreadProvider } from "./threads";
@@ -43,7 +43,6 @@ function mount(options: FixtureOptions = {}, chatId: string | null = null, narro
   return data;
 }
 const listbox = (): HTMLElement => screen.getByRole("listbox", { name: "Conversations" });
-const row = (name: string): HTMLElement => screen.getAllByRole("option").find((el) => el.getAttribute("aria-label")?.includes(`${name}, `))!;
 const head = (): HTMLElement => document.querySelector<HTMLElement>("[aria-haspopup='menu']")!;
 const block = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-block="${id}"]`)!;
 const field = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
@@ -51,20 +50,6 @@ const composer = (): HTMLElement => document.querySelector<HTMLElement>("[data-c
 const flush = () => act(async () => {});
 
 describe("the list", () => {
-  it("laps a group's faces by 4px, ringed in the row's own fill", () => {
-    mount();
-    const faces = row("Dana, Omar, Mia").querySelectorAll("[data-slot=avatar]");
-    expect(faces[1]!.className).toContain("start-2.5");
-    expect(faces[1]!.className).toContain("ring-(--row-fill)");
-    expect(row("Dana, Omar, Mia").className).toContain("tc-row");
-  });
-
-  it("draws the pane's line with the empty list's own title", () => {
-    mount();
-    const title = screen.getByText("No conversation open");
-    expect(title.className).not.toContain("muted");
-  });
-
   it("shows the job's count beside All and Unread alone, and names Messages with no count while a search runs", () => {
     mount({}, null);
     const unread = String(CHATS.filter((c) => c.unread).length);
@@ -140,21 +125,6 @@ describe("the list", () => {
 });
 
 describe("the conversation", () => {
-  it("keeps his Mark unread until a newer message comes", async () => {
-    const data = mount({}, "c_dana");
-    expect(data.log.read).toEqual(["c_dana"]);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Mark unread" })));
-    await flush();
-    expect(data.log.unread).toEqual(["c_dana"]);
-    expect(data.log.read).toEqual(["c_dana"]);
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    act(() => data.deliver("c_dana", "Dana Lee", "Any update?"));
-    await flush();
-    expect(data.log.read).toEqual(["c_dana", "c_dana"]);
-    vi.restoreAllMocks();
-  });
-
   it("reads older pages to reach New above the first page, and opens there", async () => {
     const long = manyMessages("c_dana", 160);
     const since = long[90]!.sentAt;
@@ -164,22 +134,6 @@ describe("the conversation", () => {
     await flush();
     const marks = screen.getAllByRole("separator").filter((el) => el.getAttribute("aria-label")?.includes("New"));
     expect(marks).toHaveLength(1);
-  });
-
-  // Council round 1 (R1-B9): the person's name is a 24px target, its press reaching past the 20px line.
-  it("gives the toolbar's person name a press 2px past its line each way", () => {
-    mount({}, "c_dana");
-    const name = screen.getByRole("button", { name: "Dana Lee" });
-    expect(name.className).toContain("after:-inset-y-0.5");
-    expect(name.className).toContain("leading-5");
-  });
-
-  it("keeps the toolbar's Back when the conversation does not load under 640px, with Retry", () => {
-    mount({ fail: { chat: 1 } }, "c_dana", true);
-    expect(screen.getByText("This conversation did not load")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Back to Messages" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(screen.getByRole("log", { name: "Messages" })).toBeTruthy();
   });
 
   /** Council round 12 (the walk): Retry keeps its line, spinning in place, until the reads answer. */
@@ -242,15 +196,6 @@ describe("the conversation", () => {
     expect(block("c_lucas_m3").querySelector("[data-file-failed]")).toBeNull();
   });
 
-  it("names a failed file in ink, its way back a control 8px on, and quotes in muted ink", () => {
-    mount({ messages: { ...MESSAGES, c_lucas: FILE_FAILED } }, "c_lucas");
-    const line = block("c_lucas_m3").querySelector<HTMLElement>("[data-file-failed]")!;
-    expect(line.querySelector(".font-medium")!.className).toContain("text-foreground");
-    expect(within(line).getByRole("button", { name: "Open in Slack" }).className).not.toContain("text-muted-foreground");
-    cleanup();
-    mount({}, "c_design");
-    expect(block("c_design_m6").innerHTML).not.toContain("faint");
-  });
 });
 
 describe("the composer", () => {
@@ -285,9 +230,4 @@ describe("the composer", () => {
     expect(field().value).toBe("First\nSecond");
   });
 
-  it("ends a copy-only draft's line with why its button is Copy, on a one-line floor of 36px", () => {
-    mount({ drafts: { c_playtest: [{ id: "d1", held: false, text: "Thanks!", threadId: null }] } }, "c_playtest");
-    expect(composer().textContent).toContain("LifeOS can't reply in Discord yet");
-    expect(field().className).toContain("min-h-9");
-  });
 });

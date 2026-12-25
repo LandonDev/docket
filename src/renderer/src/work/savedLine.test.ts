@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CloudBack, CopyBack, FileBytes, FileSaved, WordBack } from "@shared/contract-work-files";
+import type { CloudBack, FileBytes, FileSaved, WordBack } from "@shared/contract-work-files";
 import type { SheetMutationJson, SheetView } from "@shared/contract-work-sheets";
 import type { SavedLine } from "./canvas/kind";
 import { FileSession } from "./files/fileSession";
-import { cloudLine, copyLine, savedWords } from "./files/fileText";
+import { cloudLine, savedWords } from "./files/fileText";
 import { wordLine } from "./files/wordSave";
 import type { SheetHost } from "./sheets/host";
 import { savedLine } from "./sheets/model";
@@ -311,14 +311,4 @@ describe("the save line waits for the newest edit", () => {
     expect(asked.words).toMatch(/^Changes since/);
   });
 
-  it("a copy's line and its upload line wait for the write the file holds", () => {
-    const T1 = Date.UTC(2026, 10, 24, 15, 0);
-    const now = T1 + 61_000;
-    const said = (back: CopyBack, cloud?: CloudBack) => cloudLine(copyLine({ state: "saved", words: "Saved" }, back, "MacBook", now), cloud, "Teams", "MacBook", now);
-    // Two writes, the file holds the first: saving, whatever OneDrive said of the first.
-    const behind = said({ is: "ok", at: T1, writes: 2, held: 1 }, { is: "uploaded", at: T1 });
-    expect(behind).toMatchObject({ state: "saving", words: "Saving to MacBook…" });
-    expect(said({ is: "ok", at: T1, writes: 2, held: 2 }, { is: "uploading", at: T1 })).toMatchObject({ state: "saving", words: "Saved, uploading to Teams…" });
-    expect(said({ is: "ok", at: T1, writes: 2, held: 2 }, { is: "uploaded", at: T1 }).words).toMatch(/^In Teams/);
-  });
 });

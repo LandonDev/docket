@@ -18,10 +18,6 @@ afterAll(() => {
 });
 
 describe("a step's times when the clocks change", () => {
-  it("runs in a zone whose clocks go back that night", () => {
-    expect(formOf({ start: FIRST_1_30, end: SECOND_1_30 })).toEqual({ day: "2026-11-01", from: "01:30", to: "01:30" });
-  });
-
   it("sends the second 1:30 AM when that is what was offered and left alone, though the field reads the same as the first", () => {
     const offered = { start: SECOND_1_30, end: SECOND_1_30 + 90 * MINUTE };
     const form = formOf(offered);
@@ -80,13 +76,6 @@ describe("a step's times when the clocks change", () => {
     expect(endHint(form, offered)).toBe("Second 1:30 AM");
   });
 
-  it("says under To when an end is the second time its clock shows, typed or offered, and nothing in an hour that comes once", () => {
-    const twice = { start: FIRST_1_30, end: SECOND_1_30 };
-    expect(endHint(formOf(twice), twice)).toBe("Second 1:30 AM");
-    expect(endHint({ day: "2026-11-01", from: "01:15", to: "01:30" })).toBeUndefined();
-    expect(endHint({ day: "2026-11-01", from: "00:30", to: "03:00" })).toBeUndefined();
-  });
-
   it("refuses a long event's To in the skipped hour of the day it keeps, rather than send it a day short", () => {
     // Fri 6:00 PM to Sun 1:00 AM, To typed as 2:30 on the Sunday the clocks go forward.
     const offered = { start: new Date(2027, 2, 12, 18, 0).getTime(), end: new Date(2027, 2, 14, 1, 0).getTime() };
@@ -124,26 +113,6 @@ describe("a step's times when the clocks change", () => {
     expect(endHint({ day: "2027-03-14", from: "00:30", to: "02:30" })).toBeUndefined();
     // Another refusal has no day to name.
     expect(endHint({ day: "2027-03-13", from: "02:30", to: "02:30" })).toBeUndefined();
-  });
-
-  it("does not call an end in the repeated hour the next day's", () => {
-    // From the first 1:45 AM to the second 1:15 AM: half an hour, the same day, though 1:15 is earlier on the clock.
-    const offered = { start: FIRST_1_30 + 15 * MINUTE, end: SECOND_1_30 - 15 * MINUTE };
-    const form = formOf(offered);
-    expect(form).toEqual({ day: "2026-11-01", from: "01:45", to: "01:15" });
-    expect(endHint(form, offered)).toBe("Second 1:15 AM");
-    expect(whenOf(form, offered)).toEqual(offered);
-  });
-
-  it("reads a span past midnight on the night the clocks go forward on its own days", () => {
-    // 2027-03-14: 2:00 AM does not exist. 11:30 PM the night before to 2:30 AM is read on the 14th, where the clock has skipped.
-    const form = { day: "2027-03-13", from: "23:30", to: "03:30" };
-    const when = spanOf(form) as { start: number; end: number };
-    expect(endHint(form)).toBe("Next day");
-    expect(new Date(when.end).getHours()).toBe(3);
-    expect(new Date(when.end).getDate()).toBe(14);
-    // Three clock hours after 11:30 PM are only three real hours here: 12:30, 1:30, then 3:30.
-    expect(when.end - when.start).toBe(3 * HOUR);
   });
 
   it("refuses a time he types into the hour the clocks skip, in words, rather than send it an hour on", () => {

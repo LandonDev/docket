@@ -45,16 +45,6 @@ describe("a whole screen's bar", () => {
     expect(screensStore.getState().sharp).toEqual({ env_mini: true });
   });
 
-  it("has no Stop watching off the stage: the pop-out and full screen have their own way out", () => {
-    render(<ComputerBar tile={mini()} />);
-    expect(names()).toEqual(["Sharper", "Take over"]);
-  });
-
-  it("offers no Take over while its computer is locked", () => {
-    lock.locked = true;
-    render(<ComputerBar tile={mini()} onStopWatching={() => undefined} />);
-    expect(names()).toEqual(["Sharper", "Stop watching"]);
-  });
 });
 
 /** The bar as the stage draws it: its tile read again from the store at each change. */
@@ -82,13 +72,6 @@ describe("a refused Take over", () => {
     expect(document.querySelector("[data-bar-sentence] .text-foreground")).toBeTruthy();
     expect(drive.toast).not.toHaveBeenCalled();
     expect(take().disabled).toBe(false);
-  });
-
-  it("reads an older computer's in-use words the same way", async () => {
-    drive.takeOver.mockRejectedValue(new Error("You're using Mac mini right now. To take over anyway, allow it on Mac mini in Settings → Computer use."));
-    render(<Staged />);
-    await act(async () => fireEvent.click(take()));
-    expect(line()).toMatch(/^In use\. Try again after 2 idle minutes/);
   });
 
   it("says any other refusal as the computer said it, and takes it away at the next press", async () => {

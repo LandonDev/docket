@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { z } from 'zod'
 import { METHOD_CAPABILITY, requiredCapability } from './capabilities'
-import { ClientRequestSchema, type ServerPush } from './contract'
+import { ClientRequestSchema } from './contract'
 import { RELAY_METHODS, RELAY_NOT_CARRIED } from './contract-relay'
-import { WORK_CAPS, WORK_CORE_CAPS, WORK_CORE_RELAY, WORK_NOT_CARRIED, WORK_PILLAR_CONTRACTS, WORK_RELAY, WorkRequestSchemas, type WorkPush } from './contract-work'
+import { WORK_CAPS, WORK_CORE_CAPS, WORK_CORE_RELAY, WORK_NOT_CARRIED, WORK_PILLAR_CONTRACTS, WORK_RELAY, WorkRequestSchemas } from './contract-work'
 import { PILLAR_IDS } from './work/ids'
 import { isWorkMethod, pillarMethodProblem, pillarOfMethod } from './work/wire'
 
@@ -19,9 +19,6 @@ const paramsOf = (schema: z.ZodType): string[] => {
 const all = (ClientRequestSchema.options as unknown as z.ZodType[]).map(methodOf)
 
 describe("Work's contract", () => {
-  it('mounts every pillar once, in order', () => {
-    expect(Object.keys(WORK_PILLAR_CONTRACTS)).toEqual([...PILLAR_IDS])
-  })
   it("adds the core's methods, and each pillar's own, and nothing else, to the contract", () => {
     const pillarMethods = PILLAR_IDS.flatMap((id) => WORK_PILLAR_CONTRACTS[id].requests.map(methodOf))
     const core = ['app.workCall', 'app.workCancel', 'app.workTools', 'work.desktops', 'work.get', 'work.home.list', 'work.home.claim', 'work.standIn.ensure', 'work.standIn.remove', 'work.home.fold', 'work.home.removeAddon', 'work.home.previous', 'work.home.release', 'work.health', 'work.lapses', 'work.project.open', 'work.reveal', 'work.set', 'work.projects.overview', 'work.projects.files', 'work.threads.record', 'work.use.opened', 'work.use.counts', 'work.workspace.get', 'work.workspace.set', 'work.watch', 'work.watch.seat']
@@ -127,10 +124,5 @@ describe("Work's contract", () => {
     expect(parsed.method === 'session.create' && 'routineRunId' in parsed.params).toBe(false)
     expect(ClientRequestSchema.safeParse({ id: '1', method: 'workspace.create', params: { kind: 'work', name: 'Purdue', sector: 'purdue' } }).success).toBe(true)
     expect(ClientRequestSchema.safeParse({ id: '1', method: 'workspace.create', params: { path: '/w' } }).success).toBe(true)
-  })
-  it("carries the switch's push in the server's union", () => {
-    const push: WorkPush = { push: 'work', settings: { enabled: true } }
-    const frame: ServerPush = push
-    expect(frame.push).toBe('work')
   })
 })

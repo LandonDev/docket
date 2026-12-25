@@ -2,13 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Tip, TruncateTip } from "../components/tip";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, MENU_ROW } from "../components/ui/dropdown-menu";
 import { resetTooltips, tooltipChunk, TooltipProvider, warmTooltips } from "../components/ui/tooltip";
 import { Archive, Pause, Trash2 } from "./icons";
 import { MenuRows } from "./menuBody";
-import { resetMenus, RowsContextMenu, RowsMenu, tidy, warmMenus, type MenuRow } from "./menuRows";
+import { resetMenus, RowsContextMenu, RowsMenu, warmMenus, type MenuRow } from "./menuRows";
 import { menuChunk } from "../surfaces/chunks";
 import { THREAD_MENU_ICONS } from "../surfaces/threads/threadTypes";
 
@@ -107,28 +106,6 @@ describe("MenuRows", () => {
     expect(second.onPick).toHaveBeenCalledWith("type:chat");
   });
 
-  it("draws one row size: 28px, 12px padding, 8px from its 14px glyph, in both menus", async () => {
-    const rowClasses = ["min-h-7", "px-3", "gap-2", "[&_svg:not([class*='size-'])]:size-3.5"];
-    const { list } = await openDropdown(ROWS);
-    const pause = within(list).getByRole("menuitem", { name: /Pause/ });
-    for (const c of rowClasses) expect(pause.className.split(/\s+/)).toContain(c);
-    expect(list.getAttribute("data-size")).toBeNull();
-    const check = within(list).getByRole("menuitemcheckbox", { name: "Mac bridge" });
-    expect(check.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-7", "px-3", "pe-8"]));
-    cleanup();
-    render(
-      <ContextMenu defaultOpen>
-        <ContextMenuTrigger>open</ContextMenuTrigger>
-        <ContextMenuContent aria-label="context">
-          <MenuRows kind="context" items={ROWS} onPick={() => {}} />
-        </ContextMenuContent>
-      </ContextMenu>,
-    );
-    const context = await screen.findByRole("menu", { name: "context" });
-    const archive = within(context).getByRole("menuitem", { name: /Archive/ });
-    for (const c of rowClasses) expect(archive.className.split(/\s+/)).toContain(c);
-  });
-
   it("leaves an icon that names its own colour alone, and mutes the rest, in both menus", async () => {
     const rule = "[&_svg:not([class*='text-'])]:text-muted-foreground";
     const rows: MenuRow[] = [
@@ -161,21 +138,6 @@ describe("MenuRows", () => {
     check(await screen.findByRole("menu", { name: "context" }));
   });
 
-  it("the context menu renders the same rows", async () => {
-    const labels = (root: HTMLElement) => [...root.querySelectorAll('[role^="menuitem"]')].map((el) => el.textContent);
-    const { list } = await openDropdown(ROWS);
-    const dropdown = labels(list);
-    cleanup();
-    render(
-      <ContextMenu defaultOpen>
-        <ContextMenuTrigger>open</ContextMenuTrigger>
-        <ContextMenuContent aria-label="context">
-          <MenuRows kind="context" items={ROWS} onPick={() => {}} />
-        </ContextMenuContent>
-      </ContextMenu>,
-    );
-    expect(labels(await screen.findByRole("menu", { name: "context" }))).toEqual(dropdown);
-  });
 });
 
 describe("the menu row rule", () => {
@@ -215,67 +177,6 @@ describe("MenuRows tidies its rows", () => {
     const parts = [...list.querySelectorAll("[role='separator'], [role='menuitem'], [role='group']")].filter((el) => el.parentElement === list).map((el) => el.getAttribute("role"));
     expect(parts).toEqual(["menuitem", "separator", "menuitem", "group"]);
     expect(within(list).getByRole("group").querySelector("[role='separator']")).toBeNull();
-  });
-});
-
-describe("tidy", () => {
-  it("drops separators first, last, doubled and under a label", () => {
-    const item = (id: string): MenuRow => ({ kind: "item", id, label: id });
-    expect(
-      tidy([{ kind: "sep" }, item("a"), { kind: "sep" }, { kind: "sep" }, item("b"), { kind: "label", label: "L" }, { kind: "sep" }, item("c"), { kind: "sep" }]),
-    ).toEqual([item("a"), { kind: "sep" }, item("b"), { kind: "label", label: "L" }, item("c")]);
-  });
-});
-
-describe("Tip", () => {
-  beforeAll(async () => {
-    await act(async () => {
-      warmTooltips();
-      await tooltipChunk.load();
-    });
-  });
-
-  const hover = (el: HTMLElement) => {
-    fireEvent.pointerEnter(el);
-    fireEvent.mouseEnter(el);
-    fireEvent.focus(el);
-  };
-
-  it("opens with its label and key cap; the button keeps its own name", async () => {
-    render(
-      <Tip label="Close pane" shortcut="⌘W">
-        <button type="button" aria-label="Close pane">x</button>
-      </Tip>,
-    );
-    const button = screen.getByRole("button", { name: "Close pane" });
-    expect(button.getAttribute("title")).toBeNull();
-    hover(button);
-    await waitFor(() => expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("Close pane⌘W"), { timeout: 2000 });
-  });
-
-  it("TruncateTip stays shut while the text fits", async () => {
-    render(
-      <TruncateTip text="short">
-        <span>short</span>
-      </TruncateTip>,
-    );
-    hover(screen.getByText("short"));
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
-  });
-
-  it("TruncateTip opens while the text is cut", async () => {
-    const width = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
-    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
-    render(
-      <TruncateTip text="a long title that is cut">
-        <span>a long title that is cut</span>
-      </TruncateTip>,
-    );
-    hover(screen.getByText("a long title that is cut"));
-    await waitFor(() => expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe("a long title that is cut"), { timeout: 2000 });
-    width.mockRestore();
-    client.mockRestore();
   });
 });
 

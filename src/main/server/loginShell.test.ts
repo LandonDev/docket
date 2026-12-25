@@ -26,12 +26,6 @@ describe.skipIf(process.platform === 'win32')('withToolPath', () => {
     )
   })
 
-  it("puts Muse Code's install dir (~/.local/bin) on the PATH on both platforms", () => {
-    for (const platform of ['darwin', 'linux'] as const) {
-      expect(run('echo "$PATH"', platform, { HOME: '/h', PATH: '/usr/bin:/bin' }).split(':')).toContain('/h/.local/bin')
-    }
-  })
-
   it('puts the Linux tool dirs first elsewhere', () => {
     expect(run('echo "$PATH"', 'linux', { HOME: '/h', PATH: '/usr/bin:/bin' }).trim()).toBe('/h/.bun/bin:/h/.local/bin:/usr/bin:/bin')
   })

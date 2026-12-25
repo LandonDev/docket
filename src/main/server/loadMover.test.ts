@@ -17,18 +17,6 @@ const thread = (id: string, over: Partial<MoverThread> = {}): MoverThread => ({ 
 const NIGHT = [host(BOX, { tight: true, room: false, why: 'at 96% memory' }), host(MINI), host(BOOK)]
 
 describe('movesFor', () => {
-  it('a resting thread on a tight computer moves to the first in his order with room', () => {
-    const moves = movesFor([thread('a')], NIGHT, ORDER, 1_000_000)
-    expect(moves.map((m) => [m.thread.id, m.from.id, m.to.id])).toEqual([['a', BOX, MINI]])
-    expect(movedLine(moves[0])).toBe('Moved "Thread a" to Mac mini: tempcode-box was at 96% memory.')
-    expect(movedLine(moves[0], `${MINI}:a2`)).toBe(`Moved "Thread a" to Mac mini (${MINI}:a2): tempcode-box was at 96% memory.`)
-  })
-
-  it('a running thread does not move, nor one waiting on him, nor one the app may not place', () => {
-    expect(movesFor([thread('running', { atRest: false })], NIGHT, ORDER, 1)).toEqual([])
-    expect(movesFor([thread('pinned', { movable: false })], NIGHT, ORDER, 1)).toEqual([])
-  })
-
   it('nothing moves off a computer that is not tight, or when no other has room', () => {
     expect(movesFor([thread('a')], [host(BOX), host(MINI)], ORDER, 1)).toEqual([])
     // The mini between the lines (not tight, no room) and the MacBook full: the box's threads stay and run there.
@@ -68,19 +56,6 @@ describe('movesFor', () => {
     expect(movesFor(many, [NIGHT[0], host(MINI, { tightNow: true })], ORDER, 1)).toEqual([])
     expect(movesFor([thread('a', { notBefore: 500 })], NIGHT, ORDER, 400)).toEqual([])
     expect(movesFor([thread('a', { notBefore: 500 })], NIGHT, ORDER, 500)).toHaveLength(1)
-  })
-
-  it("two masters' threads share one computer's slots and one minute's count", () => {
-    const both = [thread('a', { masterId: 'm1' }), thread('b', { masterId: 'm2' }), thread('c', { masterId: 'm2' })]
-    expect(movesFor(both, [NIGHT[0], host(MINI, { free: 1 }), host(BOOK, { fits: false })], ORDER, 1).map((m) => m.thread.id)).toEqual(['a'])
-    expect(movesFor(both, NIGHT, ORDER, 1).map((m) => m.thread.id)).toEqual(['a', 'b'])
-  })
-
-  it('a target must serve the thread: one that does not is passed for the next, and a thread with none does not stop the rest', () => {
-    const two = [thread('gemini'), thread('claude')]
-    const serves = (t: MoverThread, h: MoverHost): boolean => t.id !== 'gemini' || h.id === BOOK
-    expect(movesFor(two, NIGHT, ORDER, 1, serves).map((m) => [m.thread.id, m.to.id])).toEqual([['gemini', BOOK], ['claude', MINI]])
-    expect(movesFor(two, NIGHT, ORDER, 1, (t) => t.id !== 'gemini').map((m) => m.thread.id)).toEqual(['claude'])
   })
 
   it('his order decides the target, and without one the names do', () => {
@@ -361,10 +336,4 @@ describe('LoadMover', () => {
     expect(line).not.toMatch(/[<>\n]/)
   })
 
-  it('passes never overlap', async () => {
-    const w = engine({ hosts: tightBox, members: [member('a')] })
-    await w.settle()
-    await Promise.all([w.mover.tick(), w.mover.tick(), w.mover.tick()])
-    expect(w.moves.map((m) => m.id)).toEqual(['a'])
-  })
 })

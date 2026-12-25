@@ -17,6 +17,7 @@ import { addLink, dropLink } from '../links/store'
 import { mountStandInCalls } from './calls'
 import { JOB_SIGN_IN, JobNotReady, lifeosWait } from './jobWait'
 import { JOB_WAIT_MS, standIns } from './standIn'
+import { movedClock } from '../../testClock'
 
 /**
  * A thread in a repo that carries a job, on the job's own home, across a restart while LifeOS is still connecting
@@ -79,6 +80,7 @@ const events = (id: string) => host.registry.eventsAfter(id, 0).map((r) => r.eve
 const errors = (id: string) => events(id).filter((e) => e.type === 'error')
 const status = (id: string) => store.getSession(id)?.status
 
+const sleep = movedClock()
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'job-resume-'))
   // A thread's own worktree is made under the home folder.
@@ -137,7 +139,7 @@ it('a real sign-out shows his words on the waiting thread, runs nothing, and a s
   lifeos = 'signed-out'
   await resume()
   await vi.waitFor(() => expect(host.registry.queuedDetail(id)).toBe(JOB_SIGN_IN))
-  await new Promise((r) => setTimeout(r, 2_500))
+  await sleep(2_500)
   expect(sends.get(id)).toBeUndefined()
   expect(errors(id)).toEqual([])
   lifeos = 'connected'
@@ -170,9 +172,9 @@ it('a message sent while LifeOS connects waits and goes by itself; a start into 
   lifeos = 'connecting'
   expect(await host.registry.send(t.id, 'Go.')).toBe('queued')
   const born = working()
-  await new Promise((r) => setTimeout(r, 400))
+  await sleep(400)
   lifeos = 'connected'
-  const child = await born
+  const [child] = await Promise.all([born, sleep(3_000)])
   await vi.waitFor(() => expect(status(t.id)).toBe('running'), 6_000)
   expect(sends.get(t.id)).toHaveLength(1)
   expect([...errors(t.id), ...errors(child)]).toEqual([])
@@ -202,7 +204,7 @@ it('a look at an idle thread whose home is asleep leaves it as it was', async ()
   })
   expect(host.registry.focusBoot(store.getSession(t.id)!)).toBe(true)
   await vi.waitFor(() => expect(ask).toHaveBeenCalled())
-  await new Promise((r) => setTimeout(r, 50))
+  await sleep(50)
   expect(events(t.id)).toHaveLength(before)
   expect(status(t.id)).toBe('idle')
 })
@@ -213,7 +215,7 @@ it('a report for an idle thread waits out a sign-out and wakes it at the sign-in
   await restart()
   lifeos = 'signed-out'
   host.registry.deliverAgentReport(id, { text: 'Its report.', agentId: 'far', title: 'Far', status: 'idle' })
-  await new Promise((r) => setTimeout(r, 2_300))
+  await sleep(2_300)
   expect(status(id)).toBe('idle')
   expect(errors(id)).toEqual([])
   lifeos = 'connected'

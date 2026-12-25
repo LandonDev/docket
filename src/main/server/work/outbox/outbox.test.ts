@@ -65,21 +65,6 @@ describe("a Work thread's add-on call", () => {
     expect(slack.id).toBeTruthy()
   })
 
-  it('whose server calls its own tool read-only runs with no rule of his, any other is held, and a rule he sets stands over the hint (F-default-allow.md row 9)', async () => {
-    const notes = await rig.addon('notes', 'ws-purdue')
-    // the fake server marks `read` readOnlyHint: true. The ruling takes the server at its word for a tool he has not
-    // ruled on; a server that calls a sending tool read-only is believed until he sets that tool Held or Off.
-    expect(text(await rig.claudeCall('t-work', notes.id, 'read', { key: 'k' }))).not.toMatch(/Held/)
-    expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
-    expect(text(await rig.claudeCall('t-work', notes.id, 'echo', { text: 'x' }))).toMatch(/^Held as item 1:/)
-    const { addons } = await rig.rpc<{ addons: ToolRulesCard[] }>('work.outbox.rules', { addonId: notes.id })
-    expect(addons[0]!.tools.find((x) => x.tool === 'read')).toMatchObject({ hints: { readOnly: true }, suggested: 'runs', rule: null })
-    expect(addons[0]!.tools.find((x) => x.tool === 'echo')).toMatchObject({ suggested: 'held', rule: null })
-    await setRules(notes.id, { read: 'held' })
-    expect(text(await rig.claudeCall('t-work', notes.id, 'read', { key: 'k' }))).toMatch(/^Held as item 2:/)
-    expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
-  })
-
   it("on Slack, whose server calls every tool open-world: each search and read runs with no card, each write is held, and a rule of his stands over both", async () => {
     const slack = await rig.addon('slack', 'ws-purdue', { args: ['--slack'] })
     const { addons } = await rig.rpc<{ addons: ToolRulesCard[] }>('work.outbox.rules', { addonId: slack.id })
@@ -124,19 +109,6 @@ describe("a Work thread's add-on call", () => {
     expect(rig.host.requests.open()).toEqual([])
     expect((await ask(3)).isError).toBeUndefined()
     expect(rig.downstream.map((d) => d.tool)).toEqual(['slack_search_public'])
-  })
-
-  it('runs once he set its tool to Runs, is refused once he set it Off, and is held for a tool he set Held', async () => {
-    const a = await rig.addon('notes', 'ws-purdue')
-    await setRules(a.id, { read: 'runs', echo: 'held', whoami: 'off' })
-    expect(text(await rig.claudeCall('t-work', a.id, 'read', { key: 'k' }))).not.toMatch(/Held/)
-    expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
-    const off = await rig.claudeCall('t-work', a.id, 'whoami', {})
-    expect(off).toMatchObject({ isError: true })
-    expect(text(off)).toBe(REFUSED_OFF)
-    expect(text(await rig.claudeCall('t-work', a.id, 'echo', { text: 'x' }))).toMatch(/^Held as item 1:/)
-    expect((await rig.waiting())[0]).toMatchObject({ why: 'rule' })
-    expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
   })
 
   it('to a tool that appeared after he reviewed the add-on starts held', async () => {

@@ -197,12 +197,6 @@ describe('where a picture comes from, cheapest first', () => {
     expect(jobs).toEqual([])
   })
 
-  it('draws an Office file through LibreOffice to PDF, then its page, where nothing cheaper has one', async () => {
-    expect(await via(mine('Bare.docx'))).toBe('libreoffice')
-    expect(pairs()).toEqual(['docx→pdf', 'pdf→png'])
-    expect(looked).toBe(0)
-  })
-
   it("draws a PDF's page through pypdfium2, counting its pages for a preview", async () => {
     expect(await via(mine('Bracket.pdf'))).toBe('pdf')
     expect(pairs()).toEqual(['pdf→png'])

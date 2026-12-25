@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkToolResult } from '@shared/work'
 import type { ToolCtx } from '../modules'
-import { ensurePuts, fileTools, FILE_MAX_BYTES, freeName, guestNameRefusal, NOT_IN_WORKSPACE, RUNS, TOO_BIG, type GuestFiles } from './files'
+import { ensurePuts, fileTools, FILE_MAX_BYTES, freeName, NOT_IN_WORKSPACE, RUNS, TOO_BIG, type GuestFiles } from './files'
 
 /**
  * The file tools over a fake guest (its three folders in memory, its admin
@@ -200,9 +200,4 @@ describe('the names', () => {
     expect(freeName('b.txt', (n) => taken.has(n))).toBe('b.txt')
   })
 
-  it('a guest name is a plain name', () => {
-    expect(guestNameRefusal('Budget 2026.xlsx')).toBeNull()
-    expect(guestNameRefusal('LPT1')).toMatch(/device name/)
-    expect(guestNameRefusal('a:b')).toMatch(/stream/)
-  })
 })

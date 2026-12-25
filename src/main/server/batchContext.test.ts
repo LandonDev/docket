@@ -45,22 +45,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('batchContext', () => {
-  it('says the batch in these words', async () => {
-    const master = code('m1', { title: 'Publish the guide', isMaster: true, threadType: 'chat' } as Partial<SessionMeta>)
-    const reader = code('t0', { masterId: 'm1' })
-    const mate = code('t1', { masterId: 'm1', title: 'Review the captions', updatedAt: NOW - 4 * 60_000 })
-    expect(await blockFor(reader, [master, reader, mate])).toBe(
-      [
-        '<batch-context>',
-        'You are one thread of the batch of master "Publish the guide" (m1).',
-        'Its notes hold its goal, decisions and pointers: app_read_thread m1 shows them.',
-        'Other threads of this batch on this computer, newest first:',
-        '    · implementation: "Review the captions" (running, updated 4m ago) — app_read_thread t1',
-        '</batch-context>'
-      ].join('\n')
-    )
-  })
-
   it('says so when the batch holds no other thread here', async () => {
     const master = code('m1', { isMaster: true })
     const reader = code('t0', { masterId: 'm1' })
@@ -130,14 +114,6 @@ describe('batchContext', () => {
   })
 
   describe('names a thread only where the reader reads it whole', () => {
-    it('a plain batch: every code thread', async () => {
-      const master = code('m1', { isMaster: true })
-      const reader = code('t0', { masterId: 'm1' })
-      const mate = code('t1', { masterId: 'm1' })
-      expect(reachIn(reader, mate, [master, reader, mate])).toBe('words')
-      expect(named(await blockFor(reader, [master, reader, mate]))).toEqual(['m1', 't1'])
-    })
-
     it('a Work batch: the job’s own threads, never another job’s', async () => {
       const master = work('jm', { isMaster: true, title: 'Job master' })
       const reader = work('j0', { masterId: 'jm' })

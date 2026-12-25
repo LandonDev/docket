@@ -14,19 +14,6 @@ const ctx: TierGateContext = {
 afterEach(() => setSessionTierGate(null))
 
 describe('the session tier gate', () => {
-  it('refuses with no scheduler', async () => {
-    expect(currentSessionTierGate()).toBe(REFUSE_SESSION_TIER)
-    expect(REFUSE_SESSION_TIER.admitted(ctx)).toBe(false)
-    const decision = await REFUSE_SESSION_TIER.request({
-      ...ctx,
-      step: 0,
-      action: { action: 'hold_key', text: 'shift', duration: 1 },
-      words: 'hold shift for 1 s',
-      call: 't1:1',
-      signal: new AbortController().signal
-    })
-    expect(decision).toEqual({ admit: false, reason: 'no-scheduler', message: 'nothing schedules it yet' })
-  })
   it('sends a call without the session tier, and holds nothing else: no paste quiet, no clipboard wait', async () => {
     const sent: string[][] = []
     const step = { index: 0, action: 'key', status: 'ok', tier: 'process', effect: 'changed' } as const

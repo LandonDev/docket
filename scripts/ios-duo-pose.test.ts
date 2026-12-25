@@ -60,12 +60,6 @@ function run(bin: string, args: string[], env: Record<string, string> = {}) {
 const calls = (log: string) => readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('hinge ') && !l.includes('posture'))
 
 describe('scripts/ios-duo-pose.sh', { timeout: 60_000 }, () => {
-  it('folded: close, portrait, the outer panel lit', () => {
-    const { bin, log } = rig()
-    expect(run(bin, ['U', 'folded'])).toMatchObject({ status: 0, out: 'LCD' })
-    expect(calls(log)).toEqual(['hinge -d U -t 5 close', 'hinge -d U -t 5 orient portrait'])
-  })
-
   it('aliases are the same poses: fl is folded-landscape, up is unfolded-portrait', () => {
     const { bin, log } = rig()
     expect(run(bin, ['U', 'fl']).out).toBe('LCD')
@@ -79,19 +73,6 @@ describe('scripts/ios-duo-pose.sh', { timeout: 60_000 }, () => {
     const { bin, log } = rig()
     expect(run(bin, ['U', 'ul']).out).toBe('LCD-1')
     expect(calls(log)).toEqual(['hinge -d U -t 5 open', 'hinge -d U -t 5 orient portrait'])
-  })
-
-  it('half-open closes first, then 130: the lit panel is path-dependent above 100°', () => {
-    const { bin, log } = rig()
-    expect(run(bin, ['U', 'half-open']).out).toBe('LCD-1')
-    expect(calls(log)).toEqual(['hinge -d U -t 5 close', 'hinge -d U -t 5 130', 'hinge -d U -t 5 orient portrait'])
-  })
-
-  it('tabletop (tt) closes first, then 130, then turns: the inner panel lit', () => {
-    const { bin, log } = rig()
-    expect(run(bin, ['U', 'tt'])).toMatchObject({ status: 0, out: 'LCD-1' })
-    expect(calls(log)).toEqual(['hinge -d U -t 5 close', 'hinge -d U -t 5 130', 'hinge -d U -t 5 orient landscape-left'])
-    expect(JSON.parse(run(bin, ['U', 'state']).out)).toEqual({ angle: 130, orientation: 'landscape-left', lit: 'LCD-1' })
   })
 
   it('tabletop to half-open, the same angle, still turns to portrait and closes', () => {

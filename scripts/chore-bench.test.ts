@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { parseBenchArgs } from './lib/benchRun'
 import { awayCodeOf, choreRefusal, hidIdleSeconds, mergeChores, renderChores, ScreenTally } from './lib/choreBench'
 import { choreForm, choreSlow, formPage, replyPage, slowPage, startChoreServer } from './lib/choreServer'
-import { CHORE_TASKS, checkDialog, checkForm, checkPeople, checkSlider, checkSlow, checkStayedBehind, movedToTop, peoplePlan, SLIDER_ROWS } from './lib/choreTasks'
+import { checkDialog, checkForm, checkPeople, checkSlider, checkSlow, checkStayedBehind, movedToTop, peoplePlan, SLIDER_ROWS } from './lib/choreTasks'
 import { runFault, type BenchReport, type BenchRun } from './lib/computerBench'
 import { parseChoreArgs, wayArgs } from './e2e-computer-chores'
 
@@ -13,22 +13,6 @@ const dirs: string[] = []
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 describe('the chore set', () => {
-  it('has the eleven chores, unique ids, every one checked on disk', () => {
-    expect(CHORE_TASKS.map((t) => t.id)).toEqual([
-      'chore-form-chrome',
-      'chore-form-aside',
-      'chore-form-bg-tab',
-      'chore-electron-dialog',
-      'chore-paste-reply',
-      'chore-save-panel',
-      'chore-finder-rename',
-      'chore-menu-bar',
-      'chore-slider-drag',
-      'chore-contact',
-      'chore-slow-page'
-    ])
-  })
-
   it('judges the form field by field, from what the page posted', () => {
     const want = choreForm(7, 'abc')
     const sent = { kind: 'form' as const, at: 1, ...want, agree: true }

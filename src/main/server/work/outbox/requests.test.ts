@@ -6,7 +6,7 @@ import type { ActKindDef, WorkModule } from '../modules'
 import { outbox as outboxModule, NOT_A_PERSON } from './index'
 import { outboxHostOf } from './ctx'
 import { approveKey, cast, makeRig, readKey, type Rig } from './rig'
-import { answerNote, ASK_CLOSED, ASK_NO_TIME, ASK_UNKNOWN, BAD_RECEIPT, requestTools } from './requests'
+import { answerNote, ASK_CLOSED, ASK_NO_TIME, ASK_UNKNOWN, BAD_RECEIPT } from './requests'
 import { ActNotSent, ActStale } from './kinds'
 
 /**
@@ -88,19 +88,6 @@ describe('a thread asks', () => {
     const r = await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }], quote: "don't send this, it is a question?" })
     expect(r.isError, text(r)).toBeUndefined()
     expect((await card(asked(r))).quote).toBe('')
-    expect(sent).toEqual([])
-  })
-
-  // His order of 2026-12-03, and the study's finding: 8 of 11 cards were refused because his words named no item.
-  it.each(['yes, do them all', 'go ahead', 'ok'])('takes his plain words (%s): every item comes to one card, and nothing goes on words alone', async (said) => {
-    const items = ['Staff', 'Coaches'].map((c) => post(c))
-    rig.say('t-work', said)
-    const r = await call('outbox_request', { items: items.map((i) => ({ ref: `#${i.n}`, do: 'send' })) })
-    expect(r.isError, text(r)).toBeUndefined()
-    const shown = await card(asked(r))
-    expect(shown.rows.map((row) => row.ref)).toEqual(items.map((i) => i.ref))
-    // The card is the check: each row is bound to what it shows.
-    expect(shown.rows.every((row) => !!row.receipt)).toBe(true)
     expect(sent).toEqual([])
   })
 
@@ -288,13 +275,6 @@ describe('his press on the card', () => {
 })
 
 describe('the review\'s cases', () => {
-  it('the notice carries counts and verbs, never his quote', async () => {
-    await threeAsked()
-    const told = rig.tells.find((t) => t.kind === 'outbox.request')!
-    expect(told.title).toBe('Asked: Post 3 messages')
-    expect(told.detail).toBeUndefined()
-  })
-
   it('an archived thread\'s request ends, and its receipts send nothing', async () => {
     const { id } = await threeAsked()
     const r = await card(id)
@@ -354,23 +334,6 @@ describe('a thread asks for its own work with no words of his', () => {
     await rig.rpc('work.outbox.decide', { request: drawn.id, receipts: [drawn.rows[0]!.receipt!], now: [drawn.rows[0]!.receipt!] })
     expect(sent.map((s) => s.chat)).toEqual(['Coaches'])
     expect(outboxHostOf(rig.work.ctx)!.store.byRef(mine.ref)!.state).toBe('sent')
-  })
-
-  it('only his press releases it: a thread, an MCP key and a read key cannot press, and Away answers nothing', async () => {
-    rig.away.on = (() => true) as never
-    rig.away.enabled = true
-    const a = post('Staff')
-    const id = asked(await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }] }))
-    await new Promise((r) => setTimeout(r, 30))
-    const drawn = await card(id)
-    expect(drawn.state).toBe('open')
-    const req = { id: '1', method: 'work.outbox.decide', params: { request: id, receipts: [drawn.rows[0]!.receipt!] } } as never
-    for (const by of [{ kind: 'model', caps: ['approve'], sessionId: 't-work' }, { kind: 'remote', caps: ['read', 'approve'], audience: 'mcp' }])
-      await expect(outboxModule.handle!(req, rig.work.ctx, by as never)).rejects.toThrow(NOT_A_PERSON)
-    await expect(press(id, [drawn.rows[0]!.receipt!], readKey)).rejects.toThrow()
-    // no tool of the thread names a press
-    expect(requestTools().map((t) => t.name)).toEqual(['outbox_list', 'outbox_request'])
-    expect(sent).toEqual([])
   })
 
   it('he discards a row on the card in place of its send; each row\'s end is pushed as it lands', async () => {

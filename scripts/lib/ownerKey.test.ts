@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { asOwner, OWNER_KEY_ENV, ownerEnv, ownerFrame, ownerKey } from './ownerKey'
 
@@ -25,11 +24,4 @@ it('says the key first: at once on an open socket, else at its open, on either k
   expect(global.sent).toEqual([])
   listeners.forEach((l) => l())
   expect(global.sent).toEqual([`#owner ${'k'.repeat(20)}`])
-})
-
-it('gives every proof kit instance a key of its own at launch, which its client says', () => {
-  const inside = readFileSync(new URL('../one-docket-proof/inside.mjs', import.meta.url), 'utf8')
-  const pair = readFileSync(new URL('../one-docket-proof/pair.mjs', import.meta.url), 'utf8')
-  expect(inside).toMatch(/TEMP_CODE_OWNER_KEY: mintOwnerKey\(base\)/)
-  expect(pair).toMatch(/socket\.send\(owner\)\s*\n\s*socket\.send\(JSON\.stringify/)
 })

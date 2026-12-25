@@ -100,13 +100,3 @@ describe('the desktop boot order', () => {
     expect(h.steps.some((s) => s.startsWith('server up'))).toBe(false)
   })
 })
-
-describe('the deferred the handlers wait on', () => {
-  it('a rejection reaches every waiter and none is left unhandled', async () => {
-    const d = deferred<number>()
-    const waiters = [d.promise.then(() => 'ok'), d.promise.then(() => 'ok')]
-    d.reject(new Error('no server'))
-    for (const w of waiters) await expect(w).rejects.toThrow('no server')
-  })
-})
-

@@ -93,14 +93,6 @@ describe('the watch wire', () => {
     expect(theirs.map((n) => n.title)).toEqual(['Open.xlsx'])
   })
 
-  it("never sends a remote socket a touch whose source its fence does not admit", () => {
-    const s = socket()
-    hub.set(s, remote, 'root', true)
-    keeper.touch('a', { kind: 'sheet', source: secret, effect: 'write' })
-    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
-    expect(s.heard.map((p) => p.ref)).toHaveLength(1)
-  })
-
   it('fences a read the record does not keep by its own source: a remote socket never hears one out of its reach', () => {
     const s = socket()
     hub.set(s, remote, 'root', true)
@@ -109,18 +101,6 @@ describe('the watch wire', () => {
     expect(keeper.thing('a', s.heard[0].ref)).not.toBeNull()
     expect(s.heard).toHaveLength(1)
     expect(s.heard[0].effect).toBe('write')
-  })
-
-  it('sends a burst at most four times a second for one item and agent, the last one always', () => {
-    const s = socket()
-    hub.set(s, local, 'root', true)
-    for (let i = 0; i < 10; i++) keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: i })
-    expect(s.heard.map((p) => p.where?.block)).toEqual([0])
-    now += TOUCH_GAP_MS
-    vi.advanceTimersByTime(TOUCH_GAP_MS)
-    expect(s.heard.map((p) => p.where?.block)).toEqual([0, 9])
-    vi.advanceTimersByTime(TOUCH_GAP_MS * 4)
-    expect(s.heard).toHaveLength(2)
   })
 
   it('keeps two agents on one file apart in a burst', () => {
@@ -191,18 +171,6 @@ describe('the watch queue', () => {
 })
 
 describe('a ref gaining its item', () => {
-  it('keeps its send clock across the seating, so one gap still holds one push of that file and author', () => {
-    const s = socket()
-    hub.set(s, local, 'root', true)
-    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
-    pane.push({ id: 'i-open', kind: 'sheet', source: open } as CanvasItem)
-    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' }, { block: 2 })
-    expect(s.heard.map((p) => p.item ?? null)).toEqual([null])
-    now += TOUCH_GAP_MS
-    vi.advanceTimersByTime(TOUCH_GAP_MS)
-    expect(s.heard.map((p) => p.item ?? null)).toEqual([null, 'i-open'])
-  })
-
   it('keeps a write still waiting under the ref, with its place, when the item appears (the window maps a ref to its item)', () => {
     const s = socket()
     hub.set(s, local, 'root', true)

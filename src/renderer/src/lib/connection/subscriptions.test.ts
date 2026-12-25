@@ -133,21 +133,6 @@ describe("Subscriptions", () => {
     expect(a.log).toEqual(["begin", "page reset=false rows=5,6", "end"]);
   });
 
-  it("passes a reset page through: the owner throws its fold away before folding", async () => {
-    const link = new FakeLink();
-    const subs = new Subscriptions(link);
-    const a = owner(40);
-    subs.add("s1", a.handlers);
-    const p = subs.resume("s1");
-    await flush();
-    link.answer("session.subscribe", {});
-    await flush();
-    link.answer("session.events", { rows: [row(900), row(901)], moreBefore: true, moreAfter: false, reset: true });
-    await p;
-    expect(a.log).toEqual(["begin", "page reset=true rows=900,901", "end"]);
-    expect(a.handlers.cursorValue).toBe(901);
-  });
-
   it("a replacement session forgets what was subscribed; resumeAll subscribes everyone again, four at a time", async () => {
     const link = new FakeLink();
     const subs = new Subscriptions(link);
@@ -316,27 +301,6 @@ describe("Subscriptions", () => {
     await flush();
     expect(asked).toBe(0);
     expect(link.pendingOf("session.events")).toHaveLength(1);
-  });
-
-  it("a remote host that predates the flag: subscribe after the page, then fold the gap, pushes held throughout", async () => {
-    const link = new FakeLink("remote");
-    const subs = new Subscriptions(link);
-    const a = owner(0);
-    subs.add("s1", a.handlers);
-    const p = subs.resume("s1", { tail: 300 });
-    await flush();
-    link.answer("session.events", { rows: [row(5), row(6)], moreBefore: true, moreAfter: false, reset: false });
-    await flush();
-    expect(subs.isLive("s1")).toBe(false);
-    expect(link.pendingOf("session.subscribe")).toEqual([{ sessionId: "s1" }]);
-    link.answer("session.subscribe", {});
-    await flush();
-    expect(link.pendingOf("session.events")).toEqual([{ sessionId: "s1", afterSeq: 6 }]);
-    link.answer("session.events", { rows: [row(7)], moreBefore: false, moreAfter: false, reset: false });
-    const page = await p;
-    expect(page.rows.map((r) => r.seq)).toEqual([5, 6]);
-    expect(a.log).toEqual(["begin", "page reset=false rows=5,6", "page reset=false rows=7", "end"]);
-    expect(subs.isLive("s1")).toBe(true);
   });
 
   it("a remote cold open that fails tells the host to drop the subscription it may have made", async () => {

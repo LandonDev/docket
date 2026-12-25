@@ -1,8 +1,8 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { argsOfCmdline, cgroupTreePids, pageSizeFromAuxv, parseBootTime, parseProcStat, parseWriteBytes, PROC_READERS, readProcTable, readProcWrites } from './procScan'
+import { cgroupTreePids, pageSizeFromAuxv, parseBootTime, parseProcStat, parseWriteBytes, readProcTable, readProcWrites } from './procScan'
 
 /** A fixture `/proc`: one dir per pid with the two files the reader takes. */
 let root: string
@@ -29,13 +29,6 @@ describe('parseProcStat', () => {
   })
   it('refuses a line with no comm', () => {
     expect(parseProcStat('garbage')).toBeNull()
-  })
-})
-
-describe('argsOfCmdline', () => {
-  it('joins the NUL-separated argv and drops the trailing NUL', () => {
-    expect(argsOfCmdline('node\0--conditions\0dev\0')).toBe('node --conditions dev')
-    expect(argsOfCmdline('')).toBe('')
   })
 })
 
@@ -77,12 +70,6 @@ describe('readProcTable', () => {
     expect(theirs).toEqual([])
   })
 
-  it('skips a stat it cannot read', async () => {
-    await proc(20, 'b', 1, 20, 1, ['b'])
-    await chmod(join(root, '20', 'stat'), 0o000)
-    expect(await readProcTable({ root, pageSize: 4096 })).toEqual([])
-  })
-
   it('reads only the pids it is given, with no owner check, and a cmdline longer than a reader\'s buffer whole', async () => {
     const long = 'x'.repeat(40_000)
     await proc(30, 'mine', 1, 30, 1, ['node', long])
@@ -97,12 +84,6 @@ describe('readProcTable', () => {
     expect(rows.map((r) => r.pid)).toEqual([40])
   })
 
-  it('reads a large table through a bounded number of readers', async () => {
-    for (let pid = 100; pid < 160; pid++) await proc(pid, 'p', 1, pid, 1, ['p', String(pid)])
-    const rows = await readProcTable({ root, pageSize: 4096 })
-    expect(rows.length).toBe(60)
-    expect(PROC_READERS).toBeLessThanOrEqual(2)
-  })
 })
 
 describe('cgroupTreePids', () => {

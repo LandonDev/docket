@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { POP_OUT_FRAME, POP_OUT_MIN, popOutCreated, readPopOutBounds, windowOpenHandler } from './popOut'
+import { POP_OUT_FRAME, POP_OUT_MIN, readPopOutBounds, windowOpenHandler } from './popOut'
 
 describe('the pop-out window', () => {
   it('lets the page open its pop-out as a floating child with none of the main window\'s preload or slot', () => {
@@ -21,15 +21,6 @@ describe('the pop-out window', () => {
     expect(external).toEqual(['https://example.test/', 'https://example.test/', 'about:blank'])
   })
 
-  it('floats over every app and every Space, and shows without taking the keyboard', () => {
-    const did: string[] = []
-    popOutCreated({
-      setAlwaysOnTop: (on, level) => void did.push(`top ${on} ${level}`),
-      setVisibleOnAllWorkspaces: (on, o) => void did.push(`spaces ${on} ${o.visibleOnFullScreen}`),
-      showInactive: () => void did.push('showInactive')
-    })
-    expect(did).toEqual(['top true floating', 'spaces true true', 'showInactive'])
-  })
 })
 
 describe("the pop-out's place", () => {

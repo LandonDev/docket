@@ -2,6 +2,7 @@
 /** A signature that does not save says why in his words (`workErrorWords`), never the host's raw text. */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { untilShown } from "../../test/untilShown";
 import { SignaturePad } from "./Fields";
 
 afterEach(cleanup);
@@ -16,7 +17,7 @@ const said = () =>
 
 async function failWith(error: Error): Promise<string> {
   render(<SignaturePad onClose={() => undefined} onSave={() => Promise.reject(error)} />);
-  const pad = (await waitFor(() => document.querySelector("[data-signature-pad]")!)) as unknown as SVGSVGElement;
+  const pad = await untilShown<SVGSVGElement>("[data-signature-pad]");
   pad.getBoundingClientRect = () => ({ left: 0, top: 0, width: 480, height: 160, right: 480, bottom: 160, x: 0, y: 0, toJSON: () => ({}) });
   (pad as unknown as HTMLElement).setPointerCapture = () => undefined;
   fireEvent.pointerDown(pad, { clientX: 10, clientY: 100, pointerId: 1 });

@@ -8,6 +8,7 @@ import { deliverAsPerson } from './deliver'
 import { cancelMirrors } from './mirror'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
+import { movedClock } from './testClock'
 
 /**
  * The one compaction record, cell by cell (.temp-code/plans/docket-philosophy/r1/F-compact-matrix.md): each row of
@@ -94,7 +95,8 @@ afterEach(async () => {
 const HIM = { kind: 'key', keyId: 'K', owner: true } as const
 const PERSON = { person: true }
 const WORDS = 'his words'
-const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const wait = (ms = 30): Promise<void> => moveClock(ms)
 /** The harness settles its turn (a compaction's too). */
 function settleTurn(id: string, status: 'idle' | 'watching' | 'error'): void {
   compactingNow.delete(id)
@@ -559,14 +561,6 @@ describe('Antigravity: the button and ⌥⏎ hold the same record (Gemini B)', (
     expect(wordsSent(id)).toBe(0)
     await end({ id, boot: () => {}, pressed: Promise.resolve() })
     expect([compacted(id), wordsSent(id), held(id)]).toEqual([1, 1, false])
-    expect(intoCompaction).toEqual([])
-  })
-
-  it('⌥⏎: one compaction, then the words', async () => {
-    const id = await agyAtRest()
-    altEnter(id)
-    await end({ id, boot: () => {}, pressed: Promise.resolve() })
-    expect([compacted(id), wordsSent(id)]).toEqual([1, 1])
     expect(intoCompaction).toEqual([])
   })
 

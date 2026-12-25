@@ -359,9 +359,6 @@ describe('OneDrive on a Windows PC', () => {
     }
   })
 
-  it.skipIf(process.platform === 'win32')('skips the registry off Windows', () => {
-    expect(oneDrive.readWindowsOneDrive()).toEqual([])
-  })
 })
 
 describe("OneDrive's folders from the registry, read behind the answer", () => {

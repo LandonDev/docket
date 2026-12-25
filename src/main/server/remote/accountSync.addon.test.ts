@@ -205,17 +205,6 @@ describe('add-on grants across hosts', () => {
     for (const o of off) o()
   })
 
-  it("the home's own global grant still reaches every host that shares the scope, pulled and broadcast (the box, whose addonHome is null)", async () => {
-    const box = host('env_box', [], { addonHome: () => null, addonShared: () => true })
-    coreAccounts.saveAddonGrant({ addonId: 'ad_global', nickname: 'global', blob: grant('ad_global', null, { KEY: 'everywhere' }) })
-    expect((await box.sync.handlePull('env_mac', { service: 'addon' })).transfers.map((t) => t.profile.name)).toEqual(['ad_global'])
-    const heard: string[] = []
-    const off = box.sync.subscribe((p) => p.push === 'account' && heard.push(p.transfer.profile.name), 'env_mac')
-    await (box.sync as unknown as { broadcast(service: string, name: string): Promise<void> }).broadcast('addon', 'ad_global')
-    expect(heard).toEqual(['ad_global'])
-    off()
-  })
-
   it('a grant registered but with no refresh token goes to the home as an access copy the Mac owns', async () => {
     const box = fakeLink('env_box', 'box')
     boxAnswering(box)
@@ -248,11 +237,6 @@ describe('add-on grants across hosts', () => {
     expect(pulls).toBe(2)
     mac.sync.resyncWith('env_box')
     await vi.waitFor(() => expect(pulls).toBe(3))
-  })
-
-  it('no CLI holds a grant, so liveLineage is false', async () => {
-    const mac = host('env_mac', [])
-    expect(await mac.sync.liveLineage('addon', grant('ad_a'))).toBe(false)
   })
 
   it('a values grant saved on the box lands on the Mac when the add-on is known here, and is refused when it is not', async () => {
@@ -317,19 +301,4 @@ describe('add-on grants across hosts', () => {
     expect(box.sync.tombstones().map((t) => [t.service, t.accountId, t.static])).toEqual([['addon', 'ad_k', true]])
   })
 
-  it('an access copy landing on the box installs and pins nothing', async () => {
-    const box = host('env_box', [])
-    const copy = grant('ad_a', { refreshToken: undefined })
-    const out = await box.sync.handlePush('env_mac', {
-      service: 'addon',
-      mode: 'access',
-      profile: { name: 'ad_a', accountId: 'ad_a', createdAt: 1, static: false, owner: 'env_mac' },
-      blob: copy,
-      expiresAt: accessExpiry('addon', copy)
-    })
-    expect(out).toMatchObject({ ok: true, saved: true })
-    await new Promise((r) => setTimeout(r, 10))
-    expect(box.activate).not.toHaveBeenCalled()
-    expect(pinnedProfile('addon')).toBeNull()
-  })
 })

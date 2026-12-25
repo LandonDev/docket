@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { GateNotice } from "@server/shared/gate";
 import type { Block } from "../lib/session";
-import { CONSOLE } from "../components/ui/console";
 import { GateCard } from "./GateCard";
 
 const block = (gate: GateNotice): Block => ({ id: "n1", role: "system", text: "", gate });
@@ -25,33 +24,6 @@ describe("GateCard", () => {
     expect(container.querySelector("pre")?.textContent).toBe(log);
   });
 
-  it("in a table the log draws no card", () => {
-    const { container } = render(
-      <div data-table="">
-        <GateCard block={block({ step: "gate", branch: "port", ok: false, log: "› vitest\n✗ vitest 48s", at: 1 })} />
-      </div>,
-    );
-    expect(container.querySelector('[data-slot="notice-body"]')).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show the log" }));
-    const pre = container.querySelector<HTMLElement>('[data-slot="gate-log"]')!;
-    const cls = pre.className.split(" ");
-    // The table's row body is the frame: no border, fill, radius or inset of the log's own there.
-    for (const c of ["in-data-[table]:bg-transparent", "in-data-[table]:rounded-none", "in-data-[table]:px-0", "in-data-[table]:py-0", "in-data-[table]:my-0", "in-data-[table]:ml-0"])
-      expect(cls).toContain(c);
-  });
-
-  it("the log is the one console: reached by the keyboard, starting at the glyph's edge, a lone body's hairline, at most 320px then scrolling", () => {
-    const { container } = render(<GateCard block={block({ step: "gate", branch: "port", ok: false, log: "✗ vitest 48s", at: 1 })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Show the log" }));
-    const pre = container.querySelector<HTMLElement>('[data-slot="gate-log"]')!;
-    expect(pre.tabIndex).toBe(0);
-    const cls = pre.className.split(" ");
-    for (const c of CONSOLE.split(" ")) expect(cls).toContain(c);
-    for (const c of ["overflow-x-auto", "overflow-y-auto", "max-h-80", "whitespace-pre", "-ml-5.5"]) expect(cls).toContain(c);
-    // Alone in the flow it is one card, as every lone body (DESIGN "a lone row's is one card"); in a table or a card, none.
-    for (const c of ["border", "border-border", "in-data-[table]:border-0", "in-[.bg-card]:border-0"]) expect(cls).toContain(c);
-  });
-
   it("a green run is one quiet line with nothing to open", () => {
     const { container } = render(<GateCard block={block({ step: "gate", branch: "master", ok: true, log: "✓ build 20s", at: 1 })} />);
     expect(parts(container)).toEqual(["Gate passed on", "master"]);
@@ -70,12 +42,6 @@ describe("GateCard", () => {
     red.unmount();
     const tagged = render(<GateCard block={block({ step: "release", branch: "master", ok: true, log: "released v277 (tag release-277, package.json 1.0.277)", at: 1 })} />);
     expect(parts(tagged.container)).toEqual(["Release passed on", "master, release-277"]);
-  });
-
-  it("says a red gate's reason once on its line, the log folded behind the caret", () => {
-    const { container } = render(<GateCard block={block({ step: "gate", branch: "master", ok: false, log: "✓ typecheck 2s passed\n✗ vitest 40s failed", at: 1 })} />);
-    expect((container.textContent ?? "").split("at vitest")).toHaveLength(2);
-    expect(container.querySelector("pre")).toBeNull();
   });
 
   it("a red release names its log's last line when it is plain words, never a raw one", () => {

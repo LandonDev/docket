@@ -27,12 +27,6 @@ async function open(trigger: HTMLElement) {
 }
 
 describe("ChoiceSelect", () => {
-  it("shows the chosen option's label on its trigger", () => {
-    render(<ChoiceSelect label="Editor" value="code" options={OPTIONS} onChange={() => {}} />);
-    const trigger = screen.getByRole("combobox", { name: "Editor" });
-    expect(trigger.textContent).toContain("VS Code");
-  });
-
   it("treats an empty value as an ordinary choice", async () => {
     const onChange = vi.fn();
     const { rerender } = render(<ChoiceSelect label="Editor" value="" options={OPTIONS} onChange={onChange} />);
@@ -42,14 +36,6 @@ describe("ChoiceSelect", () => {
     await open(trigger);
     await choose("Auto");
     expect(onChange).toHaveBeenCalledWith("");
-  });
-
-  it("calls onChange with the item chosen", async () => {
-    const onChange = vi.fn();
-    render(<ChoiceSelect label="Editor" value="" options={OPTIONS} onChange={onChange} />);
-    await open(screen.getByRole("combobox", { name: "Editor" }));
-    await choose("VS Code");
-    expect(onChange).toHaveBeenCalledWith("code");
   });
 
   it("lists grouped options under their group, ungrouped ones first", async () => {

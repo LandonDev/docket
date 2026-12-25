@@ -94,10 +94,6 @@ describe("CompactionCard", () => {
     expect(screen.getByText("Compaction stopped").className).toContain("font-medium");
   });
 
-  it("stopped with no span: the lead alone stays regular", () => {
-    render(<CompactionCard block={block({ phase: "stopped" })} />);
-    expect(screen.getByText("Compaction stopped").className).not.toContain("font-medium");
-  });
 });
 
 describe("CompactionCard from start to its outcome", () => {

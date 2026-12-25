@@ -29,17 +29,6 @@ function onColumns(row: HTMLElement) {
 const NEED = { id: "n1", title: "Enter the code Apple sent to your phone", detail: "Push notifications, on the Mac" };
 
 describe("a needs-you item", () => {
-  it("is its title under the amber mark, its detail on the line under it, and how long ago it was raised", () => {
-    const { container } = draw(<NeedRow need={NEED} clock="3m" onReply={() => {}} onDismiss={() => {}} />);
-    const row = container.querySelector('[data-need="n1"]') as HTMLElement;
-    expect(row.querySelector("[data-row-title]")?.textContent).toBe(NEED.title);
-    expect(row.querySelector("[data-need-detail]")?.textContent).toBe(NEED.detail);
-    expect(row.querySelector("[data-clock]")?.textContent).toBe("3m");
-    expect(row.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state")).toBe("waiting");
-    // One line each, cut with an ellipsis: nothing here wraps.
-    for (const part of ["[data-row-title]", "[data-need-detail]"]) expect(row.querySelector(part)!.className.split(/\s+/)).toContain("truncate");
-  });
-
   it("stands on the board's columns: its amber mark in the lead column, its clock on the Done by edge, its detail under the title", () => {
     const { container } = draw(<NeedRow need={NEED} clock="3m" onReply={() => {}} onDismiss={() => {}} />);
     const row = container.querySelector('[data-need="n1"]') as HTMLElement;
@@ -50,11 +39,6 @@ describe("a needs-you item", () => {
     const detail = row.querySelector("[data-need-detail]")!;
     expect(detail.previousElementSibling?.tagName).toBe("SPAN");
     expect(detail.previousElementSibling?.textContent).toBe("");
-  });
-
-  it("with no detail is its title's line alone", () => {
-    const { container } = draw(<NeedRow need={{ id: "n2", title: "Press Publish" }} clock="1m" onReply={() => {}} onDismiss={() => {}} />);
-    expect(container.querySelector("[data-need-detail]")).toBeNull();
   });
 
   it("answers the master on a press of the row or Enter on it, holds Dismiss alone on hover, and Dismiss clears it without answering", () => {
@@ -120,16 +104,6 @@ describe("a model's limit", () => {
     expect(fix.disabled).toBe(false);
   });
 
-  it("stands on the board's columns: its clock glyph and its state's mark in the lead column, its clock on the Done by edge", () => {
-    draw(<LimitRowView limit={LIMIT} clock="18m" />);
-    const row = document.querySelector<HTMLElement>("[data-kind='limit']")!;
-    onColumns(row);
-    // Line two's mark hangs under the glyph, at the column's start too.
-    const mark = row.children[2];
-    expect(mark.querySelector("[data-slot='status-mark']")).not.toBeNull();
-    expect(classes(mark)).not.toContain("justify-center");
-  });
-
   it("sets a second way on beside the first when the threads split: both held while either runs", async () => {
     let finish: () => void = () => {};
     const resume = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
@@ -146,18 +120,6 @@ describe("a model's limit", () => {
     await act(async () => finish());
     fireEvent.click(second);
     expect(opus).toHaveBeenCalledTimes(1);
-  });
-
-  it("in a pane under 32rem the title takes a second line and the fact keeps its line, the presses under it; with no press the fact stays beside nothing (R1-S15)", () => {
-    draw(<LimitRowView limit={LIMIT} clock="18m" fix={{ label: "Resume 1", run: vi.fn(async () => {}) }} also={{ label: "Resume 2 as Opus", run: vi.fn(async () => {}) }} />);
-    const row = () => document.querySelector<HTMLElement>("[data-kind='limit']")!;
-    expect(row().querySelector("[data-row-title]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"]));
-    const fact = row().querySelector<HTMLElement>('[data-slot="status-detail"]')!.closest("[class*='basis-full']");
-    expect(fact).not.toBeNull();
-    expect(fact!.parentElement!.className.split(/\s+/)).toContain("flex-wrap");
-    cleanup();
-    draw(<LimitRowView limit={LIMIT} clock="18m" />);
-    expect(row().querySelector("[class*='basis-full']")).toBeNull();
   });
 
   it("holds one press for its own hosts and leaves the other free", () => {

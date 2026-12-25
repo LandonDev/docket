@@ -77,16 +77,6 @@ describe('the open times', () => {
     expect(screen.getByRole('button', { name: 'Monday, December 14' }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('looks further past a day with nothing, then names the first open day it finds', async () => {
-    let answer!: (got: number[] | null) => void
-    render(<Live later={() => new Promise((ok) => (answer = ok))} />)
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Saturday, December 19, nothing open' })))
-    expect(lineOf(/^Nothing is open on Saturday, December 19\. Looking further\.$/)).toBeTruthy()
-    await act(async () => answer([JAN20]))
-    expect(lineOf(/^Nothing is open on Saturday, December 19\. Showing Wednesday, January 20\. Its first open time is 10:00 AM\.$/)).toBeTruthy()
-    expect(window.scrollTo).toHaveBeenCalled()
-  })
-
   it('says how far a further look searched when it found nothing', async () => {
     let answer!: (got: number[] | null) => void
     render(<Live later={() => new Promise((ok) => (answer = ok))} />)
@@ -325,19 +315,6 @@ describe('the open times', () => {
     expect(press.getAttribute('aria-disabled')).toBe('true')
   })
 
-  it('says how far the list reaches, and an empty month is the page’s one empty state', () => {
-    draw()
-    // the read ends at midnight on January 13: the 12th is the last day it covered whole
-    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Nothing more is open through Tuesday, January 12. Look further')).toBeTruthy()
-    expect(screen.getByText('Tuesday, January 12.').className).toContain('whitespace-nowrap')
-    cleanup()
-    draw({ slots: [] })
-    expect(screen.getByText('Nothing is open in the next 31 days')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Look further' })).toBeTruthy()
-    // no strip of dead days over an empty month
-    expect(screen.queryByRole('button', { name: 'Later week' })).toBeNull()
-  })
-
   it('goes back past an empty week to the closest earlier day, never forward to the week just left', async () => {
     // Monday the 14th, then nothing until Wednesday, January 6
     draw({ slots: [SLOTS[0]!, Date.parse('2027-01-06T19:00:00Z')] })
@@ -347,4 +324,3 @@ describe('the open times', () => {
     expect(screen.getByText('Nothing is open in the week of December 27. Showing Monday, December 14.')).toBeTruthy()
   })
 })
-

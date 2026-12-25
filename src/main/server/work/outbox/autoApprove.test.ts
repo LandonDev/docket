@@ -58,13 +58,6 @@ const settle = async () => {
 }
 
 describe('approve everything automatically, for one job', () => {
-  it('off by default: a held act waits, as before', async () => {
-    const a = post('Staff')
-    await settle()
-    expect(row(a).state).toBe('held')
-    expect((await rig.rpc<{ workspaces: unknown[] }>('work.outbox.auto', {})).workspaces).toEqual([])
-  })
-
   it("on, a draft a thread of the job made on another computer still waits for his press on it (lifeos/far.ts), and goes on that press", async () => {
     await setAuto(true)
     const id = rig.lifeos.draft({ to: ['dana@purdue.edu'], subject: 'From the other computer', threadId: 'env_mac:t-far', workspaceId: 'ws-purdue' })

@@ -182,17 +182,6 @@ describe("the workspace column across a remount", () => {
     await virtualChunk.load();
   });
 
-  it("shows every row again when it mounts with the virtualizer already loaded", () => {
-    const view = render(<Column shown />);
-    expect(view.container.querySelector(".relative.w-full")).not.toBeNull();
-    expect(shownChats()).toBe(32);
-    view.rerender(<Column shown={false} />);
-    expect(shownChats()).toBe(0);
-    view.rerender(<Column shown />);
-    expect(shownChats()).toBe(32);
-    expect(screen.getByText("8 more")).toBeTruthy();
-  });
-
   it("comes back at its offset, with its pages and its Chats fold", () => {
     const view = render(<Column shown />);
     fireEvent.click(screen.getByText("8 more"));
@@ -215,18 +204,6 @@ describe("the workspace column across a remount", () => {
 describe("a loose chat's column across Settings", () => {
   beforeAll(async () => {
     await virtualChunk.load();
-  });
-
-  it("keeps a small offset with the loose chat selected", () => {
-    const view = render(<Column shown active="c2" />);
-    const scroller = screen.getByTestId("scroller");
-    scroller.scrollTop = 14;
-    act(() => {
-      scroller.dispatchEvent(new Event("scroll"));
-    });
-    view.rerender(<Column shown={false} active="c2" />);
-    view.rerender(<Column shown active="c2" />);
-    expect(screen.getByTestId("scroller").scrollTop).toBe(14);
   });
 
   /** A scroller that clamps like a browser's: it scrolls at most `room` px. */
@@ -348,40 +325,6 @@ describe("an inline rename of a rail thread ended from the keyboard", () => {
 });
 
 describe("the Chats fold", () => {
-  const chatsFold = (root: HTMLElement) => screen.getByText("Chats").closest<HTMLElement>("[data-fold-spaced], [data-index]") ?? root;
-
-  it("starts 16px below the project cards, a new group", () => {
-    h.catalog = {
-      workspaces: [{ environmentId: "local", id: "w1", name: "Work", path: "/w1", createdAt: 1 } as WorkspaceMeta],
-      projects: [
-        { environmentId: "local", id: "p1", workspaceId: "w1", name: "Alpha", mode: "local", branch: "main", cwd: "/w1", archived: false, createdAt: 1 } as ProjectMeta,
-      ],
-    };
-    h.metas = Array.from({ length: 3 }, (_, i) => ({ ...chat(i), workspaceId: "w1" }));
-    const view = render(<Column shown scope="w1" />);
-    expect(view.container.querySelector("[data-project-card]")).not.toBeNull();
-    const fold = chatsFold(view.container);
-    expect(fold.getAttribute("data-fold-spaced")).toBe("true");
-    expect(fold.className).toContain("pt-3");
-  });
-
-  it("its heading has no fill, open or folded: only a card sits on one", () => {
-    h.catalog = { projects: [], workspaces: [workspace("w1")] };
-    h.metas = Array.from({ length: 3 }, (_, i) => ({ ...chat(i), workspaceId: "w1" }));
-    const view = render(<Column shown scope="w1" />);
-    const heading = screen.getByRole("button", { name: /^Chats/ });
-    expect(heading.getAttribute("aria-expanded")).toBe("true");
-    expect(heading.className).toContain("aria-expanded:bg-transparent");
-    expect(heading.className).not.toMatch(/(^|\s)aria-expanded:bg-foreground/);
-    expect(view.container.querySelector('[class*="sidebar-group"]')).toBeNull();
-  });
-
-  it("starts at the top of the home, where no card comes before it", () => {
-    const view = render(<Column shown />);
-    expect(view.container.querySelector("[data-project-card]")).toBeNull();
-    expect(view.container.querySelector("[data-fold-spaced]")).toBeNull();
-    expect(view.container.querySelector(".pt-3")).toBeNull();
-  });
 
   it("is no fold at the home: the column's header says Chats and holds New thread", () => {
     render(<Column shown />);

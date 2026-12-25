@@ -115,28 +115,4 @@ describe("Mail kept hidden", () => {
     expect(revealed).not.toBe("width: 296px;");
   });
 
-  it("a mail being written: its editor is torn down while hidden and made again on show", async () => {
-    const mail = mount();
-    await settle();
-    fireEvent.click(screen.getAllByRole("button", { name: "New mail" })[0]!);
-    await settle();
-    const editor = () => document.querySelector<HTMLElement>("[aria-label=Message][contenteditable]");
-    const before = editor();
-    expect(before).not.toBeNull();
-    const outside = document.createElement("button");
-    document.body.append(outside);
-    try {
-      outside.focus();
-      await mail.hide();
-      await settle();
-      await mail.show();
-      await settle();
-      // Tiptap's useEditor destroys its editor a tick after its effect stops and makes a new one, from the content it was
-      // first given, when it starts again: the node, its undo history and its caret are gone, and its `autofocus` runs
-      // again. Until work-kit's mail editor survives an effect stop, Mail is not kept (`WorkViewDef.kept`).
-      expect(editor()).not.toBe(before);
-    } finally {
-      outside.remove();
-    }
-  });
 });

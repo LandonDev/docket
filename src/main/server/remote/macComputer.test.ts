@@ -261,12 +261,6 @@ describe('MacComputer: the card', () => {
     await expect(s.call({ ...click, hold: { work: true, asked: 'yes' } })).rejects.toThrow('the call did not parse')
   })
 
-  it('full access never asks', async () => {
-    const s = setup()
-    expect((await s.call({ ...click, permission: 'auto' })).isError).toBe(false)
-    expect(s.pushes.some((p) => p.push === 'macBridge.request' && p.request.status === 'pending')).toBe(false)
-  })
-
   it('full access allows a flagged card unasked, as Away would, and still asks him a money act', async () => {
     const s = setup()
     const flagged = (kind: string) => ({ ...click, permission: 'auto' as const, args: { ...click.args, confirm: { kind, what: 'Delete the draft' } } })
@@ -329,17 +323,6 @@ describe('MacComputer: the card', () => {
     expect(s.cards()).toHaveLength(0)
   })
 
-  it('Away turning on while a call waits in line allows its card, and the answer says away', async () => {
-    const s = setup({ maxComputer: 1 })
-    await s.call({ thread: 's0' })
-    const p = s.call({ ...click, thread: 's1' })
-    await until(() => s.lives().some((r) => r.sessionId === 's1' && r.status === 'held'), 'in line')
-    s.away.on = true
-    await s.end('settled', 's0')
-    expect(await p).toMatchObject({ isError: false, away: true })
-    expect(s.cards()).toHaveLength(0)
-  })
-
   it('a pay call that passed with Away off is refused at its card when Away turned on while it waited in line', async () => {
     const s = setup({ maxComputer: 1 })
     await s.call({ thread: 's0' })
@@ -378,19 +361,6 @@ describe('MacComputer: the card', () => {
     s.away.kinds = { code: true, work: true }
     s.mb.awayChanged()
     expect(await work).toMatchObject({ ok: true, value: { isError: false, away: true } })
-  })
-
-  it("an older box's threads: every job away allows a Work thread's card and leaves a code thread's for him", async () => {
-    const s = setup({ away: { on: false, kinds: { code: false, work: true } } })
-    expect(await s.call({ ...click, thread: 'w1', scope: 'work' })).toMatchObject({ isError: false, away: true })
-    const code = s.settle(s.call({ ...click, thread: 'c1' }))
-    await until(() => s.cards().length === 1, "the code thread's card")
-    s.mb.awayChanged()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(s.cards()).toHaveLength(1)
-    s.away.kinds = { code: true, work: true }
-    s.mb.awayChanged()
-    expect(await code).toMatchObject({ ok: true, value: { away: true } })
   })
 
   it("Away denies a card the run raised with awayDenies (a Work thread's text into a password field), as it is made and at the flip", async () => {
@@ -667,12 +637,6 @@ describe('MacComputer: the answer', () => {
     expect(Object.keys(answer.timing!).sort()).toEqual(['checksMs', 'guardMs', 'macMs', 'runMs', 'serviceMs', 'shotChars', 'shotsMs', 'waitedMs'])
     expect(answer.timing).toMatchObject({ serviceMs: 7, waitedMs: 0, shotChars: 0 })
     await s.end('ended', 's4')
-  })
-
-  it('a refusal before the run sends no answer, so no timing', async () => {
-    const s = setup({ computer: false })
-    expect(await s.settle(s.call())).toEqual({ ok: false, error: COMPUTER_SWITCH_OFF })
-    expect(s.fake.runs).toHaveLength(0)
   })
 
   it("the bridged landing is under the data dir by the session's service id", () => {

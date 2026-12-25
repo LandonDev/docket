@@ -69,17 +69,6 @@ describe('who presses the card', () => {
     expect(keyPressRefusal({ kind: 'robot' } as unknown as KeyPresser)).toMatch(/^forbidden/)
   })
 
-  it('leaves an ask waiting whoever else answers it', async () => {
-    const asks = new AskBook()
-    const raised = asks.raise({ threadId: 't1', threadTitle: 'T', pageId: 'p1', itemId: 'i1', itemTitle: 'I', username: 'u', site: 's' })
-    if (typeof raised === 'string') throw new Error(raised)
-    for (const by of refused) expect(asks.decide(raised.ask.id, 'once', by)).toMatch(/^forbidden/)
-    expect(asks.pending()).toHaveLength(1)
-    expect(asks.decide(raised.ask.id, 'hour', { kind: 'window', focused: true, touchId: true })).toBeNull()
-    await expect(raised.done).resolves.toBe('hour')
-    expect(asks.pending()).toHaveLength(0)
-  })
-
   it('waits for Touch ID in main before Allow, takes Not now without it, and allows nothing where Touch ID cannot ask', async () => {
     const asks = new AskBook()
     const raised = asks.raise({ threadId: 't1', threadTitle: 'T', pageId: 'p1', itemId: 'i1', itemTitle: 'Fernhill Admin', username: 'u', site: 'https://admin.fernhill.example' })

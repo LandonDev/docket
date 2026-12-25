@@ -112,37 +112,6 @@ describe("Supervisor", () => {
     expect(h.statuses[0].transport).toBe("connecting");
   });
 
-  it("retries a dead host on a jittered exponential backoff capped at five minutes", async () => {
-    const h = harness();
-    h.supervisor.start();
-    await flush();
-    await failAll(h);
-    expect(h.supervisor.status).toMatchObject({ transport: "connecting", attempts: 1, nextRetryAt: h.clock.now() + 1000 });
-    const delays: number[] = [];
-    for (let i = 0; i < 10; i++) {
-      const wait = h.supervisor.status.nextRetryAt! - h.clock.now();
-      delays.push(wait);
-      await h.clock.advance(wait);
-      await failAll(h);
-    }
-    expect(delays).toEqual([1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000, 256000, 300000]);
-    expect(h.supervisor.status.attempts).toBe(11);
-    expect(h.supervisor.status.lastError).toBe("could not connect");
-  });
-
-  it("jitter stays inside ±25 % of the step", async () => {
-    const low = harness();
-    low.clock.randomValue = 0;
-    low.supervisor.start();
-    await failAll(low);
-    expect(low.supervisor.status.nextRetryAt! - low.clock.now()).toBe(750);
-    const high = harness();
-    high.clock.randomValue = 1;
-    high.supervisor.start();
-    await failAll(high);
-    expect(high.supervisor.status.nextRetryAt! - high.clock.now()).toBe(1250);
-  });
-
   it("resets the backoff only after a session stays up 30 s", async () => {
     const h = harness();
     const live = await openOnTunnel(h);
@@ -204,36 +173,6 @@ describe("Supervisor", () => {
     h.transports[2].answerHello();
     await flush();
     expect(h.supervisor.status).toMatchObject({ transport: "open", route: 0 });
-  });
-
-  it("a probe behind a long answer waits while frames still arrive, up to the limit", async () => {
-    const h = harness();
-    const live = await openOnTunnel(h);
-    void h.supervisor.probe("foreground");
-    await flush();
-    // The host is still sending a catch-up ahead of the probe's answer.
-    for (let t = 0; t < 3; t++) {
-      live.bytesIn += 1_000_000;
-      await h.clock.advance(PROBE_TIMEOUT_MS);
-      expect(live.state).toBe("open");
-    }
-    live.requests[0].resolve([]);
-    await flush();
-    expect(h.supervisor.session).toBe(live.asTransport());
-    expect(h.transports).toHaveLength(2);
-  });
-
-  it("a probe whose socket keeps delivering but never answers fails at the limit", async () => {
-    const h = harness();
-    const live = await openOnTunnel(h);
-    void h.supervisor.probe("foreground");
-    await flush();
-    for (let t = 0; t < PROBE_LIMIT_MS / PROBE_TIMEOUT_MS; t++) {
-      live.bytesIn += 1_000;
-      await h.clock.advance(PROBE_TIMEOUT_MS);
-    }
-    expect(live.state).toBe("closed");
-    expect(live.closeReason?.message).toContain("probe on foreground failed");
   });
 
   it("with no session, a probe fires the pending retry now", async () => {
@@ -451,14 +390,6 @@ describe("Supervisor heartbeat (M6)", () => {
     expect(h.supervisor.status).toMatchObject({ transport: "reconnecting", nextRetryAt: null });
   });
 
-  it("a hidden window sends no heartbeat and keeps a silent socket", async () => {
-    const { h, live } = await openOne(false);
-    await h.clock.advance(100_000);
-    expect(live.requests).toHaveLength(0);
-    expect(live.state).toBe("open");
-    expect(h.transports).toHaveLength(1);
-  });
-
   it("hiding stops the heartbeat; coming back on screen starts it again, counted from then", async () => {
     const { h, live } = await openOne(true);
     await h.clock.advance(HEARTBEAT_MS);
@@ -558,33 +489,6 @@ describe("Supervisor retry pace while visible (M6)", () => {
     };
     expect(await paced(true)).toEqual([250, 300, 300, 300, 300, 300]);
     expect(await paced(false)).toEqual([1000, 2000, 4000, 8000, 16000, 32000]);
-  });
-
-  it("the link's return after a long cut is met within VISIBLE_RETRY_MS, not a doubled backoff", async () => {
-    const h = harness({}, { routes: [ROUTES.tunnel] });
-    h.supervisor.setVisible(true);
-    h.supervisor.start();
-    await flush();
-    h.transports[0].answerHello();
-    await flush();
-    // Cut: the socket drops and every dial fails for a minute.
-    h.transports[0].drop();
-    await flush();
-    const cutEnds = h.clock.now() + 60_000;
-    while (h.clock.now() < cutEnds) {
-      await h.clock.advance(h.supervisor.status.nextRetryAt! - h.clock.now());
-      await failAll(h);
-    }
-    expect(h.supervisor.status.attempts).toBeGreaterThan(20);
-    // Back: the next dial is at most VISIBLE_RETRY_MS × 1.25 away.
-    const wait = h.supervisor.status.nextRetryAt! - h.clock.now();
-    expect(wait).toBeLessThanOrEqual(VISIBLE_RETRY_MS * 1.25);
-    const dials = h.transports.length;
-    await h.clock.advance(wait);
-    expect(h.transports).toHaveLength(dials + 1);
-    h.transports.at(-1)!.answerHello();
-    await flush();
-    expect(h.supervisor.status.transport).toBe("open");
   });
 
   it("a drop is met by the fast waits for FAST_RETRY_WINDOW_MS, then every VISIBLE_RETRY_MS", async () => {

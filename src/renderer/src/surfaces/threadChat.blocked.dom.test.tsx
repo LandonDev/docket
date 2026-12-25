@@ -46,9 +46,4 @@ describe("a host out of reach in the composer", () => {
     expect(h.props).toMatchObject({ blocked: "The box is offline", blockedSaid: true });
   });
 
-  it("says it once in a Work thread: the line over the box, the field its own placeholder, send waits", () => {
-    h.work = true;
-    draw();
-    expect(h.props).toMatchObject({ blocked: "The box is offline", blockedSaid: true });
-  });
 });

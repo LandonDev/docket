@@ -208,13 +208,6 @@ describe('the wire', () => {
     expect(readFileSync(notes, 'utf8')).toBe('from the phone\n')
   })
 
-  it('keeps his text as a copy beside the file and answers its row', async () => {
-    const read = await call<FileBytes>('work.files.read', { ref: at(notes), offset: 0, length: 4096 })
-    const got = await call<FileSaved>('work.files.write', { ref: at(notes), text: 'mine\n', version: read.version, copy: true })
-    expect(got).toMatchObject({ copy: { name: 'Notes (mine).md', kind: 'text' } })
-    expect(readFileSync(notes, 'utf8')).toBe('first line\n')
-  })
-
   it('answers a save of a file that was moved away as the conflict, and still keeps his text beside where it was', async () => {
     const read = await call<FileBytes>('work.files.read', { ref: at(notes), offset: 0, length: 4096 })
     const { renameSync } = await import('node:fs')

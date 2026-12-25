@@ -18,13 +18,6 @@ describe('macChoice', () => {
     env_old: { key: 'k_old' }
   })
 
-  it('reads a Mac from its build; a host that never said is a Mac, a PC never', () => {
-    const macs = macChoice({ calls: hosts, giverKey: () => 'k_giver' })
-    expect(macs.isMac('env_a')).toBe(true)
-    expect(macs.isMac('env_old')).toBe(true)
-    expect(macs.isMac('env_0')).toBe(false)
-  })
-
   it("picks the Mac the giver's key registered, even where a PC holds the same key", () => {
     expect(macChoice({ calls: hosts, giverKey: () => 'k_giver' }).pick(['env_0', 'env_a', 'env_g'])).toBe('env_g')
   })

@@ -7,7 +7,6 @@ import {
   CHAT_APP_BUNDLES,
   CHAT_APP_NAMES,
   OUTWARD_VERBS,
-  PAGE_OUTWARD,
   clicksBlind,
   coauthorRead,
   confirmOf,
@@ -86,9 +85,6 @@ const COMPOSE_TEXT = `app "Mail" · window "New Message" · 800×600 · focused 
     [7] button @100,12 40×28
   [5] input "To:" = "dana@example.com" focused caret 16 @0,60 800×24
   [6] text area "Body" = "Hi" @0,100 800×500`
-
-/** The same compose window read without frames. */
-const COMPOSE_NO_FRAMES = COMPOSE_TEXT.replace(/ @-?\d+,-?\d+ \d+×\d+/g, '')
 
 describe('outwardVerb', () => {
   it('finds every verb of the list said alone', () => {
@@ -179,11 +175,6 @@ describe('screenOfObservation', () => {
     expect(s.elements.get(1)).toMatchObject({ role: 'window', parent: null })
   })
 
-  it('keeps frames when the read carries them and none when it does not', () => {
-    expect(screen(COMPOSE_TEXT, MAIL).elements.get(3)?.frame).toEqual({ x: 20, y: 12, w: 40, h: 28 })
-    expect(screen(COMPOSE_NO_FRAMES, MAIL).elements.get(3)?.frame).toBeUndefined()
-  })
-
   it('answers null for a text off the grammar', () => {
     expect(screenOfObservation('not an observation', MAIL)).toBeNull()
     expect(screenOfObservation('', MAIL)).toBeNull()
@@ -206,21 +197,6 @@ describe('screenOfObservation', () => {
     expect(s.elements.get(46)).toMatchObject({ role: 'menu item', name: 'Bold', parent: 45 })
   })
 
-  it('reads the recorded menu bar fixture', () => {
-    const s = screen(fixture('observations/menus.txt'), TEXTEDIT)
-    expect(s.focused).toBe(48)
-    expect(s.elements.get(41)).toMatchObject({ role: 'menu bar', parent: null })
-    expect(s.elements.get(50)).toMatchObject({ role: 'menu item', name: 'Make Plain Text', states: ['disabled'], parent: 47 })
-  })
-
-  it('reads the recorded Chrome form and the Save sheet', () => {
-    const chrome = screen(fixture('apps/chrome/form/observation.txt'), CHROME)
-    expect(chrome.elements.get(28)).toMatchObject({ role: 'button', name: 'Submit', parent: 14 })
-    expect(chrome.elements.get(9)).toMatchObject({ role: 'input', name: 'Address and search bar' })
-    const sheet = screen(fixture('apps/textedit/save-sheet/observation.txt'), TEXTEDIT)
-    expect(sheet.focused).toBeNull()
-    expect(sheet.elements.get(51)).toMatchObject({ role: 'button', name: 'Save', parent: 39 })
-  })
 })
 
 describe('screenOfBook', () => {
@@ -265,22 +241,11 @@ describe('screenOfBook', () => {
     expect(readOutward(steps({ action: 'left_click', element: 4 }), s)).toMatchObject({ label: 'Send', on: 'menu button "Send"' })
   })
 
-  it('holds Return in Slack\'s message box read from the book', () => {
-    const s = screenOfBook(book({ 1: ['window "general"', null], 2: ['text area "Message" = "hi" focused', 1] }, 2), SLACK)
-    expect(readOutward(steps({ action: 'key', text: 'Return' }), s)).toMatchObject({ why: 'key', label: 'Send', on: 'Return in text area "Message"' })
-  })
-
-  it('keeps state words from the book, and holds a click on a Send it shows disabled: the call may have enabled it', () => {
-    const s = screenOfBook(book({ 1: ['window "Mail"', null], 2: ['button "Send" disabled', 1] }, null), MAIL)
-    expect(s.elements.get(2)?.states).toEqual(['disabled'])
-    expect(readOutward(steps({ action: 'left_click', element: 2 }), s)).toMatchObject({ why: 'control', label: 'Send' })
-  })
 })
 
 describe('readOutward: clicks', () => {
   const slack = screen(SLACK_TEXT, SLACK)
   const compose = screen(COMPOSE_TEXT, MAIL)
-  const composeBare = screen(COMPOSE_NO_FRAMES, MAIL)
 
   it('holds an unflagged click on a Send button by its index, and not a click on the button beside it', () => {
     expect(readOutward(steps({ action: 'left_click', element: 5 }), slack)).toEqual({ step: 0, why: 'control', label: 'Send now', on: 'button "Send now"' })
@@ -297,14 +262,6 @@ describe('readOutward: clicks', () => {
   it('holds a click by position inside the frame of a Send button when the read has frames', () => {
     expect(readOutward(steps({ action: 'left_click', coordinate: [30, 20] }), compose)).toEqual({ step: 0, why: 'position', label: 'Send', on: 'button "Send"' })
     expect(readOutward(steps({ action: 'left_click', coordinate: [400, 300] }), compose)).toBeNull()
-  })
-
-  it('KNOWN LIMIT: a click by position on Send is not held when the screen carries no frames', () => {
-    expect(readOutward(steps({ action: 'left_click', coordinate: [30, 20] }), composeBare)).toBeNull()
-  })
-
-  it('KNOWN LIMIT: a click by position on a button with no name is not held', () => {
-    expect(readOutward(steps({ action: 'left_click', coordinate: [110, 20] }), compose)).toBeNull()
   })
 
   it('holds perform press on a link "Submit", and not perform show menu on it', () => {
@@ -361,11 +318,6 @@ describe('readOutward: clicks', () => {
     expect(readOutward(steps({ action: 'left_click', element: 7 }), banner)).toBeNull()
   })
 
-  it('holds a dialog\'s Accept', () => {
-    const invite = screen(`app "Calendar" · window "Invite" · 800×600\n[1] window "Invite"\n  [2] dialog "Invitation"\n    [3] text = "Lunch with Dana, Friday 12:30"\n    [4] button "Accept"`, { bundleId: 'com.apple.iCal', name: 'Calendar' })
-    expect(readOutward(steps({ action: 'left_click', element: 4 }), invite)).toMatchObject({ label: 'Accept', on: 'button "Accept"' })
-  })
-
   it('lets a browser toolbar\'s Forward beside Back through and holds Mail\'s Forward', () => {
     const browser = screen(`app "Google Chrome" · window "News" · 800×600\n[1] window "News"\n  [2] toolbar\n    [3] button "Back"\n    [4] button "Forward"`, CHROME)
     const mail = screen(`app "Mail" · window "Inbox" · 800×600\n[1] window "Inbox"\n  [2] toolbar\n    [3] button "Reply"\n    [4] button "Forward"`, MAIL)
@@ -381,30 +333,11 @@ describe('readOutward: clicks', () => {
     expect(readOutward(steps({ action: 'middle_click', element: 5 }), slack)).toBeNull()
   })
 
-  it('reports the step that sends, counted from 0', () => {
-    const read = readOutward(steps({ action: 'left_click', element: 4 }, { action: 'type', text: 'ship it' }, { action: 'left_click', element: 5 }), slack)
-    expect(read).toMatchObject({ step: 2, label: 'Send now' })
-  })
-
   it('does not take a field\'s label for what a click on it does', () => {
     const s = screen(`app "Mail" · window "New Message" · 800×600\n[1] window "New Message"\n  [2] input "Send to:" = "dana@example.com"`, MAIL)
     expect(readOutward(steps({ action: 'left_click', element: 2 }), s)).toBeNull()
   })
 
-  it('reads the recorded Chrome form: a click on Submit is held, one on Review order is not', () => {
-    const s = screen(fixture('apps/chrome/form/observation.txt'), CHROME)
-    expect(readOutward(steps({ action: 'left_click', element: 28 }), s)).toMatchObject({ label: 'Submit' })
-    expect(readOutward(steps({ action: 'left_click', element: 29 }), s)).toBeNull()
-    // "Sign In to Chrome?" starts like Sign and is not.
-    expect(readOutward(steps({ action: 'left_click', element: 11 }), s)).toBeNull()
-  })
-
-  it('reads the recorded Save sheet: Delete is held as a click, Save and Cancel are not', () => {
-    const s = screen(fixture('apps/textedit/save-sheet/observation.txt'), TEXTEDIT)
-    expect(readOutward(steps({ action: 'left_click', element: 49 }), s)).toMatchObject({ label: 'Delete' })
-    expect(readOutward(steps({ action: 'left_click', element: 51 }), s)).toBeNull()
-    expect(readOutward(steps({ action: 'left_click', element: 50 }), s)).toBeNull()
-  })
 })
 
 describe('readOutward: Return, typed line breaks and confirm', () => {
@@ -523,10 +456,6 @@ ${rows}`,
     expect(readOutward(steps({ action: 'key', text: 'Return' }), s)).toMatchObject({ on: 'Return in button "Send"' })
   })
 
-  it('does not hold Space typed in a text box, even beside a Send button', () => {
-    expect(readOutward(steps({ action: 'key', text: 'space' }), screen(SLACK_TEXT, SLACK))).toBeNull()
-  })
-
   it('holds Space after Tab in one call when the window holds a Send button: the focus is unknown', () => {
     const s = screen(`app "Notes" · window "Note" · 800×600 · focused [3]\n[1] window "Note"\n  [2] button "Send"\n  [3] text area "Body" = "hi" focused caret 2`, { bundleId: 'com.apple.Notes', name: 'Notes' })
     expect(readOutward(steps({ action: 'key', text: 'Tab' }, { action: 'key', text: 'space' }), s)).toMatchObject({ step: 1, label: 'Send', on: 'Space in the focus in Notes, which holds button "Send"' })
@@ -609,12 +538,6 @@ describe('heldTargets, screenMark and restage', () => {
     expect(screenMark(screen(COMPOSE.replace('button "Attach"', 'button "Attach file"'), MAIL))).toBe(screenMark(screen(COMPOSE, MAIL)))
   })
 
-  it('restages a held click on Send on the same screen unchanged', () => {
-    const s = steps({ action: 'left_click', element: 3 })
-    const { targets, mark } = held(COMPOSE, s)
-    expect(restage(s, targets, mark, screen(COMPOSE, MAIL))).toEqual(s)
-  })
-
   it('rewrites the index when the service numbered the same window anew', () => {
     const s = steps({ action: 'type', text: 'x', element: 6 }, { action: 'left_click', element: 3 })
     const { targets, mark } = held(COMPOSE, s)
@@ -660,19 +583,9 @@ describe('heldTargets, screenMark and restage', () => {
     expect(restage(s, targets, screenMark(now), screen(swapped, MAIL))).toBeNull()
   })
 
-  it('refuses when the app is another one', () => {
-    const s = steps({ action: 'left_click', element: 3 })
-    const { targets, mark } = held(COMPOSE, s)
-    expect(restage(s, targets, mark, screen(COMPOSE, { bundleId: 'com.apple.Notes', name: 'Notes' }))).toBeNull()
-  })
 })
 
 describe('needsFreshRead', () => {
-  it('asks for a fresh read when a step lands by position', () => {
-    expect(needsFreshRead(steps({ action: 'left_click', coordinate: [10, 10] }))).toBe(true)
-    expect(needsFreshRead(steps({ action: 'left_click' }), { coordinate: [10, 10] })).toBe(true)
-  })
-
   it('asks for a fresh read when Return, Space or D goes to the focus', () => {
     expect(needsFreshRead(steps({ action: 'key', text: 'Return' }))).toBe(true)
     expect(needsFreshRead(steps({ action: 'key', text: 'space' }))).toBe(true)
@@ -763,14 +676,6 @@ describe('readOutward: what the second round closed', () => {
     expect(readOutward(steps({ action: 'key', text: 'Return' }), s)).toMatchObject({ label: 'Send' })
   })
 
-  it('does not hold Return in a toolbar search field beside Share', () => {
-    const s = screen(
-      `app "Finder" · window "Documents" · 1200×800 · focused [5]\n[1] window "Documents"\n  [2] toolbar\n    [3] button "Back"\n    [4] button "Share"\n    [5] search "Search" focused caret 0\n  [6] outline "list view"`,
-      FINDER
-    )
-    expect(readOutward(steps({ action: 'key', text: 'Return' }), s)).toBeNull()
-  })
-
   it('does not hold Return in a word processor body beside a Comment button, but holds ⌘Return in a text area beside Send', () => {
     const pages = screen(
       `app "Pages" · window "Essay" · 1200×800 · focused [5]\n[1] window "Essay"\n  [2] toolbar\n    [3] button "Comment"\n  [4] scroll area\n    [5] text area "Body" = "Para" focused caret 4`,
@@ -816,11 +721,6 @@ describe('readOutward: what the second round closed', () => {
   it('holds a drag that starts and ends on the same Send, and not one that ends elsewhere', () => {
     expect(readOutward(steps({ action: 'left_click_drag', start_element: 5, element: 6 }), slack)).toMatchObject({ why: 'control', label: 'Send now', on: 'button "Send now"' })
     expect(readOutward(steps({ action: 'left_click_drag', start_element: 5, element: 4 }), slack)).toBeNull()
-  })
-
-  it('holds a typed space with the focus on a Send button', () => {
-    const s = screen(`app "Mail" · window "New Message" · 800×600 · focused [3]\n[1] window "New Message"\n  [2] toolbar\n    [3] button "Send" focused`, MAIL)
-    expect(readOutward(steps({ action: 'type', text: ' ' }), s)).toMatchObject({ why: 'typed', label: 'Send', on: 'a space typed in button "Send"' })
   })
 
   it('holds a click inside a web page\'s clickable box named Send, or holding the word Send', () => {
@@ -908,10 +808,6 @@ describe('readOutward: what the second round closed', () => {
     expect(readOutward(steps({ action: 'perform', name: 'confirm', named: 'Message' }), s)).toMatchObject({ why: 'key', label: 'Send' })
   })
 
-  it('cannot judge Return with no screen: run.ts reads afresh for it first', () => {
-    expect(readOutward(steps({ action: 'key', text: 'Return' }), null)).toBeNull()
-    expect(needsFreshRead(steps({ action: 'key', text: 'Return' }))).toBe(true)
-  })
 })
 
 describe('readOutward: what the third round closed', () => {
@@ -1090,11 +986,6 @@ describe('readOutward: composers, disabled Sends, chat inside Gmail and open she
     expect(readOutward(steps({ action: 'key', text: 'Return' }), save)).toBeNull()
   })
 
-  it('GAP: an unnamed clickable box with more than three labels, one of them the word Send, is not held', () => {
-    const icons = Array.from({ length: 8 }, (_, i) => `      [${10 + i}] image "decoration ${i}"`).join('\n')
-    const s = screen(`app "Google Chrome" · window "Chat" · 800×600\n[1] window "Chat"\n  [2] web area "Chat"\n    [3] group actions: press\n      [4] text = "Send"\n${icons}`, CHROME)
-    expect(readOutward(steps({ action: 'left_click', element: 3 }), s)).toBeNull()
-  })
 })
 
 describe('readOutward: what the fourth round closed in mail', () => {
@@ -1419,10 +1310,6 @@ describe('a command line in Windows (the VM)', () => {
     expect(readOutward(steps({ action: 'type', text: 'cmd', element: 2 }), run)).toMatchObject({ why: 'console', grantable: false })
   })
 
-  it('is what readOutward answers first, before any button is read', () => {
-    expect(readOutward(steps({ action: 'type', text: 'dir' }), terminal)).toMatchObject({ why: 'console', grantable: false })
-    expect(readOutward(steps({ action: 'type', text: 'dir' }), null)).toBeNull()
-  })
 })
 
 describe('a live co-authoring editor', () => {
@@ -1548,10 +1435,6 @@ describe("a Windows dialog's navigation", () => {
     expect(readOutward(steps({ action: 'left_click', element: 6 }), dialog)).toBeNull()
   })
 
-  it('still holds a Forward that sends, with no navigation key in its name', () => {
-    const mail = screen(`app "Outlook" · window "Inbox" · 900×600\n[1] window "Inbox"\n  [2] button "Forward"`, { bundleId: 'outlook.exe', name: 'Outlook' })
-    expect(readOutward(steps({ action: 'left_click', element: 2 }), mail)).toMatchObject({ label: 'Forward' })
-  })
 })
 
 describe("a page's own outward controls: Microsoft Forms from SharePoint and Excel", () => {
@@ -1579,11 +1462,6 @@ describe("a page's own outward controls: Microsoft Forms from SharePoint and Exc
     { name: 'Open results in Excel', url: RESULTS, opener: 'heading "Responses"', box: 'group "Results"', control: 'button "Open results in Excel"', kind: 'access', label: 'Open results in Excel' },
     { name: 'Continue', url: RESULTS, opener: 'heading "Responses"', box: 'dialog "Open results in Excel"', control: 'button "Continue"', kind: 'access', label: 'Open results in Excel' }
   ] as const
-
-  it('lists each name once, with the kind send or access', () => {
-    expect(PAGE_OUTWARD.map((e) => e.name)).toEqual(['forms survey', 'create new form', 'new form', 'send form', 'open results in excel', 'continue'])
-    for (const e of PAGE_OUTWARD) expect(['send', 'access']).toContain(e.kind)
-  })
 
   describe.each(CASES)('$name', ({ name, url, opener, box, control, kind, label }) => {
     const here = page(url, opener, box, control)

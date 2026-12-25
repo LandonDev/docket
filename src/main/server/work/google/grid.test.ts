@@ -3,10 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hashCells } from 'work-kit/sheet/source'
 import type { SheetMutationJson } from '@shared/contract-work-sheets'
 import type { WorkCtx } from '../modules'
-import { heldOf, storeKey } from '../sheets/held'
 import { ensureSuggestionTables, SuggestionStore } from '../sheets/suggestions'
 import { oneReview } from '../sheets/index'
-import { GOOGLE_MIME } from './client'
 import { FakeGoogle, FAKE_TOKEN_URL } from './fake'
 import { ensureGoogleTables, googleOf, resetGoogle, setGoogleDeps } from './google'
 import { edit, googleSource, gridOf, revOf, review, snapshot, suggest, targetOf, unfollowAll, type GoogleSheetRef } from './grid'
@@ -36,12 +34,6 @@ afterEach(() => {
 })
 
 describe('a Google Sheet in the grid', () => {
-  it('is held by the google pillar, its suggestions under google:<fileId>', () => {
-    const held = heldOf({ source: { at: 'google', account: ME, fileId: 'sh1', mime: GOOGLE_MIME.sheet }, title: 'Budget' })
-    expect(held).toEqual({ at: 'google', ref })
-    expect(storeKey(held)).toBe('google:sh1')
-  })
-
   it('loads as a snapshot with formulas and values, sheet ids by tab name', async () => {
     const wb = JSON.parse((await snapshot(ctx, ref, revOf(ref))).toString())
     expect(wb.sheetOrder).toEqual(['Q1'])

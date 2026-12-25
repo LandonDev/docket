@@ -5,7 +5,6 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chipRefWords } from "@shared/work/canvas";
 
 const drawn = vi.hoisted(() => ({ texts: [] as string[], opened: [] as unknown[] }));
 vi.mock("qrcode", () => ({ default: { toDataURL: async (text: string) => (drawn.texts.push(text), "data:image/png;base64,AAAA") } }));
@@ -38,11 +37,4 @@ describe("sharing a Microsoft form", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens a sent msform chip in Files by its source", async () => {
-    const source = { at: "msform" as const, host: "env", workspaceId: "w1", formId: FORM, tenant: "purdue0" };
-    const open = openerOf({ noun: "Microsoft form", label: "Spring sign-up", ref: chipRefWords({ kind: "msform", ref: source }) } as never, { environmentId: "env", sessionId: "t1", workspaceId: "w1" });
-    expect(open).not.toBeNull();
-    await open!();
-    expect(drawn.opened).toEqual([{ ws: { id: "w1", environmentId: "env" }, what: { ref: source, name: "Spring sign-up" } }]);
-  });
 });

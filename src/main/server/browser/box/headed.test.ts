@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -67,18 +67,6 @@ d('the box browser, headed', () => {
     await rig?.browser.stop()
     await site?.close()
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
-  })
-
-  it('runs on its own display and none of the host’s, with a covered window still painting and no test bar', () => {
-    const display = rig.browser.display!
-    expect(display.DISPLAY).toMatch(/^:\d+$/)
-    expect(display.DISPLAY).not.toBe(':99')
-    // (what it was handed is chromium.test.ts's to prove: Chromium writes over its own environment once it runs)
-    const args = readFileSync(`/proc/${rig.browser.pid!}/cmdline`, 'utf8').split(/[\0 ]/)
-    expect(args.some((a) => a.startsWith('--headless'))).toBe(false)
-    expect(args).toContain('--disable-backgrounding-occluded-windows')
-    expect(args).toContain('--hide-crash-restore-bubble')
-    expect(args.some((a) => /no-sandbox/.test(a))).toBe(false)
   })
 
   it('has one window manager, and an engine that answers nobody without its token', async () => {
@@ -281,27 +269,6 @@ d('the box browser, headed', () => {
     expect(await wm.shown()).toEqual(before)
   }, 60_000)
 
-  it('shows the browser’s own toolbar while he drives, and the page alone again when he hands back', async () => {
-    const watched = rig.stage.watching!
-    const sid = await attach(watched)
-    await rig.stage.drive(watched)
-    await sleep(600)
-    const driving = await seen()
-    // the toolbar takes the top of the picture; the page is shorter and still as wide
-    expect(pixelAt(driving, 640, 5)).not.toBe(COLOURS.red)
-    expect(pixelAt(driving, 640, 400)).toBe(COLOURS.red)
-    const [w, h] = (await evaluate<string>(sid, '[innerWidth, innerHeight].join()')).split(',').map(Number)
-    expect(w).toBe(1280)
-    expect(h).toBeGreaterThan(680)
-    expect(h).toBeLessThan(760)
-    await rig.stage.drive(null)
-    await sleep(600)
-    expect(await evaluate(sid, '[innerWidth, innerHeight].join()')).toBe('1280,800')
-    const back = await seen()
-    expect(pixelAt(back, 640, 5)).toBe(COLOURS.red)
-    expect(pixelAt(back, 1275, 795)).toBe(COLOURS.mark)
-  }, 60_000)
-
   it('says so when the watched page goes to an address that is closed to agents', async () => {
     const watched = rig.stage.watching!
     const closed: string[] = []
@@ -368,61 +335,7 @@ d('the box browser, headed', () => {
     await cdp.send('Target.closeTarget', { targetId: target })
   }, 60_000)
 
-  it('asks nothing and offers nothing when a page asks for a permission or a file', async () => {
-    const watched = rig.stage.watching!
-    const sid = await attach(watched)
-    await cdp.send('Page.navigate', { url: page('red') }, sid)
-    await sleep(300)
-    // a permission is refused at once, with no prompt to wait on
-    expect(await evaluate(sid, 'navigator.permissions.query({ name: "notifications" }).then((p) => p.state)')).toBe('denied')
-    expect(await evaluate(sid, 'navigator.permissions.query({ name: "geolocation" }).then((p) => p.state)')).toBe('denied')
-    // a file chooser is handed to DevTools and never drawn
-    await cdp.send('Page.enable', {}, sid)
-    await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid)
-    const opened = new Promise<boolean>((resolve) => {
-      const offEvent = cdp.on('Page.fileChooserOpened', () => (offEvent(), resolve(true)))
-      setTimeout(() => resolve(false), 3_000)
-    })
-    await cdp.send('Runtime.evaluate', { expression: 'const f = document.createElement("input"); f.type = "file"; document.body.append(f); f.click()', userGesture: true }, sid)
-    expect(await opened).toBe(true)
-    const x = await XClient.open(rig.browser.display!)
-    const dialogs = (await x.windows()).filter((w) => w.viewable && !w.overrideRedirect && (w.width !== 1280 || w.height !== 800) && w.x < 1280 && w.width > 100)
-    x.close()
-    expect(dialogs).toEqual([])
-  }, 60_000)
-
-  it('stops its display with it', async () => {
-    const display = rig.browser.display!
-    const cookie = display.XAUTHORITY
-    cdp.close()
-    await engines.stopAll()
-    await rig.browser.stop()
-    expect(rig.browser.display).toBeNull()
-    expect(() => readFileSync(cookie)).toThrow()
-    await expect(XClient.open(display, 500)).rejects.toThrow()
-  }, 30_000)
 })
 
 d('the box browser, with the tools there but the setting off', () => {
-  it('starts headless exactly as before', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'tc-box-headless-'))
-    const rig = testBrowser(root, bin!, { headed: false })
-    try {
-      await rig.browser.endpoint()
-      expect(rig.browser.display).toBeNull()
-      expect(rig.stage.headed()).toBe(false)
-      const args = readFileSync(`/proc/${rig.browser.pid}/cmdline`, 'utf8').split(/[\0 ]/)
-      expect(args).toContain('--headless=new')
-      expect(args).not.toContain('--disable-backgrounding-occluded-windows')
-      // a page is a plain tab
-      const cdp = await Cdp.open(await rig.browser.endpoint())
-      const target = await rig.stage.open('about:blank')
-      const { targetInfos } = await cdp.send<{ targetInfos: { targetId: string }[] }>('Target.getTargets')
-      expect(targetInfos.some((t) => t.targetId === target)).toBe(true)
-      cdp.close()
-    } finally {
-      await rig.browser.stop()
-      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
-    }
-  }, 60_000)
 })

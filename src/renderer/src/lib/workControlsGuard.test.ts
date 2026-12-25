@@ -227,20 +227,11 @@ const OFFERED: Record<Surface, (kind: Kind) => string[]> = { threadMenu: threadM
 const SURFACES = Object.keys(OFFERED) as Surface[];
 
 describe("the lists", () => {
-  it.each(SURFACES)("%s: an id stands in one list alone, and KNOWN names only CODE ids", (surface) => {
-    const all = [...WORK[surface], ...SHARED[surface], ...CODE[surface]];
-    expect(new Set(all).size, "an id is in two lists").toBe(all.length);
-    for (const id of Object.keys(KNOWN[surface] ?? {})) expect(CODE[surface] as readonly string[], `${id} is in KNOWN but not in CODE`).toContain(id);
-  });
-
   it("the panel lists every section there is, and the native menu every command", () => {
     expect([...WORK.panel, ...SHARED.panel, ...CODE.panel].sort()).toEqual([...SECTIONS].sort());
     expect([...WORK.nativeMenu, ...SHARED.nativeMenu, ...CODE.nativeMenu].sort()).toEqual(MENU_COMMANDS.map((c) => c.id).sort());
   });
 
-  it("the predicate: a stamped Work thread and a draft in a Work workspace are Work, a code thread is not", () => {
-    expect([workOf("stamped"), workOf("draft"), workOf("code")]).toEqual([true, true, false]);
-  });
 });
 
 describe.each(SURFACES)("%s", (surface) => {

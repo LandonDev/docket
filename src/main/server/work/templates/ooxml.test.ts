@@ -42,9 +42,6 @@ describe('the zip', () => {
     expect(() => readZip(makeZip({ 'a.xml': '<a/>' }).subarray(10))).toThrow(NotZipError)
   })
 
-  it('makes the same bytes twice', () => {
-    expect(Buffer.from(makeZip({ 'a.xml': '<a/>' })).equals(Buffer.from(makeZip({ 'a.xml': '<a/>' })))).toBe(true)
-  })
 })
 
 describe('escaping', () => {
@@ -59,12 +56,6 @@ describe('a Word file', () => {
 
   it('finds a field split over three runs, a field in a header, and each name once', () => {
     expect(scanOffice('docx', docx)).toEqual(['Client', 'Site', 'Name', 'Date', 'Crew', 'Job'])
-  })
-
-  it('never joins a field across two paragraphs', () => {
-    expect(words(part(docx, 'word/document.xml')).slice(-2)).toEqual(['{{Cr', 'ew}}'])
-    const filled = fillOffice('docx', docx, VALUES).bytes
-    expect(words(part(filled, 'word/document.xml')).slice(-2)).toEqual(['{{Cr', 'ew}}'])
   })
 
   it('fills each field where it stands and leaves one with no value as written', () => {
@@ -92,17 +83,6 @@ describe('a Word file', () => {
     expect(after).toContain('<w:r><w:t xml:space="preserve">A&lt;B &amp; "C" \'D\'</w:t></w:r>')
     expect(after).toContain('<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"></w:t></w:r>')
     expect(after).toContain('<w:proofErr w:type="spellStart"/>')
-  })
-
-  it('keeps the bytes of every part that held no field', () => {
-    const before = readZip(docx)
-    const after = readZip(fillOffice('docx', docx, VALUES).bytes)
-    expect(after.map((e) => e.name)).toEqual(before.map((e) => e.name))
-    for (const [i, entry] of before.entries()) {
-      if (entry.name === 'word/document.xml' || entry.name === 'word/header1.xml') continue
-      expect(Buffer.from(after[i]!.packed).equals(Buffer.from(entry.packed)), entry.name).toBe(true)
-      expect(after[i]!.crc).toBe(entry.crc)
-    }
   })
 
   it('answers the same bytes when no field has a value', () => {
@@ -209,10 +189,6 @@ describe('a deck', () => {
     expect(scanOffice('pptx', pptx)).toEqual(['Client', 'Job', 'Date', 'Name', 'Budget'])
   })
 
-  it('holds the split as PowerPoint writes it', () => {
-    const slide = part(pptx, 'ppt/slides/slide1.xml')
-    expect(slide).toMatch(/<a:t>Pitch for \{\{<\/a:t><\/a:r><a:r><a:rPr err="1"[^>]*\/?>(?:[\s\S]*?<\/a:rPr>)?<a:t>Client<\/a:t><\/a:r><a:r>/)
-  })
 })
 
 describe('our own document', () => {

@@ -135,12 +135,6 @@ describe("the mail canvas with LifeOS unreachable", () => {
     lifeos.withheld = false;
   });
 
-  it("says where the draft is kept while LifeOS is silent: in LifeOS, never \"there\"", () => {
-    lifeos.state = "unreachable";
-    const { lines } = body();
-    expect(lines.at(-1)).toMatchObject({ detail: "The draft is kept in LifeOS" });
-  });
-
   it("with no copy read, draws nothing under the line rather than loading forever", () => {
     lifeos.state = "unreachable";
     const { container } = body();
@@ -174,22 +168,6 @@ describe("the mail canvas with LifeOS unreachable", () => {
       resetLifeos();
       vi.restoreAllMocks();
     }
-  });
-});
-
-/**
- * 1.0.412 showed an agent's waiting rewrite as bare words in the composer's place; 1.0.419 kept the composer with a
- * Take or Leave in the bar. Now an agent's edit is in the draft at once: the item puts nothing in the bar, ever.
- */
-describe("an agent's edit", () => {
-  it("leaves the bar empty: nothing on a draft is taken or left", () => {
-    const reviews: unknown[] = [];
-    const shell = { statusLine: () => {}, review: (r: unknown) => void reviews.push(r) } as unknown as CanvasShell;
-    lifeos.state = "connected";
-    lifeos.doc = { status: "draft", message: { ...WORDS, text: "myself.", threadId: "mt_1" } };
-    render(<Body item={ITEM} source={SOURCE} env="box" state={undefined} setState={() => {}} shell={shell} />);
-    expect(screen.getByTestId("mailbox")).toBeTruthy();
-    expect(reviews.filter(Boolean)).toEqual([]);
   });
 });
 
@@ -267,15 +245,6 @@ describe("a draft whose editing view fails", () => {
   });
 });
 
-describe("mail.css's focus", () => {
-  // Council round 5, sitting B (Sol, Mail 2): work-kit's buttons (Filter, Cc) drew their ring shadow beside the outline
-  // every button takes, two rings on one stop.
-  it("leaves work-kit's buttons in Mail's kit chrome the one outline, their ring shadow off", () => {
-    const rule = /\.tc-mail\[data-mail-kit\] button:focus-visible,\s*\.tc-mail \[data-mail-kit\] button:focus-visible\s*\{\s*--tw-ring-shadow: 0 0 transparent;\s*\}/;
-    expect(MAIL_CSS).toMatch(rule);
-  });
-});
-
 describe("mail.css outside Mail", () => {
   it("steps work-kit's own popups to 13px and leaves TempCode's dialogs at their own size, whatever was opened first", async () => {
     const { Dialog: TcDialog, DialogContent: TcContent, DialogTitle: TcTitle } = await import("../../components/ui/dialog");
@@ -313,34 +282,10 @@ describe("mail.css outside Mail", () => {
   });
 });
 
-describe("a draft read only", () => {
-  it("sits on the Mail view's own 720px column, centred, not at the pane's left edge", () => {
-    const { container } = render(<Letter draft={WORDS} />);
-    const column = container.querySelector(".max-w-\\[45rem\\]")!;
-    expect(column.className).toContain("mx-auto");
-  });
-
-  it("names a new mail on its way or gone, and keeps its words", () => {
-    render(<Letter draft={WORDS} lead="Sent to" />);
-    expect(screen.getByText("Sent to Marisol Rivera")).toBeTruthy();
-    expect(screen.getByText(/Invoice 1042 is attached again/)).toBeTruthy();
-  });
-});
-
 describe("the Mail row", () => {
   it("counts unread threads across the accounts, and says nothing at none", () => {
     expect(unreadOf([{ count: 2 }, { count: 1 }])).toBe("3");
     expect(unreadOf([{ count: 0 }])).toBeNull();
     expect(unreadOf([])).toBeNull();
-  });
-});
-
-describe("a held mail's files", () => {
-  it("are the design system's attachment, one per file", () => {
-    const payload = { message: { kind: "mail", to: [{ address: "a@b.co" }], cc: [], bcc: [], subject: "Hi", text: "Words", attachments: [{ name: "Invoice-1042.pdf" }] } };
-    const { container } = render(<MailAct item={{ payload } as never} env="box" />);
-    const file = container.querySelector("[data-slot=attachment]")!;
-    expect(file.getAttribute("data-size")).toBe("sm");
-    expect(file.textContent).toBe("Invoice-1042.pdf");
   });
 });

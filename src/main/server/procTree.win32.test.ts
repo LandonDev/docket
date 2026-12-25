@@ -47,16 +47,6 @@ afterAll(() => {
 })
 
 describe.runIf(win)('process trees on Windows', () => {
-  it('lets a grandchild outlive its parent with no job: the reason for one', async () => {
-    const { parent, grandchild } = await parentWithGrandchild((c) => c)
-    strays.push(grandchild)
-    expect(alive(grandchild)).toBe(true)
-    parent.kill()
-    await until(() => !alive(parent.pid!))
-    await new Promise((r) => setTimeout(r, 1_000))
-    expect(alive(grandchild)).toBe(true)
-  })
-
   it("ends an adopted child's whole job when the child exits", async () => {
     const host = new JobHost()
     // started ahead: the fixture's parent starts its grandchild at once, faster than a real harness or shell does

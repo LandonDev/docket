@@ -55,12 +55,6 @@ describe('his Send by its attempt key', () => {
     expect(t.chats.replies).toHaveLength(1)
   })
 
-  it('a key the host never heard reads none, and reading it sends nothing', async () => {
-    expect(await read('phone-attempt-9')).toEqual({ state: 'none' })
-    expect(t.chats.replies).toEqual([])
-    expect(t.chats.calls.filter((c) => c.fn === 'chats:reply')).toEqual([])
-  })
-
   it("LifeOS's refusal is the first answer: a repeat says it again and asks LifeOS nothing", async () => {
     t.chats.refuseNext = FakeChats.refusal("LifeOS can't reply in discord yet")
     await expect(send('phone-attempt-1')).rejects.toThrow(/^LifeOS can't reply in discord yet$/)

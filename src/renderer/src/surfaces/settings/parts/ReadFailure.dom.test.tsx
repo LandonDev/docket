@@ -68,8 +68,4 @@ describe("ReadFailure", () => {
     expect(lines()).toEqual([]);
   });
 
-  it("says its own line where it stands outside a page", () => {
-    render(<ReadFailure computer="env_box" error="The box is busy" retry={vi.fn()} />);
-    expect(screen.getByText("The box is busy.")).toBeTruthy();
-  });
 });

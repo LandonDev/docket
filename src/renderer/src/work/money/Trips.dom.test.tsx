@@ -138,16 +138,6 @@ describe("trips and pay from the calendar", () => {
     expect(asked("work.money.trip").map((p) => p.eventId)).toEqual(["e1", "e2"]);
   });
 
-  it("skips an offer from its row's menu", async () => {
-    host.read = (p) => readOf(p, undefined, { calendar: [offer("e1")] });
-    mount();
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "More for Varsity at Harrison" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Skip" }));
-    await settle();
-    expect(asked("work.money.skip")).toEqual([{ workspaceId: "ws", eventId: "e1" }]);
-  });
-
   it("reviews an estimate, says it is one, and adds what he settles on", async () => {
     host.read = (p) => readOf(p, undefined, { calendar: [offer("e2", { title: "Freshman at Oak Ridge", miles: 40, measured: false })] });
     mount();

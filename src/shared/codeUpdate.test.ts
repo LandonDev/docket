@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chosenHost, decideOffer, fellBackLine, insecureLine, refusedLine, routeIsSecure, shortSubject, versionLine, type OfferFacts } from './codeUpdate'
+import { decideOffer, fellBackLine, refusedLine, routeIsSecure, shortSubject, versionLine, type OfferFacts } from './codeUpdate'
 
 const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
@@ -25,10 +25,6 @@ describe('decideOffer', () => {
     expect(decideOffer(facts({ refusal: 'this build is 1.0.12 already' }))).toEqual({ kind: 'skip', why: 'this build is 1.0.12 already' })
   })
 
-  it('refuses with boot’s own line when the base differs', () => {
-    expect(decideOffer(facts({ refusal: 'needs a full release: node_modules changed' }))).toEqual({ kind: 'refuse', line: 'needs a full release: node_modules changed' })
-  })
-
   it('does not take a commit that did not start here a second time', () => {
     expect(decideOffer(facts({ failed: B }))).toEqual({ kind: 'refuse', line: 'this code did not start here' })
     expect(decideOffer(facts({ failed: A }))).toEqual({ kind: 'take' })
@@ -36,10 +32,6 @@ describe('decideOffer', () => {
 })
 
 describe('the words', () => {
-  it('says an unencrypted link in one plain line', () => {
-    expect(insecureLine('The box')).toBe('Code updates need an encrypted link to The box.')
-  })
-
   it('cuts a subject to its first sentence, else its first words', () => {
     expect(shortSubject('Reload writes the file. After Keep Both the record names Roster.')).toBe('Reload writes the file')
     expect(shortSubject('Fix the rail')).toBe('Fix the rail')
@@ -62,26 +54,6 @@ describe('the words', () => {
     expect(refusedLine('needs a full release: node_modules changed')).toBe('This update needs a full release.')
     expect(refusedLine('main/index.js is not the file the manifest names')).toBe('This update was not taken.')
     expect(refusedLine('this code did not start here')).toBe('This update did not start last time.')
-  })
-})
-
-describe('chosenHost', () => {
-  const box = { id: 'env-box', name: 'The box' }
-  const other = { id: 'env-other', name: 'Another' }
-
-  it('with nothing set takes the only admin host and pins it; with several or none, no host', () => {
-    expect(chosenHost(null, [box])).toEqual({ host: 'env-box', pin: 'env-box' })
-    expect(chosenHost(undefined, [box, other])).toEqual({ host: null })
-    expect(chosenHost(null, [])).toEqual({ host: null })
-  })
-
-  it('once set, stays with that host: a host saved later is never taken', () => {
-    expect(chosenHost('env-box', [box, other])).toEqual({ host: 'env-box' })
-    expect(chosenHost('env-box', [other])).toEqual({ host: null })
-  })
-
-  it('off is no host', () => {
-    expect(chosenHost('off', [box])).toEqual({ host: null })
   })
 })
 

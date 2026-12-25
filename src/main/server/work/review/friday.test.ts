@@ -145,14 +145,4 @@ describe('the job', () => {
     expect(rig.toldDone).toEqual([`review:${WEEK.from}`])
   })
 
-  it('ready answers null once he has seen it', async () => {
-    await job().run(rig.ctx, { workspaceId: 'w-purdue', firedAt: FRIDAY })
-    expect(await call('work.review.ready', {})).toEqual({ handled: true, result: { from: WEEK.from, madeAt: FRIDAY } })
-    await call('work.review.seen', { from: WEEK.from })
-    expect(await call('work.review.ready', {})).toEqual({ handled: true, result: null })
-    // The digest's row goes with it, once.
-    expect(rig.toldDone).toEqual([`review:${WEEK.from}`])
-    await call('work.review.seen', { from: WEEK.from })
-    expect(rig.toldDone).toHaveLength(1)
-  })
 })

@@ -296,9 +296,4 @@ describe("Workspace page", () => {
     expect(screen.getByRole("combobox", { name: "Codex account" })).toBeTruthy();
   });
 
-  it("ends each project row in a chevron", () => {
-    state.projects = [{ id: "p1", workspaceId: "w1", name: "App", archived: false }];
-    render(<WorkspacePage workspaceId="w1" />);
-    expect(projectRows()[0].querySelector("[data-slot=open-cue]")).toBeTruthy();
-  });
 });

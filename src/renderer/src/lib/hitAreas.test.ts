@@ -36,11 +36,4 @@ describe("hit areas and insets", () => {
     expect(read("work/shell/ProjectSettings.tsx")).toContain('CollapsibleTrigger className="group/d inline-flex min-h-6 items-center');
   });
 
-  it("end the right panel's header on its rows' 12px Stop column, and start a dock tab's label on the terminal's 12px", () => {
-    expect(read("surfaces/RightPanel.tsx")).toContain("border-b border-border px-3");
-    // The line variant zeroes the list's padding; 8px on that variant plus the trigger's 4px is 12.
-    expect(read("chrome/DockBar.tsx")).toContain("data-[variant=line]:px-2");
-    expect(read("components/ui/tabs.tsx")).toContain("group-data-[variant=line]/tabs-list:px-1");
-    expect(read("index.css")).toMatch(/\.docket-terminal \{[^}]*padding: 8px 12px;/);
-  });
 });

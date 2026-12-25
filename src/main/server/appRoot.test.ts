@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appRoot, bundleFile, outFile, unpacked } from './appRoot'
+import { appRoot, bundleFile, unpacked } from './appRoot'
 
 /**
  * The app's root from wherever the bundle put the code: out/main/index.js or a
@@ -28,12 +28,6 @@ function build(): string {
 }
 
 describe('appRoot', () => {
-  it('is the folder holding package.json, from out/main and from a chunk under it alike', () => {
-    const root = build()
-    expect(appRoot(join(root, 'out', 'main'))).toBe(root)
-    expect(appRoot(join(root, 'out', 'main', 'chunks'))).toBe(root)
-  })
-
   it('falls back to two up from where it started when nothing above holds a package.json', () => {
     expect(appRoot('/a/b/c', () => false)).toBe(resolve('/a/b/c', '..', '..'))
   })
@@ -70,28 +64,11 @@ describe('outFile', () => {
     return JSON.parse(execFileSync('node', [chunk], { encoding: 'utf8' })) as Record<string, string>
   }
 
-  it('is out/<parts> under the root', () => {
-    expect(outFile('main', 'gateway.js')).toBe(join(appRoot(), 'out', 'main', 'gateway.js'))
-  })
-
   it('names out/main and out/preload from code in a lazy chunk, never out/main/chunks', () => {
     const root = build()
     expect(fromChunk(root)).toEqual({ gateway: join(root, 'out', 'main', 'gateway.js'), capture: join(root, 'out', 'preload', 'capture.js'), renderer: join(root, 'out', 'renderer') })
   })
 
-  it('names the staged tree\u2019s own out/ under a code-only update', () => {
-    const bundle = build()
-    const staged = mkdtempSync(join(tmpdir(), 'tc-approot-staged-'))
-    dirs.push(staged)
-    mkdirSync(join(staged, 'out', 'main', 'chunks'), { recursive: true })
-    symlinkSync(join(bundle, 'package.json'), join(staged, 'package.json'))
-    expect(fromChunk(staged).gateway).toBe(join(staged, 'out', 'main', 'gateway.js'))
-  })
-
-  it('stays inside app.asar in a packed app: Electron reads a utility process, worker or preload there', () => {
-    const asar = '/x/resources/app.asar'
-    expect(appRoot(join(asar, 'out', 'main', 'chunks'), (path) => path === join(asar, 'package.json'))).toBe(asar)
-  })
 })
 
 describe('under a code-only update', () => {

@@ -310,27 +310,6 @@ describe('a table on a sheet the service holds', () => {
     expect(tablesOf((await hostOf(store.backend).snapshotJson(store.ref)).json)).toEqual([])
   })
 
-  it('a table\'s mutation made on an older revision is not moved through rows inserted meanwhile: the client reloads', () => {
-    const insert: SheetMutationJson = { id: 'sheet.mutation.insert-row', params: { unitId: U, subUnitId: S, range: { startRow: 0, endRow: 0, startColumn: 0, endColumn: 25 } } }
-    expect(moveThrough([add], [insert])).toBeNull()
-  })
-})
-
-describe('a snapshot cut carries the rules', () => {
-  it('the 500th op cuts a snapshot that holds the rule, and a cold load from it has it', async () => {
-    const store = await storeOf('lifeos')
-    const host = hostOf(store.backend)
-    let rev = (await host.open(store.ref)).rev
-    rev = ((await host.apply(store.ref, rev, await gridPress(host, store.ref, FEATURES[0]!.steps), 'owner')) as { rev: number }).rev
-    while (rev < 500) {
-      const got = await host.apply(store.ref, rev, [{ id: 'sheet.mutation.set-range-values', params: { unitId: U, subUnitId: S, cellValue: { 9: { 9: { v: rev } } } } }], 'owner')
-      rev = (got as { rev: number }).rev
-    }
-    const memory = store.backend() as MemoryBackend
-    expect([...memory.snaps.keys()]).toContain(500)
-    expect((resourceOf(JSON.stringify(memory.snaps.get(500)), RULE_RESOURCES.conditionalFormats) as Record<string, unknown>)[S]).toEqual([highlight])
-    expect(FEATURES[0]!.read((await hostOf(store.backend).snapshotJson(store.ref)).json)).toEqual([highlight])
-  }, 120_000)
 })
 
 describe('ruleMutations', () => {

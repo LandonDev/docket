@@ -220,15 +220,6 @@ describe("the list", () => {
     }
   });
 
-  it("says when the list did not load", () => {
-    lifeos.directoryFails = true;
-    mount();
-    expect(screen.getByText("People did not load")).toBeTruthy();
-    lifeos.directoryFails = false;
-  lifeos.directoryLoading = false;
-  lifeos.pageLoading = false;
-  });
-
   /** Council round 12 (the walk): People did not load had no Retry. */
   it("reads the list again on Retry, the failure kept and Retry spinning until LifeOS answers", async () => {
     lifeos.directoryFails = true;

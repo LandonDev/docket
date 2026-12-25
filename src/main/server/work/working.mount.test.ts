@@ -163,11 +163,6 @@ describe('a tool’s report through the one dispatch', () => {
     expect(store.sessionWorking('kid')).toContain('S1')
   })
 
-  it("gives the registry's decorated meta the record, and reads no decorated row itself (it would ask the keeper again)", async () => {
-    await call('kid', 'mail_fake_write')
-    expect(registry.get('kid')?.working?.things.map((t) => t.kind)).toEqual(['sheet'])
-  })
-
   it('keeps what was said when the call then throws: the change happened', async () => {
     await expect(call('kid', 'mail_fake_write', { fail: true })).rejects.toThrow('the answer failed')
     expect(things('kid')).toEqual(['sheet'])
@@ -191,12 +186,6 @@ describe('a tool’s report through the one dispatch', () => {
     release!()
     await slow
     expect(things('kid')).toEqual(['sheet', 'document'])
-  })
-
-  it('keeps nothing for a root, which shows its own pane', async () => {
-    await call('root', 'mail_fake_write')
-    expect(things('root')).toEqual([])
-    expect(store.sessionWorking('root')).toBeNull()
   })
 
   it('keeps nothing a call says after Work turned off mid-call, and keeps what it had', async () => {

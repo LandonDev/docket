@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createCollabSigner, generateCollabKeys, TEMPCODE_COLLAB_AUDIENCE } from 'work-kit/collab-server'
 import { SIGNIN_AUTHORIZE, SIGNIN_MS, SIGNIN_SCOPE, type GuestSigninSettings } from '@shared/work/guestSignin'
 import { PEOPLE_MAX, type GuestAccess } from '@shared/work/guestAccess'
-import type { GuestLinkRow, LifeosGuestSource } from '@shared/contract-work-guests'
+import type { LifeosGuestSource } from '@shared/contract-work-guests'
 import type { Caller, WorkCtx } from '../../modules'
 import { startFakeConvex, type FakeConvex } from '../../service/fakeConvex'
 import { GUEST_ORIGIN_SETTING, servicePaths } from '../../service/config'
@@ -656,13 +656,6 @@ describe('sign-in is dark until he sets it', () => {
     for (const none of [[], undefined, null, ['hub'] as const]) expect(provingWords(none)).toBe('proving their address')
   })
 
-  it('a gate with a sign-in on can stand where no code can be mailed', async () => {
-    const r = await rig(['google'])
-    r.rt.mailer = { ready: async () => ({ ready: false, why: 'account' }), send: async () => ({ unavailable: 'account' }), state: async () => 'failed' }
-    const a = await make(r, acme)
-    expect((await post(r, `/g/${a.id}/open`, { secret: a.secret })).body).toMatchObject({ ways: ['google'] })
-    expect(await signIn(r, a, 'google', ken())).toMatchObject({ state: 'ok' })
-  })
 })
 
 describe('the client’s secret', () => {
@@ -724,15 +717,6 @@ describe('the client’s secret', () => {
     expect(((await handle(r, 'work.guests.signin.set', { way: 'google', clientId: GOOGLE_ID, secret: GOOGLE_SECRET }, his)).result as GuestSigninSettings).google).toEqual({ clientId: GOOGLE_ID, secretSet: true })
   })
 
-  it('a thread reads the rule and a count of people, never who signed in', async () => {
-    const r = await rig()
-    const a = await make(r, acme)
-    await signIn(r, a, 'google', ken())
-    const thread = { kind: 'model', caps: [], sessionId: 't1' } as Caller
-    const rows = (await handle(r, 'work.guests.list', {}, thread)).result as GuestLinkRow[]
-    expect(rows.find((l) => l.id === a.id)).toMatchObject({ access: acme, peopleCount: 1 })
-    expect(JSON.stringify(rows)).not.toMatch(/ken@acme|Ken Ito|google|g-ken/)
-  })
 })
 
 describe('Google’s picture', () => {

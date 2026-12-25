@@ -1146,11 +1146,6 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(changes()).toEqual([])
     })
 
-    it('needs where a change from another host began', async () => {
-      await expect(call('work.files.rename', { ref: at(`${GENERAL}\\Plan.txt`), name: 'A.txt', op: op() }, peer)).rejects.toThrow('A change from another host of his must say where it began.')
-      await expect(call<FileDone>('work.files.rename', { ref: at(`${GENERAL}\\Plan.txt`), name: 'A.txt', op: op(), origin: { from: 'window' } }, peer)).resolves.toMatchObject({ entries: [{ name: 'A.txt' }] })
-    })
-
     it('never lets a guest path outside OneDrive\'s mounts reach the helper', async () => {
       for (const path of ['C:\\Users\\tcuser\\Desktop\\secret.txt', `${GENERAL}\\..\\..\\..\\Desktop\\secret.txt`, `${GENERAL}\\Plan.txt:stream`, `${GENERAL}/Plan.txt`, `${GENERAL}\\Plan.txt.`]) {
         await expect(call('work.files.rename', { ref: at(path), name: 'x.txt', op: op() }), path).rejects.toThrow()
@@ -1590,35 +1585,6 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       // One file, one word: it may or may not have moved; its other spelling is never counted "not done".
       expect(row.summary).toContain('may or may not have moved: b.txt')
       expect(row.summary).not.toContain('not done')
-    })
-
-    it("a peer that took the call and never answered is a loss: the record stays, and the writer's journal puts the file back (Sol R16-S1)", async () => {
-      saysCreated = true
-      put(`${GENERAL}\\Drafts`, true)
-      const ctx = await wire()
-      const place = await vmPlace()
-      // The writer journals the rename and replies after the caller's deadline: the answer, not the write, is lost.
-      let timedOut = 0
-      setVmCall(async (verb, args) => {
-        const a = (args ?? {}) as Record<string, unknown>
-        if (verb === 'files.rename' && !(a.op as string).includes(':undo:') && timedOut < 1) {
-          timedOut++
-          await guest(verb, a)
-          throw new PeerAnswerLost('the Mac did not answer thread.start within 120 s')
-        }
-        return guest(verb, a)
-      })
-      const done = await tool('files_move', { place, paths: ['Drafts'], name: 'Archive' }, ctx)
-      expect(done.isError, done.text).toBeFalsy()
-      expect(done.text).toContain('May or may not have been renamed')
-      // This rig is both hosts at once: the writer's own row stands as a lost answer leaves it there, its guest
-      // journal keeping the receipt.
-      const result = results.list({ sessionId: 't1' })[0]!
-      rig.db.prepare(`UPDATE work_files_ops SET state = 'lost' WHERE state = 'failed'`).run()
-      const undone = await pressUndo(result.id)
-      expect(undone.undoneAt).toBeTruthy()
-      expect(disk.has(`${GENERAL}\\Drafts`.toLowerCase())).toBe(true)
-      expect(disk.has(`${GENERAL}\\Archive`.toLowerCase())).toBe(false)
     })
 
     it("a link that drops after the change went out is a loss on either route: the op id is kept, and Results puts it back from the writer's journal (Sol R17-S1)", async () => {

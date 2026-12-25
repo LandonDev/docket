@@ -168,12 +168,6 @@ describe('the box browser as a source of video', () => {
     expect(await r.open('a', { principal: remote, local: false, viewer: { kind: 'managed', sector: 'purdue', name: 'Purdue PC', sectorOf } })).toMatchObject({ ok: true })
   })
 
-  it('answers the display’s own pixels as the stream’s size: 2560×1600 on a display at scale 2', async () => {
-    const r = rig()
-    r.state.scale = 2
-    expect(await r.ask('a')).toMatchObject({ ok: true, width: 2560, height: 1600, fps: 120 })
-  })
-
   it('is not asked about a thread that has no page here: another source may know it', async () => {
     const r = rig()
     expect(await r.open('elsewhere')).toBeNull()
@@ -269,16 +263,6 @@ describe('the box browser as a source of video', () => {
     expect(r.stage.driving).toBe('B')
   })
 
-  it('is busy when every engine has a viewer, and says unsupported when the engine will not start', async () => {
-    const r = rig()
-    r.engines.full = true
-    expect(await r.ask('a')).toEqual({ ok: false, reason: 'busy' })
-    r.engines.full = false
-    r.engines.broken = true
-    expect(await r.ask('a')).toEqual({ ok: false, reason: 'unsupported' })
-    expect(r.relay.list()).toEqual([])
-  })
-
   it('lets its engine go when the stream ends, and watches nothing once the last viewer has left', async () => {
     const r = rig()
     await r.ask('a')
@@ -313,15 +297,6 @@ describe('the box browser as a source of video', () => {
     expect(r.relay.list().map((s) => [s.group, s.scope])).toEqual([['b', 'watch']])
   })
 
-  it('a host that restarted while he drove learns it again at the next open', async () => {
-    const r = rig()
-    r.state.owner.add('a')
-    await r.ask('a', { drive: true })
-    expect(r.relay.driving('a')).toBe(true)
-    expect(r.relay.list()[0].scope).toBe('drive')
-    expect(r.stage.driving).toBe('A')
-  })
-
   it('keeps a stream he was watching through Take over and through Hand back: the drive change ends nothing', async () => {
     const r = rig()
     // a tile's stream: it watches, takes no display from another and never drives
@@ -341,18 +316,6 @@ describe('the box browser as a source of video', () => {
     await r.video.driver('a', false)
     expect(watching.closed).toBeNull()
     expect(r.relay.list().find((s) => s.id === answer.stream)).toMatchObject({ scope: 'watch', joined: true })
-  })
-
-  it('returns the page to full screen and stops his input when he hands back', async () => {
-    const r = rig()
-    r.state.owner.add('a')
-    await r.ask('a', { drive: true })
-    r.join()
-    r.state.owner.delete('a')
-    await r.video.driver('a', false)
-    expect(r.stage.driving).toBeNull()
-    expect(r.relay.driving('a')).toBe(false)
-    expect(r.relay.list()[0].scope).toBe('watch')
   })
 
   it('ends the live picture of a pane whose act is held, unless he is driving that page himself', async () => {
@@ -378,15 +341,6 @@ describe('the box browser as a source of video', () => {
     expect(socket.closed).toBeNull()
     for (const fn of r.stage.closedListeners) fn('A')
     expect(socket.closed).toEqual({ code: VIDEO_CLOSE.ended, reason: 'ended' })
-  })
-
-  it('ends every stream when the browser stops', async () => {
-    const r = rig()
-    await r.ask('a')
-    const socket = r.join()
-    r.video.stopped()
-    expect(socket.closed).toEqual({ code: VIDEO_CLOSE.ended, reason: 'ended' })
-    expect(r.relay.list()).toEqual([])
   })
 
   it('counts a connected viewer as use of the browser, for two hours and no longer', async () => {

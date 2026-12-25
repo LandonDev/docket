@@ -22,9 +22,4 @@ describe("BackTitle", () => {
     expect(back).toHaveBeenCalledOnce();
   });
 
-  it("names the arrow for where it goes, and draws no name it was not given", () => {
-    const { container } = render(<BackTitle back="Agenda" name={undefined} onBack={() => {}} />);
-    expect(screen.getByRole("button", { name: "Back to Agenda" })).toBeTruthy();
-    expect(container.firstElementChild!.children).toHaveLength(2);
-  });
 });

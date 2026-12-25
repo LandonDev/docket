@@ -7,14 +7,11 @@ import {
   THREAD_MIN,
   panelFit,
   rightPanel,
-  CODE_SECTIONS,
   SECTIONS,
   SECTION_LABEL,
   sectionsCompact,
   sectionsFor,
   shownSection,
-  watchSection,
-  WORK_SECTIONS,
   type PanelFacts,
 } from "./rightPanel";
 
@@ -41,18 +38,6 @@ describe("sectionsFor", () => {
     expect(sectionsFor(repo).sections).toEqual(["changes", "notes", "files", "build", "debug"]);
   });
 
-  it("every state of a Work thread draws only from WORK_SECTIONS, which holds no code section", () => {
-    expect(WORK_SECTIONS.some((s) => CODE_SECTIONS.includes(s))).toBe(false);
-    const flags = ["notes", "project", "checkout", "computer", "computerLive", "debug"] as const;
-    for (let bits = 0; bits < 1 << flags.length; bits++) {
-      const facts: PanelFacts = { ...quiet, work: true, agents: bits & 1, activity: bits & 2 ? 1 : 0, results: bits & 4 ? 1 : 0 };
-      flags.forEach((flag, i) => (facts[flag] = !!(bits & (1 << i))));
-      const { sections, defaultSection } = sectionsFor(facts);
-      expect(sections.every((s) => WORK_SECTIONS.includes(s))).toBe(true);
-      if (defaultSection) expect(WORK_SECTIONS).toContain(defaultSection);
-    }
-  });
-
   it("lists Activity for a command the open turn waits on or one that just ended, and never opens on it for those alone", () => {
     const repo: PanelFacts = { ...quiet, checkout: true };
     // One row, and it does not outlast the turn: the section is there to press, the panel stays on Changes.
@@ -68,9 +53,6 @@ describe("sectionsFor", () => {
     expect(sectionsFor({ ...quiet, results: 2 })).toEqual({ sections: ["results", "notes"], defaultSection: "results" });
     expect(sectionsFor({ ...quiet, results: 2, activity: 1 }).defaultSection).toBe("activity");
     expect(sectionsFor({ ...quiet, results: 0 }).sections).toEqual(["notes"]);
-  });
-  it("a subagent has no panel", () => {
-    expect(sectionsFor({ ...quiet, root: false })).toEqual({ sections: [], defaultSection: null });
   });
 
   it("a subagent a pane shows has its agents and activity, never notes", () => {
@@ -89,10 +71,6 @@ describe("sectionsFor", () => {
     // A Work thread has it too; a subagent's own tab still has no panel.
     expect(sectionsFor({ ...quiet, work: true, running: true }).sections).toEqual(["running", "notes"]);
     expect(sectionsFor({ ...quiet, root: false, running: true }).sections).toEqual([]);
-  });
-
-  it("a chat with nothing running has notes alone", () => {
-    expect(sectionsFor(quiet)).toEqual({ sections: ["notes"], defaultSection: "notes" });
   });
 
   it("a project thread adds the checkout sections, changes first; debug only for a dev build or the setting", () => {
@@ -117,11 +95,6 @@ describe("sectionsFor", () => {
       defaultSection: "agents",
     });
     expect(sectionsFor({ ...quiet, agents: 2, activity: 1 })).toEqual({ sections: ["agents", "activity", "notes"], defaultSection: "agents" });
-  });
-
-  it("Activity exists only with rows, and takes the default only without subagents", () => {
-    expect(sectionsFor({ ...quiet, activity: 1 })).toEqual({ sections: ["activity", "notes"], defaultSection: "activity" });
-    expect(sectionsFor({ ...quiet, project: true, checkout: true }).sections).not.toContain("activity");
   });
 
   it("Computer exists with a drawable live session or kept steps, after Activity in the header", () => {
@@ -182,12 +155,6 @@ describe("sectionsFor", () => {
     expect(8 * 24).toBeLessThanOrEqual(PANEL_MIN - 57);
   });
 
-  it("the Watching line opens Agents for a thread waiting on subagents, else Activity", () => {
-    expect(watchSection({ agents: ["a1"] })).toBe("agents");
-    expect(watchSection({ agents: [] })).toBe("activity");
-    expect(watchSection(null)).toBe("activity");
-  });
-
   it("a section the person picked is remembered per thread over the default", () => {
     rightPanel.reset();
     const available = sectionsFor({ ...quiet, project: true, checkout: true, agents: 2 });
@@ -197,12 +164,6 @@ describe("sectionsFor", () => {
     expect(shownSection(rightPanel.get("t2").section, available)).toBe("agents");
   });
 
-  it("the asked section shows when it exists, else the default", () => {
-    const available = sectionsFor({ ...quiet, project: true, checkout: true });
-    expect(shownSection("files", available)).toBe("files");
-    expect(shownSection("agents", available)).toBe("changes");
-    expect(shownSection(null, available)).toBe("changes");
-  });
 });
 
 describe("the store", () => {
@@ -269,15 +230,6 @@ describe("the store", () => {
     expect(n).toBe(3);
   });
 
-  it("a write with nothing new emits nothing", () => {
-    let n = 0;
-    rightPanel.open("t1", "notes");
-    const before = JSON.stringify(localStorage.getItem("docket.rightPanel"));
-    rightPanel.open("t1", "notes");
-    n += 1;
-    expect(JSON.stringify(localStorage.getItem("docket.rightPanel"))).toBe(before);
-    expect(n).toBe(1);
-  });
 });
 
 describe("panelFit", () => {

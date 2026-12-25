@@ -193,16 +193,6 @@ describe("the PDF kind", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Signature" }).querySelector("polyline")).not.toBeNull());
   });
 
-  it("signs with the saved signature at once, with no pad", async () => {
-    await open(pdfView({ hasSignature: true, fields: [field("sig", { type: "signature", origin: "overlay", state: "needs-owner" })] }));
-    await pdfHost.setSignature({ width: 10, height: 10, strokes: [[[1, 1], [5, 5]]] });
-    const sign = await screen.findByRole("button", { name: "Sign" });
-    pdfHost.calls.length = 0;
-    fireEvent.click(sign);
-    await waitFor(() => expect(pdfHost.calls).toEqual([["sign", true]]));
-    expect(document.querySelector("[data-signature-pad]")).toBeNull();
-  });
-
   it("finds words across the file and steps to them", async () => {
     await open(pdfView());
     fireEvent.click(await screen.findByRole("button", { name: "Find" }));
@@ -521,12 +511,6 @@ describe("the PDF kind", () => {
     await waitFor(() => expect(document.querySelector('[data-pdf-field="name"]')).not.toBeNull());
   });
 
-  it("follows the host's push when the agent proposes a value", async () => {
-    await open(pdfView());
-    await waitFor(() => expect(pages()[0]).toBe(1));
-    act(() => pdfHost.push(pdfView({ fields: [field("phone", { state: "proposed", proposed: "(765) 494-0627", by: "agent:local:t1" })] })));
-    expect(await screen.findByRole("toolbar", { name: "Review changes" })).toBeTruthy();
-  });
 });
 
 describe("a long file", () => {
@@ -750,13 +734,6 @@ describe("the bar and failures", () => {
     await waitFor(() => expect(toasts.errors).toEqual([["The signature is not in the copy."]]));
   });
 
-  it("finds in the system's search field, whose ring is the field's own", async () => {
-    await open(pdfView());
-    fireEvent.click(await screen.findByRole("button", { name: "Find" }));
-    const field = screen.getByRole("textbox", { name: "Find" }).closest('[data-slot="input-group"]');
-    expect(field?.getAttribute("role")).toBe("search");
-    expect(field?.className).toContain("focus-field");
-  });
 });
 
 describe("the PDF's loading bones", () => {

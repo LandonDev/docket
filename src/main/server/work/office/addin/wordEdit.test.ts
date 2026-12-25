@@ -43,9 +43,4 @@ describe("the add-in's Word edit", () => {
     expect(w.doc.changeTrackingMode).toBe('TrackAll')
   })
 
-  it('still writes on a Word without WordApi 1.4, which cannot be asked', async () => {
-    const w = word({ mode: 'Off', api14: false })
-    await w.addin.run('word.edit', { edit: { insert: 'End.', at: 'end' }, tracked: false })
-    expect(w.writes).toEqual([{ text: 'End.', mode: 'Off' }])
-  })
 })

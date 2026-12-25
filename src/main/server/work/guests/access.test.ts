@@ -122,7 +122,7 @@ async function rig(o: { settled?: boolean; ask?: boolean } = {}): Promise<Rig> {
       ...(o.settled === false ? { linksSettled: false } : {})
     },
     // The service holds no people: it asks main, as the supervisor carries it in the app.
-    { jwt: async () => 'owner-jwt', log: () => {}, ...(o.ask === false ? {} : { guestAsk: (ask) => (r.asks.push(ask.what), r.rt.answerAsk(ask)) }) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {}, ...(o.ask === false ? {} : { guestAsk: (ask) => (r.asks.push(ask.what), r.rt.answerAsk(ask)) }) }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')

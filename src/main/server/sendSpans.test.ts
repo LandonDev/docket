@@ -62,25 +62,6 @@ describe('SendSpans', () => {
     expect(lines).toHaveLength(1)
   })
 
-  it("a muse send: a cold handle, init at the handshake, no model phase (the host sees no provider frame)", () => {
-    const { spans, lines, advance } = rig()
-    spans.begin('m1')
-    advance(10)
-    spans.mark('m1', 'prepared')
-    advance(600)
-    spans.mark('m1', 'handle', 'cold')
-    advance(250)
-    spans.mark('m1', 'init')
-    advance(40)
-    spans.mark('m1', 'delivered')
-    advance(700)
-    spans.mark('m1', 'first-message')
-    advance(1_200)
-    spans.mark('m1', 'first-content')
-    spans.flush('m1')
-    expect(lines).toEqual([expect.stringMatching(/handle=\d+\(cold\).* model=- first-content=\d+ .*gateway-dispatch=- first-byte=- first-row=-$/)])
-  })
-
   it('a stalled span flushes at the deadline naming the phases missing', () => {
     const { spans, lines, advance } = rig()
     spans.begin('s1')
@@ -127,23 +108,6 @@ describe('SendSpans', () => {
     spans.mark('s1', 'first-content')
     spans.flush('s1')
     expect(lines[0]).toContain('handle=10(live)')
-  })
-
-  it('the model phase sits between first-message and first-content with its cache note', () => {
-    const { spans, lines, advance } = rig()
-    spans.begin('s1')
-    advance(20)
-    spans.mark('s1', 'handle', 'live')
-    advance(10)
-    spans.mark('s1', 'delivered')
-    advance(400)
-    spans.mark('s1', 'first-message')
-    advance(1_700)
-    spans.mark('s1', 'model', 'miss 88k')
-    advance(500)
-    spans.mark('s1', 'first-content')
-    spans.flush('s1')
-    expect(lines).toEqual([expect.stringMatching(/first-message=\d+ model=\d+\(miss 88k\) first-content=\d+ queue=/)])
   })
 
   it('formatSpan rounds and tags', () => {

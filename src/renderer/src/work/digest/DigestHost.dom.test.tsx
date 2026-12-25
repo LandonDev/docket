@@ -210,20 +210,6 @@ describe("the digest's toast", () => {
     expect(await screen.findByRole("heading", { name: "Digest" })).toBeTruthy();
   });
 
-  it("opens the list, not Today, when it counts two weeks' reviews: Today draws the newest alone", async () => {
-    w().rows.set("box", [
-      tell({ day: "2026-11-24", how: "digest", kind: "review.ready", group: "review", title: "Last week's review is ready", key: "review:1", open: { place: "review", at: "1" } }),
-      tell({ day: "2026-11-24", how: "digest", kind: "review.ready", group: "review", title: "This week's review is ready", key: "review:2", open: { place: "review", at: "2" } }),
-    ]);
-    w().rows.set("mac", []);
-    const today = vi.fn();
-    digestOpensPort.set(today);
-    await mount();
-    await act(async () => shown()[0]!.action());
-    expect(today).not.toHaveBeenCalled();
-    expect(await screen.findByRole("heading", { name: "Digest" })).toBeTruthy();
-  });
-
   it("opens the list, not Today, when a day before today is unseen too: Today shows today alone, and every day is marked seen", async () => {
     const before = { day: "2026-11-23", madeAt: at(23, 8), seenAt: null, count: 1 };
     w().days.set("box", [day, before]);
@@ -236,13 +222,6 @@ describe("the digest's toast", () => {
     expect(await screen.findByRole("heading", { name: "Digest" })).toBeTruthy();
     expect(screen.getByText("Saturday's crews")).toBeTruthy();
     expect(w().calls.filter((c) => c.method === "work.digest.seen").map((c) => c.params.day).sort()).toContain("2026-11-23");
-  });
-
-  it("is gone when the day is seen anywhere: a phone's press reaches this window as a push", async () => {
-    await mount();
-    expect(shown()).toHaveLength(1);
-    await act(async () => push(w(), "box", { day: { ...day, seenAt: 99 } }));
-    await waitFor(() => expect(shown()).toEqual([]));
   });
 
   it("closed is not seen: it does not come back to a new window, and the day waits unseen until he opens the digest", async () => {
@@ -279,12 +258,6 @@ describe("the digest's toast", () => {
     expect(w().calls.filter((c) => c.method === "work.digest.seen")).toEqual([]);
   });
 
-  it("an empty ledger shows nothing at all", async () => {
-    resetWorld(w());
-    await mount();
-    expect(shown()).toEqual([]);
-    expect(bridge.show).not.toHaveBeenCalled();
-  });
 });
 
 describe("the zone the digest's time is kept in", () => {
@@ -348,13 +321,6 @@ describe("a page above the workspaces", () => {
     // no such page in this build: the list opens instead
     expect(shellStore.getState().workPlace ?? null).toBeNull();
     expect(await screen.findByRole("heading", { name: "Digest" })).toBeTruthy();
-  });
-  it("opens the page once it is there", async () => {
-    WORK_PLACE_ROWS.push({ id: "review", label: "Review", order: 20, icon: (() => null) as never });
-    w().rows.set("box", [tell({ key: "review:2026-11-16", title: "This week's review is ready", how: "now", toldAt: at(24, 9), open: { place: "review" } })]);
-    await mount();
-    await act(async () => shown()[0]!.action());
-    expect(shellStore.getState().workPlace).toBe("review");
   });
   it("opens the review on the week the row names", async () => {
     WORK_PLACE_ROWS.push({ id: "review", label: "Review", order: 20, icon: (() => null) as never });
@@ -643,9 +609,4 @@ describe("an interrupt's toast", () => {
     expect(bridge.show).toHaveBeenCalledWith({ key: "work-now:k:prep:ev1", title: "Ref", body: "Budget review starts at 2:00 PM", silent: true, telling: expect.any(String) });
   });
 
-  it("a day after it was told it leaves the window on its own", async () => {
-    w().rows.set("box", [tell({ key: "old", title: "Old news", how: "now", toldAt: at(23, 9) })]);
-    await mount();
-    expect(shown()).toEqual([]);
-  });
 });

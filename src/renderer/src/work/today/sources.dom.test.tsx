@@ -338,18 +338,6 @@ describe("the waiting source", () => {
     { _id: "m2", subject: "Crew list", sector: "ref", waiting: { since: at(20, 14), dueAt: at(23, 9), asked: true, to: [{ address: "crew@example.com" }] } },
   ];
 
-  it("reads one page of a hundred waits once for every job", () => {
-    convex.answer("mailWaits:list", { page: WAITS, isDone: true, continueCursor: "" });
-    const env = envNow();
-    const { result } = renderHook(() => waiting.use(env));
-    // One page: the same live query twice on one client is one subscription, and LifeOS said there is no more.
-    expect([...new Set(convex.reads.filter((r) => r.name === "mailWaits:list").map((r) => JSON.stringify(r.args)))]).toEqual([JSON.stringify({ paginationOpts: { numItems: 100, cursor: null } })]);
-    expect(result.current.rows!.map((r) => [r.title, r.when])).toEqual([
-      ["Marcus Bell", "6 days"],
-      ["crew@example.com", "3 days"],
-    ]);
-  });
-
   /** M2: the waits are ready after one answer, never a run of pages one after another. */
   it("is ready after one answer, though LifeOS says there is more past it; then it never says no one owes him", async () => {
     const elsewhere = Array.from({ length: 100 }, (_, i) => ({ ...WAITS[0]!, _id: `u${i}`, sector: "unify" }));

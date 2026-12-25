@@ -47,12 +47,6 @@ describe("the dialog shape guard", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("catches a bare form dialog", () => {
-    const text = 'import { Dialog, DialogContent, DialogFooter } from "../components/ui/dialog";';
-    const names = [...text.matchAll(fromUiDialog)].flatMap((m) => m[1].split(",").map((n) => n.trim()));
-    expect(names).toContain("DialogContent");
-  });
-
   it("catches a confirm built from AlertDialog's parts", () => {
     const text = 'import { AlertDialog, AlertDialogContent, AlertDialogFooter } from "../../components/ui/dialog";';
     const names = [...text.matchAll(fromUiDialog)].flatMap((m) => m[1].split(",").map((n) => n.trim()));

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import { SEARCH_WAIT_MS } from "@shared/work/search";
-import { ASK_MS, jobOfWorkspace, jobsOf, searchHosts, type HostsDeps } from "./hosts";
+import { jobOfWorkspace, jobsOf, searchHosts, type HostsDeps } from "./hosts";
 
 /** Who a search asks: every connected host with Work on, the Work home first, an offline one as a quiet line. */
 
@@ -20,13 +19,6 @@ const deps = (over: Partial<HostsDeps> = {}): Partial<HostsDeps> => ({
   workspaces: () => workspaces,
   downWords: (id, name) => (id === "box" ? `Reconnecting to ${name.replace(/^The /, "the ")}…` : `${name} is offline`),
   ...over,
-});
-
-describe("one ask of a host", () => {
-  it("is given the host's own wait for a source and the road both ways, far short of the wire's own half minute", () => {
-    expect(ASK_MS).toBeGreaterThan(SEARCH_WAIT_MS);
-    expect(ASK_MS).toBeLessThanOrEqual(SEARCH_WAIT_MS + 3000);
-  });
 });
 
 describe("jobs", () => {

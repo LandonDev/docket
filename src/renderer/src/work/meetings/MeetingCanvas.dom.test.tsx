@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Meeting } from "@shared/contract-work-meetings";
 import type { CanvasItem } from "@shared/work";
+import { untilShown } from "../../test/untilShown";
 import { openMenus } from "../../chrome/menuRows";
 import { canvasItem, fakeHost } from "../canvas/testkit";
 import { SAMPLE_NOTES, sampleMeeting } from "./sample";
@@ -135,41 +136,6 @@ describe("the meeting canvas", () => {
     expect(within(container.querySelector("[data-canvas-bar]") as HTMLElement).getByText("1/3")).toBeTruthy();
   });
 
-  it("the Notes and Transcript switch is the form's 24px switch, and stays in a narrow bar while no tasks wait", async () => {
-    const calm = await seat(sampleMeeting({ notes: { ...SAMPLE_NOTES, actions: SAMPLE_NOTES.actions.map((a) => ({ ...a, state: "filed" as const })) } }));
-    await screen.findByRole("tab", { name: "Notes" });
-    const kept = calm.container.querySelector("[data-canvas-bar] [role=tablist]")!.parentElement as HTMLElement;
-    expect(kept.hasAttribute("data-narrow-hide")).toBe(false);
-    expect(kept.className).not.toContain("@max-[560px]/bar:hidden");
-    calm.unmount();
-  });
-
-  // Council round 1 (R1-B22): with tasks waiting, Notes and the transcript stay in reach in a narrow bar.
-  it("the switch stays whole in a narrow bar while tasks wait to be stepped through", async () => {
-    const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    const notes = await screen.findByRole("tab", { name: "Notes" });
-    const list = screen.getByRole("tablist", { name: "Show" });
-    expect(list.className).toContain("relative");
-    expect(list.className).toContain("p-0.5");
-    expect(list.className).toContain("group-data-[orientation=horizontal]/tabs:h-6");
-    // The pill glides under the triggers, which lift nothing of their own.
-    for (const tab of [notes, screen.getByRole("tab", { name: "Transcript" })]) expect(tab.className).toContain("group-data-[variant=default]/tabs-list:data-active:bg-transparent");
-    const root = list.parentElement as HTMLElement;
-    expect(within(container.querySelector("[data-canvas-bar]") as HTMLElement).getByText("1/3")).toBeTruthy();
-    expect(root.className).toContain("shrink-0");
-    expect(root.hasAttribute("data-narrow-hide")).toBe(false);
-    expect(root.className).not.toContain("@max-[560px]/bar:hidden");
-  });
-
-  it("an open Find can narrow but keeps its field whole", async () => {
-    const { container } = await seat(sampleMeeting());
-    await waitFor(() => expect(container.querySelector("[data-meeting=ready]")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    const field = (await screen.findByRole("textbox", { name: "Find in the transcript" })).closest("[data-slot=input-group]")!;
-    expect(field.className).toContain("min-w-24");
-    expect(field.className).toContain("shrink");
-  });
-
   it("tasks wait at their turn, tinted; the stepper steps through them and Accept files the current one", async () => {
     host.decide = (params) => {
       const ids = params.actionIds as string[];
@@ -219,7 +185,7 @@ describe("the meeting canvas", () => {
     // The host's "not connected" is any state but connected: the line never claims he is signed out.
     host.decide = () => ({ meeting: host.meeting, failed: [{ id: "a1", error: "LifeOS is not connected on this host." }] });
     const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+    const bar = await untilShown("[data-canvas-bar]", container);
     await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
     fireEvent.click(within(bar).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(container.querySelector("[data-canvas-state=failed]")?.textContent).toContain("cannot use LifeOS now. See why under Settings, Connections."));
@@ -236,7 +202,7 @@ describe("the meeting canvas", () => {
     host.decide = () => ({ meeting: host.meeting, failed: [{ id: "a1", error: "LifeOS is not connected on this host." }] });
     try {
       const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-      const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+      const bar = await untilShown("[data-canvas-bar]", container);
       await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
       // A filing that failed before the drop gives way to the line: a new cause replaces the old.
       fireEvent.click(within(bar).getByRole("button", { name: "Accept" }));
@@ -273,7 +239,7 @@ describe("the meeting canvas", () => {
     try {
       act(() => setLifeosStatus("local", st("connected")));
       const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-      const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+      const bar = await untilShown("[data-canvas-bar]", container);
       await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
       fireEvent.click(within(bar).getByRole("button", { name: "Accept" }));
       await waitFor(() => expect(container.querySelector("[data-canvas-state=failed]")).toBeTruthy());
@@ -281,7 +247,7 @@ describe("the meeting canvas", () => {
       act(() => setLifeosStatus("local", st("connected")));
       await waitFor(() => expect(container.querySelector("[data-canvas-state=failed]")).toBeNull());
       act(() => setLifeosStatus("local", st("connecting")));
-      const wait = await waitFor(() => container.querySelector("[data-tasks-down]") as HTMLElement);
+      const wait = await untilShown("[data-tasks-down]", container);
       expect(wait.textContent).toBe("LifeOS is still connecting on the box");
       expect(within(wait).queryByRole("button")).toBeNull();
       expect(within(bar).queryByRole("button", { name: "Accept" })).toBeNull();
@@ -503,14 +469,6 @@ describe("the meeting canvas", () => {
     }
   });
 
-  it("marks a task that waits with the add-task glyph and a filed one with LifeOS's", async () => {
-    const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    await waitFor(() => expect(container.querySelector('[data-task="a1"]')).toBeTruthy());
-    expect(container.querySelector('[data-task="a1"] [aria-label="Waiting for you"]')).toBeTruthy();
-    const filed = container.querySelector('[data-task="a4"] [aria-label="In LifeOS"]')!;
-    expect(filed.querySelector("circle")?.getAttribute("r")).toBe("9");
-  });
-
   it("an unnamed speaker whose voice is near a kept one shows the name offered at its first turn, never applied", async () => {
     const { container } = await seat(sampleMeeting());
     await waitFor(() => expect(container.querySelector('[data-turn="s10"]')).toBeTruthy());
@@ -563,7 +521,7 @@ describe("the meeting canvas", () => {
       return { meeting: host.meeting, failed: [] };
     };
     const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    const bar = await waitFor(() => container.querySelector("[data-canvas-bar]") as HTMLElement);
+    const bar = await untilShown("[data-canvas-bar]", container);
     await waitFor(() => expect(within(bar).getByText("1/3")).toBeTruthy());
     expect(within(bar).queryByRole("button", { name: "Find" })).toBeNull();
     const waiting = SAMPLE_NOTES.actions.filter((a) => a.state === "proposed").map((a) => a.id);

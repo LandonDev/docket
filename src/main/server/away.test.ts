@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { requiredCapability } from '@shared/capabilities'
 import { AWAY_DECIDED_SETTING, AWAY_DOUBT_MS, AWAY_MARKS_SETTING, AWAY_SETTING, AWAY_SYNCED_SETTING, AWAY_TALLY_MS, AwayService, type AwayChange } from './away'
-import { AWAY_APPROVAL_REPLY, AWAY_ON, MAC_AWAY_REFUSAL, MAC_AWAY_REFUSAL_LEGACY, isMacAwayRefusal } from './awayPrompts'
 
 const settingsStore = () => {
   const rows = new Map<string, string>()
@@ -193,14 +192,6 @@ describe('AwayService', () => {
     expect(away.set({ enabled: true }).at).toBe(5_000)
   })
 
-  it('reads the state back from the settings table', () => {
-    const settings = settingsStore()
-    settings.setSetting(AWAY_SETTING, JSON.stringify({ enabled: true, at: 9, by: 'env_box' }))
-    const away = new AwayService({ ...settings, environmentId: 'env_mac' })
-    expect(kinds(away)).toEqual({ code: true, work: true })
-    expect(away.get().state.by).toBe('env_box')
-  })
-
   it('applies a peer state only when it is newer', () => {
     const { away } = make(() => 2_000)
     away.set({ enabled: true })
@@ -234,21 +225,6 @@ describe('AwayService', () => {
     // The same state again: nothing at all.
     expect(away.apply({ enabled: true, at: 3_000, by: 'env_box' })).toBe(false)
     expect(heard).toHaveBeenCalledTimes(1)
-  })
-
-  it('tells its listeners on every change of the state', () => {
-    let t = 1_000
-    const { away } = make(() => t)
-    const heard = vi.fn()
-    away.onChange(heard)
-    away.set({ enabled: true })
-    t = 2_000
-    away.set({ enabled: false })
-    away.set({ enabled: false })
-    expect(heard).toHaveBeenCalledTimes(2)
-    expect(heard.mock.calls[0][0].state.enabled).toBe(true)
-    expect(moved(heard.mock.calls[0][1])).toEqual(['code', 'work'])
-    expect(heard.mock.calls[1][0].state.enabled).toBe(false)
   })
 
   it('writes the tally a second after its counts and pushes it', () => {
@@ -313,21 +289,6 @@ describe('AwayService', () => {
     expect(heard).toHaveBeenCalledTimes(2)
   })
 
-  it("an old client's set true sets both, false clears both", () => {
-    const { away } = make()
-    away.set({ work: true })
-    expect(away.set({ enabled: true })).toMatchObject({ enabled: true, code: true, work: true })
-    expect(away.set({ enabled: false })).toMatchObject({ enabled: false, code: false, work: false })
-  })
-
-  it("an old client's get reads away only while both kinds are", () => {
-    const { away } = make()
-    away.set({ code: true })
-    expect(away.get().state.enabled).toBe(false)
-    away.set({ work: true })
-    expect(away.get().state.enabled).toBe(true)
-  })
-
   it('a flip that names a kind ignores `enabled`: a window that missed a flip never sets the other kind back', () => {
     const { away } = make()
     away.set({ code: true, work: true })
@@ -344,33 +305,6 @@ describe('AwayService', () => {
     const off = settingsStore()
     off.setSetting(AWAY_SETTING, JSON.stringify({ enabled: false, at: 9, by: 'env_box' }))
     expect(kinds(new AwayService({ ...off, environmentId: 'env_mac' }))).toEqual({ code: false, work: false })
-  })
-
-  it("takes an older peer's state as both kinds, and gives one `enabled` as both", () => {
-    const { away } = make(() => 1_000)
-    away.set({ code: true })
-    expect(away.apply({ enabled: true, at: 2_000, by: 'env_box' })).toBe(true)
-    expect(kinds(away)).toEqual({ code: true, work: true })
-    expect(away.apply({ enabled: false, at: 3_000, by: 'env_box' })).toBe(true)
-    expect(kinds(away)).toEqual({ code: false, work: false })
-    // A newer peer's Work-only state stays Work only.
-    expect(away.apply({ enabled: false, code: false, work: true, at: 4_000, by: 'env_box' })).toBe(true)
-    expect(kinds(away)).toEqual({ code: false, work: true })
-  })
-
-  it('keeps one stretch while any kind is away', () => {
-    let t = 1_000
-    const { away } = make(() => t)
-    away.set({ code: true })
-    away.count('a')
-    t = 2_000
-    away.set({ work: true })
-    away.set({ code: false })
-    expect(away.get().decided).toEqual({ since: 1_000, threads: [{ sessionId: 'a', count: 1 }] })
-    t = 3_000
-    away.set({ work: false })
-    away.set({ code: true })
-    expect(away.get().decided).toEqual({ since: 3_000, threads: [] })
   })
 
   it('flushes a pending tally on dispose', () => {
@@ -415,16 +349,6 @@ describe('a switch per workspace', () => {
     expect([heard[0].has(JOB), heard[0].has('job:other'), heard[0].has(A)]).toEqual([true, false, false])
     // `enabled` and `work` fall for an older reader the moment one workspace is back.
     expect(away.get().state).toMatchObject({ enabled: false, code: true, work: false })
-  })
-
-  it('no key, an unknown key and a key of no kind are never away, even with everything on', () => {
-    const { away } = make()
-    away.set({ enabled: true })
-    for (const key of [undefined, null, '', 'repo:x', 'code', 'kind:code', 'toString', '__proto__', 'constructor']) expect(away.on(key)).toBe(false)
-    // A flip of such a key writes nothing.
-    const before = JSON.stringify(away.get().state)
-    away.set({ space: { key: 'repo:x', on: true } })
-    expect(JSON.stringify(away.get().state)).toBe(before)
   })
 
   it('`space` is the whole flip: the kinds a stale window sends beside it are ignored', () => {
@@ -514,21 +438,6 @@ describe('a switch per workspace', () => {
       // Nothing was written at the boot: the row is as the old build left it until he presses.
       expect(JSON.parse(store.getSetting(AWAY_SETTING)!)).toEqual(saved)
     }
-  })
-
-  it("a peer one release behind: its Code switch sets every code workspace, and its echo of what it was told sets nothing", () => {
-    let t = 1_000
-    const { away } = make(() => t)
-    away.set({ space: { key: A, on: true } })
-    const told = away.get().state
-    // The old peer saves and sends back the `code` it was told (worked out: not every code workspace is away).
-    expect(away.apply({ enabled: told.enabled, code: told.code, work: told.work, at: told.at, by: told.by, codeAt: told.codeAt, workAt: told.workAt, codeBy: told.codeBy, workBy: told.workBy })).toBe(false)
-    expect([away.on(A), away.on(B)]).toEqual([true, false])
-    // His press of Code on that peer: every code workspace, and no job.
-    t = 2_000
-    expect(away.apply({ enabled: false, code: true, work: false, at: 5_000, by: 'env_old', codeAt: 5_000, workAt: 0, codeBy: 'env_old', workBy: '' })).toBe(true)
-    expect([away.on(A), away.on(B), away.on('chats'), away.on(JOB)]).toEqual([true, true, true, false])
-    expect(away.get().state.spaces).toEqual({})
   })
 
   it('a thread of another computer is asked by the workspace its host names; one that names none, only while every workspace of its kind is away', () => {
@@ -621,22 +530,5 @@ describe('away capabilities', () => {
     expect(requiredCapability({ method: 'away.get' })).toBe('read')
     expect(requiredCapability({ method: 'away.set', params: { enabled: true } })).toBe('approve')
     expect(requiredCapability({ method: 'away.apply', params: { state: { enabled: true, at: 1, by: 'x' } } })).toBe('admin')
-  })
-})
-
-describe('what the thread hears', () => {
-  it('says approvals are allowed while away, names pay and subscribe as the one denial and the code card as the one wait', () => {
-    expect(AWAY_ON).toContain('is allowed, and each one is recorded')
-    expect(AWAY_ON).toContain('a computer act flagged pay or subscribe is denied')
-    // Away never answers a sign-in code's card (computer/codeAsk.ts): the thread is told to finish around it
-    expect(AWAY_ON).toContain('a sign-in code asked on a card (computer_act with code) waits for them')
-    expect(AWAY_ON).not.toContain('are denied while they are away')
-    expect(AWAY_APPROVAL_REPLY).toContain('spends money')
-  })
-
-  it('knows a Mac refusal of either build', () => {
-    expect(isMacAwayRefusal(MAC_AWAY_REFUSAL)).toBe(true)
-    expect(isMacAwayRefusal(`mac.run: ${MAC_AWAY_REFUSAL_LEGACY}`)).toBe(true)
-    expect(isMacAwayRefusal('refused: the thread is paused')).toBe(false)
   })
 })

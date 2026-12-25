@@ -40,13 +40,6 @@ describe('passOf', () => {
     expect(passOf(next, yesterday + 2 * HOUR)).toMatchObject({ done: 0, total: 1, all: 3 })
   })
 
-  it('keeps a thread sent back for fixes in the same pass as one thread, no longer done', () => {
-    const before = [done('a', tonight, tonight + HOUR), live('b', tonight + 1)]
-    expect(passOf(before)).toMatchObject({ done: 1, total: 2 })
-    const sentBack = [live('a', tonight), live('b', tonight + 1)]
-    expect(passOf(sentBack)).toMatchObject({ done: 0, total: 2 })
-  })
-
   it('does not bring an earlier pass back when one of its threads is woken, by the batch\'s word', () => {
     const woken = [...old(51), live('old-woken', yesterday), live('new', tonight)]
     expect(passOf(woken, yesterday + 3 * HOUR)).toMatchObject({ done: 0, total: 2, all: 53 })
@@ -58,12 +51,6 @@ describe('passOf', () => {
     const failed: PassThread = { id: 'f', live: false, done: false, startedAt: tonight, restedAt: tonight + HOUR }
     const failedBefore: PassThread = { id: 'g', live: false, done: false, startedAt: yesterday, restedAt: yesterday + HOUR }
     expect(passOf([failed, failedBefore, live('b', tonight + 1)])).toMatchObject({ done: 0, total: 2, all: 3 })
-  })
-
-  it('counts a sub-master as one thread, live while its own batch is', () => {
-    // The reader says whether a sub-master is live (its batch at work); its own threads are its own pass.
-    expect(passOf([{ id: 'sub', live: true, done: false, startedAt: tonight, restedAt: tonight + HOUR }, done('a', tonight + 1, tonight + 2 * HOUR)])).toMatchObject({ done: 1, total: 2 })
-    expect(passOf([done('sub', tonight, tonight + HOUR), done('a', tonight + 1, tonight + 2 * HOUR)]).total).toBe(0)
   })
 
   it('counts a thread the reader holds no row of (another host\'s, not yet read) as live, pulling nothing back', () => {

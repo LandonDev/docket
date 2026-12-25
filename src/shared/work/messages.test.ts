@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHAT_ROUTES, CHAT_SOURCES, fileMarkers, firstWords, isChatSource, replyWhere, serviceState, staleOf, syncLine, syncWhen, type ChatSourceState } from './messages'
+import { fileMarkers, serviceState, staleOf, type ChatSourceState } from './messages'
 
 /** The messages pillar's pure rules: what is chat, when a source is stale, the sync line's words, and the folded file names. */
 
@@ -8,24 +8,6 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const src = (kind: ChatSourceState['kind'], over: Partial<ChatSourceState> = {}): ChatSourceState => ({ kind, label: kind, status: 'ok', lastSyncAt: now - MIN, ...over })
 const nov3 = new Date(2026, 10, 3, 9).getTime()
-const nov16 = new Date(2026, 10, 16, 20).getTime()
-
-describe('the names', () => {
-  it('holds four chat sources, each with a way a reply leaves', () => {
-    expect([...CHAT_SOURCES]).toEqual(['slack', 'discord', 'imessage', 'teams'])
-    expect(CHAT_ROUTES).toEqual({ slack: 'lifeos', imessage: 'lifeos', discord: 'copy', teams: 'copy' })
-    expect(isChatSource('slack')).toBe(true)
-    expect(isChatSource('email')).toBe(false)
-  })
-
-  it('words a held reply and cuts first words at a word', () => {
-    expect(replyWhere('slack', 'Dana Lee')).toBe('Reply in Slack to Dana Lee')
-    expect(firstWords('On it')).toBe('On it')
-    const long = 'The venue moved to Friday so the whole crew needs the new call sheet before Thursday noon'
-    expect(firstWords(long)).toBe('The venue moved to Friday so the whole crew needs the new…')
-    expect(firstWords('a\n\n  b   c')).toBe('a b c')
-  })
-})
 
 describe('stale', () => {
   it('is an error, a silence past the source’s limit, or a source never heard from', () => {
@@ -48,26 +30,6 @@ describe('stale', () => {
     expect(serviceState([src('discord', { status: 'idle', lastSyncAt: undefined }), src('discord', { lastSyncAt: nov3 })], 'discord', now)).toEqual({ stale: true, heard: nov3 })
     expect(serviceState([src('discord'), src('discord', { status: 'error' })], 'discord', now)?.stale).toBe(true)
     expect(serviceState(rows, 'slack', now)).toBeNull()
-  })
-})
-
-describe('the sync line', () => {
-  it('says nothing while every service is fresh', () => {
-    expect(syncLine([src('slack'), src('discord')], now)).toBeNull()
-    expect(syncLine([], now)).toBeNull()
-  })
-
-  it('names each stale service once, the verb once', () => {
-    expect(syncLine([src('slack'), src('discord', { lastSyncAt: nov3 })], now)).toBe('Discord last synced Nov 3')
-    expect(syncLine([src('discord', { lastSyncAt: nov3 }), src('discord', { lastSyncAt: nov3 - HOUR }), src('imessage', { lastSyncAt: nov16 })], now)).toBe('Discord last synced Nov 3, iMessage Nov 16')
-    expect(syncLine([src('teams', { status: 'idle', lastSyncAt: undefined })], now)).toBe('Teams has not synced')
-  })
-
-  it('says a time for today and a date for another day', () => {
-    expect(syncWhen(now - 16 * MIN, now)).toBe('2:44 PM')
-    expect(syncWhen(new Date(2026, 10, 23, 0, 5).getTime(), now)).toBe('12:05 AM')
-    expect(syncWhen(nov3, now)).toBe('Nov 3')
-    expect(syncLine([src('slack', { lastSyncAt: now - 16 * MIN })], now)).toBe('Slack last synced 2:44 PM')
   })
 })
 

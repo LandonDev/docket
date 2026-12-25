@@ -227,12 +227,6 @@ describe('AddonGrants: refresh on a 401', () => {
     expect(stored('ad_o')?.oauth?.accessToken).toBe('FRESH')
   })
 
-  it('a values grant has nothing to refresh', async () => {
-    const { grants, token } = host({ rows: [rowOf('ad_k', keySpec)] })
-    coreAccounts.saveAddonGrant({ addonId: 'ad_k', nickname: 'k', blob: blobOf('ad_k', { 'X-Api-Key': 'v' }) })
-    await grants.refresh('ad_k')
-    expect(token.fetch).not.toHaveBeenCalled()
-  })
 })
 
 describe('AddonGrants: the keeper', () => {

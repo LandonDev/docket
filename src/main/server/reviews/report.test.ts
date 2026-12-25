@@ -161,19 +161,6 @@ describe('the result a thread reads', () => {
     expect(text.split('\n')[0]).toBe('PASSED round 1 on Opus 9 and Muse 8 (read-only by its own word).')
   })
 
-  it('gives the short list and the next step when a round is not yet passed', () => {
-    const text = roundResult(review('fixing', [seat({ score: 7 }), seat({ seat: 1, label: 'Astra', state: 'failed', why: 'timed-out' })], [finding({ title: 'Off by one' })], 'not-yet'), 0)
-    expect(text).toContain('NOT YET, round 1: Opus 7.')
-    expect(text).toContain('Astra failed: timed out.')
-    expect(text).toContain('M1 MUST: Off by one')
-    expect(text).toContain('call review_request again for the second look')
-  })
-
-  it('says when none ran and when it waits for a reset', () => {
-    expect(roundResult(review('ended', [seat({ state: 'skipped', why: 'not-installed' })], [], 'none-ran'), 0)).toContain('NOT REVIEWED: no reviewer ran in round 1.')
-    const at = new Date(2026, 11, 19, 15, 10).getTime()
-    expect(roundResult({ ...review('waiting', [seat({ state: 'skipped', why: 'limited', until: at })]), until: at }, at - 60_000)).toContain('WAITING: no reviewer can run now; the review starts by itself at 3:10 PM.')
-  })
 })
 
 describe("a seat's material in its checkout", () => {

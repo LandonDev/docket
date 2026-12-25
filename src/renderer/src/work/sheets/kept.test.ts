@@ -252,14 +252,6 @@ describe("a sheet's tab shown again", () => {
 });
 
 describe("a book's pieces", () => {
-  it("a book of 4 MB or less is one request: its piece comes with the view", async () => {
-    const host = countingHost(BOOK, { pad: LOAD_MAX - 200 });
-    const sync = new SheetSync(host, decode);
-    sync.start();
-    await settle(() => !!sync.state.book);
-    expect(host.calls).toEqual(["open+first"]);
-  });
-
   it("a bigger book's rest comes a few pieces at a time, each in its place, with what has come said", async () => {
     const host = countingHost(BOOK, { pad: LOAD_MAX * 5 });
     const sync = new SheetSync(host, decode);

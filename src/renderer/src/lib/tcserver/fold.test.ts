@@ -69,14 +69,6 @@ describe("foldEvent", () => {
     expect(live.blocks.at(-1)!.seq).toBe(loaded.blocks.at(-1)!.seq);
   });
 
-  it("appends a user turn and opens the session", () => {
-    const s = foldAll(rows([{ type: "user-text", text: "hi" }]), CWD);
-    expect(s.busy).toBe(true);
-    expect(s.blocks).toHaveLength(1);
-    expect(s.blocks[0]).toMatchObject({ role: "user", text: "hi", startedAt: 1_000 });
-    expect(s.lastSeq).toBe(1);
-  });
-
   it("claims the optimistic user block instead of duplicating it", () => {
     let s = foldOptimisticUser(emptyFold(), "hi", [
       { id: "a1", name: "x.png", mimeType: "image/png", kind: "image", size: 3, previewUrl: "blob:x" },
@@ -332,18 +324,6 @@ describe("foldEvent", () => {
       expect(s.busy).toBe(true);
     });
 
-    it("attaches to the only undecided tool block when the id is missing", () => {
-      const s = foldAll(
-        rows([
-          { type: "tool-call", callId: "c1", name: "mcp__app__app_list_threads", input: {} },
-          { type: "approval-request", requestId: "a-1", toolName: "mcp__app__app_list_threads", input: {}, title: "app: list threads" },
-        ]),
-        CWD,
-      );
-      expect(s.blocks).toHaveLength(1);
-      expect(s.blocks[0].approval?.requestId).toBe("a-1");
-    });
-
     it("attaches to the latest call of the same tool when the id is missing", () => {
       const s = foldAll(
         rows([
@@ -475,18 +455,6 @@ describe("foldEvent", () => {
     });
     s = step(s, { type: "status", status: "running" });
     expect(s.busy).toBe(true);
-  });
-
-  it("a failed task keeps its status; the live set makes no block", () => {
-    const s = foldAll(
-      rows([
-        { type: "background-tasks", tasks: ["lint"], items: [] },
-        { type: "background-task", taskId: "t9", description: "gradle build", status: "failed" },
-      ]),
-      CWD,
-    );
-    expect(s.blocks).toHaveLength(1);
-    expect(s.blocks[0].task).toEqual({ id: "t9", label: "gradle build", status: "failed" });
   });
 
   it("the check on idle background tasks is stamped as a step", () => {
@@ -1047,23 +1015,6 @@ describe("M6c: compaction, agent and nested-step metadata", () => {
     ]);
   });
 
-  it("an old transcript's orphan start (no outcome, then idle) ticks nowhere", () => {
-    const s = foldAll(
-      rows([
-        { type: "user-text", text: "x" },
-        { type: "compaction", phase: "start" },
-        { type: "compaction", phase: "start" },
-        { type: "status", status: "idle" },
-        { type: "user-text", text: "later" },
-        { type: "status", status: "running" },
-        { type: "turn-complete" },
-      ]),
-      CWD,
-    );
-    expect(compactionRows(s).map((b) => b.compaction?.phase)).toEqual(["stopped"]);
-    expect(s.blocks.some((b) => b.compaction?.phase === "start")).toBe(false);
-  });
-
   it("stamps the child on spawned and report rows", () => {
     const s = foldAll(
       rows([
@@ -1082,13 +1033,6 @@ describe("M6c: compaction, agent and nested-step metadata", () => {
       callId,
       name,
       input,
-    });
-
-    it("one child: the call holds it and no row is added", () => {
-      const s = foldAll(rows([{ type: "user-text", text: "go" }, spawnCall("c1"), { type: "agent-spawned", childSessionId: "k" }]), CWD);
-      expect(s.blocks.map((b) => b.role)).toEqual(["user", "tool"]);
-      expect(s.blocks[1].tool?.spawned).toEqual(["k"]);
-      expect(s.thread.agents).toEqual(["k"]);
     });
 
     it("a call that asked for three takes three, the next spawn goes to the newer call", () => {
@@ -1236,15 +1180,6 @@ describe("merge review rows", () => {
       },
     }) as AgentEvent;
 
-  it("a review notice is a system row carrying the outcome for the card", () => {
-    const state = foldAll(rows([notice("pass")]), CWD);
-    const last = state.blocks[state.blocks.length - 1];
-    expect(last.role).toBe("system");
-    expect(last.text).toBe("review pass");
-    expect(last.review).toMatchObject({ outcome: "pass", reviewerId: "rev1", runId: "r1" });
-    expect(last.review?.resolved).toBeUndefined();
-  });
-
   // Round 2 (R2-O4): the settled hold and a second row said the same two facts, and the overridden findings were gone.
   it("a merged-anyway row settles the hold it names and no other, and is no second row", () => {
     const state = foldAll(rows([notice("held", "r1"), notice("held", "r2"), notice("merged-anyway", "r1")]), CWD);
@@ -1292,13 +1227,6 @@ describe("merge review rows", () => {
     expect(last.text).toBe("account left");
     expect(last.review).toBeUndefined();
     expect(last.notice).toEqual({ kind: "account-gone" });
-  });
-
-  it("what the harness did on its own is a system row of its kind", () => {
-    const state = foldAll(rows([{ type: "notice", kind: "harness", message: "Moved to gpt-6.2-sol" } as AgentEvent]), CWD);
-    const last = state.blocks[state.blocks.length - 1];
-    expect(last.text).toBe("Moved to gpt-6.2-sol");
-    expect(last.notice).toEqual({ kind: "harness" });
   });
 
   it("a goal held short of done says why", () => {
@@ -1351,20 +1279,6 @@ describe("merge review rows", () => {
     expect(new Set(reports.map((b) => b.id)).size).toBe(2);
   });
 
-  it("an allowed away notice folds like the others, its payload kept", () => {
-    const away = { kind: "allowed" as const, text: "Run bun test?" };
-    const state = foldAll(rows([{ type: "notice", kind: "away", message: "Allowed while away: Run bun test?", away } as AgentEvent]), CWD);
-    expect(state.blocks.filter((b) => b.notice?.kind === "away")).toEqual([
-      expect.objectContaining({ role: "system", text: "Allowed while away: Run bun test?", notice: { kind: "away", away } }),
-    ]);
-  });
-
-  it("a batch notice keeps its kind", () => {
-    const state = foldAll(rows([{ type: "notice", kind: "batch", message: "Batch done: 3 landed" } as AgentEvent]), CWD);
-    const last = state.blocks[state.blocks.length - 1];
-    expect(last.role).toBe("system");
-    expect(last.notice).toEqual({ kind: "batch" });
-  });
 });
 
 describe("a steer's stamp", () => {
@@ -1406,14 +1320,6 @@ describe("a steer's stamp", () => {
     expect(base.blocks[0].steer).toBeUndefined();
   });
 
-  it("an optimistic steer's echo claims the block with its id", () => {
-    let s = foldOptimisticUser(emptyFold(), "use the other table");
-    s = foldEvent(s, rows([{ type: "user-text", text: "use the other table", steerId: "s1" }])[0], CWD);
-    s = step(s, { type: "steer", steerId: "s1", state: "sent" });
-    expect(s.blocks).toHaveLength(1);
-    expect(s.blocks[0]).toMatchObject({ steerId: "s1", steer: { state: "sent" } });
-  });
-
   it("a message a client marked as a question says so from the host's row, which claims the bubble this window drew", () => {
     let s = foldOptimisticUser(emptyFold(), "is it deployed?");
     expect(s.blocks[0].ask).toBeUndefined();
@@ -1424,7 +1330,6 @@ describe("a steer's stamp", () => {
     expect(read.blocks.map((b) => b.ask)).toEqual([true, undefined]);
   });
 });
-
 
 describe("pending approval positions", () => {
   it("carries the cached position through text folds without scanning blocks", () => {

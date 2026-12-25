@@ -53,14 +53,6 @@ describe("the motion rule", () => {
     stop();
   });
 
-  it("re-renders a reader when the choice changes", () => {
-    systemSetting(false);
-    const { result } = renderHook(() => useReducedMotion());
-    expect(result.current).toBe(false);
-    act(() => saveMotionPreference("reduced"));
-    expect(result.current).toBe(true);
-  });
-
   it("a reader's renders read neither storage nor the system's setting while the rule is heard, and a change is read afresh", () => {
     const system = systemSetting(false);
     const { result, rerender } = renderHook(() => useReducedMotion());

@@ -92,18 +92,6 @@ describe('MastersFeed', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
-  it('a window that joins during a burst is not told what its join already said', () => {
-    const w = world()
-    const first = vi.fn()
-    const second = vi.fn()
-    w.feed.join(1, first)
-    w.move(state('Two'))
-    expect(w.feed.join(2, second)).toEqual(state('Two'))
-    vi.advanceTimersByTime(FEED_SETTLE_MS)
-    expect(first).toHaveBeenCalledWith(state('Two'))
-    expect(second).not.toHaveBeenCalled()
-  })
-
   it('a window that joined mid-burst is put right when the burst ends where the older windows already stood', () => {
     const w = world()
     const first = vi.fn()

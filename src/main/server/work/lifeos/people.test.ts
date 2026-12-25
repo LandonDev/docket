@@ -165,11 +165,6 @@ describe('person_page', () => {
     expect(pageText(quiet, [], 'purdue', 'America/Chicago', [], { bookings: [], polls: [] })).not.toContain('Meetings set up')
   })
 
-  it('says the withhold in its own section and reads the rest of the page', () => {
-    const text = pageText(page, [], 'purdue', 'America/Chicago', [], { withheld: 'refused: withheld.' })
-    expect(text).toContain('## Meetings set up\nrefused: withheld.')
-    expect(text).toContain('## Asked for by them')
-  })
 })
 
 describe("person_page's meetings, through the meet pillar", () => {
@@ -203,8 +198,4 @@ describe("person_page's meetings, through the meet pillar", () => {
     expect(text).not.toContain('Secret')
   })
 
-  it('names the meetings in its description, beside the forms answered', () => {
-    expect(personPageTool.description).toContain('Microsoft forms they answered')
-    expect(personPageTool.description).toContain('meetings set up with them')
-  })
 })

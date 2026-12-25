@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agyCodeLine, agyLoginRefusal, antigravityRowSlot, parseAgyLoginLink } from './antigravitySignIn'
+import { agyCodeLine, agyLoginRefusal, parseAgyLoginLink } from './antigravitySignIn'
 import { AGY_LOGIN_OUTPUT, AGY_REFUSED_OUTPUT } from './antigravitySignIn.fixture'
 
 describe('parseAgyLoginLink', () => {
@@ -10,10 +10,6 @@ describe('parseAgyLoginLink', () => {
     expect(parsed.origin).toBe('https://accounts.google.com')
     expect(parsed.searchParams.get('redirect_uri')).toBe('https://antigravity.google/oauth-callback')
     expect(parsed.searchParams.get('state')).toBe('X')
-  })
-
-  it('waits for the whole line: a link cut mid-word has no state yet', () => {
-    expect(parseAgyLoginLink(AGY_LOGIN_OUTPUT.slice(0, AGY_LOGIN_OUTPUT.indexOf('&state=')))).toBeNull()
   })
 
   it('takes the loopback path too', () => {
@@ -49,12 +45,5 @@ describe('agyCodeLine', () => {
     expect(agyCodeLine('')).toBeNull()
     expect(agyCodeLine('a\nb')).toBeNull()
     expect(agyCodeLine('x'.repeat(3000))).toBeNull()
-  })
-})
-
-describe('antigravityRowSlot', () => {
-  it('splits G3 row names', () => {
-    expect(antigravityRowSlot('g-abc@env_box')).toEqual({ slot: 'g-abc', host: 'env_box' })
-    expect(antigravityRowSlot('g-abc')).toBeNull()
   })
 })

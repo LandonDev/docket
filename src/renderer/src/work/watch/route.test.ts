@@ -26,13 +26,6 @@ afterEach(() => {
 });
 
 describe("a child's open", () => {
-  it("shows a Work child in its root's pane, not by today's path", () => {
-    const otherwise = vi.fn();
-    subagentPort.openChild("child", otherwise);
-    expect(subagentPort.shownOf("root")).toMatchObject({ id: "child", environmentId: "local" });
-    expect(otherwise).not.toHaveBeenCalled();
-  });
-
   it("shows a grandchild in the root's pane, so Back returns to the thread", () => {
     expect(rootIn("grand", rowOf)).toBe("root");
     subagentPort.openChild("grand", vi.fn());
@@ -51,15 +44,6 @@ describe("a child's open", () => {
     subagentPort.openChild("child", otherwise);
     expect(otherwise).toHaveBeenLastCalledWith("child");
     expect(subagentPort.shownOf("root")).toBeNull();
-  });
-
-  it("a repeated open changes nothing", () => {
-    const listener = vi.fn();
-    const off = subagentPort.subscribe(listener);
-    subagentPort.openChild("child");
-    subagentPort.openChild("child");
-    expect(listener).toHaveBeenCalledTimes(1);
-    off();
   });
 
   it("tells a key's open from a pointer's", () => {

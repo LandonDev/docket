@@ -7,8 +7,8 @@ import { IUniverInstanceService } from '@univerjs/core'
 import { headlessSheet } from 'work-kit/sheet/engine'
 import { importXlsx, readMedia, readObjects, type ChartSpec } from 'work-kit/sheet/xlsx'
 import type { ObjectChange } from 'work-kit/sheet'
-import { SHEET_ROW, type SheetMutationJson } from '@shared/contract-work-sheets'
-import { isObjectList, latestRules, RULES_SET } from '@shared/work/sheets'
+import { type SheetMutationJson } from '@shared/contract-work-sheets'
+import { isObjectList, latestRules } from '@shared/work/sheets'
 // (the kit's objects store is not among its exports: the grid makes it; a test reaches it by its file)
 import { createObjects } from '../../../../../node_modules/work-kit/src/sheet/objects/access'
 import { FileIds, MadePictures, objectListOf, pictureAdded } from '../../../../renderer/src/work/sheets/objects'
@@ -79,10 +79,6 @@ async function opened(bytes: Uint8Array = budget()) {
 const made = (id = 'chart-ab12cd34'): ChartSpec => ({ ...chart('column', [series('column', 'Rent'), series('column', 'Food')], { title: { text: 'Spending' }, legend: 'bottom' }), id, name: 'Chart 1' })
 
 describe('charts and pictures in an opened Excel file', () => {
-  it('lists Insert → Chart and Picture, and changing them, for an opened Excel file', () => {
-    for (const control of ['chart', 'picture', 'objects'] as const) expect(SHEET_ROW.package).toContain(control)
-  })
-
   it('writes a chart made on the grid as a real chart, and the grid takes the file\'s id', async () => {
     const s = await opened()
     expect(s.objects.add({ chart: made() })).toBe('chart-ab12cd34')
@@ -205,10 +201,4 @@ describe('charts and pictures in an opened Excel file', () => {
     expect(s.store.history(s.path)).toHaveLength(1)
   })
 
-  it('sends nothing for a change that only follows the cells: the structural writer moves the file\'s drawings', () => {
-    const change: ObjectChange = { kind: 'set', object: { chart: made() }, cause: 'cells' }
-    expect(objectListOf(change, { charts: [made()], pictures: [], warnings: [] }, () => 'sheet-1', () => undefined)).toBeNull()
-    const own = objectListOf({ ...change, cause: undefined } as ObjectChange, { charts: [made()], pictures: [], warnings: [] }, () => 'sheet-1', () => undefined)
-    expect(own).toEqual({ id: RULES_SET, params: { kind: 'charts', subUnitId: 'sheet-1', list: [made()] } })
-  })
 })

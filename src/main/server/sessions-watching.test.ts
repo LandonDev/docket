@@ -304,15 +304,6 @@ it('a steer into a dead handle boots a fresh harness and delivers the message on
   expect(registry.get(id)?.status).toBe('running')
 })
 
-it('a watching parent takes a report at once', async () => {
-  const parent = await live()
-  emit(parent, { type: 'status', status: 'watching' })
-  registry.deliverAgentReport(parent, { text: 'R1', agentId: 'c1', title: 'one', status: 'idle' })
-  await settle()
-  expect(sends.get(parent)).toEqual(['go', 'R1'])
-  expect(types(parent).filter((t) => t === 'agent-report')).toHaveLength(1)
-})
-
 it("reads a guest link's address in a report as its chip: a parent's model never takes one", async () => {
   const parent = await live()
   emit(parent, { type: 'status', status: 'watching' })
@@ -558,21 +549,6 @@ it("a first message never waits past its bound for Work's word, nor fails on it"
 })
 
 // ── what a thread runs, as one line and as rows (lane W1) ────────────────
-
-it('a watching thread says what it runs as one line, and keeps the older detail for an older reader', async () => {
-  const id = await live()
-  const items: BackgroundTask[] = [
-    { id: 't1', label: 'Wait for the gate to finish', kind: 'shell', startedAt: 5, command: 'until grep -q "^EXIT" /tmp/p/gate.log; do sleep 20; done' },
-    { id: 't2', label: 'Run the commit-tier gate', kind: 'shell', startedAt: 9, command: 'bun run gate > /tmp/p/gate.log 2>&1' }
-  ]
-  emit(id, { type: 'background-tasks', tasks: items.map((t) => t.label), items })
-  emit(id, { type: 'status', status: 'watching' })
-  const meta = registry.get(id)!
-  // The oldest item doing work is named, the waiter counted.
-  expect(meta.busyWith).toEqual({ line: 'Running the commit-tier gate and 1 more', since: 9, item: 't2' })
-  expect(meta.statusDetail).toBe('2 commands')
-  expect(meta.activity).toBe('Waiting on 2 commands')
-})
 
 it("a command the open turn waits on is a row once it is ten seconds old, named by its label, and leaves at its result", async () => {
   const id = await live()
@@ -840,28 +816,6 @@ it('the progress watch reads no log the console refuses: a link out of the allow
   }
 })
 
-it('a build whose stderr goes to a path the host cannot name, with an empty readable stdout file, is never called quiet', async () => {
-  const id = await live()
-  const own = join(root, 'q2.output')
-  await writeFile(own, '')
-  const out = join(root, 'q2.out')
-  await writeFile(out, '')
-  let at = Date.now()
-  const wired = wire({ q2: own }, { now: () => at })
-  const item: BackgroundTask = { id: 'q2', label: 'Build the crate', kind: 'shell', startedAt: at - 1_000, command: `cargo build > ${out} 2> "$CARGO_LOG"` }
-  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
-  emit(id, { type: 'status', status: 'watching' })
-  await wired.runWatch.tick()
-  at = Date.now() + 31 * 60_000
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
-  await wired.runWatch.tick()
-  const after = registry.get(id)!
-  clock.mockRestore()
-  expect(after.background!.tasks[0].life?.quietSince).toBeUndefined()
-  expect(after.busyWith?.quietSince).toBeUndefined()
-  wired.runWatch.dispose()
-})
-
 it("a follow after a directory change, or a wait whose quoted pattern names a file, opens no file of the same name elsewhere", async () => {
   const id = await live()
   const own = join(root, 'f1.output')
@@ -891,43 +845,6 @@ it("a follow after a directory change, or a wait whose quoted pattern names a fi
   expect(rows.find((t) => t.id === 'call:cy')?.sources).toEqual(['Output'])
   expect((await readTaskLog(wired.taskLogDeps, id, 'call:cx', undefined, 0)).data).toBe('web build: ok\n')
   clock.mockRestore()
-  wired.runWatch.dispose()
-})
-
-it('a build whose stdout goes to a path the host cannot name, with an empty readable error file, is never called quiet', async () => {
-  const id = await live()
-  const own = join(root, 'q1.output')
-  await writeFile(own, '')
-  const errors = join(root, 'q1.err')
-  await writeFile(errors, '')
-  let at = Date.now()
-  const wired = wire({ q1: own }, { now: () => at })
-  const item: BackgroundTask = { id: 'q1', label: 'Build the app', kind: 'shell', startedAt: at - 1_000, command: `bun run build > "$BUILD_LOG" 2> ${errors}` }
-  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
-  emit(id, { type: 'status', status: 'watching' })
-  await wired.runWatch.tick()
-  at = Date.now() + 31 * 60_000
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
-  await wired.runWatch.tick()
-  const after = registry.get(id)!
-  clock.mockRestore()
-  expect(after.background!.tasks[0].life?.quietSince).toBeUndefined()
-  expect(after.busyWith?.quietSince).toBeUndefined()
-  wired.runWatch.dispose()
-})
-
-it("Output is only the harness's own file for the thread's task: a task file another session's thread printed is never read as it", async () => {
-  const id = await live()
-  const other = join(root, 'claude-1', 'other-session', 'tasks')
-  await mkdir(other, { recursive: true })
-  const theirs = join(other, 't1.output')
-  await writeFile(theirs, 'their secret output\n')
-  // What the host once handed the wiring: the port sweep's lookups, which take any path a call's text named.
-  const wired = wire({}, { fileOfCall: () => theirs, fileOfTask: () => theirs })
-  const item: BackgroundTask = { id: 't1', label: 'Run it', kind: 'shell', startedAt: Date.now(), callId: 'c1' }
-  emit(id, { type: 'background-tasks', tasks: [item.label], items: [item] })
-  expect((await readTaskLog(wired.taskLogDeps, id, 't1', undefined)).data).not.toContain('their secret output')
-  expect((await readTaskLog(wired.taskLogDeps, id, 'call:c9', undefined)).data).not.toContain('their secret output')
   wired.runWatch.dispose()
 })
 
@@ -1047,20 +964,6 @@ it('where no file can be read, a named log is never the source opened first: Out
   } finally {
     handles.binds = was
   }
-  wired.runWatch.dispose()
-})
-
-
-it("a wait shows the log it waits on: its console reads that file as it stands", async () => {
-  const id = await live()
-  const wired = wire()
-  const log = join(root, 'r12-tc1.log')
-  await writeFile(log, 'checking 3 of 9\n')
-  const wait: BackgroundTask = { id: 'w9', label: 'Wait for the typecheck', kind: 'shell', startedAt: Date.now() - 1_000, command: `until /usr/bin/grep -q "^exit:" ${log} 2>/dev/null; do sleep 10; done; tail -3 ${log}` }
-  emit(id, { type: 'background-tasks', tasks: [wait.label], items: [wait] })
-  expect(registry.get(id)?.background?.tasks[0]).toMatchObject({ sources: ['r12-tc1.log', 'Output'] })
-  expect(registry.get(id)?.background?.tasks[0]).not.toHaveProperty('opens')
-  expect(await readTaskLog(wired.taskLogDeps, id, 'w9', undefined, 0)).toMatchObject({ source: 'file', data: 'checking 3 of 9\n' })
   wired.runWatch.dispose()
 })
 

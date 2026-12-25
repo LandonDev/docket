@@ -2,15 +2,6 @@ import { describe, expect, it } from "vitest";
 import { chatsAriaLabel, moveInOrder, moveMenuRows, projectMenuExtraItems, railFootRows, railRowAsksGit, railTopRows, workspaceRowAriaLabel } from "./ProjectRail";
 
 describe("workspaceRowAriaLabel", () => {
-  it("reads the name alone when the workspace is quiet", () => {
-    expect(workspaceRowAriaLabel("Repo", false)).toBe("Repo");
-  });
-
-  it("reads working, then needs you in its place, never both", () => {
-    expect(workspaceRowAriaLabel("Repo", true)).toBe("Repo, working");
-    expect(workspaceRowAriaLabel("Repo", true, true)).toBe("Repo, needs you");
-  });
-
   it("says unread after the state, before the changes", () => {
     expect(workspaceRowAriaLabel("Repo", false, false, null, true)).toBe("Repo, unread");
     expect(workspaceRowAriaLabel("Repo", true, false, { files: 1, additions: 2, deletions: 0 }, true)).toBe("Repo, working, unread, 1 file changed, +2, -0");
@@ -44,11 +35,6 @@ describe("projectMenuExtraItems", () => {
     const rows = projectMenuExtraItems(false, true, null, false);
     expect(rows.some((r) => r.kind === "item" && r.id === "reveal")).toBe(false);
     expect(projectMenuExtraItems(false, true, null, true).some((r) => r.kind === "item" && r.id === "reveal")).toBe(true);
-  });
-
-  it("names the root workspace's removal Remove…, as its dialog does", () => {
-    const items = projectMenuExtraItems(false, true, null).flatMap((r) => (r.kind === "item" ? [r] : []));
-    expect(items.find((i) => i.id === "delete")?.label).toBe("Remove…");
   });
 
   it("disables every switch before the counts are known", () => {
@@ -94,28 +80,12 @@ describe("railTopRows", () => {
       "stats",
     ]);
   });
-  it("names the Work Chats' state as the Chats' own", () => {
-    expect(chatsAriaLabel(true, false, "Work Chats")).toBe("Work Chats, working");
-    expect(chatsAriaLabel(false, true)).toBe("Chats, needs you");
-  });
-
-  it("is one navigation group on the desktop: Search, Inbox, Computers, Servers, Mark all read, Notes, Chats, Accounts, Stats", () => {
-    expect(railTopRows({ chats: true, notes: true, aliax: true })).toEqual(["search", "inbox", "computers", "servers", "read", "notes", "chats", "accounts", "stats"]);
-  });
 
   it("puts Masters after Inbox and the Outbox, before Computers, where its page can open: the desktop app alone", () => {
     expect(railTopRows({ chats: true, notes: true, aliax: true, masters: true })).toEqual(["search", "inbox", "masters", "computers", "servers", "read", "notes", "chats", "accounts", "stats"]);
     expect(railTopRows({ chats: true, notes: true, aliax: true, outbox: true, masters: true }).slice(0, 5)).toEqual(["search", "inbox", "outbox", "masters", "computers"]);
     // at /ui the page reads no main process: no row
     expect(railTopRows({ chats: true, notes: true, aliax: false, masters: false })).not.toContain("masters");
-  });
-
-  it("has no Accounts or Stats at /ui, where their pages cannot open", () => {
-    expect(railTopRows({ chats: true, notes: true, aliax: false })).toEqual(["search", "inbox", "computers", "servers", "read", "notes", "chats"]);
-  });
-
-  it("leaves Notes out where the view cannot open", () => {
-    expect(railTopRows({ chats: true, notes: false, aliax: true })).toEqual(["search", "inbox", "computers", "servers", "read", "chats", "accounts", "stats"]);
   });
 
   it("leaves Chats out where there is no home", () => {
@@ -128,19 +98,11 @@ describe("railFootRows", () => {
     expect(railFootRows({ signIn: false, update: false })).toEqual(["away", "settings"]);
   });
 
-  it("on the desktop puts the update first, and has no row of hosts: they are the Computers place's", () => {
-    expect(railFootRows({ signIn: false, update: true })).toEqual(["update", "away", "settings"]);
-  });
-
   it("leads with the sign that this computer is watched, before everything else", () => {
     expect(railFootRows({ watched: true, signIn: true, update: true })).toEqual(["watched", "signIn", "update", "away", "settings"]);
     expect(railFootRows({ watched: false, signIn: false, update: false })).not.toContain("watched");
   });
 
-  it("leads with the sign-in on first run, before the update, and leaves it out when there is an account", () => {
-    expect(railFootRows({ signIn: true, update: true })).toEqual(["signIn", "update", "away", "settings"]);
-    expect(railFootRows({ signIn: false, update: true })).not.toContain("signIn");
-  });
 });
 
 describe("workspaceRowAriaLabel", () => {

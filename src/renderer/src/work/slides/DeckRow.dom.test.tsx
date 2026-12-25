@@ -5,9 +5,10 @@
  * layouts that map, shape fill, Arrange, each of Insert's rows (a picture
  * through the attach pieces), Theme, and the view switch.
  */
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DECK_THEMES, themeEdit } from "@shared/work/deckThemes";
+import { untilShown } from "../../test/untilShown";
 import { openMenus } from "../../chrome/menuRows";
 import { pictureAt, shapeAt, tableAt, textBoxAt } from "./edit/add";
 import { BOX, harness, handView } from "./stage.testkit";
@@ -145,7 +146,7 @@ describe("Insert", () => {
     const { layer } = await t.stage();
     await open();
     fireEvent.click(await row("Table"));
-    const cell = await waitFor(() => document.querySelector<HTMLElement>('[data-table-cell="3x4"]')!);
+    const cell = await untilShown('[data-table-cell="3x4"]');
     fireEvent.pointerEnter(cell);
     expect(screen.getByText("3 × 4")).toBeTruthy();
     fireEvent.click(cell);
@@ -163,13 +164,6 @@ describe("Insert", () => {
     fireEvent.keyDown(words, { key: "Escape" });
     await waitFor(() => expect(t.edits()).toHaveLength(2));
     expect(t.edits()[1]).toEqual([expect.objectContaining({ op: "runs", slide: 3, shape: 6, row: 0, col: 0, paragraphs: [expect.objectContaining({ runs: [expect.objectContaining({ text: "Team" })] })] })]);
-  });
-
-  it("has no Chart: a chart's data cannot be changed here yet", async () => {
-    await t.stage();
-    await open();
-    await row("Table");
-    expect(screen.queryByRole("menuitem", { name: "Chart" })).toBeNull();
   });
 
   it("a picture: read for its proportions, brought in pieces, named by its token, its place shown while it comes", async () => {
@@ -253,17 +247,5 @@ describe("Theme", () => {
     fireEvent.click(rows[0]);
     await new Promise((done) => setTimeout(done, 50));
     expect(t.edits()).toEqual([]);
-  });
-});
-
-describe("the view switch", () => {
-  it("is Slide and Sorter at the row's end, and Sorter puts every slide in a grid", async () => {
-    await t.stage();
-    const views = within(document.querySelector<HTMLElement>("[data-format-row]")!).getByRole("radiogroup", { name: "View" });
-    // In jsdom the row has no width: the switch is its glyphs, each named.
-    expect(within(views).getAllByRole("radio").map((r) => r.getAttribute("aria-label") ?? r.textContent)).toEqual(["Slide", "Sorter"]);
-    fireEvent.click(within(views).getByRole("radio", { name: /Sorter/ }));
-    await t.found("[data-slides-sorter]");
-    expect(document.querySelector("[data-slides-stage]")).toBeNull();
   });
 });

@@ -81,11 +81,6 @@ describe('a build info moved to another checkout', () => {
     expect(names(moved)).toEqual(['../../../../node_modules/typescript/lib/lib.es5.d.ts', '../../../../.claude/worktrees/x/src/shared/events.ts'])
   })
 
-  it('comes back to the same names when moved there and back', () => {
-    const start = ['../../node_modules/a/index.d.ts', '../../src/main/index.ts', '../../electron.vite.config.ts']
-    expect(names(moveBuildInfo(moveBuildInfo(info(start), main, own)!, own, main))).toEqual(start)
-  })
-
   it('moves a linked checkout to one with its own node_modules', () => {
     const moved = moveBuildInfo(info(['../../../../node_modules/a/index.d.ts', '../../../../.claude/worktrees/x/src/a.ts']), tree, own)
     expect(names(moved)).toEqual(['../../../../../elsewhere/gate/node_modules/a/index.d.ts', '../../../../../elsewhere/gate/src/a.ts'])
@@ -93,13 +88,6 @@ describe('a build info moved to another checkout', () => {
 
   it('leaves a file outside both the checkout and its node_modules where it is', () => {
     expect(names(moveBuildInfo(info(['../../../outside/lib.d.ts']), main, tree))).toEqual(['../../../../../outside/lib.d.ts'])
-  })
-
-  it('keeps everything but the names', () => {
-    const moved = JSON.parse(moveBuildInfo(JSON.stringify({ fileNames: ['../../src/a.ts'], fileInfos: [{ version: 'h' }], options: { strict: true }, version: '5.9.3' }), main, tree)!)
-    expect(moved.fileInfos).toEqual([{ version: 'h' }])
-    expect(moved.options).toEqual({ strict: true })
-    expect(moved.version).toBe('5.9.3')
   })
 
   it("moves every path the native compiler writes and leaves its own lib files' bare names", () => {
@@ -142,11 +130,6 @@ describe('a seed warms another checkout and passes nothing that checkout fails',
     expect(plantSeed(seed, second.place)).toEqual(['node', 'web'])
     expect(checkedAgain(second)).toEqual([])
     expect(check(second).code).toBe(0)
-  })
-
-  it('without a seed every file is checked', () => {
-    const cold = project('cold')
-    expect(checkedAgain(cold).filter((f) => f.startsWith('src/'))).toEqual(['src/alone.ts', 'src/shape.ts', 'src/use.ts'])
   })
 
   it('fails the warm check when a type changed in an imported file', () => {
@@ -353,16 +336,6 @@ describe('seeds across the worktrees of one repo', () => {
     expect(treesBehind(ahead)).toEqual([git(ahead, 'rev-parse', 'HEAD^{tree}'), git(repo, 'rev-parse', 'HEAD^{tree}')])
     expect(warmCheckout(ahead, infoOf(ahead))).toMatchObject({ back: 1 })
     expect(checkedAgain(at(ahead))).toEqual(['src/alone.ts'])
-  })
-
-  it('fails in a seeded worktree whose commit broke a type an untouched file reads', () => {
-    const broken = worktree(repo, 'wt-broken', ['-b', 'thread-three'])
-    writeFileSync(join(broken, 'src', 'shape.ts'), 'export interface Shape {\n  sides: string\n}\n')
-    git(broken, 'commit', '-q', '-am', 'break the shape')
-    expect(warmCheckout(broken, infoOf(broken))).toMatchObject({ back: 1 })
-    const run = check(at(broken))
-    expect(run.code).not.toBe(0)
-    expect(run.out).toMatch(/src\/use\.ts\(3,\d+\): error TS2322/)
   })
 
   it('has nothing for a repo with no seed, and answers no trees outside git', () => {

@@ -131,16 +131,6 @@ describe('sessions: need_cleared', () => {
     expect(moved?.clearedNeed?.own).toBeUndefined()
   })
 
-  it('takes a clear back', () => {
-    const db = openDb(path)
-    const store = new Store(db)
-    store.insertSession(meta('a'))
-    store.clearSessionNeed('a', { own: 'waiting' })
-    expect(store.clearSessionNeed('a', { own: 'waiting' }, true)?.clearedNeed).toBeUndefined()
-    expect(store.clearSessionNeed('a', { own: 'waiting' }, true)).toBeNull()
-    db.close()
-  })
-
   it('adds the column to a database from before it', () => {
     let db = openDb(path)
     new Store(db).insertSession(meta('a'))

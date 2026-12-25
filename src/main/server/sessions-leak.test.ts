@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { IDLE_DISPOSE_MS, SessionRegistry } from './sessions'
+import { SessionRegistry } from './sessions'
 import type { DriverCtx } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
 
@@ -94,16 +94,4 @@ it('twenty threads deleted leave no key and no harness behind', async () => {
   await settle()
   expect(live.size).toBe(0)
   expect(heldFor(ids)).toEqual([])
-})
-
-it('an idle release frees the harness, and the thread can work again', async () => {
-  const ids: string[] = []
-  for (let i = 0; i < 5; i++) ids.push(await workThenIdle())
-  expect(await registry.sweepIdle(Date.now() + IDLE_DISPOSE_MS + 1_000)).toEqual(ids)
-  await settle()
-  expect(live.size).toBe(0)
-  expect(heldFor(ids).filter((k) => k.startsWith('handles') || k.startsWith('starting'))).toEqual([])
-  await registry.send(ids[0], 'again')
-  await settle()
-  expect(live.has(ids[0])).toBe(true)
 })

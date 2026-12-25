@@ -37,7 +37,7 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { failureLine, FIRST_PAINT_TIMEOUT_MS, openSignInWindow, placeOver } from './signInWindow'
+import { FIRST_PAINT_TIMEOUT_MS, openSignInWindow, placeOver } from './signInWindow'
 import { NO_ANSWER, UNREACHABLE } from '@shared/signInWords'
 
 /** Settles to the line, or 'pending' when nothing has settled yet. */
@@ -96,14 +96,6 @@ describe('openSignInWindow', () => {
     vi.advanceTimersByTime(FIRST_PAINT_TIMEOUT_MS * 2)
     vi.useRealTimers()
     expect(await state(failed)).toBe('pending')
-  })
-})
-
-describe('failureLine', () => {
-  it('ignores ERR_ABORTED and words every other code the same', () => {
-    expect(failureLine(-3)).toBeNull()
-    expect(failureLine(-105)).toBe(UNREACHABLE)
-    expect(failureLine(-102)).toBe(UNREACHABLE)
   })
 })
 

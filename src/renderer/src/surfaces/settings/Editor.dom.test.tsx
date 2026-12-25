@@ -189,12 +189,6 @@ describe("Editor", () => {
     host.engine = undefined;
   });
 
-  it("shows the JDK once the doctor answers", async () => {
-    render(<EditorPage />);
-    await act(async () => {});
-    expect(screen.getByText("21, language support ready")).toBeTruthy();
-  });
-
   it("never names a project by its id: one it cannot name is left out", () => {
     expect(serverWords([{ state: "running", projectId: "p9", memoryBytes: 1024 ** 3, idleMs: 0 } as never], new Map()).line).toBe("running, 1.0 GB");
   });

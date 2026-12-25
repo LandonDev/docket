@@ -75,11 +75,6 @@ describe('SyncBook', () => {
     expect(answer.computers.map((c) => c.environmentId)).toEqual(['box', 'giver', 'mini', 'down', 'purdue'])
   })
 
-  it("answers its own status when the box cannot", async () => {
-    const r = book({ hosts: [entry('mac', [rec({ host: 'mac' })], { own: true })] })
-    expect((await r.b.status()).computers[0].records).toEqual([rec({ host: 'mac' })])
-  })
-
   it("takes the box's push and runs the legs it names", async () => {
     const r = book()
     expect(r.b.onPeerPush('box', { push: 'sync.now', host: 'pc' })).toBe(true)

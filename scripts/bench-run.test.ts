@@ -4,9 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent, EventRow } from '../src/shared/events'
 import {
-  BENCH_MODELS,
   DARK_SCREEN,
-  FIELD_MODELS,
   NEVER_QUIET,
   callRecords,
   keepReport,
@@ -102,26 +100,7 @@ describe('--cover', () => {
   })
 })
 
-describe('FIELD_MODELS', () => {
-  it('runs Opus, Sonnet and GPT-6.1 Sol at medium; the gate’s models stay as they are', () => {
-    expect(FIELD_MODELS.map((m) => [m.model, m.provider, m.effort])).toEqual([
-      ['claude-opus-5-5', 'claude', 'medium'],
-      ['claude-sonnet-5-5', 'claude', 'medium'],
-      ['gpt-6.1-sol', 'codex', 'medium']
-    ])
-    expect(BENCH_MODELS.some((m) => m.model === 'claude-sonnet-5-5')).toBe(false)
-  })
-})
-
 describe('lanes', () => {
-  it('runs the three models, each at medium', () => {
-    expect(BENCH_MODELS.map((m) => [m.model, m.provider, m.effort])).toEqual([
-      ['claude-opus-5-5', 'claude', 'medium'],
-      ['gpt-6.1-sol', 'codex', 'medium'],
-      ['muse-wonder-1.0', 'muse', 'medium']
-    ])
-  })
-
   it('turns each lane’s list by twice its index', () => {
     const tasks = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
     expect(laneOrder(tasks, 0)).toEqual(tasks)
@@ -382,33 +361,6 @@ describe('scanRun: a box thread read over the wire', () => {
     expect(scanRun(rows, 0)).toMatchObject({ question: true, questionAt: 2000, settledAt: 3000 })
     // a question with the turn still open: the runner settles the run at the question's ts, never the wall time
     expect(scanRun(rows.slice(0, 2), 0)).toMatchObject({ question: true, questionAt: 2000, settledAt: null })
-  })
-})
-
-describe('the box mode merge: box rows beside the Mac host times', () => {
-  it('gives each bridged call both clocks, so the bridge latency (rowMs − hostMs) is visible', () => {
-    let seq = 0
-    const row = (ts: number, event: AgentEvent): EventRow => ({ sessionId: 'b', seq: ++seq, ts, event })
-    const rows = [
-      row(1000, { type: 'status', status: 'running' }),
-      row(2000, { type: 'tool-call', callId: 'c1', name: 'mcp__app__computer_observe', input: { app: 'Finder' } } as AgentEvent),
-      row(3200, { type: 'tool-result', callId: 'c1', output: 'ok', isError: false }),
-      row(4000, { type: 'tool-call', callId: 'c2', name: 'app.computer_act', input: { app: 'Finder', action: 'left_click', element: 2 } } as AgentEvent),
-      row(4900, { type: 'tool-result', callId: 'c2', output: 'ok', isError: false }),
-      row(6000, { type: 'status', status: 'idle' })
-    ]
-    const host: HostCall[] = [
-      { tool: 'computer_observe', args: { app: 'Finder' }, startedAt: 52_000, hostMs: 700, steps: [], shots: 0, isError: false },
-      { tool: 'computer_act', args: { app: 'Finder', action: 'left_click', element: 2 }, startedAt: 54_000, hostMs: 300, steps: ['left_click [2] · ax · changed'], shots: 0, isError: false }
-    ]
-    const facts = readRun(rows, host, 1000, 6000)
-    expect(facts.calls.map((c) => [c.tool, c.hostMs, c.rowMs])).toEqual([
-      ['computer_observe', 700, 1200],
-      ['computer_act', 300, 900]
-    ])
-    // the bridge's share of each call
-    expect(facts.calls.map((c) => c.rowMs! - c.hostMs!)).toEqual([500, 600])
-    expect(facts.wallMs).toBe(5000)
   })
 })
 

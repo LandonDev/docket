@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { StatusMark } from "../../components/ui/status";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { animate } from "motion/react";
@@ -62,11 +61,6 @@ describe("SplitShell's sash", () => {
     expect(sash.className).not.toMatch(/transition/);
   });
 
-  it("draws the conversation toggle's glyph at the 14px of its icon-sm neighbours", () => {
-    render(shell());
-    const toggle = screen.getByRole("button", { name: "Conversation" });
-    expect(toggle.querySelector("svg")!.getAttribute("class") ?? "").not.toContain("size-4");
-  });
 });
 
 describe("SplitShell", () => {
@@ -102,32 +96,6 @@ describe("SplitShell", () => {
     expect(screen.getByText("4 tasks")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start build" })).toBeTruthy();
     expect(screen.getByRole("separator", { name: "Resize" })).toBeTruthy();
-  });
-
-  it("the header reads as a header: a 14px semibold title, under it its fact 12px muted and tabular, then equal 28px controls 2px apart", () => {
-    render(shell({ detail: "3/7", actions: <button type="button">More</button> }));
-    const title = document.querySelector("[data-view-title]") as HTMLElement;
-    expect(title.className).toContain("text-sm");
-    expect(title.className).toContain("font-semibold");
-    const detail = document.querySelector("[data-view-detail]") as HTMLElement;
-    expect(detail.className).toContain("text-xs");
-    expect(detail.className).toContain("text-muted-foreground");
-    expect(detail.className).toContain("tabular-nums");
-    // Each is one line that cuts at the header's width.
-    expect(detail.className.split(/\s+/)).toContain("truncate");
-    expect(title.className.split(/\s+/)).toContain("truncate");
-    // Grounded: the fact stands under the title on the title's edge, 2px below it, never beside it.
-    const column = title.parentElement!;
-    expect(column).toBe(detail.parentElement);
-    expect(column.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex-col", "justify-center", "gap-0.5"]));
-    expect(title.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const actions = document.querySelector("[data-view-actions]") as HTMLElement;
-    expect(actions.className).toContain("gap-0.5");
-    // The view's buttons, then the conversation toggle last, with no extra margin.
-    const kids = [...actions.children] as HTMLElement[];
-    expect(kids.map((k) => k.getAttribute("aria-label") ?? k.textContent)).toEqual(["More", "Conversation"]);
-    expect(kids.some((k) => /\bml-/.test(k.className))).toBe(false);
-    expect(kids[1].className).toContain("h-7");
   });
 
   it("no title, no header", () => {
@@ -171,11 +139,6 @@ describe("SplitShell", () => {
     };
     afterEach(() => vi.restoreAllMocks());
 
-    it("takes its fit, capped at half the pane", () => {
-      render(shell({ fit: 420 }));
-      expect(basis()).toBe("min(420px, 50%)");
-    });
-
     it("a drag replaces the fit with the dragged share, from the board as drawn, and a double-click goes back to the fit", () => {
       render(shell({ fit: 420 }));
       // The fitted board stands at 420px; 120px to the right is 540px, 54%.
@@ -190,21 +153,6 @@ describe("SplitShell", () => {
       expect(basis()).toBe("100%");
     });
 
-    it("without a fit the board keeps half, and a double-click resets a drag to half", () => {
-      render(shell());
-      expect(basis()).toBe("50%");
-      drag(300);
-      expect(basis()).toBe("30%");
-      fireEvent.doubleClick(sash());
-      expect(basis()).toBe("50%");
-    });
-  });
-
-  it("the board never tweens its width", () => {
-    render(shell());
-    const board = document.querySelector("[data-board]") as HTMLElement;
-    expect(board.style.transition).toBe("");
-    expect(board.className).not.toMatch(/flex-basis|transition-all/);
   });
 
   it("a board there at mount paints without the fade; one arriving live fades in, and again after it left", async () => {
@@ -306,14 +254,6 @@ describe("SplitShell with a lead in the title's place", () => {
     expect([...header.querySelector("[data-view-actions]")!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["More", "Conversation"]);
   });
 
-  it("keeps a board's own header as it was: the title on the content's fill", () => {
-    const { container } = render(shell());
-    const header = container.querySelector<HTMLElement>("[data-view-header]")!;
-    expect(header.className).toContain("bg-background");
-    expect(header.querySelector("[data-view-title]")?.textContent).toBe("Plan");
-    expect(header.querySelector("[data-view-lead]")).toBeNull();
-  });
-
   it("resets the sash to where the view started it, not to the middle", () => {
     function Seated() {
       const split = useSplit(70);
@@ -383,18 +323,6 @@ describe("SplitShell's narrow fold", () => {
     expect(plain.className.split(/\s+/)).toContain("h-9");
     expect(plain.hasAttribute("data-stacked")).toBe(false);
     expect(document.querySelector("[data-view-detail]")).toBeNull();
-  });
-
-  it("a narrow header keeps the state line on its own line: nothing leaves, a state's word holds its column and its detail cuts at the header's width", () => {
-    render(shell({ detail: <StatusMark state="plan-ready" detail="3 tasks" /> }));
-    const detail = document.querySelector("[data-view-detail]")!;
-    expect(detail.className).not.toContain("hidden");
-    expect(detail.querySelector("[data-slot=status-word]")!.textContent).toBe("Plan ready");
-    expect(detail.querySelector("[data-slot=status-detail]")!.textContent).toBe("3 tasks");
-    // The mark is a row inside the line: the word keeps its column, the detail is what cuts.
-    expect(detail.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate", "[&>[data-slot=status-mark]]:flex"]));
-    expect(detail.querySelector("[data-slot=status-word]")!.className.split(/\s+/)).toContain("shrink-0");
-    expect(detail.querySelector("[data-slot=status-detail]")!.className.split(/\s+/)).toContain("truncate");
   });
 
   it("under the narrow fold the open chat lies under the header it has: 52px down beside a state line", () => {

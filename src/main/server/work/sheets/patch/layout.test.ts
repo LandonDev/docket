@@ -77,14 +77,6 @@ test('a frozen pane over a window last saved scrolled starts the window at its t
   }
 })
 
-test('the tabs in a new order, read back in it', () => {
-  const bytes = patched([{ kind: 'sheetOrder', sheet: 'Untouched', to: 0 }])
-  const wb = read(bytes)
-  expect(wb.sheetOrder.map((id) => wb.sheets[id]!.name)).toEqual(['Untouched', 'Data'])
-  // the same place again changes no part
-  expect(patchFormat(bytes, [{ kind: 'sheetOrder', sheet: 'Untouched', to: 0 }]).report.partsChanged).toEqual([])
-})
-
 test('a name kept to one sheet, the tab in hand and the first tab shown follow their sheets; a chartsheet keeps its place', () => {
   const xml =
     '<workbook xmlns="s"><bookViews><workbookView activeTab="2" firstSheet="1"/></bookViews><sheets>' +

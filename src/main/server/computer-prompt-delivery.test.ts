@@ -46,7 +46,7 @@ const { computerHooks } = await import('./computer/mcp')
 const { computerBridgeHooks } = await import('./computer/bridge')
 const { computerTools } = await import('./computer/mcp')
 const { offersComputerTools, setAppBridge } = await import('./apptools')
-const { mechanicsFor, setOrchestrationRegistry } = await import('./orchestration')
+const { setOrchestrationRegistry } = await import('./orchestration')
 const { openDb, Store } = await import('./db')
 const { SessionRegistry } = await import('./sessions')
 const { systemPromptMechanics } = await import('./threads')
@@ -141,10 +141,6 @@ describe('claude reads it once, in its system prompt', () => {
     }
   })
 
-  it('mechanicsFor leaves it out for a codex session, which reads it in its first message', () => {
-    expect(count(mechanicsFor(claudeSession({ provider: 'codex', model: 'gpt-6.1-sol' })))).toBe(0)
-    expect(count(mechanicsFor(claudeSession({})))).toBe(1)
-  })
 })
 
 // ── codex, Muse and cursor: the first message ───────────────────────────

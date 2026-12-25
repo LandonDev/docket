@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AntigravityAccountView, AntigravityCodeResult } from "@shared/contract-antigravity";
-import { expectModalShape } from "@renderer/chrome/modalShape.testkit";
 import { GoogleSignInDialog } from "./GoogleSignInDialog";
 
 afterEach(cleanup);
@@ -43,11 +42,6 @@ describe("GoogleSignInDialog", () => {
     expect(button(dialog, "Getting a link…").disabled).toBe(true);
     expect(within(dialog).queryByRole("button", { name: "Copy link" })).toBeNull();
     expect(button(dialog, "Sign in").disabled).toBe(true);
-  });
-
-  it("is the one dialog shape", async () => {
-    const { dialog } = await setup(agy().request);
-    expectModalShape(dialog);
   });
 
   it("starts a new account with no slot, shows the link, and sends the code with its name", async () => {

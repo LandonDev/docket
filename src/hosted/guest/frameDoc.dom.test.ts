@@ -168,11 +168,4 @@ describe("find", () => {
     expect(last("found")).toEqual({ kind: "found", query: "budget", count: 1, at: 1 });
   });
 
-  it("never takes the focus", () => {
-    kit.matches = [{ from: 0, to: 6 }];
-    const { binding } = setup();
-    const before = document.activeElement;
-    binding.receive({ kind: "find", what: "search", query: "budget" });
-    expect(document.activeElement).toBe(before);
-  });
 });

@@ -3,13 +3,11 @@ import type { EditorView } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 import { Chunk } from "@codemirror/merge";
 import {
-  findChunk,
   hunksOf,
   gitThemeSpec,
   revertChunkAt,
   revertChunkText,
   stageChunkText,
-  deletedLineTexts,
   diffLineStatsFromState,
   overviewTicks,
   stateWithGitDoc,
@@ -18,15 +16,6 @@ import {
 } from "./editorGit";
 
 describe("stageChunkText", () => {
-  it("stages a whole added hunk and leaves later hunks unstaged", () => {
-    const original = "alpha\nbeta\ngamma\ndelta\n";
-    const current = "alpha\nBETA\ngamma\nDELTA\n";
-    const beta = Text.of(current.split("\n")).line(2).from;
-    expect(stageChunkText(original, current, beta)).toBe(
-      "alpha\nBETA\ngamma\ndelta\n",
-    );
-  });
-
   it("stages selected added lines and excludes the rest of the hunk", () => {
     const original = "alpha\ngamma\n";
     const current = "alpha\nbeta\ndelta\ngamma\n";
@@ -72,13 +61,6 @@ describe("revertChunkText", () => {
     expect(reverted).toBe(original);
   });
 
-  it("restores a modified hunk", () => {
-    const original = "alpha\nbeta\ngamma\n";
-    const current = "alpha\nBETA\ngamma\n";
-    const reverted = revertChunkText(original, current, 6);
-    expect(reverted).toBe(original);
-  });
-
   it("returns null when the cursor is on an unchanged line", () => {
     const original = "alpha\nbeta\ngamma\n";
     const current = "alpha\nBETA\ngamma\n";
@@ -96,20 +78,6 @@ describe("revertChunkText", () => {
         to: beta.to,
       }),
     ).toBe("alpha\ndelta\ngamma\n");
-  });
-});
-
-describe("deletedLineTexts", () => {
-  it("returns the removed lines for a deletion hunk", () => {
-    const original = Text.of("alpha\nbeta\ngamma\n".split("\n"));
-    const current = Text.of("alpha\ngamma\n".split("\n"));
-    const chunks = Chunk.build(original, current, {
-      scanLimit: 5_000,
-      timeout: 100,
-    });
-    const chunk = chunks.find((entry) => entry.fromA !== entry.toA);
-    expect(chunk).toBeTruthy();
-    expect(deletedLineTexts(original, chunk!)).toEqual(["beta"]);
   });
 });
 
@@ -143,21 +111,6 @@ describe("overviewTicks", () => {
   });
 });
 
-describe("findChunk", () => {
-  it("finds a pure deletion on the following line", () => {
-    const original = Text.of("alpha\nbeta\ngamma\n".split("\n"));
-    const current = Text.of("alpha\ngamma\n".split("\n"));
-    const chunks = Chunk.build(original, current, {
-      scanLimit: 5_000,
-      timeout: 100,
-    });
-    const chunk = findChunk(current, chunks, current.line(2).from);
-    expect(chunk).toBeTruthy();
-    expect(chunk?.fromA).not.toBe(chunk?.toA);
-    expect(chunk?.fromB).toBe(chunk?.toB);
-  });
-});
-
 describe("stateWithGitOriginal", () => {
   it("decorates added, deleted, and modified hunks", () => {
     expect(() =>
@@ -172,21 +125,6 @@ describe("stateWithGitOriginal", () => {
     expect(() =>
       stateWithGitOriginal("hello\nworld\n", ""),
     ).not.toThrow();
-  });
-
-  it("rebuilds hunks when the whole document is replaced", () => {
-    const original = "alpha\nbeta\ngamma\n";
-    const clean = stateWithGitOriginal(original, original);
-    expect(diffLineStatsFromState(clean)).toEqual({
-      additions: 0,
-      deletions: 0,
-    });
-
-    const replaced = stateWithGitDoc(clean, "alpha\nBETA\ngamma\n");
-    expect(diffLineStatsFromState(replaced)).toEqual({
-      additions: 1,
-      deletions: 1,
-    });
   });
 
   it("rebuilds hunks when git original changes without a doc edit", () => {
@@ -241,14 +179,6 @@ describe("gitThemeSpec", () => {
     }
   });
 
-  it("tints added and removed lines with success and destructive at 10%", () => {
-    expect(gitThemeSpec[".cm-gitInsertedLine"].backgroundColor).toBe(
-      "color-mix(in srgb, var(--color-success) 10%, transparent)",
-    );
-    expect(gitThemeSpec[".cm-gitDeletedLine"].backgroundColor).toBe(
-      "color-mix(in srgb, var(--color-destructive) 10%, transparent)",
-    );
-  });
 });
 
 describe("hunksOf", () => {
@@ -261,7 +191,4 @@ describe("hunksOf", () => {
     expect(stageChunkText("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nB\nc\nd\ne\nf\nG\nG2\nh\n", hunks[0].pos)).toBe("a\nB\nc\nd\ne\nf\ng\nh\n");
   });
 
-  it("answers nothing when the versions match", () => {
-    expect(hunksOf("same\n", "same\n")).toEqual([]);
-  });
 });

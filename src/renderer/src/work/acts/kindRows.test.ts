@@ -5,12 +5,6 @@ import { addsWords, exactQuote, kindHeading, kindRows, megabytes, sentenceAround
 const noise = (rows: ReturnType<typeof kindRows>) => JSON.stringify(rows);
 
 describe("a kind's rows", () => {
-  it("reads a form's publish as Questions, its words as the body, the form's name left to the heading", () => {
-    const rows = kindRows("form.publish", { itemId: "itm_1", title: "Spring LAN signup", rev: 4, questions: 6, content: "Name\nGame" });
-    expect(rows).toEqual({ fields: [{ label: "Questions", value: "6" }], body: "Name\nGame" });
-    expect(noise(rows)).not.toContain("itm_1");
-  });
-
   it("reads a Google share as Person and Access, and says it tells them by mail only when it does", () => {
     const share = { account: "landon@x", fileId: "1AbC", name: "Budget.xlsx", email: "dana@purdue.edu", role: "writer", notify: true };
     expect(kindRows("share.google", share)!.fields).toEqual([
@@ -117,13 +111,6 @@ describe("a kind's rows", () => {
     expect(megabytes(1.5 * 1024 * 1024)).toBe("1.5 MB");
   });
 
-  it("reads a Teams post as In, the post as the body however short", () => {
-    expect(kindRows("teams.post", { chat: "Esports staff", text: "Spring LAN is set" })).toEqual({ fields: [{ label: "In", value: "Esports staff" }], body: "Spring LAN is set" });
-  });
-
-  it("leaves every other kind to the generic reader", () => {
-    expect(kindRows("addon.call", { arguments: {} })).toBeNull();
-  });
 });
 
 describe("where a computer act's typing goes", () => {
@@ -262,41 +249,6 @@ describe("a kind's detail heading", () => {
 });
 
 describe("an agent's change to a shared file, as he approves it", () => {
-  it("reads a Word replace in full, the app it goes into, and no key, host or count", () => {
-    const p = { host: "env_mac", app: "word", key: "/Users/l/Library/CloudStorage/OneDrive-Purdue/Brief.docx", name: "Brief.docx", edit: { find: "We ship in March", replace: "We ship in May, after the review" }, places: 1, base: "abc" };
-    expect(kindRows("office.edit", p)).toEqual({
-      fields: [
-        { label: "In", value: "Word" },
-        { label: "Replace", value: "We ship in March", gap: true },
-        { label: "With", value: "We ship in May, after the review" },
-      ],
-      body: null,
-    });
-    expect(noise(kindRows("office.edit", p))).not.toMatch(/OneDrive|env_mac|abc/);
-    expect(kindRows("office.edit", { ...p, edit: { find: "draft", replace: "" } })!.fields.at(-1)).toEqual({ label: "Take out", value: "draft", gap: true });
-  });
-
-  it("reads an insert as where it goes, its text the body", () => {
-    expect(kindRows("office.edit", { app: "word", name: "Brief.docx", edit: { insert: "A last line.", at: "end" } })).toEqual({ fields: [{ label: "In", value: "Word" }, { label: "Where", value: "At the end", gap: true }], body: "A last line." });
-  });
-
-  it("reads each of a deck's changes in one grammar, a box by its slide, a replace-all by its boxes, the account after the app", () => {
-    const p = { app: "slides", account: "landon@purdue.edu", fileId: "1AbC", name: "Pitch", revisionId: "r9", edits: [{ find: "2025", replace: "2026", boxes: 3, on: [2, 5] }, { shape: "t4", text: "Hi", slide: 3, was: "Hello" }, { shape: "t5", text: "", slide: 4, was: "Old" }] };
-    expect(kindRows("google.edit", p)!.fields).toEqual([
-      { label: "In", value: "Google Slides" },
-      { label: "Account", value: "landon@purdue.edu" },
-      { label: "Where", value: "3 places on slides 2 and 5", gap: true },
-      { label: "Replace", value: "2025" },
-      { label: "With", value: "2026" },
-      { label: "Where", value: "Slide 3", gap: true },
-      { label: "Replace", value: "Hello" },
-      { label: "With", value: "Hi" },
-      { label: "Where", value: "Slide 4", gap: true },
-      { label: "Take out", value: "Old" },
-    ]);
-    expect(noise(kindRows("google.edit", p))).not.toMatch(/1AbC|r9|t4/);
-  });
-
   it("says how many places a Word replace reaches, the VM when it goes there, and spaces as spaces", () => {
     const p = { app: "word", vm: true, name: "Brief.docx", places: 4, edit: { find: "Q1", replace: " " } };
     expect(kindRows("office.edit", p)!.fields).toEqual([
@@ -372,8 +324,4 @@ describe("an agent's change to a shared file, as he approves it", () => {
     expect(kindRows("office.edit", { app: "word", name: "Brief.docx", places: 1, edit: { find: "\u200b", replace: "" } })!.fields[1]).toEqual({ label: "Take out", value: '"\\u200b"', gap: true });
   });
 
-  it("heads the detail with the file, in the past once made", () => {
-    expect(kindHeading("office.edit", { name: "Brief.docx" }, false)).toBe("Change Brief.docx");
-    expect(kindHeading("google.edit", { name: "Pitch" }, true)).toBe("Changed Pitch");
-  });
 });

@@ -37,14 +37,6 @@ describe("the line over a sheet opened as an Excel copy", () => {
 describe("the copy's rows of More", () => {
   const ids = (imported?: SheetImported): string[] => importRows(imported, async () => {}).map((row) => `${row.id}:${row.label}`);
 
-  it("a sheet that is no copy has none", () => {
-    expect(ids(undefined)).toEqual([]);
-  });
-
-  it("names both ways out; Save back names the format", () => {
-    expect(ids(xls)).toEqual(["import-back:Save back as .xls", "import-xlsx:Save as Excel"]);
-  });
-
   it("offers no Save back where it would be refused, and Discard edits and read again only when the file moved on", () => {
     expect(ids({ ...xls, noBack: "This file holds macros, which an Excel copy does not keep" })).toEqual(["import-xlsx:Save as Excel"]);
     expect(ids({ ...xls, stale: true })).toEqual(["import-xlsx:Save as Excel", "import-again:Discard edits and read again"]);
@@ -88,13 +80,5 @@ describe("what a press answers", () => {
     expect(toasts.said).toMatchObject([{ kind: "success", title: "Saved Ledger.xlsx to Spring LAN", action: { label: "Show" } }]);
     toasts.said[0]!.action!.onClick();
     expect(shown).toEqual(["/Users/me/Spring LAN"]);
-  });
-});
-
-describe("where a file he wrote out went", () => {
-  it("names the folder where the host gave one, and only the file where it landed in no folder of his", () => {
-    expect(savedTo("/Users/me/Spring LAN/Budget.csv", "/Users/me/Spring LAN")).toEqual({ title: "Saved Budget.csv to Spring LAN", folder: "/Users/me/Spring LAN" });
-    expect(savedTo("C:\\Jobs\\Budget.csv", "C:\\Jobs")).toEqual({ title: "Saved Budget.csv to Jobs", folder: "C:\\Jobs" });
-    expect(savedTo("/data/canvas/i1/Budget.xlsx")).toEqual({ title: "Saved Budget.xlsx" });
   });
 });

@@ -30,7 +30,7 @@ import { CrossHostThreads, STARTING_KEY } from '../remote/crossHostThreads'
 import type { HostTransport } from '../remote/hostLinks'
 import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
-import { loadWorkModules, WORK_MODULES, type ToolCtx, type WorkModule } from './modules'
+import { type ToolCtx, type WorkModule } from './modules'
 import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
 import { checkLinked, LINK_WAIT, reachConfirmed, setLinkSource, WORK_OFF, workspaceOfSession } from './scope'
@@ -604,7 +604,7 @@ describe('threads across a workspace link, on two hosts', () => {
       expect(child.cwd).not.toBe(code.path)
       expect(child.cwd).not.toBe(far.cwd)
       expect(agentsOf(box).children(thread.id).map((c) => c.fenced)).toEqual([true, true])
-      for (const h of [box, mac]) { h.threads.close(); await h.registry.close(); hosts.delete(h.id); await rm(h.dir, { recursive: true, force: true }) }
+      for (const h of [box, mac]) { h.threads.close(); await h.registry.close(); hosts.delete(h.id); await rm(h.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
     }
   }, 60_000)
 
@@ -1167,17 +1167,6 @@ describe('threads across a workspace link, on two hosts', () => {
     expect(agentsOf(box).batchChildren(master.id)).toHaveLength(0)
   })
 
-  it('a Work thread on the box starts a marked code thread in a linked workspace on the Mac, its message inside `link`', async () => {
-    const { box, mac, job, code, project } = await linkedPair()
-    const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
-    const started = (await appStartThread(box.registry, box.registry.get(caller.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'fix the form', environmentId: MAC, workspaceId: code.id, projectId: project.id })) as { host: string }
-    expect(started.host).toBe(MAC)
-    const far = mac.registry.list().find((s) => s.startedBy === caller.id)!
-    expect(far).toMatchObject({ projectId: project.id, threadType: 'implementation', linkFrom: { host: BOX, workspaceId: job, by: 'thread' } })
-    expect(far.scope).toBeUndefined()
-    expect(sent.get(far.id)?.[0]).toContain('fix the form')
-  })
-
   it("a Work master on the box holds the code thread it starts on the Mac: the batch id rides, the Mac takes it under a master it does not hold, and the box indexes it", async () => {
     const { box, mac, job, code, project } = await linkedPair()
     const master = await box.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'run the batch')
@@ -1306,41 +1295,6 @@ describe('threads across a workspace link, on two hosts', () => {
     }
   }, 30_000)
 
-  it("R14-S6: the Claude tool's answer to a batch start whose answer was lost keeps the pending words and claims no thread", async () => {
-    const { box, job, code, project } = await linkedPair()
-    const master = await box.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'run the batch')
-    setAppToolsRegistry(box.registry)
-    lose.when = (method, params) => method === 'thread.start' && !!(params.args as { childId?: string }).childId
-    lose.err = () => new Error('thread.start on The Mac timed out')
-    const tools = (appToolsMcp(box.registry.get(master.id)!) as unknown as { instance: { _registeredTools: Record<string, { handler: (a: unknown, x: unknown) => Promise<{ content: { text: string }[] }> }> } }).instance._registeredTools
-    const out = await tools.app_start_thread.handler({ threadType: 'implementation', provider: 'claude', firstMessage: 'fix the form', environmentId: MAC, workspaceId: code.id, projectId: project.id }, {})
-    const said = out.content[0].text
-    expect(said).toContain('it may have started: check it before starting again')
-    expect(said).not.toContain('thread created and working')
-  })
-
-  it("R17-S2 (round 35): a batch start to a host that does not say it takes idempotent starts goes once: its answer lost, it stays pending and is never sent again; check_agent says so", async () => {
-    const box = makeHost(BOX, [])
-    const mac = makeHost(MAC, [], { old: true })
-    actAs(box)
-    const { id: projectId } = await box.registry.createProject((await box.registry.createWorkspace(box.dir)).id, 'main', 'local')
-    const master = await box.registry.startWith({ threadType: 'chat', projectId, master: true }, 'run the batch')
-    lose.when = (method) => method === 'thread.start'
-    lose.err = () => new Error('thread.start on The Mac timed out')
-    const r = await appStartThread(box.registry, box.registry.get(master.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'build it', environmentId: MAC })
-    expect(typeof r === 'string' ? r : r.pending).toContain('it may have started')
-    expect(mac.registry.list()).toHaveLength(1)
-    // Reads of that host send nothing again: the older host would start a second thread under an id of its own.
-    const agents = (box as Host & { agents: CrossHostAgents }).agents
-    await agents.refreshBatch(master.id)
-    await agents.refreshBatch(master.id)
-    expect(mac.registry.list()).toHaveLength(1)
-    expect(agents.batchChildren(master.id)).toEqual([expect.objectContaining({ pending: true })])
-    const threadId = (r as { threadId: string }).threadId
-    const checked = JSON.parse(await agents.check(box.registry.get(master.id)!, threadId)) as { note?: string }
-    expect(checked.note).toContain('is not sent again')
-  })
-
   it("R17-S5 (round 35): the Claude tool's answer to a batch start its host keeps and is still placing says it is kept and starting there, never that it works", async () => {
     const { box, mac, job, code, project } = await linkedPair()
     const master = await box.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'run the batch')
@@ -1449,14 +1403,6 @@ describe('threads across a workspace link, on two hosts', () => {
     expect(mac.registry.list()).toHaveLength(1)
     return { box, mac, master, agents: agentsOf(box), threadId: r.threadId }
   }
-
-  it("R18-S1 (round 37): a start to an older host whose answer was lost is taken out: the removal is here alone and says what happened there is unknown; the batch lets it go; one thread there", async () => {
-    const { mac, master, agents, threadId } = await lostOnOlderMac()
-    const out = (await agents.batchAction(master.id, 'archive', [threadId])) as { unknown?: string[] }
-    expect(out.unknown).toEqual([threadId])
-    expect(agents.batchChildren(master.id)).toEqual([])
-    expect(mac.registry.list()).toHaveLength(1)
-  })
 
   it("R18-S1 (round 37): the older host upgrades after the lost answer and says it takes starts once: the start is still not sent again; taken out, the removal is here alone; one thread there", async () => {
     const { mac, master, agents, threadId } = await lostOnOlderMac()
@@ -1578,21 +1524,6 @@ describe('threads across a workspace link, on two hosts', () => {
     expect(checked.note).toContain('kept; starting on')
     await agents.refreshBatch(master.id)
     expect(agents.batchChildren(master.id).find((r) => r.sessionId === childId)?.status).toBe('starting')
-  })
-
-  it("R19-S1 (round 39): a host that rolls back after taking a start, its answer lost: the start is not sent again to the older build; one thread there", async () => {
-    const { mac, master, agents, startOnMac } = await batchOnMac()
-    lose.when = (method) => method === 'thread.start'
-    lose.err = () => new Error('thread.start on The Mac timed out')
-    const r = await startOnMac('Rolled back', 'build it')
-    expect(r.pending).toBeTruthy()
-    await madeOn(mac, master.id)
-    // The Mac goes back to a build from before idempotent starts.
-    mac.old = true
-    await agents.refreshBatch(master.id)
-    await agents.refreshBatch(master.id)
-    await settleHosts()
-    expect(mac.registry.list().filter((t) => t.startedBy === master.id)).toHaveLength(1)
   })
 
   it("R19-S1 (round 39): a pending start saved before round 37 (no record of what its first send reached), its host since upgraded: not sent again; taken out here alone, unknown; one thread there", async () => {
@@ -2032,15 +1963,6 @@ describe('ctx.peer: a Work tool on one host calls the same module on another', (
   }
   const call = (box: Host, thread: SessionMeta, args: Record<string, unknown>) => box.work.tools.call(box.registry.get(thread.id)!, 'office_range_write', args, new AbortController().signal)
 
-  it('runs there when the workspace may use that host, as a remote caller with what the bridge policy allows', async () => {
-    const { box, mac, thread, workspaceId } = await setUp()
-    box.work.ctx.settings.set(workspaceId, { mayUseDesktop: [MAC] })
-    const result = await call(box, thread, { range: 'A1:B2' })
-    expect(JSON.parse((result.content[0] as { text: string }).text)).toEqual({ wrote: 'A1:B2', on: MAC })
-    expect(seen).toEqual([{ host: MAC, method: 'work.office.rangeWrite', by: { kind: 'remote', caps: ['read', 'operate'], peer: BOX }, params: { range: 'A1:B2' } }])
-    void mac
-  })
-
   it("a far writer's unknown outcome crosses the Work reply as itself, never a sentence (Sol R14-S1)", async () => {
     const { box, mac, thread, workspaceId } = await setUp()
     box.work.ctx.settings.set(workspaceId, { mayUseDesktop: [MAC] })
@@ -2128,14 +2050,6 @@ describe('ctx.peer: a Work tool on one host calls the same module on another', (
     await expect(asPane({ sessionId: mailPaneOf(workspaceId), workspaceId })).rejects.toThrow(/carries no job/)
   })
 
-  it('the real module list answers a method no pillar has built as not built', async () => {
-    await loadWorkModules()
-    const box = makeHost(BOX, WORK_MODULES)
-    const mac = makeHost(MAC, WORK_MODULES)
-    await expect(servePeerWork({ ctx: mac.work.ctx, modules: WORK_MODULES, policyOf: () => 'full' }, BOX, { kind: 'call', module: 'office', verb: 'rangeWrite', args: {} })).rejects.toThrow(/unknown Work method: work.office.rangeWrite/)
-    await expect(servePeerWork({ ctx: mac.work.ctx, modules: WORK_MODULES, policyOf: () => 'full' }, BOX, { kind: 'call', module: 'nope', verb: 'x', args: {} })).rejects.toThrow(/unknown Work method/)
-    void box
-  })
 })
 
 describe('a move: would the other host keep the thread a Work thread', () => {

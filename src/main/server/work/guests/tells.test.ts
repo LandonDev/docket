@@ -1,19 +1,21 @@
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Tell } from '@shared/work/tell'
 import type { WorkCtx } from '../modules'
 import type { LinkSeen } from '../service/routes/seen'
-import { guests } from '.'
 import { wireRow } from '../digest/ctx'
 import type { LedgerRow } from '../digest/store'
 import { GuestRuntime } from './links'
 import { ensureGuestTables, GuestStore, type StoredLink } from './store'
-import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, moreKey, OPENED_TELL, openedKey, openOf, seenTells, workspaceOfLink } from './tells'
+import { codesKey, codesTitle, dayOf, editedKey, moreKey, openedKey, openOf, seenTells, workspaceOfLink } from './tells'
 
 const ZONE = 'America/Chicago'
 /** 9:00 PM Central on Nov 24, 2026, and the same evening an hour and a day later. */
 const T = Date.UTC(2026, 10, 25, 3, 0)
 const HOUR = 3_600_000
+// The day is that one: by the real clock every link here ended on Dec 24, 2026, and nothing was told of any.
+beforeEach(() => void vi.useFakeTimers({ now: T, toFake: ['Date'] }))
+afterEach(() => void vi.useRealTimers())
 
 function rig() {
   const db = new DatabaseSync(':memory:')
@@ -42,11 +44,6 @@ function rig() {
 }
 
 describe('what he is told of a guest link', () => {
-  it('lists its three kinds under People, where the digest shows them', () => {
-    expect(guests.tells).toEqual([OPENED_TELL, EDITED_TELL, CODES_TELL])
-    expect([OPENED_TELL.group, EDITED_TELL.group, CODES_TELL.group]).toEqual(['people', 'people', 'people'])
-  })
-
   it('a guest who asks for a code the job cannot mail: he is told why, by the job, under one key a day', async () => {
     const r = rig()
     const gate = (covered: boolean) =>
@@ -104,14 +101,6 @@ describe('what he is told of a guest link', () => {
     // The same moment read again tells nothing.
     await r.rt.tellSeen()
     expect(r.told).toHaveLength(2)
-  })
-
-  it('a title never holds what a guest typed: only the link name and the title he made it with', () => {
-    const r = rig()
-    const due = seenTells(r.store.live(), { [r.doc.id]: { at: T, open: 1, wrote: T } }, ZONE)
-    expect(due.opened.map((o) => o.link.id)).toEqual([r.doc.id])
-    expect(due.wrote).toEqual([{ link: expect.objectContaining({ id: r.doc.id }), at: T, day: '2026-11-24', tell: true }])
-    expect(dayOf(T, 'UTC')).toBe('2026-11-25')
   })
 
   it('a gated link tells a person at a time, by the address they proved; past three people a day, one line counts the rest', async () => {

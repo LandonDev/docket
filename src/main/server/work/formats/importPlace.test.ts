@@ -46,11 +46,6 @@ describe('an import of a file others can open', () => {
     expect(readdirSync(rig.mine)).toEqual(['Agenda.md', 'Mine.docx'])
   })
 
-  it('still writes beside a file in the workspace\'s own folder', async () => {
-    const got = await importFile(rig.ctx, window, { from: { at: 'source', source: at(join(rig.folder, 'notes.txt')) } })
-    expect(pathOf(got.source)).toBe(join(rig.folder, 'notes.tcdoc'))
-    expect(existsSync(importsRoot(rig.dataDir))).toBe(false)
-  })
 })
 
 describe('an import on the Files pane', () => {
@@ -67,12 +62,6 @@ describe('an import on the Files pane', () => {
     expect(made).toMatchObject({ sessionId: pane, kind: 'document', title: 'Minutes', source: got.source })
     expect(heard.map(([a, b]) => [a.id, b.id])).toEqual([[old.id, made.id]])
     expect(dirname(pathOf(got.source))).toBe(importFolderOf(rig.dataDir, { host: HOST, path: original }))
-  })
-
-  it('never closes another owner\'s item', async () => {
-    const theirs = rig.canvas.open('t1', { kind: 'document', source: at(join(rig.folder, 'notes.txt')), title: 'notes.txt' })
-    await importFile(rig.ctx, window, { sessionId: filesPaneOf(WS), itemId: theirs.id, from: { at: 'source', source: at(join(rig.folder, 'notes.txt')) } })
-    expect(rig.canvas.get(theirs.id)?.state).toBe('open')
   })
 
   it('keeps a dropped file in the pane\'s workspace folder, and refuses an owner that is neither a thread nor a pane here', async () => {

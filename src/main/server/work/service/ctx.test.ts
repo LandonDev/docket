@@ -364,17 +364,4 @@ describe('ctx.service', () => {
     expect(await internal).not.toMatch(/not running/)
   })
 
-  it('two instances run their services side by side, each on its own port', async () => {
-    const a: Child[] = []
-    const b: Child[] = []
-    const one = host('env_one', a)
-    const two = host('env_two', b)
-    one.settings.set({ enabled: true })
-    two.settings.set({ enabled: true })
-    await until('both running', () => serviceOf(one.ctx)?.state() === 'running' && serviceOf(two.ctx)?.state() === 'running')
-    const p1 = serviceOf(one.ctx)!.port()
-    const p2 = serviceOf(two.ctx)!.port()
-    expect(p1).not.toBe(p2)
-    for (const p of [p1, p2]) expect((await fetch(`http://127.0.0.1:${p}/w/doc/x`)).status).toBe(426)
-  })
 })

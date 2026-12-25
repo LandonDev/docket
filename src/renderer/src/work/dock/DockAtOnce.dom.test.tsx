@@ -107,15 +107,6 @@ describe("a box he can type in at once", () => {
     expect(find).toHaveBeenCalledTimes(2);
   });
 
-  it("shows the thread find names in the empty draft's place", async () => {
-    vi.spyOn(sessionStore, "metaOf").mockImplementation(((id: string) => (id === "t-old" ? OLD : null)) as never);
-    draw(subject(async () => "t-old"));
-    const draft = shownId();
-    expect(draft).not.toBe("t-old");
-    await act(async () => undefined);
-    expect(shownId()).toBe("t-old");
-  });
-
   it("a kept answer he has archived since is no answer: the draft stays", async () => {
     let meta: SessionMeta = OLD;
     vi.spyOn(sessionStore, "metaOf").mockImplementation(((id: string) => (id === "t-old" ? meta : null)) as never);

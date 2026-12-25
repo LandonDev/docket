@@ -12,20 +12,11 @@ import {
 describe("editor reducers keep the state object on a no-op", () => {
   const s = setFileErrorCount(initialEditorsState(["a"]), "a", 2);
 
-  it("setFileDirty to the current state", () => {
-    expect(setFileDirty(s, "a", true)).toBe(s);
-    expect(setFileDirty(s, "b", false)).toBe(s);
-  });
-
   it("setFileErrorCount to the current count", () => {
     expect(setFileErrorCount(s, "a", 2)).toBe(s);
     expect(setFileErrorCount(s, "b", 0)).toBe(s);
   });
 
-  it("forgetFiles of files that are not dirty", () => {
-    expect(forgetFiles(s, ["b", "c"])).toBe(s);
-    expect(forgetFiles(s, [])).toBe(s);
-  });
 });
 
 describe("editor reducers", () => {

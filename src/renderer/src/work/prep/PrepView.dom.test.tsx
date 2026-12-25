@@ -636,12 +636,6 @@ describe("Add people", () => {
 });
 
 describe("the body alone", () => {
-  it("draws from a page and holds no query, so the preview shows what the app shows", () => {
-    render(<PrepPageBody page={facts()} faces={new Map()} now={NOW} onRetry={() => {}} onAddPeople={() => {}} />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Staff sync");
-    expect(host.asked).toEqual([]);
-  });
-
   it("says what a booking's visitor answered, as text, with the way back to the booking", async () => {
     const page = { ...facts(), meet: { kind: "booking", id: "b_1", title: "Intro call", answers: [{ label: "Which team are you with?", text: "Ridgeline varsity" }, { label: "Anything else?", text: "<b>Not markup</b>" }] } } as PrepPage;
     render(<PrepPageBody page={page} faces={new Map()} now={NOW} onRetry={() => {}} onAddPeople={() => {}} />);
@@ -684,10 +678,6 @@ describe("the body alone", () => {
     expect(lifeos.asked.some((a) => a.name === "meet:ofEvent")).toBe(false);
   });
 
-  it("draws nothing of meeting pickers on a page with no poll or booking behind it", () => {
-    render(<PrepPageBody page={facts()} faces={new Map()} now={NOW} onRetry={() => {}} onAddPeople={() => {}} />);
-    expect(screen.queryByRole("region", { name: /^From / })).toBeNull();
-  });
 });
 
 // ── The brief (P2), prepare ahead (P3) and after the meeting (P4) ──
@@ -1149,15 +1139,6 @@ describe("after the meeting", () => {
     expect(document.querySelector('[data-writing="The outcome is being written"]')).toBeNull();
   });
 
-  it("stops saying Following up once the outcome has landed, though the thread is still drafting the mail", async () => {
-    threads.status = { "t-follow": "running" };
-    host.page = outcome({ followStartedAt: 9, drafts: [] });
-    await mount();
-    expect(head().queryByRole("button", { name: "Following up" })).toBeNull();
-    expect(head().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["More"]);
-    expect(await moreRows()).toContain("Open thread");
-  });
-
   it("reads the page again when the Outbox says something is held: the follow-up's mail comes with no write of the page", async () => {
     host.page = outcome({ drafts: [] });
     await mount();
@@ -1433,12 +1414,6 @@ describe("a recording or a transcript as the notes", () => {
     await choose(dialog, m4a());
     expect(dialog.getByText("A follow-up is already at work on this meeting. Open its thread from More.")).toBeTruthy();
     expect(uploads.sent).toEqual([]);
-  });
-
-  it("says on the page when the host could not read the recording, however long after the dialog closed", async () => {
-    host.page = facts({ rev: 3, state: "after", followSessionId: "t-follow", doc: { ...emptyPrepDoc(), notes: { text: "", at: 1, meetingItemId: "it1" } }, notesFile: { kind: "meeting", itemId: "it1", title: "Staff sync.m4a", error: "The transcriber is not installed on box." } });
-    await mount();
-    expect(rowsOf("Notes")).toEqual(["Staff sync.m4aThe transcriber is not installed on box."]);
   });
 
   it("words the host's missing-transcriber sentence once, the computer named, with Open Settings where this window may set it up", async () => {

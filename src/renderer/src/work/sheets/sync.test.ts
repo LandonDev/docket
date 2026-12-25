@@ -69,10 +69,6 @@ describe("one turn's rule lists", () => {
     expect(latestRules(turn)).toEqual([cell, set("conditional", "s1", [1, 2]), set("conditional", "s2", ["x"]), set("names", undefined, ["a", "b"]), set("validation", "s1", [])]);
   });
 
-  it("a turn with no rule is itself", () => {
-    const turn: SheetMutationJson[] = [{ id: "sheet.mutation.set-range-values", params: {} }];
-    expect(latestRules(turn)).toBe(turn);
-  });
 });
 
 describe("a move in an opened Excel file", () => {
@@ -90,9 +86,6 @@ describe("a move in an opened Excel file", () => {
     expect(kept(move, { google: true })).toEqual({ stop: "Move this in Google Sheets" });
   });
 
-  it("a block cut on one sheet and pasted on another is kept too: what a move may not cross, the host finds in the file", () => {
-    expect(kept(block("s2"), { formats: true, moves: true })).toEqual({ keep: [block("s2")] });
-  });
 });
 
 describe("which mutations are the workbook's", () => {

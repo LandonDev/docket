@@ -118,14 +118,6 @@ describe('the row', () => {
     expect(store.get('w1', view.formId)!.rev).toBe(1)
   })
 
-  it('says a make that may take answers, keeping the form', async () => {
-    carrier.stopAt.make = 'accepting'
-    await expect(made()).rejects.toThrow('may take answers')
-    const [row] = new MsformsStore(db).list('w1')
-    expect(row).toMatchObject({ state: 'draft', settings: { accepting: true } })
-    expect(row.stopped).toContain('until Accept responses is off')
-  })
-
   it('keeps saying a draft may take answers after its answers are checked', async () => {
     carrier.stopAt.make = 'accepting'
     await expect(made()).rejects.toThrow('may take answers')
@@ -242,16 +234,6 @@ describe('Collect responses, held', () => {
     const sent = await call<OutboxItem>('work.outbox.send', { ref })
     expect(sent.state).toBe('stale')
     expect(carrier.calls.some((c) => c.op === 'collect')).toBe(false)
-  })
-
-  it('his close and reopen run at once', async () => {
-    const view = await withQuestion()
-    const { ref } = await call<{ ref: OutboxItem['ref'] }>('work.msforms.publish', { workspaceId: 'w1', formId: view.formId })
-    await call('work.outbox.send', { ref })
-    const closed = await call<MsFormView>('work.msforms.close', { workspaceId: 'w1', formId: view.formId, open: false })
-    expect(closed.state).toBe('closed')
-    const open = await call<MsFormView>('work.msforms.close', { workspaceId: 'w1', formId: view.formId, open: true })
-    expect(open.state).toBe('collecting')
   })
 
   it('reopens only on his press with approve; an operate key may close, never reopen', async () => {

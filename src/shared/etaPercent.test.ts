@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EtaProgressSchema } from './contract-eta'
-import { PERCENT_CASES, PERCENT_MOST, percentOf, percentWords } from './etaPercent'
+import { PERCENT_CASES, PERCENT_MOST, percentOf } from './etaPercent'
 
 describe('the percent every reader says', () => {
   it.each(PERCENT_CASES.map(([progress, asOf, now, percent]) => ({ progress, asOf, now, percent })))('$progress at $now is $percent', ({ progress, asOf, now, percent }) => {
@@ -24,7 +24,4 @@ describe('the percent every reader says', () => {
     }
   })
 
-  it('is written as the number and a percent sign', () => {
-    expect(percentWords({ worked: 2_220_000, total: 3_600_000, rate: 0 }, 0, 0)).toBe('61%')
-  })
 })

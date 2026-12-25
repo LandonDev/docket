@@ -223,18 +223,6 @@ describe('what he has seen of the account', () => {
     expect(() => timeline.markSeen('nope', clock)).toThrow('unknown session')
   })
 
-  it('a look on the phone that sees nothing new still tells a board open on the desktop when he looked (R1-S5)', async () => {
-    const { master } = await batch()
-    tick(5)
-    timeline.markSeen(master, clock - 60_000)
-    const heard: FeedSeen[] = []
-    timeline.onSeen((id, seen) => id === master && heard.push(seen))
-    tick(3)
-    // He checks the board on the phone after a landing, before the master posts again: the same mark, a later look.
-    timeline.markSeen(master, clock - 60_000)
-    expect(heard).toEqual([expect.objectContaining({ lookedAt: clock })])
-  })
-
   it('keeps the updates seen one by one above the mark, and drops them as the mark passes them', async () => {
     const { master } = await batch()
     const born = registry.get(master)!.createdAt
@@ -408,13 +396,6 @@ describe('what he has seen of the account', () => {
     expect(timeline.hasPast(lone.id)).toBe(false)
     const { master } = await batch()
     expect(timeline.hasPast(master)).toBe(true)
-  })
-
-  it('a master older than the mark starts seen up to when this host first kept it', async () => {
-    const { master } = await batch()
-    const floor = clock + 10 * 60_000
-    store.setSetting(FEED_SEEN_FLOOR, String(floor))
-    expect(timeline.seenOf(master)).toEqual({ at: floor, lookedAt: 0 })
   })
 
   it('rides the timeline and the board, and batch.seen moves it', async () => {

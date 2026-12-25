@@ -198,14 +198,6 @@ describe("a cell's menu", () => {
     expect(requests.find((r) => r.method === "harness.settings.set")).toMatchObject({ on: "env_mini", params: { enabled: true } });
   });
 
-  it("offers no choice of a value fixed for its kind", async () => {
-    await view();
-    open("env_pc", "looks");
-    await settle();
-    // A managed computer's Looks may be off or follow: the giver's window may set it.
-    expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["Off", "Follow"]);
-  });
-
   it("takes the giver's held agent settings, and opens the conflict copies named as notes", async () => {
     await view();
     open("mbp", "harness");

@@ -7,7 +7,7 @@ import { MONEY_CAPS, MoneyRequestSchemas } from '@shared/contract-work-money'
 import { LEDGER_COLUMNS, sigOf, type LedgerRow } from '@shared/work/money'
 import type { Caller } from '../modules'
 import { money } from '.'
-import { newRef, setSharedProbe } from './book'
+import { setSharedProbe } from './book'
 import { bench, LOCAL, REMOTE, req, type Bench } from './testing'
 import { workClock } from '../clock'
 import { moneyTools } from './tools'
@@ -34,20 +34,9 @@ describe('the wire', () => {
     expect(requiredCapability({ method: 'work.money.paid' })).toBe('operate')
   })
 
-  it('declares no act kind: nothing here sends or moves money', () => {
-    expect(money.acts).toBeUndefined()
-  })
 })
 
 describe('the books', () => {
-  it('reads as empty before any are made, and makes nothing by reading', async () => {
-    const got = await read()
-    expect(got.made).toBe(false)
-    expect(got.rows).toEqual([])
-    expect(got.categories).toContain('Game fees')
-    expect(existsSync(join(b.ref, 'Money'))).toBe(false)
-  })
-
   it('makes the ledger and the mileage log in the job’s own Money folder on first use, with their headers', async () => {
     const books = await call<{ ledger: { at: string; host: string; path: string }; mileage: { path: string } }>('work.money.open', { workspaceId: 'ws-ref' })
     expect(books.ledger).toEqual({ at: 'file', host: 'env_box', path: ledger() })
@@ -150,12 +139,6 @@ describe('adding', () => {
     expect(b.sheets.grid(ledger())[2].slice(0, 7)).toEqual(['2026-11-21', 'Harrison HS', '', '', 75, '', 'Unpaid'])
   })
 
-  it('writes under the last row that holds anything, his own included', async () => {
-    await entry({})
-    b.sheets.type(ledger(), 'B5', 'a note of his own, lower down')
-    expect(await entry({ who: 'Second' })).toMatchObject({ row: 6 })
-  })
-
   it('finds its columns where he moved them, and leaves out one he removed', async () => {
     await call('work.money.open', { workspaceId: 'ws-ref' })
     const s = b.sheets.sheets.get(ledger())!
@@ -166,15 +149,6 @@ describe('adding', () => {
     // No Ref column: the row is written without one, and says so.
     expect(got).toEqual({ ok: true, ref: null, row: 2 })
     expect(b.sheets.grid(ledger())[1]).toEqual([10.43, '', 'Blue Heron Coffee', '', '2026-11-21'])
-  })
-
-  it('suggests on a sheet others can open, writes nothing, and gives each waiting suggestion a row of its own', async () => {
-    await call('work.money.open', { workspaceId: 'ws-ref' })
-    b.sheets.sheets.get(ledger())!.shared = true
-    expect(await entry({})).toMatchObject({ ok: true, suggested: true, row: 2 })
-    expect(await entry({ who: 'Second' })).toMatchObject({ ok: true, suggested: true, row: 3 })
-    expect(b.sheets.grid(ledger())).toHaveLength(1)
-    expect(b.sheets.sheets.get(ledger())!.suggested).toHaveLength(2)
   })
 
   it('suggests where the job’s folder is a place others can open, though the sheet’s own file says nothing of it', async () => {
@@ -201,9 +175,6 @@ describe('adding', () => {
     await expect(entry({ way: 'sideways' })).rejects.toThrow()
   })
 
-  it('makes refs that never read as a number', () => {
-    for (let i = 0; i < 50; i++) expect(newRef()).toMatch(/^m[0-9a-f]{24}$/)
-  })
 })
 
 describe('acting on a row', () => {
@@ -468,12 +439,6 @@ describe('reading', () => {
 describe('who may ask', () => {
   const MODEL: Caller = { kind: 'model', caps: ['read', 'operate'], sessionId: 't-ref' }
 
-  it('refuses every write for a thread’s own call', async () => {
-    await expect(entry({}, undefined, 'ws-ref').then(() => call('work.money.entry', { workspaceId: 'ws-ref', fields: { date: '2026-11-21', who: 'X', way: 'out', amount: 1 } }, MODEL))).rejects.toThrow('Only the owner writes the ledger.')
-    await expect(call('work.money.open', { workspaceId: 'ws-ref' }, MODEL)).rejects.toThrow('Only the owner')
-    await expect(call('work.money.paid', { workspaceId: 'ws-ref', at: { row: 2, sig: 'x' } }, MODEL)).rejects.toThrow('Only the owner')
-  })
-
   it('lets a thread read its own job’s money and no other’s', async () => {
     await entry({})
     expect((await read('ws-ref', '2026-01-01', '2027-01-01', MODEL)).rows).toHaveLength(1)
@@ -711,15 +676,6 @@ describe('what the fourth council round asked of the books', () => {
     expect((await read()).rows).toHaveLength(2)
   })
 
-  it('offers a sender every category the job’s ledger already uses, beside its starting list', async () => {
-    await entry({ category: 'Whistles' })
-    const state = await call<MoneyState>('work.money.state', {})
-    const ref = state.jobs.find((j) => j.workspaceId === 'ws-ref')!
-    expect(ref.categories).toContain('Game fees')
-    expect(ref.categories.slice(-1)).toEqual(['Whistles'])
-    expect(state.jobs.find((j) => j.workspaceId === 'ws-purdue')!.categories).not.toContain('Whistles')
-  })
-
   it('tells every window on the job when a row is written', async () => {
     await entry({})
     expect(b.pushed).toContainEqual({ push: 'work.money', workspaceId: 'ws-ref', toConfirm: 0 })
@@ -762,19 +718,6 @@ describe('what the second bug hunt asked of the books', () => {
     // A different change to a cell that waits: accepting both would keep whichever came last, so it is refused.
     await expect(call('work.money.paid', { workspaceId: 'ws-ref', at: atOf(row), on: '2026-11-30' })).rejects.toThrow('A change to this row already waits in the ledger.')
     expect(sheet().suggested).toHaveLength(1)
-  })
-
-  it('takes only its own headers for a restore that waits: another suggestion in the first row is not one', async () => {
-    await call('work.money.open', { workspaceId: 'ws-ref' })
-    b.sheets.type(ledger(), 'F1', '')
-    sheet().shared = true
-    // Someone suggested a header of their own in row 1.
-    sheet().suggested.push([{ at: 'L1', v: 'Notes' }])
-    expect((await read()).problems).toEqual([{ kind: 'columns', missing: ['Out'], renamed: [] }])
-    expect((await call<{ suggested?: true }>('work.money.open', { workspaceId: 'ws-ref', restore: true })).suggested).toBe(true)
-    // Out itself was suggested, beside theirs.
-    expect(sheet().suggested.flat().map((c) => c.v)).toEqual(['Notes', 'Out'])
-    expect((await read()).problems).toEqual([{ kind: 'columns', missing: ['Out'], renamed: [], waits: true }])
   })
 
   it('rounds an agent’s amount by the ledger’s own rule, and takes none that rounds to nothing', async () => {

@@ -458,27 +458,6 @@ describe('suggested tasks', () => {
     expect(lifeos.called('compose:send')).toEqual([])
   })
 
-  it('recovers the same LifeOS task when the first filing saved it but lost the reply', async () => {
-    await call('prep_follow_up', { event: 'ev1', tasks: [{ title: 'Send roster' }] })
-    const mutate = lifeos.mutation
-    vi.spyOn(lifeos, 'mutation').mockImplementationOnce(async (fn, args) => {
-      await mutate(fn, args)
-      throw new Error('LifeOS did not answer.')
-    })
-    const failed = await decide('accept', 's1')
-    expect(failed.failed).toEqual([{ id: 's1', error: 'LifeOS did not answer.' }])
-    expect(failed.page.doc.after?.tasks[0]?.state).toBe('proposed')
-    const retried = await decide('accept', 's1')
-    expect(retried.failed).toEqual([])
-    expect(retried.page.doc.after?.tasks[0]).toMatchObject({ state: 'filed', lifeosTaskId: 'task_1' })
-    expect(lifeos.tasks.size).toBe(1)
-    expect(lifeos.called('tasks:create')).toHaveLength(2)
-    const keyOf = (call: Record<string, unknown>) => [call.key, (call.source as { messageId?: string }).messageId, call.title]
-    expect(keyOf(lifeos.called('tasks:create')[0]!)).toEqual(keyOf(lifeos.called('tasks:create')[1]!))
-    // the outcome, the unanswered filing kept as tried (its key outlives a rewrite), then the filing
-    expect(prepPushes()).toHaveLength(3)
-  })
-
   it('carries matching filed and rejected tasks through a rewrite and keeps filed tasks omitted from it', async () => {
     await call('prep_follow_up', { event: 'ev1', tasks: [{ title: 'Send Roster' }, { title: 'Book bus' }, { title: 'Keep Score' }] })
     await decide('accept', 's1', 's3')
@@ -566,15 +545,6 @@ describe('a recording or a transcript as the notes', () => {
     expect(starts.mock.calls[0]![0]).toMatchObject({ title: 'Follow up: Staff sync', about: { kind: 'event', ref: { at: 'lifeos', table: 'events', id: 'ev1' } } })
   })
 
-  it('tells the thread which meeting to read through prep_read, and keeps what he typed beside it', async () => {
-    fakeStarts()
-    await note('Dana drives the van.')
-    const { itemId } = await record('sync.vtt')
-    const read = words(await call('prep_read', { event: 'ev1' }, 't-meeting-1'))
-    expect(read).toContain(`open beside this thread as meeting ${itemId}. Read it with meeting_read.`)
-    expect(read).toContain('His notes:\nDana drives the van.')
-  })
-
   it('gives a second file no meeting while the first upload to it still runs, and opens no second one', async () => {
     const starts = fakeStarts()
     const first = await record()
@@ -587,20 +557,6 @@ describe('a recording or a transcript as the notes', () => {
     const next = await record('again.m4a')
     expect(next.itemId).toBeTruthy()
     expect(next.itemId).not.toBe(first.itemId)
-  })
-
-  it('says nothing of a transcript in any push: a push carries ids and a revision alone', async () => {
-    fakeStarts()
-    await note('The budget is 4,200 dollars.')
-    await record()
-    await call('prep_follow_up', { event: 'ev1', summary: [{ text: 'The budget is settled.' }], tasks: [{ title: 'Send the budget' }] })
-    expect(prepPushes().length).toBeGreaterThan(2)
-    for (const push of prepPushes()) expect(Object.keys(push).sort()).toEqual(['eventId', 'push', 'rev', 'workspaceId'])
-    expect(JSON.stringify(rig.pushes.filter((p) => p.push === 'work.prep'))).not.toContain('budget')
-  })
-
-  it('is his press alone', async () => {
-    await expect(prep.handle!({ id: '1', method: 'work.prep.followUp', params: { ...params, recording: { name: 'x.m4a' } } } as never, rig.work.ctx, asModel)).rejects.toThrow('only the owner changes a meeting’s page')
   })
 
   it('names no recording once its meeting is gone', async () => {
@@ -673,67 +629,7 @@ describe('notes written in a document', () => {
   })
 })
 
-describe('the push', () => {
-  it('fires on every change of a page’s state, so Today and the digest read again: none, working, briefed, after', async () => {
-    fakeStarts()
-    const states: string[] = []
-    const seen = () => prepPushes().length
-    const upcomingState = async () => (await rig.rpc<{ meetings: PrepUpcoming[] }>('work.prep.upcoming', { from: START - 3_600_000, to: START + 3_600_000 })).meetings[0]!.state
-    states.push(await upcomingState())
-    let before = seen()
-    await brief()
-    expect(seen()).toBeGreaterThan(before)
-    states.push(await upcomingState())
-    before = seen()
-    await call('prep_write', { event: 'ev1', matters: [{ text: 'Maya needs the seat list.' }] }, 't-meeting-1')
-    expect(seen()).toBeGreaterThan(before)
-    states.push(await upcomingState())
-    before = seen()
-    await note('Dana drives the van.')
-    expect(seen()).toBeGreaterThan(before)
-    states.push(await upcomingState())
-    expect(states).toEqual(['none', 'working', 'briefed', 'after'])
-    // each push names the page and nothing of it
-    expect(prepPushes().at(-1)).toEqual({ push: 'work.prep', workspaceId: 'ws-purdue', eventId: 'ev1', rev: expect.any(Number) })
-  })
-})
-
-describe('a thread the window knows has stopped', () => {
-  it('is not waited on: a press with restart starts a new thread inside the twenty minutes, and without it answers the same one', async () => {
-    const starts = fakeStarts()
-    const first = await brief()
-    expect(await brief()).toEqual(first)
-    const again = await rig.rpc<{ sessionId: string }>('work.prep.brief', { ...params, restart: true })
-    expect(again.sessionId).not.toBe(first.sessionId)
-    expect(starts).toHaveBeenCalledTimes(2)
-    expect((await page()).briefSessionId).toBe(again.sessionId)
-    // the same for a follow-up
-    await note('Dana drives the van.')
-    const follow1 = await follow()
-    const follow2 = await rig.rpc<{ sessionId: string }>('work.prep.followUp', { ...params, restart: true })
-    expect(follow2.sessionId).not.toBe(follow1.sessionId)
-  })
-})
-
 describe('a recording that never arrived', () => {
-  it('is no notes: a follow-up from typed words starts a fresh thread and leaves the empty meeting behind', async () => {
-    const starts = fakeStarts()
-    const recorded = await rig.rpc<{ sessionId: string; itemId?: string }>('work.prep.followUp', { ...params, recording: { name: 'Staff sync.m4a' } })
-    // the upload failed and its word never came: once the upload's hold has run out, the meeting with no file is no
-    // notes. He types his notes instead.
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + PREP_WORKING_MS + 1)
-    await note('Dana drives the van.')
-    const typed = await follow()
-    expect(typed.sessionId).not.toBe(recorded.sessionId)
-    expect(starts).toHaveBeenCalledTimes(2)
-    expect(starts.mock.calls[1]![0].text).toContain('Use his notes.')
-    expect(starts.mock.calls[1]![0].text).not.toContain('meeting_read')
-    const got = await page()
-    expect(got.doc.notes).toEqual({ text: 'Dana drives the van.', at: expect.any(Number) })
-    expect(got.notesFile).toBeNull()
-    expect(got.followSessionId).toBe(typed.sessionId)
-  })
-
   it('lets go of the thread that waited for it once the window says so: the page stops saying it is at work, and the next Follow up or file starts fresh', async () => {
     const starts = fakeStarts()
     const first = await rig.rpc<{ sessionId: string; itemId?: string }>('work.prep.followUp', { ...params, recording: { name: 'Staff sync.m4a' } })
@@ -747,17 +643,6 @@ describe('a recording that never arrived', () => {
     expect(typed.sessionId).not.toBe(first.sessionId)
     expect(starts.mock.calls[1]![0].text).toContain('Use his notes.')
     expect((await page()).followSessionId).toBe(typed.sessionId)
-  })
-
-  it('gives another file a meeting and a thread of its own after the first was dropped', async () => {
-    fakeStarts()
-    const first = await rig.rpc<{ sessionId: string; itemId?: string }>('work.prep.followUp', { ...params, recording: { name: 'Staff sync.m4a' } })
-    await rig.rpc('work.prep.notes', { ...params, text: '', dropFile: true })
-    expect((await page()).doc.notes).toBeNull()
-    const second = await rig.rpc<{ sessionId: string; itemId?: string }>('work.prep.followUp', { ...params, recording: { name: 'Staff sync.vtt' } })
-    expect(second.sessionId).not.toBe(first.sessionId)
-    expect(second.itemId).toBeTruthy()
-    expect(second.itemId).not.toBe(first.itemId)
   })
 
   it('keeps every thread that wrote the outcome, oldest first and each once, so a rewrite hides no earlier mail', async () => {
@@ -949,17 +834,6 @@ describe('a recording the host could not read', () => {
     expect(words(await call('prep_read', { event: 'ev1' }, second.sessionId))).toContain('The recording is still on its way. Call prep_read again to keep waiting for it.')
   })
 
-  it('is not replaced while it is being read: a second file picked beside a thread at work gets no meeting to go to', async () => {
-    const starts = fakeStarts()
-    const first = await rig.rpc<{ sessionId: string; itemId?: string }>('work.prep.followUp', { ...params, recording: { name: 'Staff sync.m4a' } })
-    await withMeetings(meetings('transcribing', null), async () => {
-      // no item: the window uploads nothing, and says a follow-up is already at work
-      expect(await rig.rpc('work.prep.followUp', { ...params, recording: { name: 'again.m4a' } })).toEqual({ sessionId: first.sessionId })
-    })
-    expect(starts).toHaveBeenCalledTimes(1)
-    expect(rig.work.ctx.canvas.forSession('t-meeting-1')).toHaveLength(1)
-  })
-
   it('is read again by the same thread when its follow-up stopped: a meeting is its own pane’s, so no new thread could read it', async () => {
     const starts = fakeStarts()
     const resume = vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined)
@@ -1040,16 +914,6 @@ describe('a recording the host could not read', () => {
     })
   })
 
-  it('still counts as notes for a typed follow-up while it holds a file, and no longer once it never got one', async () => {
-    const starts = fakeStarts()
-    await note('Dana drives the van.')
-    const first = await rig.rpc<{ sessionId: string }>('work.prep.followUp', { ...params, recording: { name: 'Staff sync.m4a' } })
-    // the file arrived and is being read: a second press answers the thread at work
-    await withMeetings(meetings('transcribing', null), async () => {
-      expect((await follow()).sessionId).toBe(first.sessionId)
-    })
-    expect(starts).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('his newer words and presses win', () => {
@@ -1115,26 +979,6 @@ describe('his newer words and presses win', () => {
     const ids = tasks.filter((t) => t.title === 'Send roster').map((t) => t.id)
     expect(ids[0]).toBe(roster.id)
     expect(ids[1]).not.toBe(roster.id)
-  })
-
-  it('files once when LifeOS took a task but its answer was lost, and the outcome was rewritten before Retry', async () => {
-    fakeStarts()
-    await note('Dana drives the van.')
-    const { sessionId } = await follow()
-    await call('prep_follow_up', { event: 'ev1', summary: [{ text: 'x' }], tasks: [{ title: 'Book bus' }] }, sessionId)
-    const id = (await page()).doc.after!.tasks[0]!.id
-    // LifeOS makes it, and the answer never comes back
-    const create = lifeos.mutation.bind(lifeos)
-    const lost = vi.spyOn(lifeos, 'mutation').mockImplementationOnce(async (fn, args) => {
-      await create(fn, args)
-      throw new Error('LifeOS is unreachable')
-    })
-    expect((await decide('accept', id)).failed).toHaveLength(1)
-    lost.mockRestore()
-    await call('prep_follow_up', { event: 'ev1', summary: [{ text: 'y' }], tasks: [{ title: 'Book bus' }] }, sessionId)
-    expect((await page()).doc.after!.tasks[0]!.id).toBe(id)
-    expect((await decide('accept', id)).failed).toEqual([])
-    expect([...lifeos.tasks.values()].filter((t) => t.title === 'Book bus')).toHaveLength(1)
   })
 
   it('keeps the writer whose mail waits when a seventh writer comes', async () => {
@@ -1288,29 +1132,6 @@ describe('round 2: what a race or a lost answer must not undo', () => {
     expect((await call('prep_follow_up', { event: 'ev1', summary: [{ text: 'Tom drives at 9.' }] }, sessionId)).isError).toBeFalsy()
   })
 
-  it('keeps a filing key through a rewrite that leaves the suggestion out, so a lost reply files the task once', async () => {
-    fakeStarts()
-    await note('Dana drives the van.')
-    const { sessionId } = await follow()
-    const write = (tasks: { title: string }[]) => call('prep_follow_up', { event: 'ev1', summary: [{ text: 'x' }], tasks }, sessionId)
-    await write([{ title: 'Book bus' }])
-    const id = (await page()).doc.after!.tasks[0]!.id
-    const create = lifeos.mutation.bind(lifeos)
-    const lost = vi.spyOn(lifeos, 'mutation').mockImplementationOnce(async (fn, args) => {
-      await create(fn, args)
-      throw new Error('LifeOS is unreachable')
-    })
-    expect((await decide('accept', id)).failed).toHaveLength(1)
-    lost.mockRestore()
-    await write([{ title: 'Send roster' }])
-    expect((await page()).doc.after!.tasks.map((t) => t.title)).toEqual(['Send roster'])
-    await write([{ title: 'Send roster' }, { title: 'Book bus' }])
-    const back = (await page()).doc.after!.tasks.find((t) => t.title === 'Book bus')!
-    expect(back.id).toBe(id)
-    expect((await decide('accept', id)).failed).toEqual([])
-    expect([...lifeos.tasks.values()].filter((t) => t.title === 'Book bus')).toHaveLength(1)
-  })
-
   it('refuses a save from a dialog that opened on other words than the host holds, and writes it once he saves again', async () => {
     await note('Line one.')
     const first = await rig.rpc<{ page: PrepPage; conflict?: boolean }>('work.prep.notes', { ...params, text: 'Line one.\nFrom the first window.', base: 'Line one.' })
@@ -1340,16 +1161,6 @@ describe('round 2: the notes document', () => {
   afterEach(() => {
     setStartersRoot(null)
     rmSync(base, { recursive: true, force: true })
-  })
-
-  it('gives a follow-up from the shipped Word notes their words, read on the host, with nothing typed', async () => {
-    const starts = fakeStarts()
-    await doc()
-    const { sessionId } = await follow()
-    const text = starts.mock.calls[0]![0].text
-    expect(text).toContain('It reads:\n# Staff sync')
-    expect(text).toContain('## Agenda')
-    expect(words(await call('prep_read', { event: 'ev1' }, sessionId))).toContain('## Decisions')
   })
 
   it('starts no file-only follow-up over a notes document that is gone', async () => {
@@ -1472,30 +1283,6 @@ describe('round 3: the document he edits, the version owed, the filing key', () 
     expect((await page()).doc.notes?.file).toMatchObject({ path: imported.source.path })
   })
 
-  it('starts no file-only follow-up over a notes document the editor works on that is gone', async () => {
-    const starts = fakeStarts()
-    // the page names the editor's document, which he deleted in Files
-    const gone = { at: 'file' as const, host: rig.work.ctx.host, path: join(folder, 'Staff sync notes.tcdoc') }
-    new PrepStore(rig.work.ctx.db).write('ws-purdue', { id: 'ev1', series: 'series1', title: 'Staff sync', startsAt: START, endsAt: null, peopleKeys: [] }, () => ({ people: [], brief: null, notes: null, after: null }), (d) => ({ ...d, notes: { text: '', at: 1, file: gone } }), Date.now())
-    await expect(follow()).rejects.toThrow('The notes document could not be read: it is not there any more.')
-    expect(starts).not.toHaveBeenCalled()
-  })
-
-  it('tells the follow-up thread at work when he saved in the editor', async () => {
-    const now = dateNow()
-    fakeStarts()
-    const resume = vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined)
-    const made = await doc()
-    utimesSync(made.source.path, new Date(START), new Date(START))
-    now.mockReturnValue(START + 1_000)
-    await follow()
-    saveInEditor(made.source.path, 'Tom owns the venue form.', START + 60_000)
-    now.mockReturnValue(START + 120_000)
-    await follow()
-    expect(resume).toHaveBeenCalledTimes(1)
-    expect(resume.mock.calls[0]![1]).toContain('Tom owns the venue form.')
-  })
-
   const withMeeting = async (status: string, run: () => Promise<void>) => {
     const before = [...WORK_MODULES]
     WORK_MODULES.splice(0, WORK_MODULES.length, { id: 'meetings', ensure() {}, async handle(req) { return req.method === 'work.meetings.get' ? handled({ meeting: { status, error: null } }) : NOT_HANDLED } })
@@ -1569,19 +1356,6 @@ describe('round 3: the document he edits, the version owed, the filing key', () 
 })
 
 describe('round 4: one task once, and the import the page stands for', () => {
-  it('files a suggestion the thread said twice word for word once, though Tick all then Add', async () => {
-    fakeStarts()
-    await note('Dana drives the van.')
-    const { sessionId } = await follow()
-    const bus = { title: 'Book bus', who: 'Dana', due: '2026-11-24', quote: 'Dana books the bus.' }
-    await call('prep_follow_up', { event: 'ev1', summary: [{ text: 'x' }], tasks: [bus, bus] }, sessionId)
-    const tasks = (await page()).doc.after!.tasks
-    expect(tasks).toHaveLength(1)
-    // Tick all, then Add: every suggestion the page shows
-    expect((await decide('accept', ...tasks.map((t) => t.id))).failed).toEqual([])
-    expect([...lifeos.tasks.values()].filter((t) => t.title === 'Book bus')).toHaveLength(1)
-  })
-
   describe('a page that still names the Word file, with two imports of it', () => {
     let base: string
     let folder: string

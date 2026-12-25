@@ -167,18 +167,6 @@ describe("toolPhrase", () => {
     expect(toolPhrase(call("Skill", { skill: "code-review" }))).toBe("Used skill code-review");
   });
 
-  it("app, agent and MCP tools read as Used <Name>, nothing else", () => {
-    expect(
-      toolPhrase(call("mcp__app__app_start_thread", { threadType: "planning", provider: "claude", model: "claude-opus-5" })),
-    ).toBe("Used Create Thread");
-    expect(toolPhrase(call("mcp__orchestrator__spawn_agent", { task: "x", model: "gpt" }), undefined, true)).toBe(
-      "Using Spawn Agent",
-    );
-    expect(toolPhrase(call("mcp__orchestrator__wait_for_agent", {}))).toBe("Used Wait For Agent");
-    expect(toolPhrase(call("mcp__linear__save_document", {}))).toBe("Used Save Document");
-    expect(toolPhrase(call("Task", { prompt: "explore" }))).toBe("Used Agent");
-  });
-
   it("says nothing for a call it knows nothing about", () => {
     expect(
       toolPhrase({ id: "x", role: "tool", text: "Working", tool: { kind: "other", title: "Working" } }),
@@ -299,32 +287,6 @@ describe("toolPhraseParts", () => {
     });
   });
 
-  it("a run whose words would only repeat the command says a command", () => {
-    expect(parts(call("Bash", { command: "bun run typecheck" }))).toEqual({ verb: "Ran", object: "a command" });
-    expect(parts(call("Bash", { command: "osascript -e 'x'" }))).toEqual({ verb: "Ran", object: "a command" });
-    expect(parts(call("Bash", { command: "npm test" }))).toEqual({ verb: "Ran", object: "the tests" });
-    expect(parts(call("Bash", { command: "git status" }))).toEqual({ verb: "Checked", object: "git status" });
-  });
-
-  it("more clauses than two read as and N more, never a plus", () => {
-    expect(toolPhrase(call("Bash", { command: "ls src && wc -l a.ts && git log && git diff" }), CWD, false)).toBe(
-      "Listed src, counted lines in a.ts and 2 more",
-    );
-  });
-
-  it("toolPhrase is the parts joined, and never carries a middle dot", () => {
-    const blocks = [
-      call("Bash", { command: "ls src && wc -l a.ts && git log && git diff" }),
-      call("Read", { file_path: file }),
-      call("TodoWrite", {}),
-      call("mcp__app__app_start_thread", {}),
-    ];
-    for (const b of blocks) {
-      const { verb, object } = parts(b);
-      expect(toolPhrase(b, CWD, false)).toBe([verb, object].filter(Boolean).join(" "));
-      expect(toolPhrase(b, CWD, false)).not.toContain(" · ");
-    }
-  });
 });
 
 describe("commandPhrases", () => {

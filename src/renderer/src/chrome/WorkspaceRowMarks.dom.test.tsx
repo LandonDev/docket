@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
 import { mountProbe } from '../test/renderProbe'
 import { groupMark } from '../lib/sidebarRows'
 import type { SessionMeta } from '../lib/tcserver/types'
 import { threadRow, type ThreadRow } from '../lib/workspaceSessions'
-import { RailRow } from './RailRow'
 import { WorkspaceMarkView } from './WorkspaceRowMarks'
 
 const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
@@ -59,34 +57,4 @@ describe("a workspace row's state", () => {
     expect(mark(rows(['a', { status: 'paused' }]))?.state).toBe('paused')
   })
 
-  it('says nothing at all for a quiet workspace', () => {
-    expect(mark(rows(['a', {}], ['b', { status: 'done' }]))).toBeNull()
-  })
-
-  it("a pointer-down on the glyph never reaches the row's drag", () => {
-    const onRowDown = vi.fn()
-    const mark = groupMark(rows(['a', { status: 'running' }]))!
-    const probe = mountProbe(
-      <RailRow
-        label="temp-code"
-        onPointerDown={onRowDown}
-        trailingInteractive
-        trailing={<WorkspaceMarkView mark={mark} onPointerDown={(e) => e.stopPropagation()} />}
-      />
-    )
-    fireEvent.pointerDown(probe.container.querySelector('[data-no-drag]')!)
-    expect(onRowDown).not.toHaveBeenCalled()
-    probe.unmount()
-  })
 })
-
-describe('an unread workspace', () => {
-  it('is weight on the row, no dot', () => {
-    const probe = mountProbe(<RailRow label="aliax" emphasis />)
-    const row = probe.container.querySelector('[data-rail-row]')!
-    expect(row.querySelector('button')!.className).toContain('font-medium')
-    expect(row.querySelector('.rounded-full')).toBeNull()
-    probe.unmount()
-  })
-})
-

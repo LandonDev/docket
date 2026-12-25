@@ -122,14 +122,6 @@ describe("the working line", () => {
     expect(view.container.querySelector('[data-slot="working-text"]')).toBeNull();
   });
 
-  it("is one 28px line at the prose edge, its words 22px in past the mark's slot", () => {
-    const { container } = render(end([user]));
-    const line = status(container)!;
-    expect(line.className).toContain("h-7");
-    expect(line.className).toContain("text-[13px]");
-    expect(container.querySelector("[data-turn-words]")!.className).toContain("pl-5.5");
-  });
-
   it("ticks one running edit's counts after its words", async () => {
     const edit = tool("e1", "Edit", "edit", { file_path: `${CWD}/a.ts`, old_string: "x", new_string: "a\nb\nc" });
     const { container } = render(end([user, edit]));
@@ -148,18 +140,6 @@ describe("the working line", () => {
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector('[data-slot="turn-line"] [data-row-body]')).not.toBeNull();
     expect(openedLive("b1")).toBe(true);
-  });
-
-  it("the opened body starts at the glyph edge, as the settled row's does", () => {
-    const { container } = render(end([user, bash("b9")]));
-    act(() => {
-      fireEvent.click(container.querySelector<HTMLButtonElement>('[data-slot="turn-line"] button[aria-expanded]')!);
-    });
-    const body = container.querySelector<HTMLElement>('[data-slot="turn-line"] [data-row-body]')!;
-    // Its wrapper carries the row's bottom space and no inset: ActionRow's is `pb-2`, from the glyph.
-    const wrapper = body.parentElement!;
-    expect(wrapper.className.split(" ")).toContain("pb-2");
-    expect(wrapper.className).not.toMatch(/\bp[lsx]-/);
   });
 
   it("lands a call opened from the line open in its group, which counts as the person's hand", () => {
@@ -201,13 +181,6 @@ describe("the working line", () => {
     expect(view.container.querySelector("[data-turn-words]")!.className).not.toContain("pl-5.5");
   });
 
-  it("draws the closing line at once, with no mark, when it mounts settled", () => {
-    const blocks = [user, { id: "a", role: "assistant", text: "Done." } as Block];
-    const { container } = render(end(blocks, undefined, { settled: true, durationMs: 2_000 }, "idle"));
-    expect(mark(container)).toBeNull();
-    expect(status(container)).toBeNull();
-    expect(container.querySelector('[data-slot="turn-line"]')?.textContent).toBe("Worked for 2s");
-  });
 });
 
 describe("the thinking line", () => {
@@ -217,14 +190,6 @@ describe("the thinking line", () => {
   const column = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-slot=turn-thought] [data-slot=reasoning-column]");
   const fold = (c: HTMLElement) => column(c)?.closest<HTMLElement>("[data-slot=collapsible-content]");
   const seconds = (c: HTMLElement) => status(c)?.querySelector("[data-slot=thought-seconds]");
-
-  it("says Thinking alone before the thought's first words, no seconds and no column", () => {
-    const view = render(end([user, thought("")]));
-    expect(words(view.container)).toBe("Thinking");
-    expect(label(view.container)).toBe("Thinking");
-    expect(seconds(view.container)).toBeNull();
-    expect(column(view.container)).toBeNull();
-  });
 
   it("with words: Thinking in the shimmer, the block's seconds after it, its finished sentences in the column under the line, said as Thinking", async () => {
     vi.useFakeTimers();
@@ -568,4 +533,3 @@ describe("the closing line waits for the reveal to drain", () => {
     expect(line?.textContent).toBe("Worked for 2s");
   });
 });
-

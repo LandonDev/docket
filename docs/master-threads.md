@@ -1719,7 +1719,7 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   (/council, /sol-loop)" rule (lane E1) or a later `<master-rules>`, else
   the brief. No code of its own: the line is the child's digest `state` and
   one `status-update` row per post (proof:
-  src/main/server/reviewStatus.test.ts). The board's End review and land
+  src/main/server/postStatus.test.ts). The board's End review and land
   order reads the line's start (`inReview`, master/boardOrders.ts: "In
   review", and "Review round" for a thread that began before the change).
 - **Needs you.** `needs_you` (a master tool, Claude and the codex bridge's

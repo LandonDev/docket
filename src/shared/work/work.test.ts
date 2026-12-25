@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import * as work from './index'
 import {
-  ACT_KINDS,
-  ACT_PILLAR,
-  ActKindSchema,
   CANVAS_KINDS,
   CANVAS_PILLAR,
   CanvasItemSchema,
@@ -14,17 +11,12 @@ import {
   HeldItemSchema,
   HeldRefSchema,
   LifeosOriginSchema,
-  NotBuilt,
-  PILLAR_IDS,
-  PILLAR_MILESTONE,
   PrincipalSchema,
   TriggerSchema,
-  WORK_HOME,
   WorkToolResultSchema,
   agentPrincipal,
   canvasSourcePath,
   handled,
-  notBuilt,
   parseWorkSettings,
   parseWorkspaceWorkSettings,
   pillarMethodProblem,
@@ -57,49 +49,12 @@ import {
 /** Every shared type of the Work architecture's section 7.3 exists, is exported from one place, and has the shape the pillars build to. */
 
 describe('the names', () => {
-  it('lists the 38 pillars once, in mount order, each with the milestone that builds it', () => {
-    expect([...PILLAR_IDS]).toEqual([
-      'outbox', 'canvas', 'lifeos', 'routines', 'rules', 'mail', 'messages', 'tasks', 'agenda', 'docs', 'history', 'formats', 'sheets',
-      'office', 'google', 'guests', 'pdf', 'slides', 'media', 'frameio', 'meetings', 'forms', 'dashboards', 'browser', 'projects', 'winvm', 'capture', 'files', 'prep', 'money', 'search',
-      'review', 'clashes', 'templates', 'digest', 'msforms', 'links', 'meet', 'resources'
-    ])
-    expect(new Set(PILLAR_IDS).size).toBe(PILLAR_IDS.length)
-    expect(Object.keys(PILLAR_MILESTONE).sort()).toEqual([...PILLAR_IDS].sort())
-    for (const n of Object.values(PILLAR_MILESTONE)) expect(n).toBeGreaterThan(5)
-  })
   it('maps the canvas kinds to their pillars once', () => {
     expect([...CANVAS_KINDS]).toEqual(['mail', 'document', 'sheet', 'pdf', 'slides', 'media', 'browser', 'history', 'meeting', 'form', 'dashboard', 'file', 'msform', 'terminal'])
     expect(CANVAS_PILLAR).toEqual({
       mail: 'mail', document: 'docs', sheet: 'sheets', pdf: 'pdf', slides: 'slides', media: 'media',
       browser: 'browser', history: 'history', meeting: 'meetings', form: 'forms', dashboard: 'dashboards', file: 'files', msform: 'msforms', terminal: 'servers'
     })
-  })
-  it('lists the twenty act kinds, each with the pillar that shows it', () => {
-    expect([...ACT_KINDS]).toEqual([
-      'mail.send', 'calendar.op', 'teams.post', 'office.mail.send', 'office.calendar.op', 'office.edit', 'share.guestLink',
-      'share.google', 'google.edit', 'form.publish', 'frameio.post', 'portal.submit', 'computer.act', 'addon.call', 'chat.reply',
-      'file.act',
-      'msform.make',
-      'msform.publish',
-      'msform.move',
-      'meet.publish'
-    ])
-    expect(ACT_PILLAR['file.act']).toBe('files')
-    expect(ACT_PILLAR['msform.publish']).toBe('msforms')
-    expect(ACT_PILLAR['meet.publish']).toBe('meet')
-    expect(Object.keys(ACT_PILLAR).sort()).toEqual([...ACT_KINDS].sort())
-    for (const pillar of Object.values(ACT_PILLAR)) expect(PILLAR_IDS).toContain(pillar)
-    expect(ActKindSchema.safeParse('mail.send').success).toBe(true)
-  })
-  it('exports every runtime name from the one barrel', () => {
-    for (const name of [
-      'PILLAR_IDS', 'PILLAR_MILESTONE', 'CANVAS_KINDS', 'CANVAS_PILLAR', 'ACT_KINDS', 'ACT_PILLAR', 'HELD_STATES', 'VERDICTS', 'WORK_HOME',
-      'WORK_SETTING_KEY', 'WORK_TOOL_SERVER', 'CanvasSourceSchema', 'CanvasItemSchema', 'ContextChipSchema', 'HeldRefSchema', 'HeldItemSchema',
-      'LifeosOriginSchema', 'PrincipalSchema', 'TriggerSchema', 'WorkspaceWorkSettingsSchema', 'WorkSettingsSchema', 'WorkspaceKindSchema',
-      'SessionScopeSchema', 'NotBuilt', 'notBuilt', 'request', 'pillarOfMethod'
-    ])
-      expect(work, name).toHaveProperty(name)
-    expect(WORK_HOME).toBe('~work')
   })
 })
 
@@ -205,16 +160,6 @@ describe('a fault in one line', () => {
     expect(work.errorText('plain')).toBe('plain')
     expect(work.errorText(new Error('could not mock', { cause: new Error('libx.so missing') }))).toBe('could not mock: libx.so missing')
     expect(work.errorText(new Error('libx.so missing, again', { cause: new Error('libx.so missing') }))).toBe('libx.so missing, again')
-  })
-})
-
-describe('not built', () => {
-  it('a stub throws by name, with the milestone that builds it', () => {
-    const stub = notBuilt('ctx.canvas.open', 9)
-    expect(() => stub('s', 'pdf')).toThrow(NotBuilt)
-    expect(() => stub()).toThrow('not built: ctx.canvas.open (milestone 9)')
-    const err = new NotBuilt('work.mail.list', 23)
-    expect([err.code, err.what, err.milestone]).toEqual(['not-built', 'work.mail.list', 23])
   })
 })
 

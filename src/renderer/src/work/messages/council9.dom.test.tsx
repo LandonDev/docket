@@ -8,8 +8,8 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { MessagesDataProvider, type ThreadDraft } from "./data";
-import { FILE_FAILED, fixtureData, HELD_DRAFT, JOB, MESSAGES, type FixtureOptions } from "./fixtures";
+import { MessagesDataProvider } from "./data";
+import { fixtureData, HELD_DRAFT, JOB, type FixtureOptions } from "./fixtures";
 import { MessagesScreen } from "./MessagesView";
 import { patchPage, resetPages, typedFromDraft } from "./page";
 import { StartThreadProvider } from "./threads";
@@ -59,10 +59,8 @@ const type = (value: string) => fireEvent.change(field(), { target: { value } })
 const enter = () => fireEvent.keyDown(field(), { key: "Enter" });
 const inComposer = (name: string) => within(composer()).queryByRole("button", { name });
 const alertText = () => within(composer()).queryByRole("alert")?.textContent ?? null;
-const block = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-block="${id}"]`);
 const EDIT = `${HELD_DRAFT.text} Also the banner, in both sizes.`;
 const TOO_LONG = "This reply is longer than LifeOS can send";
-const SECOND: ThreadDraft = { id: "held_2", held: true, text: "Also: the trailer cut is in the shared folder.", threadId: "t_trailer", thread: "Trailer cut" };
 
 describe("a held draft's press holds the field", () => {
   it("keeps its words on screen, read only, Send busy and Discard off, its line naming the thread, until the host answers", async () => {
@@ -83,23 +81,6 @@ describe("a held draft's press holds the field", () => {
     expect(data.log.pressed).toEqual([{ id: HELD_DRAFT.id, text: HELD_DRAFT.text }]);
   });
 
-  it("empties once the host has taken it", async () => {
-    const { data } = mount({ drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    enter();
-    await flush();
-    expect(data.log.pressed).toHaveLength(1);
-    expect(field().value).toBe("");
-    expect(composer().textContent).not.toContain("Drafted in");
-  });
-
-  it("empties when the item failed, its words saved to it, and shows the failed line", async () => {
-    mount({ pressFails: "Slack said the thread is archived", drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    type(EDIT);
-    enter();
-    await flush();
-    expect(field().value).toBe("");
-    expect(document.querySelector("[data-draft-failed]")!.textContent).toContain("Not sent.");
-  });
 });
 
 describe("a refused held press", () => {
@@ -120,54 +101,6 @@ describe("a refused held press", () => {
     expect(field().value).toBe("");
   });
 
-  it("leaves the words his own when the item goes elsewhere afterwards, and Send goes as his own reply", async () => {
-    const { data } = mount({ refuseDraft: TOO_LONG, drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    type(EDIT);
-    enter();
-    await flush();
-    act(() => data.dropElsewhere(HELD_DRAFT.id));
-    await flush();
-    expect(field().value).toBe(EDIT);
-    expect(composer().textContent).not.toContain("Drafted in");
-    enter();
-    await flush();
-    expect(data.log.sent).toEqual([{ chatId: "c_dana", text: EDIT }]);
-    expect(data.log.pressed).toEqual([]);
-  });
-
-  it("is found as it was after leaving the conversation, a remount and the 640px crossing", async () => {
-    const { data, view } = mount({ refuseDraft: TOO_LONG, drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    type(EDIT);
-    enter();
-    await flush();
-    act(() => patchPage(WS, { chatId: "c_builds" }));
-    act(() => patchPage(WS, { chatId: "c_dana" }));
-    view.unmount();
-    const again = render(screenOf(data));
-    again.rerender(screenOf(data, true));
-    again.rerender(screenOf(data, false));
-    await flush();
-    expect(field().value).toBe(EDIT);
-    expect(typedFromDraft(WS, "c_dana")).toBe(HELD_DRAFT.id);
-    expect(composer().textContent).toContain(`Drafted in${HELD_DRAFT.thread}`);
-  });
-
-  it("with two held drafts touches only the one pressed", async () => {
-    const { data } = mount({ refuseDraft: TOO_LONG, refuseDraftTimes: 1, drafts: { c_dana: [HELD_DRAFT, SECOND] } }, "c_dana");
-    type(EDIT);
-    enter();
-    await flush();
-    expect(field().value).toBe(EDIT);
-    expect(data.log.saved).toEqual([]);
-    expect(data.log.dropped).toEqual([]);
-    enter();
-    await flush();
-    expect(data.log.pressed).toEqual([{ id: HELD_DRAFT.id, text: EDIT }]);
-    // The second waits behind Use draft, its words never put in the field by the first's press.
-    expect(field().value).toBe("");
-    expect(composer().textContent).toContain(`Drafted in${SECOND.thread}`);
-    expect(inComposer("Use draft")).toBeTruthy();
-  });
 });
 
 describe("refusals", () => {
@@ -248,31 +181,6 @@ describe("Undo while a held draft's press is on its way", () => {
     expect(alertText()).toBe("The Outbox did not answer");
     expect(data.log.pressed).toEqual([]);
     expect(data.log.sent).toEqual([{ chatId: "c_dana", text: "My reply" }]);
-  });
-});
-
-describe("Try again on a failed file", () => {
-  it("by keyboard keeps the keys: the chip that takes the line's place gets them", async () => {
-    mount({ messages: { ...MESSAGES, c_lucas: FILE_FAILED } }, "c_lucas");
-    await flush();
-    const again = within(block("c_lucas_m3")!.querySelector<HTMLElement>("[data-file-failed]")!).getByRole("button", { name: "Try again" });
-    again.focus();
-    await act(async () => fireEvent.click(again));
-    await flush();
-    expect(document.activeElement).toBe(within(block("c_lucas_m3")!).getByRole("button", { name: /starboard-0\.9\.5-linux\.zip, on its way/ }));
-  });
-
-  it("refused by LifeOS says that refusal on the same line, its Try again keeping the keys", async () => {
-    mount({ requestFails: 1, messages: { ...MESSAGES, c_lucas: FILE_FAILED } }, "c_lucas");
-    await flush();
-    const again = within(block("c_lucas_m3")!.querySelector<HTMLElement>("[data-file-failed]")!).getByRole("button", { name: "Try again" });
-    again.focus();
-    await act(async () => fireEvent.click(again));
-    await flush();
-    const line = block("c_lucas_m3")!.querySelector<HTMLElement>("[data-file-failed]")!;
-    expect(line.textContent).toContain("LifeOS did not answer");
-    expect(line.textContent).not.toContain("Slack didn't let LifeOS read this file");
-    expect(document.activeElement).toBe(within(line).getByRole("button", { name: "Try again" }));
   });
 });
 

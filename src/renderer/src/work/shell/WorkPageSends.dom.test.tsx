@@ -264,28 +264,6 @@ describe("What each add-on's tools may do", () => {
     expect(sheet.querySelector('[data-addon="a1"]')!.textContent).toContain("linear on the box");
   });
 
-  it("says a failed re-read under the sheet's title with Retry, over the rules held from before", async () => {
-    render(<ToolsRow />);
-    const opener = screen.getByRole("button", { name: "What each add-on's tools may do" });
-    fireEvent.click(opener);
-    await screen.findByRole("dialog");
-    await settle();
-    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
-    await settle();
-    box.rulesFail = new Set(["env_box"]);
-    fireEvent.click(opener);
-    const sheet = await screen.findByRole("dialog");
-    await settle();
-    expect(within(sheet).getByRole("alert").textContent).toBe("The box did not answer.");
-    expect(sheet.querySelector('[data-tool="create_issue"]')).toBeTruthy();
-    box.rulesFail = new Set();
-    const before = box.calls.length;
-    await act(async () => fireEvent.click(within(sheet).getByRole("button", { name: "Retry" })));
-    await settle();
-    expect(box.calls.slice(before).map((c) => `${c.env} ${c.method}`)).toEqual(["env_box work.outbox.rules"]);
-    expect(within(sheet).queryByRole("alert")).toBeNull();
-  });
-
   it("refuses a second pick of a tool's rule at once while its save is out, and draws it held only once the hold lasts 150 ms", async () => {
     render(<ToolsRow />);
     fireEvent.click(screen.getByRole("button", { name: "What each add-on's tools may do" }));

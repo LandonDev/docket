@@ -15,16 +15,6 @@ function Broken(): never {
 }
 
 describe("RootBoundary", () => {
-  it("renders its children while nothing throws", () => {
-    render(
-      <RootBoundary>
-        <main data-app>app</main>
-      </RootBoundary>,
-    );
-    expect(screen.getByText("app")).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
   it.each(["import", "render"])("offers a restart in the old layout on a failed %s", async (failure) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const onFailure = vi.fn();

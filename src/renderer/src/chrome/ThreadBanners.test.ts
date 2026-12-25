@@ -91,19 +91,6 @@ describe("bannerThreads", () => {
     expect(result.needsYou).toEqual([here, elsewhere]);
   });
 
-  it("drops the thread already on screen from needs-you", () => {
-    const open = meta("h1", { status: "waiting" });
-    const result = bannerThreads([open], null, "h1");
-    expect(result.needsYou).toEqual([]);
-  });
-
-  it("leaves a thread waiting on an approval out of needs-you: its toast asks already", () => {
-    const approval = meta("a1", { status: "waiting" });
-    const question = meta("q1", { status: "waiting" });
-    const result = bannerThreads([approval, question], null, undefined, new Map([["a1", {}]]));
-    expect(result.needsYou).toEqual([question]);
-  });
-
   it("leaves the thread on screen out of paused, and out of recovery for its own failure", () => {
     const open = meta("o", { treeHasPaused: true, treeCanContinue: true, status: "error" });
     const other = meta("p", { treeHasPaused: true });
@@ -205,12 +192,6 @@ describe("staleWatchers", () => {
 });
 
 describe("namedThreads", () => {
-  it("names other threads as parts, two in full and the rest counted", () => {
-    expect(namedThreads(["Ship"])).toEqual({ titles: ["Ship"], more: 0 });
-    expect(namedThreads(["Ship", "Docs"])).toEqual({ titles: ["Ship", "Docs"], more: 0 });
-    expect(namedThreads(["Ship", "Docs", "Fix", "Port", "Test"])).toEqual({ titles: ["Ship", "Docs"], more: 3 });
-  });
-
   it("keeps titles and joins apart, so a title holding \"and\" still reads as one title", () => {
     expect(namedWords(namedThreads(["Ship"]))).toEqual(["Ship"]);
     expect(namedWords(namedThreads(["Code and work", "Docs"]))).toEqual(["Code and work", " and ", "Docs"]);

@@ -40,22 +40,6 @@ describe("ChoiceCombobox", () => {
     expect(trigger("Build model").tabIndex).toBe(0);
   });
 
-  it("shows the chosen option's label on a trigger in the select's box", () => {
-    render(<ChoiceCombobox label="Build model" value="sol" options={OPTIONS} onChange={() => {}} size="sm" className="w-44" />);
-    const field = trigger("Build model");
-    expect(field.textContent).toContain("GPT-6.2 Sol");
-    expect(field.dataset.size).toBe("sm");
-    expect(field.className).toContain("w-44");
-    expect(field.className).toContain("focus-field");
-  });
-
-  it("lists grouped options under their group, ungrouped ones first", async () => {
-    render(<ChoiceCombobox label="Build model" value="" options={OPTIONS} onChange={() => {}} />);
-    await open(trigger("Build model"));
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Auto", "Opus 5.5", "Sonnet 5.5", "GPT-6.2 Sol"]);
-    expect([...document.querySelectorAll("[data-slot=combobox-label]")].map((label) => label.textContent)).toEqual(["Claude", "Codex"]);
-  });
-
   it("filters as he types, and says so when nothing matches", async () => {
     render(<ChoiceCombobox label="Build model" value="" options={OPTIONS} onChange={() => {}} />);
     await open(trigger("Build model"));

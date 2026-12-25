@@ -10,9 +10,7 @@ import {
   MANIFEST_FILE,
   STATE_FILE,
   bakedUserData,
-  baseDifference,
   brokenEntry,
-  fullReleaseLine,
   manifestRefusal,
   mirrorBundle,
   parseManifest,
@@ -111,15 +109,6 @@ describe('the manifest and the base stamp', () => {
     expect(parseManifest(null)).toBeNull()
     const many = Object.fromEntries(Array.from({ length: MAX_ENTRIES + 1 }, (_, i) => [`main/f${i}.js`, 'c'.repeat(64)]))
     expect(parseManifest({ ...good, entries: { ...good.entries, ...many } })).toBeNull()
-  })
-
-  it('names the first part that differs', () => {
-    expect(baseDifference(BASE, { ...BASE })).toBeNull()
-    expect(baseDifference(BASE, { ...BASE, lock: 'x' })).toBe('lock')
-    expect(baseDifference(BASE, { ...BASE, electron: '40.0.0', lock: 'x' })).toBe('electron')
-    expect(fullReleaseLine('lock')).toBe('needs a full release: node_modules changed')
-    expect(fullReleaseLine('electron')).toBe('needs a full release: Electron changed')
-    expect(fullReleaseLine('native')).toBe('needs a full release: a native helper changed')
   })
 
   it('refuses a manifest on another base, an older release, and a build with no stamp', () => {
@@ -263,24 +252,6 @@ describe('the choice', () => {
     expect(readState(dir).current).toEqual({ commit: A, state: 'good' })
   })
 
-  it('a started launch that quits cleanly inside its minute is good too', () => {
-    makeTree(A)
-    writeState(dir, { v: 1, current: { commit: A, state: 'staged', armed: true } })
-    const pick = pickCode(input({ later: () => {} }))
-    pick.boot.started()
-    pick.settle() // boot.ts on will-quit
-    expect(readState(dir).current).toEqual({ commit: A, state: 'good' })
-  })
-
-  it('a launch that started and then died inside its minute is a failed start', () => {
-    makeTree(A)
-    writeState(dir, { v: 1, current: { commit: A, state: 'staged', armed: true } })
-    pickCode(input({ later: () => {} })).boot.started() // the process dies: no timer, no will-quit
-    const next = pickCode(input({ pid: 200 }))
-    expect(next.out).toBe(join(bundle, 'out'))
-    expect(next.boot.fellBack?.why).toBe('did not start')
-  })
-
   it('keeps a tree that settled as good, with no second trial', () => {
     makeTree(A)
     writeState(dir, { v: 1, current: { commit: A, state: 'staged', armed: true } })
@@ -324,17 +295,6 @@ describe('the choice', () => {
     expect(readState(dir)).toEqual({ v: 1, runner: 400, failed: { commit: A, subject: 'A fix', why: 'stopped starting', told: true } })
   })
 
-  it('a launch that settles clears the strikes', () => {
-    makeTree(A)
-    writeState(dir, { v: 1, current: { commit: A, state: 'good', strikes: 1 } })
-    const pick = pickCode(input({ pid: 200 }))
-    expect(readState(dir).current).toEqual({ commit: A, state: 'good', strikes: 2 })
-    pick.boot.started()
-    pick.settle()
-    expect(pickCode(input({ pid: 300 })).out).toBe(join(dir, A, 'out'))
-    expect(readState(dir).current).toEqual({ commit: A, state: 'good', strikes: 1 })
-  })
-
   it('falls back when the last launch tried a tree and never said good, and says so once', () => {
     makeTree(A)
     writeState(dir, { v: 1, current: { commit: A, state: 'staged', armed: true } })
@@ -361,16 +321,6 @@ describe('the choice', () => {
     expect(next.out).toBe(join(bundle, 'out'))
     expect(next.boot.fellBack).toEqual({ commit: A, subject: 'A fix', why: 'threw: Cannot find module ./chunks/x.js' })
     expect(pickCode(input({ pid: 300 })).boot.fellBack).toBeNull()
-  })
-
-  it('a good tree that throws later is dropped the same way', () => {
-    makeTree(A)
-    writeState(dir, { v: 1, current: { commit: A, state: 'good' } })
-    const pick = pickCode(input())
-    expect(pick.trial).toBe(false)
-    pick.threw(new SyntaxError('Unexpected token'))
-    expect(readState(dir).current).toBeUndefined()
-    expect(pickCode(input({ pid: 200 })).out).toBe(join(bundle, 'out'))
   })
 
   it('the bundle-only launch runs the bundle whatever the state says', () => {

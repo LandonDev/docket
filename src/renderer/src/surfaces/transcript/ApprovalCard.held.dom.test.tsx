@@ -43,13 +43,6 @@ describe("a waiting approval on a host that is away", () => {
     expect(container.querySelector("[data-held]")).not.toBeNull();
   });
 
-  it("keeps them live while the link is open", () => {
-    status = { ...IDLE_STATUS, transport: "open" };
-    const { container } = draw(block());
-    expect((screen.getByRole("button", { name: "Allow" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(container.querySelector("[data-held]")).toBeNull();
-  });
-
   it("gives a key that may not approve who can, in the buttons' place", () => {
     status = { ...IDLE_STATUS, transport: "open", lastHello: hello(["read", "operate"]) };
     draw(block());

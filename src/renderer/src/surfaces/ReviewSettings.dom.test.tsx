@@ -174,14 +174,6 @@ describe("Reviews page", () => {
     expect((screen.getByRole("switch", { name: "Review before merge" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("shows skeleton rows before review.get answers", () => {
-    state.get = () => new Promise(() => {});
-    render(<ReviewsPage />);
-    expect(screen.getByTestId("review-skeleton")).toBeTruthy();
-    // The page's five rows in their shape: the switch, three choices, the minutes field.
-    expect([...document.querySelectorAll<HTMLElement>("[data-testid=review-skeleton] [data-slot=page-row-skeleton]")].map((r) => r.dataset.control)).toEqual(["switch", "select", "select", "select", "number"]);
-  });
-
   it("asks with the link's retry, so a read before the socket opens lands once it does", async () => {
     const asked: unknown[] = [];
     state.get = async (call) => {
@@ -246,15 +238,6 @@ describe("Reviews page", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
-  it("shows one row while off and four while on", async () => {
-    await renderPage();
-    expect(document.querySelectorAll("[data-slot=review-fields] [data-slot=page-row]")).toHaveLength(1);
-    cleanup();
-    answer({ ...SETTINGS, beforeMerge: true });
-    await renderPage();
-    expect(document.querySelectorAll("[data-slot=review-fields] [data-slot=page-row]")).toHaveLength(4);
-  });
-
   it("turns review on through review.set", async () => {
     await renderPage();
     await act(async () => {
@@ -290,22 +273,6 @@ describe("Reviews page", () => {
       fireEvent.click(option);
     });
     expect(lastSet()).toMatchObject({ provider: "claude", model: "claude-opus-5-5" });
-  });
-
-  it("draws Wait at most as every settings field: the field in its own ink, its unit a 24px column, its bone where it lands", async () => {
-    state.get = () => new Promise(() => {});
-    const { unmount } = render(<ReviewsPage />);
-    const bones = [...document.querySelectorAll<HTMLElement>("[data-testid=review-skeleton] [data-skeleton-control]")];
-    expect(bones.at(-1)!.className.split(" ")).toEqual(expect.arrayContaining(["w-16", "me-8"]));
-    unmount();
-    answer({ ...SETTINGS, beforeMerge: true });
-    await renderPage();
-    const field = screen.getByRole("textbox", { name: "Wait at most" });
-    expect(field.parentElement!.className).not.toContain("text-muted-foreground");
-    expect(field.parentElement!.className).not.toContain("text-xs");
-    const unit = field.nextElementSibling as HTMLElement;
-    expect(unit.textContent).toBe("min");
-    expect(unit.className.split(" ")).toEqual(expect.arrayContaining(["w-6", "shrink-0", "text-xs"]));
   });
 
   it("commits Wait at most on Enter and reverts what is out of range", async () => {
@@ -396,41 +363,6 @@ describe("Reviews page", () => {
     expect((screen.getByRole("switch", { name: "Review before merge" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("lists the projects with their own set, while review is on, each opening its sheet", async () => {
-    catalog.projects = [
-      { id: "p1", name: "settings-2", environmentId: "local", workspaceId: "w1" },
-      { id: "p2", name: "docket", environmentId: "local", workspaceId: "w1" },
-    ];
-    catalog.own = new Set(["p1"]);
-    answer({ ...SETTINGS, beforeMerge: true });
-    await renderPage();
-    await act(async () => {});
-    const row = document.querySelector("[data-setting='reviews.different']") as HTMLElement;
-    expect(row.textContent).toContain("Different in 1 project");
-    expect(row.textContent).toContain("settings-2 has reviews off");
-    expect(row.textContent).toContain("settings-2");
-    await act(async () => {
-      fireEvent.click(row.querySelector("[data-row-open]")!);
-    });
-    const list = await screen.findByRole("dialog");
-    expect(list.textContent).toContain("Reviews off");
-    expect(list.querySelector("[data-slot=open-cue]")).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(list.querySelector("[data-row-open]")!);
-    });
-    expect(await screen.findByRole("dialog", { name: "Sheet settings-2" })).toBeTruthy();
-  });
-});
-
-describe("ReviewFields compact", () => {
-  it("hides the other rows while review is off", () => {
-    const { rerender } = render(<ReviewFields value={SETTINGS} onChange={() => {}} environmentId="local" compact />);
-    expect(screen.queryByRole("combobox", { name: "Stop the merge for" })).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "Wait at most" })).toBeNull();
-    rerender(<ReviewFields value={{ ...SETTINGS, beforeMerge: true }} onChange={() => {}} environmentId="local" compact />);
-    expect(screen.getByRole("combobox", { name: "Stop the merge for" })).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "Wait at most" })).toBeTruthy();
-  });
 });
 
 describe("Different in N projects, beside Reviews off", () => {

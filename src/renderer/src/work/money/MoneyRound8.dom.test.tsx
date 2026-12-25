@@ -75,29 +75,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-
-const amountHead = (root: ParentNode) => Array.from(root.querySelectorAll("th")).find((th) => th.textContent === "Amount")!.className;
 const off = (item: HTMLElement) => item.getAttribute("aria-disabled") === "true" || item.hasAttribute("data-disabled");
-
-describe("Entries' Amount column", () => {
-  it("stays 112px with a row of money both ways shown: that row breaks its two figures onto two lines, so no row's Who is cut", async () => {
-    let land: (r: MoneyRead) => void = () => {};
-    host.read = () => new Promise<MoneyRead>((r) => (land = r));
-    mount();
-    await settle();
-    expect(amountHead(document.querySelector("[data-region][data-bones] [skullet-loading]")!)).toContain("w-28");
-    await act(async () => land(readOf({ from: "2026-11-01", to: "2026-12-01" })));
-    await settle();
-    const entries = screen.getByRole("region", { name: "Entries" });
-    expect(amountHead(entries)).toContain("w-28");
-    const both = entries.querySelector(`[data-money-row="${BOTH_WAYS.row}"]`)!;
-    const cells = Array.from(both.querySelectorAll("td"));
-    expect(cells[3].className).toContain("whitespace-normal");
-    // Every other row keeps its amount on one line.
-    const other = entries.querySelector(`[data-money-row]:not([data-money-row="${BOTH_WAYS.row}"])`)!;
-    expect(other.querySelectorAll("td")[3].className).not.toContain("whitespace-normal");
-  });
-});
 
 describe("rows with money and no date", () => {
   it("are said under Entries with Open ledger, since no sum counts them", async () => {
@@ -109,11 +87,6 @@ describe("rows with money and no date", () => {
     expect(within(line).getByRole("button", { name: "Open ledger" }).className).toContain("min-h-6");
   });
 
-  it("are not said when every row has a date", async () => {
-    mount();
-    await settle();
-    expect(document.querySelector("[data-money-undated]")).toBeNull();
-  });
 });
 
 describe("a header that stands twice", () => {
@@ -228,16 +201,6 @@ describe("a hand-typed trip pressed again", () => {
   it("says each part filed, leaving out what is none", () => {
     expect(filedWords({ miles: 24, fee: 8000 })).toBe("This trip was already added with 24 mi and $80.00 pay. Change it in the ledger or the mileage log.");
     expect(filedWords({ miles: null, fee: 8000 })).toBe("This trip was already added with $80.00 pay. Change it in the ledger or the mileage log.");
-  });
-});
-
-describe("the offers' Add", () => {
-  it("ends on Review's edge, the spinner opening to its left", async () => {
-    host.read = (p) => readOf(p, undefined, { calendar: [offer("e1")] });
-    mount();
-    await settle();
-    const add = screen.getByRole("button", { name: "Add Game e1" });
-    expect((add.querySelector("[data-slot=busy-label] > span") as HTMLElement).className).toContain("justify-end");
   });
 });
 

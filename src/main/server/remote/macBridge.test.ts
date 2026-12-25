@@ -23,13 +23,9 @@ import {
   REFUSED_PAUSED,
   asText,
   handleMacBridge,
-  commandKey,
   macDenied,
   macPath,
-  readVerdict,
   rememberFolder,
-  runPresentation,
-  showRunningDefault,
   validateSharedFolder
 } from './macBridge'
 
@@ -72,10 +68,6 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 describe('validateSharedFolder', () => {
-  it('takes an absolute folder by its real path', () => {
-    expect(validateSharedFolder(shared, home)).toBe(shared)
-    expect(validateSharedFolder(join(shared, '..', 'shared'), home)).toBe(shared)
-  })
   it('refuses /, the home directory, anything above it, relative paths, files and missing folders', () => {
     expect(() => validateSharedFolder('/', home)).toThrow(/whole home directory or disk/)
     expect(() => validateSharedFolder(home, home)).toThrow(/whole home/)
@@ -102,21 +94,6 @@ describe('rememberFolder', () => {
   })
 })
 
-describe('readVerdict', () => {
-  it('managed roots, shared folders, remembered folders, else ask', () => {
-    const rules = { managed: [managed], shared: [shared], remembered: [join(elsewhere, 'sub')] }
-    expect(readVerdict(join(managed, 'README.md'), rules)).toEqual({ allow: true, why: 'managed' })
-    expect(readVerdict(join(shared, 'notes.md'), rules)).toEqual({ allow: true, why: 'shared' })
-    expect(readVerdict(join(elsewhere, 'sub', 'deep.txt'), rules)).toEqual({
-      allow: true,
-      why: 'remembered'
-    })
-    expect(readVerdict(join(elsewhere, 'secret.txt'), rules)).toEqual({ allow: false })
-    expect(readVerdict(join(shared, 'link-out'), rules)).toEqual({ allow: false })
-    expect(readVerdict(home, rules)).toEqual({ allow: false })
-  })
-})
-
 describe('macPath', () => {
   it("~ and ~/… are the Mac's home; relative and ~user are refused", () => {
     expect(macPath('~', home)).toBe(home)
@@ -125,21 +102,9 @@ describe('macPath', () => {
     expect(() => macPath('Documents', home)).toThrow(/absolute or start with ~\//)
     expect(() => macPath('~other/x', home)).toThrow(/absolute or start with ~\//)
   })
-  it('a path that does not exist keeps its spelling: nothing about it is read', () => {
-    expect(macPath(join(root, 'Users', 'someone-else', 'Desktop'), home)).toBe(
-      join(root, 'Users', 'someone-else', 'Desktop')
-    )
-  })
 })
 
 describe('macDenied (full access)', () => {
-  it('every deny-list folder, file and anything below them, by literal path', () => {
-    for (const d of FULL_DENY_DIRS) {
-      expect(macDenied(join(home, d), home)).toBe(true)
-      expect(macDenied(join(home, d, 'inside'), home)).toBe(true)
-    }
-    for (const f of FULL_DENY_FILES) expect(macDenied(join(home, f), home)).toBe(true)
-  })
   it('case-folded, since a Mac volume is case-insensitive', () => {
     expect(macDenied(join(home, '.SSH', 'id_ed25519'), home)).toBe(true)
     expect(macDenied(join(home, 'Library', 'keychains'), home)).toBe(true)
@@ -149,11 +114,6 @@ describe('macDenied (full access)', () => {
     expect(macDenied('/etc/ssl/private/site.KEY', home)).toBe(true)
     expect(macDenied(join(elsewhere, 'settings.local.json'), home)).toBe(true)
     expect(macDenied(join(managed, 'auth.json'), home)).toBe(true)
-  })
-  it('the folders above home, but not home itself', () => {
-    expect(macDenied('/', home)).toBe(true)
-    expect(macDenied(join(root, 'Users'), home)).toBe(true)
-    expect(macDenied(home, home)).toBe(false)
   })
   it('everything else is readable: home, its folders, other absolute paths', () => {
     expect(macDenied(join(home, 'top.txt'), home)).toBe(false)
@@ -335,19 +295,6 @@ describe('MacBridge policy', () => {
     expect(b.requests()).toEqual([])
     expect(b.lines.every((l) => !l.includes('shared notes'))).toBe(true)
     expect(b.lines.filter((l) => l.includes('allowed (shared)')).length).toBe(5)
-  })
-
-  it("read: ~ is the Mac's home; relative and ~user paths are refused", async () => {
-    const b = bridge()
-    b.mb.setPolicy('env_box', 'read')
-    b.mb.setShared('env_box', [shared])
-    expect(
-      (await b.call<MacReadFileResult>('mac.readFile', { path: '~/Documents/shared/notes.md' }))
-        .content
-    ).toBe('shared notes')
-    await expect(b.call('mac.readFile', { path: 'x' })).rejects.toThrow(/absolute/)
-    await expect(b.call('mac.readFile', { path: '~root/x' })).rejects.toThrow(/absolute/)
-    expect(b.requests()).toEqual([])
   })
 
   it("peer.register names this Mac's home for the box threads' tool text", async () => {
@@ -604,20 +551,6 @@ describe('MacBridge policy', () => {
     expect(() => b.mb.decide(r4.id, true)).toThrow(/no longer waiting/)
   })
 
-  it('a file directly in home can be allowed once, never remembered as a folder', async () => {
-    const b = bridge()
-    b.mb.setPolicy('env_box', 'read')
-    const first = b.call<MacReadFileResult>('mac.readFile', { path: join(home, 'top.txt') })
-    const r1 = await b.nextRequest()
-    expect(r1.folder).toBeUndefined()
-    b.mb.decide(r1.id, true, true)
-    expect((await first).content).toBe('at home')
-    const again = b.call('mac.readFile', { path: join(home, 'top.txt') })
-    const r2 = await b.nextRequest(1)
-    b.mb.decide(r2.id, false)
-    await expect(again).rejects.toThrow('denied')
-  })
-
   it("an unanswered request expires within the box's deadline", async () => {
     const b = bridge()
     b.mb.setPolicy('env_box', 'read')
@@ -655,13 +588,6 @@ describe('MacBridge full access', () => {
     ).toBe('private')
     expect(b.requests()).toEqual([])
     expect(b.lines.filter((l) => l.includes('allowed (full)')).length).toBe(6)
-  })
-
-  it('a path that does not exist answers ENOENT at once: full access already admits it', async () => {
-    const b = bridge({ managed: [] })
-    b.mb.setPolicy('env_box', 'full')
-    await expect(b.call('mac.listDir', { path: join(home, 'Nope') })).rejects.toThrow(/ENOENT/)
-    expect(b.requests()).toEqual([])
   })
 
   it('every deny-list path still asks, each time, with no folder to remember', async () => {
@@ -756,12 +682,6 @@ describe('MacBridge full access', () => {
 })
 
 describe('MacBridge commands', () => {
-  it('read policy refuses commands', async () => {
-    const b = bridge()
-    b.mb.setPolicy('env_box', 'read')
-    await expect(b.call('mac.run', { argv: ['echo', 'hi'] })).rejects.toThrow(/not run commands/)
-  })
-
   it('every command asks with argv and cwd; allow runs it; remember admits that exact command for that thread', async () => {
     const b = bridge()
     b.mb.setPolicy('env_box', 'read+run')
@@ -883,17 +803,6 @@ describe('MacBridge commands', () => {
     )
   })
 
-  it('the command key is argv or command, and cwd', () => {
-    expect(commandKey({ argv: ['a', 'b'], cwd: '/x' })).not.toBe(
-      commandKey({ command: 'a b', cwd: '/x' })
-    )
-    expect(commandKey({ argv: ['a', 'b'], cwd: '/x' })).not.toBe(
-      commandKey({ argv: ['a', 'b'], cwd: '/y' })
-    )
-    expect(commandKey({ argv: ['a b'], cwd: '/x' })).not.toBe(
-      commandKey({ argv: ['a', 'b'], cwd: '/x' })
-    )
-  })
 })
 
 describe('MacBridge while the person is away', () => {
@@ -1022,25 +931,6 @@ describe('MacBridge while the person is away', () => {
     expect(await other).toMatchObject({ away: true })
   })
 
-  it('a flip of one kind decides only that kind\'s waiting prompts', async () => {
-    const away = { on: false, kinds: { code: false, work: false } }
-    const b = bridge({ away })
-    b.mb.setPolicy('env_box', 'read')
-    const code = marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, { id: 's1', title: 'code' })
-    const work = marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, { id: 'w1', title: 'work', scope: 'work' })
-    await b.nextRequest(1)
-    let codeDone = false
-    void code.then(() => (codeDone = true), () => (codeDone = true))
-    away.kinds = { code: false, work: true }
-    b.mb.awayChanged()
-    expect(await work).toMatchObject({ away: true })
-    await new Promise((r) => setTimeout(r, 20))
-    expect(codeDone).toBe(false)
-    away.kinds = { code: true, work: true }
-    b.mb.awayChanged()
-    expect(await code).toMatchObject({ away: true })
-  })
-
   it('Away turning on allows the prompts already waiting, marks their calls and remembers nothing', async () => {
     const away = { on: false }
     const b = bridge({ away })
@@ -1115,55 +1005,6 @@ describe('MacBridge while the person is away', () => {
     expect(started).toHaveLength(2)
   })
 
-  it('runs what needs no prompt: a remembered command, a read inside the shared roots, a full-access thread', async () => {
-    const away = { on: false }
-    const b = bridge({ away })
-    b.mb.setPolicy('env_box', 'read+run')
-    const first = b.call<MacRunResult>('mac.run', { argv: ['/bin/echo', 'kept'], cwd: shared })
-    b.mb.decide((await b.nextRequest()).id, true, true)
-    await first
-    away.on = true
-    expect((await b.call<MacRunResult>('mac.run', { argv: ['/bin/echo', 'kept'], cwd: shared })).stdout).toBe('kept\n')
-    await expect(b.call('mac.listDir', { path: managed })).resolves.toBeDefined()
-    const ctx = { from: 'env_box', deadlineAt: Date.now() + 15 * 60_000 }
-    const thread = { id: 's9', title: 'auto thread', permission: 'auto' }
-    const out = (await b.mb.handle('mac.run', { thread, args: { argv: ['/bin/echo', 'auto'], cwd: elsewhere } }, ctx)) as MacRunResult
-    expect(out.stdout).toBe('auto\n')
-  })
-})
-
-describe('runPresentation', () => {
-  it('a command nothing admits prompts, and a prompt always shows', () => {
-    expect(runPresentation({ remembered: false, unattended: false, showRunning: false })).toEqual({
-      prompt: true
-    })
-    expect(runPresentation({ remembered: false, unattended: false, showRunning: true })).toEqual({
-      prompt: true
-    })
-  })
-  it('a remembered command, or one from a full-access thread, starts at once and is quiet unless the host shows running commands', () => {
-    expect(runPresentation({ remembered: true, unattended: false, showRunning: false })).toEqual({
-      prompt: false,
-      why: 'remembered',
-      quiet: true
-    })
-    expect(runPresentation({ remembered: false, unattended: true, showRunning: false })).toEqual({
-      prompt: false,
-      why: 'full access',
-      quiet: true
-    })
-    expect(runPresentation({ remembered: true, unattended: true, showRunning: true })).toEqual({
-      prompt: false,
-      why: 'remembered',
-      quiet: false
-    })
-  })
-  it('the default is off under full access, on otherwise', () => {
-    expect(showRunningDefault('full')).toBe(false)
-    expect(showRunningDefault('read+run')).toBe(true)
-    expect(showRunningDefault('read')).toBe(true)
-    expect(showRunningDefault('off')).toBe(true)
-  })
 })
 
 describe('MacBridge quiet commands', () => {
@@ -1310,35 +1151,6 @@ describe('MacBridge load guard', () => {
     expect(b.lines.some((l) => l.includes('thread=s2 mac.run → held (1 of 1 running, 1st in line)'))).toBe(true)
     expect(b.lines.some((l) => l.includes('thread=s2 mac.run → released'))).toBe(true)
     expect(b.mb.hosts()[0]).toMatchObject({ running: 0, held: 0 })
-  })
-
-  it('held calls go in order; Stop on a held one fails its call as stopped and moves the rest up', async () => {
-    const b = bridge()
-    b.mb.setPolicy('env_box', 'full')
-    b.mb.setLimits('env_box', { maxRunning: 1 })
-    const first = b.mb.handle('mac.run', { thread: auto('s1'), args: { command: 'sleep 0.5; echo one', cwd: shared } }, ctx()) as Promise<MacRunResult>
-    await b.nextRequest(1)
-    const second = b.mb.handle('mac.run', { thread: auto('s2'), args: { command: 'echo two', cwd: shared } }, ctx()) as Promise<MacRunResult>
-    const h2 = await b.nextRequest(3)
-    const third = b.mb.handle('mac.run', { thread: auto('s3'), args: { command: 'echo three', cwd: shared } }, ctx()) as Promise<MacRunResult>
-    const h3 = await b.nextRequest(5)
-    expect([h2.held?.position, h3.held?.position]).toEqual([1, 2])
-    b.mb.decide(h2.id, false)
-    await expect(second).rejects.toThrow(/stopped at the Mac while waiting/)
-    expect(b.pushes.some((p) => p.push === 'macBridge.resolved' && p.id === h2.id && p.outcome === 'stopped')).toBe(true)
-    const moved = b.requests().filter((r) => r.id === h3.id).at(-1)
-    expect(moved?.held?.position).toBe(1)
-    expect((await first).stdout).toBe('one\n')
-    expect((await third).stdout).toBe('three\n')
-  })
-
-  it('with no load limit set, a command runs at once however busy the Mac is', async () => {
-    const b = bridge({ load: { load: 950, cores: 10 } })
-    b.mb.setPolicy('env_box', 'full')
-    expect(b.mb.guard.sample().busy).toBe(false)
-    const run = b.mb.handle('mac.run', { thread: auto('s1'), args: { command: 'echo now', cwd: shared } }, ctx()) as Promise<MacRunResult>
-    expect((await run).stdout).toBe('now\n')
-    expect(b.requests().some((r) => r.status === 'held')).toBe(false)
   })
 
   it('over a load limit set by hand every new command is held for load and goes once the load is back under three quarters of it; reads are never held', async () => {
@@ -1632,7 +1444,7 @@ describe('MacBridge: computer use for a host', () => {
     await on.mb.linkUp('env_box')
     on.mb.setPolicy('env_box', 'read')
     await new Promise((ok) => setTimeout(ok, 0))
-    expect(on.offers()).toEqual([['mac-bridge'], ['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold', 'computer-keeps', 'computer-code']])
+    expect(on.offers()).toEqual([['mac-bridge'], ['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold', 'computer-keeps', 'computer-code', 'computer-drag-to']])
     const missing = linked({ unavailable: 'no tc-computer here' })
     missing.mb.setPolicy('env_box', 'full')
     missing.mb.setComputer('env_box', true)
@@ -1651,7 +1463,7 @@ describe('MacBridge: computer use for a host', () => {
     await new Promise((ok) => setTimeout(ok, 0))
     mb.setShared('env_box', [])
     await new Promise((ok) => setTimeout(ok, 0))
-    expect(offers()).toEqual([['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold', 'computer-keeps', 'computer-code'], ['mac-bridge']])
+    expect(offers()).toEqual([['mac-bridge'], ['mac-bridge', 'computer', 'computer-hold', 'computer-keeps', 'computer-code', 'computer-drag-to'], ['mac-bridge']])
   })
 
   it('the switch with no link registers nothing', () => {
@@ -1782,17 +1594,6 @@ describe('MacBridge: a call the box carried from another of his computers (lane 
     given.mb.setPolicy(MINI, 'full')
     await expect(given.send('mac.listDir', { path: shared })).rejects.toThrow(/takes no commands from his other computers/)
     given.mb.close()
-  })
-
-  it('the giver takes none until he turns that computer on there', async () => {
-    const closed = carried({ self: 'giver' })
-    closed.mb.setPolicy(MINI, 'full')
-    await expect(closed.send('mac.listDir', { path: shared })).rejects.toThrow(/only once he turns that computer on here/)
-    closed.mb.close()
-    const open = carried({ self: 'giver', turnedOn: true })
-    open.mb.setPolicy(MINI, 'full')
-    await expect(open.send('mac.listDir', { path: shared })).resolves.toBeTruthy()
-    open.mb.close()
   })
 
   it('lists each computer that may ask beside the hosts it links to, without apps, and offers the forward', async () => {

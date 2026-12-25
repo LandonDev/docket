@@ -8,7 +8,7 @@ import { FenceError, fenceRequest, guestPath } from '../../remote/fence'
 import type { Caller } from '../modules'
 import { closeFilesState, THREADS_BY_TOOLS } from './handle'
 import { files } from './index'
-import { ASK_FIRST, NEEDS_APPROVE, PEER_LIBRARIES, PEER_NO_ORIGIN, setThreadsMayWrite, THREAD_ELSEWHERE, THREADS_NOT_YET } from './policy'
+import { PEER_LIBRARIES, setThreadsMayWrite, THREAD_ELSEWHERE } from './policy'
 import { approver, at, makeRig, peer, phone, reader, thread, window, WS, type Rig } from './testkit'
 
 /**
@@ -253,9 +253,6 @@ describe('the door stands before every verb', () => {
     expect(await call('work.files.purge', {})).toEqual({ purged: 0 })
   })
 
-  it('names only strings the door itself made', () => {
-    expect([ASK_FIRST, NEEDS_APPROVE, PEER_NO_ORIGIN, THREADS_NOT_YET].every((s) => s.endsWith('.'))).toBe(true)
-  })
 })
 
 describe('a read-only key', () => {

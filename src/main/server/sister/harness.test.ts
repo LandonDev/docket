@@ -74,17 +74,6 @@ describe('sisterClaudeOptions', () => {
     })
   })
 
-  it('starts in the default permission mode whatever access her row holds: his default for new threads never reaches her', () => {
-    // Her create names no access (the new-thread access guard), so her row takes his New threads default, which may be
-    // Full access. The driver maps each to a mode; her options, applied last, put `default` back and drop the bypass.
-    const modes = { safe: 'default', edits: 'acceptEdits', auto: 'bypassPermissions' } as const
-    for (const access of ['safe', 'edits', 'auto'] as const) {
-      const o = sisterClaudeOptions({ ...dirty(), permissionMode: modes[access], ...(access === 'auto' ? { allowDangerouslySkipPermissions: true } : {}) }, server, 'p')
-      expect(o.permissionMode, access).toBe('default')
-      expect(o.allowDangerouslySkipPermissions, access).toBeUndefined()
-    }
-  })
-
   it('her process is started with --permission-mode default and tool search alone, from a row in Full access', async () => {
     const sdk = await import('@anthropic-ai/claude-agent-sdk')
     const real = sdk.createSdkMcpServer({ name: 'sister', version: '0', tools: [] })

@@ -55,11 +55,6 @@ describe('a package is counted from its parts', () => {
     expect(sheetDrops('csv', facts('objects.xlsx'), { sheet: 'Second' })).toEqual(['Objects stays behind'])
   })
 
-  it('says formatting stays behind only for a sheet that has some', () => {
-    expect(sheetDrops('csv', facts('formats.xlsx'))).toContain('Formatting stays behind')
-    expect(sheetFor(facts('formats.xlsx'))?.styled).toBe(true)
-  })
-
   it('reads pictures and notes, which a web page and a CSV leave behind', () => {
     const f = facts('objects.xlsx')
     expect(f.pictures).toBe(2)

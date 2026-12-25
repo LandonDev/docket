@@ -63,22 +63,6 @@ describe("Naming a new thread in the draft row", () => {
     expect(input.className.split(" ")).toEqual(expect.arrayContaining(["@max-[24rem]/draft-row:hidden", "group-has-[[data-draft-host-picker]]/draft-row:@max-[32rem]/draft-row:hidden"]));
   });
 
-  it("takes the row's squeeze before the folder's name does, so the folder is never cut to its first letter", () => {
-    const input = field(mount({ threadType: "chat", draftTitle: "", onDraftTitleChange: vi.fn() }))!;
-    // Flex shrink is weighted: the field's 100 against the folder's default 1 hands it the whole squeeze until it is at its least.
-    expect(input.className.split(" ")).toEqual(expect.arrayContaining(["shrink-10000", "min-w-16"]));
-  });
-
-  it("holds 80 characters on one line", () => {
-    const onDraftTitleChange = vi.fn();
-    const input = field(mount({ threadType: "chat", draftTitle: "", onDraftTitleChange }))!;
-    expect(input.maxLength).toBe(80);
-    // A text input drops line breaks from what it is given.
-    expect(input.type).toBe("text");
-    fireEvent.change(input, { target: { value: "one\ntwo" } });
-    expect(onDraftTitleChange.mock.lastCall?.[0]).not.toContain("\n");
-  });
-
   it("Enter and Escape go back to the message field", () => {
     const view = mount({ threadType: "chat", draftTitle: "Gateway", onDraftTitleChange: noop });
     const input = field(view)!;

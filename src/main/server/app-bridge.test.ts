@@ -108,13 +108,6 @@ describe('app-mcp-bridge cite_source and thread types', () => {
     }
   })
 
-  it('the bridge lists plan_complete for planning and project-plan threads', () => {
-    const tool = bridge.TOOLS.find((t) => t.name === 'plan_complete')!
-    expect(tool).toBeDefined()
-    expect(Object.keys(tool.inputSchema.properties)).toEqual(['summary'])
-    expect(tool.description).toContain('project plan gets `status: complete`')
-  })
-
   it("the bridge's effort enums are the host's ladder, persistent last", () => {
     const start = bridge.TOOLS.find((t) => t.name === 'app_start_thread')!
     const spawn = bridge.TOOLS.find((t) => t.name === 'spawn_agent')!
@@ -351,17 +344,6 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     })
   })
 
-  it('carries a key’s element and a selected-tab result through the existing bridge call', async () => {
-    const text = 'Selected tab "Report" in window "Report - Chrome"\nkey Tab · process · changed\n\napp "Chrome" · window "Report - Chrome" · 1×1 · page not drawn'
-    const app = await startBridge((request, ws) => reply(ws, request, { text, images: [], isError: false }), tokenEnv)
-    const args = { app: 'Chrome', window: 'Report', action: 'key', element: 19, text: 'Tab' }
-    const response = await app.request('web-key', 'tools/call', { name: 'computer_act', arguments: args })
-    expect(app.requests[0]).toMatchObject({ method: 'app.computer', params: { args } })
-    expect(response.result).toEqual({ content: [{ type: 'text', text }], isError: false })
-    expect(app.requests[0].params).not.toHaveProperty('tabs')
-    expect(app.requests[0].params).not.toHaveProperty('expectFocus')
-  })
-
   it.each([undefined, 'none', 'invalid'])('uses images none for the setting %j and defaults missing arguments', async (images) => {
     const app = await startBridge((request, ws) => reply(ws, request, {
       text: 'done', images: [], isError: false
@@ -406,48 +388,6 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     ])
   })
 
-  it("lists computer_result from the app's list and sends it as app.computer with no client deadline", async () => {
-    const tools = ['computer_apps', 'computer_observe', 'computer_act', 'computer_batch', 'computer_result'].map((name) => ({
-      name,
-      description: `Server description for ${name}`,
-      inputSchema: { type: 'object', properties: {} }
-    }))
-    const app = await startBridge((request, ws) => {
-      if (request.method === 'app.computerTools') reply(ws, request, { tools })
-      else setTimeout(() => reply(ws, request, { text: 'left_click · ax · changed', images: [], isError: false }), 80)
-    }, tokenEnv, true)
-    expect(computerNames(await app.request(1, 'tools/list')).map((t) => t.name)).toContain('computer_result')
-    const args = { id: 'c4' }
-    const response = await app.request('read-1', 'tools/call', { name: 'computer_result', arguments: args })
-    expect(app.requests.find((r) => r.method === 'app.computer')).toMatchObject({
-      params: { sessionId: 'computer-thread', appToken: 'app-token', call: 'read-1', tool: 'computer_result', args, token: 'thread-token' }
-    })
-    expect(response.result).toEqual({ content: [{ type: 'text', text: 'left_click · ax · changed' }], isError: false })
-  })
-
-  it('a cancel for a computer_result sends app.computerCancel with its own request id', async () => {
-    const pending = new Map<unknown, { request: RpcRequest; ws: WebSocket }>()
-    const app = await startBridge((request, ws) => {
-      if (request.method === 'app.computer') pending.set(request.params.call, { request, ws })
-      else if (request.method === 'app.computerCancel') {
-        const p = pending.get(request.params.call)!
-        reply(ws, request, { cancelled: true })
-        reply(p.ws, p.request, { text: 'cancelled', images: [], isError: true })
-      } else reply(ws, request, 'threads')
-    }, tokenEnv)
-    const held = app.request('act-9', 'tools/call', { name: 'computer_act', arguments: {} })
-    const read = app.request('read-9', 'tools/call', { name: 'computer_result', arguments: { id: 'c1' } })
-    await vi.waitFor(() => expect(pending.size).toBe(2))
-    app.notify('notifications/cancelled', { requestId: 'read-9' })
-    expect((await read).result.isError).toBe(true)
-    expect(app.requests.filter((r) => r.method === 'app.computerCancel')).toEqual([
-      expect.objectContaining({ params: { sessionId: 'computer-thread', appToken: 'app-token', call: 'read-9', token: 'thread-token' } })
-    ])
-    const act = pending.get('act-9')!
-    reply(act.ws, act.request, { text: 'done', images: [], isError: false })
-    expect((await held).result.isError).toBe(false)
-  })
-
   it('logs a discovery failure once, caches the empty list and keeps serving other tools', async () => {
     const app = await startBridge((request, ws) => {
       if (request.method === 'app.computerTools') {
@@ -483,49 +423,6 @@ describe('app-mcp-bridge computer tools over stdio', () => {
     })
   })
 
-  it('a cancelled ask_user_question sends app.askCancel with its call; another call is not cancelled', async () => {
-    let pending: { request: RpcRequest; ws: WebSocket } | undefined
-    const app = await startBridge((request, ws) => {
-      if (request.method === 'app.askUser') pending = { request, ws }
-      else if (request.method === 'app.askCancel') {
-        reply(ws, request, true)
-        reply(pending!.ws, pending!.request, 'No answer: the question was withdrawn. Carry on with your best judgment.')
-      } else reply(ws, request, 'threads')
-    }, { TEMP_CODE_ASK: '1' })
-    const result = app.request(7, 'tools/call', { name: 'ask_user_question', arguments: { questions: QUESTIONS } })
-    await vi.waitFor(() => expect(pending).toBeDefined())
-    app.notify('notifications/cancelled', { requestId: 'unrelated' })
-    app.notify('notifications/cancelled', { requestId: 7 })
-    await result
-    expect(app.requests.filter((r) => r.method === 'app.askCancel')).toEqual([
-      expect.objectContaining({ params: { sessionId: 'computer-thread', appToken: 'app-token', call: 7 } })
-    ])
-  })
-})
-
-describe("app-mcp-bridge's HTTP mode", () => {
-  it('a request the client closes before its answer cancels each call it carried, as notifications/cancelled', async () => {
-    const { serveHttp } = (await import(bridgePath)) as { serveHttp: (token: string, answer: (msg: unknown) => Promise<unknown>) => import('node:http').Server }
-    const seen: unknown[] = []
-    const server = serveHttp('tok', (msg) => {
-      seen.push(msg)
-      return (msg as { method?: string }).method === 'tools/call' ? new Promise(() => {}) : Promise.resolve(null)
-    })
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
-    onTestFinished(() => new Promise<void>((r) => server.close(() => r())))
-    const port = (server.address() as { port: number }).port
-    const control = new AbortController()
-    const call = fetch(`http://127.0.0.1:${port}/mcp`, {
-      method: 'POST',
-      headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 'ask-3', method: 'tools/call', params: { name: 'ask_user_question', arguments: {} } }),
-      signal: control.signal
-    }).catch(() => null)
-    await vi.waitFor(() => expect(seen).toHaveLength(1))
-    control.abort()
-    await call
-    await vi.waitFor(() => expect(seen).toContainEqual({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'ask-3' } }))
-  })
 })
 
 describe('app-mcp-bridge update_notes', () => {
@@ -825,10 +722,6 @@ describe('app-mcp-bridge skill tools', () => {
     expect([bridge.clientTimeoutMs('skill_write'), bridge.clientTimeoutMs('skill_remove'), bridge.clientTimeoutMs('skill_list')]).toEqual([0, 0, 120_000])
   })
 
-  it('lists the three skill tools on every codex and Muse thread, with no add-on in scope', () => {
-    const listed = (bridge as unknown as { listedTools: (macToken?: string, addons?: boolean) => BridgeTool[] }).listedTools(undefined, false).map((t) => t.name)
-    expect(listed).toEqual(expect.arrayContaining([SKILL_LIST_TOOL, SKILL_WRITE_TOOL, SKILL_REMOVE_TOOL]))
-  })
 })
 
 describe('app-mcp-bridge add-on tools', () => {

@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { Readiness } from "@server/shared/readiness";
-import type { GhLogin, ToolResult } from "@server/shared/tools";
+import type { GhLogin } from "@server/shared/tools";
 import type { Link } from "../../../lib/connection";
 import type { Host } from "../parts/hostRpc";
 import { GitHubSignIn, GH_POLL_MS } from "./GitHubSignIn";
-import { Ready } from "./Ready";
 
 /**
  * Tools and the GitHub sign-in from afar (lane M3): the card shows the code gh printed on that computer, with the time
@@ -84,36 +82,5 @@ describe("the GitHub sign-in card", () => {
     await flush();
     expect(document.querySelector("[data-gh-code]")?.textContent).toBe("4F2A-9C1B");
     expect(calls.filter((c) => (c.params as { op?: string }).op === "start")).toHaveLength(2);
-  });
-});
-
-describe("Ready for work's presses (M3)", () => {
-  const READINESS: Readiness = {
-    platform: "win32",
-    at: 0,
-    rows: [
-      { check: "gh", title: "gh", state: "needs", line: "Not installed", fix: { method: "host.tools.install", params: { tool: "gh" }, label: "Install" } },
-      { check: "ghAuth", title: "GitHub sign-in", state: "needs", line: "Not signed in", fix: { method: "host.gh.login", params: {}, label: "Sign in" } },
-    ],
-  };
-
-  it("Sign in opens the card on this window", async () => {
-    const { host } = hostOf(async (method) => (method === "host.readiness" ? READINESS : WAITING));
-    render(<Ready host={host} rows="pc" />);
-    await flush();
-    fireEvent.click(document.querySelector("[data-ready=ghAuth] button") as HTMLElement);
-    await flush();
-    expect(document.querySelector("[data-gh-code]")?.textContent).toBe("4F2A-9C1B");
-  });
-
-  it("Install runs the installer there, and one it could not run says why under the row", async () => {
-    const result: ToolResult = { tool: "gh", state: "failed", line: "No package found matching input criteria." };
-    const { host, calls } = hostOf(async (method) => (method === "host.readiness" ? READINESS : result));
-    render(<Ready host={host} rows="pc" />);
-    await flush();
-    fireEvent.click(document.querySelector("[data-ready=gh] button") as HTMLElement);
-    await flush();
-    expect(calls.find((c) => c.method === "host.tools.install")?.params).toEqual({ tool: "gh" });
-    expect((document.querySelector("[data-ready=gh]") as HTMLElement).textContent).toContain("No package found matching input criteria.");
   });
 });

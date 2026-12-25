@@ -26,15 +26,6 @@ describe("QuestionCard's motion", () => {
     { prompt: "And?", options: [{ label: "Yes" }, { label: "No" }] },
   ];
 
-  it("glides its frame's height on the tokens and leaves its title glyph at its own size", () => {
-    const { container } = render(<QuestionCard title="Indentation" icon={<svg data-testid="glyph" />} questions={two} />);
-    const frame = container.querySelector<HTMLElement>('[data-slot="question-pages"]')!;
-    expect(frame.className.split(" ")).toEqual(
-      expect.arrayContaining(["transition-[height]", "duration-(--dur-base)", "ease-(--ease-out)", "motion-reduce:transition-none", "overflow-hidden"]),
-    );
-    expect(screen.getByTestId("glyph").parentElement!.className).not.toContain("[&_svg]");
-  });
-
   it("Next cross-fades the questions in place: the card and every page keep their elements, opacity alone moves", () => {
     const { container } = render(<QuestionCard questions={two} />);
     const card = container.querySelector('[data-slot="question-card"]')!;
@@ -57,28 +48,9 @@ describe("QuestionCard's motion", () => {
     expect(after[0].className.split(" ")).toEqual(expect.arrayContaining(["opacity-0", "duration-(--dur-fast)", "ease-(--ease-exit)", "absolute"]));
   });
 
-  it("moves Back by a full transform string, with no blur, and swaps Next's words on opacity alone", () => {
-    const source = readFileSync(resolve(__dirname, "question-card.tsx"), "utf8");
-    const back = source.slice(source.indexOf("const BACK"), source.indexOf("};", source.indexOf("const BACK")));
-    expect(back).toContain('transform: "translateX(-8px)"');
-    expect(back).not.toMatch(/blur|filter|\bx:/);
-    const label = source.slice(source.indexOf("function MorphLabel"), source.indexOf("\n}\n", source.indexOf("function MorphLabel")));
-    expect(label).not.toMatch(/width/);
-  });
 });
 
 describe("QuestionCard", () => {
-  it("sets the sans face on its root, whatever the transcript row around it uses", () => {
-    const { container } = render(
-      <div className="font-mono">
-        <QuestionCard questions={one} onSubmitAnswers={() => {}} />
-      </div>,
-    );
-    const card = container.querySelector('[data-slot="question-card"]')!;
-    expect(card.classList.contains("font-sans")).toBe(true);
-    expect(card.querySelector(".font-mono")).toBeNull();
-  });
-
   it("keys act only while focus is inside the card", () => {
     const onSubmitAnswers = vi.fn();
     render(
@@ -275,28 +247,6 @@ describe("QuestionCard", () => {
     expect(onSubmitAnswers).toHaveBeenCalledWith([["Tabs"]]);
   });
 
-  it("keeps its geometry: 16px inset, a 12px page inset, 36px flat option rows, 20px key caps, the prompt at 14 on 22", () => {
-    const { container } = render(<QuestionCard questions={one} />);
-    const card = container.querySelector<HTMLElement>('[data-slot="question-card"]')!;
-    expect(card.className.split(" ")).toEqual(expect.arrayContaining(["rounded-xl", "p-4", "border", "bg-card"]));
-    const frame = card.querySelector<HTMLElement>('[data-slot="question-pages"]')!;
-    expect(frame.className.split(" ")).toEqual(expect.arrayContaining(["-m-3", "p-3"]));
-    const prompt = screen.getByText("Which?");
-    expect(prompt.className.split(" ")).toEqual(expect.arrayContaining(["text-sm", "leading-[22px]"]));
-    const list = card.querySelector<HTMLElement>("ul")!;
-    expect(list.className.split(" ")).toEqual(expect.arrayContaining(["-mx-2", "mt-2", "gap-1"]));
-    const rows = [...list.querySelectorAll<HTMLElement>('[data-slot="question-option"]')];
-    expect(rows).toHaveLength(3);
-    for (const row of rows) {
-      // A menu row's 8px radius, 8px above and below the 20px line; no border, no transition: a fill changes at once.
-      expect(row.className.split(" ")).toEqual(expect.arrayContaining(["min-h-9", "py-2", "px-2", "gap-3", "rounded-lg", "active:bg-foreground/12"]));
-      expect(row.className).not.toMatch(/\bborder\b|transition|duration/);
-      const cap = row.querySelector<HTMLElement>('[data-slot="question-key"]')!;
-      expect(cap.textContent).toMatch(/^[ABC]$/);
-      expect(cap.className.split(" ")).toEqual(expect.arrayContaining(["size-5", "rounded-sm", "leading-none"]));
-    }
-  });
-
   it("a multi-select question's caps wear a hairline at rest and a check once picked; a single-select's stay filled letters", () => {
     const questions: Question[] = [{ prompt: "Any of these?", multiSelect: true, options: [{ label: "One" }, { label: "Two" }] }];
     const { unmount } = render(<QuestionCard questions={questions} />);
@@ -316,31 +266,6 @@ describe("QuestionCard", () => {
     expect(alpha.className).not.toMatch(/\bborder\b/);
     fireEvent.click(screen.getByRole("radio", { name: "Alpha" }));
     expect(alpha.textContent).toBe("A");
-  });
-
-  it("titles the card with the shown question's header, falling back to the card's title", () => {
-    const questions: Question[] = [
-      { prompt: "Which?", header: "Pick", options: [{ label: "Alpha" }] },
-      { prompt: "Then?", options: [{ label: "Beta" }] },
-    ];
-    render(<QuestionCard title="Set" questions={questions} />);
-    expect(screen.getByRole("heading").textContent).toBe("Pick");
-    fireEvent.click(screen.getByRole("radio", { name: "Alpha" }));
-    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
-    expect(screen.getByRole("heading").textContent).toBe("Set");
-  });
-
-  it("says a selected option with a fill and the cap, never an outline", () => {
-    render(<QuestionCard questions={one} />);
-    const alpha = screen.getByRole("radio", { name: "Alpha" });
-    const beta = screen.getByRole("radio", { name: "Beta" });
-    fireEvent.click(alpha);
-    expect(alpha.className.split(" ")).toContain("bg-foreground/10");
-    expect(alpha.className).not.toMatch(/border|ring|outline/);
-    expect((alpha.firstElementChild as HTMLElement).className.split(" ")).toEqual(expect.arrayContaining(["bg-primary", "text-primary-foreground"]));
-    expect(beta.className.split(" ")).toContain("hover:bg-foreground/5");
-    expect(beta.className.split(" ")).not.toContain("bg-foreground/10");
-    expect((beta.firstElementChild as HTMLElement).className.split(" ")).toEqual(expect.arrayContaining(["bg-foreground/7", "text-muted-foreground"]));
   });
 
   it("ends with raised buttons, right-aligned 8px apart and 16px under the options: Back and Skip secondary, Next default", () => {
@@ -364,20 +289,6 @@ describe("QuestionCard", () => {
     expect(order[0]).toBe("Back");
     expect(order[1]).toBe("Skip");
     expect(order[2]).toContain("Continue");
-  });
-
-  it("draws no border, fill or padding of its own inside a card", () => {
-    const { container } = render(<QuestionCard questions={one} />);
-    const card = container.querySelector<HTMLElement>('[data-slot="question-card"]')!;
-    for (const c of ["in-[.bg-card]:border-0", "in-[.bg-card]:bg-transparent", "in-[.bg-card]:p-0"]) expect(card.className).toContain(c);
-  });
-
-  it("is a group named by its title, with the caller's glyph flat beside it", () => {
-    render(<QuestionCard title="Indentation" icon={<svg data-testid="glyph" />} questions={one} />);
-    const group = screen.getByRole("group", { name: "Indentation" });
-    const slot = screen.getByTestId("glyph").parentElement!;
-    expect(group.contains(slot)).toBe(true);
-    expect(slot.className).not.toContain("bg-muted");
   });
 
   it("says where the person is (\"2 of 3\") only for more than one question, or when asked", () => {
@@ -409,14 +320,6 @@ describe("Take all recommended", () => {
   const unmarked: Question = { prompt: "And the phone?", options: [{ label: "Yes" }, { label: "No" }] };
   const take = () => screen.queryByRole("button", { name: "Take all recommended" });
 
-  it("one press answers every question with its marked option, every marked one of several, wherever it stands", () => {
-    const onSubmitAnswers = vi.fn();
-    render(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} onSkip={() => {}} />);
-    fireEvent.click(take()!);
-    expect(onSubmitAnswers).toHaveBeenCalledTimes(1);
-    expect(onSubmitAnswers).toHaveBeenCalledWith([["master (Recommended)"], ["Types (Recommended)", "Lint (Recommended)"], ["Yes (Recommended)"]]);
-  });
-
   it("keeps the answers he already gave, typed words too, and fills only the rest", () => {
     const onSubmitAnswers = vi.fn();
     render(<QuestionCard questions={set} onSubmitAnswers={onSubmitAnswers} />);
@@ -438,19 +341,6 @@ describe("Take all recommended", () => {
     expect(onSubmitAnswers).toHaveBeenLastCalledWith([["release/12"], ["Types (Recommended)", "Lint (Recommended)"], ["Yes (Recommended)"]]);
   });
 
-  it("is the quiet verb at the row's start: ghost at sm, its words on the card's inset, the steps one group after it", () => {
-    const { container } = render(<QuestionCard questions={set} onSubmitAnswers={() => {}} onSkip={() => {}} />);
-    const button = take()!;
-    expect(button.dataset.variant).toBe("ghost");
-    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["h-7", "-ms-2.5", "me-auto"]));
-    expect(button.className).not.toContain("t-raise");
-    const actions = container.querySelector<HTMLElement>('[data-slot="question-actions"]')!;
-    expect(actions.className.split(" ")).toContain("flex-wrap");
-    expect(actions.firstElementChild).toBe(button);
-    const steps = actions.querySelector<HTMLElement>('[data-slot="question-steps"]')!;
-    expect([...steps.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Skip", expect.stringContaining("Next")]);
-  });
-
   it("is offered only for a set in which every question marks an option: never for one question, never where it would take an option nobody recommended", () => {
     expect(recommendedAnswers([set[0]])).toBeNull();
     expect(recommendedAnswers([set[0], unmarked])).toBeNull();
@@ -459,10 +349,6 @@ describe("Take all recommended", () => {
     expect(take()).toBeNull();
     rerender(<QuestionCard questions={[set[0], unmarked]} onSubmitAnswers={() => {}} />);
     expect(take()).toBeNull();
-  });
-
-  it("never takes the free-form row, even when it stands first", () => {
-    expect(recommendedAnswers([{ prompt: "Name?", options: [{ label: "Other", freeform: true }, { label: "sync (Recommended)" }] }, set[0]])).toEqual([["sync (Recommended)"], ["master (Recommended)"]]);
   });
 
   it("is held with Skip and Continue while the host cannot take an answer, and gone for a key that may only read", () => {

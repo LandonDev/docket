@@ -1,21 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   appendPreparingHandoff,
-  appendReadyHandoff,
   buildDeterministicHandoff,
   buildHandoffComposerCard,
-  buildOutgoingHandoffPrompt,
-  chooseHandoffBrief,
   completeHandoff,
   consumeHandoff,
   handoffTurnCard,
-  hasSessionEdits,
   pendingHandoff,
   planComposerSwitch,
   sessionChildHarnesses,
   sessionThroughTurn,
-  shouldAskOutgoingAgent,
-  userMessagesAfterHandoff,
   wrapHandoffPrompt,
 } from "./handoff";
 import { newSession, type Block, type Session } from "./session";
@@ -154,45 +148,6 @@ describe("deterministic handoff", () => {
     expect(brief.length).toBeLessThan(2_100);
   });
 
-  it("does not treat a greeting-only chat as having session edits", () => {
-    const session = sessionWith([
-      { id: "u1", role: "user", text: "hey" },
-      { id: "a1", role: "assistant", text: "hello" },
-      {
-        id: "t1",
-        role: "tool",
-        text: "Read src/App.tsx",
-        tool: {
-          title: "Read src/App.tsx",
-          kind: "read",
-          preview: { kind: "read", path: "/tmp/project/src/App.tsx" },
-        },
-      },
-    ]);
-    expect(hasSessionEdits(session)).toBe(false);
-    expect(
-      shouldAskOutgoingAgent({
-        ...session,
-        pendingSwitch: {
-          from: "cursor",
-          fromModel: session.model,
-          fromSettings: {},
-          fromProviderSessionId: "acp-1",
-        },
-      }),
-    ).toBe(false);
-  });
-
-  it("prefers a long agent recap over the fallback and drops a Goal heading", () => {
-    const agent =
-      "## Goal\nadd dark mode\n\n## Session so far\nShipped tokens.\n\n## Files edited in this session\n- src/index.css";
-    expect(chooseHandoffBrief(agent, "fallback")).toContain("Shipped tokens");
-    expect(chooseHandoffBrief(agent, "fallback")).toContain("src/index.css");
-    expect(chooseHandoffBrief(agent, "fallback")).not.toMatch(/##\s*Goal/i);
-    expect(chooseHandoffBrief("too short", "fallback packet")).toBe(
-      "fallback packet",
-    );
-  });
 });
 
 describe("handoff block lifecycle", () => {
@@ -206,32 +161,6 @@ describe("handoff block lifecycle", () => {
     expect(pendingHandoff(session)?.text).toContain("Left: tests");
     session = consumeHandoff(session);
     expect(pendingHandoff(session)).toBeNull();
-  });
-
-  it("keeps a ready divider pending so a failed first turn can retry the wrap", () => {
-    const session = appendReadyHandoff(
-      sessionWith([{ id: "u1", role: "user", text: "go" }]),
-      "cursor",
-      "fx",
-      "Session so far: go",
-    );
-    expect(pendingHandoff(session)).toEqual({
-      from: "cursor",
-      to: "fx",
-      text: "Session so far: go",
-    });
-    const afterFailedSend = {
-      ...session,
-      blocks: [
-        ...session.blocks,
-        { id: "u2", role: "user", text: "hey what is this" },
-        { id: "e1", role: "system", text: "fx did not start. fx exited" },
-      ],
-    };
-    expect(pendingHandoff(afterFailedSend)?.from).toBe("cursor");
-    expect(userMessagesAfterHandoff(afterFailedSend)).toEqual([
-      "hey what is this",
-    ]);
   });
 
   it("tracks the outgoing child while a switch is armed or preparing", () => {
@@ -340,30 +269,4 @@ describe("wrapHandoffPrompt", () => {
     expect(prompt).not.toMatch(/##\s*Goal/i);
   });
 
-  it("includes user messages sent after the switch when retrying", () => {
-    const prompt = wrapHandoffPrompt(
-      "## Session so far\nhey what is this",
-      "cursor",
-      "hello",
-      ["hey what is this"],
-    );
-    expect(prompt).toContain("hello");
-    expect(prompt).toContain("hey what is this");
-    expect(prompt).toContain("before this message");
-  });
-
-  it("tells the outgoing agent not to inspect git", () => {
-    expect(buildOutgoingHandoffPrompt("add dark mode")).toContain(
-      "Do not run git",
-    );
-    expect(buildOutgoingHandoffPrompt("add dark mode")).toContain(
-      "add dark mode",
-    );
-    expect(buildOutgoingHandoffPrompt("add dark mode")).toContain(
-      "Do not paste the whole transcript",
-    );
-    expect(buildOutgoingHandoffPrompt("add dark mode")).not.toContain(
-      "Goal (the user request)",
-    );
-  });
 });

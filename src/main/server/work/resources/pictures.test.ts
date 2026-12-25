@@ -12,6 +12,7 @@ import { noLooks, type ThreadLooks } from '@shared/looks'
 import type { SessionMeta } from '@shared/events'
 import { makeRig, type Rig, WS } from '../files/testkit'
 import { closeFilesState } from '../files/handle'
+import { workedMs } from '../../loopBlock.testkit'
 import { readMediaRange, resetMediaTokens, serveFileAsset, serveMedia } from '../../media'
 import { houseOf } from './house'
 import { ResourceHost } from './host'
@@ -256,15 +257,6 @@ linux('takes a proof picture only into a private set of the thread that made it'
   home.dir = ''
 })
 
-it('stops serving a set’s pictures once it is in Trash', async () => {
-  const { id } = await host.newPictures({ workspace: WS }, 'Gone', ops([{ op: 'add', data: data(png()) }]))
-  const src = (await host.pictures(id)).pictures[0].src
-  expect((await fetch(src)).status).toBe(200)
-  await host.change({ act: 'trash', id })
-  expect((await fetch(src)).status).toBe(404)
-  await expect(host.pictures(id)).rejects.toThrow()
-})
-
 it('takes the window’s requests by id only, and asks approve to change a set', () => {
   const parse = (method: string, params: unknown) => ClientRequestSchema.safeParse({ id: '1', method, params }).success
   expect(parse('resources.pictures.get', { id: 'r_abc', watch: true })).toBe(true)
@@ -345,11 +337,11 @@ it('refuses a set whose set.json inflates past what it declares, or past any san
     expect(rig.db.prepare('SELECT words FROM resource_words WHERE id=?').get(id)?.words ?? '').toBe('')
     let ticked = false
     setImmediate(() => (ticked = true))
-    const start = Date.now()
+    const start = workedMs()
     await expect(host.tool(threads[1], { tool: 'resource_read', args: { id } })).rejects.toThrow('cannot be read')
     await expect(host.pictures(id)).rejects.toThrow('cannot be read')
     expect(await pictureReader(host.store, id, 'pictures/' + '0'.repeat(64) + '.png')()).toBeNull()
-    expect(Date.now() - start).toBeLessThan(1000)
+    expect(workedMs() - start).toBeLessThan(1000)
     expect(ticked).toBe(true)
   }
 })

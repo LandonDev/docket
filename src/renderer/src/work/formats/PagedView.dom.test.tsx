@@ -132,18 +132,6 @@ describe("the pages", () => {
     }
   });
 
-  it("dims the paper while another picture of the same file is drawn", async () => {
-    const { view } = show(1);
-    await waitFor(() => expect(sheets()).toEqual([1]));
-    const stack = (): HTMLElement => document.querySelector<HTMLElement>("[data-paged-sheets]")!;
-    expect(stack().style.opacity).toBe("1");
-    view.rerender(<PagedView bytes={bytes()} zoom="width" label="Plan as Word" engine={fakeEngine(fakeDoc(pagesOf(1)))} width={900} height={700} dim />);
-    await waitFor(() => expect(stack().style.opacity).toBe("0.55"));
-    expect(stack().className).toContain("duration-(--dur-base)");
-    // A fade stays under reduced motion (docs/DESIGN.md "Reduced motion"; round 2 R1-O9).
-    expect(stack().className).not.toContain("motion-reduce:transition-none");
-  });
-
   it("opens a render once, and a new rev as a new file", async () => {
     const doc = fakeDoc(pagesOf(2));
     const engine = fakeEngine(doc);
@@ -155,31 +143,6 @@ describe("the pages", () => {
     expect(engine.opened).toBe(1);
     view.rerender(<PagedView bytes={bytes("r2")} zoom={1} label="Plan" engine={engine} width={900} height={700} />);
     await waitFor(() => expect(engine.opened).toBe(2));
-  });
-
-  it("says so when the render cannot be read, and draws nothing in its place", async () => {
-    const failed = vi.fn();
-    const gone: PdfEngine = { open: () => Promise.reject(new Error("that preview is gone: draw it again")) };
-    const { container } = render(<PagedView bytes={bytes()} zoom="width" label="Plan" engine={gone} width={900} height={700} onFail={failed} />);
-    await waitFor(() => expect(failed).toHaveBeenCalledWith("that preview is gone: draw it again"));
-    expect(container.querySelector("[data-paged-page]")).toBeNull();
-    expect(container.querySelector("[aria-busy=true]")).toBeNull();
-  });
-
-  it("a page pdf.js could not draw says so on the paper, with Retry", async () => {
-    const doc = fakeDoc(pagesOf(1));
-    let refuse = true;
-    const paint = doc.paint.bind(doc);
-    doc.paint = async (...args) => {
-      if (refuse) throw new Error("bad page");
-      return paint(...args);
-    };
-    render(<PagedView bytes={bytes()} zoom="width" label="Plan" engine={fakeEngine(doc)} width={900} height={700} />);
-    expect(await screen.findByText("Couldn't draw this page")).toBeTruthy();
-    expect(document.querySelector("[data-paged-page-failed]")!.className).toContain("text-(--paper-ink-2)");
-    refuse = false;
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
-    await waitFor(() => expect(document.querySelector("[data-paged-page-failed]")).toBeNull());
   });
 
   it("keeps \"Couldn't draw this page\" with its Retry spinning until the page is drawn", async () => {

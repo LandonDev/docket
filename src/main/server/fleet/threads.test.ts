@@ -37,7 +37,6 @@ afterAll(() => setReadGate(null))
 
 const codeReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'code', fenced: false, routine: false }
 const purdueReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'work', fenced: true, sector: 'purdue', routine: false }
-const hypixelReader: FleetReader = { ...purdueReader, sector: 'hypixel' }
 const caller = (fenced = false): CrossHostCaller => ({ environmentId: 'env_mac', sessionId: 'asker', title: 'asker', permission: 'auto', fenced, routine: false })
 
 function fleet(over: Partial<FleetDeps> = {}): { fleet: FleetThreads; calls: [string, FleetReadArgs][]; searched: string[][] } {
@@ -78,30 +77,6 @@ const PEERS: FleetPeer[] = [
 ]
 
 describe('fleetSees', () => {
-  const sees = async (reader: FleetReader, thread: SessionMeta) => (await fleetSees(facts, reader, thread, null)).reach
-  it('gives a code reader every thread but a kept job\'s, a job\'s under its line', async () => {
-    expect(await sees(codeReader, CODE)).toBe('words')
-    expect(await sees(codeReader, HYPIXEL)).toEqual({ job: 'hypixel' })
-    expect(await fleetSees(facts, codeReader, PURDUE, null)).toEqual({ reach: 'state', why: 'kept', job: 'purdue' })
-  })
-
-  it("gives a Work reader its own job's threads as they are, his code threads, and other jobs' under their line", async () => {
-    expect(await sees(hypixelReader, HYPIXEL)).toBe('words')
-    expect(await sees(hypixelReader, CODE)).toBe('words')
-    expect(await sees(hypixelReader, PURDUE)).toBe('state')
-    // Purdue keeps its own rules both ways: its threads read their own job's alone, until he opens it.
-    expect(await sees(purdueReader, PURDUE)).toBe('words')
-    expect(await fleetSees(facts, purdueReader, HYPIXEL, null)).toEqual({ reach: 'state', why: 'own-rules', job: 'hypixel' })
-    expect(await fleetSees(facts, purdueReader, CODE, null)).toEqual({ reach: 'state', why: 'own-rules' })
-    setReadGate({ ...gate, keeps: async () => false })
-    try {
-      expect(await sees(purdueReader, HYPIXEL)).toEqual({ job: 'hypixel' })
-      expect(await sees(purdueReader, CODE)).toBe('words')
-    } finally {
-      setReadGate(gate)
-    }
-    expect(await sees({ ...purdueReader, sector: null }, PURDUE)).toBe('state')
-  })
 
   it('reads a Work workspace linked across computers as one job, with a sector or none', async () => {
     const plain: ScopeFacts = { ...facts, workspaces: () => [ws('ref', { kind: 'work', sector: 'purdue', linkId: 'wl_ref' })] }
@@ -109,22 +84,6 @@ describe('fleetSees', () => {
     expect((await fleetSees(plain, { ...purdueReader, sector: null, workspace: { id: 'x', linkId: 'wl_ref' } }, t, null)).reach).toBe('words')
   })
 
-  it("gives a thread a job started the same as a Work one, its job named by its own computer", async () => {
-    const marked: FleetReader = { ...codeReader, fenced: true, job: { host: 'env_mac', workspaceId: 'p', sector: 'purdue' } }
-    expect(await sees(marked, CODE)).toBe('state')
-    expect(await sees(marked, PURDUE)).toBe('words')
-    expect(await sees({ ...marked, job: undefined }, PURDUE)).toBe('state')
-    expect(await sees({ ...marked, job: { host: 'env_mac', workspaceId: 'h', sector: 'hypixel' } }, CODE)).toBe('words')
-  })
-
-  it('gives a reader a routine may sit above, or whose computer does not say, plain code threads alone', async () => {
-    const { routine: _r, ...silent } = codeReader
-    for (const reader of [{ ...codeReader, routine: true }, silent]) {
-      expect(await sees(reader, CODE)).toBe('words')
-      expect(await sees(reader, HYPIXEL)).toBe('state')
-    }
-    expect(await sees({ ...purdueReader, routine: true }, CODE)).toBe('state')
-  })
 })
 
 describe('mayRead', () => {

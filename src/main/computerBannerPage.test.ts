@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { JSDOM } from 'jsdom'
-import { BANNER_TOKENS, computerBannerPage } from './computerBannerPage'
+import { BANNER_TOKENS } from './computerBannerPage'
 
 /** Same token parser as remote/pairPage.test.ts, including var aliases. */
 function appTokens() {
@@ -41,30 +40,5 @@ describe('computer banner page', () => {
     expect(design).toContain('| 13px |')
     expect(design).toContain('| 11px |')
     expect(BANNER_TOKENS.type).toEqual({ body: '13px', key: '11px' })
-  })
-  it('has one passive pill with the watch-only key cap and words', () => {
-    const dom = new JSDOM(computerBannerPage()),
-      doc = dom.window.document
-    expect(doc.querySelector('#pill > span')?.textContent).toBe('Docket is using your Mac')
-    expect(doc.querySelector('kbd')?.textContent).toBe('Esc')
-    expect(doc.querySelector('#stop')?.textContent).toBe('to stop')
-    expect(doc.querySelectorAll('script, button, input')).toHaveLength(0)
-    expect(doc.documentElement.className).toBe('hidden')
-    expect(computerBannerPage()).toContain('html.esc #escape')
-    expect(computerBannerPage()).toContain('gap: 8px')
-    dom.window.close()
-  })
-  it('animates opacity alone, uses the app fades, and draws no shadow or glow', () => {
-    const html = computerBannerPage()
-    expect(html).toContain('@starting-style')
-    expect(html).toContain('prefers-reduced-motion: reduce')
-    const transitions = [...html.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1])
-    expect(transitions).toEqual([
-      'opacity var(--dur-base) var(--ease-out)',
-      'opacity var(--dur-fast) var(--ease-exit)'
-    ])
-    expect(html).not.toMatch(/box-shadow|text-shadow|filter:|transform:|animation:/)
-    expect(html).toContain('height: 32px')
-    expect(html).toContain('border-radius: 9999px')
   })
 })

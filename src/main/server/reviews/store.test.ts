@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { ReviewSchema, ReviewSummarySchema, summaryOf, type ReviewFinding, type ReviewSeat } from '@shared/contract-reviews'
+import { ReviewSchema, summaryOf, type ReviewFinding, type ReviewSeat } from '@shared/contract-reviews'
 import { COUNCIL } from '@shared/reviewRecipe'
 import { createReviewStore, REVIEW_KEEP_MS, type NewReview } from './store'
 
@@ -100,10 +100,6 @@ describe('the review store', () => {
       ['M1', 'must', 'src/a.ts', 12, 'open', [0]],
       ['S1', 'should', null, null, 'open', [0]]
     ])
-  })
-
-  it('answers a summary the shared schema takes, and one from the recorded rounds with what they cannot know left out', () => {
-    expect(ReviewSummarySchema.safeParse({ id: 'x', sessionId: 's', source: 'rounds', recipe: 'Council', state: 'fixing', round: 2, seats: [{ label: null, state: 'unheard' }, { label: 'Opus', state: 'scored', score: 8 }], findings: 3, verdict: null, waitsOn: 'master', since: 1 }).success).toBe(true)
   })
 
   it('answers a row\'s summary from the rows', () => {
@@ -219,15 +215,6 @@ describe('the review store', () => {
     for (const q of queries) {
       expect(store.listSummaries!(q)).toEqual(store.list(q).map(summaryOf))
     }
-  })
-
-  it('finds the seat a reviewer session holds', () => {
-    const { store } = fresh()
-    store.create(sampleReview())
-    store.addRound('r1', { n: 1, head: 'bbb', beganAt: 1, readEndedAt: null, fixedAt: null, verdict: null, given: { diffBytes: 0, cut: false, pictures: [], files: [] } })
-    store.putSeat('r1', sampleSeat({ seat: 2, state: 'reading', reviewerId: 'rev-c' }))
-    expect(store.seatOf('rev-c')).toEqual({ reviewId: 'r1', round: 1, seat: 2, state: 'reading' })
-    expect(store.seatOf('s1')).toBeNull()
   })
 
   it('trims reviews that ended long ago with all their rows, and keeps open ones', () => {

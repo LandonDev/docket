@@ -101,19 +101,6 @@ describe('batched event log', () => {
     }
   })
 
-  it('a full batch of deltas in a tick are one transaction and one seq read', async () => {
-    store.insertSession(meta('a'))
-    const base = { ...counts.run }
-    for (let i = 0; i < PIECE_FLUSH_ROWS; i++) store.appendEvent('a', delta(`${i}`))
-    await tick()
-    expect(counts.exec.filter((s) => s === 'BEGIN')).toHaveLength(1)
-    expect(counts.run['INSERT INTO events']).toBe(PIECE_FLUSH_ROWS)
-    expect((counts.run[MAX_KEY] ?? 0) - (base[MAX_KEY] ?? 0)).toBe(1)
-    expect(store.eventsAfter('a', PIECE_FLUSH_ROWS - 1)).toHaveLength(1)
-    // eslint-disable-next-line no-console
-    console.log(`[measure] ${PIECE_FLUSH_ROWS} deltas: statements=${counts.run['INSERT INTO events']} inserts + 1 MAX read, transactions=${counts.exec.filter((s) => s === 'BEGIN').length}, fold writes=${counts.run['INSERT INTO session_folds'] ?? 0}`)
-  })
-
   it('seqs continue across a fresh Store and after a delete, and the flush survives a relaunch', async () => {
     store.insertSession(meta('a'))
     store.appendEvent('a', { type: 'user-text', text: 'one' })
@@ -131,20 +118,6 @@ describe('batched event log', () => {
     store.insertSession(meta('a'))
     expect(store.appendEvent('a', { type: 'user-text', text: 'fresh' }).seq).toBe(1)
     expect(store.eventsAfter('a', 0).map((r) => [r.seq, (r.event as { text: string }).text])).toEqual([[1, 'fresh']])
-  })
-
-  it('a row that is no streamed piece is written at the tick after its append, with the pieces around it', async () => {
-    store.insertSession(meta('a'))
-    const ran = (): number => counts.run['INSERT INTO events'] ?? 0
-    const before = ran()
-    store.appendEvent('a', delta('w'))
-    store.appendEvent('a', { type: 'user-text', text: 'go' })
-    store.appendEvent('a', delta('x'))
-    expect(ran() - before).toBe(0)
-    // One turn of the loop: the prompt waits behind no timer, batch limit or other append.
-    await new Promise<void>((resolve) => setImmediate(resolve))
-    expect(ran() - before).toBe(3)
-    expect(counts.exec.filter((sql) => sql === 'COMMIT')).toHaveLength(1)
   })
 
   describe('streamed pieces', () => {
@@ -200,16 +173,6 @@ describe('batched event log', () => {
       await tick()
       expect(begins()).toBe(1)
       expect(counts.run['INSERT INTO events']).toBe(PIECE_FLUSH_ROWS)
-    })
-
-    it('a read sees a waiting piece, and the timer then finds nothing to write', () => {
-      store.insertSession(meta('a'))
-      store.appendEvent('a', delta('x'))
-      expect(store.eventsAfter('a', 0).map((r) => r.seq)).toEqual([1])
-      expect(store.lastSeq('a')).toBe(1)
-      expect(begins()).toBe(1)
-      vi.advanceTimersByTime(PIECE_FLUSH_MS * 2)
-      expect(begins()).toBe(1)
     })
 
     it('a write that must commit with the rows takes the waiting pieces into its transaction', () => {

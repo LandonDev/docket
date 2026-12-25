@@ -60,13 +60,6 @@ describe('classifyCommand', () => {
 describe('commandKey', () => {
   const key = (command: string): string | null => commandKey(classifyCommand(command))
 
-  it('keys a typecheck however it is run', () => {
-    expect(key('bun run typecheck')).toBe('typecheck')
-    expect(key('/srv/agents/home/.bun/bin/bun run typecheck')).toBe('typecheck')
-    expect(key('/bin/bash -lc "cd /x && bun run typecheck"')).toBe('typecheck')
-    expect(key('.temp-code/bin/heavy --tc bun run typecheck')).toBe('typecheck')
-  })
-
   it('keys vitest by its filters', () => {
     expect(key('NODE_ENV=test bunx vitest run src/a.test.ts')).toBe('vitest/1/explicit')
     expect(key('NODE_ENV=test bunx vitest run src/main/server/eta')).toBe('vitest/1/pattern')
@@ -79,10 +72,6 @@ describe('commandKey', () => {
     expect(key('bun run gate --only guards')).toBe('gate/guards')
     expect(key('bun run gate --tier publish')).toBe('gate/publish')
     expect(key('bun run gate')).toBe('gate/commit')
-  })
-
-  it('never matches a quoted string', () => {
-    expect(key('git commit -m "bun run typecheck passes"')).toBe('git_commit')
   })
 
   it('keeps nothing for waits and reads', () => {

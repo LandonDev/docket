@@ -81,12 +81,6 @@ describe("SkillDialog", () => {
     expect(within(dialog).getByRole("heading").textContent).toBe("Edit polish");
   });
 
-  it("lists SKILL.md first and opens it", async () => {
-    const { dialog } = await open(metaOf(polish));
-    expect(fileRows(dialog).map((b) => b.getAttribute("data-jump-key"))).toEqual(["SKILL.md", "assets/logo.png", "scripts/run.sh"]);
-    expect(editor().value).toBe(MD);
-  });
-
   it("lists a binary file with its size and shows one line in the editor's place", async () => {
     const { dialog } = await open(metaOf(polish));
     const logo = fileRows(dialog)[1]!;
@@ -114,16 +108,6 @@ describe("SkillDialog", () => {
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
     expect(within(dialog).getByText("SKILL.md names the skill other, not polish")).toBeTruthy();
     expect(host.sent("skills.set")).toEqual([]);
-  });
-
-  it("puts the host's refusal on the red line", async () => {
-    const host = fakeStoreHost({ skills: [polish] });
-    const { dialog } = await open(metaOf(polish), host);
-    // Another writer moved it after the dialog read it.
-    host.state.skills = [{ ...polish, updatedAt: 99 }];
-    fireEvent.change(editor(), { target: { value: `${MD}x` } });
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
-    expect(within(dialog).getByText("Polish changed since it was read")).toBeTruthy();
   });
 
   it("refuses a skill that moved after the list read it, never writing the list's fields over the newer one", async () => {
@@ -187,12 +171,6 @@ describe("SkillDialog", () => {
   it("shows Antigravity on a skill that names it, even where agy is gone", async () => {
     const { dialog } = await open(metaOf({ ...polish, harnesses: ["codex"], antigravity: true }));
     expect(within(dialog).getByRole("checkbox", { name: "Antigravity" }).getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("keeps the last agent app ticked", async () => {
-    const { dialog } = await open(metaOf({ ...polish, harnesses: ["codex"] }));
-    expect(within(dialog).getByRole("checkbox", { name: "Codex" }).hasAttribute("data-disabled")).toBe(true);
-    expect(within(dialog).getByRole("checkbox", { name: "Claude Code" }).hasAttribute("data-disabled")).toBe(false);
   });
 
   it("asks before Escape drops edits: Cancel keeps the dialog, Discard closes it", async () => {

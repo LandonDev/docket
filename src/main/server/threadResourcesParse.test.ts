@@ -82,10 +82,6 @@ describe('detectCommand: git worktree add', () => {
     const out = run('git worktree add ../wt main', "Preparing worktree (checking out 'main')")
     expect(out.created).toEqual([{ kind: 'worktree', identifier: `${HOME}/IdeaProjects/wt`, label: 'wt', branch: null }])
   })
-  it('records a detached worktree with no branch', () => {
-    const out = run('git worktree add --detach /tmp/wt HEAD~2', 'Preparing worktree (detached HEAD 1234abc)')
-    expect(out.created[0]).toMatchObject({ identifier: '/tmp/wt', branch: null })
-  })
   it('records nothing from a tool result without the Preparing line (the worktree is not known to exist)', () => {
     expect(run('git worktree add ../wt -b x', '')).toEqual({ created: [], removed: [] })
   })

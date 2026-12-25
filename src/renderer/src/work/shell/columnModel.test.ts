@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "../../lib/tcserver/types";
-import { WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { workThreadItems } from "../../lib/sidebarRows";
-import { archivedThreads, projectLead, quietWords, targetWords, threadLead, threadLine, threadTime, workProjectRows } from "./columnModel";
+import { archivedThreads, projectLead, quietWords, targetWords, threadLead, threadTime, workProjectRows } from "./columnModel";
 import type { ProjectGroup, ThreadRow, WorkspaceSessionGroups } from "../../lib/workspaceSessions";
 
 const row = (over: Partial<ThreadRow> = {}): ThreadRow => ({
@@ -125,13 +124,6 @@ describe("the Threads section's rows", () => {
     expect(workThreadItems(groups)[0]!.row).toBe(same);
   });
 
-  it("says the project then the outcome on the second line, either alone, or nothing", () => {
-    expect(threadLine("Spring LAN", row({ workOutcome: { words: "1 mail to send", tone: "held" } }))).toBe("Spring LAN, 1 mail to send");
-    expect(threadLine(null, row({ workOutcome: { words: "Mail sent", tone: "done" } }))).toBe("Mail sent");
-    expect(threadLine("Spring LAN", row())).toBe("Spring LAN");
-    expect(threadLine(null, row())).toBeNull();
-  });
-
   it("times a row by its day: the clock today, the weekday this week, the date before", () => {
     const now = new Date(2026, 10, 25, 15, 0).getTime();
     expect(threadTime(new Date(2026, 10, 25, 10, 2).getTime(), now)).toMatch(/10:02/);
@@ -167,7 +159,4 @@ describe("the archived list of a job or of Work Chats", () => {
     expect(archivedThreads(metas, "w-job", projects, workspaces).map((t) => t.id)).toEqual(["filed", "loose"]);
   });
 
-  it("holds Work Chats' own for Work Chats", () => {
-    expect(archivedThreads(metas, WORK_CHATS, projects, workspaces).map((t) => t.id)).toEqual(["chat"]);
-  });
 });

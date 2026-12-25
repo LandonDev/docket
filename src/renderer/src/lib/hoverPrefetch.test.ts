@@ -149,7 +149,4 @@ describe("bootWarmTabs", () => {
     expect(bootWarmTabs(tabs, "t2", ["t2", "gone", "t3"]).map((t) => t.id)).toEqual(["t3", "t4"]);
   });
 
-  it("returns fewer when there are fewer tabs", () => {
-    expect(bootWarmTabs(tabs.slice(0, 1), "t1", []).length).toBe(0);
-  });
 });

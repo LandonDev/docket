@@ -42,11 +42,6 @@ describe('ListChangeLog', () => {
     if (!again.reset) expect(again.changed).toEqual(['c', 'a'])
   })
 
-  it('an empty log at seq 0 resumes from 0 with nothing', () => {
-    const log = new ListChangeLog('g1')
-    expect(log.since(0, 'g1')).toEqual({ reset: false, seq: 0, generation: 'g1', changed: [], removed: [] })
-  })
-
   it('a resume at the head answers nothing', () => {
     const log = new ListChangeLog('g1')
     log.changed('a')

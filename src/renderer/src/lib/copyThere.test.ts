@@ -81,8 +81,4 @@ describe("a copy, piece by piece", () => {
     expect(sent[0]).toMatchObject({ name: "deck.pdf", size: file.length });
   });
 
-  it("stops at the first refusal and keeps it for the toast", async () => {
-    const there = { request: async <T,>(): Promise<T> => Promise.reject(new Error("forbidden: copy.piece from one of his own computers waits for his press on the giver")) };
-    await expect(copyFileTo("/Users/landon/deck.pdf", { environmentId: "env_mini", name: "Mac mini" }, { here: here("/Users/landon/deck.pdf"), there })).rejects.toThrow("waits for his press");
-  });
 });

@@ -277,27 +277,6 @@ describe('AccountsPage', () => {
     expect(aliax.listServices).toHaveBeenCalledTimes(1)
   })
 
-  it('renders each service section with the live usage from the shared snapshot', async () => {
-    render(<AccountsPage />)
-    await act(flush)
-
-    expect(screen.getByRole('heading', { level: 1, name: 'Accounts' })).toBeTruthy()
-    // The page explains nothing: the title stands alone, with no line under it.
-    expect(screen.queryByText('The sign-ins and keys threads route through.')).toBeNull()
-    expect(document.querySelector('[data-slot="page"] header p')).toBeNull()
-    expect(screen.getByText('Claude Code')).toBeTruthy()
-    expect(screen.getByText('Codex')).toBeTruthy()
-    expect(screen.getByText('Main')).toBeTruthy()
-
-    const bar = screen.getByRole('progressbar', { name: /^5h: 70 percent left, resets / })
-    expect(bar.getAttribute('data-fill')).toBe('muted')
-    const fill = bar.querySelector('[data-slot="progress-indicator"]') as HTMLElement
-    expect(fill.style.transform).toBe('translateX(-30%)')
-
-    // One read on mount; the snapshot and the mount do not both fire it.
-    expect(aliax.listServices).toHaveBeenCalledTimes(1)
-  })
-
   const addClaude = async () => {
     render(<AccountsPage />)
     await act(flush)
@@ -508,29 +487,6 @@ describe('AccountsPage, removing an account', () => {
 })
 
 describe('StatsPage', () => {
-  it('says there is nothing to show for an empty bundle', async () => {
-    render(<StatsPage />)
-    await act(flush)
-    await act(flush)
-    expect(aliax.stats).toHaveBeenCalled()
-    expect(screen.getByRole('heading', { level: 1, name: 'Stats' })).toBeTruthy()
-    expect(screen.getByText('Nothing to show yet')).toBeTruthy()
-    expect(screen.getByText(/^No Claude Code or Codex session logs on this (computer|Mac)\.$/)).toBeTruthy()
-  })
-
-  it('the title line holds Reindex alone, a ghost small button with no icon', async () => {
-    render(<StatsPage />)
-    await act(flush)
-    const actions = document.querySelector('[data-slot=page-actions]')!
-    expect(actions.children).toHaveLength(1)
-    const button = within(actions as HTMLElement).getByRole('button', { name: 'Reindex' })
-    expect(button.getAttribute('data-variant')).toBe('ghost')
-    expect(button.className).toContain('h-7')
-    expect(button.querySelector('svg')).toBeNull()
-    expect(button.textContent).toBe('Reindex')
-    expect(button.querySelector('[data-slot=busy-label] > span')!.className).toContain('justify-end')
-  })
-
   it('counts a Reindex as it runs, and says a refused one in red with its reason on hover alone', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     try {

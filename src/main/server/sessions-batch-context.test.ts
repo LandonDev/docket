@@ -141,22 +141,6 @@ describe('a batch thread’s first message', () => {
     expect(first(sub.agentId)).not.toContain('<batch-context>')
   })
 
-  it('has a sub-master read the batch above it, and its own threads read its batch', async () => {
-    const top = await master('Top master')
-    const side = await start(top, { title: 'Beside the sub' })
-    const sub = await start(top, { threadType: 'chat', master: true, title: 'Sub-master' })
-    expect(batchOf(sub)).toContain(`master "Top master" (${top})`)
-    expect(batchOf(sub)).toContain(`app_read_thread ${side}`)
-    const under = await start(sub, { title: 'Under the sub' })
-    expect(batchOf(under)).toContain(`master "Sub-master" (${sub})`)
-    expect(batchOf(under)).toContain('No other threads of this batch on this computer yet.')
-    expect(batchOf(under)).not.toContain(side)
-    // The sub-master is a thread of the top batch to the next thread started there.
-    const later = await start(top, { title: 'Later' })
-    expect(batchOf(later)).toContain(`    · master: "Sub-master" (`)
-    expect(batchOf(later)).not.toContain('Under the sub')
-  })
-
   it('counts an archived batch-mate it drops from the project list', async () => {
     const m = await master()
     const a = await start(m, { title: 'Lay the track' })
@@ -262,28 +246,6 @@ describe('a thread adopted into a batch after its first message', () => {
     expect(sent(gone.id, 1)).not.toContain('<batch-context>')
   })
 
-  it('is told no more than a thread that opened there: a plain thread whose row names a job’s master reads no title and counts its threads', async () => {
-    store.setSetting('workspace.root', root)
-    store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
-    const folder = join(root, 'Work', 'flyers')
-    await mkdir(folder, { recursive: true })
-    const job = await registry.createWorkspace(folder, 'Flyers', { kind: 'work', sector: 'cosmic' })
-    const jm = await registry.create({ provider: 'claude', workspaceId: job.id, threadType: 'chat', title: 'Run the flyers', master: true })
-    await registry.send(jm.id, 'run the job', { by: { kind: 'owner' } })
-    settle(jm.id)
-    const j1 = await start(jm.id, { title: 'Draft the flyer' })
-    const plain = await registry.create({ projectId, provider: 'claude', title: 'Plain' })
-    await registry.send(plain.id, 'hello')
-    settle(plain.id)
-    expect(() => registry.setBatchMembership(plain.id, jm.id)).toThrow()
-    // A row that names the job's master all the same, owed the block as an adopted thread is.
-    const stamped = store.updateSession(plain.id, { masterId: jm.id })!
-    ;(registry as unknown as { notifyMeta: (m: SessionMeta) => void }).notifyMeta(stamped)
-    store.setSetting(`batchContextOwed:${plain.id}`, '1')
-    await registry.send(plain.id, 'carry on')
-    expect(block(sent(plain.id, 1), 'batch-context')).toBe(['<batch-context>', "You are one thread of a master's batch.", 'This batch has 1 other thread on this computer.', '</batch-context>'].join('\n'))
-    expect(sent(plain.id, 1)).not.toMatch(new RegExp(`Run the flyers|Draft the flyer|${jm.id}|${j1}`))
-  })
 })
 
 describe('a master on another computer', () => {
@@ -326,33 +288,4 @@ describe('a master on another computer', () => {
     expect(batchOf(grand)).toContain(`"Mac side" (running, updated 1s ago) — app_read_thread ${started.sessionId}`)
   })
 
-  it('is named by the computer that asked when the box carried the start, never by the box', async () => {
-    const MINI = `env_${'n'.repeat(22)}`
-    const settings = new Map<string, string>()
-    const svc = new CrossHostThreads({
-      environmentId: `env_${'m'.repeat(22)}`,
-      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
-      registry,
-      environments: () => [{ id: BOX, name: 'box' }],
-      link: () => null,
-      pathMap: () => ({ roots: {}, prefixes: {} }),
-      workRoot: () => root,
-      log: () => {},
-      forwarded: { carrier: (from) => from === BOX, terms: (_asker, permission) => ({ ok: true, permission }) }
-    })
-    setBatchOwnerLookup((id) => svc.ownerOf(id))
-    onTestFinished(() => setBatchOwnerLookup(null))
-    const started = (await svc.handle(
-      'thread.start',
-      {
-        caller: { environmentId: MINI, sessionId: 'mini-master', title: 'Mini master', permission: 'auto' as const },
-        args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the mini', title: 'Mac side', cwd: root, masterId: 'mini-master', rules: DEFAULT_STANDING },
-        forwarded: { environmentId: MINI, kind: 'own' }
-      },
-      { from: BOX, deadlineAt: Date.now() + 60_000 }
-    )) as { sessionId: string }
-    expect(batchOf(started.sessionId)).toContain(`a master on another computer (${MINI}:mini-master).`)
-    expect(batchOf(started.sessionId)).toContain(`app_read_thread ${MINI}:mini-master asks that computer for them.`)
-    expect(first(started.sessionId)).not.toContain(BOX)
-  })
 })

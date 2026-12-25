@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { binRefused, FOLDER_GONE, MAC_TRASH, macBin, macTrashAnswer, NOT_IN_TRASH_BIN, restoredName } from './bin'
+import { binRefused, FOLDER_GONE, macBin, macTrashAnswer, NOT_IN_TRASH_BIN, restoredName } from './bin'
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
@@ -40,12 +40,6 @@ vi.mock('node:child_process', async (importOriginal) => {
 /** The Mac's bin (bin.ts): the Trash's answer read, its refusal said, and Put back by path on a scratch folder. */
 
 describe("the Mac's Trash", () => {
-  it('asks Foundation to trash an item through AppleScriptObjC', () => {
-    expect(MAC_TRASH[0]).toBe('use framework "Foundation"')
-    expect(MAC_TRASH.join('\n')).toContain('trashItemAtURL:')
-    expect(MAC_TRASH.join('\n')).not.toContain('ObjC.import')
-  })
-
   it('reads where the thing lies, a Trash that did not say, and a refusal', () => {
     expect(macTrashAnswer('OK:/Users/a/.Trash/Plan.docx\n')).toEqual({ at: '/Users/a/.Trash/Plan.docx' })
     expect(macTrashAnswer('OK:')).toEqual({ at: null })

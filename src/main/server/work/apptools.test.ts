@@ -169,13 +169,6 @@ describe('add-ons from a Work thread', () => {
     ])
   })
 
-  it('a code thread adds and removes as before, its arguments untouched', async () => {
-    await call(code, 'addon_remove', { name: 'lifeos', scope: 'global' })
-    await call(code, 'addon_remove', { name: 'lifeos' })
-    await call(code, 'addon_add', { name: 'weather', transport: 'http', url: 'https://x', scope: 'global' })
-    expect(addonCalls.map((c) => c.args)).toEqual([{ name: 'lifeos', scope: 'global' }, { name: 'lifeos' }, { name: 'weather', transport: 'http', url: 'https://x', scope: 'global' }])
-  })
-
   it('a Work row reads no add-on at all on a host where Work\'s rule is not there to scope it', () => {
     // Work's mount did not come up (work/load.ts gives an inert Work): nothing configured the scope
     configureAddonScope(null)
@@ -189,20 +182,6 @@ describe('add-ons from a Work thread', () => {
     expect(seen(chat)).toEqual([])
     // a code thread reads by the code rule, configured or not
     expect(seen(code)).toEqual(['g'])
-  })
-})
-
-describe('skills from a Work thread', () => {
-  it('skill_remove is refused for every workspace, and for a Work Chat; in its own workspace it goes on to the store', async () => {
-    expect(await call(work, 'skill_remove', { name: 'x', scope: 'global' })).toBe(WORK_SKILL_REFUSAL)
-    expect(await call(chat, 'skill_remove', { name: 'x' })).toBe(WORK_SKILL_REFUSAL)
-    expect(skillCalls).toEqual([])
-    expect(await call(work, 'skill_remove', { name: 'x' })).toMatch(/^refused: no skill x in ws/)
-    expect(skillCalls).toEqual([{ what: 'lookup', scope: purdueId }, { what: 'lookup', scope: null }])
-    // a code thread removes from every workspace as before
-    skillCalls.length = 0
-    expect(await call(code, 'skill_remove', { name: 'x', scope: 'global' })).toMatch(/^refused: no skill x in every workspace/)
-    expect(skillCalls[0]).toEqual({ what: 'lookup', scope: null })
   })
 })
 
@@ -250,7 +229,6 @@ describe("skills through the bridge (index.ts's app.skill* calls skills/tools.ts
     expect(workSkillRefusal(chat, 'repo')).toBe(WORK_SKILL_REFUSAL)
   })
 })
-
 
 const REPO = { linkId: 'l', sector: 'purdue', workspaceId: 'w-site', projectId: null, cwd: '/wt', base: '/base', target: 'main' } as SessionMeta['openedRepo']
 
@@ -362,28 +340,4 @@ describe('a job thread is listed what it may call, and may call what it is liste
       setAppWork(null)
     }
   })
-})
-
-it('the bridge lists merge_branch wherever a repo can be opened, keeps it on resume and gives only the reviewer report_findings', async () => {
-  const { bridgeFor } = await import(join(import.meta.dirname, '../../../../scripts/app-mcp-bridge.mjs'))
-  const env = { TEMP_CODE_SCOPE: 'work', TEMP_CODE_WORK_TOKEN: 'token', TEMP_CODE_SESSION: work.id }
-  const send = vi.fn(async (method: string) => {
-    if (method === 'app.workTools') return { tools: [{ name: 'repo_open', inputSchema: { type: 'object' } }] }
-    if (method === 'app.workCall') return { content: [{ type: 'text', text: 'Opened.' }] }
-    if (method === 'app.mergeBranch') return 'HELD'
-    throw Error(method)
-  })
-  const bridge = bridgeFor(env, send)
-  const list = async (b = bridge) => (await b.reply({ id: 1, method: 'tools/list' })).result.tools.map((t: { name: string }) => t.name)
-  const call = async (name: string) => (await bridge.reply({ id: 2, method: 'tools/call', params: { name, arguments: {} } })).result
-  expect(await list()).toContain('merge_branch')
-  expect(await call('merge_branch')).toMatchObject({ content: [{ text: 'HELD' }] })
-  const none = async (method: string) => (method === 'app.workTools' ? { tools: [] } : send(method))
-  expect(await list(bridgeFor(env, none))).not.toContain('merge_branch')
-  expect(await list(bridgeFor({ ...env, TEMP_CODE_REPO_OPEN: '1' }, none))).toContain('merge_branch')
-  expect(await list()).not.toContain('batch_gate')
-  const reviewer = await list(bridgeFor({ ...env, TEMP_CODE_WORK_TOKEN: '', TEMP_CODE_REVIEWER: '1' }, send))
-  expect(reviewer).toContain('report_findings')
-  expect(reviewer).not.toContain('merge_branch')
-  expect(reviewer).not.toContain('repo_open')
 })

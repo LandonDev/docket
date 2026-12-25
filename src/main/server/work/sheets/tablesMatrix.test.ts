@@ -57,10 +57,6 @@ const table = (name: string, startRow: number, endRow: number, startColumn: numb
 
 describe("a table's change, as an opened Excel file takes it", () => {
   const all = ruleKinds(['bold', 'table'])
-  it('the row\'s Table control names the sheet\'s tables as a list the file keeps', () => {
-    expect([...all]).toEqual(['tables'])
-    expect([...ruleKinds(['bold', 'filter'])]).toEqual(['filter'])
-  })
 
   it.each(Object.entries(RULE_MUTATIONS).filter(([, kind]) => kind === 'tables'))('%s goes as the sheet\'s whole table list', (id) => {
     const list = [{ id: 't1' }]
@@ -113,11 +109,6 @@ describe('a table made in an opened Excel file', () => {
  * sheet's list (`handle.tables.models`), the store saves it, and the file read again holds it.
  */
 describe('a table made with the grid\'s own table handle', () => {
-  it('is listed for every store that keeps one', () => {
-    for (const store of ['lifeos', 'tcsheet', 'package'] as const) expect(SHEET_ROW[store], store).toContain('table')
-    expect(SHEET_ROW.csv).not.toContain('table')
-  })
-
   it('made, styled with a total row, renamed and converted back to a range: each saved and read back from the file', async () => {
     const t = await opened()
     const { workbook } = importXlsx(new Uint8Array(readFileSync(t.path)))

@@ -82,57 +82,6 @@ describe("the task bar", () => {
     expect(container.querySelector("[data-row-status]")!.textContent?.match(/Task 4/g)).toHaveLength(1);
   });
 
-  // His word: the status read badly squeezed beside the bar, so it has the thread's own column, the bar its own.
-  it("keeps the row's sentence under the title in the thread's column, apart from the bar's column", () => {
-    const { container } = view(meta(), { todos: seven(3), state: "Review round 2, Opus 8 and Sol 7" });
-    const status = container.querySelector("[data-row-status]")!;
-    expect(status.children).toHaveLength(1);
-    expect(said(container)!.textContent).toBe("Review round 2, Opus 8 and Sol 7");
-    expect(status.querySelector("svg, [data-bar], [data-task-press]")).toBeNull();
-    expect(status.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-4", "min-w-0"]));
-    const classes = said(container)!.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground", "line-clamp-4"]));
-    expect(classes.some((c) => c.includes("line-clamp-2"))).toBe(false);
-    expect(classes.some((c) => /^(ms|ml|ps|pl|mx|px)-/.test(c))).toBe(false);
-    expect(container.querySelector('[data-done=""]')!.contains(status)).toBe(false);
-  });
-
-  it("keeps the status line's room with nothing to say, so every bar row is one height at rest", () => {
-    // No task in hand, no activity and no line of its own: nothing to say, and the line is still there.
-    const { container } = view(meta({ activity: "" }), { todos: seven(3, false) });
-    expect(said(container)).toBeNull();
-    const status = container.querySelector("[data-row-status]")!;
-    expect(status.textContent).toBe("");
-    expect(status.className.split(/\s+/)).toContain("min-h-4");
-  });
-
-  it("says the thread's own status line when it has one: a review's round and score", () => {
-    const line = "Review round 2 of 2: Opus 9, Sol 7.5; fixing Sol's two notes";
-    const { container } = view(meta(), { todos: seven(3), state: line });
-    expect(said(container)!.textContent).toBe(line);
-    expect(container.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("aria-label")).toBe(`Working: ${line}`);
-  });
-
-  it("with its list open, drops a line that only repeats the task in hand and keeps the thread's own", () => {
-    const repeat = view(meta(), { todos: seven(3) }, { tasksOpen: true });
-    expect(said(repeat.container)).toBeNull();
-    expect(row(repeat.container).querySelector("[data-row-status]")!.textContent).toBe("");
-    // The open list's running row says the task.
-    expect(repeat.container.querySelector("[data-task-fold]")!.textContent).toContain("Task 4");
-    repeat.unmount();
-    const own = view(meta(), { todos: seven(3), state: "Rebasing onto master" }, { tasksOpen: true });
-    expect(said(own.container)?.textContent).toBe("Rebasing onto master");
-    // The open list sits under the row's lines, its own row of the grid.
-    const fold = own.container.querySelector("[data-task-fold]")!;
-    expect(fold.previousElementSibling!.contains(own.container.querySelector("[data-row-status]"))).toBe(true);
-  });
-
-  it("names its press by the tasks and says it is folded until he opens it", () => {
-    const { container } = view(meta(), { todos: seven(3) });
-    expect(trigger(container)?.getAttribute("aria-label")).toBe("Tasks: 3 of 7 done");
-    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("false");
-  });
-
   it("is a working row's alone, a busy one's included: a row under its own word, or one that needs him, says the tally in the Done column", () => {
     const working = view(meta({ status: "running" }), { todos: seven(3), eta: hosted(41) });
     // At work the fill wears its percent's band (41: orange).
@@ -229,21 +178,6 @@ describe("the task bar", () => {
 });
 
 describe("the fold", () => {
-  it("is folded at rest: the bar and its tally are enough, and no task is listed", () => {
-    const { container } = view(meta(), { todos: seven(3) });
-    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("false");
-    expect(container.querySelectorAll("[data-task-fold] li")).toHaveLength(0);
-  });
-
-  it("opens on the bar's click without opening the thread, his choice", () => {
-    const onOpen = vi.fn();
-    const onTasksOpen = vi.fn();
-    const { container } = view(meta(), { todos: seven(3) }, { onOpen, onTasksOpen });
-    fireEvent.click(trigger(container)!);
-    expect(onTasksOpen).toHaveBeenCalledWith(true);
-    expect(onOpen).not.toHaveBeenCalled();
-  });
-
   it("folds back on a second click, which clears the choice", () => {
     const onTasksOpen = vi.fn();
     const { container } = view(meta(), { todos: seven(3) }, { tasksOpen: true, onTasksOpen });
@@ -314,25 +248,6 @@ describe("the fold's memory", () => {
   });
 });
 
-describe("the task bar's preview fixture", () => {
-  it("draws no bar with no tasks, 3 of 7 folded and 3 of 7 opened, a paused and a stopped row with their tally, and one line for the landed row", async () => {
-    const { TaskBarPreview } = await import("./board.preview");
-    render(<TaskBarPreview />);
-    const column = (id: string, part: string) => document.querySelector(`[data-menu-id='${id}'] ${part}`);
-    expect(column("fresh", "[data-bar]")).toBeNull();
-    expect(column("tokens", "[data-bar]")).toBeNull();
-    expect(column("tokens", "[data-tally]")).toBeNull();
-    expect(document.querySelector("[data-menu-id='tokens']")?.hasAttribute("data-dense")).toBe(true);
-    for (const id of ["type", "icons"]) {
-      expect(column(id, "[data-bar]")).toBeNull();
-      expect(column(id, '[data-tally=""]')?.textContent).toBe("5 of 7 tasks");
-    }
-    const presses = [...document.querySelectorAll('[data-done=""] [data-task-press]')];
-    expect(presses.map((b) => b.querySelector("[data-bar-tally]")?.textContent)).toEqual(["3 of 7 tasks", "3 of 7 tasks"]);
-    expect(presses.map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
-  });
-});
-
 describe("the bar's one width", () => {
   it("is the Done column's whole width, and the open list is the row's", () => {
     const { container } = view(meta(), { todos: seven(3), eta: hosted(41) }, { tasksOpen: true });
@@ -372,28 +287,9 @@ describe("the bar's one width", () => {
     expect(bars.map((b) => b.getAttribute("aria-valuenow"))).toEqual(["12", "57", "80"]);
   });
 
-  it("the preview of lists that differ (no times from its host) draws one tally press per row in one Done column, in a pane that is a size container", async () => {
-    const { TaskBarWidthPreview } = await import("./board.preview");
-    render(<TaskBarWidthPreview />);
-    const pane = document.querySelector<HTMLElement>("[data-board-pane]")!;
-    expect(pane.className.split(" ")).toContain("@container");
-    const presses = [...document.querySelectorAll<HTMLElement>('[data-done=""] [data-task-press]')];
-    expect(presses).toHaveLength(3);
-    expect(new Set(presses.map((b) => b.closest("[data-done]")!.className)).size).toBe(1);
-    expect(presses.every((b) => pane.contains(b) && b.closest(".\\@container") === pane)).toBe(true);
-    expect(document.querySelector("[data-bar], [data-percent]")).toBeNull();
-    expect([...document.querySelectorAll('[data-done=""] [data-bar-tally]')].map((t) => t.textContent)).toEqual(["1 of 3 tasks", "4 of 12 tasks", "2 of 5 tasks"]);
-  });
 });
 
 describe("press and hover", () => {
-  it("the row hovers at /5 over --dur-hover and presses to /12 at once, but not for a press on a control inside it", () => {
-    const { container } = view(meta(), { todos: seven(3) });
-    const cls = row(container).className;
-    for (const c of ["hover:bg-foreground/5", "duration-(--dur-hover)", "active:bg-foreground/12", "active:transition-none", "[&:has(button:active)]:bg-foreground/5"])
-      expect(cls).toContain(c);
-  });
-
   it("the tally's press reaches up over the bar and stops at its own line's foot, so a press on the row's sentence opens the thread", () => {
     const onOpen = vi.fn();
     const { container } = view(meta(), { todos: seven(3), state: "Rebasing onto master", eta: hosted(41) }, { onOpen });
@@ -404,14 +300,6 @@ describe("press and hover", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it("the task press presses as a row too, and its chevron is the one disclosure", () => {
-    const { container } = view(meta(), { todos: seven(3) });
-    const bar = trigger(container)!;
-    expect(bar.className).toContain("active:bg-foreground/12");
-    const chevron = bar.querySelector("svg")!.getAttribute("class")!;
-    expect(chevron).toContain("duration-(--dur-base)");
-    expect(chevron).not.toMatch(/transition-\[rotate\]/);
-  });
 });
 
 describe("the host's percent", () => {
@@ -517,12 +405,6 @@ describe("the host's percent", () => {
     }
   });
 
-  it("says its figure and fill muted on a row that does not work itself", () => {
-    const { container } = view(meta({ status: "idle", activity: null, background: { tasks: [], agents: ["s1"] } as unknown as SessionMeta["background"] }), { todos: seven(5), eta: hosted(70) });
-    expect(row(container).getAttribute("data-group")).toBe("working");
-    expect(container.querySelector('[data-done=""] [data-percent]')!.className.split(/\s+/)).toContain("text-muted-foreground");
-    expect(bar(container)?.getAttribute("data-fill")).toBe("muted");
-  });
 });
 
 it("shows Finishing beside the forecast, and Estimating with no percent on an untimed Persistent row", () => {

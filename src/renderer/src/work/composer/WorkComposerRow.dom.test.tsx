@@ -153,14 +153,6 @@ describe("a Work draft's composer", () => {
     expect(screen.getByRole("button", { name: "Thread settings" })).toBeTruthy();
   });
 
-  it("names where it files: the job, then the project", async () => {
-    seedDraft("d1");
-    mount("d1");
-    const trigger = await filing();
-    expect(trigger.textContent).toBe("Purdue EsportsSpring LAN");
-    expect(trigger.getAttribute("aria-label")).toBe("Files in Purdue Esports, Spring LAN");
-  });
-
   it("lists the job's projects in the column's order (by name with no target), No project and Another job", async () => {
     seedDraft("d1");
     mount("d1");

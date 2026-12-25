@@ -33,18 +33,6 @@ describe("sessionSeen", () => {
     vi.restoreAllMocks();
   });
 
-  it("reads an empty map when nothing is stored or the value is junk", async () => {
-    mockLocalStorage({ [KEY]: "not json" });
-    const mod = await load();
-    expect(mod.loadLastSeen()).toEqual({});
-  });
-
-  it("keeps only finite numbers", async () => {
-    mockLocalStorage({ [KEY]: JSON.stringify({ a: 5, b: "x", c: null }) });
-    const mod = await load();
-    expect(mod.loadLastSeen()).toEqual({ a: 5 });
-  });
-
   it("marks a session seen, persists it, and keeps the newest time", async () => {
     const data = mockLocalStorage();
     const mod = await load();

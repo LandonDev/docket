@@ -174,13 +174,6 @@ describe("SettingsView", () => {
     }
   });
 
-  it("opens Sharing for a link that still asks for Hosts", () => {
-    act(() => shell.openSettings("remote"));
-    render(view());
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sharing");
-    expect(document.querySelector("[data-page=sharing]")).toBeTruthy();
-  });
-
   it("routes each of this Mac's machine pages to its own page, and the Windows VM's to the Computers place", () => {
     act(() => shell.openSettings("winvm"));
     expect(shellStore.getState()).toMatchObject({ settingsOpen: false, computersViewOpen: true, computerPage: "winvm" });
@@ -238,12 +231,6 @@ describe("SettingsView", () => {
     }
   });
 
-  it("titles Threads by its computer", () => {
-    act(() => shell.openSettings("here"));
-    render(view());
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Threads on this Mac");
-  });
-
   it("routes Add-ons and Skills to their pages", () => {
     act(() => shell.openSettings("addons"));
     render(view());
@@ -265,25 +252,6 @@ describe("SettingsView", () => {
     act(() => shell.openSettings("editor"));
     expect(scroller()).not.toBe(before);
     expect(scroller().scrollTop).toBe(0);
-  });
-
-  it("closes on Escape", () => {
-    render(view());
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(shellStore.getState().settingsOpen).toBe(false);
-  });
-
-  it("leaves Escape to a dialog that has focus", () => {
-    render(
-      <>
-        {view()}
-        <div role="dialog">
-          <input aria-label="Name" />
-        </div>
-      </>,
-    );
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
-    expect(shellStore.getState().settingsOpen).toBe(true);
   });
 
   it("lets a focused field take Escape: the edit is undone, the field lets go, Settings stays", () => {

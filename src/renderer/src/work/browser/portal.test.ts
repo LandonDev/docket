@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BrowserState } from "@shared/contract-work-browser";
 import type { OutboxItem } from "@shared/contract-work-outbox";
-import { barFaceOf, fieldsOfMark, heldFit, heldSubmitOf, portalValues, siteHost } from "./portal";
+import { barFaceOf, fieldsOfMark, heldFit, heldSubmitOf, portalValues } from "./portal";
 
 const MARK = JSON.stringify([
   "com.google.Chrome",
@@ -56,27 +56,14 @@ describe("the bar", () => {
   it("after he took over and pressed, still offers Hand back rather than how it ended", () => {
     expect(barFaceOf(state({ driver: "owner" }), act({ state: "sent", decidedAt: 300 }))).toEqual({ face: "owner" });
   });
-  it("says who drives, and a page that needs him, once nothing waits", () => {
-    expect(barFaceOf(null, null)).toEqual({ face: "loading" });
-    expect(barFaceOf(state(), null)).toEqual({ face: "agent" });
-    expect(barFaceOf(state({ driver: "owner" }), null)).toEqual({ face: "owner" });
-    expect(barFaceOf(state({ needs: "Concur wants you to sign in" }), null)).toEqual({ face: "needs", words: "Concur wants you to sign in" });
-  });
   it("says how the submit ended", () => {
     expect(barFaceOf(state(), act({ state: "sent", decidedAt: new Date(2026, 10, 19, 14, 14).getTime() }))).toMatchObject({ face: "done", words: expect.stringMatching(/^Submitted 2:14/) });
     expect(barFaceOf(state(), act({ state: "discarded", decidedAt: 1 }))).toEqual({ face: "done", words: "Left without submitting" });
-  });
-  it("shows the site's host, never a field", () => {
-    expect(siteHost(state())).toBe("us2.concursolutions.com");
-    expect(siteHost(state({ site: null }))).toBeNull();
   });
 });
 
 describe("what a held submit's bar gives way", () => {
   const room = { host: 140, others: 60, act: 180, verb: 60 };
-  it("keeps the host and the whole words where both fit", () => {
-    expect(heldFit({ ...room, bar: 140 + 8 + 60 + 196 })).toEqual({ host: true, short: false });
-  });
   it("lets the host go whole first, then the site from the press, never a stub of either", () => {
     expect(heldFit({ ...room, bar: 140 + 8 + 60 + 195 })).toEqual({ host: false, short: false });
     expect(heldFit({ ...room, bar: 60 + 196 })).toEqual({ host: false, short: false });

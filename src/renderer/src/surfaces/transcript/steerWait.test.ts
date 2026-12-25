@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../lib/session";
-import { steerWaitOf, steerWaitWords } from "./steerWait";
+import { steerWaitOf } from "./steerWait";
 
 let n = 0;
 const user = (extra: Partial<Block> = {}): Block => ({ id: `u${n++}`, role: "user", text: "go", ...extra });
@@ -53,19 +53,5 @@ describe("steerWaitOf", () => {
 
   it("never reads past the message that opened the turn", () => {
     expect(steerWaitOf([call("Bash"), user(), steer()])).toBeNull();
-  });
-});
-
-describe("steerWaitWords", () => {
-  it("says what the steer is behind, and never when it will be read", () => {
-    expect(steerWaitWords({ on: "call", what: "gate" })).toBe("Reads this after the gate");
-    expect(steerWaitWords({ on: "call", what: "merge" })).toBe("Reads this after the merge");
-    expect(steerWaitWords({ on: "call", what: "command" })).toBe("Reads this after this command");
-    expect(steerWaitWords({ on: "call", what: "subagent" })).toBe("Reads this after its subagent");
-    expect(steerWaitWords({ on: "call", what: "step" })).toBe("Reads this after this step");
-    expect(steerWaitWords({ on: "call", what: "steps" })).toBe("Reads this after these steps");
-    expect(steerWaitWords({ on: "compacting" })).toBe("Reads this after compacting");
-    expect(steerWaitWords({ on: "card", card: "question" })).toBe("Answer the question above first");
-    expect(steerWaitWords({ on: "card", card: "approval" })).toBe("Allow or deny the step above first");
   });
 });

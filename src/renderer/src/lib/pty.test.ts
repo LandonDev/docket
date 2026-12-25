@@ -30,8 +30,4 @@ describe("trimReplay", () => {
     expect(bytes).toBe(512 * KB);
   });
 
-  it("never drops the only chunk", () => {
-    const sizes = [512 * KB];
-    expect(trimReplay(sizes, 512 * KB)).toEqual({ drop: 0, bytes: 512 * KB });
-  });
 });

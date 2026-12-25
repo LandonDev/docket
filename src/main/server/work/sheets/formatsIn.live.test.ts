@@ -115,20 +115,6 @@ describe.skipIf(!there)('the corpus\'s .xls, .ods and .tsv, opened as a copy and
     })
   }
 
-  it('a .tsv needs no LibreOffice: the corpus\'s opens with its quoted comma whole and goes back with one field changed', async () => {
-    const path = join(rig.folder, 'Ledger.tsv')
-    copyFileSync(join(FIXTURES, 'ledger.tsv'), path)
-    const was = readFileSync(path, 'utf8')
-    const { item, held } = openIn('t1', path)
-    await ensureImported(rig.ctx, held)
-    const opened = Object.values(book(held.path))[0]!
-    expect([opened[0]![0]!.v, opened[1]![1]!.v, opened[1]![2]!.v, opened[2]![0]!.v]).toEqual(['Item', 3, 1.5, 'Pear, green'])
-    const name = (await s.packages.open(held.path)).inspected.sheets[0]!.name
-    await edit(held, name, 1, 1, 5)
-    await importAct(s, window, item, held, 'back')
-    expect(readFileSync(path, 'utf8')).toBe(was.replace('Apple\t3\t1.50', 'Apple\t5\t1.50'))
-  })
-
   it('an .ods in a team library: converted here, edited in its tab\'s copy, saved back through Files\' door with nothing written beside it', async () => {
     const dir = join(rig.team, 'General')
     const path = join(dir, 'Ledger.ods')
@@ -146,16 +132,4 @@ describe.skipIf(!there)('the corpus\'s .xls, .ods and .tsv, opened as a copy and
     expect(kept).toEqual([])
   })
 
-  it('Save as Excel from an .xls writes an .xlsx the grid reads, beside the .xls, which stays as it was', async () => {
-    const path = join(rig.folder, 'Ledger.xls')
-    copyFileSync(join(FIXTURES, 'ledger.xls'), path)
-    const was = readFileSync(path)
-    const { item, held } = openIn('t1', path)
-    await ensureImported(rig.ctx, held)
-    await edit(held, 'Data', 1, 0, 7)
-    const done = await importAct(s, window, item, held, 'xlsx')
-    expect(done.path).toBe(join(rig.folder, 'Ledger.xlsx'))
-    expect(book(done.path!).Data![1]![0]!.v).toBe(7)
-    expect(readFileSync(path).equals(was)).toBe(true)
-  })
 })

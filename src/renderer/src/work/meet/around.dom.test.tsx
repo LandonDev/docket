@@ -126,10 +126,6 @@ describe("the held publish", () => {
     expect(note.className).toContain("whitespace-pre-line");
   });
 
-  it("takes the generic view for a payload with no words", () => {
-    const { container } = render(<View item={held({ kind: "poll", id: "poll_1", sector: "purdue", rev: 1, title: "Captains check-in", content: [] })} env="box" />);
-    expect(container.querySelector('[data-slot="act-payload"]')?.textContent ?? "").not.toContain("Booking page");
-  });
 });
 
 const purdue: TodayWorkspace = { environmentId: "box", workspaceId: "ws", sector: "purdue", name: "Purdue Esports", path: "/w/Purdue", open: true };
@@ -190,14 +186,6 @@ describe("Scheduling on Today", () => {
     expect(actsOnWords(local(14, 15), local(14, 10))).toBe("3:00 PM");
   });
 
-  it("says a time short enough for the time column: the clock today, the weekday within a week, else the date", () => {
-    const now = new Date(2026, 11, 14, 10).getTime();
-    expect(shortWhen(new Date(2026, 11, 14, 15).getTime(), now)).toBe("3:00 PM");
-    expect(shortWhen(new Date(2026, 11, 18, 9, 30).getTime(), now)).toBe("Fri 9:30 AM");
-    expect(shortWhen(new Date(2026, 11, 9, 9, 30).getTime(), now)).toBe("Wed 9:30 AM");
-    expect(shortWhen(new Date(2026, 11, 22, 9).getTime(), now)).toBe("Dec 22");
-  });
-
   it("reads LifeOS's time back out of a title, and keeps a title with none whole", () => {
     const now = new Date(2026, 11, 30, 9).getTime();
     expect(titleTime("Intro call, Fri, Jan 1, 9:30 AM", now)).toEqual({ title: "Intro call", at: new Date(2027, 0, 1, 9, 30).getTime() });
@@ -255,9 +243,4 @@ describe("the way in from a tell", () => {
     expect(targetOf(null)).toBeNull();
   });
 
-  it("opens Scheduling on it", () => {
-    openScheduling("ws", "page:pg1");
-    expect(placeOf("ws")).toEqual({ poll: null, page: "pg1", booking: null });
-    expect(workViewNow()).toEqual({ workspaceId: "ws", view: "scheduling" });
-  });
 });

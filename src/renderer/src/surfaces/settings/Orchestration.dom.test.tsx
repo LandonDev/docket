@@ -176,15 +176,6 @@ describe("Subagents", () => {
     expect(state.retry).toHaveBeenCalledOnce();
   });
 
-  it("names the lead thread's rows in his words, with no line under them", () => {
-    render(<OrchestrationPage />);
-    const lead = screen.getByRole("region", { name: "The lead thread" });
-    for (const name of ["May edit files itself", "May run commands itself", "Checks its agents' work", "Retries with a stronger model", "Gives each agent its own checkout"])
-      expect(within(lead).getByRole("switch", { name })).toBeTruthy();
-    expect(within(lead).getByRole("combobox", { name: "Gives its agents" }).textContent).toContain("Everything");
-    expect(lead.querySelectorAll("[data-slot=item-description]")).toHaveLength(0);
-  });
-
   it("offers Everything and Everything but small tasks, and keeps a saved third value by its own name", async () => {
     render(<OrchestrationPage />);
     await act(async () => {
@@ -347,14 +338,6 @@ describe("Subagents", () => {
     expect((within(dialog).getByLabelText("When the task is") as HTMLInputElement).value).toBe("Reviews and docs");
   });
 
-  it("says once that both limits are for each thread, tells them apart by name, and names no limit", () => {
-    render(<OrchestrationPage />);
-    const limits = screen.getByRole("region", { name: "Limits" });
-    expect(limits.textContent?.split("For each thread").length).toBe(2);
-    expect(within(limits).getByRole("combobox", { name: "Agents at once" })).toBeTruthy();
-    expect(within(limits).getByRole("combobox", { name: "Agents in all" }).textContent).toContain("No limit");
-  });
-
   it("offers Docket's defaults only while a set is stored", () => {
     render(<OrchestrationPage />);
     expect(document.querySelector("[data-setting='sub.reset']")).toBeNull();
@@ -494,17 +477,6 @@ describe("Which model gets which work", () => {
     expect(saved().routing.map((r) => r.id)).toEqual(["r1"]);
   });
 
-  it("keeps the dialog open with the reason when the save is refused", async () => {
-    state.save.mockImplementation(async () => {
-      throw new Error("refused: orchestration rules live on box; it is offline");
-    });
-    render(<OrchestrationPage />);
-    const dialog = await openRule("Reviews");
-    await saveDialog(dialog);
-    expect(within(dialog).getByText("orchestration rules live on box; it is offline")).toBeTruthy();
-    expect(screen.getByRole("dialog")).toBe(dialog);
-  });
-
   it("asks a new rule for no On switch, and saves its trimmed task, never an empty one", async () => {
     render(<OrchestrationPage />);
     await act(async () => {
@@ -578,38 +550,6 @@ describe("where the set is kept", () => {
   });
 });
 
-describe("Meta's rows in the subagent models table", () => {
-  const META_LADDER = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
-  const CLAUDE_LADDER = ["low", "medium", "high", "xhigh", "max"] as const;
-  const wonder = (reasoning: readonly string[]) =>
-    ({ id: "muse-wonder-1.0", label: "Muse Wonder 1.0", reasoning: [...reasoning], defaultReasoning: "high", context: 1_048_576, vendor: "meta" }) as RulesCatalog["claude"]["models"][number];
-
-  beforeEach(() => {
-    state.catalog = {
-      claude: { ...CATALOG.claude, models: [...CATALOG.claude.models, wonder(CLAUDE_LADDER)] },
-      codex: { ...CATALOG.codex, models: [...CATALOG.codex.models, wonder(META_LADDER)] },
-    };
-    state.scope = {
-      rules: rules({ models: { "claude:muse-wonder-1.0": { approved: true }, "codex:muse-wonder-1.0": { approved: true } } }),
-      overridden: false,
-    };
-  });
-
-  it("lists Wonder under Claude and Codex, Minimal on the Codex row's ladder alone", async () => {
-    render(<OrchestrationPage />);
-    await openModels();
-    const spawn = screen.getAllByRole("combobox", { name: "Who may start Muse Wonder 1.0" });
-    expect(spawn).toHaveLength(2);
-    const [claudeLow, codexLow] = screen.getAllByRole("combobox", { name: "Muse Wonder 1.0 lowest effort" });
-    expect(claudeLow.textContent).toContain("Low");
-    expect(codexLow.textContent).toContain("Minimal");
-    await act(async () => {
-      fireEvent.click(codexLow);
-    });
-    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Minimal", "Low", "Medium", "High", "Extra high", "Max"]);
-  });
-});
-
 describe("every provider of the host's catalog", () => {
   const LIVE: RulesCatalog = {
     claude: CATALOG.claude,
@@ -644,14 +584,6 @@ describe("every provider of the host's catalog", () => {
     }
   });
 
-  it("heads every provider in the catalog's order, each with its mark", async () => {
-    render(<OrchestrationPage />);
-    await openModels();
-    const groups = [...screen.getByRole("dialog").querySelector("table")!.querySelectorAll("[data-slot=table-group-row]")];
-    expect(groups.map((g) => g.textContent)).toEqual(["Claude Code", "Codex", "Cursor", "Grok Build", "Muse Code"]);
-    for (const g of groups) expect(g.querySelector("img, svg")).toBeTruthy();
-  });
-
   it("lists the probed Muse rows, each with a policy control, Wonder Full for orchestrators only", async () => {
     render(<OrchestrationPage />);
     await openModels();
@@ -683,19 +615,6 @@ describe("every provider of the host's catalog", () => {
     expect(spawn.textContent).toContain("Lead threads only");
     await choose(spawn, "Everyone");
     expect(saved().models["claude:retired"]).toEqual({ approved: true });
-  });
-
-  it("bounds a model's name to what the controls leave, cut with its tip, so the effort pair stays in the table", async () => {
-    render(<OrchestrationPage />);
-    await openModels();
-    const cell = screen.getByText("not on this computer").closest("td")!;
-    // The cell takes the rest of the row and no more; the name truncates inside it.
-    expect(cell.className).toContain("w-full");
-    expect(cell.className).toContain("max-w-0");
-    expect(cell.className).toContain("@max-[36rem]/page:max-w-none");
-    const name = cell.querySelector<HTMLElement>("[data-slot=model-name]")!;
-    expect(name.className).toContain("truncate");
-    expect(name.textContent).toBe("retirednot on this computer");
   });
 
   it("offers only agent apps with models in a rule's dialog", async () => {

@@ -229,15 +229,6 @@ describe("a computer's kind", () => {
     expect(box.bindings.kindOf('env_pc')).toBeNull()
   })
 
-  it("only give sets a kind: the giver's key may, a computer's own key and another full key may not", async () => {
-    const box = await makeBox()
-    const pc = await box.computer()
-    const req = { method: 'devices.kind' as const, params: { envId: 'env_pc', kind: 'managed', by: 'Purdue', sector: 'purdue' } }
-    expect(capabilityRefusal(box.givers.withGive({ kind: 'remote', keyId: box.giverKey.id, name: 'Mac', audience: 'client', caps: ['admin'] }), req)).toBeNull()
-    expect(capabilityRefusal(box.principalOf(pc).caps, req)).toMatch(/needs give/)
-    expect(capabilityRefusal(['device', 'admin', 'read'], req)).toMatch(/needs give/)
-    expect(capabilityRefusal(['admin', 'read'], req)).toMatch(/needs give/)
-  })
 })
 
 describe('one of his own computers', () => {

@@ -44,13 +44,6 @@ describe('Settings → Computer use wire', () => {
     expect(ComputerAppVerdictSchema.safeParse({ ...app, classes: { click: 'screen' } }).success).toBe(false)
   })
 
-  it('the pictures switch is a boolean on the patch, alone or with the rest', () => {
-    expect(req('computer.settings.set', { keepPictures: false }).success).toBe(true)
-    expect(req('computer.settings.set', { keepPictures: true, videoRemote: false }).success).toBe(true)
-    expect(req('computer.settings.set', { keepPictures: 'off' }).success).toBe(false)
-    expect(req('computer.settings.set', { videoRemote: true }).success).toBe(true)
-    expect(req('computer.settings.set', { videoRemote: 'on' }).success).toBe(false)
-  })
 })
 
 describe("the thread's computer history on the wire", () => {

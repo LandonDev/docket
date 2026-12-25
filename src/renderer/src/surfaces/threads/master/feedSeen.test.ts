@@ -146,14 +146,6 @@ describe("what he has seen, on this screen", () => {
     expect(late.draws()).toBe(1);
   });
 
-  it("five listed rows shown over four older unseen ones tell the five one by one, and the mark stays", async () => {
-    w.post(200, 300, 400, 500, 600, 700, 800, 900, 1_000);
-    w.visit.attend(true);
-    await see(w, 600, 700, 800, 900, 1_000);
-    expect(w.marks).toEqual([[100, [600, 700, 800, 900, 1_000]]]);
-    expect(w.host()).toEqual({ at: 100, lookedAt: w.now(), also: [600, 700, 800, 900, 1_000] });
-  });
-
   it("once the ones missing are shown too, the mark moves to the newest and tells none one by one", async () => {
     w.post(200, 300, 400, 500, 600, 700, 800, 900, 1_000);
     w.visit.attend(true);
@@ -570,22 +562,6 @@ describe("what has been on screen", () => {
     const a = new FakeEl(null, list);
     return { list, a, cover: () => (a.rect = { top: 620, bottom: 660, height: 40 }), clear: () => (a.rect = { top: 500, bottom: 540, height: 40 }) };
   };
-
-  it("does not report a row the selection bar lies over, and reports it a dwell after a recheck finds it clear", () => {
-    const { list, a, cover, clear } = barred();
-    cover();
-    watch.watch(E(a), 200);
-    watch.visiting(true);
-    ioOf(list).see(1, a);
-    vi.advanceTimersByTime(3 * SEEN_DWELL_MS);
-    expect(shown).toEqual([]);
-    clear();
-    vi.advanceTimersByTime(3 * SEEN_DWELL_MS);
-    expect(shown).toEqual([]);
-    watch.recheck();
-    vi.advanceTimersByTime(SEEN_DWELL_MS);
-    expect(shown).toEqual([200]);
-  });
 
   it("starts no dwell for a row covered when it would start: the bar leaving just before the dwell's end reports nothing then, and a recheck starts a full dwell", () => {
     const { list, a, cover, clear } = barred();

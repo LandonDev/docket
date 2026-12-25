@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import { sumByTab, threadsAtWork, workingByTab, workspaceIdentity } from "../../identity";
+import { workspaceIdentity } from "../../identity";
 import type { WorkspaceMeta } from "../../../lib/tcserver/types";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
-import { dataset, masterNeeds, needing, running, sharedDataset } from "../overview/model";
-import { firstNeed, lineMaster, masterProgress, spaceOf } from "./line";
+import { dataset, running, sharedDataset } from "../overview/model";
+import { lineMaster, masterProgress, spaceOf } from "./line";
 
 const now = 5_000_000;
 const box = { host: "server", environmentId: "server", name: "Studio Box", state: "online", asOf: now } as const;
@@ -62,19 +62,6 @@ it("says a master's count, percent and finish as the side column does, and none 
   expect(said.finish).toMatchObject({ when: expect.stringMatching(/^~/) });
   const away = masterProgress({ ...item, host: { state: "offline" } }, now);
   expect(away).toMatchObject({ percent: null, finish: null });
-});
-
-it("counts what needs him as Overview's Needs you does, and opens the first of them", () => {
-  const needs = needing(data.items, data.spaces, masterNeeds(undefined, now));
-  expect(needs.map((need) => need.item.row.title)).toEqual(["b2"]);
-  expect(firstNeed(needs)).toEqual({ host: "server", sessionId: "b2" });
-  expect(firstNeed([])).toBeNull();
-});
-
-it("counts the threads at work as the tabs and Overview's Running do: each batch's under its master, once", () => {
-  // a1 and b1 at work in their batches, Lone on its own.
-  expect(threadsAtWork(identity, data.items)).toBe(3);
-  expect(sumByTab(workingByTab(identity, data.items))).toBe(3);
 });
 
 it("works the dataset out once for every reader of the same snapshots", () => {

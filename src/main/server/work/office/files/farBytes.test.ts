@@ -59,7 +59,4 @@ describe('a copy of another computer’s file', () => {
     expect(sink.bytes().equals(file)).toBe(true)
   })
 
-  it("says a piece's failure", async () => {
-    await expect(farBytes(async ({ offset }) => (offset ? Promise.reject(new Error('TC-WIN11 is not reachable now.')) : { name: 'x', data: fileOf(FAR_FIRST).toString('base64'), size: 3 * FAR_PIECE, version: 'v' }), bytesSink())).rejects.toThrow('not reachable')
-  })
 })

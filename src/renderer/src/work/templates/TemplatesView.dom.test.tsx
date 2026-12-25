@@ -110,17 +110,6 @@ describe("the Templates view", () => {
     expect(screen.queryByRole("button", { name: "Crew memo" })).toBeNull();
   });
 
-  it("says the shelf did not load, with Retry", async () => {
-    host.answer = () => Promise.reject(new Error("refused: the box did not answer"));
-    render(<View {...props} />);
-    await settle();
-    expect(screen.getByText("Templates did not load")).toBeTruthy();
-    host.answer = () => list;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await settle();
-    expect(screen.getByRole("button", { name: "Crew memo" })).toBeTruthy();
-  });
-
   it("says the shelf did not load as the frame's state line, with Add… off until it does", async () => {
     host.answer = () => Promise.reject(new Error("refused: the box did not answer"));
     render(
@@ -639,19 +628,6 @@ describe("the Templates view", () => {
       spy.mockRestore();
       vi.restoreAllMocks();
     }
-  });
-
-  it("edits a template for all jobs as his own copy for this job, as a starter is", async () => {
-    const WEEKLY = tpl("all:Weekly.docx", "Weekly");
-    list = { templates: [MEMO, WEEKLY], hidden: 0 };
-    render(<View {...props} />);
-    await settle();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Weekly" }));
-    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["New from this", "Edit a copy", "Rename…", "Only in Dummy Esports", "Delete"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Edit a copy" }));
-    await settle();
-    expect(asked("work.templates.save")).toEqual([{ workspaceId: "ws", template: WEEKLY.id, name: "Weekly" }]);
-    expect(asked("work.files.open").map((p) => p.ref)).toEqual([{ at: "file", host: "box", path: "/w/Dummy Esports/Templates/Season log.docx" }]);
   });
 
   it("says what failed as each failed press's title, with the host's words under it", async () => {

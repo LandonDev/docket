@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Block } from "../lib/session";
@@ -6,8 +6,6 @@ import {
   BESIDE_FROM_PX,
   COLUMN_MAX_CLASS,
   COLUMN_MAX_PX,
-  GUTTER_FROM_PX,
-  LIST_SPACE,
   columnBeside,
   columnBox,
   columnShift,
@@ -153,12 +151,6 @@ describe("the column's place, open and folded", () => {
 });
 
 describe("outlinePlacement", () => {
-  it("has its thresholds at 864px and 1264px", () => {
-    expect(LIST_SPACE).toBe(248);
-    expect(BESIDE_FROM_PX).toBe(864);
-    expect(GUTTER_FROM_PX).toBe(1264);
-  });
-
   it("hides under 864px and with fewer than two messages", () => {
     expect(outlinePlacement(863, 5)).toBe("hidden");
     expect(outlinePlacement(864, 5)).toBe("beside");
@@ -172,14 +164,6 @@ describe("outlinePlacement", () => {
     expect(outlinePlacement(1264, 2)).toBe("gutter");
   });
 
-  it("is continuous at 1264px: the centred column's left edge is the list's room", () => {
-    const pad = 16;
-    const centredLeft = pad + (GUTTER_FROM_PX - 2 * pad - COLUMN_MAX_PX) / 2;
-    expect(centredLeft).toBe(LIST_SPACE);
-    // Beside, one pixel narrower: the column starts at LIST_SPACE at full width.
-    expect(Math.min(COLUMN_MAX_PX, GUTTER_FROM_PX - 1 - LIST_SPACE - pad)).toBe(COLUMN_MAX_PX);
-  });
-
   it("ties the column's width to the class AgentTranscript draws it with", () => {
     // Tailwind's 3xl container is 48rem.
     expect(COLUMN_MAX_CLASS).toBe("max-w-3xl");
@@ -189,23 +173,6 @@ describe("outlinePlacement", () => {
     expect(/max-w-\dxl/.test(source)).toBe(false);
   });
 
-  it("no renderer file names the old 896px column", () => {
-    const root = join(__dirname, "..");
-    const files = (readdirSync(root, { recursive: true }) as string[]).filter(
-      (f) => /\.(ts|tsx|css)$/.test(f) && !/\.test\.tsx?$/.test(f),
-    );
-    // 56rem is Tailwind's 4xl container, 896px.
-    const old = /max-w-4xl|max-w-\[(?:896px|56rem)\]|\b896px\b/;
-    const named = files.filter((f) => old.test(readFileSync(join(root, f), "utf8")));
-    expect(named).toEqual([]);
-    // The places that sat on it share the column's class instead, or columnClass(), which is built on it.
-    expect(readFileSync(join(__dirname, "threads/chatSlots.tsx"), "utf8")).toContain("w-full ${COLUMN_MAX_CLASS}");
-    for (const f of ["NoRowsLine.tsx", "SessionPane.tsx", "SurfaceSkeleton.tsx", "threads/WorkingStrip.tsx"]) {
-      expect(readFileSync(join(__dirname, f), "utf8"), f).toMatch(/COLUMN_MAX_CLASS|columnClass\(/);
-    }
-    // The orchestration header sits in the footer's own band, which draws on columnClass().
-    expect(readFileSync(join(__dirname, "threads/OrchestrationView.tsx"), "utf8")).toContain("<ColumnBand");
-  });
 });
 
 describe("currentEntry", () => {

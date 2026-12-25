@@ -212,14 +212,4 @@ describe('tc-computer product guards', () => {
     ).toContain('    - Contents/Resources/app/resources/native/tc-computer')
   })
 
-  it('ignores all three native build outputs', () => {
-    const lines = readFileSync(join(root, '.gitignore'), 'utf8').split('\n')
-    for (const path of [
-      'resources/native/tc-computer',
-      'resources/native/tc-computer.stamp',
-      'native/tc-computer/.build/'
-    ]) {
-      expect(lines, `.gitignore:1: missing ${path}`).toContain(path)
-    }
-  })
 })

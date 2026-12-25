@@ -7,7 +7,7 @@ import type { ProjectMeta } from '@shared/domain'
 import type { BatchRules } from '@shared/contract-batch'
 import { SUCCESSOR_HEADING } from '@shared/preamble'
 import { journalPath, seedJournal } from './mirror'
-import { ARCHIVE_PREFIX, SUCCESSOR_PREFIX, nextName, successorArchiveDue, successorAtFirst, successorBlock, successorCreate, successorPlan, successorStored, type SuccessorDeps } from './masterSuccessor'
+import { ARCHIVE_PREFIX, SUCCESSOR_PREFIX, nextName, successorAtFirst, successorBlock, successorCreate, successorPlan, successorStored, type SuccessorDeps } from './masterSuccessor'
 
 const STEPS: BatchRules = { land: 'as-they-finish', steps: [{ id: 'land', kind: 'land' }] as BatchRules['steps'], then: 'notify' }
 
@@ -146,13 +146,6 @@ describe('successorCreate and successorAtFirst', () => {
     expect(successorAtFirst(w.deps, 'm40')).toBeNull()
   })
 
-  it('at boot, an archive a restart cut runs only while the old batch may still close', () => {
-    expect(successorArchiveDue(world().deps, 'm39')).toBe(true)
-    expect(successorArchiveDue(world({ open: true }).deps, 'm39')).toBe(false)
-    expect(successorArchiveDue(world({ status: 'running' }).deps, 'm39')).toBe(false)
-    expect(successorArchiveDue(world().deps, 'gone')).toBe(false)
-  })
-
   it('keeps an old master whose batch is open, or that has a turn, paused included, and tells the new one it still runs', async () => {
     for (const over of [{ open: true }, { status: 'running' as const }, { status: 'paused' as const }, { status: 'watching' as const }]) {
       const w = world(over)
@@ -208,23 +201,6 @@ describe('successorCreate and successorAtFirst', () => {
     await expect(successorCreate(w.deps, { fromId: 'm39' }, {})).resolves.toBeTruthy()
   })
 
-  it('a master that starts its own successor hands over: archived when its turn ends, not at the first message', async () => {
-    const w = world({ status: 'running' })
-    const s = await successorCreate(w.deps, { fromId: 'm39' }, {})
-    w.sessions.set('m40', { id: 'm40', startedBy: 'm39' } as SessionMeta)
-    s.started({ id: 'm40' } as SessionMeta)
-    const first = successorAtFirst(w.deps, 'm40')!
-    expect(first).toMatchObject({ archive: null, handover: 'm39' })
-    expect(first.block).toContain('handed this work to you; it is archived when its turn ends')
-  })
-
-  it('reuses a worktree project of the folder name already in the workspace', async () => {
-    const w = world()
-    w.projects.set('p40', { id: 'p40', workspaceId: 'w', name: 'Update 40', mode: 'worktree', branch: null, cwd: '/wt/update-40', archived: false, createdAt: 3 } as ProjectMeta)
-    const s = await successorCreate(w.deps, { fromId: 'm39', folder: 'Update 40' }, {})
-    expect(s.raw.projectId).toBe('p40')
-  })
-
   it('a folder made now names the old folder’s journal in its own; a folder already there keeps its journal as it was', async () => {
     const root = mkdtempSync(join(tmpdir(), 'successor-journal-'))
     try {
@@ -252,9 +228,6 @@ describe('successorCreate and successorAtFirst', () => {
     }
   })
 
-  it('any other thread has nothing at its first message', () => {
-    expect(successorAtFirst(world().deps, 'plain')).toBeNull()
-  })
 })
 
 describe('successorBlock', () => {

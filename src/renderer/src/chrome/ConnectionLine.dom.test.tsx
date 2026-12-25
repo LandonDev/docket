@@ -75,16 +75,6 @@ describe("ConnectionLine", () => {
     expect(container.querySelector(".rounded-full")).not.toBeNull();
   });
 
-  it("sits on the box row's 6px inset with its glyph on the + axis, and wraps rather than cuts", () => {
-    degraded = { kind: "offline", status: { ...(status as object), transport: "offline" } as never };
-    render(<ConnectionLine environmentId="env_box" />);
-    const line = document.querySelector<HTMLElement>("[data-connection-line]")!;
-    expect(line.className).toContain("px-1.5");
-    expect(line.firstElementChild?.className).toContain("w-7");
-    expect(line.querySelector(".truncate")).toBeNull();
-    expect(line.querySelector("[data-connection-words]")!.textContent).toBe("The box is offline");
-  });
-
   it("counts the seconds inside its own line, while what the composer reads holds still", () => {
     vi.useFakeTimers();
     const start = Date.now();

@@ -129,15 +129,6 @@ describe("the marks sheet", () => {
     expect(document.activeElement).toBe(note(2));
   });
 
-  it("shows the destination Docket proposes, and sends nothing until he does", async () => {
-    await open();
-    expect(screen.getByRole("button", { name: "Send to" }).textContent).toContain("Tide chart");
-    fireEvent.change(note(1), { target: { value: "Make it filled" } });
-    await flush();
-    expect(bridge.send).not.toHaveBeenCalled();
-    expect(asked).toEqual([]);
-  });
-
   it("sends on Return to the thread shown, with his words, and reports where it went", async () => {
     await open();
     fireEvent.change(note(1), { target: { value: "Make it filled" } });

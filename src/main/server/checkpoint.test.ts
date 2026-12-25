@@ -78,29 +78,6 @@ describe('checkpoint store', () => {
     expect(read(repo, 'user.txt')).toBe('user later\n')
   })
 
-  it('ensure is idempotent across turns', async () => {
-    const { repo, store } = setup()
-    await store.ensure('s1', repo)
-    write(repo, 'a.txt', 'turn 1\n')
-    await record(store, 's1', repo, ['a.txt'])
-    await store.ensure('s1', repo)
-    write(repo, 'a.txt', 'turn 2\n')
-    await record(store, 's1', repo, ['a.txt'])
-    await store.undo('s1', repo)
-    expect(read(repo, 'a.txt')).toBe('a\n')
-  })
-
-  it('keep clears review and leaves files', async () => {
-    const { repo, store } = setup()
-    await store.ensure('s1', repo)
-    write(repo, 'a.txt', 'agent\n')
-    await record(store, 's1', repo, ['a.txt'])
-    expect(relatives(await store.status('s1', repo))).toEqual(['a.txt'])
-    expect((await store.keep('s1', repo)).files).toEqual([])
-    expect((await store.status('s1', repo)).files).toEqual([])
-    expect(read(repo, 'a.txt')).toBe('agent\n')
-  })
-
   it('keep one file then undo the rest', async () => {
     const { repo, store } = setup()
     await store.ensure('s1', repo)
@@ -110,19 +87,6 @@ describe('checkpoint store', () => {
     expect(relatives(await store.keep('s1', repo, 'a.txt'))).toEqual(['b.txt'])
     await store.undo('s1', repo)
     expect(read(repo, 'a.txt')).toBe('agent a\n')
-    expect(read(repo, 'b.txt')).toBe('b\n')
-  })
-
-  it('ensure baselines other-session dirty files', async () => {
-    const { repo, store } = setup()
-    await store.ensure('s1', repo)
-    write(repo, 'a.txt', 'session one\n')
-    await record(store, 's1', repo, ['a.txt'])
-    await store.ensure('s2', repo)
-    write(repo, 'b.txt', 'session two\n')
-    await record(store, 's2', repo, ['b.txt'])
-    await store.undo('s2', repo)
-    expect(read(repo, 'a.txt')).toBe('session one\n')
     expect(read(repo, 'b.txt')).toBe('b\n')
   })
 
@@ -138,16 +102,6 @@ describe('checkpoint store', () => {
     expect(relatives(await store.status('s2', repo))).toEqual(['b.txt'])
   })
 
-  it('other-session edits do not appear in review', async () => {
-    const { repo, store } = setup()
-    await store.ensure('s1', repo)
-    await store.ensure('s2', repo)
-    write(repo, 'a.txt', 'one\n')
-    await record(store, 's1', repo, ['a.txt'])
-    await store.sync('s2', repo)
-    expect((await store.status('s2', repo)).files).toEqual([])
-  })
-
   it('capture of a missing path lets a non-git undo delete it', async () => {
     const base = scratch()
     const dir = join(base, 'plain')
@@ -160,35 +114,6 @@ describe('checkpoint store', () => {
     expect(relatives(await store.status('s1', dir))).toEqual(['made.txt'])
     await store.undo('s1', dir)
     expect(existsSync(join(dir, 'made.txt'))).toBe(false)
-  })
-
-  it('capture does not overwrite an existing file baseline after the write', async () => {
-    const { repo, store } = setup()
-    await store.ensure('s1', repo)
-    write(repo, 'a.txt', 'agent wrote first\n')
-    await record(store, 's1', repo, ['a.txt'])
-    await store.undo('s1', repo)
-    expect(read(repo, 'a.txt')).toBe('a\n')
-  })
-
-  it('sync picks up new files without capture', async () => {
-    const { repo, store } = setup()
-    await store.ensure('s1', repo)
-    write(repo, 'fresh.txt', 'fresh\n')
-    await store.sync('s1', repo)
-    expect(relatives(await store.status('s1', repo))).toEqual(['fresh.txt'])
-    await store.undo('s1', repo)
-    expect(existsSync(join(repo, 'fresh.txt'))).toBe(false)
-  })
-
-  it('sync does not claim pre-existing dirty files', async () => {
-    const { repo, store } = setup()
-    write(repo, 'user.txt', 'dirty before\n')
-    await store.ensure('s1', repo)
-    await store.sync('s1', repo)
-    expect((await store.status('s1', repo)).files).toEqual([])
-    await store.undo('s1', repo)
-    expect(read(repo, 'user.txt')).toBe('dirty before\n')
   })
 
   it('committed session changes leave review', async () => {

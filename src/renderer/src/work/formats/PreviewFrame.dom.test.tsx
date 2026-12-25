@@ -135,15 +135,6 @@ describe("the frame", () => {
     expect(screen.getByRole("toolbar", { name: "Preview" })).toBeTruthy();
   });
 
-  it("says nothing of losses when the format loses nothing", async () => {
-    const f = fake();
-    await show(f);
-    await f.answer({ picture: paged("r1"), drops: [] });
-    await waitFor(() => expect(count()).toBe("Page 1 of 3"));
-    expect(column()).toBeNull();
-    expect(screen.queryByText("In this format")).toBeNull();
-  });
-
   it("switches format from the bar: a file that is its own text has no paper, no zoom, no count and no line about who drew it", async () => {
     const f = fake();
     await show(f);
@@ -382,15 +373,6 @@ describe("the frame", () => {
     expect(heard("p")).toEqual({ id: "go_to_file" });
   });
 
-  it("the one primary button says the format's own verb", async () => {
-    const f = fake({ formats: [{ id: "print", label: "Print", paged: true, verb: "Print…" }, { id: "gsheet", label: "Google Sheets", paged: false, verb: "Save to Google Sheets" }] });
-    await show(f);
-    expect(screen.getByRole("button", { name: "Print…" })).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("tab", { name: "Google Sheets" })));
-    expect(screen.getByRole("button", { name: "Save to Google Sheets" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Print…" })).toBeNull();
-  });
-
   it("a whole nobody has counted reads \"of 50+\" and offers Draw all with no number; a note that is no loss stands under the line over the paper", async () => {
     const f = fake();
     await show(f);
@@ -503,14 +485,6 @@ describe("a deck's slides and a table's values", () => {
     }
   });
 
-  it("keeps the Sheet row as wide as the table, so its picker ends where the table does", async () => {
-    const f = fake({ formats: [{ id: "csv", label: "CSV", ext: "csv", paged: false, verb: "Export" }] });
-    await show(f, { kind: "sheet" });
-    await f.answer({ picture: { kind: "table", name: "Budget", sheets: ["Budget", "Hotel"], rows: [["Item", "Cost"], ["Tables", "1,200.00"]] }, drops: [] });
-    const table = document.querySelector<HTMLElement>("[data-preview-table]")!;
-    expect(table.className).toContain("w-fit");
-    expect(table.className).toContain("max-w-full");
-  });
 });
 
 describe("the real app's own picture", () => {

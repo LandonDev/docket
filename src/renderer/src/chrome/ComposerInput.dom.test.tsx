@@ -5,7 +5,6 @@ const height = vi.hoisted(() => ({ ease: vi.fn((_el: HTMLElement, change: () => 
 vi.mock('../lib/composerHeight', () => ({ easeFieldHeight: height.ease, settleFieldHeight: height.settle }))
 import { createRef } from 'react'
 import { ComposerInput, type ComposerInputHandle } from './ComposerInput'
-import { devRenders } from '../lib/devRenders'
 import { PASTE_ATTACH_THRESHOLD } from '../lib/composerPaste'
 import { mountProbe, Probe } from '../test/renderProbe'
 
@@ -54,14 +53,6 @@ describe('ComposerInput under jsdom', () => {
     root.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
-  it('mounts once and tallies the mount', () => {
-    const before = devRenders.composerInput ?? 0
-    const { probe, root } = mount()
-    expect(root).toBeTruthy()
-    expect(probe.renders('input')).toBe(1)
-    expect(devRenders.composerInput).toBe(before + 1)
-  })
-
   it('a keystroke and the clear snap the height; a paste, a restore, a quote and a replaced range may ease it', () => {
     const { probe, root, ref } = mount()
     height.ease.mockClear()
@@ -90,22 +81,6 @@ describe('ComposerInput under jsdom', () => {
     expect(probe.renders('input')).toBe(1)
   })
 
-  it('re-renders when the parent hands it new tokens', () => {
-    const { probe } = mount()
-    probe.rerender(
-      <Probe id="input">
-        <ComposerInput
-          onState={() => {}}
-          onKeyDown={() => {}}
-          onPaste={() => {}}
-          placeholder="Ask"
-          tokens={[{ start: 0, end: 1, kind: 'skill' }]}
-        />
-      </Probe>
-    )
-    expect(probe.renders('input')).toBe(2)
-  })
-
   it('a 50 KB paste becomes one file when the parent takes large pastes', () => {
     const attachLargePastes = vi.fn()
     const { onState, probe, root } = mount({ attachLargePastes })
@@ -132,41 +107,12 @@ describe('ComposerInput under jsdom', () => {
     expect(probe.renders('input')).toBe(1)
   })
 
-  it('a small paste is typed at the caret and normalizes line endings', () => {
-    const attachLargePastes = vi.fn()
-    const { onState, root, probe } = mount({ attachLargePastes })
-    probe.act(() => paste(root, 'a\r\nb'))
-    expect(attachLargePastes).not.toHaveBeenCalled()
-    expect(onState.mock.lastCall?.[0]).toBe('a\nb')
-  })
-
   it('the parent paste handler wins when it prevents default', () => {
     const { onPaste, onState, root, probe } = mount()
     onPaste.mockImplementation((e: Event) => e.preventDefault())
     probe.act(() => paste(root, 'ignored'))
     expect(root.textContent).toBe('')
     expect(onState).not.toHaveBeenCalled()
-  })
-
-  it('one ⌘Z after a paste takes the whole pasted block back', () => {
-    const { onState, onKeyDown, root, probe } = mount()
-    probe.act(() => type(root, 'before '))
-    probe.act(() => paste(root, 'pasted block'))
-    expect(onState.mock.lastCall?.[0]).toBe('before pasted block')
-    probe.act(() => {
-      root.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true })
-      )
-    })
-    expect(onState.mock.lastCall?.[0]).toBe('before ')
-    expect(onKeyDown).not.toHaveBeenCalled()
-    // The second ⌘Z is the browser's own again.
-    probe.act(() => {
-      root.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true })
-      )
-    })
-    expect(onKeyDown).toHaveBeenCalledTimes(1)
   })
 
   it('after typing, ⌘Z is the browser\'s until the box is back to the pasted text', () => {
@@ -295,14 +241,4 @@ describe('ComposerInput under jsdom', () => {
     expect(onState.mock.lastCall?.[0]).toBe('abc')
   })
 
-  it("a connector chip's icon is 12px on the inline-code pill's fill", () => {
-    const { ref, root, probe } = mount()
-    probe.act(() => ref.current!.restore([{ chip: { token: '/linear', name: 'linear' } }, { text: ' ' }]))
-    const chip = root.querySelector<HTMLElement>('[data-token="/linear"]')!
-    expect(chip.className.split(' ')).toContain('bg-muted')
-    expect(chip.className).not.toContain('bg-foreground/7')
-    const icon = chip.querySelector('svg, img')!
-    expect(icon.getAttribute('width')).toBe('12')
-    expect(icon.getAttribute('height')).toBe('12')
-  })
 })

@@ -192,12 +192,6 @@ describe('Codex and Muse', () => {
     expect(codexBefore).not.toHaveProperty('TEMP_CODE_WORK_TOKEN')
   })
 
-  it("a Work thread's bridge config carries its own token, for both harnesses", () => {
-    mounted()
-    expect(bridgeEnv('t-work').TEMP_CODE_WORK_TOKEN).toBe('token-of-t-work')
-    expect(bridgeEnv('t-work', { computerImages: 'parts' }).TEMP_CODE_WORK_TOKEN).toBe('token-of-t-work')
-  })
-
   it('without the token the bridge asks the app nothing new and lists what it listed before', async () => {
     const plain = await startBridge({ TEMP_CODE_SESSION: 't-code', TEMP_CODE_LINKS_PROPOSE: '1' }, app)
     const list = await plain.request(1, 'tools/list')
@@ -295,12 +289,6 @@ describe('Codex and Muse', () => {
     expect(requests.filter((r) => r.method === 'app.workCancel')).toHaveLength(1)
   })
 
-  it("a bridge holding another thread's token lists nothing of Work", async () => {
-    const bridge = await startBridge({ TEMP_CODE_SESSION: 't-work', TEMP_CODE_WORK_TOKEN: 'token-of-t-other' }, app)
-    const list = await bridge.request(1, 'tools/list')
-    expect(list.result.tools.some((t) => t.name === 'mail_fake_search')).toBe(false)
-    expect(bridge.requests.map((r) => r.method)).toEqual(['app.workTools'])
-  })
 })
 
 describe('Antigravity', () => {

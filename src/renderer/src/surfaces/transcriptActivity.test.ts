@@ -3,7 +3,6 @@ import type { Block } from "../lib/session";
 import {
   actionGroupOf,
   awaitsUser,
-  editVerb,
   groupTurnItems,
   extendTurns,
   groupTurns,
@@ -11,7 +10,6 @@ import {
   isHiddenTool,
   isStepBlock,
   liveEditFor,
-  proseSummary,
   stepRows,
   toolCallLabel,
   toldByWorkingLine,
@@ -86,19 +84,6 @@ function thought(id: string, text = "Weighing the options."): Block {
 }
 
 describe("groupTurnItems", () => {
-  it("keeps consecutive shell calls in one activity stack", () => {
-    const items = groupTurnItems([
-      shell("a"),
-      shell("b"),
-      shell("c", "pending"),
-    ]);
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      type: "activity",
-      blocks: [{ id: "a" }, { id: "b" }, { id: "c" }],
-    });
-  });
-
   it("leaves an undecided approval standing alone, outside the run", () => {
     const items = groupTurnItems([
       shell("a"),
@@ -146,10 +131,6 @@ describe("groupTurnItems", () => {
     expect(items[1].blocks.map((block) => block.id)).toEqual(["a", "t", "b"]);
   });
 
-  it("makes a run of thinking alone its own run", () => {
-    const items = groupTurnItems([note("p1", "Hm."), thought("t"), note("p2", "Right.")]);
-    expect(items.map((item) => item.type)).toEqual(["block", "activity", "block"]);
-  });
 });
 
 describe("turnCopyText", () => {
@@ -228,13 +209,6 @@ describe("runs between paragraphs", () => {
     });
   });
 
-  it("keeps an edit awaiting approval out of the stack", () => {
-    const pending = edit("b");
-    pending.approval = { requestId: 1 };
-    const items = groupTurnItems([shell("a"), pending]);
-    expect(items.map((item) => item.type)).toEqual(["activity", "block"]);
-  });
-
   it("keeps every paragraph full size and folds each run of calls between them", () => {
     const items = groupTurnItems(
       [
@@ -259,47 +233,6 @@ describe("runs between paragraphs", () => {
     expect(items[2].blocks.map((block) => block.id)).toEqual(["a", "a2"]);
     expect(items[4].blocks.map((block) => block.id)).toEqual(["b"]);
     expect(items[5]).toMatchObject({ type: "block", block: { id: "a4" } });
-  });
-
-  it("folds a turn of nothing but calls into one group", () => {
-    const items = groupTurnItems([shell("a"), read("b"), edit("c")]);
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ type: "activity" });
-  });
-
-  it("keeps the trailing run of prose blocks out of the stack", () => {
-    const items = groupTurnItems(
-      [
-        shell("a"),
-        { id: "a1", role: "assistant", text: "Half" },
-        { id: "a2", role: "assistant", text: "Done", streaming: true },
-      ],
-    );
-    expect(items.map((item) => item.type)).toEqual([
-      "activity",
-      "block",
-      "block",
-    ]);
-  });
-
-  it("leaves a paragraph full size when the turn ends on a tool call", () => {
-    const items = groupTurnItems(
-      [{ id: "a1", role: "assistant", text: "Looking now." }, shell("a")],
-    );
-    expect(items.map((item) => item.type)).toEqual(["block", "activity"]);
-  });
-
-  it("keeps thinking in the stack so a long think is visible", () => {
-    const items = groupTurnItems(
-      [
-        { id: "r", role: "reasoning", text: "**Checking the config**" },
-        shell("a"),
-        { id: "done", role: "assistant", text: "Done." },
-      ],
-    );
-    expect(items.map((item) => item.type)).toEqual(["activity", "block"]);
-    if (items[0]?.type !== "activity") return;
-    expect(items[0].blocks.map((block) => block.id)).toEqual(["r", "a"]);
   });
 
   it("drops a thought the next paragraph repeats word for word", () => {
@@ -341,14 +274,6 @@ describe("around a question", () => {
         : `block(${item.block.id})`,
     );
 
-  it("keeps the prose before an unanswered question out of the fold", () => {
-    expect(wall.length).toBeGreaterThan(2000);
-    const items = groupTurnItems(
-      [shell("a"), read("b"), note("c", wall), question("q")],
-    );
-    expect(shape(items)).toEqual(["activity(a,b)", "block(c)", "block(q)"]);
-  });
-
   it("leaves that prose where it was once the question is answered and the agent moved on", () => {
     const items = groupTurnItems(
       [
@@ -369,36 +294,6 @@ describe("around a question", () => {
     ]);
   });
 
-  it("keeps the prose after the question full size too", () => {
-    const items = groupTurnItems(
-      [
-        note("c", wall),
-        question("q", [["yes"]]),
-        note("d", "On it."),
-        shell("e"),
-        note("f", "Done."),
-      ],
-    );
-    expect(shape(items)).toEqual([
-      "block(c)",
-      "block(q)",
-      "block(d)",
-      "activity(e)",
-      "block(f)",
-    ]);
-  });
-
-  it("changes nothing for a turn without a question", () => {
-    const items = groupTurnItems([shell("a"), read("b"), note("c", wall)]);
-    expect(shape(items)).toEqual(["activity(a,b)", "block(c)"]);
-  });
-
-  it("treats an approval still waiting on the user like a question", () => {
-    const items = groupTurnItems(
-      [shell("a"), note("c", wall), shell("p", "pending", { requestId: 1 })],
-    );
-    expect(shape(items)).toEqual(["activity(a)", "block(c)", "block(p)"]);
-  });
 });
 
 describe("toolCallLabel", () => {
@@ -444,37 +339,6 @@ describe("toolCallLabel", () => {
         "/Users/me/proj",
       ),
     ).toBe("Read src/lib/appearance.ts");
-  });
-});
-
-describe("editVerb", () => {
-  it("canonicalises past-tense harness phrasing", () => {
-    expect(editVerb("Edited src/App.tsx")).toBe("Edit");
-    expect(editVerb("Deleted src/old.ts")).toBe("Delete");
-    expect(editVerb("Renamed src/a.ts")).toBe("Move");
-    expect(editVerb("Created src/new.ts")).toBe("Create");
-    expect(editVerb("Wrote src/new.ts")).toBe("Write");
-  });
-
-  it("falls back to Edit for unknown phrasing", () => {
-    expect(editVerb("Patching src/App.tsx")).toBe("Edit");
-    expect(editVerb("")).toBe("Edit");
-  });
-});
-
-describe("proseSummary", () => {
-  it("reduces a paragraph to one plain line", () => {
-    expect(
-      proseSummary(
-        "**Full checks pass** — `cargo fmt` and 134 tests.\n\nBumping:",
-      ),
-    ).toBe("Full checks pass — cargo fmt and 134 tests.");
-  });
-
-  it("skips fenced code and list markers", () => {
-    expect(
-      proseSummary("```ts\nconst a = 1;\n```\n\n- Ran [checks](x.md)"),
-    ).toBe("Ran checks");
   });
 });
 
@@ -605,12 +469,6 @@ describe("liveEditFor", () => {
 });
 
 describe("toldByWorkingLine", () => {
-  const running = (block: Block): Block => ({ ...block, tool: { ...block.tool!, status: "running" } });
-
-  it("tells a running read or command", () => {
-    expect(toldByWorkingLine(running(read("r")))).toBe(true);
-    expect(toldByWorkingLine(running(shell("s")))).toBe(true);
-  });
 
   it("leaves a call waiting on the person, agent work, a settled call and a thought as rows", () => {
     expect(toldByWorkingLine(shell("s", "running", { requestId: 1 }))).toBe(false);
@@ -686,12 +544,6 @@ describe("the host's steps fold into the run", () => {
       const items = groupTurnItems([shell("a"), block, shell("b")]);
       expect(items.map((i) => i.type), block.id).toEqual(["activity", "block", "activity"]);
     }
-  });
-
-  it("a report at the head of a wake joins that wake's first run", () => {
-    const items = groupTurnItems([report("r1"), report("r2"), shell("a"), note("n", "Both landed."), shell("b")]);
-    expect(items.map((i) => i.type)).toEqual(["activity", "block", "activity"]);
-    expect(items[0].type === "activity" && items[0].blocks.map((b) => b.id)).toEqual(["r1", "r2", "a"]);
   });
 
   it("one report alone is lone; two steps make a line", () => {

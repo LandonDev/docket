@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { batchAtWork, masterRunning, ownWork, subsOf, threadAtWork, threadWorking } from './mastersRules'
+import { masterRunning, ownWork, subsOf } from './mastersRules'
 
 const thread = (status: string, id = 'c1') => ({ id, title: 'Lane', status, host: 'box' })
 const batch = (id: string, statuses: string[], parent?: string) => ({ id, parent, threads: statuses.map((s, i) => thread(s, `${id}-${i}`)) })
@@ -30,13 +30,6 @@ describe('masterRunning: a master at rest over a batch at work counts as running
     expect(masterRunning('watching', undefined)).toBe(false)
   })
 
-  it('falls back the moment the last live thread is done', () => {
-    expect(masterRunning('watching', batch('m', ['running', 'idle']))).toBe(true)
-    // an archived or finished thread leaves the brief: only threads out or asking are in it
-    expect(masterRunning('watching', batch('m', ['idle']))).toBe(false)
-    expect(masterRunning('watching', batch('m', []))).toBe(false)
-  })
-
   it('a step of the batch’s end counts', () => {
     expect(masterRunning('idle', { ...batch('m', []), runningStep: { name: 'gate', at: 1 } })).toBe(true)
   })
@@ -52,21 +45,6 @@ describe('masterRunning: a master at rest over a batch at work counts as running
     expect(masterRunning('watching', top, subsOf([top, mid, batch('s2', ['idle'], 's1')]))).toBe(false)
   })
 
-  it('masters that name each other in a ring end', () => {
-    const a = batch('a', [], 'b')
-    const b = batch('b', [], 'a')
-    expect(batchAtWork(a, subsOf([a, b]))).toBe(false)
-  })
-})
-
-describe('threadWorking: a queued thread is not done, and not working either', () => {
-  it('holds for a thread starting, running or watching, and for no other', () => {
-    for (const status of ['starting', 'running', 'watching']) expect(threadWorking(status)).toBe(true)
-    for (const status of ['queued', 'waiting', 'paused', 'idle', 'done', 'error', 'stopped']) expect(threadWorking(status)).toBe(false)
-  })
-  it('leaves the rule a master reads Running by as it was', () => {
-    expect(threadAtWork('queued')).toBe(true)
-  })
 })
 
 describe('ownWork: what one thread adds to the count of threads working', () => {

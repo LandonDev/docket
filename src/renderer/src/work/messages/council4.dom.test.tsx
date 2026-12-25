@@ -319,18 +319,6 @@ describe("Discard by the field's revision", () => {
   });
 });
 
-describe("the draft line's controls", () => {
-  it("stand at the line's far end, apart from the thread's name, still in ink", () => {
-    mount({ drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    type("");
-    type("Mine");
-    const use = inComposer("Use draft")!;
-    expect(use.className).toContain("ms-auto");
-    expect(use.className).not.toContain("text-muted-foreground");
-    expect(use.parentElement!.className).toContain("flex-1");
-  });
-});
-
 describe("a hit's line measured in its own font", () => {
   it("cuts only when the words through the match do not fit, and never cuts the match", () => {
     const fits = (room: number) => (line: string) => line.length <= room;

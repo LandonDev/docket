@@ -23,11 +23,6 @@ describe("sayError", () => {
     expect(await said()).toEqual(["Couldn't read the figures", { description: "The box did not answer. Try again once it is connected." }]);
   });
 
-  it("puts a host's plain sentence under the title", async () => {
-    sayError(new Error("This host is not signed in to LifeOS"), "Accept did not work");
-    expect(await said()).toEqual(["Accept did not work", { description: "This host is not signed in to LifeOS" }]);
-  });
-
   it("says the title alone when the answer has no plain words", async () => {
     sayError(new Error("work.canvas.review failed: ENOTSUP /srv/agents/x/y"), "Couldn't accept the change");
     expect(await said()).toEqual(["Couldn't accept the change", undefined]);

@@ -218,5 +218,5 @@ on its own the first time it loads.
 4. Never import a module of the chunk statically from the main chunk;
    `bun run check:bundle` says so when it happens, `bun run bundle:map`
    shows which import did it.
-5. A dom test in `surfaces/chunks.dom.test.tsx` asserts every chunk's
-   barrel exposes what the mount points ask for.
+5. The typecheck holds every chunk's barrel to what the mount points ask
+   for: `defineChunk` reads the module's own type.

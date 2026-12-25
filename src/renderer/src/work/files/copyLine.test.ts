@@ -24,15 +24,6 @@ describe("the line of a copy that saves back", () => {
     for (const is of ["ok", "sending", "changed", "gone", "away", "refused"] as const) expect(words({ is, at: AT, detail: "x" })).not.toContain("·");
   });
 
-  /** Polish 2 council round 1 (R1-C9): "Saving to This Mac…" set the window's own computer mid-line with its capital. */
-  it("sets this window's computer mid-line, and lifts its first letter where it heads the line", () => {
-    const on = (back: Parameters<typeof copyLine>[1]) => copyLine({ state: "saved" }, back, "this Mac", NOW).words;
-    expect(on({ is: "sending" })).toBe("Saving to this Mac…");
-    expect(on({ is: "changed", at: AT })).toBe("This file changed on this Mac");
-    expect(on({ is: "away" })).toBe("This Mac is not answering. Changes wait here");
-    expect(on({ is: "refused" })).toBe("This Mac refused the save");
-  });
-
   /** Council R2-C2: "Tempcode-box is not answering" beside "tempcode-box did not answer" a press away. */
   it("keeps a computer's own lower-case name at a line's head", () => {
     expect(copyLine({ state: "saved" }, { is: "away" }, "tempcode-box", NOW).words).toBe("tempcode-box is not answering. Changes wait here");

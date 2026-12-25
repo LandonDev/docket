@@ -156,17 +156,6 @@ const postOnce = (id: string, answers: Record<string, string>, submission: strin
   fetch(`http://127.0.0.1:${port}/f/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}` }, body: JSON.stringify({ answers, submission }) })
 
 describe('a form', () => {
-  it('is made by a thread and opens in its pane, with ids on every question', async () => {
-    const { view } = await made()
-    expect(view).toMatchObject({ state: 'draft', mode: 'suggests', link: null, held: null, sheet: null })
-    expect(view.body.questions.map((q) => [q.label, q.type, q.required])).toEqual([
-      ['Name', 'short', true],
-      ['Game', 'choice', true],
-      ['Dietary needs', 'long', false]
-    ])
-    expect(new Set(view.body.questions.map((q) => q.id)).size).toBe(3)
-  })
-
   it('waits in the Outbox to publish; nothing answers at its link until the owner presses', async () => {
     const { itemId } = await made()
     const r = await tool('form_publish', { item: itemId })

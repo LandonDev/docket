@@ -18,10 +18,4 @@ describe('quietOf', () => {
     expect(q.quietSeconds).toBe(8)
   })
 
-  it('keeps frames further apart than the gap in bursts of their own', () => {
-    expect(quietOf([1_000, 1_150, 1_200], 1_000, 3_000).bursts).toEqual([
-      { atMs: 0, frames: 1, ms: 0 },
-      { atMs: 150, frames: 2, ms: 50 }
-    ])
-  })
 })

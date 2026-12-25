@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, win32 } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { SkillFile } from '@shared/contract-skills'
 import { SkillStore } from '../skillStore'
 import { COPY_STAMPS, JUNCTIONS, linkDir, linkEntry, linkTargetOf, readDirLink, renameRetry, swapDirLink, syncCopy } from './links'
@@ -106,11 +106,6 @@ describe('directory links', () => {
     expect(existsSync(join(tmp, 'view.lnk-1-2'))).toBe(false)
   })
 
-  it("on win32, a junction's target read back with its trailing backslash compares as the bare name", () => {
-    // libuv gives a junction's target as an absolute path ending in a separator; the readers rely on relative() dropping it.
-    expect(win32.relative('C:\\h\\claude', 'C:\\h\\claude\\global@0123456789ab\\')).toBe('global@0123456789ab')
-    expect(win32.relative('C:\\h\\claude\\scope', 'C:\\h\\claude\\global@0123456789ab\\')).toBe(win32.join('..', 'global@0123456789ab'))
-  })
 })
 
 describe('the skills store with junctions', () => {

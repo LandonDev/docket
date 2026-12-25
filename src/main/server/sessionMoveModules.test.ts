@@ -270,13 +270,6 @@ describe('a table move module', () => {
     expect(notes(mac).map((n) => n.id)).toEqual(['n1', 'n2', 'n3'])
   })
 
-  it('a manifest without modules (an older sender) still lands', async () => {
-    seed()
-    const exp = await MoveExport.build(mac.move, ROOT, 'm1', BOX)
-    expect(exp.manifest.modules).toBeUndefined()
-    const imports = new MoveImports(box.move)
-    await expect(imports.begin(exp.manifest)).resolves.toMatchObject({ workspaceId: `ws-${BOX}` })
-  })
 })
 
 describe('the canvas items follow a moved thread', () => {

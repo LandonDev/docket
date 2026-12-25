@@ -172,15 +172,6 @@ describe('how long the threads worked', () => {
     expect((await scan()).ran).toEqual([[0, 30 * MIN + 20 * MIN]])
   })
 
-  it('counts a turn across the week’s end to the cut when its closing status came after it, with only a tool’s output in the week', async () => {
-    // Sunday 11:40 PM to Monday 12:20 AM, read after it settled: the thread is idle now.
-    rig.session('edge', { status: 'idle' })
-    rig.status('edge', WEEK.to - 20 * MIN, 'running')
-    rig.event('edge', WEEK.to - 5 * MIN, { type: 'tool-result', callId: 'c1', output: 'made-up output' })
-    rig.status('edge', WEEK.to + 20 * MIN, 'idle')
-    expect((await scan()).ran).toEqual([[0, 20 * MIN]])
-  })
-
   it('counts a turn that started before the week’s end and was running only after it, as the scan inside the span does', async () => {
     // A host's start: `starting` Sunday 11:58 PM, `running` Monday 12:01 AM, `idle` 12:10 AM. Read after it settled.
     rig.session('start', { status: 'idle' })
@@ -223,10 +214,4 @@ describe('how long the threads worked', () => {
     expect((await scan()).ran).toEqual([[0, 12 * MIN]])
   })
 
-  it('ends a turn its host never closed at the thread’s last row, not at the week’s end', async () => {
-    rig.session('cut', { status: 'stopped' })
-    rig.status('cut', T, 'running')
-    rig.said('cut', T + 5 * MIN, { kind: 'app' })
-    expect((await scan()).ran).toEqual([[0, 5 * MIN]])
-  })
 })

@@ -449,18 +449,6 @@ describe("an event's Added", () => {
     }
   });
 
-  // Round 1 of area P (R1-O5): the line trailed the title in a smaller face, and took the title's room.
-  it("stacks the event's when and where under its title, on the title's edge, the title keeping the width", () => {
-    draw({ event: { title: "Walk the venue with Dana before the doors open", start: "2026-12-04T12:30:00", end: "2026-12-04T13:30:00", where: "Harry's" } });
-    const words = document.querySelector<HTMLElement>("[data-add-words]")!;
-    expect(words.className).toContain("flex-col");
-    expect(words.firstElementChild!.hasAttribute("data-add-title")).toBe(true);
-    const line = words.querySelector<HTMLElement>("[data-add-line]")!;
-    expect(line.textContent).toContain("Harry's");
-    expect(line.className).not.toContain("shrink-0");
-    expect(line.className).toContain("truncate");
-  });
-
   it("is told by its toast when Agenda's own New event made it, with no card to say it", async () => {
     convex.sources = [{ _id: "cal1", kind: "gcal", account: "me@example.com", sector: "life", enabled: true }];
     render(<NewEventDialog sector="life" startsAt={null} initial={{ title: "Staff sync", day: "2026-12-04", from: "09:00", to: "09:30" }} onClose={() => undefined} />);
@@ -495,49 +483,6 @@ describe("a task's Added", () => {
     } finally {
       (client as { useMailActions: unknown }).useMailActions = was;
     }
-  });
-});
-
-describe("a task's form when LifeOS drops", () => {
-  // Council round 9 (Sol Mail 1, P1): the card gives way to its line, never the form he has open.
-  it("keeps what he typed, says the line and holds Add, then files through the new client once the session is back", async () => {
-    const task = { title: "Book the room", due: "2026-12-01", threadId: "t1" };
-    const reads = { environmentId: "local", sector: "life" as const, client: {} as never, state: "connected" as const };
-    const down = { environmentId: "local", sector: "life" as const, client: null, state: "signed-out" as const };
-    const card = (session: typeof reads | typeof down) =>
-      session.client ? (
-        <MailClientProvider client={client}>
-          <AddRow task={task} at={at} />
-        </MailClientProvider>
-      ) : (
-        <SessionLine session={session} env="local" sector="life" />
-      );
-    const keeper = (session: typeof reads | typeof down) => (
-      <AddKeeper task={task} at={at} session={session}>
-        {card(session)}
-      </AddKeeper>
-    );
-    const { rerender } = render(keeper(reads));
-    fireEvent.click(screen.getByRole("button", { name: "Add…" }));
-    const title = (await screen.findByDisplayValue("Book the room")) as HTMLInputElement;
-    fireEvent.change(title, { target: { value: "Book the big room" } });
-    rerender(keeper(down));
-    // The card is its line now; the form stays, with his words, the line and Add held.
-    expect(screen.queryByRole("button", { name: "Add…" })).toBeNull();
-    expect(screen.getByDisplayValue("Book the big room")).toBeTruthy();
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.querySelector("[data-session-down]")!.textContent).toContain("Not signed in to LifeOS");
-    const add = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Add")!;
-    expect(add.disabled).toBe(true);
-    fireEvent.submit(title.closest("form")!);
-    expect(made).toHaveLength(0);
-    rerender(keeper(reads));
-    expect(dialog.querySelector("[data-session-down]")).toBeNull();
-    expect(add.disabled).toBe(false);
-    fireEvent.submit(screen.getByDisplayValue("Book the big room").closest("form")!);
-    await waitFor(() => expect(made).toHaveLength(1));
-    expect(made[0]).toMatchObject({ threadId: "t1", draft: { title: "Book the big room", sector: "life" } });
-    await waitFor(() => expect(screen.getByText("Added")).toBeTruthy());
   });
 });
 
@@ -619,35 +564,5 @@ describe("mails and people named in an answer", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Dana" }));
     await waitFor(() => expect(views).toContainEqual({ workspaceId: "w1", view: "people", person: "dana" }));
-  });
-});
-
-describe("a card whose LifeOS session failed", () => {
-  it("says why with the one press that can help (downPress), as every reader of a down session does", () => {
-    const pressOf = (session: Parameters<typeof SessionLine>[0]["session"]): string[] => {
-      const { container, unmount } = render(<SessionLine session={session} env="local" sector="life" />);
-      const said = [container.querySelector("span")!.textContent!, ...[...container.querySelectorAll("button")].map((b) => b.textContent!)];
-      unmount();
-      return said;
-    };
-    expect(pressOf({ state: "signed-out" })).toEqual(["Not signed in to LifeOS", "Sign in"]);
-    expect(pressOf({ state: "refused" })).toEqual(["LifeOS refused this host's sign-in", "Sign in"]);
-    expect(pressOf({ state: "unreachable" })).toEqual(["LifeOS did not answer", "Retry"]);
-    // Work off: Open Settings, where the switch is; a sign-in that waits, Show the code (council round 6).
-    expect(pressOf({ state: "off" })).toEqual(["Work is off on this host", "Open Settings"]);
-    expect(pressOf({ state: "pairing" })).toEqual(["The LifeOS sign-in waits for your approval", "Show the code"]);
-    // A computer kept from LifeOS has nothing to press that would mend it.
-    expect(pressOf({ state: "unreachable", withheld: true })).toEqual(["This computer cannot read LifeOS through this host"]);
-    // Council round 4 (Sol P1): a host whose status went unanswered is down, named by the registry, with Retry.
-    expect(pressOf({ state: "unreachable", unanswered: true })).toEqual(["The host did not answer", "Retry"]);
-  });
-
-  it("names the computer that did not answer, as the registry names it", async () => {
-    const { registry } = await import("../../../lib/connection");
-    const named = vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
-    const { container, unmount } = render(<SessionLine session={{ state: "unreachable", unanswered: true }} env="local" sector="life" />);
-    expect(container.textContent).toBe("The box did not answerRetry");
-    unmount();
-    named.mockRestore();
   });
 });

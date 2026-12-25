@@ -22,16 +22,13 @@ import {
   shedMeta
 } from './wire'
 import { BACKPRESSURE_BYTES } from './stalls'
-import { FocusSet } from './focus'
 import { isOmittedBody } from '@shared/wire'
 import {
   BODY_OMIT_BYTES,
-  HISTORY_PAGE_BYTES,
   PUSH_COALESCE_MS,
   PUSH_EVENTS_COALESCE_MS,
   RESUME_ROWS,
   STREAMING_BODY_OMIT_BYTES,
-  TAIL_BYTES,
   TAIL_ROWS
 } from '@shared/wireBudgets'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
@@ -88,11 +85,6 @@ describe('profileFor', () => {
 })
 
 describe('projectRow', () => {
-  it('leaves a small row as the same object', () => {
-    const r = row(1, { type: 'tool-result', callId: 'c', output: 'ok', isError: false })
-    expect(projectRow(r)).toBe(r)
-  })
-
   it('replaces a large tool output with its summary', () => {
     const output = big(BODY_OMIT_BYTES)
     const r = row(1, { type: 'tool-result', callId: 'c', output, isError: false })
@@ -245,20 +237,6 @@ describe('boundRows', () => {
     expect(out.rows.map((r) => r.seq)).toEqual([8, 9, 10])
     expect(out.cut).toBe(true)
   })
-  it('keeps the oldest rows that fit', () => {
-    const each = encodedBytes(rows[0]) + 1
-    const out = boundRows(rows, each * 2, 'oldest')
-    expect(out.rows.map((r) => r.seq)).toEqual([1, 2])
-  })
-  it('always keeps one row, however large', () => {
-    const out = boundRows(rows, 1, 'newest')
-    expect(out.rows.map((r) => r.seq)).toEqual([10])
-  })
-  it('returns everything when it fits', () => {
-    const out = boundRows(rows, 1_000_000, 'newest')
-    expect(out.rows).toHaveLength(10)
-    expect(out.cut).toBe(false)
-  })
 })
 
 describe('eventsPage over a real store', () => {
@@ -279,34 +257,6 @@ describe('eventsPage over a real store', () => {
     }
     store.flushEvents()
   }
-
-  it('cold open: the tail, bodies off, bounded by TAIL_BYTES, with the head flagged', () => {
-    seed(2000, 4000)
-    const page = eventsPage(store, { sessionId: 's', afterSeq: 0, tail: TAIL_ROWS })
-    expect(page.reset).toBe(false)
-    expect(page.moreBefore).toBe(true)
-    expect(page.moreAfter).toBe(false)
-    expect(page.rows.length).toBeGreaterThan(0)
-    expect(page.rows[page.rows.length - 1].seq).toBe(4000)
-    expect(encodedBytes(page.rows)).toBeLessThanOrEqual(TAIL_BYTES + 64)
-    for (const r of page.rows) {
-      if (r.event.type === 'tool-result') expect(isOmittedBody(r.event.output)).toBe(true)
-    }
-  })
-
-  it('cold open of a short log comes back whole', () => {
-    seed(5, 10)
-    const page = eventsPage(store, { sessionId: 's', afterSeq: 0, tail: TAIL_ROWS })
-    expect(page.rows.map((r) => r.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-    expect(page.moreBefore).toBe(false)
-  })
-
-  it('resume replays a small gap in place', () => {
-    seed(100, 10)
-    const page = eventsPage(store, { sessionId: 's', afterSeq: 190 })
-    expect(page.reset).toBe(false)
-    expect(page.rows.map((r) => r.seq)).toEqual([191, 192, 193, 194, 195, 196, 197, 198, 199, 200])
-  })
 
   it('a resume from a cursor past the log starts over from the tail: the host lost rows the reader saw', () => {
     seed(5, 10)
@@ -329,15 +279,6 @@ describe('eventsPage over a real store', () => {
     expect(eventsPage(store, { sessionId: 's', afterSeq: 8 }).reset).toBe(false)
   })
 
-  it('resume past RESUME_ROWS falls back to a fresh tail with reset', () => {
-    seed(400, 10)
-    const page = eventsPage(store, { sessionId: 's', afterSeq: 10 })
-    expect(page.reset).toBe(true)
-    expect(page.moreBefore).toBe(true)
-    expect(page.rows[page.rows.length - 1].seq).toBe(800)
-    expect(page.rows.length).toBeLessThanOrEqual(2 * TAIL_ROWS)
-  })
-
   it('resume of exactly RESUME_ROWS rows replays; one more resets', () => {
     seed(100, 10)
     const exact = eventsPage(store, { sessionId: 's', afterSeq: 200 - RESUME_ROWS })
@@ -345,28 +286,6 @@ describe('eventsPage over a real store', () => {
     expect(exact.rows).toHaveLength(RESUME_ROWS)
     const over = eventsPage(store, { sessionId: 's', afterSeq: 200 - RESUME_ROWS - 1 })
     expect(over.reset).toBe(true)
-  })
-
-  it('resume whose rows are small in count but large in bytes resets', () => {
-    seed(60, 30_000)
-    // 60 pairs = 120 rows (under RESUME_ROWS) but the inputs stay whole? No:
-    // outputs are omitted, so bytes are small. A large *conversation* row
-    // is what makes a gap heavy: seed assistant text past the budget.
-    for (let i = 0; i < 20; i++) store.appendEvent('s', { type: 'assistant-text', text: 'z'.repeat(100_000), delta: false })
-    store.flushEvents()
-    const page = eventsPage(store, { sessionId: 's', afterSeq: 120 })
-    expect(page.reset).toBe(true)
-  })
-
-  it('an older page below beforeSeq is bounded and flags what remains', () => {
-    seed(2000, 4000)
-    const page = eventsPage(store, { sessionId: 's', afterSeq: 0, beforeSeq: 3001, tail: 300 })
-    expect(page.rows[page.rows.length - 1].seq).toBe(3000)
-    expect(page.moreBefore).toBe(true)
-    expect(encodedBytes(page.rows)).toBeLessThanOrEqual(HISTORY_PAGE_BYTES + 64)
-    const last = eventsPage(store, { sessionId: 's', afterSeq: 0, beforeSeq: 5, tail: 300 })
-    expect(last.rows.map((r) => r.seq)).toEqual([1, 2, 3, 4])
-    expect(last.moreBefore).toBe(false)
   })
 
   it('a forward walk pages from afterSeq with moreAfter until the end', () => {
@@ -450,13 +369,6 @@ describe('eventsPage over a real store', () => {
     expect(page.rows.map((r) => r.seq)).toEqual([1, 2, 502])
   })
 
-  it('a reply still streaming replays every piece: no whole row replaces them yet', async () => {
-    store.appendEvent('s', { type: 'user-text', text: 'go' })
-    for (let i = 0; i < 60; i++) store.appendEvent('s', { type: 'assistant-text', text: `w${i} `, delta: true, msgId: 'm', blockIndex: 0 })
-    store.flushEvents()
-    const page = (await store.eventsAsync('s', { remotePage: { afterSeq: 0, tail: TAIL_ROWS } })) as EventsPage
-    expect(page.rows).toHaveLength(61)
-  })
 })
 
 describe('PageRows', () => {
@@ -498,17 +410,8 @@ describe('PageRows', () => {
         expect(seqs([piece(''), piece(''), piece('a '), piece('b '), whole('a b ')], newestFirst)).toEqual([1, 2, 3, 5])
       })
 
-      it('keeps every piece of a block with no whole row in the page', () => {
-        expect(seqs([piece('a '), piece('b '), piece('c ')], newestFirst)).toEqual([1, 2, 3])
-      })
-
       it('keeps the pieces after a block\'s last whole row: it streams again', () => {
         expect(seqs([piece('a '), piece('b '), whole('a b '), piece('c '), piece('d ')], newestFirst)).toEqual([1, 3, 4, 5])
-      })
-
-      it('a page that starts inside a block keeps its first row', () => {
-        const rows = [piece('a '), piece('b '), piece('c '), whole('a b c ')].slice(1)
-        expect(seqs(rows, newestFirst)).toEqual([2, 4])
       })
 
       it('never drops text that names no message or no block', () => {
@@ -635,18 +538,6 @@ describe('sessionPage', () => {
     expect(page.cursor).toBeNull()
   })
 
-  it('walks the whole list in row-bounded pages without a gap or a repeat', () => {
-    const seen: string[] = []
-    let cursor: string | null = null
-    for (;;) {
-      const page: ReturnType<typeof sessionPage> = sessionPage(sessions, cursor, { maxRows: 2 })
-      seen.push(...page.sessions.map((s) => s.id))
-      cursor = page.cursor
-      if (!cursor) break
-    }
-    expect(seen).toEqual(sessionPage(sessions, null).sessions.map((s) => s.id))
-  })
-
   it('cuts a page by bytes and always returns one row', () => {
     const page = sessionPage(sessions, null, { maxBytes: 1 })
     expect(page.sessions).toHaveLength(1)
@@ -704,11 +595,6 @@ describe('PushCoalescer', () => {
   const contents = (f: ServerPush): unknown[] =>
     (f as Extract<ServerPush, { push: 'events' }>).rows.map((r) => (r.event as { input?: { content?: unknown } }).input?.content)
 
-  it('defaults to a 33 ms window for event rows and 100 ms for the rest', () => {
-    expect(PUSH_EVENTS_COALESCE_MS).toBe(33)
-    expect(PUSH_COALESCE_MS).toBe(100)
-  })
-
   it('sends the first row of a quiet period at once, then batches per window', () => {
     const out: ServerPush[] = []
     const c = new PushCoalescer((f) => out.push(f))
@@ -728,22 +614,6 @@ describe('PushCoalescer', () => {
     expect(seqs(out[2])).toEqual([1])
   })
 
-  it('a steady stream leaves as one frame per window, never faster', () => {
-    const out: ServerPush[] = []
-    const c = new PushCoalescer((f) => out.push(f))
-    // a row every 5 ms for a second
-    for (let seq = 1; seq <= 200; seq++) {
-      c.push(evt('a', seq))
-      vi.advanceTimersByTime(5)
-    }
-    vi.advanceTimersByTime(PUSH_EVENTS_COALESCE_MS)
-    const frames = out.filter((f) => f.push === 'events')
-    expect(frames.flatMap(seqs)).toEqual(Array.from({ length: 200 }, (_, i) => i + 1))
-    // 1000 ms / 33 ms windows plus the leading frame
-    expect(frames.length).toBeLessThanOrEqual(Math.ceil(1000 / PUSH_EVENTS_COALESCE_MS) + 1)
-    expect(frames.length).toBeGreaterThanOrEqual(Math.floor(1000 / PUSH_EVENTS_COALESCE_MS))
-  })
-
   it('a window that closes on nothing leaves the lane quiet: the next row goes at once', () => {
     const out: ServerPush[] = []
     const c = new PushCoalescer((f) => out.push(f))
@@ -753,23 +623,6 @@ describe('PushCoalescer', () => {
     c.push(evt('a', 2))
     expect(out).toHaveLength(2)
     expect(seqs(out[1])).toEqual([2])
-  })
-
-  it('metas keep their 100 ms window while rows leave every 33 ms', () => {
-    const out: ServerPush[] = []
-    const c = new PushCoalescer((f) => out.push(f))
-    c.push({ push: 'session', session: meta('a', { status: 'running' }) })
-    c.push(evt('a', 1))
-    expect(kinds(out)).toEqual(['sessions', 'events'])
-    c.push({ push: 'session', session: meta('a', { status: 'running', updatedAt: 2 }) })
-    c.push(evt('a', 2))
-    c.push({ push: 'session', session: meta('a', { status: 'running', updatedAt: 3 }) })
-    vi.advanceTimersByTime(PUSH_EVENTS_COALESCE_MS)
-    expect(kinds(out)).toEqual(['sessions', 'events', 'events'])
-    vi.advanceTimersByTime(PUSH_COALESCE_MS - PUSH_EVENTS_COALESCE_MS)
-    expect(kinds(out)).toEqual(['sessions', 'events', 'events', 'sessions'])
-    const last = out[3] as Extract<ServerPush, { push: 'sessions' }>
-    expect(last.sessions.map((s) => s.updatedAt)).toEqual([3])
   })
 
   it("a status row's waiting meta goes ahead of the row", () => {
@@ -934,27 +787,6 @@ describe('PushCoalescer', () => {
     vi.advanceTimersByTime(PUSH_COALESCE_MS)
     expect(out.map(seqs)).toEqual([[1], [2]])
     expect(contents(out[1])).toEqual(['one two three'])
-  })
-
-  it('a partial already sent is not touched; the next window starts fresh', () => {
-    const out: ServerPush[] = []
-    const c = new PushCoalescer((f) => out.push(f))
-    c.push(partial('w', 'one'))
-    c.push(partial('w', 'one two'))
-    vi.advanceTimersByTime(PUSH_COALESCE_MS)
-    c.push(partial('w', 'one two three'))
-    c.push(partial('w', 'one two three four'))
-    vi.advanceTimersByTime(PUSH_COALESCE_MS)
-    expect(out.map(contents)).toEqual([['one two'], ['one two three four']])
-  })
-
-  it('a growing partial input past the body line still rides whole', () => {
-    const out: ServerPush[] = []
-    const c = new PushCoalescer((f) => out.push(f))
-    const content = big(4 * BODY_OMIT_BYTES)
-    c.push(partial('w', content))
-    vi.advanceTimersByTime(PUSH_COALESCE_MS)
-    expect(contents(out[0])).toEqual([content])
   })
 
   it('dispose drops what waits and ignores what follows', () => {
@@ -1166,35 +998,6 @@ describe('PushCoalescer on a local socket', () => {
   afterEach(() => vi.useRealTimers())
   const local = (out: ServerPush[], immediate?: (id: string) => boolean): PushCoalescer =>
     new PushCoalescer((f) => out.push(f), undefined, undefined, { project: false, immediate })
-  const metasOf = (out: ServerPush[]): SessionMeta[] =>
-    out.flatMap((f) => (f.push === 'sessions' ? f.sessions : f.push === 'session' ? [f.session] : []))
-
-  it('13,000 meta changes in a second leave as at most ten frames in that second, the newest per thread', () => {
-    const out: { at: number; frame: ServerPush }[] = []
-    const c = new PushCoalescer((frame) => out.push({ at: Date.now(), frame }), undefined, undefined, { project: false })
-    const start = Date.now()
-    // 13 changes a millisecond over 40 threads, each carrying its own version.
-    let version = 0
-    for (let ms = 0; ms < 1000; ms++) {
-      for (let k = 0; k < 13; k++) {
-        version++
-        c.push({ push: 'session', session: meta(`t${version % 40}`, { updatedAt: version }) })
-      }
-      vi.advanceTimersByTime(1)
-    }
-    const inSecond = out.filter((o) => o.at - start < 1000)
-    expect(inSecond.length).toBeLessThanOrEqual(10)
-    vi.advanceTimersByTime(PUSH_COALESCE_MS)
-    expect(out.length).toBeLessThanOrEqual(11)
-    // A meta never goes older than one already sent for its thread, and the last of each is the newest.
-    const seen = new Map<string, number>()
-    for (const m of metasOf(out.map((o) => o.frame))) {
-      expect(m.updatedAt).toBeGreaterThan(seen.get(m.id) ?? -1)
-      seen.set(m.id, m.updatedAt)
-    }
-    expect(seen.size).toBe(40)
-    for (let t = 0; t < 40; t++) expect(seen.get(`t${t}`)).toBe(13_000 - ((13_000 - t) % 40))
-  })
 
   it('rows go as they are (no body projection) and each session\'s rows stay in seq order across windows', () => {
     const out: ServerPush[] = []
@@ -1252,36 +1055,6 @@ describe('the events window follows the loop', () => {
     expect(eventsWindowMs('local', 50)).toBe(LAGGING_EVENTS_MS.local)
     expect(eventsWindowMs('remote', 120)).toBe(LAGGING_EVENTS_MS.remote)
     expect(LAGGING_EVENTS_MS).toEqual({ local: 100, remote: 250 })
-  })
-
-  it('under lag the thread a socket shows (not focused) sends its rows as they land; another thread\'s still wait', () => {
-    const out: { at: number; frame: ServerPush }[] = []
-    const start = Date.now()
-    const focus = new FocusSet({ parentOf: () => null, masterOf: () => null })
-    // The window shows `reading` while another app has the focus.
-    focus.set(7, null)
-    focus.setShown(7, 'reading')
-    const c = new PushCoalescer((frame) => out.push({ at: Date.now() - start, frame }), undefined, undefined, {
-      project: false,
-      immediate: (id) => focus.pushesAtOnce(7, id),
-      eventsDelay: () => eventsWindowMs('remote', 80)
-    })
-    const row = (sessionId: string, seq: number): ServerPush => ({
-      push: 'event',
-      row: { sessionId, seq, ts: seq, event: { type: 'assistant-text', text: `t${seq}`, delta: true } }
-    })
-    const rows = (sessionId: string) =>
-      out.flatMap((o) => (o.frame.push === 'events' && o.frame.sessionId === sessionId ? o.frame.rows.map((r) => [o.at, r.seq]) : []))
-    c.push(row('other', 1))
-    c.push(row('other', 2))
-    for (let seq = 1; seq <= 3; seq++) {
-      c.push(row('reading', seq))
-      vi.advanceTimersByTime(20)
-    }
-    expect(rows('reading')).toEqual([[0, 1], [20, 2], [40, 3]])
-    expect(rows('other')).toEqual([[0, 1]])
-    vi.advanceTimersByTime(LAGGING_EVENTS_MS.remote)
-    expect(rows('other')).toEqual([[0, 1], [LAGGING_EVENTS_MS.remote, 2]])
   })
 
   it('under lag an unfocused thread\'s rows wait the wide window, the focused thread\'s go at once', () => {

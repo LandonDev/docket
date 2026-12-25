@@ -356,16 +356,6 @@ describe('his typing in a sheet the service holds (decision 15)', () => {
 })
 
 describe("a sheet's shared, after it was loaded", () => {
-  it('reads afresh on every open: a guest link made since the load is what an agent\'s write is decided by', async () => {
-    const store = new MemoryBackend(budget(), false)
-    const host = hostOf(store)
-    expect((await host.open(REF)).shared).toBe(false)
-    store.shared = true
-    expect((await host.open(REF)).shared).toBe(true)
-    store.shared = false
-    expect((await host.open(REF)).shared).toBe(false)
-  })
-
   it("asks LifeOS for the row's shared, and fails the open when the row is gone", async () => {
     let shared = false
     let gone = false

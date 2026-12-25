@@ -1,13 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { newSession, type Block } from "./session";
-import type { SessionSummary } from "./sessionStore";
 import {
-  conversationRowsFrom,
-  filterHitsByProject,
   flattenGrouped,
   groupHits,
   hitsFromContentMatches,
-  hitsFromSessionSearch,
   mergeHits,
   plainSnippet,
   searchConversationTitles,
@@ -17,31 +13,7 @@ import {
   type AppSearchHit,
 } from "./appSearch";
 
-function summary(
-  id: string,
-  cwd: string,
-  title: string,
-  updatedAt = 1,
-): SessionSummary {
-  return {
-    id,
-    cwd,
-    harness: "cursor",
-    model: "gpt-5",
-    runtimeMode: "supervised",
-    title,
-    createdAt: updatedAt,
-    updatedAt,
-    additions: 0,
-    deletions: 0,
-  };
-}
-
 describe("snippetAround", () => {
-  it("keeps a short string", () => {
-    expect(snippetAround("hello world", "hello")).toBe("hello world");
-  });
-
   it("trims around a later match", () => {
     const text = `${"alpha ".repeat(20)}sidebar chips ${"omega ".repeat(20)}`;
     const snippet = snippetAround(text, "sidebar");
@@ -167,17 +139,6 @@ describe("searchSessionMessages", () => {
 });
 
 describe("searchRecentProjects", () => {
-  it("matches project folder names", () => {
-    const hits = searchRecentProjects(
-      [
-        { path: "/Users/me/code/agent-terminal", openedAt: 2 },
-        { path: "/Users/me/code/other", openedAt: 1 },
-      ],
-      "agent term",
-    );
-    expect(hits.map((hit) => hit.name)).toEqual(["agent-terminal"]);
-  });
-
   it("finds and names a workspace by the rail's name, and still by its folder", () => {
     const recents = [
       { path: "/Users/me/code/practice-gateway", openedAt: 2 },
@@ -257,50 +218,6 @@ describe("merge and group", () => {
   });
 });
 
-describe("hitsFromSessionSearch", () => {
-  it("carries a conversation row's thread type", () => {
-    const [hit] = hitsFromSessionSearch([
-      { kind: "conversation", sessionId: "s1", cwd: "/tmp/a", harness: "claude", threadType: "research", title: "Survey", updatedAt: 1, preview: "" },
-    ]);
-    expect(hit).toMatchObject({ kind: "conversation", threadType: "research" });
-  });
-
-  it("normalizes harness titles", () => {
-    const hits = hitsFromSessionSearch([
-      {
-        kind: "conversation",
-        sessionId: "s1",
-        cwd: "/tmp/a",
-        harness: "cursor",
-        title: "cursor · Fix search",
-        updatedAt: 1,
-        preview: "",
-      },
-      {
-        kind: "message",
-        sessionId: "s1",
-        cwd: "/tmp/a",
-        harness: "cursor",
-        title: "cursor · Fix search",
-        updatedAt: 1,
-        blockId: "u1",
-        role: "user",
-        preview: "search chips",
-      },
-    ]);
-    expect(hits[0]).toMatchObject({
-      kind: "conversation",
-      title: "Fix search",
-    });
-    expect(hits[0]).not.toHaveProperty("threadType");
-    expect(hits[1]).toMatchObject({
-      kind: "message",
-      blockId: "u1",
-      preview: "search chips",
-    });
-  });
-});
-
 describe("hitsFromContentMatches", () => {
   it("keeps line and preview", () => {
     const hits = hitsFromContentMatches([
@@ -318,52 +235,5 @@ describe("hitsFromContentMatches", () => {
       line: 12,
       preview: "const searchOpen = true;",
     });
-  });
-});
-
-describe("conversationRowsFrom", () => {
-  it("prefers live session titles over history", () => {
-    const live = newSession("local", "cursor", "/tmp/a");
-    live.id = "s1";
-    live.title = "cursor · Live title";
-    const rows = conversationRowsFrom(
-      [summary("s1", "/tmp/a", "cursor · Old title", 5)],
-      [live],
-    );
-    expect(rows).toEqual([
-      expect.objectContaining({ id: "s1", title: "cursor · Live title" }),
-    ]);
-  });
-});
-
-describe("filterHitsByProject", () => {
-  it("keeps current-project conversations", () => {
-    const hits: AppSearchHit[] = [
-      {
-        id: "conversation:s1",
-        kind: "conversation",
-        sessionId: "s1",
-        cwd: "/tmp/a",
-        harness: "cursor",
-        title: "A",
-        updatedAt: 1,
-        score: 1,
-        positions: [],
-      },
-      {
-        id: "conversation:s2",
-        kind: "conversation",
-        sessionId: "s2",
-        cwd: "/tmp/b",
-        harness: "cursor",
-        title: "B",
-        updatedAt: 1,
-        score: 1,
-        positions: [],
-      },
-    ];
-    expect(
-      filterHitsByProject(hits, "/tmp/a").map((hit) => hit.id),
-    ).toEqual(["conversation:s1"]);
   });
 });

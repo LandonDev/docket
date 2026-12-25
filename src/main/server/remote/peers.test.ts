@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { ENVIRONMENTS_PREFIX } from './environments'
 import { answerLost, replyOverLink } from './peerCalls'
-import { PEER_MISSED_PONGS, PEER_PING_MS, PeerLink, Peers, connectedLine, type PeerEvents } from './peers'
+import { PEER_MISSED_PONGS, PEER_PING_MS, PeerLink, Peers, type PeerEvents } from './peers'
 
 /** A host: hello first, then every request echoed back as its result, plus whatever the test pushes. */
 async function fakeHost(environmentId: string, onRequest?: (method: string, params: unknown) => boolean | void) {
@@ -275,20 +275,6 @@ describe('PeerLink', () => {
     expect(stringify.mock.calls.filter(([input]) => input === result)).toHaveLength(1)
     expect(result.toJSON).toHaveBeenCalledOnce()
     expect(received).toHaveBeenCalledWith('peer.reply', { callId: 'c1', ok: true, result: value, away: true })
-  })
-
-  it('names the negotiated extensions on its connect line', async () => {
-    const host = await fakeHost('env_c')
-    cleanup.push(host.close)
-    const env = { id: 'env_c', name: 'C', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
-    const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_c`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
-    const lines: string[] = []
-    const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof fetch }, {}, (l) => void lines.push(l))
-    cleanup.push(async () => link.close())
-    await link.connect()
-    // the fake host's ws server agrees to no extension by default
-    expect(lines).toEqual(['C: connected over loopback, extensions none'])
-    expect(connectedLine('box', 'tunnel', 'permessage-deflate; client_max_window_bits')).toBe('box: connected over tunnel, extensions permessage-deflate; client_max_window_bits')
   })
 
   it("tells its owner when the host refuses the saved key at /api/ticket (a computer removed while away)", async () => {

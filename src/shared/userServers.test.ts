@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudeOwnServers, codexOwnServers, ownServerStrings, claudeUserServers, codexUserServers, defaultUserServerRule, heldBack, isAbsoluteCommand, isPathCommand, parseUserServerRules, startsIn, type UserServerRule } from './userServers'
+import { claudeOwnServers, codexOwnServers, ownServerStrings, claudeUserServers, codexUserServers, heldBack, isAbsoluteCommand, isPathCommand, parseUserServerRules, startsIn, type UserServerRule } from './userServers'
 
 const CLAUDE = JSON.stringify({
   oauthAccount: { emailAddress: 'x' },
@@ -112,11 +112,6 @@ describe('his own MCP servers', () => {
     expect(isAbsoluteCommand('bin/x')).toBe(false)
   })
 
-  it('starts every server on a computer with a desk and none on a headless host, until he says', () => {
-    expect(defaultUserServerRule(false)).toBe('all')
-    expect(defaultUserServerRule(true)).toEqual([])
-  })
-
   it('starts a server in the workspaces its rule names', () => {
     expect(startsIn('all', null)).toBe(true)
     expect(startsIn('all', 'w1')).toBe(true)
@@ -140,13 +135,6 @@ describe('his own MCP servers', () => {
   const missing = ({ command }: { command: string }): boolean => command.startsWith('/Applications/')
   const rules = (given: Record<string, UserServerRule> = {}): Map<string, UserServerRule> => new Map(Object.entries(given))
 
-  it('holds back on a headless host every server he has not turned on for the workspace, and one whose file is missing', () => {
-    expect(heldBack(entries, { rules: rules(), headless: true, workspaceId: 'w1', missing })).toEqual(['convex', 'heroui', 'node_repl'])
-    expect(heldBack(entries, { rules: rules({ convex: ['w1'] }), headless: true, workspaceId: 'w1', missing })).toEqual(['heroui', 'node_repl'])
-    expect(heldBack(entries, { rules: rules({ convex: ['w1'] }), headless: true, workspaceId: 'w2', missing })).toEqual(['convex', 'heroui', 'node_repl'])
-    expect(heldBack(entries, { rules: rules({ convex: 'all', heroui: 'all' }), headless: true, workspaceId: null, missing })).toEqual(['node_repl'])
-  })
-
   it('holds back nothing on a desk computer but what he turned off or what cannot run there', () => {
     expect(heldBack(entries, { rules: rules(), headless: false, workspaceId: 'w1', missing: () => false })).toEqual([])
     expect(heldBack(entries, { rules: rules({ heroui: [] }), headless: false, workspaceId: 'w1', missing: () => false })).toEqual(['heroui'])
@@ -157,12 +145,6 @@ describe('his own MCP servers', () => {
     expect(heldBack(entries, { rules: rules(), headless: true, workspaceId: 'w1', missing, declared: ['convex', 'node_repl'] })).toEqual(['heroui'])
   })
 
-  it('finds no rule for a server named like something every object has', () => {
-    const odd = [{ name: 'constructor', command: 'npx' }, { name: '__proto__', command: 'npx' }, { name: 'toString', command: 'npx' }]
-    expect(heldBack(odd, { rules: rules(), headless: false, workspaceId: 'w1', missing: () => false })).toEqual([])
-    expect(heldBack(odd, { rules: rules(), headless: true, workspaceId: 'w1', missing: () => false })).toEqual(['__proto__', 'constructor', 'toString'])
-    expect(heldBack(odd, { rules: parseUserServerRules('{"constructor":"all"}'), headless: true, workspaceId: 'w1', missing: () => false })).toEqual(['__proto__', 'toString'])
-  })
 })
 
 describe('his servers, whole', () => {

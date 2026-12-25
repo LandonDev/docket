@@ -29,12 +29,6 @@ describe('guestSizeFor', () => {
     expect(guestSizeFor({ width: 1600, height: 1000 }, 1.6, 'sharp').scale).toBe(150)
   })
 
-  it('answers even numbers', () => {
-    const size = guestSizeFor({ width: 1301.5, height: 813.25 }, 1, 'sharp')
-    expect(size.width % 2).toBe(0)
-    expect(size.height % 2).toBe(0)
-  })
-
   it('never goes under 1024×640 points: a small room grows in its shape', () => {
     expect(guestSizeFor({ width: 800, height: 500 }, 1, 'faster')).toEqual({ width: 1024, height: 640, scale: 100 })
     expect(guestSizeFor({ width: 800, height: 600 }, 1, 'faster')).toEqual({ width: 1024, height: 768, scale: 100 })

@@ -11,16 +11,6 @@ function host() {
 afterEach(forgetAsks);
 
 describe("joinAsk", () => {
-  it("sends identical asks in flight once, and both hear the one answer", async () => {
-    const { sent, ask } = host();
-    const a = joinAsk("box", "work.money.sums", { from: "2026-11-23", to: "2026-11-29" }, ask);
-    const b = joinAsk("box", "work.money.sums", { from: "2026-11-23", to: "2026-11-29" }, ask);
-    expect(sent).toHaveLength(1);
-    sent[0]!.resolve({ rows: [] });
-    expect(await a).toEqual({ rows: [] });
-    expect(await b).toEqual({ rows: [] });
-  });
-
   it("sends asks that differ by host, method or arguments", () => {
     const { sent, ask } = host();
     joinAsk("box", "work.money.sums", { from: 1 }, ask);

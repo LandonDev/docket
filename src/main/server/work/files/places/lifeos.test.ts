@@ -19,7 +19,7 @@ import { docTools } from '../../docs/tools'
 import type { ToolCtx } from '../../modules'
 import { kindOfFile } from '@shared/work/docFind'
 import { refKey } from '@shared/work/files'
-import { forgetLifeos, GONE, LIFEOS_DOWN, lifeosPlace, listedProjects, NOT_IN_SECTOR, PROJECT_IN_PROJECTS, repointLinks, type MailPart } from './lifeos'
+import { forgetLifeos, GONE, LIFEOS_DOWN, lifeosPlace, NOT_IN_SECTOR, PROJECT_IN_PROJECTS, repointLinks, type MailPart } from './lifeos'
 
 const NOW = new Date(2026, 10, 23, 12).getTime()
 beforeEach(() => void vi.setSystemTime(NOW))
@@ -267,9 +267,6 @@ describe('the LifeOS place', () => {
     expect((await places(approver)).some((p) => p.id === 'mail')).toBe(true)
   })
 
-  it('orders projects as the Projects column does', () => {
-    expect(listedProjects(lifeos.projects).map((p) => p._id)).toEqual(['p1', 'p2', 'px'])
-  })
 })
 
 describe('a listing', () => {

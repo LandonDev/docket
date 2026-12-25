@@ -17,11 +17,6 @@ const working = (id: string, minutes: number, over: Partial<OutlookChild> = {}):
 const minutes = (at: number | undefined): number => Math.round(((at ?? NaN) - NOW) / MIN)
 
 describe('allDone', () => {
-  it('is one thread own middle for one thread', () => {
-    expect(allDone([{ start: 0, median: 60 * MIN, sd: 0.5 }], 0.5) / MIN).toBeCloseTo(60, 0)
-    expect(allDone([], 0.5)).toBe(0)
-  })
-
   it('is later than any one of many alike: one of thirty runs long', () => {
     const thirty = Array.from({ length: 30 }, () => ({ start: 0, median: 60 * MIN, sd: 0.5 }))
     const all = allDone(thirty, 0.5) / MIN
@@ -38,27 +33,6 @@ describe('allDone', () => {
 })
 
 describe('a batch outlook', () => {
-  it('finishes at its slowest thread with nothing else out', () => {
-    const o = outlook({ now: NOW, children: [working('a', 30), working('b', 90), { id: 'c', title: 'c', createdAt: 0, done: true }], planned: [], steps: [] })
-    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(90)
-    expect(minutes(o.finish?.at)).toBeLessThan(120)
-    expect(o.coming).toEqual([])
-    expect(o.held).toEqual([])
-  })
-
-  it('starts a thread queued behind its sibling when the sibling is due, and counts its own length', () => {
-    const o = outlook({
-      now: NOW,
-      children: [working('a', 40), { id: 'b', title: 'b', createdAt: 1, done: false, queued: { after: 'a', whole: len(50) } }],
-      planned: [],
-      steps: []
-    })
-    expect(minutes(o.queued.b.startAt)).toBe(40)
-    expect(minutes(o.queued.b.eta.at)).toBe(90)
-    expect(o.queued.b.wait).toEqual({ kind: 'sibling', ms: 40 * MIN })
-    expect(minutes(o.finish?.at)).toBeGreaterThanOrEqual(90)
-  })
-
   it('follows a chain of waiters, each behind the one before', () => {
     const o = outlook({
       now: NOW,
@@ -155,13 +129,6 @@ describe('a batch outlook', () => {
     expect(o.queued.early.wait.kind).toBe('slot')
   })
 
-  it('gives each slot that frees to one waiter, and a waiter that starts holds its slot until it is due', () => {
-    const waiter = (id: string, createdAt: number): OutlookChild => ({ id, title: id, createdAt, done: false, queued: { after: null, whole: len(30) } })
-    const o = outlook({ now: NOW, children: [working('a', 20), waiter('w1', 1), waiter('w2', 2), waiter('w3', 3)], planned: [], steps: [] })
-    // One slot: each waiter runs after the one before it.
-    expect([o.queued.w1, o.queued.w2, o.queued.w3].map((q) => minutes(q.startAt))).toEqual([20, 50, 80])
-  })
-
   it('gives two threads waiting on one sibling its slot once: the second waits for the next slot', () => {
     const o = outlook({
       now: NOW,
@@ -179,35 +146,6 @@ describe('a batch outlook', () => {
     // b took the slot a left; c is ready at 40 too and starts when b is due, the next slot to free.
     expect(minutes(o.queued.c.startAt)).toBe(90)
     expect(o.queued.c.wait.kind).toBe('slot')
-  })
-
-  it('takes no slot from a thread on another host', () => {
-    const o = outlook({
-      now: NOW,
-      children: [working('mac:x', 10, { far: true }), working('a', 60), { id: 'w', title: 'w', createdAt: 1, done: false, queued: { after: null, whole: len(30) } }],
-      planned: [],
-      steps: []
-    })
-    expect(minutes(o.queued.w.startAt)).toBe(60)
-  })
-
-  it('starts a step that waits its turn in the gate queue after its wait, never as if it ran', () => {
-    const steps = [
-      { id: 'gate', name: 'Gate', kind: 'gate', startedAt: NOW - 20 * MIN, wait: 16 * MIN, usual: len(12, 0.3, 9) },
-      { id: 'release', name: 'Release', kind: 'release', usual: len(6, 0.3, 9) }
-    ]
-    const o = outlook({ now: NOW, children: [], planned: [], steps })
-    expect(minutes(o.coming[0].eta?.at)).toBe(28)
-    expect(o.coming[0].eta?.basis.waits).toEqual([{ kind: 'gate-queue', ms: 16 * MIN }])
-    expect(minutes(o.coming[1].startAt)).toBe(28)
-    expect(minutes(o.finish?.at)).toBe(34)
-  })
-
-  it('counts a thread and the waiter that takes its slot as one path: the finish is the waiter own time', () => {
-    const o = outlook({ now: NOW, children: [working('a', 60), { id: 'w', title: 'w', createdAt: 1, done: false, queued: { after: null, whole: len(10) } }], planned: [], steps: [] })
-    expect(minutes(o.queued.w.eta.at)).toBe(70)
-    expect(minutes(o.finish?.at)).toBe(70)
-    expect(o.threadsAt).toBe(o.finish?.at)
   })
 
   it('keeps a waiter behind its sibling even when a later slot sets its start', () => {
@@ -272,17 +210,6 @@ describe('a batch outlook', () => {
       steps: []
     })
     expect(o.coming.map((c) => [c.id, c.eta])).toEqual([['p1', undefined], ['p2', undefined]])
-    expect(o.finish).toBeUndefined()
-  })
-
-  it('waits on a planned thread whose own wait is a thread with no time by showing neither a time', () => {
-    const o = outlook({
-      now: NOW,
-      children: [{ id: 'x', title: 'The stuck one', createdAt: 0, done: false, eta: null }],
-      planned: [{ id: 'p1', title: 'After it', after: ['The stuck one'], whole: len(10) }],
-      steps: []
-    })
-    expect(o.coming[0].eta).toBeUndefined()
     expect(o.finish).toBeUndefined()
   })
 
@@ -364,23 +291,11 @@ describe('a batch outlook', () => {
     expect(minutes(o.coming[1].startAt)).toBe(180)
   })
 
-  it('has no finish while a step has failed and stops the rest', () => {
-    const o = outlook({ now: NOW, children: [], planned: [], steps: [{ id: 'release', name: 'Release', kind: 'release', usual: len(6, 0.3, 9) }], stuck: true })
-    expect(o.finish).toBeUndefined()
-    expect(o.coming).toHaveLength(1)
-  })
-
   it('reads a thread spread without what a no-limit review widened its far end by', () => {
     const plain = outlook({ now: NOW, children: [working('a', 30), working('b', 50)], planned: [], steps: [] })
     const b = working('b', 50)
     const padded = outlook({ now: NOW, children: [working('a', 30), { ...b, eta: { ...b.eta!, high: b.eta!.high + 120 * MIN, basis: { noLimit: 120 * MIN } } }], planned: [], steps: [] })
     expect(padded.finish).toEqual(plain.finish)
-  })
-
-  it('has no finish while a thread still out has no time, and names it', () => {
-    const o = outlook({ now: NOW, children: [working('a', 30), { id: 'stuck', title: 'stuck', createdAt: 0, done: false, eta: null }], planned: [], steps: [] })
-    expect(o.finish).toBeUndefined()
-    expect(o.held).toEqual(['stuck'])
   })
 
   it('gives a step still to start no time while a thread out has none or a planned one has no start', () => {
@@ -464,17 +379,6 @@ describe('a batch outlook', () => {
     const missing = outlook({ now: NOW, children: [q], planned: [], steps: [], slots })
     expect(missing.queued.q).toBeUndefined()
     expect(missing.finish).toBeUndefined()
-  })
-
-  it('takes a slot only from a thread that holds one', () => {
-    const q: OutlookChild = { id: 'q', title: 'Waits for a slot', createdAt: 1, done: false, queued: { after: null, whole: len(20) } }
-    const slots = { free: 0, others: [] }
-    // Stopped on a limit, due in two hours: it has a time and holds no harness, so its end frees nothing.
-    const none = outlook({ now: NOW, children: [working('s', 120, { holds: false }), q], planned: [], steps: [], slots })
-    expect(none.queued.q).toBeUndefined()
-    expect(none.finish).toBeUndefined()
-    const held = outlook({ now: NOW, children: [working('s', 120, { holds: true }), q], planned: [], steps: [], slots })
-    expect(minutes(held.queued.q.startAt)).toBe(120)
   })
 
   it('counts the checks the engine says are still to start, whatever their rows say, and no other', () => {

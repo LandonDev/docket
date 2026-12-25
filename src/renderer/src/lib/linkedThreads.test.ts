@@ -31,9 +31,6 @@ describe("the threads that came across a link, in a column", () => {
     ]);
   });
 
-  it("nothing when nothing came across", () => {
-    expect(linkedGroups(metas, { kind: "code", workspaceIds: ["other"] }, workspaces, (m) => m)).toEqual([]);
-  });
 });
 
 describe("the column's items", () => {

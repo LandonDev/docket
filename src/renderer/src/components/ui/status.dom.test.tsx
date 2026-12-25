@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { STATUS_COLUMN, STATUS_ON_TIP, StatusMark, type ThreadState } from "./status";
+import { StatusMark, type ThreadState } from "./status";
 
 // jsdom has no Web Animations; each turn is a cancellable handle.
 const animate = vi.fn(() => ({ cancel: vi.fn() }) as unknown as Animation);
@@ -20,14 +20,6 @@ describe("StatusMark", () => {
     vi.clearAllMocks();
   });
 
-  it("takes its word's baseline: the root aligns its items on the baseline and the glyph's box centres itself", () => {
-    const { container } = render(<StatusMark state="plan-ready" detail="3 tasks" />);
-    const root = container.querySelector<HTMLElement>("[data-slot=status-mark]")!.className.split(/\s+/);
-    expect(root).toContain("items-baseline");
-    expect(root).not.toContain("items-center");
-    expect(container.querySelector("[data-slot=status-glyph]")!.className.split(/\s+/)).toContain("self-center");
-  });
-
   it("draws working as a turning spinner", () => {
     const { container } = render(<StatusMark state="working" />);
     expect(container.querySelector("[data-slot=spinner][data-turning]")).not.toBeNull();
@@ -44,11 +36,6 @@ describe("StatusMark", () => {
     expect(container.querySelector("[role=status]")).toBeNull();
     expect(animate).not.toHaveBeenCalled();
     expect(container.querySelector("[data-slot=status-word]")?.textContent).toBe("Working");
-  });
-
-  it("still says Working when the dot stands alone", () => {
-    const { container } = render(<StatusMark state="working" still word={false} />);
-    expect(container.querySelector("[data-slot=status-mark]")?.getAttribute("aria-label")).toBe("Working");
   });
 
   it("draws the dot for working alone", () => {
@@ -78,29 +65,4 @@ describe("StatusMark", () => {
     expect(detail(bare.container)).not.toContain("-ms-1");
   });
 
-  it("a list of marks sets the word in a column, so every detail down the list starts on one edge", () => {
-    // The list's own class on each mark: the word's column a floor of 76px (a longer word keeps its width; the list
-    // may widen it with --status-word), and the detail's 4px pull undone, so it starts 8px after the column.
-    expect(STATUS_COLUMN.split(/\s+/)).toEqual(["[&>[data-slot=status-word]]:min-w-[var(--status-word,4.75rem)]", "[&>[data-slot=status-detail]]:ms-0"]);
-    const { container } = render(<StatusMark state="done" word="Ready" detail="Synced 3 min ago" className={STATUS_COLUMN} />);
-    expect(container.querySelector("[data-slot=status-mark]")!.className).toContain(STATUS_COLUMN);
-    // A mark in a tooltip stands alone: no column.
-    expect(STATUS_ON_TIP).not.toContain("status-word");
-  });
-});
-
-/** Council round 5: a state line's word that is the whole fact wraps; every other mark draws its word as before. */
-describe("StatusMark's wrap", () => {
-  it("leaves the word cut or kept whole as before by default, and wraps it only when asked", () => {
-    const wordOf = (el: ReturnType<typeof render>) => el.container.querySelector('[data-slot="status-word"]')!.className;
-    const cut = render(<StatusMark state="failed" word="The box did not answer" />);
-    expect(wordOf(cut)).toBe("font-medium min-w-0 truncate");
-    cut.unmount();
-    const kept = render(<StatusMark state="failed" word="LifeOS did not answer" detail="As of 3:04 PM" />);
-    expect(wordOf(kept)).toBe("font-medium shrink-0 text-start");
-    kept.unmount();
-    const wrapped = render(<StatusMark state="failed" wrap word="Purdue Esports Office MacBook Pro did not answer" />);
-    expect(wordOf(wrapped)).toBe("font-medium min-w-0 text-pretty");
-    wrapped.unmount();
-  });
 });

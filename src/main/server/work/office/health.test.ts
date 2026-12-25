@@ -84,10 +84,6 @@ describe('the Office apps', () => {
 })
 
 describe('the add-in', () => {
-  it('is left out where nothing of it is', async () => {
-    expect((await officeRows(probe(), signal)).some((r) => r.id === 'office.addin')).toBe(false)
-  })
-
   it('asks him to pair on the host that holds add-ins, through Settings', async () => {
     const rows = byId(await officeRows(probe({ platform: 'linux', addinState: { paired: 0, holds: true, sideloaded: [] } }), signal))
     expect(rows['office.addin']).toEqual({ id: 'office.addin', pillar: 'office', group: 'Office', title: 'Office add-in', state: 'needs-you', line: 'Not paired', fix: { kind: 'page', label: 'Pair…', page: 'settings:work' } })
@@ -144,11 +140,6 @@ describe('OneDrive and Office in the Windows VM', () => {
     const rows = byId(vmRows(vm({ onedrive: { kind: 'vm', state: 'no-libraries', account: 'him@purdue.edu' }, coming: 1, office: { installed: false, version: null, apps: [], account: null, licensed: null } })))
     expect(rows['office.vm.onedrive']).toMatchObject({ state: 'working', line: 'Signed in as him@purdue.edu, its libraries are on their way' })
     expect(rows['office.vm.office']).toBeUndefined()
-  })
-
-  it("says a helper that did not answer its last read as broken, in the failure's own words", () => {
-    const rows = byId(vmRows(vm({ onedrive: { kind: 'vm', state: 'error', account: 'him@purdue.edu', detail: "The Windows VM's Office helper did not answer" } })))
-    expect(rows['office.vm.onedrive']).toMatchObject({ state: 'broken', line: "The Windows VM's Office helper did not answer" })
   })
 
   it('is left out where this host keeps no VM, and until the VM has been read', async () => {

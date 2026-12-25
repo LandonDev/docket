@@ -174,10 +174,4 @@ describe("the phone's look guard", () => {
     expect(hit('Glyph(.folder).foregroundStyle(Ink.muted)')).toEqual([])
   })
 
-  it('reads folders, prefixes and files in the pending list', () => {
-    expect(covers('Sources/Work/Mail/', 'Sources/Work/Mail/MailScreen.swift')).toBe(true)
-    expect(covers('Sources/Work/Outbox*', 'Sources/Work/OutboxScreen.swift')).toBe(true)
-    expect(covers('Sources/MediaImage.swift', 'Sources/MediaImage.swift')).toBe(true)
-    expect(covers('Sources/Shell/HomeView.swift', 'Sources/Shell/HomeViewModel.swift')).toBe(false)
-  })
 })

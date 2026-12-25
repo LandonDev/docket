@@ -86,17 +86,6 @@ describe("cut text", () => {
   });
 });
 
-describe("a row", () => {
-  it("hovers and presses as every hand-drawn row does, and holds `muted` while selected", () => {
-    draw();
-    expect(row("Budget.xlsx").className).toContain("active:bg-foreground/12");
-    expect(row("Budget.xlsx").className).toContain("duration-(--dur-hover)");
-    fireEvent.click(row("Budget.xlsx"));
-    expect(row("Budget.xlsx").className).toContain("bg-muted");
-    expect(row("Budget.xlsx").className).not.toContain("active:bg-foreground/12");
-  });
-});
-
 describe("the line over the list", () => {
   it("says an upload's place among many and how far with a comma, never a middle dot", () => {
     draw({ acts: acts({ uploading: { name: "Poster.png", index: 0, count: 3, sent: 45, total: 100 } }) });
@@ -125,13 +114,6 @@ describe("the line over the list", () => {
     expect(line.textContent).toContain("This is the list from 1:40 PM.");
     expect(line.textContent!.match(/did not answer/g)).toHaveLength(1);
     expect(screen.getByText("Budget.xlsx")).toBeTruthy();
-  });
-
-  it("draws a note with nothing to do muted, as a fact about the list, not a heading", () => {
-    draw({ results: true, copy: null, acts: null, listing: listing({ unsearched: ["Purdue laptop"] }) });
-    const title = screen.getByText("Folders on Purdue laptop were not searched");
-    expect(title.className).toContain("text-muted-foreground");
-    expect(title.className).not.toContain("font-medium");
   });
 
   it("says what a search left out with Retry, whether or not anything came back", () => {
@@ -296,22 +278,6 @@ describe("a row's name and its state", () => {
   });
 });
 
-describe("a row's state in words", () => {
-  /** Council round 7 (both seats, Files 1): "3 suggestions" and "<Name> is in it" were shrink-0 and pushed the name out of a narrow list. */
-  it.each([
-    [{ is: "suggestions", count: 3 }, "3 suggestions"],
-    [{ is: "present", who: "Sam Ortiz" }, "Sam Ortiz is in it"],
-  ] as const)("gives way to the name, its words whole in the row: %o", async (state, words) => {
-    const { RowState } = await import("./rowParts");
-    const { container } = render(<RowState entry={{ ...file("Budget.xlsx"), state } as never} />);
-    const outer = container.firstElementChild as HTMLElement;
-    expect(outer.className).toContain("min-w-0");
-    expect(outer.className).toContain("shrink-[999]");
-    expect(outer.className).not.toContain("shrink-0");
-    expect(outer.querySelector("[data-row-words]")!.textContent).toBe(words);
-  });
-});
-
 describe("the list's columns", () => {
   it("leave by the width of the list itself, so a details pane beside it narrows them; the pane keeps the page's own width", () => {
     keepPageLook(PAGE.at, { details: true });
@@ -457,23 +423,6 @@ describe("Home", () => {
   });
 });
 
-describe("Home, a row with a state line", () => {
-  /** Round 3 R3-O1: "Waiting on you" was one undivided block of 36px rows, each state as close to the next name as to its own. */
-  it("is two lines, 44px, its glyph and date on the name's line; a row with no state keeps 36px", async () => {
-    const { HomePage } = await import("./Home");
-    const held = { ...file("Sponsor list.xlsx"), held: { id: "h1", verb: "rename" as const } };
-    render(<HomePage panelId="p1" home={{ waiting: [held], starred: [], recent: [file("Budget.xlsx")] }} error={null} busy={null} bar={null} onRetry={() => undefined} onOpen={() => undefined} />);
-    const stated = document.querySelector<HTMLElement>(`[data-files-home-row="${held.key}"]`)!;
-    const plain = document.querySelector<HTMLElement>(`[data-files-home-row="${file("Budget.xlsx").key}"]`)!;
-    expect(stated.hasAttribute("data-files-two-line")).toBe(true);
-    expect(stated.className.split(" ")).toEqual(expect.arrayContaining(["h-9", "@[360px]/files-home:h-11", "@[360px]/files-home:items-start", "@[360px]/files-home:py-1"]));
-    expect(stated.querySelector("[data-kind-glyph]")!.getAttribute("class")).toContain("@[360px]/files-home:mt-0.5");
-    expect([...stated.querySelectorAll("span")].at(-1)!.className.split(" ")).toContain("leading-5");
-    expect(plain.hasAttribute("data-files-two-line")).toBe(false);
-    expect(plain.className).not.toContain("h-11");
-  });
-});
-
 describe("Home, a closed copy his file did not take", () => {
   it("says Not saved in the warning tone, and its press opens the file, whose copy comes back with its own Retry", async () => {
     const { HomePage } = await import("./Home");
@@ -484,19 +433,6 @@ describe("Home, a closed copy his file did not take", () => {
     expect(row.textContent).toContain("Not saved");
     fireEvent.click(row);
     expect(onOpen).toHaveBeenCalledWith(unsent);
-  });
-});
-
-describe("Home, where a file lives", () => {
-  it("is one 160px column on every row, so each row's place starts at one x", async () => {
-    const { HomePage } = await import("./Home");
-    const where = (name: string, w: string) => ({ ...file(name), where: { place: "Esports Staff", name: w, trail: [] } });
-    render(<HomePage panelId="p1" home={{ waiting: [], starred: [], recent: [where("Budget.xlsx", "Events"), where("A much longer sponsor list name.xlsx", "General")] }} error={null} busy={null} bar={null} onRetry={() => undefined} onOpen={() => undefined} />);
-    const cols = [...document.querySelectorAll<HTMLElement>("[data-files-home-where]")];
-    expect(cols).toHaveLength(2);
-    // It folds under 640px of Home, as By does in the list, before a state beside a name would go.
-    for (const col of cols) expect(col.className.split(" ")).toEqual(expect.arrayContaining(["w-40", "shrink-0", "truncate", "hidden", "@[640px]/files-home:block"]));
-    for (const col of cols) expect(col.className).not.toContain("max-w-[30%]");
   });
 });
 

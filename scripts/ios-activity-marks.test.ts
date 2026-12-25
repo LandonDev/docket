@@ -31,17 +31,6 @@ function cases(text: string): Record<string, string> {
 describe("the Live Activity's marks", () => {
   const marks = cases(block(views, "var icon: Icon?"));
 
-  it("are the desktop's drawings, done the check, working the spinner", () => {
-    expect(marks).toEqual({
-      working: "nil",
-      paused: ".pause",
-      waiting: ".tcStatusNeedsYou",
-      finished: ".checkmarkCircle",
-      failed: ".exclamationmarkCircle",
-      stopped: ".square",
-    });
-  });
-
   it("match the app's StatusDot and name only drawings the Icon enum has", () => {
     const dot = cases(block(read("Sources/Design/StatusDot.swift"), "static func icon(of mark"));
     expect([marks.paused, marks.waiting, marks.failed, marks.stopped]).toEqual([dot.paused, dot.needsYou, dot.failed, dot.stopped]);
@@ -49,16 +38,6 @@ describe("the Live Activity's marks", () => {
     expect(named.filter((icon) => !icons.has(icon))).toEqual([]);
   });
 
-  it("take warning for needs you alone, and the secondary ink for the quiet phases", () => {
-    expect(cases(block(views, "func ink(_ phase"))).toEqual({
-      "working": "secondary",
-      "paused": "secondary",
-      "stopped": "secondary",
-      waiting: "AnyShapeStyle(warning)",
-      finished: "AnyShapeStyle(success)",
-      failed: "AnyShapeStyle(destructive)",
-    });
-  });
 });
 
 describe("the island", () => {

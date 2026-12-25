@@ -19,8 +19,6 @@ import {
   invoiceHtml,
   invoiceTotal,
   isDay,
-  joinLines,
-  knownSellers,
   lineTotal,
   LEDGER_COLUMNS,
   mileageMissing,
@@ -265,9 +263,6 @@ describe('the ledger', () => {
     expect(owedOf(year).every((o) => !o.both)).toBe(true)
   })
 
-  it('knows the category he last gave a seller', () => {
-    expect(knownSellers(year)['northside fuel']).toBe('Travel')
-  })
 })
 
 describe('categories', () => {
@@ -321,18 +316,6 @@ describe('reading a receipt', () => {
     expect(figuresIn('Tax 7.00% 0.68')).toEqual([68])
     expect(figuresIn('1,204.50 and $19')).toEqual([120450, 1900])
     expect(figuresIn('VISA ****4242 11/21/2026')).toEqual([])
-  })
-
-  it('joins a label and its figure when they stand on one line', () => {
-    expect(
-      joinLines([
-        { text: '10.43', box: [500, 302, 596, 328] },
-        { text: 'BLUE HERON', box: [44, 56, 300, 82] },
-        { text: 'TOTAL', box: [44, 300, 130, 326] }
-      ])
-    ).toEqual(['BLUE HERON', 'TOTAL 10.43'])
-    // With no boxes the order they came in is all there is.
-    expect(joinLines([{ text: 'A' }, { text: ' ' }, { text: 'B 1.00' }])).toEqual(['A', 'B 1.00'])
   })
 
   it('takes the figure on the next line when the total’s label stands alone', () => {

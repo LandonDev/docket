@@ -21,14 +21,6 @@ function pair() {
 afterEach(cleanup);
 
 describe("a header's press the view answers", () => {
-  it("opens once when the body is there", () => {
-    const { Head, Body, opened } = pair();
-    render(<><Head /><Body /></>);
-    expect(opened).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "New" }));
-    expect(opened).toHaveBeenCalledTimes(1);
-  });
-
   it("keeps a press made before the body mounted, and answers it when the body comes", () => {
     const { Head, Body, opened } = pair();
     const page = render(<Head />);

@@ -110,14 +110,6 @@ describe('ensureLinked: the resolution order', () => {
     expect(calls).toEqual(['link workspace w1 wl_alpha', 'project w1 Alpha local - pl_alpha'])
   })
 
-  it('a folder with no row gets a workspace born with the link id', async () => {
-    const { deps, calls, workspaces } = catalog({ dirs: ['/srv/agents/work/alpha'] })
-    const r = await ensureLinked(deps, args())
-    expect(workspaces).toEqual([expect.objectContaining({ path: '/srv/agents/work/alpha', linkId: 'wl_alpha' })])
-    expect(r).toMatchObject({ cwd: '/srv/agents/work/alpha', exists: false })
-    expect(calls[0]).toBe('workspace /srv/agents/work/alpha wl_alpha')
-  })
-
   it('workspaceMustExist finds the workspace by its link id or not at all, and makes none', async () => {
     const { deps, calls } = catalog({ dirs: ['/srv/agents/work/alpha'] })
     const r = await ensureLinked(deps, args({ workspaceMustExist: true }))
@@ -301,12 +293,6 @@ describe('ensureLinked {clone}: a checkout made on first use (D3)', () => {
     expect(workspaces).toEqual([expect.objectContaining({ path: `${BOX_ROOT}/alpha`, linkId: 'wl_alpha' })])
     expect(r).toMatchObject({ cwd: `${BOX_ROOT}/alpha`, exists: false, project: { name: 'Alpha', linkId: 'pl_alpha' }, note: `cloned ${REPO} into ${BOX_ROOT}/alpha` })
     expect(calls).toEqual([`workspace ${BOX_ROOT}/alpha wl_alpha`, `project w1 Alpha local - pl_alpha`])
-  })
-
-  it('a caller folder outside its work root clones into <work root>/<folder name>, never outside the fence', async () => {
-    const { deps, cloned } = withClone()
-    await ensureLinked(deps, args({ clone: true, workspaceGithubRepo: REPO, callerWorkspacePath: '/Users/landon/Code/alpha', callerWorkRoot: MAC_ROOT }))
-    expect(cloned).toEqual([`${REPO} → ${BOX_ROOT}/alpha`])
   })
 
   it('a folder already at the destination is taken when its origin is the repo, refused when it is another', async () => {

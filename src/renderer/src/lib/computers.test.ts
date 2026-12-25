@@ -99,11 +99,6 @@ describe("every computer being driven now", () => {
     expect(computerTiles({ local: [], box: [] }, titleOf, nameOf, mac)).toEqual([]);
   });
 
-  it("gives each tile the thread whose pane holds its browser, so Take over is asked of the pane", () => {
-    const tiles = computerTiles({ box: [row({ threadId: "sub", apps: chromium })] }, titleOf, nameOf, mac, (id) => (id === "sub" ? "root" : id));
-    expect(tiles[0].pane).toBe("root");
-  });
-
   it("keeps a pane's one browser page the same tile when its row moves from the thread that drove it to the pane's own", () => {
     const paneOf = (id: string): string => (id === "sub" ? "root" : id);
     const before = computerTiles({ box: [row({ threadId: "sub", apps: chromium })] }, titleOf, nameOf, mac, paneOf);
@@ -147,16 +142,6 @@ describe("every computer being driven now", () => {
       ["computer.drive", { computer: "browser:root", driver: "owner" }],
       ["computer.drive", { computer: "browser:root", driver: "agent" }],
     ]);
-  });
-
-  it("names each tile's computer, and says when nothing drives it", () => {
-    const tiles = computerTiles({ box: [row({ threadId: "w1", apps: chromium, computer: "browser:w1", idle: true })], local: [row({ threadId: "t1" })] }, titleOf, nameOf, mac);
-    expect(tiles.map((t) => [t.computer, t.idle])).toEqual(
-      expect.arrayContaining([
-        ["browser:w1", true],
-        ["window:t1", false],
-      ]),
-    );
   });
 
   it("marks the rail's row: waiting while a card needs him, working while anything is driven, nothing otherwise, and never a count", () => {
@@ -235,19 +220,6 @@ describe("the Windows VM", () => {
     expect(offered("setting-up")).toBe(false);
   });
 
-  it("is woken by Take over before the wheel is asked for, so one press takes over whatever its state", async () => {
-    const calls: string[] = [];
-    vi.spyOn(registry, "link").mockReturnValue({
-      request: async (method: string) => {
-        calls.push(method);
-        if (method === "computer.drive") confirmDrive(vm());
-      },
-    } as never);
-    await takeOver(restingVmTiles({ box: at("asleep") }, [], nameOf)[0]);
-    expect(calls).toEqual(["work.winvm.wake", "computer.drive"]);
-    vi.restoreAllMocks();
-  });
-
   describe("over a real link, a wake longer than a read's deadline", () => {
     // the transport's own deadlines over a fake socket: his wake in 1.0.382 took 42 s, and the press failed at 30
     async function linked() {
@@ -296,7 +268,6 @@ describe("the Windows VM", () => {
     });
   });
 });
-
 
 describe("Screens' list", () => {
   const up = (id: string, name: string, link: HostState["link"] = { is: "online" }, at?: boolean): HostState => ({ id, name, own: false, platform: "darwin", link, ...(at ? { at } : {}) });

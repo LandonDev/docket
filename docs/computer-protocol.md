@@ -2384,7 +2384,7 @@ test: every method of §3 over the stdio pair, each answer held to
 `parseObservation`, against the real Chromium on a local test site; the
 refusals (`not_initialized`, an unknown method, bad params, `app_not_found`,
 `open_refused`, a stale epoch, an unknown and a gone element). `hold.test.ts`
-and `outbox.test.ts` run the hold of §19.3 over it.
+and `pages.test.ts` run the hold of §19.3 over it.
 
 ### 28.7 A third service: the Windows VM
 

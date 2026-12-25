@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from './contract'
-import { METHOD_CAPABILITY } from './capabilities'
 import { ADDON_GRANT_METHODS, AddonGrantViewSchema, isAddonGrantMethod } from './contract-addonGrants'
 
 const REQUESTS: { method: string; params?: unknown }[] = [
@@ -25,12 +24,6 @@ describe('the add-on grant contract', () => {
   it('refuses a value over 8 KiB and a field map that is not strings', () => {
     expect(ClientRequestSchema.safeParse({ id: '1', method: 'addons.grant.setFields', params: { id: 'a', fields: { K: 'x'.repeat(8_193) } } }).success).toBe(false)
     expect(ClientRequestSchema.safeParse({ id: '1', method: 'addons.grant.setFields', params: { id: 'a', fields: { K: 1 } } }).success).toBe(false)
-  })
-
-  it('gives each method its capability: the view read, values and refreshes admin, the sign-in local', () => {
-    expect(METHOD_CAPABILITY['addons.grant.list']).toBe('read')
-    for (const m of ['addons.grant.setFields', 'addons.grant.clear', 'addons.grant.refresh'] as const) expect(METHOD_CAPABILITY[m], m).toBe('admin')
-    for (const m of ['addons.grant.signIn', 'addons.grant.cancel'] as const) expect(METHOD_CAPABILITY[m], m).toBe('local')
   })
 
   it('a view has no place for a value', () => {

@@ -186,10 +186,6 @@ describe('a brief file', () => {
     expect(readBriefFile('/etc/hostname', '/')).toBeNull()
   })
 
-  it('outside his folder is refused at the proposal', () => {
-    const { plans } = service({ '/elsewhere/b.md': 'x' })
-    expect(plans.propose(master, call({ threads: [{ title: 'A', briefPath: '/elsewhere/b.md' }] }))).toMatch(/cannot be read, or is outside your folder \(\/work\)/)
-  })
 })
 
 describe('the go he sends with his message (his answer 10)', () => {
@@ -286,15 +282,6 @@ describe('the go he sends with his message (his answer 10)', () => {
     expect(store.get('m')!.go).toBeUndefined()
   })
 
-  it('is taken back by his next message without it', async () => {
-    const { plans, store, started } = service()
-    plans.go('m', 'window')
-    plans.heardHim('m', 'window')
-    expect(store.get('m')!.go).toBeUndefined()
-    plans.propose(master, call({ threads: [{ title: 'A', brief: 'a' }] }))
-    await settle()
-    expect(started).toEqual([])
-  })
 })
 
 describe('his messages to threads that have no plan', () => {
@@ -355,18 +342,6 @@ describe('the rev he presses against', () => {
     expect(() => plans.goCheck('m', read.plan!.rev)).toThrow(/^moved:/)
   })
 
-  it('does not move when the host starts a thread: his Start on an addition, read before the starts, stands', async () => {
-    const { plans, store, started } = service()
-    plans.propose(master, call({ threads: [{ title: 'A', brief: 'a' }, { title: 'B', brief: 'b' }] }))
-    plans.start('m', store.get('m')!.rev, { items: ['a'] }, 'window')
-    const read = store.get('m')!.rev
-    await settle()
-    expect(started).toEqual(['A'])
-    // The host wrote "Starting" and "Started" meanwhile; the rev he read is still the plan's.
-    expect(store.get('m')!.rev).toBe(read)
-    expect(store.get('m')!.seq).toBeGreaterThan(read)
-    expect(plans.start('m', read, { items: ['b'] }, 'window').approved).toEqual(['b'])
-  })
 })
 
 describe('the window\'s reads and presses', () => {

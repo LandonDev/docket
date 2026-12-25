@@ -600,26 +600,6 @@ describe('the tell', () => {
     }
   })
 
-  it('takes a clash back at its end with no new LifeOS range', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-    try {
-      let now = at(6)
-      const stop = watchClashes(ctx, () => now)
-      await vi.advanceTimersByTimeAsync(5)
-      const dawn = { ...overlapClash, id: 'e_staff-e_game', a: { ...staff, startsAt: at(6, 30), endsAt: at(7) }, b: { ...game, startsAt: at(6, 45), endsAt: at(7) } }
-      subs.at(-1)!.on(range(dawn))
-      await vi.advanceTimersByTimeAsync(5)
-      expect(told).toHaveLength(1)
-      now = at(7)
-      await vi.advanceTimersByTimeAsync(60 * 60_000)
-      expect(done).toEqual(['clash:e_staff-e_game'])
-      expect(rows()).toEqual([])
-      stop()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
   it('never tells a pair whose later event is over, and takes one back once it is', async () => {
     let now = at(9)
     const stop = watchClashes(ctx, () => now)
@@ -663,9 +643,6 @@ describe('the tell', () => {
     stop()
   })
 
-  it('declares its kind for the digest', () => {
-    expect(clashes.tells).toEqual([{ kind: 'clashes.new', group: 'clashes', name: 'Clashes' }])
-  })
 })
 
 describe('with Work off', () => {

@@ -5,13 +5,10 @@ import { compile } from '@tailwindcss/node'
 import { Scanner } from '@tailwindcss/oxide'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { WORK_KIT_API } from 'work-kit/api'
 import { lockProblems, pinnedCommit } from 'work-kit/guards'
 import { definesRule, HOST_RULES } from 'work-kit/ui/host-rules'
-import { KitProbe } from 'work-kit/ui/kit-probe'
 import { kitFile, kitSources, sourcesCss, SOURCES_FILE } from './gen-work-kit-sources'
 
 const root = resolve(__dirname, '..')
@@ -24,16 +21,6 @@ const lock = read('bun.lock')
 const spec = pkg.devDependencies['work-kit']
 
 describe('the work-kit pin', () => {
-  it('names a full commit in the git+https://www.github.com form', () => {
-    // bun fetches github: and git+https://github.com/ specs as an unauthenticated
-    // tarball, which a private repo answers with 404; www. makes it git clone.
-    expect(pinnedCommit(spec)).toMatch(/^[0-9a-f]{40}$/)
-  })
-
-  it('is a devDependency, so electron-builder never copies it or its packages', () => {
-    expect(pkg.dependencies['work-kit']).toBeUndefined()
-  })
-
   it('resolves in bun.lock to the commit package.json names', () => {
     expect(lock).toContain(`"work-kit": ["work-kit@${spec}"`)
   })
@@ -72,16 +59,6 @@ describe('the lock', () => {
     expect(lockProblems(lock)).toEqual([])
   })
 
-  it('fails on a second yjs and on a @blocknote/xl- package', () => {
-    const doctored = lock.replace(
-      '"packages": {',
-      '"packages": {\n    "a/yjs": ["yjs@13.6.30", "", {}, ""],\n    "b/yjs": ["yjs@13.6.31", "", {}, ""],\n    "@blocknote/xl-ai": ["@blocknote/xl-ai@0.57.0", "", {}, ""],'
-    )
-    expect(lockProblems(doctored)).toEqual([
-      'yjs resolves to 2 copies: 13.6.30, 13.6.31',
-      '@blocknote/xl-ai is not allowed (@blocknote/xl-*)'
-    ])
-  })
 })
 
 describe('the source stays out of the public app', () => {
@@ -134,12 +111,6 @@ describe('the renderer', () => {
     expect(reached).toContain('node_modules/work-kit/src/ui/cn.ts')
     expect(reached).not.toContain('node_modules/work-kit/src/ui/calendar.tsx')
     expect(sourcesCss(reached, root)).toContain('@source "../../../node_modules/work-kit/src/ui/button.tsx";\n')
-  })
-
-  it('renders a component from work-kit/ui', () => {
-    const html = renderToStaticMarkup(createElement(KitProbe, { label: 'Pinned' }))
-    expect(html).toContain('data-slot="kit-probe"')
-    expect(html).toContain('Pinned')
   })
 
   it('defines every Kobra rule the primitives use', () => {

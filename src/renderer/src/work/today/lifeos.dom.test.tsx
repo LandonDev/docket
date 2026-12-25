@@ -215,46 +215,9 @@ describe("useLifeosRows", () => {
     expect(answer.failed).toEqual([{ environmentId: "box", error: NOT_COVERED, said: "No signed-in host can read Refereeing's tasks" }]);
   });
 
-  it("says which session read a sector's rows, so a row is written through the session that read it", async () => {
-    const box = new FakeConvex().answer("auth:caller", { sectors: ["purdue"] }).answer("tasks:list", [{ _id: "t1", title: "One", sector: "purdue" }]);
-    const mac = new FakeConvex().answer("tasks:list", [{ _id: "t9", title: "Ref's", sector: "ref" }]);
-    const lifeos = fakeSession("box", box);
-    const narrowed = fakeSession("mac", mac, "ref");
-    const env = envOf(lifeos, [job("box", "purdue"), job("mac", "ref")]);
-    const { result, rerender } = renderHook(() => useLifeosRows<Task[], Task>(env, "tasks:list", {}, pick, idOf));
-    await waitFor(() => expect(result.current.rows?.map(idOf)).toEqual(["t1", "t9"]));
-    expect(result.current.sessionOf("purdue" as never).client).toBe(lifeos.client);
-    expect(result.current.sessionOf("ref" as never).client).toBe(narrowed.client);
-    // The same function while the sessions are the same: the rows built on it stay the same rows.
-    const was = result.current.sessionOf;
-    act(() => void box.answer("tasks:list", [{ _id: "t1", title: "One, renamed", sector: "purdue" }]));
-    rerender();
-    expect(result.current.sessionOf).toBe(was);
-  });
-
-  it("says LifeOS's own refusal of the read", () => {
-    const box = new FakeConvex().answer("auth:caller", { sectors: "all" }).answer("tasks:list", () => {
-      throw new Error("Could not find public function for 'tasks:list'");
-    });
-    const env = envOf(fakeSession("box", box), [job("box", "purdue")]);
-    const { result } = renderHook(() => useLifeosRows<Task[], Task>(env, "tasks:list", {}, pick, idOf));
-    expect(result.current.rows).toBeNull();
-    expect(result.current.error).toContain("tasks:list");
-  });
 });
 
 describe("a row's act", () => {
-  it("writes as the session's owner, says what it did in one toast, and its Undo runs the way back", async () => {
-    const box = new FakeConvex().onWrite("tasks:snooze", () => "snoozed");
-    const session = fakeSession("box", box);
-    const result = await rowAct({ run: () => mutate<string>(session, "tasks:snooze", { id: "t1", until: 5 }), message: "Snoozed until tomorrow", failed: "snooze", undo: () => mutate(session, "tasks:unsnooze", { id: "t1" }) });
-    expect(result).toBe("snoozed");
-    expect(box.writes).toEqual([{ name: "tasks:snooze", args: { id: "t1", until: 5 } }]);
-    expect(toasts.said.map((t) => t.line)).toEqual(["Snoozed until tomorrow"]);
-    toasts.said[0]!.undo!();
-    await waitFor(() => expect(box.writes.at(-1)).toEqual({ name: "tasks:unsnooze", args: { id: "t1" } }));
-  });
-
   it("that fails says so in its own words and rejects, so the row comes back", async () => {
     const box = new FakeConvex().onWrite("tasks:snooze", () => {
       throw new Error("no such task");

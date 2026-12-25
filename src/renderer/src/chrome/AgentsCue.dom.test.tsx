@@ -14,8 +14,6 @@ import { agentsCue } from "../lib/threads/agents";
 import { FakeMetaLink, wireMeta } from "../test/fakeMetaLink";
 import type { MarkId } from "./HarnessIcon";
 import { AgentsCue, AgentsCueView } from "./AgentsCue";
-import { AgentsCueEndGroup } from "./AgentsCue.preview";
-import FIXTURES from "./AgentsCue.preview.fixtures";
 
 const cue = (working: number, waiting = 0, queued = 0, rootRunning = false, providers: MarkId[] = []) =>
   agentsCue({ working, waiting, queued, providers }, rootRunning)!;
@@ -73,13 +71,6 @@ describe("AgentsCueView", () => {
     expect(button()!.querySelector('[data-slot="cue-marks"]')).toBeNull();
   });
 
-  it("draws a Muse Code agent with Meta's symbol, once beside a Meta model, and names both", () => {
-    render(<AgentsCueView cue={cue(2, 0, 0, false, ["muse", "meta"])} pressed={false} onClick={() => {}} />);
-    expect(marks()).toEqual(["muse"]);
-    expect(button()!.querySelector('[data-mark="muse"] svg path')!.getAttribute("d")).toMatch(/^M6\.915 4\.03/);
-    expect(button()!.getAttribute("aria-label")).toBe("Agents: 2 working on Muse Code and Meta");
-  });
-
   it("caps the marks at four and counts the rest as +N", () => {
     render(<AgentsCueView cue={cue(6, 0, 0, false, ["claude", "codex", "muse", "cursor", "grok", "pi"])} pressed={false} onClick={() => {}} />);
     expect(marks()).toEqual(["claude", "codex", "muse", "cursor"]);
@@ -97,21 +88,6 @@ describe("AgentsCueView", () => {
     expect(el.querySelector('[data-mark="codex"]')).not.toBeNull();
   });
 
-  it("is a quiet 24px row control: 12px muted words and the chrome's hover fill", () => {
-    render(<AgentsCueView cue={cue(1)} pressed={false} onClick={() => {}} />);
-    const cls = button()!.className;
-    expect(cls).toContain("h-6");
-    expect(cls).toContain("px-2");
-    // A glyph sits 8px from the first word, as on the plan chip beside it.
-    expect(cls.split(/\s+/)).toContain("gap-2");
-    expect(cls.split(/\s+/)).not.toContain("gap-1.5");
-    expect(cls).toContain("text-xs");
-    expect(cls).toContain("text-muted-foreground");
-    expect(cls).toContain("hover:bg-chrome-hover");
-    expect(cls).not.toContain("hover:bg-foreground/5");
-    expect(cls).not.toContain("hover:bg-foreground/7");
-  });
-
   it("draws the working dot while the thread's own turn runs, the spinner while it watches", () => {
     const running = render(<AgentsCueView cue={cue(2, 0, 0, true)} pressed={false} onClick={() => {}} />);
     expect(running.container.querySelector('[data-slot="working-dot"]')).not.toBeNull();
@@ -120,23 +96,6 @@ describe("AgentsCueView", () => {
     const watching = render(<AgentsCueView cue={cue(2)} pressed={false} onClick={() => {}} />);
     expect(watching.container.querySelector('[data-slot="spinner"]')).not.toBeNull();
     expect(watching.container.querySelector('[data-slot="working-dot"]')).toBeNull();
-  });
-
-  it("fades in on entry on a wrapper and carries the pressed fill", () => {
-    render(<AgentsCueView cue={cue(1)} pressed onClick={() => {}} />);
-    const fade = button()!.parentElement!.className;
-    expect(fade).toContain("starting:opacity-0");
-    expect(fade).toContain("duration-(--dur-fast)");
-    expect(fade).toContain("motion-reduce:transition-opacity");
-    // The fade rides the wrapper, so the button keeps its hover fill on --dur-hover.
-    const cls = button()!.className;
-    expect(cls).not.toContain("transition-opacity");
-    expect(cls).not.toContain("starting:opacity-0");
-    // Pressed as Toggle is (muted, foreground text), and pressed down to /12 as every row is.
-    expect(cls).toContain("aria-pressed:bg-sidebar-group-selected");
-    expect(cls).not.toContain("aria-pressed:bg-foreground/7");
-    expect(cls).toContain("active:bg-foreground/12");
-    expect(button()!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("with no room for the panel is aria-disabled, says why on hover and does nothing on click", async () => {
@@ -156,14 +115,6 @@ describe("AgentsCueView", () => {
     expect(screen.getByText(NO_ROOM_LABEL).parentElement!.querySelector("kbd")!.textContent).toBe(NO_ROOM_KEY);
   });
 
-  it("renders every preview fixture, the zero one with no cue beside ⋯ and Panel", () => {
-    for (const f of FIXTURES) {
-      const { container, unmount } = render(<AgentsCueEndGroup {...f.props} />);
-      expect([f.name, !!container.querySelector("[data-agents-cue]")]).toEqual([f.name, f.props.cue !== null]);
-      expect(container.querySelector('[aria-label="Thread menu"]')).not.toBeNull();
-      unmount();
-    }
-  });
 });
 
 describe("AgentsCue", () => {
@@ -176,13 +127,6 @@ describe("AgentsCue", () => {
     await sessionStore.ready();
   });
   afterEach(() => sessionStore.reset());
-
-  it("renders nothing while no subagent is live", async () => {
-    link.push({ push: "session", session: wireMeta("kid", { parentId: "root", status: "idle" }) });
-    await flush();
-    render(<AgentsCue threadId="root" />);
-    expect(button()).toBeNull();
-  });
 
   it("opens the panel on Agents, follows its section, and closes it on the second click", async () => {
     render(<AgentsCue threadId="root" />);

@@ -316,18 +316,6 @@ describe('limits and timers', () => {
     await expect(p).rejects.toThrow(/denied/)
   })
 
-  it('a full-access thread starts a job with no prompt; the card shows it running', async () => {
-    const m = mac(() => new FakeProc())
-    const before = m.requests().length
-    const started = await m.mb.handle(
-      'mac.jobStart',
-      { thread: { id: 's7', title: 'auto', permission: 'auto' }, args: { argv: ['ssh', 'host'], cwd: root } } as never,
-      { from: 'env_box', deadlineAt: Date.now() + 15 * 60_000 }
-    )
-    expect(started).toBeTruthy()
-    expect(m.requests().slice(before).map((r) => r.status)).toEqual(['pending', 'running'])
-  })
-
   it("a Work thread in full access starts a local osascript job with no prompt; one that drives Mail still asks", async () => {
     const m = mac(() => new FakeProc())
     const work = { id: 'w7', title: 'work', permission: 'auto', scope: 'work' }

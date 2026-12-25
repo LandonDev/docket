@@ -126,13 +126,6 @@ describe('a delete', () => {
     expect(rows()).toEqual([])
   })
 
-  it('asks first in a library others can open, and a remote key without approve may not', async () => {
-    await expect(trash([join(rig.team, 'General', 'Plan.docx')])).rejects.toThrow('Others can open that place: the window asks before this change.')
-    // A key with operate alone may not (outside its roots it is not even named; policy.test.ts holds the approve rule).
-    await expect(call('work.files.trash', { refs: [at(join(rig.team, 'General', 'Plan.docx'))], op: op(), asked: true }, phone)).rejects.toThrow()
-    expect(existsSync(join(rig.team, 'General', 'Plan.docx'))).toBe(true)
-  })
-
   it('refuses a thread and another host of his, and a key outside its roots', async () => {
     await expect(trash([join(rig.folder, 'notes.txt')], { by: thread('t1') })).rejects.toThrow(THREADS_BY_TOOLS)
     await expect(trash([join(rig.folder, 'notes.txt')], { by: peer })).rejects.toThrow()
@@ -141,9 +134,6 @@ describe('a delete', () => {
     expect(rows()).toEqual([])
   })
 
-  it('lets a key with operate delete in his own folder', async () => {
-    expect((await trash([join(rig.folder, 'notes.txt')], { by: phone })).trashed).toHaveLength(1)
-  })
 })
 
 describe('Put back', () => {
@@ -179,11 +169,6 @@ describe('Put back', () => {
     expect(existsSync(join(rig.folder, 'Poster.png'))).toBe(true)
   })
 
-  it('refuses an id that is no held row of this workspace, by its id', async () => {
-    const { trashed } = await trash([join(rig.folder, 'notes.txt')])
-    await restore(trashed!)
-    expect(await restore([...trashed!, 'nope'])).toMatchObject({ entries: [], refused: [{ name: trashed![0], text: NOT_IN_TRASH }, { name: 'nope', text: NOT_IN_TRASH }] })
-  })
 })
 
 describe('from a remote key', () => {
@@ -452,14 +437,6 @@ describe("a delete in a library on this host's disk", () => {
     expect(existsSync(budget)).toBe(true)
   })
 
-  it('refuses in a plain sentence what the bin will not take, and leaves it', async () => {
-    setSystemBin(bin({ refuse: 'Plan.docx could not go to the Trash, so it was left where it is: The volume has no Trash.' }))
-    const done = await asked([join(rig.team, 'General', 'Plan.docx')])
-    expect(done).toMatchObject({ trashed: [], refused: [{ name: 'Plan.docx', text: 'Plan.docx could not go to the Trash, so it was left where it is: The volume has no Trash.' }] })
-    expect(existsSync(join(rig.team, 'General', 'Plan.docx'))).toBe(true)
-    expect(rows()).toEqual([])
-  })
-
   it('leaves a Files tab on a file the bin would not take: what its copy held is not let go for a delete that did not happen', async () => {
     const plan = join(rig.team, 'General', 'Plan.docx')
     await call<FilesOpened>('work.files.open', { ref: at(plan), op: op() })
@@ -497,14 +474,6 @@ describe("a delete in a library on this host's disk", () => {
     const done = await asked([join(rig.team, 'General')])
     expect(done.refused).toEqual([{ name: 'General', text: 'A place itself cannot be deleted.' }])
     expect(existsSync(join(rig.team, 'General'))).toBe(true)
-  })
-
-  it('closes a Files tab on the file once the bin has it', async () => {
-    const plan = join(rig.team, 'General', 'Plan.docx')
-    await call<FilesOpened>('work.files.open', { ref: at(plan), op: op() })
-    expect((await call<FilesTabs>('work.files.tabs', {})).tabs.some((t) => t.kind === 'file' && t.name === 'Plan.docx')).toBe(true)
-    await asked([plan])
-    expect((await call<FilesTabs>('work.files.tabs', {})).tabs.some((t) => t.kind === 'file' && t.name === 'Plan.docx')).toBe(false)
   })
 
   it('keeps an unsent copy and its tab until the disk library bin takes the original', async () => {

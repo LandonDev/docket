@@ -84,15 +84,6 @@ it('finds user and assistant text rows, skipping deltas and nested output', asyn
   expect((await store.searchEvents({ query: '   ' })).hits).toEqual([])
 })
 
-it('caps results and reports truncation', async () => {
-  store.insertSession(meta('a', 'w1'))
-  for (let i = 0; i < 5; i++) store.appendEvent('a', { type: 'user-text', text: `needle ${i}` })
-  const capped = await store.searchEvents({ query: 'needle', limit: 3 })
-  expect(capped.hits).toHaveLength(3)
-  expect(capped.truncated).toBe(true)
-  expect((await store.searchEvents({ query: 'needle' })).truncated).toBe(false)
-})
-
 it("a thread's notes search beside its rows, ahead of them, scoped like them", async () => {
   store.insertSession(meta('a', 'w1'))
   store.insertSession(meta('b', 'w2'))

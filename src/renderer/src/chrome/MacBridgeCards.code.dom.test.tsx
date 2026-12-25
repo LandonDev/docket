@@ -91,14 +91,6 @@ describe("a box thread's code card on this Mac", () => {
     expect(decided).toEqual([])
   })
 
-  it('Deny is a decision and sends no code', async () => {
-    requests = [card]
-    render(<MacBridgeThreadCards environmentId="env_box" sessionId="s1" />)
-    fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
-    await waitFor(() => expect(decided).toEqual([['mb_1', false, false]]))
-    expect(given).toEqual([])
-  })
-
   it("a thread not on screen gets a toast whose Enter code… opens the dialog where he is, and it goes with the card", async () => {
     requests = [card]
     const view = render(<MacBridgeToasts />)

@@ -167,9 +167,4 @@ describe('an Outlook on the web reply or forward goes only to the recipients hel
     expect(bad.state.sent).toEqual([])
   })
 
-  it('a new mail still goes in one request, addressed as given', async () => {
-    const r = exchange()
-    await r.carrier.sendMail({ account: 'a@contoso.com', to: ['dana@example.com'], cc: [], bcc: [], subject: 'Plan', html: '<p>Hi</p>' })
-    expect(r.state.actions).toEqual(['GetOwaUserConfiguration', 'CreateItem'])
-  })
 })

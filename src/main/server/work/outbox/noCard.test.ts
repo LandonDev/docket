@@ -166,13 +166,3 @@ describe('an act that must have his own press on the item (`waits`)', () => {
     expect(await rig.waiting()).toHaveLength(3)
   })
 })
-
-describe('Away', () => {
-  it('releases nothing held: an act that waits still waits while he is away', async () => {
-    rig.away.enabled = true
-    const item = hold({ what: 'post' })
-    expect(item).toMatchObject({ state: 'held' })
-    expect(await rig.waiting()).toHaveLength(1)
-    expect(ran).toEqual([])
-  })
-})

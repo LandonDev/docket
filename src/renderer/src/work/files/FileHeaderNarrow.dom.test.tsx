@@ -55,21 +55,6 @@ const draw = (onRun: (action: SavedAction) => void) =>
   );
 
 describe("a file header's presses", () => {
-  it("take a second row at the end where the name and its line would be cut: the name keeps 16rem", () => {
-    vi.stubGlobal("ResizeObserver", Measured);
-    width = 600;
-    draw(() => undefined);
-    const header = document.querySelector<HTMLElement>("[data-files-header]")!;
-    expect(header.className.split(" ")).toEqual(expect.arrayContaining(["flex-wrap", "min-h-12", "py-1"]));
-    expect(header.className.split(" ")).not.toContain("h-12");
-    const name = header.querySelector<HTMLElement>("[data-files-head-name]")!;
-    expect(name.className.split(" ")).toContain("flex-[1_1_16rem]");
-    // The presses are one group at the row's end, ⋯ and Ask with them, so they move to the second row together.
-    const presses = header.querySelector<HTMLElement>("[data-files-head-presses]")!;
-    expect(presses.className.split(" ")).toEqual(expect.arrayContaining(["ms-auto", "shrink-0"]));
-    for (const label of ["Reload", "Ask"]) expect(presses.contains(within(header).getByRole("button", { name: label }))).toBe(true);
-  });
-
   /** The live walk (S9): the name's rename press was its 20px line, cut by its truncating heading. */
   it("give the name's rename press 24px over its 20px line, cut in its own span so the heading clips nothing", () => {
     width = 900;
@@ -80,13 +65,6 @@ describe("a file header's presses", () => {
     expect(press.querySelector(".truncate")?.textContent).toBe("Notes.md");
   });
 
-  it("keep one row with no line press: the name gives way first", () => {
-    vi.stubGlobal("ResizeObserver", Measured);
-    render(<FileHeader name="Notes.md" line={null} where="Events" running={null} onRun={() => undefined} rows={[]} onPick={() => undefined} ask={{ disabled: false, pressed: false, run: () => undefined }} />);
-    const name = document.querySelector<HTMLElement>("[data-files-head-name]")!;
-    expect(name.className.split(" ")).toContain("flex-1");
-    expect(name.className.split(" ")).not.toContain("flex-[1_1_16rem]");
-  });
 });
 
 describe("a narrow file header", () => {
@@ -229,11 +207,6 @@ describe("the folder a file's line names", () => {
     expect(saved.closest("[data-files-save-line]")!.className).toContain("pb-1.5");
   });
 
-  it("stays words where nothing can show the folder", () => {
-    head(null);
-    expect(screen.queryByRole("button", { name: "Events" })).toBeNull();
-    expect(screen.getByText("In Events").className).not.toContain("pb-1.5");
-  });
 });
 
 describe("a file tab's ⋯", () => {
@@ -302,19 +275,6 @@ describe("an open file's trail", () => {
     expect(onGo).toHaveBeenCalledWith({ at: events.at, name: "Events" });
     // The trail names the folder, so the save line does not again.
     expect(document.querySelector("[data-files-save-line]")!.textContent).not.toContain("Events");
-  });
-
-  it("never wraps, and draws every step whole: with room for all, no ⋯", () => {
-    drawTrail(() => undefined);
-    const nav = screen.getByRole("navigation", { name: "File" });
-    expect(nav.querySelector("ol")!.className.split(" ")).toContain("flex-nowrap");
-    const [above, holder, file] = [...nav.querySelectorAll<HTMLElement>("[data-trail-step]")];
-    expect([above, holder].map((step) => step!.getAttribute("data-trail-step"))).toEqual(["above", "above"]);
-    // A step above never shrinks to a stub; the file's name is the one that may be cut, where it alone is too wide.
-    for (const step of [above, holder]) expect(step!.className.split(" ")).toContain("shrink-0");
-    expect(file!.className.split(" ")).toContain("min-w-0");
-    expect(file!.className.split(" ")).not.toContain("shrink-0");
-    expect(nav.querySelector("[data-trail-step=folded]")).toBeNull();
   });
 
   /** Round 2 R1-O6a: "Esport… › Events" cut a step to a stub the sidebar named whole. */

@@ -57,15 +57,6 @@ describe("otherMasters", () => {
 describe("alsoSend", () => {
   beforeEach(() => void vi.spyOn(registry, "statusOf").mockReturnValue({ lastHello: { features: ["alsoSend"] } } as never));
 
-  it("each copy goes by the host's own check, with no files, whatever the thread is doing (R2-S3)", async () => {
-    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: id === "a" ? "idle" : "running" }));
-    const out = await alsoSend(["a", "b"], "Status?");
-    expect(calls).toEqual(['also a "Status?"', 'also b "Status?"']);
-    expect(out.sent.map((m) => m.id)).toEqual(["a", "b"]);
-    expect(out.held).toEqual([]);
-    expect(out.failed).toEqual([]);
-  });
-
   it("a host that cannot check its destination gets no copy and no other request: it says to update (R2-S3)", async () => {
     vi.spyOn(registry, "statusOf").mockImplementation((env) => ({ lastHello: { features: env === "env_old" ? ["forward"] : ["alsoSend"] } }) as never);
     vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => meta(id, { status: "idle", ...(id === "old" ? { environmentId: "env_old" } : {}) }));

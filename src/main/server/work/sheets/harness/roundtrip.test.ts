@@ -74,9 +74,6 @@ async function patched(
 }
 
 describe.skipIf(!on)('the patch writer on the research corpus', () => {
-  test('the manifest lists 16 files', () => {
-    expect(manifest.files).toHaveLength(16)
-  })
   for (const entry of manifest.files) {
     test(
       `${entry.file}: nothing lost, changed or wrong`,

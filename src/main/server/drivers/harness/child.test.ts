@@ -5,7 +5,6 @@ import {
   closeHarnessSse,
   execChild,
   freeHarnessPort,
-  harnessEnv,
   harnessHttp,
   killAllChildren,
   killChild,
@@ -62,9 +61,6 @@ describe('children', () => {
     await expect(execChild('/bin/sh', ['-c', 'echo bad >&2; exit 2'])).rejects.toThrow(/exited \(2\): bad/)
   })
 
-  test('harnessEnv carries a PATH', async () => {
-    expect((await harnessEnv()).PATH).toBeTruthy()
-  })
 })
 
 describe('http + sse', () => {

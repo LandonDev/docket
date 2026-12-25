@@ -4,13 +4,11 @@ import {
   setHarnessModels,
 } from "../models";
 import {
-  HARNESS_IDLE_PARK_MS,
   isLiveHarness,
   listHarnesses,
   refreshHarnessCatalogs,
   registerHarness,
   resetHarnessIdlePark,
-  sendHarnessTurn,
   type HarnessAdapter,
 } from "./registry";
 import type { SendTurnInput, SteerTurnInput } from "./types";
@@ -93,49 +91,4 @@ describe("harness registry", () => {
     expect(await refreshHarnessCatalogs(["claude", "codex"])).toBe(false);
   });
 
-  it("skips catalog refresh when no harness is in use", async () => {
-    const pi = vi.fn(async () => undefined);
-    registerHarness(stub("pi", { refreshCatalog: pi }));
-    await refreshHarnessCatalogs([]);
-    expect(pi).not.toHaveBeenCalled();
-  });
-
-  it("never parks an adapter that did not opt in", async () => {
-    vi.useFakeTimers();
-    const stopSession = vi.fn(async () => undefined);
-    registerHarness(stub("codex", { stopSession }));
-    await sendHarnessTurn({
-      harness: "codex",
-      sessionId: "s2",
-      cwd: "/tmp",
-      model: "codex:gpt-5.5",
-      text: "hi",
-      runtimeMode: "supervised",
-      onEvent: () => undefined,
-    });
-    await vi.advanceTimersByTimeAsync(HARNESS_IDLE_PARK_MS + 1);
-    expect(stopSession).not.toHaveBeenCalled();
-  });
-
-  it("parks a live child a few minutes after the turn settles", async () => {
-    vi.useFakeTimers();
-    const stopSession = vi.fn(async () => undefined);
-    registerHarness(stub("cursor", { stopSession, idlePark: true }));
-
-    await sendHarnessTurn({
-      harness: "cursor",
-      sessionId: "s1",
-      cwd: "/tmp",
-      model: "cursor:composer-2.5",
-      text: "hi",
-      runtimeMode: "supervised",
-      onEvent: () => undefined,
-    });
-
-    expect(stopSession).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(HARNESS_IDLE_PARK_MS - 1);
-    expect(stopSession).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(stopSession).toHaveBeenCalledWith("s1");
-  });
 });

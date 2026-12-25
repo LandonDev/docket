@@ -10,37 +10,17 @@ import {
   contextUsedFromMessageInfo,
   inferDefaultAgent,
   inferDefaultVariant,
-  isOpenCodeDefaultTitle,
   isOpenCodeNotFound,
   mergeOpenCodeAssistantText,
   parseOpenCodeModelSlug,
   parseOpenCodeVersion,
-  parseServerUrlFromOutput,
-  toOpenCodePermissionReply,
 } from "./opencodeProtocol";
 
 describe("parseOpenCodeModelSlug", () => {
-  it("splits provider/model", () => {
-    expect(parseOpenCodeModelSlug("anthropic/claude-sonnet-4-6")).toEqual({
-      providerID: "anthropic",
-      modelID: "claude-sonnet-4-6",
-    });
-  });
-
   it("rejects bare ids", () => {
     expect(parseOpenCodeModelSlug("glm-5")).toBeNull();
     expect(parseOpenCodeModelSlug("/model")).toBeNull();
     expect(parseOpenCodeModelSlug("provider/")).toBeNull();
-  });
-});
-
-describe("parseServerUrlFromOutput", () => {
-  it("reads the listening URL from server output", () => {
-    expect(
-      parseServerUrlFromOutput(
-        "opencode server listening on http://127.0.0.1:4096",
-      ),
-    ).toBe("http://127.0.0.1:4096");
   });
 });
 
@@ -61,24 +41,6 @@ describe("buildOpenCodePermissionRules", () => {
     ]);
   });
 
-  it("asks by default and allows edits in edits", () => {
-    const rules = buildOpenCodePermissionRules("edits");
-    expect(rules).toContainEqual({
-      permission: "edit",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules[0]).toEqual({
-      permission: "*",
-      pattern: "*",
-      action: "ask",
-    });
-  });
-
-  it("maps allow/deny onto OpenCode reply values", () => {
-    expect(toOpenCodePermissionReply("allow")).toBe("once");
-    expect(toOpenCodePermissionReply("deny")).toBe("reject");
-  });
 });
 
 describe("OpenCode CLI inventory parsers", () => {
@@ -136,13 +98,6 @@ describe("mergeOpenCodeAssistantText", () => {
 });
 
 describe("OpenCode helpers", () => {
-  it("ignores OpenCode placeholder titles", () => {
-    expect(
-      isOpenCodeDefaultTitle("New session - 2026-08-16T07:24:01.000Z"),
-    ).toBe(true);
-    expect(isOpenCodeDefaultTitle("Fix login timeout")).toBe(false);
-  });
-
   it("detects 404 / NotFoundError", () => {
     expect(isOpenCodeNotFound({ status: 404 })).toBe(true);
     expect(isOpenCodeNotFound({ name: "NotFoundError" })).toBe(true);

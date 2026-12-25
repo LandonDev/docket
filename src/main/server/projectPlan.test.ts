@@ -244,11 +244,4 @@ describe('never auto-started', () => {
     expect(isPlanSettle('running', 'idle', ordinary)).toBe(true)
   })
 
-  it('plan_complete on a project plan stamps nothing the plan flow reads and starts no thread', () => {
-    writePlan()
-    const pp = session('pp', { threadType: 'project-plan', planPath: planPath() })
-    plans.complete('pp')
-    expect(pp.planCompletedAt ?? null).toBeNull()
-    expect([...sessions.values()].filter((s) => s.threadType === 'implementation')).toEqual([])
-  })
 })

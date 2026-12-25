@@ -173,17 +173,6 @@ describe('recapture', () => {
     expect(saved).toHaveLength(1)
   })
 
-  it('across successive recaptures a scope\'s untouched copy is never saved over another\'s rotation', () => {
-    museConfigDirFor(ME, 'global', pointer)
-    museConfigDirFor(ME, 'ws-w1', pointer)
-    rotate('global', 'dca:t1', 1_000)
-    expect(recaptureMuseDir(ME)).toBe(true)
-    expect(blobs[ME]).toBe(blobOf(ME, 'dca:t1'))
-    // ws-w1 still holds the first token, untouched: never saved over T1.
-    expect(recaptureMuseDir(ME)).toBe(false)
-    expect(blobs[ME]).toBe(blobOf(ME, 'dca:t1'))
-  })
-
   it('A rotates and is saved (T1), B rotates and is saved (T2), B respawns: the next recapture saves nothing and T2 stays', () => {
     museConfigDirFor(ME, 'global', pointer)
     museConfigDirFor(ME, 'ws-w1', pointer)

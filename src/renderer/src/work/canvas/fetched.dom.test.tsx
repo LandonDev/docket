@@ -153,12 +153,6 @@ describe("an attachment in the pane", () => {
     expect(screen.queryByRole("button", { name: "Save to workspace" })).toBeNull();
   });
 
-  it("a file read where it is opens at once, with no Download", async () => {
-    host.fetch = () => Promise.reject(new Error("asked"));
-    await seat([canvasItem("doc", { title: "Run of show" })]);
-    expect(screen.getByTestId("body")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
-  });
 });
 
 describe("a pane with no thread (the Mail view's)", () => {

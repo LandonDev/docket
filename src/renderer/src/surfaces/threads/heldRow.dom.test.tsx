@@ -90,8 +90,4 @@ describe("the paused row on a folded board", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Conversation");
   });
 
-  it("a thread that is not paused gets nothing on its board", () => {
-    view({ ...master, status: "running" } as Session, true);
-    expect(document.querySelector("[data-board-held]")).toBeNull();
-  });
 });

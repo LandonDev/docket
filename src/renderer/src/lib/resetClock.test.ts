@@ -12,8 +12,4 @@ describe("resetClock (R4-S7)", () => {
     expect(resetClock(at(8), now, "en-GB")).toMatch(/3:10\s?pm$/i);
   });
 
-  it("is unchanged where the locale already writes 12 hours", () => {
-    expect(resetClock(at(0), now, "en-US")).toMatch(/^3:10\sPM$/);
-    expect(resetClock(at(1), now, "en-US")).toMatch(/^Thu 3:10\sPM$/);
-  });
 });

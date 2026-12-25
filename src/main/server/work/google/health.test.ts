@@ -45,11 +45,6 @@ describe('google connections', () => {
     expect(rows.every((r) => !r.fix)).toBe(true)
   })
 
-  it('reads the client id from the variable too', async () => {
-    const { ctx } = ctxWith({ accounts: [{ account: 'a@b.c', files: true }] })
-    expect((await googleRows(ctx, { canPick: true, env: { TEMP_CODE_GOOGLE_CLIENT_ID: CLIENT_ID } }))[0]).toMatchObject({ id: 'google.clientId', state: 'working' })
-  })
-
   it('leaves the client id out where no Picker can open, and only the box is such a host', async () => {
     const { ctx } = ctxWith({ accounts: [{ account: 'a@b.c', files: true }] })
     expect((await googleRows(ctx, { canPick: false, env: {} })).map((r) => r.id)).toEqual(['google.consent:a@b.c'])

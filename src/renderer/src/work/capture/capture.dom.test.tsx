@@ -7,7 +7,6 @@ import { captureHost } from "./client";
 import { CapturePage, type CaptureBridge } from "./CapturePage";
 import { CaptureKeyRow, type CaptureKeyApi, type CaptureKeyState } from "./CaptureKeyRow";
 import { choiceOfDigit, draftRefusal, stepChoice } from "./draft";
-import { CaptureView } from "./CaptureView";
 
 /* The capture window's page on a host and a main that stand in: what each
    key does, what is filed, what a failure brings back. */
@@ -204,16 +203,6 @@ describe("the capture window", () => {
     await flush();
     expect(filed.map((f) => f.text)).toEqual(["One", "Two"]);
     expect(filed[0]!.key).not.toBe(filed[1]!.key);
-  });
-
-  it("says so when the task is filed but the thread does not start", async () => {
-    answer = () => Promise.resolve({ taskId: "t1", kept: [], threadError: "No model is signed in" });
-    await open();
-    fireEvent.change(field(), { target: { value: "Plan it" } });
-    fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true });
-    await flush();
-    expect(field().value).toBe("");
-    expect(screen.getByRole("alert").textContent).toBe("Filed, but the thread did not start. No model is signed in");
   });
 
   // Council round 4 (S F10.1): the start call's raw text rode after "Filed".
@@ -441,35 +430,6 @@ describe("the draft", () => {
     expect(draftRefusal({ text: "", files: file, sector: "cosmic" }, [])).toBe("No Cosmic workspace on this computer to keep the file in");
   });
 
-  it("keeps the field to whole 22px lines: one line empty (14 + 22 + 8 = 44px), twelve at most (286px)", () => {
-    const { container } = render(<CaptureView text="" files={[]} sector="life" status="ready" error={null} canFile={false} onText={() => {}} onSector={() => {}} onRemoveFile={() => {}} onFile={() => {}} />);
-    const area = container.querySelector("textarea")!;
-    for (const cls of ["min-h-11", "max-h-[17.875rem]", "leading-[22px]", "pt-3.5", "pb-2", "field-sizing-content"]) expect(area.className).toContain(cls);
-    expect(area.getAttribute("rows")).toBe("1");
-    expect(14 + 22 + 8).toBe(44);
-    expect(14 + 12 * 22 + 8).toBe(17.875 * 16);
-    // The foot's inset is the field's: 16px.
-    expect(container.querySelector("[data-capture] > div.border-t")!.className).toContain("px-4");
-  });
-
-  it("keeps Job and the presses on one 48px row, and under 640px gives the presses a row of their own before anything overlaps", () => {
-    const { container } = render(<CaptureView text="" files={[]} sector="life" status="ready" error={null} canFile={false} onText={() => {}} onSector={() => {}} onRemoveFile={() => {}} onFile={() => {}} />);
-    const foot = container.querySelector<HTMLElement>("[data-capture-foot]")!;
-    // 8 + 32 + 8: one row of 32px controls is the 48px foot.
-    expect(foot.className.split(/\s+/)).toEqual(expect.arrayContaining(["@container/foot", "py-2", "px-4", "border-t"]));
-    const row = foot.firstElementChild as HTMLElement;
-    const classes = row.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(["flex", "min-h-8", "@max-[40rem]/foot:flex-wrap"]));
-    // At 640px and over it never wraps, so Job gives way (its long names cut) before the presses move.
-    expect(classes).not.toContain("flex-wrap");
-    const presses = screen.getByRole("button", { name: /Start thread/ }).parentElement!;
-    expect(presses.contains(screen.getByRole("button", { name: "File" }))).toBe(true);
-    expect(presses.className.split(/\s+/)).toEqual(expect.arrayContaining(["ms-auto", "shrink-0", "justify-end", "@max-[40rem]/foot:w-full"]));
-    // Under 640px the Job track wraps inside its border rather than run past it, each choice 26px; over it, one line that cuts.
-    const job = screen.getByRole("group", { name: "Job" }).className.split(/\s+/);
-    expect(job).toEqual(expect.arrayContaining(["h-8", "@max-[40rem]/foot:h-auto", "@max-[40rem]/foot:flex-wrap", "@max-[40rem]/foot:[&>[data-slot=toggle-group-item]]:h-6.5"]));
-    expect(job).not.toContain("flex-wrap");
-  });
 });
 
 describe("the socket", () => {

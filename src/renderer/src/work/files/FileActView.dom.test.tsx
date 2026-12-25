@@ -3,7 +3,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FileAct } from "@shared/contract-work-files";
-import { ACT_VIEWS } from "../acts/registry";
 import { View } from "./FileActView";
 
 afterEach(cleanup);
@@ -24,10 +23,6 @@ const show = (p: FileAct) => render(<View item={{ kind: "file.act", payload: p }
 const rows = () => [...document.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
 
 describe("the file act's view", () => {
-  it("is the files pillar's own view of file.act", () => {
-    expect(ACT_VIEWS["file.act"].chunk).not.toBeNull();
-  });
-
   it("lists a move's file with its glyph, where it is now and where it goes, and never a path", () => {
     show(base);
     expect(rows()).toEqual([

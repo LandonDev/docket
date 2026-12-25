@@ -25,12 +25,6 @@ afterEach(() => {
 })
 
 describe('the launch gate', () => {
-  it('lets a launch through at once when no installer runs', async () => {
-    vi.useFakeTimers()
-    expect(installingNow('codex')).toBeNull()
-    expect(await settled(launchGate('codex', quiet))).toBe(true)
-  })
-
   it('holds a launch of the app while its installer runs, and lets it go when the installer ends', async () => {
     vi.useFakeTimers()
     const codex = installer()

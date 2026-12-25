@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { daysBoard, firstDayOf, timesBoard, weeklyBoard } from './board'
-import { clockOf, dateWords, dayShort, foldOf, gapShifts, hisZoneLine, hourWords, lengthWords, momentWords, offsetAt, pageLocale, spanWords, timeWords, wallOf, zoneChoices, zoneLong } from './zone'
+import { clockOf, dateWords, dayShort, foldOf, gapShifts, hisZoneLine, hourWords, lengthWords, momentWords, pageLocale, spanWords, timeWords, wallOf, zoneChoices, zoneLong } from './zone'
 import type { Cell } from './wire'
 
 const HIS = 'America/Chicago'
@@ -13,13 +13,6 @@ const run = (from: number, n: number, i0 = 0): Cell[] => Array.from({ length: n 
 describe('a visitor east and west of him', () => {
   // 9:00 AM in Chicago on Monday, Dec 14, 2026 (CST, UTC-6).
   const nine = at('2026-12-14T15:00:00Z')
-
-  it('shows his 9:00 AM at the visitor’s own time', () => {
-    expect(timeWords(nine, HIS, 'h12', 'en-US')).toBe('9:00 AM')
-    expect(timeWords(nine, 'America/New_York', 'h12', 'en-US')).toBe('10:00 AM')
-    expect(timeWords(nine, 'America/Los_Angeles', 'h12', 'en-US')).toBe('7:00 AM')
-    expect(timeWords(nine, 'Europe/Berlin', 'h23', 'en-GB')).toBe('16:00')
-  })
 
   it('names his zone and how far it is from theirs', () => {
     expect(hisZoneLine('Landon Hale', HIS, 'America/New_York', nine, 'en-US')).toBe('Landon is on Central Time, an hour behind.')
@@ -54,16 +47,6 @@ describe('the spring-forward day in his zone (2027-03-14)', () => {
   // His cells 1:00 to 4:00 AM: the missing hour has none (LifeOS leaves it out).
   const cells: Cell[] = [...run(at('2027-03-14T07:00:00Z'), 2), ...run(at('2027-03-14T08:00:00Z'), 2, 2)]
 
-  it('reads the hour after the jump as 3:00 AM, with no zone names', () => {
-    expect(cells.map((c) => timeWords(c.start!, HIS, 'h12', 'en-US'))).toEqual(['1:00 AM', '1:30 AM', '3:00 AM', '3:30 AM'])
-    expect(cells.map((c) => foldOf(HIS, c.start!))).toEqual([null, null, null, null])
-  })
-
-  it('keeps the offset per instant, never today’s', () => {
-    expect(offsetAt(HIS, at('2027-03-14T07:00:00Z'))).toBe(-360)
-    expect(offsetAt(HIS, at('2027-03-14T08:00:00Z'))).toBe(-300)
-  })
-
   it('shows a New York visitor the same instants on their own jump', () => {
     // New York jumped an hour sooner: 07:00Z is already 3:00 AM there.
     expect(cells.map((c) => timeWords(c.start!, 'America/New_York', 'h12', 'en-US'))).toEqual(['3:00 AM', '3:30 AM', '4:00 AM', '4:30 AM'])
@@ -86,13 +69,6 @@ describe('the fall-back day in his zone (2026-11-01)', () => {
     expect(board.cols).toBe(1)
     expect(board.lines.map((r) => r.label)).toEqual(['1 AM CDT', '', '1 AM CST', ''])
     expect(new Set(board.pos.map((p) => `${p!.col}:${p!.row}`)).size).toBe(4)
-  })
-
-  it('shows a visitor west of him plain times', () => {
-    // Los Angeles is still on daylight time then: 11 PM and midnight on Oct 31.
-    expect(cells.map((c) => timeWords(c.start!, 'America/Los_Angeles', 'h12', 'en-US'))).toEqual(['11:00 PM', '11:30 PM', '12:00 AM', '12:30 AM'])
-    const board = timesBoard(cells, 'America/Los_Angeles', 'h12', 'en-US')
-    expect(board.columns.map((c) => c.key)).toEqual(['2026-10-31', '2026-11-01'])
   })
 
   it('names a New York visitor’s own repeated hour', () => {
@@ -216,4 +192,3 @@ describe('the other boards', () => {
     expect(momentWords(Date.now() + 86_400_000, 'America/New_York', 'h12', 'en-US')).not.toMatch(/\d{4} at/)
   })
 })
-

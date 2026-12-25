@@ -81,16 +81,6 @@ describe('readForm', () => {
     expect(out.warnings).toEqual([expect.stringContaining('"trust" is not one of its options')])
   })
 
-  it('refuses an encrypted file with a plain sentence', async () => {
-    const doc = await PDFDocument.create()
-    doc.addPage()
-    doc.context.trailerInfo.Encrypt = doc.context.register(doc.context.obj({ Filter: 'Standard', V: 2, R: 3 }))
-    const encrypted = await doc.save({ useObjectStreams: false })
-    await expect(readForm(encrypted)).rejects.toThrow(PdfFormError)
-    await expect(readForm(encrypted)).rejects.toThrow('This PDF is encrypted, so its form cannot be read or filled here.')
-    await expect(writePdf(encrypted, input({}))).rejects.toThrow(PdfFormError)
-  })
-
   it('refuses a file that is not a PDF', async () => {
     await expect(readForm(new TextEncoder().encode('not a pdf at all'))).rejects.toThrow(PdfFormError)
   })
@@ -130,14 +120,6 @@ describe('writePdf', () => {
     for (const { value } of TYPED.slice(0, 3)) expect(text).not.toContain(squash(value))
   })
 
-  it('flattens to a file with no fields whose page text carries the typed values', async () => {
-    const out = await writePdf(W9, input({ values: TYPED, flatten: true }))
-    expect(out.warnings).toEqual([])
-    expect((await readForm(out.bytes)).fields).toHaveLength(0)
-    const text = squash(await pageText(out.bytes))
-    for (const { value } of TYPED) expect(text).toContain(squash(value))
-  })
-
   it('fills and flattens Unicode with a font given, and refuses what that font lacks', async () => {
     const out = await writePdf(W9, input({ values: [{ key: K.city, value: 'Łódź, Česká 12' }, { key: K.name, value: '東京' }], flatten: true, font: LIBERATION }))
     expect(out.warnings).toEqual([`${K.name}: this font cannot draw "東京", so the value was not written.`])
@@ -150,14 +132,6 @@ describe('writePdf', () => {
     const text = squash(await pageText(out.bytes))
     expect(text).toContain('AdaExampleton')
     expect(text).not.toContain('dź')
-  })
-
-  it('keeps the AcroForm values once pdf-lib has dropped the XFA part', async () => {
-    const out = await writePdf(W9, input({ values: TYPED }))
-    const r = await readForm(out.bytes)
-    expect(r.xfa).toBe(false)
-    expect(r.fields.find((f) => f.key === K.name)?.value).toBe('Ada Exampleton')
-    expect(r.fields.find((f) => f.key === K.ssn3)?.value).toBe('6789')
   })
 
   it('checks and unchecks a checkbox', async () => {

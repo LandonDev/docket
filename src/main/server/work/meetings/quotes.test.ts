@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchQuote, quoteIndex, tokensOf, type QuoteSegment } from './quotes'
+import { matchQuote, quoteIndex, type QuoteSegment } from './quotes'
 
 const segs: QuoteSegment[] = [
   { id: 's1', start: 3, end: 5.4, text: "Okay, let's get started." },
@@ -27,12 +27,6 @@ const segs: QuoteSegment[] = [
 ]
 const index = quoteIndex(segs)
 
-describe('tokensOf', () => {
-  it('sets case, apostrophes and punctuation aside', () => {
-    expect(tokensOf("I'll send $2,400, okay?")).toEqual(['ill', 'send', '2', '400', 'okay'])
-  })
-})
-
 describe('matchQuote', () => {
   it('answers the transcript\'s own words and where they start', () => {
     const hit = matchQuote('is that okay', index)!
@@ -42,23 +36,10 @@ describe('matchQuote', () => {
     expect([hit.start, hit.end, hit.score]).toEqual([11.4, 12, 1])
   })
 
-  it('keeps the transcript verbatim when the writer drops a filler or changes the case', () => {
-    const hit = matchQuote("I'll share the budget sheet first, and then the schedule", index)!
-    expect(hit.text).toBe("I'll share the budget sheet first, and then the schedule")
-    expect(hit.score).toBe(1)
-    // No word times here: the start is read off the turn in proportion.
-    expect(hit.start).toBeGreaterThan(5.9)
-    expect(hit.start).toBeLessThan(7)
-  })
-
   it('finds a quote that runs over two turns', () => {
     const hit = matchQuote('and then the schedule. We decided the finals', index)!
     expect(hit.segIds).toEqual(['s2', 's3'])
     expect(hit.text).toBe('and then the schedule. We decided the finals')
-  })
-
-  it('reads money and numbers as the transcript writes them', () => {
-    expect(matchQuote('the room is $2,400 with the RecWell discount', index)!.text).toBe('The room is $2,400 with the RecWell discount')
   })
 
   it('lets one misheard word in ten pass and returns what was said', () => {

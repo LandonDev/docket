@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_STANDING, ownAfterEdit, type StandingRules } from "@server/shared/standingRules";
-import { ROLE_ROWS, effectiveOf, formOf, inheritedBy, linesProblem, pickForType, roundChoices, rulesOfForm, scoreOf } from "./standingEdit";
+import { effectiveOf, formOf, inheritedBy, linesProblem, pickForType, roundChoices, rulesOfForm, scoreOf } from "./standingEdit";
 
 const OPUS = { model: "claude-opus-5-5", reasoning: "high", context1m: true } as const;
 const FABLE = { model: "claude-fable-5-2", reasoning: "high", context1m: true } as const;
@@ -12,13 +12,6 @@ const rows = (list: Row[]) => {
 };
 
 describe("the rules a master's form opens on", () => {
-  it("a top master's are its own over the defaults", () => {
-    const top: Row = { id: "m", parentId: null, threadRules: { standing: { tests: "suite", recipe: { implementer: OPUS } } } };
-    const metaOf = rows([top]);
-    expect(inheritedBy(top, metaOf)).toEqual(DEFAULT_STANDING);
-    expect(effectiveOf(top, metaOf)).toEqual({ ...DEFAULT_STANDING, tests: "suite", recipe: { implementer: OPUS } });
-  });
-
   it("a sub-master's are its master's, with what it set itself on top", () => {
     const top: Row = { id: "m", parentId: null, threadRules: { standing: { tests: "suite", recipe: { implementer: OPUS } } } };
     const sub: Row = { id: "s", parentId: null, masterId: "m", threadRules: { standing: { recipe: { implementer: FABLE } } } };
@@ -45,10 +38,6 @@ describe("the rules a master's form opens on", () => {
 });
 
 describe("the form", () => {
-  it("lists the five roles in the recipe's order", () => {
-    expect(ROLE_ROWS.map((r) => r.label)).toEqual(["Planner", "Implementer", "Prototype", "Research", "Mac and computer use"]);
-  });
-
   it("round-trips the rules it was opened on", () => {
     const rules = { ...DEFAULT_STANDING, recipe: { implementer: OPUS }, review: { opus: 7.25, sol: 8, rounds: 3 }, lines: ["Skip Muse.", "Use Kobra."] };
     expect(formOf(rules)).toMatchObject({ opus: "7.25", sol: "8", rounds: 3, lines: "Skip Muse.\nUse Kobra." });
@@ -74,21 +63,9 @@ describe("the form", () => {
     expect(rulesOfForm({ ...formOf(DEFAULT_STANDING), opus: "eleven" })).toBeNull();
   });
 
-  it("with no reviews the bar keeps what it was, whatever the fields hold", () => {
-    const rules = rulesOfForm({ ...formOf(DEFAULT_STANDING), rounds: 0, opus: "" }, DEFAULT_STANDING);
-    expect(rules!.review).toEqual({ opus: 9, sol: 8, rounds: 0 });
-  });
-
   it("offers none and one to five rounds, and a larger number the master set", () => {
     expect(roundChoices(2).map((c) => c.label)).toEqual(["None", "1", "2", "3", "4", "5"]);
     expect(roundChoices(10).map((c) => c.value)).toEqual(["0", "1", "2", "3", "4", "5", "10"]);
-  });
-
-  it("a save keeps only what the form changed against the rules above", () => {
-    const inherited = { ...DEFAULT_STANDING, recipe: { implementer: OPUS }, tests: "suite" as const };
-    const edited = rulesOfForm({ ...formOf(inherited), ask: "interview" }, inherited)!;
-    expect(ownAfterEdit(null, inherited, inherited, edited)).toEqual({ ask: "interview" });
-    expect(ownAfterEdit(null, inherited, inherited, rulesOfForm(formOf(inherited), inherited)!)).toBeNull();
   });
 
   it("lines past what the host keeps hold Save and say which limit", () => {

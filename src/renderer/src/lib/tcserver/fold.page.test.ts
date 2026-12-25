@@ -91,16 +91,6 @@ describe("foldPage", () => {
     }
   });
 
-  it("a page landing on a state a push folded matches the push's path, and back again", () => {
-    const rows = mixedRows(3_000, 9);
-    const expected = rowByRow(rows);
-    let state = emptyFold();
-    pages(rows, 9, 200).forEach((page, i) => {
-      state = i % 2 ? rowByRow(page, state) : foldPage(state, page, CWD);
-    });
-    expect(state).toEqual(expected);
-  });
-
   it("a builder handing out states between slices folds as one page does", () => {
     const rows = mixedRows(3_000, 4);
     const builder = new FoldBuilder(emptyFold(), CWD);

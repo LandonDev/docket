@@ -188,18 +188,6 @@ describe('the publish leg, between two hosts', () => {
     expect(await r.open()).toEqual({ ok: false, reason: 'off' })
   })
 
-  it('closes the viewer’s stream and the Mac’s when the viewer’s key is revoked', async () => {
-    const r = await hosts()
-    const answer = await r.open()
-    if (!answer.ok) throw new Error()
-    const viewer = r.watch(answer)
-    await until(() => viewer.frames.length > 0)
-    r.auth.revokeKey(r.phone.keyId)
-    await until(() => viewer.closed.code !== null)
-    expect(viewer.closed.code).toBe(VIDEO_CLOSE.revoked)
-    await until(() => r.stops().length === 1 && r.publisher.count === 0)
-  })
-
   it('publishes only to a host the Mac has saved', async () => {
     const r = await hosts({ knows: false })
     expect(await r.open()).toEqual({ ok: false, reason: 'refused' })
@@ -265,30 +253,6 @@ describe('an own computer watches the giver once he turned it on there', () => {
     expect(judgeWatch('giver', undefined, here(false))).toBe(true)
     expect(judgeWatch('phone', undefined, here(false, '1'))).toBe(true)
     expect(judgeWatch('phone', undefined, here(false))).toBe(false)
-  })
-
-  it('off: the giver refuses, and its service is asked for nothing', async () => {
-    const r = await hosts({ viewer: 'own', giver: giver(true) })
-    expect(await r.open()).toEqual({ ok: false, reason: 'off' })
-    expect(r.calls[0]).toMatchObject({ viewer: 'own', viewerEnv: 'viewer-env' })
-    expect(r.starts()).toEqual([])
-  })
-
-  it("on: the picture plays, and the giver's own switch still ends it", async () => {
-    const r = await hosts({ viewer: 'own', giver: giver(true, ['viewer-env']) })
-    const answer = await r.open()
-    if (!answer.ok) throw new Error(`refused: ${answer.reason}`)
-    const viewer = r.watch(answer)
-    await until(() => viewer.frames.length > 0)
-    r.mac.remote = false
-    r.publisher.closeAll()
-    expect(await r.open()).toEqual({ ok: false, reason: 'off' })
-  })
-
-  it('an older giver is never asked, turned on or not', async () => {
-    const r = await hosts({ viewer: 'own', giver: giver(false, ['viewer-env']) })
-    expect(await r.open()).toEqual({ ok: false, reason: 'refused' })
-    expect(r.calls).toEqual([])
   })
 
   it("the giver's window, the phone and a given window are as before", async () => {

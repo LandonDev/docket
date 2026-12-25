@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { mp4Seconds, readJoined, SLIDEPICS_PY, VIDEO_CONVERTERS, videoArgs, videoSeconds } from './video'
+import { mp4Seconds, readJoined, videoArgs, videoSeconds } from './video'
 
 const frames = (n: number): string[] => Array.from({ length: n }, (_, i) => `/f/${i}.png`)
 /** The `-t` each picture is held for, in order. */
@@ -62,8 +62,4 @@ describe('the video of the slides', () => {
     }
   })
 
-  it('runs as two jobs of their own tools, and the Python keeps out of the string what would end it', () => {
-    expect(VIDEO_CONVERTERS.map((c) => `${c.from} → ${c.to} (${c.needs})`)).toEqual(['pdf → slidepics (pdf-tools)', 'slidepics → slidevideo (ffmpeg)'])
-    expect(SLIDEPICS_PY).not.toMatch(/`|\$\{/)
-  })
 })

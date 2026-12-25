@@ -63,14 +63,6 @@ describe("the gate's first screen", () => {
     expect(screen.queryByText(/An address at/)).toBeNull();
   });
 
-  it("has no form when no code can be sent on this link: the line says so", () => {
-    const { api } = draw({ ...DOMAIN, ways: [] });
-    expect(screen.getByText("We can’t send a code right now. Try again later, or ask Landon Hale.")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByLabelText("Email")).toBeNull();
-    expect(api.ask).not.toHaveBeenCalled();
-  });
-
   it("asks nothing of the host until both fields are right, and says which is not", async () => {
     const { api } = draw({ gate: { kind: "domain", domains: ["purdue.edu", "iu.edu"] }, ways: ["code"], owner: "Landon Hale" });
     await press("Continue");

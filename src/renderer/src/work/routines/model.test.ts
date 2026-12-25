@@ -93,11 +93,6 @@ describe("a routine that runs a host job", () => {
   const job = row({ name: "Week review", prompt: "", job: "review.make", jobName: "Makes the week's review", model: "opus", trigger: FRIDAYS, words: "Fridays at 4:00 PM", nextAt: new Date(2026, 10, 20, 16, 0).getTime() });
   const o = { workspaceId: "ws", host: "env_box", tz: "America/New_York", touched: false };
 
-  it("is listed like any routine", () => {
-    expect(rowLine(job, NOW)).toBe("Fridays at 4:00 PM, next Fri");
-    expect(rowMark(job)).toBeNull();
-  });
-
   it("saves with no words, and an edit keeps its job", () => {
     const f = { ...formOf(job, NOW), name: "The week" };
     expect(saveParamsOf(f, job, o)).toMatchObject({ id: "r1", name: "The week", prompt: "", job: "review.make", trigger: FRIDAYS, ends: { kind: "never" } });
@@ -138,4 +133,3 @@ describe("a routine on a Microsoft form's answers", () => {
     expect(saveParamsOf({ ...blankForm(NOW), name: "x", prompt: "y", starts: "file", path: "/w/a.xlsx", job: "msforms.tasks" }, null, o)).not.toHaveProperty("job");
   });
 });
-

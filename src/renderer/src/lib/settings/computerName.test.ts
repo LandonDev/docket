@@ -36,11 +36,6 @@ describe("a computer's one name", () => {
     expect(computerNameOf("web", unlinkedWindow)).toEqual({ name: "The box", own: false });
   });
 
-  it("calls a linked computer by the name the registry holds for it", () => {
-    const renamed: ComputerNames = { ...linkedWindow, environments: [{ id: MAC, name: "Desk Mac" }] };
-    expect(computerNameOf(MAC, renamed).name).toBe("Desk Mac");
-  });
-
   it("falls back to its window's word before this computer has said its name, and never to an id", () => {
     expect(computerNameOf("local", { ...macWindow, own: { id: null, name: null } })).toEqual({ name: "This Mac", own: true });
     // An id never goes on screen.

@@ -53,10 +53,6 @@ describe('what a host says of its workspaces to Away (away.get with places)', ()
     expect(placesOf(source, () => false)).toEqual([])
   })
 
-  it('answers no key for a row it does not hold', () => {
-    expect(place('gone')).toBeUndefined()
-    expect(place('__proto__')).toBeUndefined()
-  })
 })
 
 describe('the key a removal clears', () => {

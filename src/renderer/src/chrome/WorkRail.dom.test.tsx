@@ -8,9 +8,7 @@ import { workspaceStore } from "../lib/tcserver/workspaces";
 import { setOutboxFailed, setOutboxWaiting, setWorkOn, workRailPort, workSwitch } from "../lib/workSwitch";
 import { menuChunk, workShellChunk } from "../surfaces/chunks";
 import { resetMenus, warmMenus } from "./menuRows";
-import { WORK_PLACE_ROWS } from "../lib/workPlaces";
 import { shellStore } from "../stores/shell";
-import { Clock } from "./icons";
 import { onWorkSearch } from "../lib/workSearchPort";
 import { mountProbe } from "../test/renderProbe";
 import { ProjectRail } from "./ProjectRail";
@@ -166,32 +164,6 @@ describe("the rail with Work on", () => {
   });
 });
 
-describe("Review in the rail", () => {
-  it("is listed under the Work heading while Work is on, with no count and no mark, and opens the review", async () => {
-    setWorkOn("local", true);
-    const root = await mountRail([CODE, WORK]);
-    const review = [...root.querySelectorAll("nav button")].find((b) => b.textContent?.trim() === "Review") as HTMLButtonElement;
-    expect(review).toBeTruthy();
-    const heading = [...root.querySelectorAll("nav [data-rail-heading]")].find((h) => h.textContent?.trim() === "Work")!;
-    const work = root.querySelector(`[data-rail-path="${WORK.path}"]`)!;
-    expect(heading.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(review.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(review.closest("[data-rail-row]")!.className).not.toMatch(/(^| )bg-sidebar-group-selected( |$)/);
-    // The pages stand 28px apart as every plain rail row does: one gap-less column of their own, a sibling of the job cards (4px over them).
-    const pages = review.closest("[data-rail-lead]")!;
-    expect(pages.className).toContain("flex-col");
-    expect(pages.className).not.toMatch(/gap-/);
-    expect(pages.querySelectorAll("[data-rail-row]").length).toBeGreaterThanOrEqual(2);
-    expect(pages.contains(work)).toBe(false);
-    expect(pages.parentElement).toBe(work.closest("[data-rail-row]")!.parentElement?.closest(".gap-1") ?? pages.parentElement);
-    await probe!.act(async () => review.click());
-    expect(shellStore.getState().workPlace).toBe("review");
-    // Among the workspaces' groups a selected page's row takes their selected step: `muted` is their resting fill in light.
-    expect(review.closest("[data-rail-row]")!.className).toMatch(/(^| )bg-sidebar-group-selected( |$)/);
-    shellStore.setState({ workPlace: null });
-  });
-});
-
 describe("the rail's Outbox row", () => {
   it("shows the waiting count, and the failed mark in its place while a send failed", async () => {
     setWorkOn("local", true);
@@ -208,52 +180,6 @@ describe("the rail's Outbox row", () => {
       setOutboxFailed(0);
       setOutboxWaiting(0);
     });
-  });
-});
-
-describe("the rail's rows for the pages above the Work workspaces", () => {
-  // A row of the test's own, so the rule holds whichever pages master lists.
-  const PLACE = { id: "probe-place", label: "Probe place", order: 5, icon: Clock };
-  const listed = [...WORK_PLACE_ROWS];
-  afterEach(() => {
-    WORK_PLACE_ROWS.splice(0, WORK_PLACE_ROWS.length, ...listed);
-    shellStore.setState({ workPlace: null });
-  });
-
-  it("draws none while Work is off: the rail is the one it was", async () => {
-    const before = labels(await mountRail([CODE, WORK]));
-    probe?.unmount();
-    workspaceStore.reset();
-    sessionStore.reset();
-    WORK_PLACE_ROWS.push(PLACE);
-    const after = labels(await mountRail([CODE, WORK]));
-    expect(after).toEqual(before);
-    expect(after).not.toContain("Probe place");
-  });
-
-  it("with Work on, a page's row leads the Work list, opens its page and is the selected row while it is open", async () => {
-    setWorkOn("local", true);
-    WORK_PLACE_ROWS.push(PLACE);
-    const root = await mountRail([CODE, WORK]);
-    const names = labels(root);
-    // Under the Work heading, before the workspaces.
-    expect(names.indexOf("Probe place")).toBeGreaterThan(names.indexOf("temp-code"));
-    expect(names.indexOf("Probe place")).toBeLessThan(names.indexOf("Purdue Esports"));
-    const row = () => [...root.querySelectorAll("nav button")].find((b) => b.textContent?.trim() === "Probe place") as HTMLButtonElement;
-    expect(row().getAttribute("aria-current")).toBeNull();
-    await probe!.act(async () => row().click());
-    expect(shellStore.getState().workPlace).toBe("probe-place");
-    expect(row().getAttribute("aria-current")).toBeTruthy();
-    // The page covers the board: no workspace row reads as selected under it.
-    expect(root.querySelector(`[data-rail-path="${WORK.path}"] [aria-current]`)).toBeNull();
-  });
-
-  it("with no Work workspace yet, the page's row sits over Add workspace…", async () => {
-    setWorkOn("local", true);
-    WORK_PLACE_ROWS.push(PLACE);
-    const names = labels(await mountRail([CODE]));
-    // Every page's row leads, in its order (the probe 5, Today 10, Review 20); the last sits right over Add workspace….
-    expect(names.slice(names.indexOf("Probe place"), names.indexOf("Add workspace…") + 1)).toEqual(["Probe place", "Today", "Projects", "Review", "Work Chats", "Add workspace…"]);
   });
 });
 

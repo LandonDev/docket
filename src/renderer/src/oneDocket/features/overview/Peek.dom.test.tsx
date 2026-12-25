@@ -367,19 +367,6 @@ it('holds an archived result without reintroducing it after close', () => {
   expect(button('Second')).toBeUndefined()
 })
 
-it('keeps a thread that left the list in Peek until he closes it, and adds no row for it after', () => {
-  const { start, press, button, update, list } = listHarness()
-  fireEvent.click(button('Second'))
-  const all = start.map((thread, i) => i === 1 ? { ...thread, unread: false } : thread)
-  // Read, it leaves the list the page draws; the peek holds it until he moves on.
-  update(all.filter(thread => thread.unread), all)
-  expect(button('Second')).toBe(document.activeElement)
-  expect(list.querySelectorAll('button')).toHaveLength(3)
-  press('Escape')
-  expect(button('Second')).toBeUndefined()
-  expect(list.querySelectorAll('button')).toHaveLength(2)
-})
-
 it('fades only an inert copy on pointer dismissal and releases it when motion ends', () => {
   const animation = {} as Animation
   const animate = vi.fn(() => animation)

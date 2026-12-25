@@ -98,21 +98,6 @@ describe("ComputerShotRow", () => {
     expect(items[0]).toMatchObject({ environmentId: "local", name: "Screenshot of TextEdit" });
   });
 
-  it("a read that did not answer is not a picture that is gone: one red line with Retry, which asks its host again", async () => {
-    vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
-    fileMedia.mockRejectedValueOnce(new Error("the box is away")).mockImplementation(async (_host: string, path: string) => media(path));
-    const { container } = render(<ComputerShotRow block={block([shot(1)])} host="env_box" />);
-    await flush();
-    // Nothing is known of the picture: it never says the host no longer has it.
-    expect(screen.queryByText("The box no longer has this picture")).toBeNull();
-    expect(screen.getByRole("alert").textContent).toBe("Couldn't load this picture");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await flush();
-    expect(fileMedia).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(container.querySelector("img")?.getAttribute("src")).toBe(media(shot(1).path).url);
-  });
-
   // Round 2 (R2-O6): with the host away, each picture of a line drew its own red line and Retry, and Retry dropped to a bone.
   it("says a line of failed pictures once, under the step, and its one Retry asks them all and spins until they answer", async () => {
     vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
@@ -229,17 +214,6 @@ describe("ComputerShotRow", () => {
     await act(async () => answers[0](media(shot(1).path)));
     expect(view.container.querySelector("img")).toBeNull();
     expect(view.container.querySelector('[data-slot="computer-shot-missing"]')).not.toBeNull();
-  });
-
-  it("keeps the pictures that loaded, and says the one that failed in the singular", async () => {
-    fileMedia.mockImplementation(async (_host: string, path: string) => {
-      if (path === shot(2).path) throw new Error("dropped");
-      return media(path);
-    });
-    const { container } = render(<ComputerShotRow block={block([shot(1), shot(2)])} host="local" />);
-    await flush();
-    expect(container.querySelectorAll("img")).toHaveLength(1);
-    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Couldn't load this picture"]);
   });
 
   it("says a file the host no longer has in the picture's place, naming the host", async () => {

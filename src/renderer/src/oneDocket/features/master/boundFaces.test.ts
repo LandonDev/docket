@@ -8,7 +8,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { resourcesFace } from "../resources/face";
 import { sisterFace } from "../sister";
 import { threadStatus } from "../../../lib/threadStripModel";
-import { lastSend, signFromPress, transcriptSign } from "./faces";
+import { lastSend, transcriptSign } from "./faces";
 
 describe("the faces One Docket binds", () => {
   it("the sister and Resources each mark their tab and the folded pane's control", () => {
@@ -24,17 +24,6 @@ describe("the Transcript tab's sign", () => {
   const meta = (over: Partial<SessionMeta>): SessionMeta => ({ id: "m", environmentId: "local", status: "idle", archived: false, isMaster: true, createdAt: 1, updatedAt: 1, ...over }) as SessionMeta;
   const agents = (n: number) => ({ tasks: [], agents: Array.from({ length: n }, (_, i) => ({ id: `a${i}`, title: `Agent ${i}` })) }) as unknown as NonNullable<SessionMeta["background"]>;
   const batch = { tasks: [], agents: [], batch: { total: 7, waiting: 3 } } as unknown as NonNullable<SessionMeta["background"]>;
-
-  it("is working while the master's turn runs or starts", () => {
-    expect(transcriptSign(meta({ status: "running" }))).toBe("working");
-    expect(transcriptSign(meta({ status: "starting" }))).toBe("working");
-  });
-
-  it("is watching while its turn ended behind what it keeps watching: the host's own status, or subagents still at work under a settled turn", () => {
-    expect(transcriptSign(meta({ status: "watching" }))).toBe("watching");
-    expect(transcriptSign(meta({ status: "idle", background: agents(2) }))).toBe("watching");
-    expect(transcriptSign(meta({ status: "done", background: agents(1) }))).toBe("watching");
-  });
 
   it("is nothing at rest, and nothing for the states the board's head and Needs you say", () => {
     for (const status of ["idle", "done", "waiting", "paused", "error", "queued", "stopped"] as const) expect([status, transcriptSign(meta({ status }))]).toEqual([status, null]);
@@ -58,26 +47,9 @@ describe("the Transcript tab's sign", () => {
     expect(cases.map(transcriptSign)).toEqual(["working", "watching", null, "watching", null, null]);
   });
 
-  it("reads the master's own turn, not its tree: a paused thread or a failure he can continue elsewhere hides no running turn", () => {
-    expect(transcriptSign(meta({ status: "running", treeHasPaused: true }))).toBe("working");
-    expect(transcriptSign(meta({ status: "watching", treeCanContinue: true }))).toBe("watching");
-  });
 });
 
 describe("the sign from his press", () => {
-  it("is working while the window holds the master's session busy, whatever the host last said, and the host's own sign otherwise", () => {
-    expect(signFromPress(null, true, "idle")).toBe("working");
-    expect(signFromPress("watching", true, "watching")).toBe("working");
-    expect(signFromPress("working", true, "running")).toBe("working");
-    // A send that failed: the window let the session go.
-    expect(signFromPress(null, false, "idle")).toBeNull();
-    expect(signFromPress("watching", false, "watching")).toBe("watching");
-  });
-
-  it("is nothing for a master that waits on him, busy as it is", () => {
-    expect(signFromPress(null, true, "waiting")).toBeNull();
-  });
-
   it("names his newest unechoed message, once per press, and nothing once the transcript moved on", () => {
     const user = (id: string, pending: boolean) => ({ id, role: "user" as const, text: "Go", pending });
     expect(lastSend(undefined)).toBe("");

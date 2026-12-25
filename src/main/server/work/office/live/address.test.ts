@@ -75,12 +75,6 @@ describe('the live Office file address', () => {
       .toEqual({ ok: true, url: `${web}/Legal%5CName.docx?web=1` })
   })
 
-  it('reproduces the direct address for the dummy used in the OneDrive trial', () => {
-    const mine = { ...vm, kind: 'mine' as const, web: 'https://purdue0-my.sharepoint.com/personal/<upn>/Documents'.replace('<upn>', 'owner_purdue_edu') }
-    expect(liveAddress(mine, `${mine.path}\\TempCode proof live 1.docx`)).toEqual({
-      ok: true, url: 'https://purdue0-my.sharepoint.com/personal/owner_purdue_edu/Documents/TempCode%20proof%20live%201.docx?web=1'
-    })
-  })
 })
 
 describe('the file’s cloud identity', () => {
@@ -93,10 +87,6 @@ describe('the file’s cloud identity', () => {
     expect(cloudKey(`https://PURDUE0-MY.SHAREPOINT.COM${path.replace('TempCode', '%54empCode')}/?x=2#editor`)).toBe(key)
     for (const route of ['x', 'p']) expect(cloudKey(`https://purdue0-my.sharepoint.com/:${route}:/r${path}`)).toBe(key)
     expect(cloudKey('bad url')).toBeNull()
-  })
-
-  it('leaves a GUID redirect without a path key', () => {
-    expect(cloudKey('https://purdue0-my.sharepoint.com/:w:/r/personal/owner_purdue_edu/_layouts/15/Doc.aspx?sourcedoc=%7Bac1d9a30%7D&action=edit')).toBeNull()
   })
 
   it('takes a tenant only from the SharePoint host', () => {

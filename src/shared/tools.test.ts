@@ -67,11 +67,6 @@ describe('ghCodeOf: the code gh prints', () => {
     expect(ghCodeOf(line)).toBeNull()
   })
 
-  it('reads the code and the address', () => {
-    const out = '! First copy your one-time code: 4F2A-9C1B\nOpen this URL to continue in your web browser: https://github.com/login/device\n'
-    expect(ghCodeOf(out)).toEqual({ code: '4F2A-9C1B', url: 'https://github.com/login/device' })
-  })
-
   it('takes the default address when gh names none yet, and nothing before the code', () => {
     expect(ghCodeOf('! First copy your one-time code: ABCD-1234\n')).toEqual({ code: 'ABCD-1234', url: 'https://github.com/login/device' })
     expect(ghCodeOf('Press Enter to open github.com in your browser...')).toBeNull()

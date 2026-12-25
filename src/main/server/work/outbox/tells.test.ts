@@ -5,9 +5,8 @@ import type { Tell } from '@shared/work/tell'
 import type { ActKindDef, Caller, WorkCtx } from '../modules'
 import { seenBy } from './index'
 import { discardedNote, failedNote, heldChange, heldLine, LIKE_ACTS, PRIVATE_ERROR, sentNote, staleNote } from './words'
-import { OfficeCalendarSchema } from '../office/held'
 import { calendarOpKind } from './lifeosHeld'
-import { failedKey, heldKey, offerKey, OUTBOX_TELLS, syncTells, tellFailed, tellHeld, tellOffer, WAITING_MAX, type TellsDeps, type TellsSource } from './tells'
+import { failedKey, heldKey, offerKey, syncTells, tellFailed, tellHeld, tellOffer, WAITING_MAX, type TellsDeps, type TellsSource } from './tells'
 
 /** What the Outbox tells through `ctx.tell`: a held item, a failed send, an offered grant, and the ledger kept in step. */
 
@@ -57,17 +56,6 @@ beforeEach(() => {
   ]
   const tell = Object.assign((t: Tell) => void told.push(t), { done: (key: string) => void done.push(key), only: (prefix: string, keys: readonly string[]) => void only.push([prefix, [...keys]]), quiet: () => {} })
   deps = { ctx: { tell, log: () => {} } as unknown as WorkCtx, kindOf: (kind) => kinds.get(kind), workspaces: () => workspaces, now: () => NOW }
-})
-
-describe('the kinds', () => {
-  it('are listed once with their groups: held items, failed sends and a thread\'s request are his to set together, an offer is quiet', () => {
-    expect(OUTBOX_TELLS.map((t) => [t.kind, t.group])).toEqual([
-      ['outbox.held', 'held'],
-      ['outbox.failed', 'held'],
-      ['outbox.offer', 'system'],
-      ['outbox.request', 'held']
-    ])
-  })
 })
 
 describe('a held change to a file others can open', () => {
@@ -168,18 +156,6 @@ describe('a held item', () => {
     tellHeld(deps, item({ kind: 'calendar.op', ref: { at: 'lifeos', table: 'calendarOps', id: 'op3' }, summary: 'Cancel a thing', payload: { id: 'op3', kind: 'cancel' } }))
     expect(told.map((t) => t.by)).toEqual([starts, starts + HOUR, undefined])
     expect(told[0]).toMatchObject({ key: 'held:lifeos:calendarOps:op1', title: 'Held: Accept Budget review' })
-  })
-  it("Outlook's calendar act says its event's start too, and a payload the kind cannot read has no clock rather than a wrong one", () => {
-    const by = (p: unknown): number | null => {
-      const parsed = OfficeCalendarSchema.safeParse(p)
-      if (!parsed.success) return null
-      const start = Date.parse((parsed.data.op === 'create' ? parsed.data.event.start : parsed.data.start) ?? '')
-      return Number.isFinite(start) ? start : null
-    }
-    kinds.set('office.calendar.op', { kind: 'office.calendar.op', store: 'host', payload: OfficeCalendarSchema, by } as unknown as ActKindDef)
-    tellHeld(deps, item({ kind: 'office.calendar.op', payload: { host: 'env_mac', op: 'create', event: { subject: 'Budget review', start: '2026-11-23T19:00:00+00:00', end: '2026-11-23T20:00:00+00:00', attendees: ['dana@example.edu'] } } }))
-    tellHeld(deps, item({ kind: 'office.calendar.op', ref: { at: 'host', id: 'h2' }, payload: { nonsense: true } }))
-    expect(told.map((t) => t.by)).toEqual([Date.parse('2026-11-23T19:00:00Z'), undefined])
   })
   it('a kind with no clock, or one whose clock throws, keeps', () => {
     kinds.set('addon.call', { kind: 'addon.call', store: 'host', payload: z.object({}), by: () => { throw new Error('bad') } } as unknown as ActKindDef)

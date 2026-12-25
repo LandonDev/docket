@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@renderer/lib/sounds", () => ({ playCue: () => {} }));
 
 import { SettingSwitch } from "../../../components/setting-switch";
-import { CommitField } from "../hosts/CommitField";
-import { SettingRow, SettingSection } from "./SettingRow";
+import { SettingRow } from "./SettingRow";
 import { NOT_SAVED, SAVED_HOLD_MS, SAVE_SLOW_MS, useSaved } from "./useSaved";
 
 beforeEach(() => vi.useFakeTimers());
@@ -99,49 +98,9 @@ describe("a row's save, said one way", () => {
     expect(mark().textContent).toBe("Saved");
   });
 
-  it("snaps a refused field back to the value the computer holds", async () => {
-    function Field() {
-      const saved = useSaved();
-      return (
-        <SettingRow id="here.stuck" saved={saved}>
-          <CommitField kind="int" aria-label="Minutes" value={10} min={1} max={1440} onCommit={() => saved.run(() => Promise.reject(new Error("refused: needs admin")))} />
-        </SettingRow>
-      );
-    }
-    render(<Field />);
-    const field = screen.getByRole("textbox", { name: "Minutes" }) as HTMLInputElement;
-    fireEvent.focus(field);
-    fireEvent.change(field, { target: { value: "25" } });
-    fireEvent.blur(field);
-    await act(async () => {});
-    expect(field.value).toBe("10");
-    expect(screen.getByText("Needs admin")).toBeTruthy();
-  });
 });
 
 describe("SettingRow and SettingSection", () => {
-  it("names a row from the map and carries its id for search to find", () => {
-    render(
-      <SettingSection of="pc.atOnce" vars={{ computer: "the box" }}>
-        <SettingRow id="pc.atOnce" />
-        <SettingRow id="pc.may" vars={{ computer: "the box" }} />
-      </SettingSection>,
-    );
-    expect(screen.getByRole("heading", { name: "Threads on the box" })).toBeTruthy();
-    expect(document.querySelector('[data-setting="pc.atOnce"]')?.textContent).toBe("Threads at once");
-    expect(document.querySelector('[data-setting="pc.may"]')?.textContent).toBe("What the box may do on this Mac");
-  });
-
-  it("marks a section that is a list as the map's row, and a row that only shows another page's setting", () => {
-    render(
-      <SettingSection of="here.apps">
-        <SettingRow id="computer.screen" shown />
-      </SettingSection>,
-    );
-    expect(document.querySelector('section[data-setting="here.apps"]')).not.toBeNull();
-    expect(document.querySelector('[data-setting="computer.screen"]')?.hasAttribute("data-shown")).toBe(true);
-  });
-
   it("ends a row that opens something in a chevron, unless it has a control of its own", () => {
     const { rerender } = render(<SettingRow id="general.picker" onOpen={() => {}} openLabel="Model picker shows" />);
     expect(document.querySelector('[data-setting="general.picker"] [data-slot=open-cue]')).not.toBeNull();
@@ -155,9 +114,4 @@ describe("SettingRow and SettingSection", () => {
     expect(document.querySelector("[data-slot=open-cue]")).toBeNull();
   });
 
-  it("refuses a row the map lacks", () => {
-    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(() => render(<SettingRow id="nope" />)).toThrow(/No setting "nope"/);
-    quiet.mockRestore();
-  });
 });

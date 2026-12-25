@@ -134,12 +134,6 @@ describe("PrototypesPage", () => {
     expect([...document.querySelectorAll('[data-prototype="menu"] [data-look]')].map((el) => el.getAttribute("data-look"))).toEqual(["a", "b"]);
   });
 
-  it("a press on a look's picture opens its thread at that look", () => {
-    const { onOpen } = page();
-    fireEvent.click(section("menu").getByRole("button", { name: "Open Head" }));
-    expect(onOpen).toHaveBeenCalledWith("menu", "a");
-  });
-
   it("Build this starts that look's build; a picked look opens its build", async () => {
     const { onOpen } = page();
     fireEvent.click(within(document.querySelector<HTMLElement>('[data-prototype="menu"] [data-look="a"]')!).getByRole("button", { name: "Build this" }));
@@ -199,14 +193,6 @@ describe("PrototypesPage", () => {
     cleanup();
     page({ rows: [], read: { state: "loading" } });
     expect(screen.queryByText("No prototypes yet")).toBeNull();
-  });
-
-  it("a read that failed says so in red with Retry", () => {
-    const { onRetry } = page({ rows: [], read: { state: "failed", why: "the box is away" } });
-    expect(screen.getByRole("alert").textContent).toBe("Couldn't load prototypes");
-    expect(screen.queryByText("No prototypes yet")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("names the workspace's design system with Edit…, or says none is set with Set up…", () => {

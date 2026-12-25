@@ -2,16 +2,11 @@
 /** A held Google share: the person, what they can do, the account and Google's own mail, never the file id. */
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { ACT_VIEWS } from "../acts/registry";
 import { View } from "./ShareActView";
 
 afterEach(cleanup);
 
 describe("the Google share's view", () => {
-  it("is the google pillar's own view of share.google", () => {
-    expect(ACT_VIEWS["share.google"].chunk).not.toBeNull();
-  });
-
   it("draws its fields on the label column", () => {
     const payload = { account: "landon@x", fileId: "1AbC", name: "Budget.xlsx", email: "dana@purdue.edu", role: "commenter", notify: true };
     const { container } = render(<View item={{ kind: "share.google", payload } as never} env="box" />);

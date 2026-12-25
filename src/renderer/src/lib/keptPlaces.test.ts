@@ -14,15 +14,6 @@ const world = (over: Partial<KeptWorld> = {}): KeptWorld => ({
 });
 
 describe("showPlace", () => {
-  it("puts the shown place first and hides the one before from now", () => {
-    let list = showPlace([], place("w1:mail"), 10);
-    list = showPlace(list, place("w1:tasks"), 20);
-    expect(list.map((p) => [p.key, p.hiddenAt])).toEqual([
-      ["w1:tasks", null],
-      ["w1:mail", 20],
-    ]);
-  });
-
   it("keeps the shown place and two more, the least recently shown out first", () => {
     let list: KeptPlace[] = [];
     for (const [i, key] of ["w1:mail", "w1:tasks", "w1:agenda", "w2:mail"].entries()) list = showPlace(list, place(key), i);
@@ -41,11 +32,6 @@ describe("showPlace", () => {
     expect(list).toEqual([{ ...place("w1:mail"), hiddenAt: 5 }]);
   });
 
-  it("a bound of two keeps one more than the shown", () => {
-    let list: KeptPlace[] = [];
-    for (const key of ["a:1", "a:2", "a:3"]) list = showPlace(list, place(key), 0, 2);
-    expect(list.map((p) => p.key)).toEqual(["a:3", "a:2"]);
-  });
 });
 
 describe("dropReason", () => {

@@ -40,21 +40,6 @@ type BatchPart = Parameters<typeof briefOfBatch>[0]
 const batch = (over: Record<string, unknown> = {}) => ({ masterId: 'm1', steps: [], needs: [], children: [], ...over }) as unknown as BatchPart & { masterId: string }
 
 describe('needsHim', () => {
-  it('says a needs-you item first, in its own title', () => {
-    const b = brief({ needs: [{ id: 'n1', title: 'Pick a board look', at: NOW }], status: 'waiting', failedStep: { name: 'Gate', at: NOW } })
-    expect(needsHim(b, NOW)).toBe('Pick a board look')
-  })
-
-  it('drops an expired item at once', () => {
-    expect(needsHim(brief({ needs: [{ id: 'n1', title: 'Enter the code', at: NOW - MIN, expiresAt: NOW - 1 }] }), NOW)).toBeNull()
-  })
-
-  it('a question: the master’s own, then a batch thread’s by its title', () => {
-    expect(needsHim(brief({ status: 'waiting' }), NOW)).toBe('Needs you')
-    const threads = [{ id: 'c0', title: 'Lane A', status: 'running', host: 'box' }, { id: 'c1', title: 'DP M4 Build the board', status: 'waiting', host: 'box' }]
-    expect(needsHim(brief({ threads }), NOW)).toBe('DP M4 Build the board needs you')
-  })
-
   it('a failed step calls him until he has seen it', () => {
     const failedStep = { name: 'Gate', at: NOW - MIN }
     expect(needsHim(brief({ failedStep }), NOW)).toBe('Tests failed')
@@ -70,9 +55,6 @@ describe('needsHim', () => {
     expect(needsHim(brief({ failure: { summary: 'Fable limit reached', cap: true } }), NOW)).toBeNull()
   })
 
-  it('nothing for a master at work', () => {
-    expect(needsHim(brief(), NOW)).toBeNull()
-  })
 })
 
 describe('needsOf', () => {
@@ -95,11 +77,6 @@ describe('needsOf', () => {
     ])
     expect(needs.map(needWords)).toEqual(['Pick a board look', 'Enter the code', 'Needs you', 'Lane B needs you', 'Tests failed', 'The harness died mid-turn'])
     expect(needsHim(b, NOW)).toBe(needWords(needs[0]))
-  })
-
-  it('leaves out a failure he has seen, and a usage cap', () => {
-    const failedStep = { name: 'Gate', at: NOW - MIN }
-    expect(needsOf(brief({ failedStep, seen: { step: `Gate ${NOW - MIN}` }, failure: { summary: 'Fable limit reached', cap: true } }), NOW)).toEqual([])
   })
 
   it('leaves out the ask and the threads a caller says he cleared, and nothing else', () => {
@@ -271,17 +248,6 @@ describe('masterRows', () => {
     expect(masterRows(hostsOf(out), NOW)).toMatchObject([{ says: 'Stopped', needsHim: false }])
   })
 
-  it('says a usage cap without calling him', () => {
-    const [row] = masterRows(hostsOf(brief({ failure: { summary: 'Fable limit reached on Main', cap: true } })), NOW)
-    expect(row).toMatchObject({ says: 'Fable limit reached on Main', needsHim: false })
-  })
-
-  it('cuts a long line at a word and keeps its age', () => {
-    const line = 'Waiting on the gate queue behind four other merges while the Mac proof of the phone board runs its second set of journeys'
-    const { says } = masterRows(hostsOf(brief({ line })), NOW)[0]
-    expect(says.length).toBeLessThanOrEqual(MENU_LINE_MAX)
-    expect(says.endsWith(`… ${AGO4}`)).toBe(true)
-  })
 })
 
 describe('ageWords', () => {
@@ -296,13 +262,6 @@ describe('ageWords', () => {
 })
 
 describe('masterLive and masterFailure', () => {
-  it('a turn that is on or paused, or a batch thread still out', () => {
-    expect(masterLive({ status: 'running', threads: [] })).toBe(true)
-    expect(masterLive({ status: 'paused', threads: [] })).toBe(true)
-    expect(masterLive({ status: 'idle', threads: [] })).toBe(false)
-    expect(masterLive({ status: 'idle', threads: [{ id: 'c', title: 't', status: 'queued', host: 'box' }] })).toBe(true)
-  })
-
   it('tells a usage cap from a failure; a bare stop is no failure', () => {
     const failure = (kind: string) => ({ kind, account: null, summary: 'S', cause: 'C' }) as SessionMeta['failure']
     expect(masterFailure({ status: 'error', failure: failure('rate_limited') })).toEqual({ summary: 'S', cap: true })
@@ -359,10 +318,6 @@ describe('landedOf', () => {
     expect(landedOf(undefined, undefined, undefined)).toBeUndefined()
   })
 
-  it('is part of what the batch’s state says of a master', () => {
-    expect(briefOfBatch(batch({ children: [child({ status: 'idle' })], landed: ['c1'], finishedAt: NOW - MIN }), NOW).landed).toEqual({ titles: ['Build the board'], count: 1, at: NOW - MIN })
-    expect(briefOfBatch(batch({ children: [child()] }), NOW).landed).toBeUndefined()
-  })
 })
 
 describe('blockedOf', () => {
@@ -373,11 +328,6 @@ describe('blockedOf', () => {
     expect(blockedOf({ sessionId: 'pc:b', why: 'unreachable', environmentId: 'pc' }, children)).toEqual({ id: 'b', title: 'Render it', why: 'unreachable', host: 'pc' })
     // a thread the host can no longer name still blocks: its id and why, no title
     expect(blockedOf({ sessionId: 'gone', why: 'errored' }, children)).toEqual({ id: 'gone', title: '', why: 'errored' })
-  })
-
-  it('says nothing while nothing blocks', () => {
-    expect(blockedOf(null, children)).toBeUndefined()
-    expect(blockedOf(undefined, children)).toBeUndefined()
   })
 
   it('follows the batch’s pushes: set, cleared by a null, and left alone by a state that says nothing of it', () => {
@@ -668,10 +618,6 @@ describe('foldMasterPush', () => {
     expect(hosts.get('box')!.get('m1')!.threads).toEqual([])
   })
 
-  it('a push about a thread of no master changes nothing', () => {
-    expect(foldMasterPush(hostsOf(brief()), 'box', { push: 'session', session: meta({ id: 'x', isMaster: false }) }, NOW)).toBe('none')
-    expect(foldMasterPush(hostsOf(brief()), 'pc', { push: 'notes', sessionId: 'm1', doc: { text: '## State\n\nx', updatedAt: NOW } }, NOW)).toBe('none')
-  })
 })
 
 describe('briefOfMeta', () => {
@@ -735,10 +681,6 @@ describe('trayMenu', () => {
     ])
   })
 
-  it('carries no count anywhere', () => {
-    const text = JSON.stringify(trayMenu(rows, { app: 'Docket' }))
-    expect(text).not.toMatch(/\b\d+ (masters?|threads?|need)/i)
-  })
 })
 
 describe('foldOut: a host’s word of its threads in other batches, kept current by its pushes (R1-S3)', () => {

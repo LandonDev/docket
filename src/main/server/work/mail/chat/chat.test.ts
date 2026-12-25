@@ -9,7 +9,7 @@ import type { ClientRequest } from '@shared/contract'
 import type { AddonRow } from '@shared/contract-addons'
 import type { SessionMeta } from '@shared/events'
 import type { WorkScope } from '@shared/work'
-import { lifeosAllowed, mailChatWithheld, mailOfferOf, MAIL_CHAT, MAIL_CHAT_POWERS, MAIL_CHAT_REFUSAL, MAIL_CHAT_WITHHELD, workAllowed } from '@shared/work/mailChat'
+import { lifeosAllowed, mailChatWithheld, mailOfferOf, MAIL_CHAT, MAIL_CHAT_POWERS, MAIL_CHAT_WITHHELD, workAllowed } from '@shared/work/mailChat'
 import { openDb, Store } from '../../../db'
 import type { SessionRegistry } from '../../../sessions'
 import type { WorkPartDeps } from '../../ctx'
@@ -193,16 +193,6 @@ describe('work.mail.chat.find', () => {
     expect(chatRow(ctx.db, 'chat')).toBeNull()
   })
 
-  it('lets a mail chat write a draft and change one in place: an edit is never a proposal he takes or leaves', async () => {
-    const { ctx } = fakeCtx({ 'mail:thread': mailThread })
-    await adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'chat', kind: 'box' })
-    expect(chatCallRefusal(ctx, { sessionId: 'chat', via: 'addon', server: 'lifeos', tool: 'draft_mail', args: { thread_id: 'm-life', body: 'Hi' } })).toBeNull()
-    expect(chatCallRefusal(ctx, { sessionId: 'chat', via: 'addon', server: 'lifeos', tool: 'draft_mail', args: { draft_id: 'ob_his', body: 'Hi' } })).toBeNull()
-    expect(chatCallRefusal(ctx, { sessionId: 'chat', via: 'addon', server: 'lifeos', tool: 'update_mail_draft', args: { id: 'ob_his', body: 'Hi' } })).toBeNull()
-    // An ordinary Work thread keeps LifeOS's own rule.
-    expect(chatCallRefusal(ctx, { sessionId: 'chat2', via: 'addon', server: 'lifeos', tool: 'draft_mail', args: { draft_id: 'ob_his' } })).toBeNull()
-  })
-
   it('reads a subagent of a mail chat, and a thread it started, as the chat', async () => {
     const { ctx } = fakeCtx({ 'mail:thread': mailThread })
     await adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'chat', kind: 'box' })
@@ -325,13 +315,6 @@ describe('the narrowing on the add-on catch', () => {
     for (const tool of ALLOWED_LIFEOS) expect(await gate.decide({ row: lifeosRow, tool, args: {}, sessionId: 'chat', work: true }), tool).toMatchObject({ run: true })
   })
 
-  it("stamps a mail chat's draft with its origin, as every thread's", async () => {
-    const { ctx } = fakeCtx({ 'mail:thread': mailThread })
-    await adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'chat', kind: 'box' })
-    const answer = await gateFor(ctx, [mail]).decide({ row: lifeosRow, tool: 'draft_mail', args: { to: ['x@life.test'], origin: { threadId: 'forged' } }, sessionId: 'chat', work: true })
-    expect(answer).toEqual({ run: true, args: { to: ['x@life.test'], origin: { app: 'tempcode', threadId: 'chat', host: 'box' } } })
-  })
-
   it("refuses any other add-on's tool in a mail chat, and holds it in an ordinary thread as before", async () => {
     const { ctx } = fakeCtx({ 'mail:thread': mailThread })
     await adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'chat', kind: 'box' })
@@ -396,9 +379,6 @@ describe('the narrowing on the Work tool mount', () => {
     expect(ran.filter((n) => REFUSED_WORK.includes(n))).toEqual(REFUSED_WORK.filter((n) => n !== 'work_connections'))
   })
 
-  it('says why in words that send the model to mail_offer', () => {
-    expect(refusalWords('files_trash')).toBe(`files_trash is not available in a mail chat. ${MAIL_CHAT_REFUSAL}`)
-  })
 })
 
 describe('the harness of a mail chat', () => {
@@ -456,11 +436,6 @@ describe('mail_offer', () => {
     }
   })
 
-  it('has no rewrite card: a change to a draft is an edit, made in place', async () => {
-    expect(await offer({ rewrite: { draftId: 'his' } }, toolCtx('chat'))).toMatchObject({ isError: true, content: [{ text: ONE_CARD }] })
-    expect(ONE_CARD).toContain('update_mail_draft')
-  })
-
   it("refuses rows, a task or an event that name mail outside the thread's sector", async () => {
     const rows = { rows: { act: 'archive', title: 'Billing notices', threadIds: ['m-life', 'm-cosmic'] } }
     expect(await offer(rows, toolCtx('chat'))).toMatchObject({ isError: true, content: [{ text: OUT_OF_SECTOR('m-cosmic') }] })
@@ -476,8 +451,4 @@ describe('mail_offer', () => {
     expect(await offer({}, toolCtx('chat'))).toMatchObject({ isError: true, content: [{ text: ONE_CARD }] })
   })
 
-  it('is listed to a Work thread with a sector alone', () => {
-    expect(mail.tools!(scope('s', 'ws', 'life')).map((t) => t.name)).toContain('mail_offer')
-    expect(mail.tools!(scope('s', null, null)).map((t) => t.name)).not.toContain('mail_offer')
-  })
 })

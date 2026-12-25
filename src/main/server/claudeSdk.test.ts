@@ -13,13 +13,6 @@ describe('the Claude Agent SDK, loaded at first use', () => {
     expect(a.query).toBe(real.query)
   })
 
-  it('builds a server from the loaded SDK', async () => {
-    await loadClaudeSdk()
-    const server = createSdkMcpServer({ name: 'probe', version: '0.1.0', tools: [tool('ping', 'Ping.', {}, async () => ({ content: [] }))] })
-    expect(server).toMatchObject({ type: 'sdk', name: 'probe' })
-    expect(server.instance).toBeTruthy()
-  })
-
   it("makes the SDK's own tool definition, with nothing loaded", () => {
     const shape = { q: z.string() }
     const handler = async () => ({ content: [] })

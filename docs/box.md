@@ -7552,7 +7552,7 @@ port 58702. The instance log's trace lines name hosts and statuses only.
   TEMP_CODE_USER_DATA signs in with no browser by following the authorize
   redirect. Proof: `bun run script:e2e-addon-grants` (two headless instances
   and scripts/lib/fakeOAuthServer.ts; 51 checks, 133 s); unit tests
-  addonGrants, oauthFlow (Mobbin's recorded answers under addons/fixtures/),
+  addonGrants, oauthFlow,
   oauthCallback, grantProbe, accountSync.addon, contract-m3a,
   contract-addonGrants, addonGrantWords, and core's test/addon.test.ts.
 

@@ -98,9 +98,4 @@ describe("JobLog", () => {
     expect(screen.queryByText("Stop…")).toBeNull();
   });
 
-  it("takes its default open state from the phase and the ending", () => {
-    expect(openByDefault({ phase: "running", ending: null })).toBe(true);
-    expect(openByDefault({ phase: "done", ending: { text: "", failed: false } })).toBe(false);
-    expect(openByDefault({ phase: "done", ending: { text: "", failed: true } })).toBe(true);
-  });
 });

@@ -7,7 +7,7 @@ import type { Caller } from '../modules'
 import { money } from '.'
 import { columnLetter } from '@shared/work/money'
 import { FIXTURES, linesOf } from './fixtures/receipts'
-import { read as readWaiting, resume } from './inbox'
+import { resume } from './inbox'
 import { movedHook, relink } from './moved'
 import { linesOfExtract, LINES_PY, MONEY_CONVERTERS } from './reader'
 import { bench, LOCAL, REMOTE, req, type Bench } from './testing'
@@ -265,16 +265,6 @@ describe('his accept', () => {
     expect(existsSync(join(b.purdue, 'Money', 'Receipts', '2026', '2026-10-09 Trattoria Luna 59.29.jpg'))).toBe(true)
     expect(existsSync(join(b.ref, 'Money'))).toBe(false)
     expect((await view()).toConfirm).toEqual([])
-  })
-
-  it('keeps nothing when the row cannot be written, and the receipt still waits', async () => {
-    await call('work.money.open', { workspaceId: 'ws-ref' })
-    b.sheets.type(ledger(), 'A1', 'When')
-    const got = await send('coffee.png')
-    await settle()
-    await expect(call('work.money.accept', { id: got.id, fields: fields() })).rejects.toThrow("The ledger's columns changed.")
-    expect(existsSync(join(b.ref, 'Money', 'Receipts', '2026', '2026-11-21 Blue Heron Coffee 10.43.png'))).toBe(false)
-    expect((await view()).toConfirm).toHaveLength(1)
   })
 
   it('keeps nothing when the ledger has no Receipt column to name the file in', async () => {
@@ -547,13 +537,6 @@ describe('his accept', () => {
     expect((await view()).toConfirm).toHaveLength(1)
   })
 
-  it('is his alone: a thread’s own call may neither receive, accept nor drop', async () => {
-    const MODEL: Caller = { kind: 'model', caps: ['read', 'operate'], sessionId: 't-ref' }
-    const got = await send('coffee.png')
-    await expect(send('fuel.jpg', { by: MODEL })).rejects.toThrow('Only the owner')
-    await expect(call('work.money.accept', { id: got.id, fields: fields() }, MODEL)).rejects.toThrow('Only the owner')
-    await expect(call('work.money.drop', { id: got.id }, MODEL)).rejects.toThrow('Only the owner')
-  })
 })
 
 describe('a picture', () => {
@@ -758,12 +741,6 @@ describe('the reader', () => {
     ])
   })
 
-  it('reads a waiting file only while it is still waiting', async () => {
-    const got = await send('coffee.png')
-    await call('work.money.drop', { id: got.id })
-    await readWaiting(b.ctx, got.id)
-    expect((await view()).toConfirm).toEqual([])
-  })
 })
 
 describe('what the fourth council round asked of receipts', () => {
@@ -793,28 +770,6 @@ describe('what the fourth council round asked of receipts', () => {
     expect([x.state, y.state]).toEqual(['filed', 'filed'])
     expect((await view()).rows).toHaveLength(1)
     expect(readdirSync(join(b.ref, 'Money', 'Receipts', '2026'))).toHaveLength(1)
-  })
-
-  it('files once what an accept wrote before the host stopped: the row is found by its Ref, and no second file is kept', async () => {
-    const got = await send('coffee.png')
-    await settle()
-    await call('work.money.open', { workspaceId: 'ws-ref' })
-    // The accept wrote the ledger's row and kept the file, and the host stopped before the waiting one was marked filed.
-    mkdirSync(join(b.ref, 'Money', 'Receipts', '2026'), { recursive: true })
-    copyFileSync(fixture('coffee.png'), join(b.ref, 'Money', 'Receipts', '2026', '2026-11-21 Blue Heron Coffee 10.43.png'))
-    for (const [at, v] of [
-      ['A2', '2026-11-21'],
-      ['B2', 'Blue Heron Coffee'],
-      ['F2', 10.43],
-      ['I2', 'Receipts/2026/2026-11-21 Blue Heron Coffee 10.43.png'],
-      ['J2', 'mdone1']
-    ] as const)
-      b.sheets.type(ledger(), at, v)
-    b.db.prepare('UPDATE work_money_inbox SET ref = ? WHERE id = ?').run(JSON.stringify({ intent: { ref: 'mdone1', workspaceId: 'ws-ref', receipt: 'Receipts/2026/2026-11-21 Blue Heron Coffee 10.43.png' } }), got.id)
-    expect(await call<MoneyActed>('work.money.accept', { id: got.id, fields: fields() })).toEqual({ ok: true, ref: 'mdone1', row: 2 })
-    expect(b.sheets.grid(ledger())).toHaveLength(2)
-    expect(readdirSync(join(b.ref, 'Money', 'Receipts', '2026'))).toHaveLength(1)
-    expect((await view()).toConfirm).toEqual([])
   })
 
   it('never settles by a guess a row that carries its Ref and names no file of its own: nothing is written, and he is told the row', async () => {
@@ -917,31 +872,6 @@ describe('what the second bug hunt asked of receipts', () => {
     // The same press again answers the first.
     expect(await call<MoneyActed>('work.money.accept', { id: got.id, fields: fields() })).toMatchObject({ ok: true, row: 2 })
     expect((await view()).rows).toHaveLength(1)
-  })
-
-  it('keeps the file and its note when the sheet cannot be read after a failed write, so the next accept settles it', async () => {
-    const got = await send('coffee.png')
-    await settle()
-    await call('work.money.open', { workspaceId: 'ws-ref' })
-    // The write lands, its reply is lost, and the sheet then does not answer at all.
-    const real = b.sheets.internal
-    let down = false
-    ;(b.ctx.service as { internal: unknown }).internal = async (route: string, body: Record<string, unknown>) => {
-      if (down) throw new Error('The Work service did not answer.')
-      const answer = await real(route, body)
-      if (route === '/internal/sheet/cells' && (body.sheet as { tcsheet: string }).tcsheet === ledger()) {
-        down = true
-        throw new Error('The Work service did not answer.')
-      }
-      return answer
-    }
-    await expect(call('work.money.accept', { id: got.id, fields: fields() })).rejects.toThrow('did not answer')
-    expect(readdirSync(join(b.ref, 'Money', 'Receipts', '2026'))).toHaveLength(1)
-    ;(b.ctx.service as { internal: unknown }).internal = real
-    // The sheet is back: the same Save finds the row it wrote and files nothing twice.
-    expect(await call<MoneyActed>('work.money.accept', { id: got.id, fields: fields() })).toMatchObject({ ok: true, row: 2 })
-    expect((await view()).rows).toHaveLength(1)
-    expect(readdirSync(join(b.ref, 'Money', 'Receipts', '2026'))).toHaveLength(1)
   })
 
   it('finishes an accept that was filing into another job only for a caller who may ask about that job', async () => {

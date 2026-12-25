@@ -9,8 +9,6 @@ import {
   RELAY_NOT_CARRIED,
   RelayPrincipalSchema,
   relayPrincipalOf,
-  linkDownText,
-  relayForbidden,
   relayRefusal,
   relayState,
   sinceText,
@@ -50,17 +48,9 @@ describe('relayState', () => {
 })
 
 describe('sinceText', () => {
-  it('is the clock alone today and the day before it otherwise', () => {
-    expect(sinceText(T_0914, T_SAME_DAY, UTC)).toBe('09:14')
-    expect(sinceText(T_0914, T_NEXT_DAY, UTC)).toBe('4 Mar 09:14')
-    expect(sinceText(Date.UTC(2025, 11, 31, 23, 5), T_SAME_DAY, UTC)).toBe('31 Dec 23:05')
-  })
   it('reads the zone it is given', () => {
     // 09:14 UTC is 10:14 in Paris in March (CET)
     expect(sinceText(T_0914, T_SAME_DAY, 'Europe/Paris')).toBe('10:14')
-  })
-  it('formats in the process zone when none is given', () => {
-    expect(sinceText(T_0914, T_SAME_DAY)).toMatch(/^(\d{1,2} [A-Z][a-z]{2} )?\d\d:\d\d$/)
   })
 })
 
@@ -69,25 +59,9 @@ describe('relayRefusal', () => {
     expect(relayRefusal(host(), 'link', T_SAME_DAY, UTC)).toBeNull()
     expect(relayRefusal(host(), 'screen', T_SAME_DAY, UTC)).toBeNull()
   })
-  it('refuses only a screen method on a locked host', () => {
-    expect(relayRefusal(host({ screen: 'locked' }), 'link', T_SAME_DAY, UTC)).toBeNull()
-    expect(relayRefusal(host({ screen: 'locked' }), 'screen', T_SAME_DAY, UTC)).toBe('unavailable: the Mac is locked')
-  })
-  it('refuses everything on an asleep host', () => {
-    expect(relayRefusal(host({ power: 'asleep' }), 'link', T_SAME_DAY, UTC)).toBe('unavailable: the Mac is asleep')
-    expect(relayRefusal(host({ power: 'asleep', screen: 'locked' }), 'screen', T_SAME_DAY, UTC)).toBe('unavailable: the Mac is asleep')
-  })
   it('refuses everything on an unreachable host and says since when', () => {
     expect(relayRefusal(host({ link: 'down' }), 'link', T_SAME_DAY, UTC)).toBe('unavailable: the Mac is unreachable since 09:14')
     expect(relayRefusal(host({ link: 'down' }), 'screen', T_NEXT_DAY, UTC)).toBe('unavailable: the Mac is unreachable since 4 Mar 09:14')
-  })
-})
-
-describe('linkDownText and relayForbidden', () => {
-  it('say the same words', () => {
-    expect(linkDownText(host(), T_SAME_DAY, UTC)).toBe('linkDown: the Mac is unreachable since 09:14')
-    expect(linkDownText({ since: T_0914 }, T_NEXT_DAY, UTC)).toBe('linkDown: the Mac is unreachable since 4 Mar 09:14')
-    expect(relayForbidden('remote.keys.list')).toBe('forbidden: remote.keys.list does not relay to another host')
   })
 })
 

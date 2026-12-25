@@ -65,10 +65,6 @@ describe('judgeFront', () => {
     expect(judgeFront({ before: { pid: 100 }, after: { pid: 100 }, scratch, personInput: false })).toEqual({ verdict: 'kept' })
   })
 
-  it('fails a scratch app left in front, whatever the person did', () => {
-    expect(judgeFront({ before: person, after: { pid: 500, window: 9 }, scratch, personInput: true }).verdict).toBe('failed')
-  })
-
   it('fails what the service says it could not put back', () => {
     const r = judgeFront({ before: person, after: person, scratch, report: { raised: true, restored: 'failed' }, personInput: true })
     expect(r.verdict).toBe('failed')

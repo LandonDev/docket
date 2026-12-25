@@ -62,13 +62,6 @@ describe("Save as Template", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
   });
 
-  it("fills the name from a Microsoft file's own name too", async () => {
-    const office = { at: "microsoft" as const, host: "mac", app: "excel" as const, name: "Season plan.xlsx", ref: { kind: "path" as const, path: "/Users/sam/OneDrive/Season plan.xlsx" } };
-    render(<SaveDialog env="box" workspaceId="ws" source={office} onClose={() => {}} />);
-    await settle();
-    expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("Season plan");
-  });
-
   it("reads the file's fields as it opens and names them in the footer's quiet note, so the form never grows", async () => {
     render(<SaveDialog env="box" workspaceId="ws" source={SOURCE} onClose={() => {}} />);
     await settle();

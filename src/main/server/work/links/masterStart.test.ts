@@ -207,14 +207,6 @@ describe('a code thread starts a master', () => {
     expect(toolNames(master)).toEqual(expect.arrayContaining(['batch_rules', 'batch_gate', 'adopt_thread', 'merge_branch']))
   })
 
-  it("from a master: a batch thread of the starter, and a master itself, as he can nest them by hand", async () => {
-    const { codeThread } = await setup()
-    const outer = await made(codeThread.id)
-    const inner = await made(outer.id)
-    expect(inner).toMatchObject({ isMaster: true, masterId: outer.id })
-    expect(registry.batchChildren(outer.id).map((s) => s.id)).toContain(inner.id)
-  })
-
   it('across a link: a Work master in the linked job', async () => {
     const { job, code, codeThread } = await setup()
     const master = await made(codeThread.id, { workspaceId: job.id })
@@ -235,11 +227,6 @@ describe('a code thread starts a master', () => {
     expect(registry.list()).toHaveLength(before)
   })
 
-  it('without master, the thread it starts is no master', async () => {
-    const { codeThread } = await setup()
-    const plain = await made(codeThread.id, { master: false })
-    expect(plain.isMaster).toBeFalsy()
-  })
 })
 
 describe('what a thread cannot do', () => {

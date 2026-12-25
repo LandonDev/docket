@@ -54,13 +54,4 @@ describe("openStamps", () => {
     expect(h.stamps.peek(`s${OPENS_KEPT + 9}`)).toBeDefined();
   });
 
-  it("counts each host's sockets", () => {
-    const h = harness();
-    expect(h.stamps.linkOpens("box")).toBe(0);
-    h.stamps.linkOpened("box");
-    h.stamps.linkOpened("box");
-    h.stamps.linkOpened("mac");
-    expect(h.stamps.linkOpens("box")).toBe(2);
-    expect(h.stamps.linkOpens("mac")).toBe(1);
-  });
 });

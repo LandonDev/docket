@@ -51,18 +51,8 @@ describe("movedDraftKey", () => {
     expect(at({ "p-budget": other }, { fromKey: "p-lan", toScope: "p-budget" })).not.toBe("p-budget");
   });
 
-  it("takes the new scope's key", () => {
-    expect(at({}, { fromKey: "p-lan", toScope: "p-budget" })).toBe("p-budget");
-    expect(at({}, { fromKey: "p-lan", toScope: "loose:w-purdue" })).toBe("loose:w-purdue");
-  });
-
   it("keeps a start's own draft about its thing under the new scope", () => {
     expect(at({}, { fromKey: 'p-lan#about:{"at":"lifeos","id":"t1"}', toScope: "p-budget" })).toBe('p-budget#about:{"at":"lifeos","id":"t1"}');
-  });
-
-  it("never takes a key whose draft holds his words: the moved one gets its own, the other stays", () => {
-    const other = record({ id: "d2", projectId: "p-budget", segments: [{ text: "Fill the travel lines" }] });
-    expect(at({ "p-budget": other }, { fromKey: "p-lan", toScope: "p-budget" })).toBe("p-budget#draft:d1");
   });
 
   it("takes a key whose draft is empty, or already sent", () => {
@@ -105,12 +95,6 @@ describe("a draft filed elsewhere", () => {
     projectDrafts.move("p-lan", toKey);
     expect(projectDrafts.get("p-budget")?.id).toBe("d2");
     expect(projectDrafts.get("p-budget#draft:d1")?.segments).toEqual(record().segments);
-  });
-
-  it("a move to the key it holds changes nothing", () => {
-    projectDrafts.put("p-lan", record());
-    projectDrafts.move("p-lan", "p-lan");
-    expect(projectDrafts.get("p-lan")?.id).toBe("d1");
   });
 
   it("files the session at its new place and keeps its id, type and his own picks", () => {

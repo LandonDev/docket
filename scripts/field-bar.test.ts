@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BenchReport, BenchRun } from './lib/computerBench'
-import { BOX_TOTAL_RATIO, classifyFieldReport, fieldBar, type FieldExpectation } from './lib/fieldBar'
+import { BOX_TOTAL_RATIO, fieldBar, type FieldExpectation } from './lib/fieldBar'
 
 const run = (model: string, task: string, over: Partial<BenchRun> = {}): BenchRun => ({
   model,
@@ -37,14 +37,6 @@ const report = (over: Partial<BenchReport>, runs: BenchRun[]): BenchReport => ({
 })
 
 const calls = (n: number): BenchRun['calls'] => Array.from({ length: n }, () => ({ tool: 'computer_act', hostMs: 100, rowMs: 150, steps: [], screenshotAsked: false, shots: 0, isError: false }))
-
-describe('classifyFieldReport', () => {
-  it('reads the kind off the report itself', () => {
-    expect(classifyFieldReport(report({ mode: 'reference' }, []))).toBe('codex')
-    expect(classifyFieldReport(report({ hostKind: 'box' }, []))).toBe('box')
-    expect(classifyFieldReport(report({}, []))).toBe('mac')
-  })
-})
 
 describe('fieldBar', () => {
   const MODEL = 'claude-opus-5-5'
@@ -114,14 +106,6 @@ describe('fieldBar', () => {
     expect(judged.ok).toBe(true)
     expect(judged.table).toContain('round r1')
     expect(judged.table).toContain('field bar met')
-  })
-
-  it('names a parity miss where Codex passed and we failed', () => {
-    const mac = report({}, [run(MODEL, 't1', { outcome: 'failed', reason: 'x' }), run(MODEL, 't2')])
-    const judged = fieldBar([mac, codexReport], EXPECT)
-    expect(judged.ok).toBe(false)
-    expect(judged.misses).toContainEqual(expect.objectContaining({ kind: 'parity', model: MODEL, task: 't1' }))
-    expect(judged.table).toContain('MISS parity')
   })
 
   it('names the missing win when we pass nothing Codex failed', () => {

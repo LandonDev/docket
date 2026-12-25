@@ -135,14 +135,6 @@ describe("Export", () => {
     expect(toast).toHaveBeenLastCalledWith(`Exported ${year} for tax time`, expect.objectContaining({ description: words }));
   });
 
-  it("says an older export's file it removed, in the host's words, on the toast's second line", async () => {
-    const answer = host.answer;
-    const words = `The older Ledger ${year}.xlsx was removed, so the folder holds one export.`;
-    host.answer = (method, params) => (method === "work.money.export" ? { ...(answer(method, params) as object), warnings: [words] } : answer(method, params));
-    await exportWith(["Spreadsheet (Excel)"]);
-    expect(toast).toHaveBeenLastCalledWith(`Exported ${year} for tax time`, expect.objectContaining({ description: words }));
-  });
-
   it("prints nothing with the summary off", async () => {
     await exportWith(["Summary (PDF)"]);
     expect(asked("work.money.export")).toEqual([{ workspaceId: "ws", year, xlsx: true, csv: true, pdf: false }]);

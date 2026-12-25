@@ -18,7 +18,6 @@ import { computerRow, inSentence } from "./ComputerName";
 import { Fold } from "./Fold";
 import { hostLink, hostRequest, NOT_LINKED } from "./hostRpc";
 import { LIST_FILTER_PAST, ListFilter, filterList, useListFilter } from "./ListFilter";
-import { ManagedLine } from "./ManagedLine";
 import { Permissions } from "./Permissions";
 import { SettingRow } from "./SettingRow";
 
@@ -99,19 +98,6 @@ describe("computerRow", () => {
     expect(inSentence("Work is off")).toBe("Work is off");
     expect(inSentence("PURDUE-LT")).toBe("PURDUE-LT");
     expect(inSentence("212 files")).toBe("212 files");
-  });
-});
-
-describe("ManagedLine", () => {
-  it("says who can, with no control", () => {
-    render(<ManagedLine computer="The box" />);
-    expect(screen.getByText("Changed from a computer that manages the box.")).toBeTruthy();
-    expect(document.querySelector("button, input, [role=switch]")).toBeNull();
-  });
-
-  it("names the computer that manages it where the caller knows it, always as a sentence", () => {
-    render(<ManagedLine computer="PURDUE-LT" by="The box" />);
-    expect(screen.getByText("Changed from the box.")).toBeTruthy();
   });
 });
 

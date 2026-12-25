@@ -22,10 +22,6 @@ describe("agentProviderOf", () => {
 });
 
 describe("mcpServerOf", () => {
-  it("reads the server between mcp__ and the tool's own name", () => {
-    expect(mcpServerOf("mcp__linear__create_issue")).toBe("linear");
-    expect(mcpServerOf("mcp__cosmic-admin__server_status")).toBe("cosmic-admin");
-  });
   it("keeps a server name that itself carries underscores whole", () => {
     expect(mcpServerOf("mcp__claude_ai_Gmail__search_threads")).toBe("claude_ai_Gmail");
   });

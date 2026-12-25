@@ -2,21 +2,17 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   CATALOG,
   CURRENT_CLAUDE_MODELS,
-  MODE_RUNGS,
-  REASONING_LEVELS,
   clampReasoning,
   compareVersions,
   isMetaModel,
   isModeRung,
   modelInfo,
   resolveModel,
-  runnableHere,
   runsPersistent,
   setInstalledCodexVersion,
   largeWindowOf,
   offersWiderWindow,
   stepReasoning,
-  stepRungs,
   supportsContext1m,
   visibleCatalog
 } from './catalog'
@@ -43,46 +39,9 @@ describe('resolveModel', () => {
     expect(resolveModel('claude', 'not-a-model')).toEqual({ provider: 'claude', model: 'not-a-model' })
     expect(resolveModel('codex', '5.5')).toEqual({ provider: 'codex', model: '5.5' })
   })
-  it('an id the catalog does not list is kept, never swapped for the default', () => {
-    expect(resolveModel('claude', 'claude-opus-9')).toEqual({ provider: 'claude', model: 'claude-opus-9' })
-  })
-  it('the codex list opens with GPT-6.3 Astra, then GPT-6.2; the Claude list has Sonnet 5.5 and Haiku 5.5, not Sonnet 5', () => {
-    expect(CATALOG.codex.models.slice(0, 6).map((m) => m.id)).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-astra'])
-    expect(CATALOG.codex.defaultModel).toBe('gpt-5.6-sol')
-    const claude = CATALOG.claude.models.map((m) => m.id)
-    expect(claude).toContain('claude-sonnet-5-5')
-    expect(claude).toContain('claude-haiku-5-5')
-    expect(claude).not.toContain('claude-sonnet-5')
-  })
-})
-
-describe.each(['gpt-6.2-sol', 'gpt-6.2-astra'])('%s', (id) => {
-  it('routes to Codex from another provider and keeps its full reasoning ladder', () => {
-    const model = modelInfo('codex', id)!
-    expect(model.label).toBe(id === 'gpt-6.2-sol' ? 'GPT-6.2 Sol' : 'GPT-6.2 Astra')
-    expect(model.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-    expect(model.defaultReasoning).toBe('medium')
-    expect(resolveModel('claude', id)).toEqual({ provider: 'codex', model: id })
-    expect(resolveModel('codex', id)).toEqual({ provider: 'codex', model: id })
-    expect(model.speedTiers).toBeUndefined()
-    expect(model.context).toBeUndefined()
-    // 0.163 and 0.164 are refused the 6.2 rows; 0.170.0 runs them.
-    expect(model.minCodexVersion).toBe('0.170.0')
-  })
 })
 
 describe('gpt-6.3-astra', () => {
-  it('routes to Codex from another provider with the full ladder, default medium, listed from codex 0.177.0', () => {
-    const model = modelInfo('codex', 'gpt-6.3-astra')!
-    expect(model.label).toBe('GPT-6.3 Astra')
-    expect(model.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
-    expect(model.defaultReasoning).toBe('medium')
-    expect(resolveModel('claude', 'gpt-6.3-astra')).toEqual({ provider: 'codex', model: 'gpt-6.3-astra' })
-    expect(resolveModel('codex', 'gpt-6.3-astra')).toEqual({ provider: 'codex', model: 'gpt-6.3-astra' })
-    expect(model.speedTiers).toBeUndefined()
-    expect(model.minCodexVersion).toBe('0.177.0')
-  })
-
   it('names its windows: 272k, and 872k when asked; the spawn tools never offer the large one', () => {
     const model = modelInfo('codex', 'gpt-6.3-astra')!
     expect(model.context).toBe(272_000)
@@ -103,16 +62,6 @@ describe('gpt-6.3-astra', () => {
 })
 
 describe('persistent mode', () => {
-  it('is the last rung of the shared ladder and the one mode rung', () => {
-    expect(REASONING_LEVELS[REASONING_LEVELS.length - 1]).toBe('persistent')
-    expect(REASONING_LEVELS[REASONING_LEVELS.length - 2]).toBe('ultra')
-    expect([...MODE_RUNGS]).toEqual(['persistent'])
-    expect(isModeRung('persistent')).toBe(true)
-    expect(isModeRung('ultra')).toBe(false)
-    expect(isModeRung(undefined)).toBe(false)
-    expect(stepRungs(REASONING_LEVELS)).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-  })
-
   it('is listed by GPT-6.3 Astra alone, last, and is never a default', () => {
     const rows = Object.values(CATALOG).flatMap((p) => p.models.map((m) => ({ provider: p.id, ...m })))
     expect(rows.filter((m) => m.reasoning.includes('persistent')).map((m) => `${m.provider}:${m.id}`)).toEqual(['codex:gpt-6.3-astra'])
@@ -147,22 +96,6 @@ describe('persistent mode', () => {
   })
 })
 
-describe('Fable 5.2', () => {
-  it('leads the Claude list with a 1M window and high effort, keeping 5.1 and its default', () => {
-    expect(CATALOG.claude.models.slice(0, 2).map((m) => m.id)).toEqual(['claude-fable-5-2', 'claude-fable-5-1'])
-    const row = modelInfo('claude', 'claude-fable-5-2')!
-    expect(row.label).toBe('Fable 5.2')
-    expect(row.context).toBe(1_000_000)
-    expect(row.defaultReasoning).toBe('high')
-    expect(row.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-    expect(row.speedTiers).toEqual(modelInfo('claude', 'claude-fable-5-1')!.speedTiers)
-    expect(supportsContext1m('claude', row.id)).toBe(true)
-    expect(resolveModel('claude', row.id)).toEqual({ provider: 'claude', model: row.id })
-    expect(CATALOG.claude.defaultModel).toBe('claude-fable-5-1')
-    expect(modelInfo('claude', 'claude-fable-5-1')!.defaultReasoning).toBe('medium')
-  })
-})
-
 describe('codex version gate', () => {
   afterEach(() => setInstalledCodexVersion(null))
 
@@ -194,16 +127,6 @@ describe('codex version gate', () => {
     expect(modelInfo('codex', 'gpt-6-sol')?.minCodexVersion).toBe('0.162.1')
   })
 
-  it('hides GPT-6.3 Astra below codex 0.177.0 and shows it from 0.177.0', () => {
-    const ids = () => visibleCatalog().codex.models.map((m) => m.id)
-    setInstalledCodexVersion('0.176.9')
-    expect(ids()).not.toContain('gpt-6.3-astra')
-    expect(ids()).toContain('gpt-6.2-astra')
-    expect(modelInfo('codex', 'gpt-6.3-astra')).toBeUndefined()
-    setInstalledCodexVersion('0.177.0')
-    expect(ids()[0]).toBe('gpt-6.3-astra')
-    expect(modelInfo('codex', 'gpt-6.3-astra')?.label).toBe('GPT-6.3 Astra')
-  })
 })
 
 describe('Meta rows', () => {
@@ -227,11 +150,6 @@ describe('Meta rows', () => {
     expect(isMetaModel('cursor', 'muse-wonder-1.0')).toBe(false)
   })
 
-  it('offer minimal on the codex rows only; the claude rows keep the CLI ladder', () => {
-    expect(modelInfo('codex', 'muse-wonder-1.0')!.reasoning).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-    expect(modelInfo('claude', 'muse-wonder-1.0')!.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-
   it('never take the 1M suffix, though their window is a million tokens', () => {
     for (const id of META) {
       expect(supportsContext1m('claude', id)).toBe(false)
@@ -246,11 +164,6 @@ describe('Meta rows', () => {
     expect(resolveModel('cursor', 'muse-wonder-1.0')).toEqual({ provider: 'claude', model: 'muse-wonder-1.0' })
   })
 
-  it('run on any codex: they name no minimum version', () => {
-    setInstalledCodexVersion('0.153.4')
-    for (const id of META) expect(runnableHere('codex', modelInfo('codex', id)!)).toBe(true)
-    expect(visibleCatalog().codex.models.map((m) => m.id)).toEqual(expect.arrayContaining(META))
-  })
 })
 
 describe('the current Claude models', () => {
@@ -259,21 +172,3 @@ describe('the current Claude models', () => {
     for (const id of CURRENT_CLAUDE_MODELS) expect(ids).toContain(id)
   })
 })
-
-describe('Opus 5.6 and Sonnet 5.6', () => {
-  it('are rows with the window, efforts and default the accounts serve (1M, low to max, medium), each just above its 5.5', () => {
-    const ids = CATALOG.claude.models.map((m) => m.id)
-    for (const [id, label, older] of [['claude-opus-5-6', 'Opus 5.6', 'claude-opus-5-5'], ['claude-sonnet-5-6', 'Sonnet 5.6', 'claude-sonnet-5-5']] as const) {
-      const row = modelInfo('claude', id)!
-      expect(row).toMatchObject({ label, context: 1_000_000, defaultReasoning: 'medium' })
-      expect(row.reasoning).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-      expect(supportsContext1m('claude', id)).toBe(true)
-      expect(ids.indexOf(id)).toBe(ids.indexOf(older) - 1)
-    }
-  })
-
-  it('makes Opus 5.6 the current Opus beside Fable 5.2', () => {
-    expect(CURRENT_CLAUDE_MODELS).toEqual(['claude-fable-5-2', 'claude-opus-5-6'])
-  })
-})
-

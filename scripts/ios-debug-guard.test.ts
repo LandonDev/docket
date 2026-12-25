@@ -82,14 +82,3 @@ describe('DEBUG-only Swift in ios/TempCode', () => {
     expect(releaseLeaks(swiftLines('y.swift', src))).toEqual(['y.swift:6 Gallery'])
   })
 })
-
-describe('scripts/ios-sim-proof.sh', () => {
-  const script = readFileSync(join(repo, 'scripts/ios-sim-proof.sh'), 'utf8')
-
-  it('compiles the Release configuration before the Debug build every set uses', () => {
-    const release = script.indexOf('-configuration Release')
-    const debug = script.indexOf('Debug-iphonesimulator/TempCode.app')
-    expect(release).toBeGreaterThan(0)
-    expect(release).toBeLessThan(debug)
-  })
-})

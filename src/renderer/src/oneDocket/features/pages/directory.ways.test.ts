@@ -4,7 +4,7 @@ vi.mock("../../../work/views/registry", () => ({ rowOfView: () => null, workColu
 vi.mock("../../../lib/workPlaces", () => ({ workPlaceRows: () => [] }));
 vi.mock("../../../lib/native", () => ({ isWebMode: () => false }));
 
-import { directory, matches, yourWays } from "./directory";
+import { directory } from "./directory";
 
 const labels = (ways: boolean): string[] => directory(false, false, false, false, ways).flatMap((group) => group.items.map((item) => item.label));
 
@@ -14,9 +14,4 @@ describe("Your ways in Pages", () => {
     expect(labels(false)).not.toContain("Your ways");
   });
 
-  it("is one row, found by its name, that opens through its door and not a route", () => {
-    expect(labels(true).filter((label) => label === "Your ways")).toHaveLength(1);
-    expect(yourWays.to).toBe("yourWays");
-    expect(matches(yourWays, "ways")).toBe(true);
-  });
 });

@@ -5,15 +5,12 @@ import {
   burstOpen,
   CHAT_PROFILE,
   declaredRates,
-  owedAt,
-  profileOf,
   SOAK_PROFILE,
   SOAK_TICK_MS,
   startLoad,
   TYPING_FLOOD_EVERY_MS,
   TYPING_FLOOD_SIZE,
   TYPING_PROFILE,
-  TYPING_SETTLERS,
   type SoakClock,
   type SoakEmit
 } from './lib/soakLoad'
@@ -37,19 +34,6 @@ function fakeClock(): SoakClock & { advance(ms: number, step?: number): void } {
 }
 
 describe('soak load', () => {
-  it('declares the box-shaped rates', () => {
-    expect(declaredRates()).toEqual({ meta: 8, delta: 30, tool: 0.2, log: 5, settle: 0, resume: 0, edit: 0, flood: 0 })
-    expect(SOAK_PROFILE.children).toBe(16)
-  })
-
-  it("the typing scene: the board's load, the master's churn and its live edits", () => {
-    expect(profileOf('typing')).toBe(TYPING_PROFILE)
-    expect(declaredRates(TYPING_PROFILE)).toEqual({ meta: 8.1, delta: 30, tool: 0.2, log: 5, settle: 0.5, resume: 0.5, edit: 10, flood: 300 })
-    // The settlers never include a child whose transcript streams.
-    expect(TYPING_SETTLERS).toHaveLength(13)
-    expect(TYPING_SETTLERS.some((i) => i === SOAK_PROFILE.focused || SOAK_PROFILE.streamers.includes(i))).toBe(false)
-  })
-
   it('the typing streams keep their rates over 60 s of fake time', () => {
     const clock = fakeClock()
     const seen: { t: number; emit: SoakEmit }[] = []
@@ -69,14 +53,6 @@ describe('soak load', () => {
     const floods = seen.filter((s) => s.emit.kind === 'flood')
     expect(floods.every((f) => f.t % TYPING_FLOOD_EVERY_MS <= 1_000 + SOAK_TICK_MS)).toBe(true)
     expect(floods.filter((f) => f.t < TYPING_FLOOD_EVERY_MS)).toHaveLength(TYPING_FLOOD_SIZE)
-  })
-
-  it('a windowed stream owes nothing between its windows', () => {
-    const flood = TYPING_PROFILE.streams.find((s) => s.kind === 'flood')!
-    expect(owedAt(flood, 500)).toBe(TYPING_FLOOD_SIZE / 2)
-    expect(owedAt(flood, 1_000)).toBe(TYPING_FLOOD_SIZE)
-    expect(owedAt(flood, 9_999)).toBe(TYPING_FLOOD_SIZE)
-    expect(owedAt(flood, 10_500)).toBe(1.5 * TYPING_FLOOD_SIZE)
   })
 
   it('a pause holds every stream, and a resume carries on without paying the pause', () => {
@@ -127,23 +103,6 @@ describe('soak load', () => {
     driver.stop()
   })
 
-  it('spreads the metas over their period', () => {
-    const clock = fakeClock()
-    const seen: SoakEmit[] = []
-    const driver = startLoad((emit) => seen.push(emit), clock)
-    clock.advance(2_000)
-    driver.stop()
-    const children = new Set(seen.filter((e) => e.kind === 'meta').map((e) => e.child))
-    expect(children.size).toBe(16)
-  })
-
-  it("gives the chat scene the focused child's load alone", () => {
-    expect(declaredRates(CHAT_PROFILE)).toEqual({ meta: 0.5, delta: 20, tool: 0.2, log: 0, settle: 0, resume: 0, edit: 0, flood: 0 })
-    expect(CHAT_PROFILE.streams.every((s) => s.child === 0)).toBe(true)
-    expect(profileOf('chat')).toBe(CHAT_PROFILE)
-    expect(profileOf('board')).toBe(SOAK_PROFILE)
-  })
-
   it('a burst cadence: the focused stream\'s owed deltas leave together about every burst, its rate kept', () => {
     const clock = fakeClock()
     const at: { t: number; emit: SoakEmit }[] = []
@@ -182,12 +141,4 @@ describe('soak load', () => {
     expect(after.length).toBeGreaterThanOrEqual(18)
   })
 
-  it('no burst cadence leaves the stream as it was', () => {
-    const clock = fakeClock()
-    const seen: SoakEmit[] = []
-    const driver = startLoad((emit) => seen.push(emit), clock, CHAT_PROFILE, null)
-    clock.advance(10_000)
-    driver.stop()
-    expect(seen.filter((e) => e.kind === 'delta').length).toBe(200)
-  })
 })

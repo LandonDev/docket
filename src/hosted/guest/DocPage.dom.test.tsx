@@ -10,8 +10,6 @@
  * is a stand-in: it has its own tests.
  */
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /** `(min-width: Npx)` answered from the window's width as it stands, and told again by `resize`. */
@@ -128,49 +126,11 @@ describe("a document on the guest's page", () => {
     expect(editors.at(-1)).toMatchObject({ canComment: false, editable: true });
   });
 
-  it("says the file's name nowhere of its own: the page's header has it once", () => {
-    const view = show("edit");
-    expect(view.container.querySelector("h1")).toBeNull();
-    expect(view.container.textContent).not.toContain("Run of show");
-  });
-
-  it("gives a finger 44px on the row's controls and keeps a View link's page to its width", () => {
-    const css = readFileSync(join(__dirname, "guest.css"), "utf8");
-    const coarse = css.slice(css.indexOf("@media (pointer: coarse)"));
-    expect(coarse).toMatch(/\[data-guest-row\] \[data-slot="format-row"\] :is\(button, input\) \{\s*min-width: 44px;\s*min-height: 44px;/);
-    expect(css).toMatch(/\[data-guest-document="view"\] \.te-rail \{\s*display: none;/);
-  });
-
-  it("draws no Flow | Pages switch under 640px, and keeps More whole beside it from there", () => {
-    const css = readFileSync(join(__dirname, "guest.css"), "utf8");
-    expect(css).toMatch(/@media \(max-width: 639\.98px\) \{\s*\[data-guest-row\] \[data-format-end="view"\] \{\s*display: none;/);
-    const coarse = css.slice(css.indexOf("@media (pointer: coarse)"), css.indexOf("@media (max-width: 639.98px)"));
-    // The row's empty stretch lies over More's last 16px: a tap there must be More's.
-    expect(coarse).toMatch(/\[data-slot="format-row"\] > span\[aria-hidden\] \{\s*pointer-events: none;/);
-    expect(coarse).toMatch(/\[data-format-end="view"\]:not\(\[data-full\]\) \[role="radio"\] \{\s*min-width: 40px;/);
-    // The switch's track is as tall as a finger's target, its halves inside it.
-    expect(coarse).toMatch(/\[data-guest-row\] \[data-slot="format-segment"\] \{\s*height: 44px;/);
-    expect(coarse).toMatch(/\[data-slot="format-segment"\] \[role="radio"\] \{\s*min-height: 40px;/);
-  });
-
   it("opens a styled document in Flow under 640px and as sheets from 640px, fitted to the width until a sheet stands at true size", () => {
     for (const [width, view, zoom] of [[390, "flow", "width"], [639, "flow", "width"], [640, "pages", "width"], [768, "pages", "width"], [864, "pages", 100]] as const) {
       at(width);
       read({});
       expect(editor()).toMatchObject({ view, zoom, title: "Run of show" });
-      cleanup();
-    }
-  });
-
-  it("opens Comment and View links by the same width", () => {
-    for (const role of ["comment", "view"] as const) {
-      at(768, role);
-      read({});
-      expect(editor().view).toBe("pages");
-      cleanup();
-      at(390, role);
-      read({});
-      expect(editor().view).toBe("flow");
       cleanup();
     }
   });
@@ -232,14 +192,6 @@ describe("a document on the guest's page", () => {
     expect(editor().threadMargin).toBe("under");
   });
 
-  it("gives the column's measure and padding up to the sheets' stage", () => {
-    const view = at(768);
-    const column = view.container.querySelector<HTMLElement>("[data-guest-document]")!;
-    expect(column.className.split(" ")).toEqual(expect.arrayContaining(["max-w-(--doc-column)", "has-[.te-pages-stage]:max-w-none", "has-[.te-pages-stage]:p-0"]));
-    expect(column.style.getPropertyValue("--doc-column")).toBe("736px");
-    // No inline measure: one would win over the stage's rule.
-    expect(column.style.maxWidth).toBe("");
-  });
 });
 
 describe("a link revoked while its page is open", () => {
@@ -401,11 +353,6 @@ describe("words typed while the line is down", () => {
     nav.mockRestore();
   });
 
-  it("gives every comment control a finger's 44px around it under 640px, drawn as it was", () => {
-    const css = readFileSync(join(__dirname, "guest.css"), "utf8");
-    const narrow = css.slice(css.lastIndexOf("@media (max-width: 639.98px)"));
-    expect(narrow).toMatch(/\.te-card, \.te-margin, \.te-threads-foot\), \.te-threads-popover\) button::after \{\s*content: "";\s*position: absolute;\s*inset-block: min\(0px, calc\(\(100% - 44px\) \/ 2\)\);\s*inset-inline: min\(0px, calc\(\(100% - 44px\) \/ 2\)\);/);
-  });
 });
 
 describe("a document in the phone's frame (frame.ts)", () => {

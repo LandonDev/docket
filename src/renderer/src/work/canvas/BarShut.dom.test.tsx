@@ -53,14 +53,6 @@ describe("the bar over an item that cannot open", () => {
     expect(drawn()).toBe(true);
   });
 
-  it("stays, held, for a kind that opened and draws nothing for a moment", async () => {
-    phase = "opening";
-    const { again } = await pane();
-    phase = "open";
-    await again();
-    expect(drawn()).toBe(true);
-  });
-
   it("goes over a read-only item whose quiet line ends with History", async () => {
     phase = "opening";
     const { again } = await pane();

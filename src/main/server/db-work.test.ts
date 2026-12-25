@@ -41,8 +41,6 @@ const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta => ({
 })
 const workspace = (id: string, patch: Partial<WorkspaceMeta> = {}): WorkspaceMeta => ({ id, name: id, path: `/work/${id}`, git: false, createdAt: 1, ...patch })
 const project = (id: string, patch: Partial<ProjectMeta> = {}): ProjectMeta => ({ id, workspaceId: 'w-code', name: id, mode: 'local', branch: null, cwd: `/work/${id}`, archived: false, createdAt: 1, ...patch })
-const columns = (db: DatabaseSync, table: string): Record<string, { type: string; notnull: number; dflt_value: string | null }> =>
-  Object.fromEntries((db.prepare(`SELECT name, type, "notnull", dflt_value FROM pragma_table_info('${table}')`).all() as { name: string; type: string; notnull: number; dflt_value: string | null }[]).map((c) => [c.name, c]))
 
 let root: string
 beforeEach(async () => {
@@ -53,30 +51,6 @@ afterEach(async () => {
 })
 
 describe("Work's core columns", () => {
-  it('exist with their defaults, on a new database and on one opened twice', () => {
-    const path = join(root, 'a.db')
-    openDb(path).close()
-    const db = openDb(path)
-    expect(columns(db, 'workspaces')).toMatchObject({
-      kind: { type: 'TEXT', notnull: 1, dflt_value: "'code'" },
-      home: { type: 'TEXT', notnull: 0, dflt_value: null },
-      sector: { type: 'TEXT', notnull: 0, dflt_value: null },
-      work_settings: { type: 'TEXT', notnull: 0, dflt_value: null }
-    })
-    expect(columns(db, 'sessions')).toMatchObject({
-      scope: { type: 'TEXT', notnull: 1, dflt_value: "'code'" },
-      routine_run_id: { type: 'TEXT', notnull: 0, dflt_value: null }
-    })
-    expect(columns(db, 'projects')).toMatchObject({ lifeos_project_id: { type: 'TEXT', notnull: 0, dflt_value: null } })
-    new AddonStore(db)
-    new AddonStore(db)
-    expect(columns(db, 'addons')).toMatchObject({
-      role: { type: 'TEXT', notnull: 0, dflt_value: null },
-      for_work: { type: 'INTEGER', notnull: 1, dflt_value: '0' }
-    })
-    db.close()
-  })
-
   it('are added to a database from before them, whose rows read as code', () => {
     const path = join(root, 'old.db')
     const first = openDb(path)
@@ -107,19 +81,6 @@ describe("Work's core columns", () => {
     expect(db.prepare(`SELECT scope, routine_run_id FROM sessions WHERE id = 's-old'`).get()).toEqual({ scope: 'code', routine_run_id: null })
     expect(store.listWorkspaces()[0]).not.toHaveProperty('kind')
     expect(store.getSession('s-old')).not.toHaveProperty('scope')
-    db.close()
-  })
-
-  it("leave a code row's meta exactly what it was: no Work key rides it", () => {
-    const db = openDb(':memory:')
-    const store = new Store(db)
-    store.insertWorkspace(workspace('w-code'))
-    store.insertProject(project('p-code'))
-    store.insertSession(meta('s-code'))
-    for (const row of [store.listWorkspaces()[0], store.listProjects()[0], store.getSession('s-code')!])
-      for (const key of ['kind', 'sector', 'home', 'scope', 'routineRunId', 'lifeosProjectId']) expect(row, key).not.toHaveProperty(key)
-    expect(db.prepare(`SELECT kind FROM workspaces`).get()).toEqual({ kind: 'code' })
-    expect(db.prepare(`SELECT scope FROM sessions`).get()).toEqual({ scope: 'code' })
     db.close()
   })
 

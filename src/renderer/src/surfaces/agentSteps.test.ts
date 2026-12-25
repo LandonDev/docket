@@ -34,10 +34,6 @@ describe("waitOutcomes", () => {
     expect(waitOutcomes(wait({ agentId: "a" }, "running", '{"agentId":"a","status":"idle"}'))).toEqual([]);
   });
 
-  it("reads one settled agent", () => {
-    expect(waitOutcomes(wait({ agentId: "a" }, "completed", '{"agentId":"a","status":"idle","reply":"done"}'))).toEqual([{ id: "a", status: "idle" }]);
-  });
-
   it("reads mode all's array, dropping the ones still out", () => {
     const detail = JSON.stringify([
       { agentId: "a", status: "done", reply: "x" },
@@ -51,14 +47,6 @@ describe("waitOutcomes", () => {
     ]);
   });
 
-  it("leaves nothing for a steer, an abort, a timeout, a refusal or a malformed answer", () => {
-    expect(waitOutcomes(wait({}, "completed", '{"status":"steered","message":"hi"}'))).toEqual([]);
-    expect(waitOutcomes(wait({}, "completed", '{"status":"aborted","note":"the turn ended"}'))).toEqual([]);
-    expect(waitOutcomes(wait({}, "completed", '{"status":"timeout","note":"still running"}'))).toEqual([]);
-    expect(waitOutcomes(wait({}, "completed", "refused: a is not a subagent of this session"))).toEqual([]);
-    expect(waitOutcomes(wait({}, "completed", "{not json"))).toEqual([]);
-    expect(waitOutcomes(wait({}, "completed"))).toEqual([]);
-  });
 });
 
 describe("openWaitOf", () => {

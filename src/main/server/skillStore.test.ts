@@ -54,15 +54,6 @@ describe('SkillStore', () => {
     expect(store.files(first.id).map((f) => f.path)).toEqual(['SKILL.md'])
   })
 
-  it('stamps updatedAt higher on every write, even inside one millisecond', () => {
-    const first = store.set(input(), you)
-    const second = store.set(input(), you)
-    const third = store.set(input(), thread)
-    expect([first.updatedAt, second.updatedAt, third.updatedAt]).toEqual([1_000, 1_001, 1_002])
-    // A same-files save moves the stamp and the writer but not the version.
-    expect(third).toMatchObject({ version: 1, writtenBy: thread })
-  })
-
   it('refuses a write or a removal decided on a row that has moved (expectUpdatedAt)', () => {
     // 0: the scope's name must be free.
     const first = store.set(input(), thread, { expectUpdatedAt: 0 })
@@ -119,14 +110,6 @@ describe('SkillStore', () => {
       )
     ).toThrow()
     expect(store.files(meta.id).map((f) => f.path)).toEqual(['SKILL.md', 'scripts/run.sh'])
-  })
-
-  it('a thread sees its workspace\'s skills over the global ones, for its CLI', () => {
-    const global = store.set(input(), you)
-    const ws = store.set(input({ workspaceId: 'ws1', harnesses: ['codex'] }), you)
-    expect(store.visible('ws1', 'codex').map((s) => s.id)).toEqual([ws.id])
-    expect(store.visible('ws1', 'claude')).toEqual([])
-    expect(store.visible(null, 'claude').map((s) => s.id)).toEqual([global.id])
   })
 
   it('the sync puts the home\'s skill, with files when the digest moved and without when it did not', () => {

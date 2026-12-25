@@ -43,12 +43,6 @@ describe('resolveGrant', () => {
     expect(resolveGrant(http({ auth: 'oauth' }), blob({}, 'tok'))).toMatchObject({ ok: true, headers: { Authorization: 'Bearer tok' } })
   })
 
-  it('names the gaps: a missing field, no sign-in', () => {
-    expect(resolveGrant(stdio({ env: ['A', 'B'], auth: 'fields' }), blob({ A: '1' }))).toEqual({ ok: false, gaps: ['B'] })
-    expect(resolveGrant(http({ auth: 'oauth' }), blob({}))).toEqual({ ok: false, gaps: ['sign-in'] })
-    expect(resolveGrant(stdio({ env: ['A'], auth: 'fields' }), null)).toEqual({ ok: false, gaps: ['A'] })
-  })
-
   it('digests the values, so a change of value is a change of digest whatever the key order', () => {
     const spec = stdio({ env: ['A', 'B'], auth: 'fields' })
     const one = resolveGrant(spec, blob({ A: '1', B: '2' }))

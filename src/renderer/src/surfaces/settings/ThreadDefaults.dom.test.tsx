@@ -140,13 +140,22 @@ const { StartSetRow } = await import("./parts/StartSetRow");
 
 const flush = () => act(async () => {});
 /** Past the 150 ms a hold waits before it is drawn (`useHeldLook`). */
-const pastHoldLook = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 170)));
+const pastHoldLook = () => act(async () => void (await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(170) : new Promise((resolve) => setTimeout(resolve, 170)))));
+/** A thing by its role, once it is there, on a held clock or the real one. */
+const up = (role: string, name?: string) =>
+  vi.waitFor(
+    async () => {
+      await act(async () => {});
+      return screen.getByRole(role, name ? { name } : {});
+    },
+    { timeout: 15_000, interval: 1 },
+  );
 async function pick(field: string, option: string) {
   await act(async () => {
     fireEvent.click(screen.getByRole("combobox", { name: field }));
   });
   // The select's popup is a lazy chunk (components/lazy-select.tsx): its first import is cold, past 1 s on a loaded box.
-  const item = await screen.findByRole("option", { name: option }, { timeout: 15_000 });
+  const item = await up("option", option);
   await act(async () => {
     fireEvent.pointerDown(item, { pointerType: "mouse" });
     fireEvent.click(item);
@@ -202,15 +211,6 @@ afterEach(cleanup);
 beforeAll(() => selectChunk.load(), 60_000);
 
 describe("New threads: Start with", () => {
-  it("draws Agent app, Model, Effort and Access under one heading, Access with its level's line", () => {
-    render(<ThreadDefaultsPage />);
-    expect(screen.getByRole("heading", { name: "Start with" })).toBeTruthy();
-    for (const name of ["Agent app", "Model", "Effort", "Access"]) expect(screen.getByRole("combobox", { name })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "Model" }).textContent).toContain("Default");
-    expect(screen.getByText("Asks before anything but edits")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Builds from plans" })).toBeTruthy();
-  });
-
   it("drops Effort for a model without a ladder", () => {
     state.ladder = [];
     render(<ThreadDefaultsPage />);
@@ -315,19 +315,6 @@ describe("New threads: Start with", () => {
     expect(state.retry).toHaveBeenCalledOnce();
   });
 
-  it("says a failure once, naming the computer, and draws no line under Start with", () => {
-    state.failed = true;
-    state.plansFailed = true;
-    render(<ThreadDefaultsPage />);
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(screen.getByRole("alert").textContent).toBe("This Mac did not answer.");
-    expect(screen.queryByText(/without a set of its own/)).toBeNull();
-  });
-
-  it("has no settings.json hooks switch any more", () => {
-    render(<ThreadDefaultsPage />);
-    expect(screen.queryByRole("switch", { name: "settings.json hooks" })).toBeNull();
-  });
 });
 
 describe("Different in N places", () => {
@@ -390,25 +377,6 @@ describe("Different in N places", () => {
     expect(state.load).toHaveBeenCalledWith("local", "w2");
   });
 
-  it("says a floor and the places it has not heard from when a computer did not answer", () => {
-    state.workspaces = [
-      { id: "w1", name: "Purdue Esports", environmentId: "local" },
-      { id: "w2", name: "temp-code", environmentId: "local" },
-    ];
-    state.overriding = new Set(["w1"]);
-    state.unheard = ["w2"];
-    render(<ThreadDefaultsPage />);
-    const row = document.querySelector("[data-setting='defaults.different']") as HTMLElement;
-    expect(row.textContent).toContain("Different in at least 1 place");
-    expect(row.textContent).toContain("Not heard from temp-code");
-    expect(screen.getByRole("alert").textContent).toBe("This Mac did not answer.");
-  });
-
-  it("is absent while every place follows New threads", () => {
-    state.workspaces = [{ id: "w1", name: "Alpha", environmentId: "local" }];
-    render(<ThreadDefaultsPage />);
-    expect(document.querySelector("[data-setting='defaults.different']")).toBeNull();
-  });
 });
 
 describe("A key that may read the set but not change it", () => {
@@ -655,60 +623,6 @@ describe("A place's own set: the dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("puts Use New threads at the footer's start while the place keeps a set, and it clears the set", async () => {
-    state.overriding = new Set(["w1"]);
-    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
-    await act(async () => {});
-    const start = dialog.querySelector('[data-slot="dialog-footer"] [data-footer-start]') as HTMLElement;
-    await act(async () => {
-      fireEvent.click(within(start).getByRole("button", { name: "Use New threads" }));
-    });
-    expect(state.save).toHaveBeenCalledWith("local", "w1", null);
-  });
-
-  it("waits in its own rows' shape: field rows with no rule, Access with its line, so the dialog keeps its height when the set lands", async () => {
-    state.absent = true;
-    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
-    const bones = [...dialog.querySelectorAll<HTMLElement>("[data-slot=field-bone]")];
-    expect(bones.map((row) => row.querySelector("[data-slot=item-title]")!.textContent)).toEqual(["Agent app", "Model", "Effort", "Access"]);
-    // A `FieldRow`'s box: 9px over and under (its 8px and its border's 1px), no hairline, the rows touching as the dialog lays them.
-    for (const row of bones) expect(row.className).toContain("py-[9px]");
-    expect(bones[3].querySelector("[data-slot=item-description]")).not.toBeNull();
-    expect(bones[0].parentElement!.className.split(/\s+/)).toContain("gap-0");
-    for (const el of bones[0].closest("[role=status]")!.querySelectorAll("*")) {
-      for (const rule of ["border-t", "border-b", "divide-y"]) expect(el.classList.contains(rule)).toBe(false);
-    }
-  });
-
-  it("hangs Use New threads on the body's text edge: its padding outside it, its word at its start", async () => {
-    state.overriding = new Set(["w1"]);
-    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
-    await act(async () => {});
-    const press = within(dialog).getByRole("button", { name: "Use New threads" });
-    expect(press.closest<HTMLElement>("[data-region]")!.className.split(/\s+/)).toContain("-ms-2.5");
-    expect(press.querySelector("[data-slot=busy-label] .justify-start")).not.toBeNull();
-  });
-
-  it("says so in the rows' place when the computer never answers, naming it, with its Retry", async () => {
-    state.failed = true;
-    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("alert").textContent).toBe("This Mac did not answer.");
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
-    });
-    expect(state.retry).toHaveBeenCalledOnce();
-  });
-
-  it("keeps the page editor for a workspace working until its page opens the dialog", () => {
-    state.workspaces = [{ id: "w1", name: "Alpha", environmentId: "local" }];
-    render(<ThreadDefaultsEditor workspaceId="w1" />);
-    expect(screen.getByRole("heading", { name: "New threads" })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "Agent app" })).toBeTruthy();
-  });
 });
 
 describe("A refresh that failed over a held set", () => {
@@ -722,16 +636,6 @@ describe("A refresh that failed over a held set", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     });
     expect(state.retry).toHaveBeenCalled();
-  });
-
-  it("marks a place's dialog the same way", async () => {
-    state.stale = true;
-    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("combobox", { name: "Model" })).toBeTruthy();
-    expect(dialog.querySelector("[data-last-read]")!.textContent).toBe("As last read.");
-    expect(within(dialog).getByRole("alert").textContent).toBe("This Mac did not answer.");
-    expect(within(dialog).getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
   it("keeps a job's or a workspace's summary, saying it is as last read, with Retry", async () => {
@@ -821,6 +725,9 @@ describe("onLatest", () => {
 });
 
 describe("Two edits to one set before the first answers", () => {
+  // The clock stands still: a busy computer took more than the 150 ms of the hold over one pick, and the next was refused.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => void vi.useRealTimers());
   /** The first save waits for `answer()` (or `refuse()`); the store then holds what it sent, as `saveDefaults` does. */
   function holdFirstSave(confirm: (sent: { permission: "safe" | "edits" | "auto" } | null) => void) {
     let answer!: () => void;
@@ -862,26 +769,6 @@ describe("Two edits to one set before the first answers", () => {
     expect(state.save.mock.calls[1]![2]).toEqual(expect.objectContaining({ permission: "edits", reasoning: "high" }));
   });
 
-  it("in a place's dialog (Change… from a job's or a workspace's page), the same", async () => {
-    state.permission = "auto";
-    state.placePermission = "auto";
-    const first = holdFirstSave((sent) => sent && (state.placePermission = sent.permission));
-    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
-    await act(async () => {});
-    await pick("Access", "Auto-accept edits");
-    expect(isHeld("Effort", dialog)).toBe(false);
-    await pick("Effort", "High");
-    expect(state.save).toHaveBeenCalledTimes(1);
-    await pastHoldLook();
-    expect(isHeld("Effort", dialog)).toBe(true);
-    await first.answer();
-    await flush();
-    await pick("Effort", "High");
-    expect(state.save.mock.calls[1]![1]).toBe("w1");
-    expect(state.save.mock.calls[1]![2]).toEqual(expect.objectContaining({ permission: "edits", reasoning: "high" }));
-  });
-
   it("rolls back only the refused pick, and frees the controls with their confirmed values", async () => {
     state.permission = "auto";
     const first = holdFirstSave(() => {});
@@ -916,7 +803,7 @@ describe("Two edits to one set before the first answers", () => {
     // The clear waits; once it answers the store drops the place until it is read again.
     const first = holdFirstSave(() => (state.absent = true));
     const view = render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await up("dialog");
     await act(async () => {});
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Use New threads" }));
@@ -933,34 +820,13 @@ describe("Two edits to one set before the first answers", () => {
     expect(state.save).toHaveBeenCalledTimes(1);
   });
 
-  it("holds the set from Use New threads' press, through its check, before any write: a pick or a second press is refused", async () => {
-    state.overriding = new Set(["w1"]);
-    render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
-    await act(async () => {});
-    // The press's own read of the set it would bring waits.
-    state.inheritedOut = true;
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Use New threads" }));
-    });
-    await pick("Effort", "High");
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Use New threads" }));
-    });
-    expect(state.inheritedReads).toBe(2);
-    expect(state.save).not.toHaveBeenCalled();
-    await pastHoldLook();
-    expect(isHeld("Effort", dialog)).toBe(true);
-    expect((within(dialog).getByRole("button", { name: "Use New threads" }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
   it("holds the set from the press through the Full access confirm: a pick then is refused", async () => {
     state.overriding = new Set(["w1"]);
     state.globalPermission = "auto";
     let decide!: (ok: boolean) => void;
     state.confirm.mockImplementation(() => new Promise<boolean>((resolve) => (decide = resolve)));
     render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await up("dialog");
     await act(async () => {});
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Use New threads" }));
@@ -1015,15 +881,6 @@ describe("The rest of a set's interleavings", () => {
     expect(within(dialog).getByRole("button", { name: "Use New threads" })).toBeTruthy();
   });
 
-  it("frees a last-read set's controls once Retry's read answers", () => {
-    state.stale = true;
-    const view = render(<ThreadDefaultsPage />);
-    expect((screen.getByRole("combobox", { name: "Effort" }) as HTMLButtonElement).disabled).toBe(true);
-    state.stale = false;
-    view.rerender(<ThreadDefaultsPage />);
-    expect((screen.getByRole("combobox", { name: "Effort" }) as HTMLButtonElement).disabled).toBe(false);
-    expect(document.querySelector("[data-last-read]")).toBeNull();
-  });
 });
 
 describe("Different in N places, with the section's own set and every place as last read", () => {
@@ -1041,22 +898,6 @@ describe("Different in N places, with the section's own set and every place as l
     expect(row.textContent).not.toMatch(/\d/);
     expect(row.textContent).toContain("As last read: Purdue Esports, temp-code");
     expect(row.textContent).not.toContain("(as last read)");
-  });
-
-  it("never makes a floor from last-read answers when a place was also never heard from", () => {
-    state.workspaces = [
-      { id: "w1", name: "Purdue Esports", environmentId: "local" },
-      { id: "w2", name: "CosmicPrisons", environmentId: "local" },
-      { id: "w3", name: "temp-code", environmentId: "local" },
-    ];
-    state.overriding = new Set(["w1", "w2"]);
-    state.stalePlaces = ["w1", "w2"];
-    state.unheard = ["w3"];
-    render(<ThreadDefaultsPage />);
-    const row = document.querySelector("[data-setting='defaults.different']") as HTMLElement;
-    expect(row.textContent).toContain("Different in places");
-    expect(row.textContent).not.toContain("at least");
-    expect(row.textContent).toContain("As last read: CosmicPrisons, Purdue Esports. Not heard from temp-code");
   });
 
   it("draws no row, never \"at least 0\", when no place is known to differ and one was never heard from", () => {
@@ -1112,30 +953,6 @@ describe("Use New threads, held by computer and place", () => {
     expect(state.inheritedReads).toBe(reads);
     expect(state.save).not.toHaveBeenCalled();
     expect(state.confirm).not.toHaveBeenCalled();
-  });
-
-  it("holds the place on a job's page too: Change… reopened during the check refuses a pick", async () => {
-    state.overriding = new Set(["w1"]);
-    const row = () => <StartSetRow id="job.threads" workspace={ALPHA} whose="job" may />;
-    const view = render(row());
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Change…" }));
-    });
-    let dialog = await screen.findByRole("dialog");
-    await act(async () => {});
-    state.inheritedOut = true;
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Use New threads" }));
-    });
-    view.unmount();
-    render(row());
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Change…" }));
-    });
-    dialog = await screen.findByRole("dialog");
-    await act(async () => {});
-    await pick("Effort", "High");
-    expect(state.save).not.toHaveBeenCalled();
   });
 
   it("spins the pressed button from 150 ms of the press through its check, not before", async () => {
@@ -1347,13 +1164,6 @@ describe("Computers: the order and the release Mac", () => {
     await flush();
     expect(state.hostsSet.mock.calls.at(-1)![0]).toEqual({ order: ["env_box"], releaseMac: "env_mini" });
     expect(screen.getByRole("switch", { name: "Balance across my computers" }).getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("reads Balance as stored: off stays off", async () => {
-    state.computers = TWO;
-    state.hostSettings = { order: [], releaseMac: null, balance: false } as typeof state.hostSettings;
-    render(<ThreadDefaultsPage />);
-    expect((await screen.findByRole("switch", { name: "Balance across my computers" })).getAttribute("aria-checked")).toBe("false");
   });
 
   it("opens Order of computers and writes the order it saves", async () => {

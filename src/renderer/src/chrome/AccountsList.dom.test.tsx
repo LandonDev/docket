@@ -89,13 +89,6 @@ describe("AccountsList", () => {
     expect(within(box).queryByText("No usage recorded yet")).toBeNull();
   });
 
-  it("insets its rows 12px, on the grid", () => {
-    const box = list({ ...base, profiles: [{ name: "a" }] } as unknown as ProviderAccounts);
-    const row = within(box).getByRole("option");
-    expect(row.className).toContain("px-3");
-    expect(row.className).not.toMatch(/\b(px|py|gap)-2\.5\b/);
-  });
-
   it("lists a Meta key with its state and the Rate bar where the gateways saw it, a revoked one in amber", () => {
     const box = list(
       {

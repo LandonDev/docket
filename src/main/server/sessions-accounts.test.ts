@@ -6,6 +6,7 @@ import type { AgentEvent } from '@shared/events'
 import { openDb, Store } from './db'
 import { REFRESH_SLICE, SessionRegistry, type AccountRouter } from './sessions'
 import type { DriverCtx } from './drivers/types'
+import { movedClock } from './testClock'
 
 /**
  * The account re-pick by changed set (plan S6, F31): a window reset on one
@@ -42,7 +43,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 /** A router whose pick for an unassigned thread is `best`, keeping an assigned one where it is. */
 const router = (best: string): AccountRouter => ({
   routeFor: (meta, pin, opts) => {

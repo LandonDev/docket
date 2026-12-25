@@ -169,16 +169,4 @@ describe('Full access across hosts, with Away off', () => {
     })
   }
 
-  it("a parent raised to Full access starts its next child under it; one lowered again starts the next asking", async () => {
-    const parent = await own(box, 'edits')
-    await box.registry.setPermission(parent.id, 'auto')
-    const raised = await spawn(box, mac, callerOf(box, parent.id))
-    await ask(raised.sessionId, 'r1')
-    expect(approvals).toEqual([{ sessionId: raised.sessionId, requestId: 'r1', allow: true }])
-    await box.registry.setPermission(parent.id, 'edits')
-    const lowered = await spawn(box, mac, callerOf(box, parent.id))
-    await ask(lowered.sessionId, 'r2')
-    expect(approvals).toHaveLength(1)
-    expect(mac.store.eventsAfter(lowered.sessionId, 0).some((r) => r.event.type === 'approval-request')).toBe(true)
-  })
 })

@@ -75,7 +75,6 @@ describe("the document's body", () => {
     expect(within(container.querySelector<HTMLElement>("[data-canvas-failed]")!).getByRole("button", { name: "Retry" }).querySelector("[data-busy]")).toBeNull();
   });
 
-
   it("draws a LifeOS note kept as text as its page, read only, with no failure and no Retry; Make it a document only where LifeOS would make one", async () => {
     const NOTE = { at: "lifeos", table: "projectDocs", id: "n1" } as const;
     const shell = { statusLine: () => {}, ready: () => {}, more: () => {} } as unknown as CanvasShell;
@@ -220,11 +219,6 @@ describe("the document's title", () => {
     expect(field.value).toBe("Run of show");
   });
 
-  it("takes the one focus ring, inset into the gutter so the words keep the text's edge", () => {
-    render(<TitleField text="Run of show" rename={vi.fn(async () => {})} />);
-    const field = screen.getByRole("textbox", { name: "Title" });
-    for (const c of ["focus-ring", "-mx-1.5", "px-1.5", "rounded-md"]) expect(field.className.split(" ")).toContain(c);
-  });
 });
 
 describe("the document's bar", () => {

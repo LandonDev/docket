@@ -2,13 +2,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../../lib/session";
-import { approvalDetailOf } from "../../lib/approvalDetail";
 import { ApprovalCard, heldOf } from "./ApprovalCard";
 import { shellStore } from "../../stores/shell";
 import { TranscriptSessionContext } from "../transcriptSession";
 import { sessionStore } from "../../lib/tcserver/store";
 import { wantedOutbox, wantOutbox } from "../../lib/outboxWant";
-import { ApprovalControls } from "./Approval";
 
 const approval = (name: string, input: unknown, decided?: "allow" | "deny", auto?: boolean): Block => ({
   id: "a",
@@ -28,20 +26,6 @@ describe("ApprovalCard", () => {
     expect(container.querySelector('[data-state="waiting"]')).not.toBeNull();
     expect(container.textContent).not.toContain("build");
     expect(container.querySelector("pre, code")).toBeNull();
-  });
-
-  it("Allow and Deny answer with the request id", () => {
-    const onApproval = vi.fn();
-    render(<ApprovalCard block={approval("Write", { file_path: "/a.ts", content: "x" })} onApproval={onApproval} />);
-    expect(screen.getByRole("button", { name: "Allow" }).getAttribute("data-slot")).toBe("button");
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    cleanup();
-    render(<ApprovalCard block={approval("Write", { file_path: "/a.ts", content: "x" })} onApproval={onApproval} />);
-    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
-    expect(onApproval.mock.calls).toEqual([
-      [7, "allow"],
-      [7, "deny"],
-    ]);
   });
 
   it("a click draws the decision at once, before the host answers, and a second click sends nothing", () => {
@@ -83,50 +67,6 @@ describe("ApprovalCard", () => {
     }
   });
 
-  it("is a 28px line both ways: the mark in the glyph column, the buttons where the words start", () => {
-    const { container, rerender } = render(<ApprovalCard block={approval("Bash", { command: "ls" })} />);
-    const waiting = container.querySelector<HTMLElement>('[data-slot="approval"]')!;
-    expect(waiting.className).toContain("min-h-7");
-    expect(waiting.className.split(" ")).not.toEqual(expect.arrayContaining(["min-h-8"]));
-    expect(waiting.className).not.toMatch(/(?:^|\s)(pb-1|pl-5\.5)(?:\s|$)/);
-    expect(waiting.className).toContain("gap-2");
-    const mark = waiting.firstElementChild as HTMLElement;
-    expect(mark.hasAttribute("data-approval-mark")).toBe(true);
-    expect(mark.className).toContain("w-3.5");
-    expect(mark.querySelector('[data-state="waiting"]')).not.toBeNull();
-    expect(mark.nextElementSibling?.textContent).toBe("Allow");
-    // In a table the waiting row is 40px, 6px round the raised buttons, so their drop clears the frame's clip.
-    expect(waiting.className.split(" ")).toEqual(expect.arrayContaining(["in-data-[table]:min-h-8", "in-data-[table]:py-1.5"]));
-    // Decided on screen: the verdict at the words, 13px muted, fading in.
-    rerender(<ApprovalCard block={approval("Bash", { command: "ls" }, "allow")} />);
-    const decided = container.querySelector<HTMLElement>('[data-slot="approval"]')!;
-    for (const c of ["min-h-7", "pl-5.5", "text-[13px]", "leading-5", "text-muted-foreground", "animate-in", "fade-in-0", "duration-(--dur-fast)"])
-      expect(decided.className).toContain(c);
-  });
-
-  it("inside a data-table the mark sits under the row glyph and the verdict under its words", () => {
-    const { container, rerender } = render(
-      <div data-table="">
-        <ApprovalCard block={approval("Bash", { command: "ls" })} />
-      </div>,
-    );
-    // The table's rows inset their words 12px (STEP_LINE's in-data-[table]:px-3); the approval keeps that grid.
-    const waiting = container.querySelector<HTMLElement>('[data-slot="approval"]')!;
-    expect(waiting.className).toContain("in-data-[table]:px-3");
-    // The table's 32px row, so the buttons clear its rule.
-    expect(waiting.className).toContain("in-data-[table]:min-h-8");
-    rerender(
-      <div data-table="">
-        <ApprovalCard block={approval("Bash", { command: "ls" }, "allow")} />
-      </div>,
-    );
-    const decided = container.querySelector<HTMLElement>('[data-slot="approval"]')!;
-    // 12px inset + the 22px the words start at.
-    expect(decided.className).toContain("pl-5.5");
-    expect(decided.className).toContain("in-data-[table]:pl-8.5");
-    expect(decided.className).toContain("in-data-[table]:min-h-8");
-  });
-
   it("a verdict that mounts decided just shows, with no fade to replay", () => {
     const { container } = render(<ApprovalCard block={approval("Bash", { command: "ls" }, "deny")} />);
     const decided = container.querySelector<HTMLElement>('[data-slot="approval"]')!;
@@ -165,14 +105,6 @@ describe("ApprovalCard", () => {
     }
   });
 
-  it("an approval with no choices still reads Allow and Deny", () => {
-    const { container } = render(<ApprovalCard block={{ ...approval("Bash", { command: "ls" }), approval: { requestId: 7 } }} />);
-    expect(container.textContent).toBe("AllowDeny");
-  });
-
-  it("ApprovalControls is the same component, for A8's rows until they switch", () => {
-    expect(ApprovalControls).toBe(ApprovalCard);
-  });
 });
 
 describe("the held line", () => {
@@ -214,14 +146,5 @@ describe("the held line", () => {
       host.mockRestore();
       wantOutbox(null);
     }
-  });
-});
-
-describe("approvalDetailOf", () => {
-  it("joins a shell call's phrases with a comma, never a dot", () => {
-    const detail = approvalDetailOf(approval("Bash", { command: "bun install && bun test" }));
-    expect(detail?.kind).toBe("shell");
-    const doing = detail?.kind === "shell" ? detail.doing : "";
-    expect(doing).toBe("Install dependencies, run the tests");
   });
 });

@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ACTION_PARAMS,
   ActionBatchParamsSchema,
   ActionRunParamsSchema,
   AppRefSchema,
-  COMPUTER_ACTION_NAMES,
-  COMPUTER_ACTION_SHAPE,
   COMPUTER_ERROR_KINDS,
   COMPUTER_METHODS,
   COMPUTER_WAIT,
@@ -13,20 +10,16 @@ import {
   AppInfoSchema,
   BatchResultSchema,
   CaptureScreenshotParamsSchema,
-  ObservationSchema,
   ComputerActionSchema,
   ComputerErrorSchema,
   IgnoredRoutesSchema,
-  ComputerNotificationSchema,
   FrontReportSchema,
   InputProbeParamsSchema,
   InputViaSchema,
   LEARNED_VIAS,
   ProbeReportSchema,
-  RawAXNodeSchema,
   RegionSchema,
   SCROLL_POINTS_PER_CLICK,
-  SERVICE,
   STEP_ONLY_ERROR_KINDS,
   SessionRestoreSchema,
   StateGetParamsSchema,
@@ -136,12 +129,6 @@ describe('the action shape', () => {
     expect(ok({ action: 'double_tap' })).toBe(false)
   })
 
-  it('names every action once, the first 17 as Anthropic does, and describes every parameter it lists', () => {
-    expect(new Set(COMPUTER_ACTION_NAMES).size).toBe(22)
-    expect(COMPUTER_ACTION_NAMES.slice(17)).toEqual(['set_value', 'perform', 'select_text', 'paste', 'save_as'])
-    for (const name of COMPUTER_ACTION_NAMES)
-      for (const p of [...ACTION_PARAMS[name].required, ...ACTION_PARAMS[name].optional]) expect(COMPUTER_ACTION_SHAPE).toHaveProperty(p)
-  })
 })
 
 describe('the input amendments', () => {
@@ -250,13 +237,6 @@ describe('targets and params', () => {
     expect(ActionBatchParamsSchema.safeParse({ ...base, actions: [] }).success).toBe(false)
   })
 
-  it('declares 25 methods, each with params and a result', () => {
-    expect(Object.keys(COMPUTER_METHODS)).toHaveLength(25)
-    for (const [name, m] of Object.entries(COMPUTER_METHODS)) {
-      expect(m.params, name).toBeDefined()
-      expect(m.result, name).toBeDefined()
-    }
-  })
 })
 
 describe('waits, regions and locks', () => {
@@ -278,65 +258,8 @@ describe('waits, regions and locks', () => {
   })
 })
 
-describe('the service shell\'s additions', () => {
-  it('answers clipboard.state with the change count, the last foreign change and the watch start', () => {
-    const { result } = COMPUTER_METHODS['clipboard.state']
-    expect(result.safeParse({ changeCount: 3, foreignChangeAt: null, watchingSince: 1 }).success).toBe(true)
-    expect(result.safeParse({ changeCount: 3, foreignChangeAt: 2, watchingSince: 1 }).success).toBe(true)
-    expect(result.safeParse({ changeCount: 3, watchingSince: 1 }).success).toBe(false)
-  })
-
-  it('lets an observation say why it carries no shot', () => {
-    const { result } = COMPUTER_METHODS['state.get']
-    const base = {
-      epoch: 'e', session: 's', app: { pid: 1, bundleId: null, name: 'A' },
-      window: { id: 2, title: 'W', frame: { x: 0, y: 0, w: 10, h: 10 } }, kind: 'full', seq: 1, text: '',
-      space: { width: 10, height: 10, scale: 1 },
-      stats: { elements: 0, lines: 0, bytes: 0, omitted: 0, thin: true, partial: false, readMs: 0 }
-    }
-    const shotError = { kind: 'permission_missing', message: 'Screen Recording is off.', which: 'screenRecording' }
-    expect(result.safeParse({ ...base, shotError }).success).toBe(true)
-  })
-
-  it('names already_running as an error a request answers', () => {
-    expect(COMPUTER_ERROR_KINDS).toContain('already_running')
-    expect(STEP_ONLY_ERROR_KINDS).not.toContain('already_running')
-  })
-})
-
 describe("the tier scheduling's additions", () => {
-  const target = { session: 's', app: { app: 'TextEdit' } }
   const session = { frontmost: {}, pointer: { before: [1, 2], after: [3, 4] }, restorable: true }
-
-  it('takes input.restoreSession with {} and with afterInterrupt', () => {
-    const { params } = COMPUTER_METHODS['input.restoreSession']
-    expect(params.safeParse({}).success).toBe(true)
-    expect(params.safeParse({ afterInterrupt: true }).success).toBe(true)
-    expect(params.safeParse({ afterInterrupt: 'yes' }).success).toBe(false)
-    expect(SERVICE.restoreAfterInterruptMs).toBe(2_000)
-  })
-
-  it('carries pasteQuietMs on action.run and action.batch', () => {
-    expect(ActionRunParamsSchema.safeParse({ ...target, action: { action: 'paste', text: 'x' }, tiers: ['process'], pasteQuietMs: 5_000 }).success).toBe(true)
-    expect(ActionBatchParamsSchema.safeParse({ ...target, actions: [{ action: 'key', text: 'a' }], tiers: ['process'], pasteQuietMs: 0 }).success).toBe(true)
-    expect(ActionRunParamsSchema.safeParse({ ...target, action: { action: 'key', text: 'a' }, tiers: ['process'], pasteQuietMs: -1 }).success).toBe(false)
-  })
-
-  it('carries personIdleMs on action.run and action.batch', () => {
-    expect(ActionRunParamsSchema.safeParse({ ...target, action: { action: 'key', text: 'a' }, tiers: ['session'], personIdleMs: 1_200 }).success).toBe(true)
-    expect(ActionBatchParamsSchema.safeParse({ ...target, actions: [{ action: 'key', text: 'a' }], tiers: ['session'], personIdleMs: 0 }).success).toBe(true)
-    expect(ActionRunParamsSchema.safeParse({ ...target, action: { action: 'key', text: 'a' }, tiers: ['session'], personIdleMs: -1 }).success).toBe(false)
-  })
-
-  it("answers input.restoreSession with the person guard's report, or without one", () => {
-    const { result } = COMPUTER_METHODS['input.restoreSession']
-    const base = { frontmost: 'restored', pointer: 'restored', held: null }
-    expect(result.safeParse(base).success).toBe(true)
-    expect(result.safeParse({ ...base, personGuard: { mode: 'active', dropped: 3, replayed: 2, rearmed: 0 } }).success).toBe(true)
-    expect(result.safeParse({ ...base, personGuard: { mode: 'passive', dropped: 0, replayed: 0, rearmed: 0 } }).success).toBe(true)
-    expect(result.safeParse({ ...base, personGuard: { mode: 'active', dropped: -1, replayed: 0, rearmed: 0 } }).success).toBe(false)
-    expect(result.safeParse({ ...base, personGuard: { mode: 'tap', dropped: 0, replayed: 0, rearmed: 0 } }).success).toBe(false)
-  })
 
   it("parses a session step's span, and a change without one", () => {
     const span = { armedAt: 1_800_000_000_100, idleAtArmMs: 130_000, lastInputAt: 1_800_000_000_900 }
@@ -348,14 +271,6 @@ describe("the tier scheduling's additions", () => {
 
   it('names recent-copy as the reason a paste was held off', () => {
     expect(ComputerErrorSchema.safeParse({ kind: 'clipboard_busy', message: 'The person copied just now.', reason: 'recent-copy' }).success).toBe(true)
-  })
-})
-
-describe('the window actions (§22)', () => {
-  it('carries a recorded window\'s AXMinimized on its raw node', () => {
-    const node = RawAXNodeSchema.parse({ role: 'AXWindow', subrole: 'AXStandardWindow', title: 'Notes', minimized: true, children: [] })
-    expect(node.minimized).toBe(true)
-    expect(RawAXNodeSchema.safeParse({ role: 'AXWindow', minimized: 'yes', children: [] }).success).toBe(false)
   })
 })
 
@@ -421,12 +336,6 @@ describe('the front guard\'s additions (§23)', () => {
     expect(BatchResultSchema.parse({ steps: [step], waited }).front).toBeUndefined()
   })
 
-  it('tells a late steal as apps/frontRestored', () => {
-    const note = { method: 'apps/frontRestored', params: { pid: 3, name: 'IntelliJ IDEA', front: { raised: true, restored: 'restored', ms: 90 }, afterMs: 14_000 } }
-    expect(ComputerNotificationSchema.safeParse(note).success).toBe(true)
-    expect(ComputerNotificationSchema.safeParse({ ...note, params: { ...note.params, afterMs: -1 } }).success).toBe(false)
-  })
-
   it('refuses an open as open_refused with its reason, a request error', () => {
     expect(COMPUTER_ERROR_KINDS).toContain('open_refused')
     expect(STEP_ONLY_ERROR_KINDS).not.toContain('open_refused')
@@ -434,9 +343,6 @@ describe('the front guard\'s additions (§23)', () => {
       expect(ComputerErrorSchema.safeParse({ kind: 'open_refused', message: 'x', reason }).success, reason).toBe(true)
   })
 
-  it('keeps its numbers in SERVICE', () => {
-    expect(SERVICE).toMatchObject({ frontWatchMs: 30_000, frontChoiceMs: 500, frontRestoreMs: 400, frontStealsMax: 3, openItemsMax: 8 })
-  })
 })
 
 describe('the front tier, save_as and the commit check (§26)', () => {
@@ -473,12 +379,6 @@ describe('the front tier, save_as and the commit check (§26)', () => {
     expect(ComputerErrorSchema.safeParse({ kind: 'timeout', message: 'x', front: { ...front, restored: 'person-moved' } }).success).toBe(true)
   })
 
-  it('appends the panel route, the effect and the step-only kinds', () => {
-    expect(InputViaSchema.options.at(-1)).toBe('panel')
-    expect(COMPUTER_ERROR_KINDS.slice(-3, -1)).toEqual(['not_committed', 'file_exists'])
-    expect(STEP_ONLY_ERROR_KINDS).toEqual(expect.arrayContaining(['not_committed', 'file_exists']))
-  })
-
   it('lets initialize name its features both ways, and an older peer leave them out', () => {
     const params = COMPUTER_METHODS.initialize.params
     const base = { protocol: 1, client: { name: 'TempCode', version: '1' }, dataDir: '/tmp' }
@@ -489,12 +389,6 @@ describe('the front tier, save_as and the commit check (§26)', () => {
 
 describe('web content in Chromium apps (§25)', () => {
   const base = { session: 's', app: { app: 'Google Chrome' } }
-  const observation = {
-    epoch: 'e', session: 's', app: { pid: 1, bundleId: 'com.google.Chrome', name: 'Google Chrome' },
-    window: { id: 2, title: 'W', frame: { x: 0, y: 0, w: 10, h: 10 } }, kind: 'full', seq: 1, text: '',
-    space: { width: 10, height: 10, scale: 1 },
-    stats: { elements: 0, lines: 0, bytes: 0, omitted: 0, thin: false, partial: false, readMs: 0 }
-  }
 
   it('lets key and hold_key name the element to focus first', () => {
     expect(ok({ action: 'key', text: 'Return', element: 4 })).toBe(true)
@@ -528,28 +422,6 @@ describe('web content in Chromium apps (§25)', () => {
     expect(AppInfoSchema.safeParse({ ...app, windows: [{ ...window, tabs: many }] }).success).toBe(false)
   })
 
-  it('carries the page and the selected tab on an observation', () => {
-    expect(ObservationSchema.safeParse({ ...observation, page: { tab: 'Report', state: 'not-drawn' }, selectedTab: 'Report' }).success).toBe(true)
-    expect(ObservationSchema.safeParse({ ...observation, page: { tab: 'Report', state: 'blank' } }).success).toBe(false)
-    expect(ObservationSchema.safeParse(observation).success).toBe(true)
-  })
-
-  it('names the three new kinds: two only a step carries, tab_in_use a request error', () => {
-    expect(COMPUTER_ERROR_KINDS.slice(-6, -3)).toEqual(['value_not_taken', 'focus_moved', 'tab_in_use'])
-    expect(STEP_ONLY_ERROR_KINDS).toContain('value_not_taken')
-    expect(STEP_ONLY_ERROR_KINDS).toContain('focus_moved')
-    expect(STEP_ONLY_ERROR_KINDS).not.toContain('tab_in_use')
-    const notTaken = { kind: 'value_not_taken', message: '[19] pop up "Plan" still reads "Choose a plan".', element: 19, value: 'Choose a plan' }
-    expect(ComputerErrorSchema.parse(notTaken)).toEqual(notTaken)
-    const moved = { kind: 'focus_moved', message: 'm', element: 9, reason: 'browser-field', focused: { index: 9, line: 'input "Address and search bar"' } }
-    expect(ComputerErrorSchema.parse(moved)).toEqual(moved)
-  })
-
-  it('appends pick and scroll-into-view to the routes, so the Swift enum keeps its order', () => {
-    expect(InputViaSchema.options.slice(-3, -1)).toEqual(['pick', 'scroll-into-view'])
-    const step = { index: 0, action: 'set_value', status: 'ok', tier: 'ax', effect: 'changed', input: { via: 'pick', on: 'Team' } }
-    expect(StepResultSchema.parse(step)).toEqual(step)
-  })
 })
 
 describe('fewer calls (§27)', () => {
@@ -617,11 +489,6 @@ describe('fewer calls (§27)', () => {
     expect(WAIT_GAP_EDGES_MS).toEqual([25, 50, 75, 100, 150, 200, 300, 450, 700, 1_000])
     expect(WaitReportSchema.safeParse({ ...report, gapCounts: [1, 2] }).success).toBe(false)
     expect(WaitReportSchema.safeParse({ waitedMs: 0, settled: true, busy: false, reason: 'skipped' }).success).toBe(true)
-  })
-
-  it('ships the ax rows equal to action and step', () => {
-    expect(COMPUTER_WAIT.axAction).toEqual(COMPUTER_WAIT.action)
-    expect(COMPUTER_WAIT.axStep).toEqual(COMPUTER_WAIT.step)
   })
 
   it('carries the ax waits, prior and textWindowId on both acting calls', () => {

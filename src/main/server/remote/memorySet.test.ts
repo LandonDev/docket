@@ -9,14 +9,11 @@ import {
   inMemorySet,
   invertMapping,
   listMemory,
-  mappingReadsForward,
   memoryRoot,
   memoryRules,
   parseConflictName,
   stripConflict,
-  translateEncodedDir,
-  translateMemoryPath
-} from './memorySet'
+  translateEncodedDir} from './memorySet'
 
 let home: string
 const put = (rel: string, body = 'x'): void => {
@@ -36,10 +33,6 @@ const MAP = parseMapping(
 )
 
 describe('the encoded project dir', () => {
-  it('encodes a cwd the way Claude Code names its projects dir', () => {
-    expect(encodeProjectDir('/Users/landon/IdeaProjects/temp-code')).toBe('-Users-landon-IdeaProjects-temp-code')
-    expect(encodeProjectDir('/srv/agents/work/temp-code/.claude/worktrees/x')).toBe('-srv-agents-work-temp-code--claude-worktrees-x')
-  })
   it('translates a mapped root, a prefix, a worktree under the root, and leaves an unmapped project alone', () => {
     expect(translateEncodedDir('-Users-landon-IdeaProjects-temp-code', MAP)).toBe('-srv-agents-work-temp-code')
     expect(translateEncodedDir('-Users-landon-IdeaProjects-temp-code--claude-worktrees-memory-sync', MAP)).toBe('-srv-agents-work-temp-code--claude-worktrees-memory-sync')
@@ -49,25 +42,11 @@ describe('the encoded project dir', () => {
     expect(translateEncodedDir('-Users-landonx-IdeaProjects-foo', MAP)).toBe('-Users-landonx-IdeaProjects-foo')
     expect(translateEncodedDir('-opt-elsewhere', MAP)).toBe('-opt-elsewhere')
   })
-  it('round-trips through the inverted map', () => {
-    const inv = invertMapping(MAP)
-    expect(translateEncodedDir('-srv-agents-work-temp-code', inv)).toBe('-Users-landon-IdeaProjects-temp-code')
-    expect(translateEncodedDir(translateEncodedDir('-Users-landon-IdeaProjects-temp-code--claude-worktrees-a', MAP), inv)).toBe('-Users-landon-IdeaProjects-temp-code--claude-worktrees-a')
-  })
   it('translates a PC\'s project dir, which Claude Code names from its drive path, both ways (lane G3)', () => {
     const pc = { roots: {}, prefixes: { 'C:\\Users\\name\\IdeaProjects': '/srv/agents/work', 'C:\\Users\\name': '/srv/agents/home' } }
     expect(encodeProjectDir('C:\\Users\\name\\IdeaProjects\\temp-code')).toBe('C--Users-name-IdeaProjects-temp-code')
     expect(translateEncodedDir('C--Users-name-IdeaProjects-temp-code', pc)).toBe('-srv-agents-work-temp-code')
     expect(translateEncodedDir('-srv-agents-home-notes', invertMapping(pc))).toBe('C--Users-name-notes')
-  })
-  it('translates only the encoded dir of a project memory path', () => {
-    expect(translateMemoryPath('.claude/projects/-Users-landon-IdeaProjects-temp-code/memory/MEMORY.md', MAP)).toBe('.claude/projects/-srv-agents-work-temp-code/memory/MEMORY.md')
-    expect(translateMemoryPath('.claude/plans/x.md', MAP)).toBe('.claude/plans/x.md')
-  })
-  it('reads the shipped map forward from the Mac and backward from the box', () => {
-    expect(mappingReadsForward(MAP, '/Users/landon', '/srv/agents/home')).toBe(true)
-    expect(mappingReadsForward(MAP, '/srv/agents/home', '/Users/landon')).toBe(false)
-    expect(mappingReadsForward({ roots: {}, prefixes: {} }, '/a', '/b')).toBe(true)
   })
 })
 

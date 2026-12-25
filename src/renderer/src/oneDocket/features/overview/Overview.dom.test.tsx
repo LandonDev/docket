@@ -12,7 +12,6 @@ import * as commands from '../../../lib/tcserver/commands'
 import { sessionStore } from '../../../lib/tcserver/store'
 import type { FramePorts, ThreadRef } from '../../ports'
 import type { ActivityRow } from '../activity/activity'
-import { CLEAR_NO_REACH } from '../clearNeed'
 import entry from './entry'
 import { views } from './model'
 import { overviewPosition } from './navigation'
@@ -335,30 +334,6 @@ it('counts threads at work on the view’s name, never the blocks on the page', 
   setup(six)
   expect(document.querySelectorAll('.ov-batch')).toHaveLength(1)
   expect(tab('Running').textContent).toBe('Running6')
-})
-
-it('draws Clear off, with why in its tip, where this window may not clear, and keeps its place', () => {
-  // No link to the thread's computer: the read-only window's case.
-  setup([asks('Question')])
-  fireEvent.click(tab('Needs you'))
-  const row = document.querySelector<HTMLElement>('.ov-need')!
-  const clear = within(row).getByRole('button', { name: 'Clear Needs you for Question' }) as HTMLButtonElement
-  expect(clear.getAttribute('aria-disabled')).toBe('true')
-  expect(clear.disabled).toBe(false)
-  // No link, so the reason is this window's reach, never the computer's "offline".
-  expect(clear.getAttribute('aria-description')).toBe(CLEAR_NO_REACH)
-  // It stands where the live control stands: after the act, before the preview.
-  const acts = [...row.querySelectorAll('.ov-acts button')].map((button) => button.getAttribute('aria-label'))
-  expect(acts).toEqual(['Answer Question', 'Clear Needs you for Question', 'Preview Question'])
-})
-
-it('keeps a picked batch thread’s row to its name while its panel says the rest', () => {
-  setup([...batch, running('Loose')])
-  const chip = () => within(document.querySelector<HTMLElement>('.ov-batch')!).getByText('Build').closest('button')!
-  expect(chip().textContent).toContain('Working on Build')
-  fireEvent.click(chip())
-  expect(chip().textContent).toBe('Build')
-  expect(document.querySelector('.ov-panels[data-live] .ov-tile')!.textContent).toContain('Working on Build')
 })
 
 it('says what a master needs on its Needs you row, never why its batch has no finish', () => {

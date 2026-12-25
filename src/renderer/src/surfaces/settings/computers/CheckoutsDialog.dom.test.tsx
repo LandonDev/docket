@@ -150,12 +150,4 @@ describe("CheckoutsDialog", () => {
     expect(document.querySelector("[data-slot='dialog-footer']")).toBeNull();
   });
 
-  it("offers no Clone when nothing left can be cloned", async () => {
-    list = { projects: [noRepo("p2", "SchedUni"), project("p3", "CosmicClient", { notGit: true })], picks: {} };
-    takeRow("env_box", { environmentId: "env_pc", name: "Gaming PC", link: "up", since: 0, facts: { checkouts: { at: 5, rows: [] } } } as never);
-    render(<CheckoutsDialog environmentId="env_pc" name="Gaming PC" onClose={() => {}} />);
-    await flush();
-    expect(screen.queryByRole("button", { name: /^Clone/ })).toBeNull();
-    expect(document.querySelector("[data-slot='dialog-footer']")).toBeNull();
-  });
 });

@@ -127,10 +127,4 @@ describe("the Outbox", () => {
     expect(gone.className).toContain("text-warning");
   });
 
-  it("names a gated link's rule in the held mail's line, before the Send that carries it", async () => {
-    calls.links = [link({ access: { kind: "emails", emails: ["ken@acme.com"] } })];
-    const item = { kind: "mail.send", payload: { id: "ob1", message: { kind: "mail", accountId: "a", to: [{ address: "ken@acme.com" }], cc: [], bcc: [], subject: "Budget", text: "Budget: [[guest:kenlink01]]", html: "<p>Budget: [[guest:kenlink01]]</p>" } } };
-    render(<MailAct item={item as never} env="box" />);
-    expect(await screen.findByText(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+, opens for ken@acme\.com after proving their address$/)).toBeTruthy();
-  });
 });

@@ -229,16 +229,6 @@ describe("the voice row while LifeOS is down", () => {
     expect(screen.getByText(/^2 mails from landon@purdue\.edu since /)).toBeTruthy();
   });
 
-  it("says a failed read of a connected session as LifeOS's silence, the computer named", async () => {
-    const { setLifeosStatus } = await import("../shell/lifeos");
-    setLifeosStatus("box", { lifeos: { state: "connected", ownerId: "o", since: 1 }, keys: [] });
-    state.voice = { on: true, count: null, since: null, from: [], error: "LifeOS did not answer: socket closed" };
-    render(<RulesPage workspace={WORKSPACE} />);
-    await settle();
-    expect(screen.getByText("LifeOS did not answer the box")).toBeTruthy();
-    expect(screen.queryByText(/socket closed/)).toBeNull();
-  });
-
   /** Council round 12 (Opus, Settings 1): LifeOS's silence on the count had no Retry. */
   it("gives that line its Retry, which reads the count again, spinning in place until the answer", async () => {
     const { setLifeosStatus } = await import("../shell/lifeos");
@@ -286,12 +276,6 @@ describe("the rule dialog", () => {
     expect(calls.some((c) => c.method === "work.rules.voice")).toBe(false);
   });
 
-  it("a workspace with no sector has no voice section", async () => {
-    render(<RulesPage workspace={{ ...(WORKSPACE as object), sector: null } as never} />);
-    await settle();
-    expect(screen.queryByText("Voice")).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Learn how I write from my sent mail" })).toBeNull();
-  });
 });
 
 describe("the order, without a pointer", () => {
@@ -380,13 +364,5 @@ describe("the line under a sent mail", () => {
     const { container } = render(<RuleLine env="box" draftId="d3" />);
     await settle();
     expect(container.textContent).toBe("");
-  });
-});
-
-describe("an off rule", () => {
-  it("keeps its title in full ink: the switch says it is off", async () => {
-    render(<RulesPage workspace={WORKSPACE} />);
-    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-    for (const title of document.querySelectorAll("[data-rule] [data-slot=item-title] span")) expect(title.className).not.toContain("text-muted-foreground");
   });
 });

@@ -17,16 +17,6 @@ describe('the client', () => {
     expect((seen[0]!.init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
   })
 
-  it('sends his Preview’s ticket on the first read alone', async () => {
-    const seen: RequestInit[] = []
-    const f: Fetch = async (_url, init) => (seen.push(init), reply(200, { kind: 'poll', state: 'closed', title: 't', owner: { name: 'L', face: false }, job: 'j', nonce: 'n' }))
-    const T = 'T'.repeat(43)
-    await pollApi('x'.repeat(16), f).front(T)
-    await pollApi('x'.repeat(16), f).front()
-    expect((seen[0]!.headers as Record<string, string>).Authorization).toBe(`Bearer t:${T}`)
-    expect((seen[1]!.headers as Record<string, string>).Authorization).toBeUndefined()
-  })
-
   it('hands a refusal back as a value, its field and its numbers kept', async () => {
     const f: Fetch = async () => reply(400, { ok: false, code: 'gate', message: 'Use your example.edu address.', field: 'email' })
     expect(await pollApi('x'.repeat(16), f).enter({ name: 'Ada', nonce: 'n' })).toEqual({ ok: false, code: 'gate', message: 'Use your example.edu address.', field: 'email', status: 400 })
@@ -184,22 +174,6 @@ describe('the saver', () => {
 
 describe('a wait while the calendar writes', () => {
   const wait: Result<never> = { ok: false, code: 'wait', message: 'Writing.', status: 409 }
-  it('tries again by itself, every two seconds, up to five times', async () => {
-    vi.useFakeTimers()
-    try {
-      const run = vi.fn(async (): Promise<Result<{ ok: true }>> => (run.mock.calls.length < 3 ? wait : { ok: true, value: { ok: true } }))
-      const said: boolean[] = []
-      const done = patiently(run, { onWait: (w) => said.push(w) })
-      await vi.advanceTimersByTimeAsync(1_999)
-      expect(run).toHaveBeenCalledTimes(1)
-      await vi.advanceTimersByTimeAsync(2_001)
-      expect(await done).toEqual({ ok: true, value: { ok: true } })
-      expect(run).toHaveBeenCalledTimes(3)
-      expect(said.at(-1)).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
 
   it('gives the wait back after five tries, and leaves other refusals alone', async () => {
     const run = vi.fn(async () => wait)

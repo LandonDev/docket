@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingFileText, openFailureText } from "./openFailure";
+import { openFailureText } from "./openFailure";
 
 describe("openFailureText", () => {
   it("a missing file says where it is missing from", () => {
@@ -16,12 +16,5 @@ describe("openFailureText", () => {
 
   it("every other failure keeps the host's words", () => {
     expect(openFailureText("Binary files cannot be edited.", "The box")).toBe("Binary files cannot be edited.");
-  });
-});
-
-describe("missingFileText", () => {
-  it("names the host the file is missing from, and nothing on this machine", () => {
-    expect(missingFileText("The box")).toBe("No such file on the box.");
-    expect(missingFileText(null)).toBe("No such file.");
   });
 });

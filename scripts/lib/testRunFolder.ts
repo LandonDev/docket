@@ -1,14 +1,31 @@
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync, statfsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
- * One temp folder per test run (vitest.config.ts `globalSetup`): `<temp>/vt/<pid>`, removed with everything the tests
- * left in it. The name is short because the host moves a socket whose path passes 100 bytes (work/service/config.ts), and
+ * One temp folder per test run (vitest.config.ts `globalSetup`): `<temp>/vt/<pid>`, in memory on Linux (`runBase`),
+ * removed with everything the tests left in it. The name is short because the host moves a socket whose path passes 100 bytes (work/service/config.ts), and
  * a Mac's temp path takes 48 of them. On Linux every user shares /tmp, so the user's id is in the name.
  */
 const RUNS = process.platform === 'linux' ? `vt-${process.getuid!()}` : 'vt'
 const VARS = process.platform === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR']
+
+/** The room a run must find before it goes in memory: a container's 64 MB is no place for one. */
+const ROOM = 4 * 1024 ** 3
+
+/**
+ * Where a run's folder goes: memory on Linux (`/dev/shm`) where there is room, unless the caller names a TMPDIR. A
+ * database made on a disk others are writing waited 100 to 200 ms for it, in memory 12, and thousands of tests make one.
+ */
+export function runBase(shm = '/dev/shm', env = process.env): string {
+  if (process.platform !== 'linux' || env.TMPDIR) return tmpdir()
+  try {
+    const { bavail, bsize } = statfsSync(shm)
+    return bavail * bsize >= ROOM ? shm : tmpdir()
+  } catch {
+    return tmpdir()
+  }
+}
 
 const alive = (pid: number): boolean => {
   try {
@@ -39,7 +56,7 @@ export function openRunFolder(base: string, pid = process.pid): string {
 /** Vitest calls this once per project, all in one process: the first call makes the folder and removes it at the end. */
 export default function setup(): (() => void) | undefined {
   if (process.env.VITEST_RUN_FOLDER === String(process.pid)) return
-  const dir = openRunFolder(tmpdir())
+  const dir = openRunFolder(runBase())
   process.env.VITEST_RUN_FOLDER = String(process.pid)
   for (const name of VARS) process.env[name] = dir
   return () => drop(dir)

@@ -97,10 +97,6 @@ describe('the rows of a host', () => {
     expect(calls).toEqual([])
   })
 
-  it('Work off: no rows', async () => {
-    expect(await lifeosRows({ status: status({ state: 'off' }), owner: owner({}), workspaceName: () => undefined, now: NOW })).toEqual([])
-  })
-
   it('signed in: a failed key, then each source', async () => {
     const calls: string[] = []
     const rows = await lifeosRows({

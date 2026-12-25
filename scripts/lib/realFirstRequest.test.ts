@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { REAL_REQUEST_BUDGET, REAL_REQUEST_TOKENS } from '../../src/shared/promptBudget'
-import { claudeReal, codexReal, compareMarkdown, cutAt, environmentParts, firstMessageParts, GROUP_ORDER, groupSums, overBudget, realFirstRequest, realMarkdown, reminderBlockParts, serverOf, tokensOf } from './realFirstRequest'
+import { claudeReal, codexReal, compareMarkdown, cutAt, environmentParts, firstMessageParts, GROUP_ORDER, groupSums, overBudget, realFirstRequest, realMarkdown, reminderBlockParts, tokensOf } from './realFirstRequest'
 
 const line = (o: unknown): string => JSON.stringify(o)
 const tool = (name: string, pad: number, defer = false): Record<string, unknown> => ({ name, description: 'd'.repeat(pad), input_schema: {}, ...(defer ? { defer_loading: true } : {}) })
@@ -121,13 +121,6 @@ describe("a real thread's first request, from a Codex rollout", () => {
 })
 
 describe('the pieces', () => {
-  it('names a tool\'s server from its wire name', () => {
-    expect(serverOf('Bash')).toBe("Claude Code's own")
-    expect(serverOf('mcp__app__merge_branch')).toBe('app')
-    expect(serverOf('mcp__app__lifeos__add_task')).toBe('app, add-on lifeos')
-    expect(serverOf('mcp__cosmic-admin__server_start')).toBe('cosmic-admin')
-  })
-
   it('cuts a text at each mark it holds, at a line start alone, and keeps what precedes the first', () => {
     const marks = [{ mark: '<a>', part: 'A' }, { mark: '## B', part: 'B' }]
     expect(cutAt('lead\n<a>\nx\n## B\ny', marks, 'L').map((p) => [p.part, p.text])).toEqual([['L', 'lead\n'], ['A', '<a>\nx\n'], ['B', '## B\ny']])

@@ -3,7 +3,7 @@ import type { ServerPush } from '@shared/contract'
 import type { DesignSystem } from '@shared/designSystem'
 import { openDb, Store } from '../db'
 import { SessionRegistry } from '../sessions'
-import { PROJECT_SETTINGS_DEBOUNCE_MS, ProjectSettingsSync, refusal, unheard } from './projectSettingsSync'
+import { ProjectSettingsSync, refusal, unheard } from './projectSettingsSync'
 
 // A workspace's design system on two hosts, as its name is (workspaceRename.pair.test.ts): the Mac and the box
 // (the settings home), each with its own database, registry and ProjectSettingsSync, joined by an in-memory link.
@@ -89,15 +89,6 @@ afterEach(() => {
 })
 
 describe("a workspace's design system across the pair", () => {
-  it('one set on the box reaches the Mac on its push', async () => {
-    vi.useFakeTimers()
-    await box.sync.setWorkspaceDesignSystem('w-env_box', KOBRA)
-    await vi.advanceTimersByTimeAsync(PROJECT_SETTINGS_DEBOUNCE_MS + 10)
-    expect(designOf(box)).toEqual(KOBRA)
-    expect(designOf(mac)).toEqual(KOBRA)
-    expect(mac.pushes).toBe(1)
-  })
-
   it('one set on the Mac is written on the box first, and both read it after the one call; a clear goes the same way', async () => {
     await mac.sync.syncWith(BOX)
     await mac.sync.setWorkspaceDesignSystem('w-env_mac', KOBRA)

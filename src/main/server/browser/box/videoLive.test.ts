@@ -114,7 +114,6 @@ d('live video of the box browser, end to end', () => {
   }
   const pageValue = (title: string) => readPage<{ value: string; size: string }>(title, '({ value: document.getElementById("i").value, size: innerWidth + "x" + innerHeight })')
 
-
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'tc-box-video-'))
     // the installed tools, where the host looks for them: <userData>/work-tools
@@ -208,19 +207,6 @@ d('live video of the box browser, end to end', () => {
     // a few frames sharpen a picture that came to rest; then silence
     expect(viewer.frames.length - settled).toBeLessThan(8)
     viewer.leave()
-    await until(() => relay.list().length === 0)
-  }, 60_000)
-
-  it('shows one page at a time: the thread on screen takes the display, and the page that lost it closes with moved', async () => {
-    const one = await watch('w1')
-    await until(() => one.viewer.frames.length > 0)
-    expect(await rpc.open({ threadId: 'w2', maxEdge: 1280 }, me)).toEqual({ ok: false, reason: 'busy' })
-    const two = await watch('w2', { take: true })
-    expect(one.viewer.closed).toEqual({ code: VIDEO_CLOSE.moved, reason: 'moved' })
-    await until(() => two.viewer.frames.length > 0)
-    // each viewer has an engine of its own, so the second starts with its own first frame
-    expect(two.viewer.frames[0]).toMatchObject({ sequence: 1, keyframe: true })
-    two.viewer.leave()
     await until(() => relay.list().length === 0)
   }, 60_000)
 

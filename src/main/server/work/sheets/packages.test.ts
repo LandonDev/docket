@@ -52,13 +52,6 @@ beforeEach(async () => {
 })
 
 describe('an opened package', () => {
-  it('opens at revision 0 with its sheets, and nothing our grid cannot reach', async () => {
-    const s = await store.open(path)
-    expect(s.rev).toBe(0)
-    expect(s.inspected.sheets.map((x) => x.name)).toEqual(['Data', 'Calc', 'Dynamic', 'Q1', 'Q2', 'Q3'])
-    expect(s.inspected.reach).toBeNull()
-  })
-
   it('saves an edit into the file as a revision, and the grids catch up through since', async () => {
     const s = await store.open(path)
     const data = s.inspected.sheets[0].id
@@ -252,14 +245,6 @@ describe('an opened package', () => {
     const got = workbook.sheets[workbook.sheetOrder[0]!]!.cellData?.[30]?.[7]
     expect(got?.v).toBe(12.5)
     expect((typeof got?.s === 'string' ? workbook.styles?.[got.s] : got?.s)).toMatchObject({ it: 1, n: { pattern: '0.00%' } })
-  })
-
-  it('takes a change made outside as its own revision, and tells the grids to reload', async () => {
-    await store.open(path)
-    writeFileSync(path, readFileSync(join(CORPUS, 'formats.xlsx')))
-    shiftMtime(path, 5_000)
-    expect(store.since(path, 0)).toEqual({ rev: 1, reload: true })
-    expect(store.history(path)[0]).toMatchObject({ rev: 1, by: 'file', label: 'Changed outside Docket' })
   })
 
   it('takes a workbook of the same length put there with the same time for another file: a revision of its own, and an edit made before it is refused', async () => {

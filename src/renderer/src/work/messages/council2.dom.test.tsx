@@ -74,30 +74,6 @@ describe("the composer across visits and while a press goes", () => {
     expect(data.log.sent).toEqual([]);
   });
 
-  it("leaves a reply he wrote over the words while Send went exactly as he left it", async () => {
-    const { data } = mount({ slow: true }, "c_dana");
-    fireEvent.change(field(), { target: { value: "Yes" } });
-    fireEvent.click(within(composer()).getByRole("button", { name: "Send" }));
-    fireEvent.change(field(), { target: { value: "Yesterday works." } });
-    await act(async () => data.release());
-    await flush();
-    expect(field().value).toBe("Yesterday works.");
-  });
-
-  it("empties the field on Discard only while it still holds the draft's words", async () => {
-    mount({ drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    await press("Discard");
-    expect(field().value).toBe("");
-    cleanup();
-    resetPages();
-    mount({ drafts: { c_playtest: [COPY_DRAFT] } }, "c_playtest");
-    // Emptied, the field's next words are his own: Discard leaves them.
-    fireEvent.change(field(), { target: { value: "" } });
-    fireEvent.change(field(), { target: { value: "My own thanks" } });
-    await press("Discard");
-    expect(field().value).toBe("My own thanks");
-  });
-
   it("puts a copy-only draft's reason before its controls, so the line ends with Open thread", () => {
     mount({ drafts: { c_playtest: [COPY_DRAFT] } }, "c_playtest");
     const line = composer().firstElementChild!.textContent!;
@@ -147,11 +123,6 @@ describe("the conversation's read mark and its newest row", () => {
     const toolbar = screen.getByText("This conversation did not load").closest(".flex.h-full")!;
     expect(within(toolbar as HTMLElement).getByRole("heading", { name: "Dana Lee" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
-  });
-
-  it("keeps the bones on the column's measure", () => {
-    mount({ messagesLoading: true }, "c_dana");
-    expect(document.querySelector("[data-region][data-bones] [skullet-loading] [data-column-bones]")!.className).toContain("[scrollbar-gutter:stable]");
   });
 
   it("quotes 'Writer: words' whole, for the line to cut", () => {

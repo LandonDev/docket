@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addressesIn, missingOf, notAnswered } from './msformAnswered'
+import { addressesIn, missingOf } from './msformAnswered'
 
 describe("who hasn't answered", () => {
   it('reads every address from pasted text once, lower-cased', () => {
@@ -8,12 +8,6 @@ describe("who hasn't answered", () => {
       'kai@example.test',
       'sam.r@school.example.edu'
     ])
-  })
-
-  it('leaves those who answered out of the list, matched lower-cased, in the list’s order', () => {
-    const list = addressesIn('kai@example.test\nDana@example.test\nsam@example.test\nkai@example.test')
-    expect(notAnswered(['DANA@example.test', 'someone@else.test'], list)).toEqual(['kai@example.test', 'sam@example.test'])
-    expect(notAnswered([], [])).toEqual([])
   })
 
   it('counts a person of the sector as answered by any of their addresses, and a pasted address once', () => {

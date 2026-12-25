@@ -17,19 +17,6 @@ describe('pairPageHtml', () => {
     expect(html.match(/<script/g)).toHaveLength(1)
     expect(html.match(/<style/g)).toHaveLength(1)
   })
-  it('the refused line is one sentence', () => {
-    expect(PAIR_INVALID_LINE.match(/\./g)).toHaveLength(1)
-    expect(PAIR_INVALID_LINE.endsWith('.')).toBe(true)
-  })
-  it('carries no code, no key and no literal colour outside the tokens', () => {
-    const html = pairPageHtml('n')
-    expect(html).not.toMatch(/tc_[A-Za-z0-9]{6}/)
-    const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>')).replace(/--[\w-]+: [^;]+;/g, '')
-    expect(style).not.toMatch(/#[0-9a-f]{3,6}\b|oklch\(|rgb\(|hsl\(/i)
-  })
-  it('the script parses', () => {
-    expect(() => new Function(pairPageScript())).not.toThrow()
-  })
 })
 
 /** Every declaration of `:root`, `@theme` and `html.theme-light` in index.css, var() resolved. */

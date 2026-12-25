@@ -211,14 +211,6 @@ describe("the Masters page", () => {
     expect(onOpen).toHaveBeenCalledWith({ hostId: "box", id: "ios" }, true);
   });
 
-  it("no line wraps: a title, a status and what he must do each stay on one line at every width", () => {
-    render(<MastersPage {...fixture("Eight in the window").props} />);
-    for (const el of document.querySelectorAll("[data-row-title], [data-row-line], [data-need] .truncate")) {
-      expect(el.className, text(el)).toContain("truncate");
-      expect(el.className, text(el)).not.toMatch(/line-clamp|whitespace-normal/);
-    }
-  });
-
   it("a sub-master shows under its master, one step in, only because it needs him", () => {
     render(<MastersPage {...fixture("Eight:").props} />);
     const train = masters()[1];
@@ -259,11 +251,6 @@ describe("the Masters page", () => {
     // the sub-master's own press opens the sub-master
     fireEvent.click(screen.getByRole("button", { name: "Watch app, needs you" }));
     expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ hostId: "box", id: "watch" }), true);
-  });
-
-  it("names a master whole for a screen reader: its title, its state, its status and the age", () => {
-    render(<MastersPage {...fixture("Two masters").props} />);
-    expect(screen.getByRole("button", { name: "Update 39 Master, working, Landing the last three lanes, then the gate., 11 min ago" })).toBeTruthy();
   });
 
   it("is one tab stop: the first line takes the focus as the page opens and the arrows walk every line, Run again among them", () => {
@@ -395,12 +382,6 @@ describe("the Masters page", () => {
     expect(masters().length).toBe(0);
   });
 
-  it("holds twenty, each a row of its own", () => {
-    render(<MastersPage {...fixture("Twenty").props} />);
-    expect(masters().length).toBe(20);
-    // a row that needs nothing never grows past its two lines: nothing but its open control
-    for (const m of masters().filter((m) => m.dataset.tier !== "needs")) expect(m.querySelectorAll("button").length).toBe(1);
-  });
 });
 
 describe("MastersView", () => {

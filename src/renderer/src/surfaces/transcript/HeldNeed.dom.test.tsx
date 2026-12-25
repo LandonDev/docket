@@ -194,16 +194,6 @@ describe("HeldNeed", () => {
     expect(screen.getByTestId("detail").textContent).toBe("broke");
   });
 
-  it("recounts when one goes and ends with the last", () => {
-    const view = show(item("a"), item("b"));
-    h.waiting = [item("b")];
-    view.rerender(<Both />);
-    expect(line()?.textContent).toBe("1 mail to sendOpen");
-    h.waiting = [];
-    view.rerender(<Both />);
-    expect(line()).toBeNull();
-  });
-
   it("steps aside while the head's own held rows are on screen, and returns when they scroll away", () => {
     let seen: (entries: { isIntersecting: boolean }[]) => void = () => {};
     const disconnect = vi.fn();

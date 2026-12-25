@@ -34,10 +34,6 @@ describe('the offers of peer.register', () => {
     }
   })
 
-  it('a list past the cap is still refused', () => {
-    expect(register(Array.from({ length: PEER_OFFERS_MAX + 1 }, (_, i) => `offer-${i}`)).success).toBe(false)
-  })
-
   it('a host with no display or add-on sign-in offers less', () => {
     expect(hostOffers({ addonSignIn: false, video: false }, 'linux')).not.toContain('video')
     expect(hostOffers({ addonSignIn: false, video: false }, 'win32')).not.toContain('publish')

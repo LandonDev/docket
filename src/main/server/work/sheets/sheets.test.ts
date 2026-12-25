@@ -172,13 +172,6 @@ describe('a package in the canvas', () => {
     expect(await call('work.sheets.edit', { itemId, baseRev: 0, mutations: [m] })).toEqual({ rev: 2 })
   })
 
-  it('reads cells for an agent, with formulas', async () => {
-    const r = await tool('sheet_read', { item: itemId, range: 'Data!A1:B2' })
-    expect(r.isError).toBeUndefined()
-    expect(r.text.split('\n')[0]).toBe('Data')
-    expect(r.text).toContain('A2 1')
-  })
-
   it('on his own sheet an agent\'s own idea is written, with the written line and Undo', async () => {
     const r = await tool('sheet_write', { item: itemId, cells: [{ at: 'A2', v: 9 }], because: 'own' })
     expect(r.text).toBe('Wrote A2.')

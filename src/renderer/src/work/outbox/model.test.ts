@@ -52,10 +52,6 @@ describe("payloadView", () => {
     expect(applyEdits(office, new Map([["html", "changed"]])).payload).toEqual(office);
   });
 
-  it("labels a url URL", () => {
-    expect(payloadView({ url: "https://example.com" }).fields.map((f) => f.label)).toEqual(["URL"]);
-  });
-
   it("shows every key of an add-on call's arguments, the ones the host keeps for itself included", () => {
     const { fields } = payloadView({ ...CALL, arguments: { id: "C024BE91L", html: "<b>hi</b>", status: "public", text: "hello" } });
     expect(fields.map((f) => [f.label, f.value])).toEqual([

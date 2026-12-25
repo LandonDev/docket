@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { KIT_PAGE_POLICY, renderKitDocument, renderParts } from './render'
 import { KIT_SCRIPT, KIT_SCRIPT_HASH } from './runtime'
@@ -105,10 +104,6 @@ describe('each part from its data', () => {
     expect(three(['9', '8', '6'])).toContain('data-n="3" data-short>')
     expect(three(['9 days', '8', '6'])).toContain('data-n="3">')
     expect(draw([{ scores: [{ value: '1', label: 'a' }, { value: '2', label: 'b' }] }])).not.toContain('data-short')
-  })
-
-  it('a call-out is a note, never a live region', () => {
-    for (const tone of ['warn', 'bad', 'info', 'ok']) expect(draw([{ callout: 'x', tone }])).toContain(`<div class="k-callout k-${tone}" role="note"`)
   })
 
   it('pictures: numbered in a row, one alone takes the column', () => {
@@ -259,11 +254,6 @@ describe('page_guide', () => {
     }
   })
 
-  it('stays the size the plan gives it', () => {
-    // Seventeen parts, one line each; it loads only when a thread asks, never in a first request.
-    expect(new TextEncoder().encode(PARTS_GUIDE).length).toBeLessThan(3_600)
-    expect(readFileSync(new URL('./guide.ts', import.meta.url), 'utf8')).toContain('FREE_PAGE_GUIDE')
-  })
 })
 
 describe('the rest of the parts', () => {

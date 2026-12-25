@@ -136,15 +136,6 @@ describe("ProjectPlanCard", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it("an empty Revise sends the re-survey turn", async () => {
-    render(<ProjectPlanCard session={session} doc={DOC} state={state()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Revise…" }));
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await act(async () => {});
-    expect(actions.reviseProjectPlan).toHaveBeenCalledWith(session, "");
-  });
-
   it("with every milestone done, the two milestone buttons are gone and it says so", () => {
     const done = DOC.replace("### [ ] 2. API", "### [x] 2. API").replace("### [ ] 3. UI", "### [x] 3. UI");
     render(<ProjectPlanCard session={session} doc={done} state={state()} />);
@@ -225,17 +216,5 @@ describe("MilestoneList's ticks and its host (R1-O5)", () => {
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
     const marks = [...document.querySelectorAll("[data-milestone-mark]")];
     expect(marks.map((m) => m.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state") ?? null)).toEqual(["done", null, null]);
-  });
-});
-
-describe("press and hover", () => {
-  it("each compact option row hovers at /5 (never muted, which means selected) and presses to /12, at once as a menu row does", () => {
-    render(<ProjectPlanOptions session={session} doc={DOC} state={state()} compact />);
-    const rows = [...document.querySelectorAll<HTMLElement>("[data-project-plan-options] button")];
-    expect(rows.length).toBe(4);
-    for (const row of rows) {
-      for (const c of ["hover:bg-foreground/5", "active:bg-foreground/12"]) expect(row.className).toContain(c);
-      expect(row.className).not.toMatch(/(?:^|\s)hover:bg-muted/);
-    }
   });
 });

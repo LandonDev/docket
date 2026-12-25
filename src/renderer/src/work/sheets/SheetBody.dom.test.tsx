@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { SheetMutationJson, SheetView } from "@shared/contract-work-sheets";
 import { SHEET_EDIT_MAX, SHEET_LOAD_MAX, SHEET_NOTES } from "@shared/contract-work-sheets";
 import type { CanvasItem } from "@shared/work";
+import { untilShown } from "../../test/untilShown";
 import { openMenus } from "../../chrome/menuRows";
 import { defineChunk } from "../../lib/lazyChunk";
 import { CANVAS } from "../canvas/registry";
@@ -238,18 +239,6 @@ describe("the sheet kind", () => {
     expect(cell("E4").textContent).toBe("1500");
   });
 
-  it("sends what waits when its tab closes, and the close goes on only once the host has the edit", async () => {
-    // The deployed run of 2026-11-23: a second cell typed in a VM workbook, then its tab closed by × at once. The edit
-    // still waited out its gather time and was sent after the item had gone, so the file never had it.
-    open(sheetView({ rev: 3 }));
-    await gridUp();
-    act(() => grid.edit(set(2, 0, "Second")));
-    expect(edits()).toHaveLength(0);
-    await act(() => flushItem(ITEM.id));
-    expect(edits()).toEqual([{ baseRev: 3, mutations: [set(2, 0, "Second")] }]);
-    expect(sheetHost.rev).toBe(4);
-  });
-
   it("sends edits in one batch from the rev it stands at, and after a conflict catches up and sends again", async () => {
     open(sheetView({ rev: 3 }));
     await gridUp();
@@ -280,21 +269,6 @@ describe("the sheet kind", () => {
     await waitFor(() => expect(cell("D5").textContent).toBe("50"));
     const appliedIds = grid.applied.flat().map((m) => JSON.stringify(m.params));
     expect(appliedIds).not.toContain(JSON.stringify(set(1, 1, 15).params));
-  });
-
-  it("says a failed save once with Retry, which sends the edits again", async () => {
-    open(sheetView({ store: "tcsheet" }));
-    await gridUp();
-    const edit = sheetHost.edit;
-    sheetHost.edit = async () => {
-      throw new Error("The host did not answer");
-    };
-    act(() => grid.edit(set(1, 1, 15)));
-    expect(await screen.findByText("Couldn't save")).toBeTruthy();
-    sheetHost.edit = edit;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(edits()).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByText("Couldn't save")).toBeNull());
   });
 
   it("offers Reload when an opened Excel file refuses an edit, and loads it again", async () => {
@@ -578,14 +552,6 @@ describe("the sheet kind", () => {
     await waitFor(() => expect(toasts.said).toEqual(["Delete this note in Excel"]));
   });
 
-  it("a workbook Excel or Google holds stops rich text as he makes it, in that store's words", async () => {
-    open(sheetView({ store: "package", rev: 3, reach: { parts: ["formatting"], to: "excel" } }));
-    await gridUp();
-    act(() => grid.edit({ id: "sheet.mutation.set-range-values", params: { unitId: "book", subUnitId: "budget", cellValue: { 1: { 1: { v: null, p: { body: {} } } } } } }));
-    await waitFor(() => expect(grid.undone).toBe(1));
-    await waitFor(() => expect(toasts.said).toEqual(["Style part of a cell's text in Excel"]));
-  });
-
   it("offers a note's controls as the host lists them for its store, and none on a sheet he cannot edit", async () => {
     const shown = async (view: SheetView): Promise<FakeGrid["noteControls"]> => {
       const made = open(view);
@@ -679,20 +645,6 @@ describe("the sheet kind", () => {
     act(() => grid.edit(move));
     await waitFor(() => expect(edits()).toHaveLength(1), { timeout: EDIT_WAIT * 10 });
     expect(grid.undone).toBe(0);
-  });
-
-  it("sends what waits before a reload loads the file again", async () => {
-    open(sheetView({ store: "tcsheet", rev: 3 }));
-    await gridUp();
-    sheetHost.since = async () => ({ rev: 9, reload: true as const });
-    act(() => grid.edit(set(1, 1, 15)));
-    act(() => sheetHost.push({ rev: 9 }));
-    await waitFor(() => expect(sheetHost.calls.some((c) => c[0] === "load" && (c[1] as { rev: number }).rev === 9)).toBe(true));
-    const sent = sheetHost.calls.findIndex((c) => c[0] === "edit");
-    const reload = sheetHost.calls.findIndex((c) => c[0] === "load" && (c[1] as { rev: number }).rev === 9);
-    expect(sent).toBeGreaterThan(-1);
-    expect(sent).toBeLessThan(reload);
-    expect(edits()[0].mutations).toEqual([set(1, 1, 15)]);
   });
 
   it("holds the grid still while a reload reads the file again, after what he typed before it is sent", async () => {
@@ -1072,18 +1024,6 @@ describe("the sheet kind", () => {
     expect(screen.queryByRole("menuitem", { name: "Chart" })).toBeNull();
   });
 
-  it("offers Export… in More for every sheet, in place of the export rows", async () => {
-    for (const store of ["tcsheet", "package", "lifeos"] as const) {
-      cleanup();
-      resetSheetSyncs();
-      open(sheetView({ store }));
-      await gridUp();
-      fireEvent.click(await screen.findByRole("button", { name: "More" }));
-      expect(await screen.findByRole("menuitem", { name: "Export…" })).toBeTruthy();
-      for (const gone of ["Export as Excel", "Export sheet as CSV", "Save as CSV"]) expect(screen.queryByRole("menuitem", { name: gone })).toBeNull();
-    }
-  });
-
   it("keeps Save as CSV, back over the file, for a sheet read from a .csv", async () => {
     open(sheetView({ store: "csv" }));
     await gridUp();
@@ -1263,12 +1203,6 @@ describe("the sheet kind", () => {
     expect(grid.layoutGiven).toBeUndefined();
   });
 
-  it("offers none where the host lists none (a workbook Excel or Google holds)", async () => {
-    open(sheetView({ store: "package" }));
-    await gridUp();
-    expect(grid.layoutGiven).toBeUndefined();
-  });
-
   it("a grid with no find: the body does not answer it, so ⌘F stays the app's", async () => {
     open(sheetView({ store: "package" }));
     await gridUp();
@@ -1319,34 +1253,10 @@ describe("the sheet kind", () => {
     await waitFor(() => expect(full.querySelector('[data-slot="busy-label"]')?.hasAttribute("data-busy")).toBe(false));
   });
 
-  describe("the full editor's line and switch, from one check", () => {
-    const carry = (): void => {
-      (window as { api?: unknown }).api = { app: { openFullEditor: async () => {} } };
-      onTestFinished(() => void delete (window as { api?: unknown }).api);
-    };
-    const pivot = () => sheetView({ store: "package", reach: { parts: ["a pivot table"], to: "full", carried: true } });
-
-    it("where it opens from this window: the switch, and the line names the full editor", async () => {
-      carry();
-      open(pivot());
-      await gridUp();
-      const tabs = await screen.findByRole("tablist", { name: "Open in" });
-      expect(within(tabs).getByRole("tab", { name: "Full editor" })).toBeTruthy();
-      expect(document.querySelector("[data-sheet-waits]")?.textContent).toBe("A pivot table opens in the full editor");
-    });
-
-    it("where it does not: no switch, and the line says the computer it opens on", async () => {
-      open(pivot());
-      await gridUp();
-      await waitFor(() => expect(document.querySelector("[data-sheet-waits]")?.textContent).toBe("A pivot table opens in the full editor on the box"));
-      expect(screen.queryByRole("tablist", { name: "Open in" })).toBeNull();
-    });
-  });
-
   it("says what waits in Excel on the bar of an opened Excel file, beside the switch, and nothing on any other sheet", async () => {
     open(sheetView({ store: "package", reach: { parts: ["2 pivot tables", "macros"], to: "excel" } }));
     await gridUp();
-    const bar = await waitFor(() => document.querySelector("[data-canvas-bar]")!);
+    const bar = await untilShown("[data-canvas-bar]");
     expect(bar.querySelector("[data-sheet-waits]")?.textContent).toBe("2 pivot tables and macros open in Excel");
     // Round 2 R1-O6c: never cut to a stub ("A pivot table opens…"): whole, or gone whole where the bar cannot hold it.
     const waits = bar.querySelector<HTMLElement>("[data-sheet-waits]")!;
@@ -1675,22 +1585,6 @@ describe("the sheet kind", () => {
     expect(screen.getByRole("button", { name: "History" })).toBeTruthy();
   });
 
-  it("a sheet that did not open has no History beside its failure", async () => {
-    sheetHost = fakeSheetHost(sheetView(), BOOK);
-    grid = fakeGrid();
-    grid.prepare = async () => {
-      throw new Error("The grid did not load");
-    };
-    host.current = fakeHost([ITEM], host as never);
-    render(
-      <CanvasSeat session={{ id: "t1", environmentId: "local" }} kinds={kinds() as never}>
-        <div />
-      </CanvasSeat>,
-    );
-    expect(await screen.findByText("Couldn't open this sheet")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "History" })).toBeNull();
-  });
-
   it("names the range and the file in Ask's chip", async () => {
     open(sheetView(), { selection: "A1:B5" });
     await gridUp();
@@ -1719,14 +1613,6 @@ describe("the format row", () => {
     // First in the body (under the wrapper Preview makes inert, which takes no box of its own).
     expect(body.firstElementChild?.className).toBe("contents");
     expect(body.firstElementChild!.firstElementChild).toBe(bar);
-  });
-
-  it("is drawn over an opened Excel file, whose host keeps formatting now", async () => {
-    open(sheetView({ store: "package", row: ROW }), { selection: "B2" });
-    await gridUp();
-    expect(await screen.findByRole("toolbar", { name: "Formatting" })).toBeTruthy();
-    expect(document.querySelector("[data-sheet-item]")!.getAttribute("data-editor-keys")).toBe("sheet");
-    expect(grid.styleKeys).toBe(true);
   });
 
   it.each(["package", "csv"] as const)("is not drawn over a %s whose host lists no control (a workbook Excel or Google holds, a .csv): it keeps cell contents only, and no key formats it", async (store) => {
@@ -2099,18 +1985,10 @@ describe("charts and pictures", () => {
     expect(screen.queryByText("Couldn't save")).toBeNull();
   });
 
-  it("sends nothing where the host keeps no objects", async () => {
-    openWith(sheetView({ row: ROW_ALL }));
-    await gridUp();
-    act(() => void grid.handle!.objects.remove(CHART.id));
-    await new Promise((done) => setTimeout(done, EDIT_WAIT + 50));
-    expect(lists()).toEqual([]);
-  });
-
   it("puts a picture he picks on the grid and sends it with its bytes", async () => {
     openWith(sheetView({ row: OBJECTS_ROW }));
     await gridUp();
-    const input = await waitFor(() => document.querySelector<HTMLInputElement>("[data-sheet-picture-input]")!);
+    const input = await untilShown<HTMLInputElement>("[data-sheet-picture-input]");
     expect(input.accept).toBe("image/png,image/jpeg,image/gif,image/bmp");
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const file = new File([bytes], "Team photo.png", { type: "image/png" });

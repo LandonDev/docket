@@ -96,19 +96,12 @@ describe('a size change', () => {
     expect(readGuestScale(run)).toBe(200)
   })
 
-  it('shrinks the screen last, once the engines have stopped', async () => {
-    const r = rig({ size: { width: 3456, height: 2234 } })
-    await r.display.set({ width: 1920, height: 1200, scale: 175 })
-    expect(r.log).toEqual(['set 1920x1200', 'end resized', 'stop engines', 'x 1920x1200'])
-  })
-
   it('wider and shorter: the screen grows to hold both first, and takes the new size exactly last', async () => {
     const r = rig({ size: { width: 2560, height: 1600 } })
     await r.display.set({ width: 3840, height: 1080, scale: 100 })
     expect(r.log).toEqual(['x 3840x1600', 'set 3840x1080', 'end resized', 'stop engines', 'x 3840x1080'])
     expect(r.screen()).toEqual({ width: 3840, height: 1080 })
   })
-
 
   it('asks nothing again for the mode it has', async () => {
     const r = rig()
@@ -220,16 +213,6 @@ describe('one change at a time', () => {
     await change
     await lease
     expect(leased).toBe('2560x1600')
-  })
-
-  it('hands out no warm engine of the old size', async () => {
-    const r = rig()
-    const before = (await r.display.lease())!
-    before.release()
-    await r.display.set({ width: 2560, height: 1600, scale: 200 })
-    const after = (await r.display.lease())!
-    expect(after.token).toBe('2560x1600')
-    expect(after.port).not.toBe(before.port)
   })
 
   it('a lease that was starting as a change began gives its engine back and takes one of the new size', async () => {

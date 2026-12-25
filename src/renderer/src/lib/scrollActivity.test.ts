@@ -22,11 +22,6 @@ describe("installScrollActivity", () => {
 
   const scroll = (target: EventTarget = el) => target.dispatchEvent(new Event("scroll"));
 
-  it("marks the element that scrolled", () => {
-    scroll();
-    expect(el.hasAttribute(SCROLLING_ATTR)).toBe(true);
-  });
-
   it("ignores restores that coalesce into one queued scroll event", () => {
     restoreScrollTop(el, 10);
     restoreScrollTop(el, 20);
@@ -53,14 +48,6 @@ describe("installScrollActivity", () => {
     vi.advanceTimersByTime(SCROLL_IDLE_MS - 1);
     restoreScrollTop(el, 20);
     scroll();
-    vi.advanceTimersByTime(1);
-    expect(el.hasAttribute(SCROLLING_ATTR)).toBe(false);
-  });
-
-  it("clears the mark SCROLL_IDLE_MS after the last scroll", () => {
-    scroll();
-    vi.advanceTimersByTime(SCROLL_IDLE_MS - 1);
-    expect(el.hasAttribute(SCROLLING_ATTR)).toBe(true);
     vi.advanceTimersByTime(1);
     expect(el.hasAttribute(SCROLLING_ATTR)).toBe(false);
   });

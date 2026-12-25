@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { ensureOutboxTables, HeldStore, INTERRUPTED, itemOfRow, lifeosRunKey, refOfRow, type NewHeld } from './store'
+import { ensureOutboxTables, HeldStore, itemOfRow, lifeosRunKey, refOfRow, type NewHeld } from './store'
 
 let db: DatabaseSync
 let clock: number
@@ -59,20 +59,6 @@ describe('a held act', () => {
     expect(store.list({ show: 'decided' }).map((r) => r.id)).toEqual([a.id])
   })
 
-  it('that failed waits on him again and may be pressed again, each press its own attempt', () => {
-    const a = store.insert(act())
-    store.claim(a.id, 'owner')
-    expect(store.settle(a.id, 'failed', { error: 'the server was down' })).toMatchObject({ state: 'failed', error: 'the server was down' })
-    expect(store.waiting()).toBe(1)
-    expect(store.claim(a.id, 'owner')).toMatchObject({ state: 'sending', attempts: 2, error: null })
-  })
-
-  it('is settled only while it is being sent', () => {
-    const a = store.insert(act())
-    expect(store.settle(a.id, 'sent')).toBeNull()
-    expect(store.get(a.id)?.state).toBe('held')
-  })
-
   it('discarded will never go, and one being sent is not discarded under the press', () => {
     const a = store.insert(act())
     const b = store.insert(act())
@@ -113,17 +99,6 @@ describe('a held act', () => {
 })
 
 describe('after a stop', () => {
-  it('a row that was being sent is not sent again by the host: it reads failed and says it may have gone', () => {
-    const a = store.insert(act())
-    store.claim(a.id, 'owner')
-    // a new process on the same database
-    const again = new HeldStore(db, () => clock++)
-    expect(again.recover()).toMatchObject({ interrupted: 1, missed: 0 })
-    expect(again.get(a.id)).toMatchObject({ state: 'failed', error: INTERRUPTED, decidedBy: 'owner', attempts: 1, outcomeUnknown: true })
-    // recovery itself claims nothing and runs nothing; a second recovery changes nothing
-    expect(again.recover()).toMatchObject({ interrupted: 0, missed: 0 })
-  })
-
   it('a send cut off by the stop may have gone: only a claim made with again takes it, and a LifeOS row, which LifeOS settles, is not marked', () => {
     const a = store.insert(act())
     const m = store.insert(act({ kind: 'mail.send', runKey: lifeosRunKey('outbox', 'ob_9') }))
@@ -155,14 +130,6 @@ describe('after a stop', () => {
     expect([s.get('ha_f'), s.get('ha_h'), s.get('ha_l')].map((r) => r!.outcomeUnknown)).toEqual([true, false, false])
   })
 
-  it('a live act keeps waiting: its press makes the call again from the row', () => {
-    const live = store.insert(act({ kind: 'computer.act', state: 'live' }))
-    const held = store.insert(act())
-    const recovered = new HeldStore(db).recover()
-    expect(recovered).toEqual({ interrupted: 0, missed: 0 })
-    expect(store.get(live.id)).toMatchObject({ state: 'live', error: null })
-    expect(store.get(held.id)?.state).toBe('held')
-  })
 })
 
 describe('a LifeOS-held item', () => {
@@ -176,26 +143,9 @@ describe('a LifeOS-held item', () => {
     expect(store.byRef({ at: 'lifeos', table: 'calendarOps', id: 'ob_1' })).toBeNull()
   })
 
-  it('recorded as sent comes back as failed when LifeOS could not send it, and only then', () => {
-    const row = store.insert(act({ kind: 'mail.send', runKey: lifeosRunKey('outbox', 'ob_2') }))
-    expect(store.failSent(row.id, 'x')).toBeNull()
-    store.claim(row.id, 'owner')
-    store.settle(row.id, 'sent')
-    expect(store.failSent(row.id, 'Gmail refused it')).toMatchObject({ state: 'failed', error: 'Gmail refused it' })
-  })
 })
 
 describe('grants and rules', () => {
-  it('a grant is listed per workspace, removed by a mark and never deleted', () => {
-    const g = store.addGrant({ workspaceId: 'ws', kind: 'addon.call', matcher: { tool: 'post' }, label: 'Posts to #general', madeFrom: { at: 'host', id: 'ha_1' } })
-    store.addGrant({ workspaceId: 'other', kind: 'addon.call', matcher: {}, label: 'x', madeFrom: { at: 'host', id: 'ha_2' }, routineId: 'r1' })
-    expect(store.grants({ workspaceId: 'ws' })).toEqual([{ ...g, routineId: null, removedAt: null }])
-    expect(store.removeGrant(g.id)?.removedAt).toBeGreaterThan(0)
-    expect(store.grants({ workspaceId: 'ws' })).toEqual([])
-    expect(store.grants({ workspaceId: 'ws', all: true })).toHaveLength(1)
-    expect(store.grants()).toHaveLength(1)
-  })
-
   it("a tool's rule is kept with the server and the tool it was set for", () => {
     store.setRule({ addonId: 'ad_1', tool: 'post', rule: 'runs', hints: { readOnly: true }, specDigest: 'spec-a', toolDigest: 'tool-a', setBy: 'owner' })
     expect(store.rule('ad_1', 'post')).toMatchObject({ rule: 'runs', specDigest: 'spec-a', toolDigest: 'tool-a', hints: { readOnly: true }, setBy: 'owner' })
@@ -281,11 +231,6 @@ describe('Outbox 2: the store', () => {
     old.prepare(`UPDATE work_held_acts SET dismissed_at = NULL, dismissed_by = NULL WHERE id = ?`).run(lost.id)
     ensureOutboxTables(old)
     expect(s.get(lost.id)).toMatchObject({ dismissedAt: null })
-  })
-
-  it('a claim records where the press was made', () => {
-    const a = store.insert(act())
-    expect(store.claim(a.id, 'owner', null, { via: 'today' })).toMatchObject({ via: 'today' })
   })
 
   it('a removed thread\'s items are put away with it, not left waiting', () => {

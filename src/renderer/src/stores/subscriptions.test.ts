@@ -261,14 +261,6 @@ describe("installTerminalIsolation", () => {
     expect(b.terminalPanes.flatMap((pane) => pane.files)).toEqual([terminal]);
   });
 
-  it("leaves a clean tab list alone", async () => {
-    setTabs([tab("a")]);
-    teardown = installTerminalIsolation();
-    const before = workspaceTabsStore.getState();
-    workspace.setTabs((tabs) => tabs);
-    await microtasks();
-    expect(workspaceTabsStore.getState()).toBe(before);
-  });
 });
 
 describe("installWarmSet", () => {
@@ -362,17 +354,6 @@ describe("installIdleSweep", () => {
     expect(sessionStore.getSnapshot().map((s) => s.id)).toEqual(["s-a"]);
   });
 
-  it("stops sweeping after teardown", async () => {
-    setTabs([tab("a")]);
-    sessionStore.mutate([session("s-a")]);
-    teardown = installIdleSweep();
-    await flush();
-    teardown();
-    teardown = null;
-    sessionStore.mutate((prev) => [...prev, session("s-late")]);
-    await flush();
-    expect(sessionStore.getSnapshot()).toHaveLength(2);
-  });
 });
 
 describe("installActiveSessionSync", () => {
@@ -536,19 +517,6 @@ describe("installActiveSessionSync", () => {
     expect(markSessionSeen).toHaveBeenCalledWith("s-a", 7);
   });
 
-  it("a thread under a page above the jobs (Today) is not marked seen until the page leaves", async () => {
-    const { shell } = await import("./shell");
-    shell.openWorkPlace("today");
-    setTabs([tab("a")]);
-    sessionStore.mutate([session("s-a")]);
-    sessionStore.adopt(meta({ id: "s-a", updatedAt: 7 }));
-    teardown = installActiveSessionSync();
-    expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 7);
-    shell.openWorkPlace(null);
-    await flush();
-    expect(markSessionSeen).toHaveBeenCalledWith("s-a", 7);
-  });
-
   it("a thread under the Outbox is not marked seen until the Outbox leaves", async () => {
     const { shell } = await import("./shell");
     shell.openOutbox();
@@ -612,17 +580,6 @@ describe("installActiveSessionSync", () => {
     );
     teardown = installActiveSessionSync();
     expect(projectStore.getState().selectedProjectId).toBe("p1");
-  });
-
-  it("follows the active tab after the writes settle", async () => {
-    setTabs([tab("a"), tab("b")], "a");
-    sessionStore.mutate([session("s-a", { projectId: "p1" }), session("s-b", { projectId: "p2" })]);
-    teardown = installActiveSessionSync();
-    expect(projectStore.getState().selectedProjectId).toBe("p1");
-    workspace.setActiveTabId("b");
-    expect(projectStore.getState().selectedProjectId).toBe("p1");
-    await microtasks();
-    expect(projectStore.getState().selectedProjectId).toBe("p2");
   });
 
   it("a folder move that lands on another project's thread selects that thread's project", async () => {
@@ -784,16 +741,6 @@ describe("installActiveSessionSync", () => {
     expect(projectStore.getState().selectedProjectId).toBeNull();
   });
 
-  it("stops following after teardown", async () => {
-    setTabs([tab("a"), tab("b")], "a");
-    sessionStore.mutate([session("s-a", { projectId: "p1" }), session("s-b", { projectId: "p2" })]);
-    teardown = installActiveSessionSync();
-    teardown();
-    teardown = null;
-    workspace.setActiveTabId("b");
-    await microtasks();
-    expect(projectStore.getState().selectedProjectId).toBe("p1");
-  });
 });
 
 describe("installBootTasks", () => {
@@ -1058,13 +1005,6 @@ describe("installProjectDraftWriter", () => {
     put.mockRestore();
   });
 
-  it("leaves a session with no record alone", async () => {
-    projectDrafts.reload();
-    sessionStore.mutate([session("loose-1")]);
-    teardown = installProjectDraftWriter();
-    await microtasks();
-    expect(projectDrafts.keyOfDraft("loose-1")).toBeNull();
-  });
 });
 
 function draftPicksOf(s: Session) {

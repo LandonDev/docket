@@ -3,8 +3,7 @@ import { MacThreadTokens } from '../../src/main/server/macTools'
 import { FIRST_BYTE_MS, REPLY, SEND_DELTAS, SEND_DELTA_MS, SEND_MARK, answerWord, sendAnswer, sendNonce, sendStream } from '../journeys/lib/fakeProvider'
 import { frameFacts, gaps, methodsUntil, percentile, spread, tally, type WireEvent } from './lib/frames'
 import { asksByPlace, bulkWindow, openParts } from './rows/link'
-import { FAR_ROWS, SLOW_HOST_MS, bridgeToken } from './rows/links'
-import { BUDGETS } from './budgets'
+import { bridgeToken } from './rows/links'
 import { nextSend, parseSendLine, sendLineAfter } from './rows/send'
 import { LOAD_PROMPT, isLoadTurn, splitLoad } from './lib/load'
 
@@ -24,11 +23,6 @@ describe('the send span line', () => {
     expect(missing.handle).toBeUndefined()
     // A live handle says how it came: `handle=1(live boot=focus)`.
     expect(parseSendLine(LINE.replace('handle=41(warm)', 'handle=1(live boot=focus)'))?.handle).toBe('live')
-  })
-
-  it('is no send line for any other kind', () => {
-    expect(parseSendLine('2026-11-26T09:00:01.500Z loop max=420ms')).toBeUndefined()
-    expect(parseSendLine('not a stamp send session=a accepted=0')).toBeUndefined()
   })
 
   it('finds the thread’s first line written at or after the press', () => {
@@ -177,11 +171,4 @@ describe('the wire log’s arithmetic', () => {
     expect(box.check('s2', bridgeToken(seed, 's1'))).toBe(false)
   })
 
-  it('times search across hosts on the code pair with desk, its hop stalled longer than the budget lets the slow host hold the rest', () => {
-    const row = FAR_ROWS.find((r) => r.id === 'search-hosts')!
-    expect(row).toMatchObject({ family: 'code', needs: { desk: true } })
-    expect(BUDGETS.find((b) => b.id === 'L11')).toMatchObject({ rows: ['search-hosts'] })
-    expect(BUDGETS.find((b) => b.id === 'L11')?.off).toBeUndefined()
-    expect(SLOW_HOST_MS).toBeGreaterThan(2000)
-  })
 })

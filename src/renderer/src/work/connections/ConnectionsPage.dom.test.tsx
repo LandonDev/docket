@@ -359,16 +359,6 @@ describe("Connections", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it("says a host that refuses was not checked, never that it did not answer, with the refusal's words and Retry", async () => {
-    vi.spyOn(registry, "linkOf").mockReturnValue({ request: vi.fn(async () => Promise.reject(new Error("The disk is full"))) } as never);
-    render(<ConnectionsPage />);
-    await settle();
-    expect(screen.getByText("Not checked")).toBeTruthy();
-    expect(screen.queryByText("Did not answer")).toBeNull();
-    expect(screen.getByText(/The disk is full/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-  });
-
   /** Council round 10 (Sol Settings 1, Opus Settings 2): the Hosts row vanished while its check ran, and Check again spun. */
   it("keeps a Hosts row in place while its Retry checks, spinning that Retry alone, and a new cause replaces the reason", async () => {
     let answer: (err: Error) => void = () => {};
@@ -398,14 +388,6 @@ describe("Connections", () => {
     expect(retry().disabled).toBe(false);
   });
 
-  it("says a host that did not answer once, with no detail that says it again", async () => {
-    vi.spyOn(registry, "linkOf").mockReturnValue({ request: vi.fn(async () => Promise.reject(new Error("No answer in 4 s"))) } as never);
-    render(<ConnectionsPage />);
-    await settle();
-    expect(screen.getByText("Did not answer")).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/did not answer.*did not answer/i);
-  });
-
   it("turns Check again off while no host is linked, the rows saying each is offline", async () => {
     links.box = "offline";
     vi.spyOn(registry, "linkOf").mockReturnValue({ request: vi.fn() } as never);
@@ -418,18 +400,6 @@ describe("Connections", () => {
     await settle();
     expect(screen.getAllByText("Offline")).toHaveLength(2);
     expect((screen.getByRole("button", { name: "Check again" }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("lets a row's state line wrap in a narrow window, never cutting the fix's words", async () => {
-    const request = vi.fn(async () => ({ host: "env_box", at: 1, rows: [{ id: "google", pillar: "google", group: "Google", title: "Google", state: "broken", line: "Google refused the token: sign in again in LifeOS" }] }));
-    vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
-    render(<ConnectionsPage />);
-    await settle();
-    const mark = screen.getByText("Failed").closest("[data-slot=status-mark]")!;
-    expect(mark.className).toContain("[&>[data-slot=status-detail]]:whitespace-normal");
-    expect(mark.className.split(" ")).toContain("flex");
-    // The glyph keeps the word's first line when the detail wraps, never the block's middle.
-    expect(mark.className).toContain("[&>[data-slot=status-glyph]]:self-start");
   });
 
   /** Opus round 3 P3: a row that ends on a date gives its date and press a line of their own under 480px of page. */

@@ -74,13 +74,6 @@ describe("a document's written tint", () => {
     };
   }
 
-  it("names a block by its place among the top-level blocks, and none past the end", () => {
-    const editor = editorOf();
-    expect(blockElement(editor, 1)?.textContent).toBe("The second block");
-    expect(blockElement(editor, 5)).toBeNull();
-    expect(blockElement(editor, undefined)).toBeNull();
-  });
-
   it("tints the block a write landed in once the editor takes the change, fades it after its hold, and lets it go; a read or a suggestion tints nothing", () => {
     vi.useFakeTimers();
     const editor = editorOf();

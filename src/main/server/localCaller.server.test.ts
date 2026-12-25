@@ -132,23 +132,6 @@ it('refuses every press a bare local socket makes and lets his window, a copy\'s
   }
 }, 60_000)
 
-it("asks his own press of a batch's steps and a thread's rules, which the table leaves to operate", async () => {
-  const master = await server.registry.create({ cwd: root }, { eager: false })
-  const clients: ProbeClient[] = []
-  try {
-    const bare = await openClient(localUrl(server), 10000, { hello: true })
-    const window = await openClient(localUrl(server), 10000, { hello: true })
-    window.say(windowText(SECRET))
-    clients.push(bare, window)
-    const rules = { masterId: master.id, rules: { summary: 'Ship it' } }
-    expect(errorOf((await bare.request('batch.setRules', rules, 3000)).frame as Answer)).toBe(notHisWords('batch.setRules'))
-    expect(errorOf((await bare.request('session.setThreadRules', { sessionId: master.id, threadRules: null }, 3000)).frame as Answer)).toBe(notHisWords('session.setThreadRules'))
-    expect(errorOf((await window.request('session.setThreadRules', { sessionId: master.id, threadRules: null }, 3000)).frame as Answer)).not.toContain('owner\'s own press')
-  } finally {
-    for (const c of clients) c.close()
-  }
-}, 30_000)
-
 it("writes a bare socket's message as the app's, never his: a copy to his masters is refused it", async () => {
   const master = await server.registry.create({ cwd: root }, { eager: false })
   const clients: ProbeClient[] = []

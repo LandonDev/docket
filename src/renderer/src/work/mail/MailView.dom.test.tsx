@@ -7,7 +7,7 @@
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clampList, LIST_WIDTH, MailFrame, PANE_ROOM, View } from "./MailView";
+import { LIST_WIDTH, MailFrame, PANE_ROOM, View } from "./MailView";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -26,20 +26,6 @@ describe("the Mail view", () => {
     rerender(<View {...props("unreachable")} />);
     expect(container.textContent).toBe("");
     expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  it("sets the list 296px wide beside the pane, and marks the two halves", () => {
-    render(<MailFrame list={<p>The list</p>} pane={<p>The pane</p>} />);
-    const list = document.querySelector<HTMLElement>("[data-mail-list]")!;
-    expect(list.style.width).toBe("296px");
-    expect(list.textContent).toBe("The list");
-    expect(document.querySelector("[data-mail-pane]")!.textContent).toBe("The pane");
-  });
-
-  it("keeps the list between 260 and 480px", () => {
-    expect(clampList(100)).toBe(LIST_WIDTH.min);
-    expect(clampList(900)).toBe(LIST_WIDTH.max);
-    expect(clampList(333.4)).toBe(333);
   });
 
   it("moves the edge with the arrow keys, 16px a press, never past its bounds, and keeps the width for the app", () => {

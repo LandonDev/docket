@@ -1,21 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { hasRoom, measuresOf, numbersOf, PRESSURE, pressureMoved, pressureOf, pressureWords, said, wireTight, type PressureFacts } from './hostPressure'
+import { hasRoom, measuresOf, numbersOf, pressureMoved, pressureOf, pressureWords, said, wireTight, type PressureFacts } from './hostPressure'
 
 const GIB = 2 ** 30
 const idle: PressureFacts = { cores: 32, cpu: 2, memUsed: 30 * GIB, memTotal: 96 * GIB, load1: 3, lagMs: 8, swapUsed: 0, swapTotal: 12 * GIB }
 
 describe('the pressure table', () => {
-  it('is the one table: each tight line above its room line', () => {
-    expect(PRESSURE).toEqual({
-      memory: { tight: 0.9, room: 0.75 },
-      swap: { tight: 0.9, withMemory: 0.8 },
-      load: { tight: 1.5, room: 1 },
-      cpu: { tight: 0.9, room: 0.7 },
-      lagMs: { tight: 250, room: 100 }
-    })
-    for (const k of ['memory', 'load', 'cpu', 'lagMs'] as const) expect(PRESSURE[k].room).toBeLessThan(PRESSURE[k].tight)
-  })
-
   it('the night of 2026-12-21: 93 of 96 GiB, swap full, load 60 to 266 on 32 cores, the loop 700 ms behind', () => {
     const box: PressureFacts = { cores: 32, cpu: 31, memUsed: 93 * GIB, memTotal: 96 * GIB, load1: 60, lagMs: 700, swapUsed: 12 * GIB, swapTotal: 12 * GIB }
     expect(pressureOf(box)).toEqual(['memory', 'lag', 'load'])

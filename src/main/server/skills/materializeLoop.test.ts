@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { SkillFile } from '@shared/contract-skills'
+import { watchLoop } from '../loopBlock.testkit'
 import { SkillStore } from '../skillStore'
 import { SkillMaterializer } from './materialize'
 
@@ -60,28 +61,20 @@ describe('a materializer run', () => {
       pressure: async () => 0,
       log: () => undefined
     })
-    let longest = 0
-    let last = performance.now()
-    const beat = setInterval(() => {
-      const now = performance.now()
-      longest = Math.max(longest, now - last)
-      last = now
-    }, 5)
+    const longest = watchLoop(() => slow.calls)
+    let block = 0
     slow.on = true
-    slow.calls = 0
     try {
       m.start()
       expect(await m.whenSettled(240_000)).toBe(true)
     } finally {
       slow.on = false
-      clearInterval(beat)
-      // The block still under way when the work ends has had no beat after it: counted here.
-      longest = Math.max(longest, performance.now() - last)
+      block = longest()
       m.close()
     }
     // every provider's view holds every skill
     for (const provider of ['claude', 'codex', 'muse']) expect(readdirSync(join(tmp, 'harness', provider, 'global', 'skills'))).toHaveLength(SKILLS)
-    expect(longest).toBeLessThan(100)
+    expect(block).toBeLessThan(100)
   }, 300_000)
 
   it('waits while the disk or memory is under pressure', async () => {

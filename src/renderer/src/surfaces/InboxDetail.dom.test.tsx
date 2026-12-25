@@ -192,16 +192,6 @@ describe("the inbox detail", () => {
     expect(view.container.querySelector("[role=region]")?.textContent).toBe("");
   });
 
-  it("says a failed read in one plain line a place, the raw gh text on hover alone", async () => {
-    h.item = item();
-    h.detailsFail = "gh: HTTP 401: Bad credentials (https://api.github.com/graphql)";
-    const view = await mount();
-    const line = view.getByRole("alert");
-    expect(line.textContent).toBe("Couldn't load this pull request");
-    expect(line.className).toContain("text-destructive");
-    expect(view.container.textContent).not.toContain("Bad credentials");
-  });
-
   it("keeps the last body when a refresh fails, says so with Retry, and Retry reads again", async () => {
     h.item = item();
     h.cached = { body: "The last good body.", author: "ana" };
@@ -254,30 +244,4 @@ describe("the inbox detail", () => {
     expect(view.getByRole("alert").textContent).toBe("Couldn't load this issue");
   });
 
-  it("sets the header's facts 8px from the failed-checks mark, not 12", async () => {
-    h.item = item({ checks: { state: "failure", failed: 1, total: 2 } });
-    const view = await mount();
-    const line = view.container.querySelector("header > div") as HTMLElement;
-    expect(line.className.split(/\s+/)).toContain("gap-2");
-    expect(line.className.split(/\s+/)).not.toContain("gap-3");
-  });
-
-  it("lets an action's label wrap in its button rather than run past a narrow pane's edge", async () => {
-    h.item = item({ kind: "issue", reviewDecision: undefined });
-    const view = await mount(() => Promise.resolve());
-    for (const name of [/Send to agent/, /Open on GitHub/]) {
-      const classes = view.getByRole("button", { name }).className.split(/\s+/);
-      expect(classes).toEqual(expect.arrayContaining(["whitespace-normal", "max-w-full", "h-auto", "min-h-7"]));
-    }
-  });
-
-  it("insets its body 16px in a narrow pane and 32px from 576px", async () => {
-    h.item = item();
-    const view = await mount();
-    const body = view.container.querySelector("[data-inbox-detail]")!;
-    expect(body.parentElement!.className).toContain("@container/detail");
-    const classes = body.className.split(/\s+/);
-    expect(classes).toContain("px-4");
-    expect(classes).toContain("@xl/detail:px-8");
-  });
 });

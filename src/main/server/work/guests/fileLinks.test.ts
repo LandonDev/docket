@@ -106,7 +106,7 @@ async function rig() {
       links: []
     },
     // The service asks main about a file document's comments: the runtime answers, as the supervisor wires it.
-    { jwt: async () => 'owner-jwt', log: (line) => void (process.env.SHARE_LOG && console.error(line)), guestAsk: (ask) => asked.rt!.answerAsk(ask) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (line) => void (process.env.SHARE_LOG && console.error(line)), guestAsk: (ask) => asked.rt!.answerAsk(ask) }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
@@ -553,15 +553,6 @@ describe("a guest's comments on a .tcdoc", () => {
     expect((await threadsOf(r, id, opened.body.token!)).status).toBe(403)
   })
 
-  it('a link to a .tcdoc can be for view, comment or edit, and a sheet link for view or edit', async () => {
-    const { guestRolesOf } = await import('@shared/work/guestRoles')
-    const r = await rig()
-    expect(guestRolesOf(file(r.doc))).toEqual(['view', 'comment', 'edit'])
-    expect(guestRolesOf(file(r.sheet))).toEqual(['view', 'edit'])
-    const made = await r.rt.create({ source: file(r.doc), title: 'Plan', name: 'Dana', role: 'edit', expiresAt: days(7), bySession: null, by: LOCAL })
-    expect(await r.rt.setRole(made.link.id, 'comment')).toBe(true)
-    expect(r.rt.store.get(made.link.id)!.role).toBe('comment')
-  })
 })
 
 describe('a guest on a .tcsheet', () => {

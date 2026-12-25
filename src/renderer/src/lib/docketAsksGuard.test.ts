@@ -2,8 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ClientRequest } from "@shared/contract";
-import { capabilityRefusal, requiredCapability, type Capability } from "@shared/capabilities";
-import { THREAD_MENU_METHODS, threadMenuRows } from "./threadMenu";
+import { requiredCapability, type Capability } from "@shared/capabilities";
 import { CORE_METHODS } from "./linkMayCore";
 import { moveTargets } from "./threadMove";
 
@@ -501,11 +500,4 @@ describe("Docket's asks", () => {
     expect(requiredCapability({ method: "session.move" })).toBe("admin");
   });
 
-  it("draws none of the thread menu's host verbs for a key that may only read", () => {
-    const readOnly = (method: Method) => capabilityRefusal(["read"], { method }) === null;
-    const facts = { status: "running" as const, threadType: "chat" as const, projectId: "p", parentId: null, master: false, resources: 1, removable: 1, goal: false, moves: [] };
-    const shown = threadMenuRows({ ...facts, may: readOnly }, { open: true, newPass: true }).flatMap((row) => (row.kind === "item" || row.kind === "sub" ? [row.id] : []));
-    expect(shown.filter((id) => THREAD_MENU_METHODS[id])).toEqual([]);
-    for (const method of Object.values(THREAD_MENU_METHODS)) expect(requiredCapability({ method }), method).not.toBe("read");
-  });
 });

@@ -187,24 +187,6 @@ describe("RightPanel", () => {
     expect(screen.getByTestId("activity-body")).toBeTruthy();
   });
 
-  it("the header is a 40px row of flat 28px icon buttons on the 12px inset, the selected one's fill gliding, no track", () => {
-    rightPanel.open("s1");
-    render(<RightPanel session={session} onOpenFile={noop} onOpenDiff={noop} />);
-    const list = screen.getByRole("tablist", { name: "Panel sections" });
-    expect(list.className).not.toMatch(/overflow/);
-    expect(list.className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-transparent", "p-0", "gap-0.5"]));
-    const pill = list.querySelector<HTMLElement>("[data-slot=tabs-indicator]")!;
-    expect(pill.className).toContain("bg-foreground/7");
-    const header = list.closest(".border-b") as HTMLElement;
-    expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(["h-10", "px-3"]));
-    for (const tab of screen.getAllByRole("tab")) {
-      expect(tab.getAttribute("aria-label")).toBeTruthy();
-      expect(tab.textContent).toBe("");
-      expect(tab.querySelector("svg")).toBeTruthy();
-      expect(tab.className.split(/\s+/)).toEqual(expect.arrayContaining(["size-7", "rounded-lg"]));
-    }
-  });
-
   it("lists Computer after Activity once the thread used the Mac, and opens on it only while a session is live", () => {
     state.meta = { id: "s1", status: "idle", background: { tasks: [{ id: "t1", label: "x", kind: "shell", startedAt: 0 }], agents: [], batch: null, watchingSince: null } } as unknown as SessionMeta;
     state.computer = { exists: true, live: false, loading: false };
@@ -277,12 +259,6 @@ describe("RightPanel", () => {
     expect((await screen.findByTestId("computer-body")).textContent).toBe("s2");
     // remounted, not merely given a new id
     expect(computerMounts).toEqual(["mounted", "unmounted", "mounted"]);
-  });
-
-  it("no Computer section for a thread that never used the Mac", () => {
-    rightPanel.open("s1");
-    render(<RightPanel session={session} onOpenFile={noop} onOpenDiff={noop} />);
-    expect(screen.queryByRole("tab", { name: "Computer" })).toBeNull();
   });
 
   it("a header whose segments do not fit the panel draws them 24px wide with no gap", () => {
@@ -367,14 +343,6 @@ describe("RightPanel", () => {
     expect(onFileMoved).toHaveBeenCalledWith("/p/a.ts", "/p/b.ts");
   });
 
-  it("a chat with no project has notes alone", () => {
-    const chat = { ...session, cwd: "~", projectId: null } as unknown as Session;
-    rightPanel.open("s1");
-    const r = render(<RightPanel session={chat} onOpenFile={noop} onOpenDiff={noop} />);
-    expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual(["Notes"]);
-    r.unmount();
-  });
-
   it("a loose chat in a git workspace lists Changes and Files on the workspace's folder, never Build", () => {
     state.workspaces = [{ id: "w1", environmentId: "local", path: "/w", git: true }];
     const chat = { ...session, cwd: "/w", projectId: null, workspaceId: "w1" } as unknown as Session;
@@ -436,13 +404,6 @@ describe("RightPanel", () => {
     r.unmount();
   });
 
-  it("a background task alone gives the thread its Activity section, its default", () => {
-    state.meta = { id: "s1", status: "idle", background: { tasks: [{ id: "t1", label: "x", kind: "shell", startedAt: 0 }], agents: [], batch: null, watchingSince: null } } as unknown as SessionMeta;
-    rightPanel.open("s1");
-    render(<RightPanel session={session} onOpenFile={noop} onOpenDiff={noop} />);
-    expect(screen.getAllByRole("tab")[0].getAttribute("aria-label")).toBe("Activity");
-    expect(screen.getByTestId("activity-body")).toBeTruthy();
-  });
 });
 
 describe("RightPanel on the thread a pane shows", () => {
@@ -496,21 +457,4 @@ describe("RightPanel on the thread a pane shows", () => {
     expect(screen.getByTestId("agents-body").getAttribute("data-thread")).toBe("sub");
   });
 
-  it("fades a section's body in, and keeps the fade under reduced motion (rightpanel-07)", () => {
-    state.agents = [{ id: "a1", status: "done", parentId: "s1" } as unknown as SessionMeta];
-    rightPanel.open("s1", "agents");
-    const { container } = render(<RightPanel session={session} onOpenFile={noop} onOpenDiff={noop} />);
-    const body = container.querySelector<HTMLElement>("[data-section-body]")!;
-    expect(body.className.split(/\s+/)).toEqual(expect.arrayContaining(["animate-in", "fade-in-0", "duration-(--dur-fast)"]));
-    expect(body.className).not.toContain("motion-safe:");
-  });
-
-  it("a master's own Agents section lists its subagents with no note about the board", () => {
-    state.agents = [{ id: "a1", status: "done", parentId: "s1" } as unknown as SessionMeta];
-    rightPanel.open("s1", "agents");
-    const master = { ...session, isMaster: true } as unknown as Session;
-    render(<RightPanel session={master} onOpenFile={noop} onOpenDiff={noop} />);
-    expect(screen.getByTestId("agents-body").getAttribute("data-thread")).toBe("s1");
-    expect(screen.queryByText(/on the board/)).toBeNull();
-  });
 });

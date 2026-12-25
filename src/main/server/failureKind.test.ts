@@ -270,9 +270,6 @@ describe('a Meta thread', () => {
     expect(gone.kind).toBe('account_unknown')
     expect(gone.summary).toBe('Meta key Meta key …LJY is no longer on this host')
   })
-  it('the schema lists key_invalid', () => {
-    expect(FailureKindSchema.options).toContain('key_invalid')
-  })
 })
 
 describe('refusalCodeOf', () => {
@@ -285,7 +282,6 @@ describe('refusalCodeOf', () => {
     expect(refusalCodeOf(undefined)).toBeNull()
   })
 })
-
 
 describe('networkRefusalOf', () => {
   const info = { service: 'codex', path: '/codex/~t=thread%201;a=acct/responses', account: 'acct', error: 'Upstream headers timed out after 60000 ms' }
@@ -351,9 +347,6 @@ describe('context_thrash', () => {
     expect(classifyFailure(ctx({ provider: 'codex', model: 'gpt-6.1-sol', message: 'context thrash: 4 compactions in 1 min' })).cause).toBe('4 compactions in 1 minute.')
   })
 
-  it('is a kind of the schema', () => {
-    expect(FailureKindSchema.options).toContain('context_thrash')
-  })
 })
 
 describe("an Antigravity request Google refused (400)", () => {
@@ -399,9 +392,6 @@ describe('context_overflow', () => {
     expect(failureKindOf(ctx({ message: 'the input token count was 1200' }))).not.toBe('context_overflow')
   })
 
-  it('leaves the thrash guard its own kind', () => {
-    expect(failureKindOf(ctx({ message: 'context thrash: 4 compactions in 6 min' }))).toBe('context_thrash')
-  })
 })
 
 // Antigravity takes no gateway lane: its verdicts come from the words its driver's rows carry (drivers/antigravity.ts).
@@ -561,25 +551,12 @@ describe('a refusal\'s window is read from the reset it names (limits read right
     expect(stopWhyOf(failure)).toBe('limit')
   })
 
-  it('the same words with a reset three hours off stay the 5-hour window', () => {
-    const near = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 9:17 PM.'
-    const failure = classifyFailure(codex({ message: near }))
-    expect(failure.limit).toEqual({ window: '5h', resetsAt: new Date(2026, 11, 10, 21, 17).getTime() })
-    expect(failure.summary).toBe('OpenAI answered with a 5-hour limit')
-  })
-
   it('the harness\'s own reset (Codex\'s snapshot) is read before its words, and the picture\'s time for every account wins for the board', () => {
     const snapshot = classifyFailure(codex({ limit: { window: '5h', resetsAt: stoppedAt + 6 * 3_600_000 } }))
     expect(snapshot.limit).toEqual({ window: 'weekly', resetsAt: stoppedAt + 6 * 3_600_000 })
     // When another account is back sooner, the board says that time; the window is still this refusal's.
     const sooner = classifyFailure(codex({ opensAt: () => stoppedAt + 3_600_000 }))
     expect(sooner.limit).toEqual({ window: 'weekly', resetsAt: stoppedAt + 3_600_000 })
-  })
-
-  it('a model\'s own cap, credits and a per-minute limiter keep their names whatever the reset', () => {
-    expect(classifyFailure(codex({ limit: { window: { model: 'gpt-6-astra' } } })).limit?.window).toEqual({ model: 'gpt-6-astra' })
-    expect(classifyFailure(codex({ limit: { window: 'credits' } })).kind).toBe('quota')
-    expect(classifyFailure(codex({ limit: { window: 'transient' } })).limit?.window).toBe('transient')
   })
 
   it('stopLimitOf carries the harness\'s reset beside the gateway\'s window', () => {

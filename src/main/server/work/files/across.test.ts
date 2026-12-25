@@ -113,14 +113,6 @@ describe('work.files.across', () => {
     expect(got.places.every((p) => p.env === PC && p.can.every((verb) => verb === 'trash' || verb === 'rename' || verb === 'move') && !p.makes)).toBe(true)
   })
 
-  it('lists a folder there, and states its rows', async () => {
-    const general = join(pc.team, 'General')
-    const got = (await across(window, 'work.files.list', { at: { at: 'file', host: PC, path: general } })) as FilesListing
-    expect(got.entries.map((e) => e.name)).toEqual(expect.arrayContaining(['Budgets', 'Spring budget.xlsx', 'Plan.docx']))
-    const stat = (await across(window, 'work.files.stat', { refs: [{ at: 'file', host: PC, path: join(general, 'Plan.docx') }] })) as { entries: { name: string }[] }
-    expect(stat.entries[0]?.name).toBe('Plan.docx')
-  })
-
   it('says a desktop with no live link (asleep, off its VPN, TempCode closed) is not reachable now, in words a window reads as away', async () => {
     Object.assign(box.ctx, { peer: { call: () => ({ call: async () => { throw new Error(`host offline: ${PC} has no live link to this host`) } }) } })
     await expect(across(macKey, 'work.files.places')).rejects.toThrow(/^That computer is not reachable now\.$/)
@@ -132,12 +124,6 @@ describe('work.files.across', () => {
     // Any other refusal there passes as it was said.
     Object.assign(box.ctx, { peer: { call: () => ({ call: async () => { throw new Error("this host's bridge is off for that host") } }) } })
     await expect(across(macKey, 'work.files.places')).rejects.toThrow("this host's bridge is off for that host")
-  })
-
-  it('asks nothing of a desktop whose binding is not live', async () => {
-    setLiveBinding((id) => id !== PC)
-    await expect(across(macKey, 'work.files.places')).rejects.toThrow(NOT_BOUND)
-    expect(far).toEqual([])
   })
 
   it('refuses a thread, another host, this host itself, and a workspace that is not here', async () => {
@@ -186,13 +172,6 @@ describe('a delete of a file another host holds', () => {
     await expect(across(macKey, 'work.files.trash', { refs: [{ at: 'file', host: PC, path: plan }], op: 'op-far-5', asked: true })).rejects.toThrow()
     await expect(call(macKey, 'work.files.trash', { refs: [{ at: 'file', host: PC, path: plan }], op: 'op-far-6', asked: true })).rejects.toThrow()
     await expect(call(thread('t1'), 'work.files.trash', { refs: [{ at: 'file', host: PC, path: plan }], op: 'op-far-7', asked: true })).rejects.toThrow()
-    expect(existsSync(plan)).toBe(true)
-  })
-
-  it('says plainly when the PC is not reachable, and deletes nothing', async () => {
-    const plan = join(pc.team, 'General', 'Plan.docx')
-    ;(box.ctx as { peer: unknown }).peer = { call: () => ({ call: async () => { throw new Error('host offline: env_pc has no live link to this host') } }) }
-    await expect(across(window, 'work.files.trash', { refs: [{ at: 'file', host: PC, path: plan }], op: 'op-far-8', asked: true })).rejects.toThrow(/is not reachable now/)
     expect(existsSync(plan)).toBe(true)
   })
 

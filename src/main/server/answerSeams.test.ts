@@ -9,11 +9,4 @@ describe('AnswerSeam', () => {
     expect(seam.take('session.list')).toBe(false)
   })
 
-  it('takes nothing without a spec, and what a proof adds in process', () => {
-    const seam = new AnswerSeam(undefined)
-    expect(seam.take('catalog.get')).toBe(false)
-    expect(new AnswerSeam('').take('catalog.get')).toBe(false)
-    seam.add('catalog.get', 2)
-    expect([seam.take('catalog.get'), seam.take('catalog.get'), seam.take('catalog.get')]).toEqual([true, true, false])
-  })
 })

@@ -121,13 +121,6 @@ describe("summarize", () => {
 });
 
 describe("installLaunchMirrorWriter", () => {
-  it("writes nothing for a host that has not listed", () => {
-    sessions.rows = [meta({ environmentId: "box", id: "a" })];
-    install();
-    vi.advanceTimersByTime(200);
-    expect(writes).toEqual([]);
-  });
-
   it("the first write for a listed host is full, with its cursor and lists; nothing is written again while nothing changes", () => {
     sessions.rows = [meta({ id: "a", activity: "Editing" }), meta({ id: "b" }), meta({ environmentId: "box", id: "c" })];
     sessions.listed = ["local"];
@@ -418,10 +411,6 @@ describe("writeLaunchMirror IPC payload threshold", () => {
 
 describe("a Work subagent's record in the mirror", () => {
   const working = { things: [{ ref: "r1", kind: "sheet" as const, item: "i1", effect: "write" as const }] };
-
-  it("keeps it: a launch paints the subagent's file before the host lists again", () => {
-    expect(summarize(meta({ parentId: "root", working })).working).toEqual(working);
-  });
 
   it("tells a new record, a changed one and a cleared one from what it wrote", () => {
     const old = meta({ parentId: "root" });

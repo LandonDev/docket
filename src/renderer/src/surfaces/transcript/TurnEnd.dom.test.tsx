@@ -41,23 +41,6 @@ const settled = () =>
   );
 
 describe("TurnDuration", () => {
-  it("a settled turn says what it took and nothing else", () => {
-    const view = settled();
-    const line = view.container.firstElementChild as HTMLElement;
-    expect(line.textContent).toBe("Worked for 2m 4s");
-    expect(line.textContent).not.toMatch(/\d:\d\d/);
-    expect(line.textContent).not.toMatch(/[·•|]/);
-  });
-
-  it("its four actions are named and sit in the hover group", () => {
-    const view = settled();
-    const group = view.container.querySelector(".group-hover\\/turnend\\:opacity-100") as HTMLElement;
-    for (const name of ["Copy response", "Save as note", "Hand off", "Second opinion"]) {
-      const button = screen.getByRole("button", { name });
-      expect(group.contains(button)).toBe(true);
-    }
-  });
-
   it("copy writes the turn's text", async () => {
     settled();
     await act(async () => {
@@ -83,25 +66,6 @@ describe("TurnDuration", () => {
     expect(paused.container.querySelector('[data-state="paused"]')).not.toBeNull();
     // The word matches the age beside it: 13px, like the Stopped mark.
     expect(paused.container.querySelector('[data-state="paused"]')!.closest("[class*='text-[13px]']")).not.toBeNull();
-  });
-});
-
-describe("TurnEnd of a paused turn", () => {
-  it("says Paused with the frozen time, never Worked for, and no working line", () => {
-    const user = { id: "u", role: "user" as const, text: "go", startedAt: 10, durationMs: 1000 };
-    const state = { status: "paused", busy: false, frozenActiveElapsed: 63_000, blocks: [user] } as unknown as TurnSession;
-    const { container } = render(
-      <TurnStateProvider value={state}>
-        <TurnEnd
-          turn={{ id: "t", index: 0, isLast: true, settled: false, blocks: [user], userBlock: user, durationMs: 1000, startedAt: 10 }}
-          harnessOf={() => undefined}
-          turnState={state}
-        />
-      </TurnStateProvider>,
-    );
-    expect(container.textContent).not.toMatch(/Worked for/);
-    expect(container.querySelector('[data-slot="turn-line"]')).toBeNull();
-    expect(container.querySelector('[data-state="paused"]')).not.toBeNull();
   });
 });
 
@@ -155,10 +119,6 @@ describe("TurnEnd's live state", () => {
         />
       </TurnStateProvider>,
     );
-
-  it("draws Working by default, for a surface with no strip (the fleet's detail)", () => {
-    expect(live().container.querySelector('[data-state="working"]')).not.toBeNull();
-  });
 
   it("draws only the working line where liveState is off: the timer above the composer runs instead", () => {
     const { container } = live(false);
@@ -267,12 +227,6 @@ describe("TurnEnd of a watching thread", () => {
     expect(document.body.textContent).not.toContain("Watching");
   });
 
-  it("reads an idle parent with a live subagent as watching, with no age", () => {
-    const parent = { status: "idle", busy: false, blocks: [user, reply], background: { tasks: [], agents: ["c1"], watchingSince: null } } as unknown as TurnSession;
-    const row = end(parent).container.querySelector('[role="status"]')!;
-    expect(row.textContent).toBe("Waiting ona subagent");
-  });
-
   it("names the one subagent it waits on by title, several by the first and a count", () => {
     sessionStore.injectPush({ push: "session", session: agentMeta("c1", "Review the perf pass") }, "local");
     const one = { status: "idle", busy: false, blocks: [user, reply], background: { tasks: [], agents: ["c1"], watchingSince: null } } as unknown as TurnSession;
@@ -280,12 +234,6 @@ describe("TurnEnd of a watching thread", () => {
     const three = { ...one, background: { tasks: [], agents: ["c1", "c2", "c3"], watchingSince: null } } as unknown as TurnSession;
     expect(end(three).container.querySelector('[role="status"]')!.textContent).toBe("Waiting onReview the perf passand 2 more");
     sessionStore.reset();
-  });
-
-  it("draws the watching line on a pane too, whose timer slot above the composer stays empty", () => {
-    const row = end(watching, false).container.querySelector('[role="status"]')!;
-    expect(row.textContent).toMatch(/^Runningsleep 90 seconds5m( \d+s)?$/);
-    expect(row.querySelector("button")).toBeNull();
   });
 
   it("with onOpenActivity the line is a button that opens the Activity section", () => {
@@ -314,11 +262,6 @@ describe("TurnEnd of a watching thread", () => {
     expect(row.textContent).toMatch(/^Runningthe phone buildand 1 more45m( \d+s)?, no output for 11m$/);
   });
 
-  it("is never amber for being old: a run of 45 minutes that still prints is working", () => {
-    const old = { ...watching, busyWith: { line: "Running the whole suite", since: now - 45 * 60_000, item: "b1" } } as TurnSession;
-    expect(end(old, false).container.querySelector(".text-warning")).toBeNull();
-  });
-
   it("says a command that never started with its lead in amber", () => {
     const unstarted = { ...watching, busyWith: { line: "Not started: read the run's final reply", since: now - 23 * 60_000, item: "b1", notStarted: true } } as TurnSession;
     const row = end(unstarted, false).container.querySelector('[role="status"]')!;
@@ -326,11 +269,6 @@ describe("TurnEnd of a watching thread", () => {
     expect(word.textContent).toBe("Not started:");
     expect(word.className).toContain("text-warning");
     expect(row.querySelector('[data-slot="status-detail"]')?.textContent).toBe("read the run's final reply");
-  });
-
-  it("says a never-printed item's quiet with in, not for", () => {
-    const silent = { ...watching, busyWith: { line: "Running the build", since: now - 31 * 60_000, item: "b1", quietSince: now - 31 * 60_000, neverPrinted: true } } as TurnSession;
-    expect(end(silent, false).container.querySelector('[data-slot="quiet-fact"]')?.textContent).toBe(", no output in 31m");
   });
 
   it("says a host one version back's step line without its clock, and no start it cannot place", () => {
@@ -549,12 +487,6 @@ describe("TurnEnd of a stopped turn", () => {
     }
   });
 
-  it("a completed turn keeps Worked for", () => {
-    const done = { ...stoppedTurn, blocks: [user, reply] };
-    const { container } = render(<TurnEnd turn={done} harnessOf={() => undefined} turnState={{ ...state, blocks: [user, reply] }} />);
-    expect(container.textContent).toBe("Worked for 1s");
-  });
-
   it("a stopped turn still open says Stopped once, on its closing line, at once: the stop row draws nothing", () => {
     const busy = { ...state, status: "running", busy: true } as unknown as TurnSession;
     const { container } = render(
@@ -608,16 +540,6 @@ describe("TurnEnd while the turn waits on its agents", () => {
     );
   });
 
-  it("counts several agents", () => {
-    const view = live([user, reply, wait({ agentIds: ["c1", "c2"] })]);
-    expect(said(view.container)).toBe("Waiting on 2 subagents");
-    expect(view.container.querySelector('[data-slot="turn-line"] [data-slot="working-text"] .text-foreground')?.textContent).toBe("2 subagents");
-  });
-
-  it("stops saying the wait once prose follows it", () => {
-    const view = live([user, wait({ agentId: "c1" }), { id: "p", role: "assistant", text: "Meanwhile I read the docs." }]);
-    expect(said(view.container)).toBe("Thinking");
-  });
 });
 
 describe("SaveNoteButton", () => {

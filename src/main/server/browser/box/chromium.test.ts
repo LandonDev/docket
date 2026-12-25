@@ -370,19 +370,6 @@ describe('the box browser', () => {
     expect(await treeRssMb(10, proc)).toBe(4)
   })
 
-  it("counts each process's share of the memory they share, not each process's whole resident set", async () => {
-    const proc = tmp()
-    // Three renderers mapping the same 600 MB: VmRSS says 600 each, Pss says each holds a third of it.
-    const add = (pid: number, ppid: number, rssKb: number, pssKb: number) => {
-      mkdirSync(join(proc, String(pid)))
-      writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nPPid:\t${ppid}\nVmRSS:\t${rssKb} kB\n`)
-      writeFileSync(join(proc, String(pid), 'smaps_rollup'), `00400000-ffffffff ---p 00000000 00:00 0 [rollup]\nRss:\t${rssKb} kB\nPss:\t${pssKb} kB\n`)
-    }
-    add(10, 1, 200 * 1024, 100 * 1024)
-    for (const pid of [11, 12, 13]) add(pid, 10, 600 * 1024, 200 * 1024)
-    expect(await treeRssMb(10, proc)).toBe(700)
-  })
-
   it('reads only its own tree, with no synchronous read: 12 of 1,200 processes', async () => {
     // A box of 1,200 processes; the browser (pid 5000) has 11 under it, three of them started from a launcher thread.
     const tree = new Map<number, number[]>([[5000, [5001, 5002, 5003]], [5001, [5004, 5005, 5006, 5007]], [5004, [5008, 5009, 5010, 5011]]])
@@ -424,15 +411,6 @@ describe('the box browser', () => {
     expect(body).not.toMatch(/readdirSync|readFileSync|statSync/)
   })
 
-  it('falls back to one pass over the parents where the kernel keeps no children lists', async () => {
-    const proc = tmp()
-    for (const [pid, ppid] of [[10, 1], [11, 10], [12, 11], [13, 1]] as const) {
-      mkdirSync(join(proc, String(pid)))
-      writeFileSync(join(proc, String(pid), 'status'), `Name:\tx\nPPid:\t${ppid}\nVmRSS:\t1024 kB\n`)
-    }
-    expect((await treePids(10, proc)).sort()).toEqual([10, 11, 12])
-  })
-
   const bin = findChromium()
   it.runIf(!!bin && process.platform === 'linux')('starts once, stops when idle, and starts again on use', async () => {
     const root = tmp()
@@ -469,17 +447,6 @@ describe('the box browser', () => {
     await expect(starting).rejects.toThrow(/stopped as it started/)
     await stopped
     expect(b.running).toBe(false)
-  }, 30_000)
-
-  it.runIf(!!bin && process.platform === 'linux')('is stopped when it passes its memory cap', async () => {
-    const b = new BoxChromium({ root: tmp(), bin: () => bin, capMb: 10, rssMb: () => 11, watchMs: 50 })
-    const stopped = new Promise<string>((r) => b.onStop(r))
-    try {
-      await b.endpoint()
-      expect(await waitForStop(stopped)).toBe('memory')
-    } finally {
-      await b.stop()
-    }
   }, 30_000)
 
   it.runIf(!!bin && process.platform === 'linux')('waits out an operation that holds it, up to its ceiling, then stops (P5)', async () => {

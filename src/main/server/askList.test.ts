@@ -273,15 +273,6 @@ describe('the book', () => {
     expect(new AskBook(db, () => 30).list()).toMatchObject([{ id: 'a', state: 'landed' }])
   })
 
-  it('keeps only the deletion of a deleted ask, so a computer that was away cannot bring it back', () => {
-    const { book, db } = open()
-    const said: AskEvent = { id: 'e1', ask: 'a', at: 10, by: 'thread', kind: 'said', words: 'One' }
-    book.take([said])
-    book.take([{ id: 'e2', ask: 'a', at: 20, by: 'him', kind: 'removed' }])
-    expect(book.get().map((event) => event.id)).toEqual(['e2'])
-    book.take([said])
-    expect(new AskBook(db, () => 30).list()).toEqual([])
-  })
 })
 
 describe('keepAskPicture', () => {

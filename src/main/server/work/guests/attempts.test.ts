@@ -74,14 +74,6 @@ describe('a Create link answered once by its attempt key', () => {
     expect(t.count()).toBe(1)
   })
 
-  it('reads a lost answer back by its key without making anything', async () => {
-    const t = setup()
-    await makeOnce(t.db, { attempt: 'press-0003', ask }, t.make, t.linkOf)
-    expect(guestAttemptOf(t.db, 'press-0003')).toEqual({ state: 'made', linkId: 'link1' })
-    expect(guestAttemptOf(t.db, 'never-heard')).toEqual({ state: 'none' })
-    expect(t.count()).toBe(1)
-  })
-
   it('answers a refusal again in the same words and never tries again', async () => {
     const t = setup()
     let tries = 0

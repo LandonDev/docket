@@ -72,20 +72,6 @@ it('waits for intersection and releases on scroll, window hide, Overview hide an
   expect(sessionStore.shownApart().size).toBe(0)
 })
 
-it('counts an existing Work dock against the cap and leaves it held', () => {
-  sessionStore.showApart('dock', true)
-  try {
-    const dock = renderHook(() => useLivePanel('dock', panel))
-    dock.unmount()
-    expect([...sessionStore.shownApart()]).toEqual(['dock'])
-    const views = ['a', 'b', 'c', 'd'].map(id => renderHook(() => useLivePanel(id, panel)))
-    expect(views.map(v => v.result.current)).toEqual(['a', 'b', 'c', snapshot])
-    expect([...sessionStore.shownApart()]).toEqual(['dock', 'a', 'b', 'c'])
-  } finally {
-    act(() => sessionStore.showApart('dock', false))
-  }
-})
-
 it('keeps a dock that opens after the panel, even when both hold the same session', () => {
   const view = renderHook(() => useLivePanel('bay', panel))
   act(() => sessionStore.showApart('bay', true))

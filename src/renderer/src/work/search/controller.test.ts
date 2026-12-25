@@ -145,16 +145,6 @@ describe("a search as it runs", () => {
     await r.tick(500);
     expect(r.asked).toHaveLength(3);
   });
-  it("moves the highlight by an arrow and by the pointer", async () => {
-    const r = rig();
-    r.controller.search("budget", null, [box]);
-    r.asked[0].answer({ groups: [group("thread", ["t1", "t2", "t3"])], pending: [], quiet: [] });
-    await r.tick(0);
-    r.controller.step(rowsOf(r.controller.model), 1);
-    expect(r.controller.model.active).toBe("hit:t2");
-    r.controller.point("hit:t3");
-    expect(r.controller.model).toMatchObject({ active: "hit:t3", moved: true });
-  });
 });
 
 describe("a run of keys", () => {

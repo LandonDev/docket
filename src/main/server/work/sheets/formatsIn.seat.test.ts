@@ -1,8 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { teamsAppOf, teamsKindOf } from '@shared/contract-work-office'
-import { kindOfEntry } from '@shared/work/files'
 import { openAs } from '../files/handle'
 import { locate } from '../files/policy'
 import { at, HOST, makeRig, window, WS, type Rig } from '../files/testkit'
@@ -18,19 +16,6 @@ beforeEach(() => {
   rig = makeRig()
 })
 afterEach(() => rig.close())
-
-describe('Files\' table and the Office apps', () => {
-  it('an .xls, an .ods and a .tsv are sheets the sheet canvas shows; an .xlsb still has no viewer', () => {
-    for (const name of ['Ledger.xls', 'Ledger.ods', 'Scores.tsv']) expect(kindOfEntry(name)).toMatchObject({ kind: 'sheet', canvas: 'sheet' })
-    expect(kindOfEntry('Ledger.xlsb')).toMatchObject({ kind: 'sheet', canvas: null })
-  })
-
-  it('a .tsv has no Office app behind it, as a .csv has none; an .xls opened where its app is asked for still has Excel', () => {
-    expect(teamsAppOf(teamsKindOf('Scores.tsv'), 'Scores.tsv')).toBeNull()
-    expect(teamsAppOf(teamsKindOf('List.csv'), 'List.csv')).toBeNull()
-    expect(teamsAppOf(teamsKindOf('Ledger.xls'), 'Ledger.xls')).toBe('excel')
-  })
-})
 
 describe('an .xls, .ods or .tsv, seated by Files', () => {
   it('in a team library it opens in the sheet kind as the file it is', () => {

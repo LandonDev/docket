@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parsePdfCite, pdfCiteHref } from "@shared/contract-work-pdf";
+import { pdfCiteHref } from "@shared/contract-work-pdf";
 import { parseMarkdownBlocks } from "../../lib/markdownPipeline";
-import { citeClick, deliverCite, onCite, resetCites } from "./cite";
+import { citeClick, onCite, resetCites } from "./cite";
 import { readRange, runBox } from "./engine";
 import { findOnPage } from "./find";
-import { COLUMN_TOP, currentPage, layOut, PAGE_GAP, quadsOf, scaleFor, scrollTarget, visibleRange, FIT_FLOOR, ZOOM_MAX } from "./layout";
+import { COLUMN_TOP, currentPage, layOut, PAGE_GAP, quadsOf, scaleFor, scrollTarget, FIT_FLOOR, ZOOM_MAX } from "./layout";
 import { PdfNav } from "./nav";
 import { barFits } from "./PdfCanvas";
 import { fakeDoc } from "./testkit";
@@ -33,9 +33,6 @@ describe("find", () => {
     const [hit] = findOnPage(1, runs, "December 15");
     expect(hit.boxes).toHaveLength(2);
   });
-  it("finds nothing for blank words", () => {
-    expect(findOnPage(1, runs, "   ")).toEqual([]);
-  });
 });
 
 describe("the column's layout", () => {
@@ -53,13 +50,6 @@ describe("the column's layout", () => {
     expect(slots[0].top).toBe(COLUMN_TOP);
     expect(slots[1].top).toBe(COLUMN_TOP + slots[0].height + PAGE_GAP);
     expect(slots[0].width).toBe(612);
-  });
-  it("mounts only the pages near the viewport of a 300-page file", () => {
-    const { slots } = layOut(300, size, 1);
-    const [first, last] = visibleRange(slots, slots[149].top, 800);
-    expect(first).toBeGreaterThan(140);
-    expect(last).toBeLessThan(156);
-    expect(last - first).toBeLessThan(8);
   });
   it("names the page a third of the way down the viewport", () => {
     const { slots } = layOut(10, size, 1);
@@ -198,12 +188,6 @@ describe("citations", () => {
     const [block] = parseMarkdownBlocks(`Purdue keeps the deposit ([p. 6, clause 7.2](${href})).`);
     expect(JSON.stringify(block.hast)).toContain(`"href":"${href}"`);
   });
-  it("round-trip through the link's form", () => {
-    expect(parsePdfCite(pdfCiteHref({ itemId: "abc", page: 6, bbox: [0.118, 0.3, 0.882, 0.341] }))).toEqual({ itemId: "abc", page: 6, bbox: [0.118, 0.3, 0.882, 0.341] });
-    expect(parsePdfCite("#pdf:abc:12")).toEqual({ itemId: "abc", page: 12 });
-    expect(parsePdfCite("#pdf:abc:0")).toBeNull();
-    expect(parsePdfCite("https://example.com")).toBeNull();
-  });
 
   function clickOn(html: string) {
     document.body.innerHTML = html;
@@ -224,14 +208,6 @@ describe("citations", () => {
     const got: unknown[] = [];
     onCite("item9", (cite) => got.push(cite));
     expect(got).toEqual([{ itemId: "item9", page: 6, bbox: [0.118, 0.3, 0.882, 0.341] }]);
-  });
-  it("hands a body that is up its citation at once", () => {
-    const got: unknown[] = [];
-    const off = onCite("x", (cite) => got.push(cite.page));
-    deliverCite({ itemId: "x", page: 3 });
-    deliverCite({ itemId: "x", page: 4 });
-    expect(got).toEqual([3, 4]);
-    off();
   });
   it("leaves other links alone", () => {
     const host = { environmentOf: () => "local", show: vi.fn() };

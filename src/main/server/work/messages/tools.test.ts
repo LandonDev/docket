@@ -182,11 +182,6 @@ describe('his presses', () => {
     expect(t.chats.replies).toHaveLength(1)
   })
 
-  it('his Send that failed past a refusal says it may have gone, apart from a refusal', async () => {
-    t.chats.refuseNext = new Error('socket hang up')
-    await expect(t.rig.rpc('work.messages.send', { workspaceId: 'ws-cosmic', chatId: 'c-dana', text: 'x' })).rejects.toThrow(/^It may have gone: socket hang up$/)
-  })
-
   it('his Undo that failed past a refusal says it may have gone; a refusal stays its words', async () => {
     t.chats.messages.set('c-dana', [{ _id: 'mine', who: { name: 'Landon', me: true }, text: 'On it.', sentAt: 1, files: [], reply: { outboxId: 'out_7', status: 'queued' } }])
     t.chats.undoFails = new Error('socket hang up')

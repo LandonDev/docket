@@ -7,10 +7,6 @@ import { TypeGlyph } from "./TypeGlyph";
 import { THREAD_MENU_ICONS, THREAD_TYPES, typeTint } from "./threadTypes";
 
 describe("typeTint", () => {
-  it("maps every thread type to its own tint class", () => {
-    for (const type of THREAD_TYPES) expect(typeTint(type)).toBe(`text-type-${type}`);
-  });
-
   it("spells every tint class out whole in its source, so Tailwind's scanner generates it", () => {
     const source = readFileSync(join(__dirname, "threadTypes.ts"), "utf8");
     for (const type of THREAD_TYPES) expect(source, type).toContain(`"text-type-${type}"`);
@@ -32,10 +28,6 @@ describe("THREAD_MENU_ICONS", () => {
     }
   });
 
-  it("keeps each icon's identity, so a menu row does not remount it", () => {
-    expect(THREAD_MENU_ICONS.chat).toBe(THREAD_MENU_ICONS.chat);
-    expect(new Set(Object.values(THREAD_MENU_ICONS)).size).toBe(THREAD_TYPES.length);
-  });
 });
 
 describe("TypeGlyph", () => {

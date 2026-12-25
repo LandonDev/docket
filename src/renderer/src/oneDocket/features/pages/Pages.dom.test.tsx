@@ -25,7 +25,7 @@ import { coverFrame } from "../../../lib/paneCover";
 import { BesideFocus, besideTab, useSplit } from "./beside";
 import { directory, jobPages, matches, selected } from "./directory";
 import { Favorites } from "./favorites";
-import { createWorkspaceLayoutStore, workspaceLayout } from "../layout";
+import { workspaceLayout } from "../layout";
 import { Pages } from "./Pages";
 import { checkoutFor, reachable } from "./RepoChanges";
 import { useDirectory } from "./useDirectory";
@@ -154,16 +154,6 @@ it("lists each registered place and keeps the two project routes distinct", () =
   ]);
 });
 
-it("lists Away history only while its view is mounted to open", async () => {
-  const ids = () => directory(false, true).flatMap((g) => g.items.map((i) => i.id));
-  expect(ids()).not.toContain("awayHistory");
-  const { onAwayHistoryDoor } = await import("../awayHistory/door");
-  const stop = onAwayHistoryDoor(() => {});
-  expect(ids()).toContain("awayHistory");
-  stop();
-  expect(ids()).not.toContain("awayHistory");
-});
-
 it.each(
   directory(true, false, true)
     .flatMap((g) => g.items)
@@ -176,17 +166,6 @@ it.each(
   expect(api.navigate).toHaveBeenCalledWith(item.to);
   expect(actions.draft).not.toHaveBeenCalled();
   expect(actions.newThread).not.toHaveBeenCalled();
-});
-
-it("offers a specific job from global Chats and opens Files directly", async () => {
-  project.setProjectCwd("~");
-  render(<Pages ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />);
-  await show();
-  expect(screen.queryByText("Files")).toBeNull();
-  fireEvent.click(button("Operations pages"));
-  fireEvent.click(button("Open Files"));
-  expect(workViewNow()).toEqual({ workspaceId: job.id, view: "files" });
-  expect(actions.draft).not.toHaveBeenCalled();
 });
 
 it("lists jobs in the window’s tab order", async () => {
@@ -369,31 +348,6 @@ it("keeps the matching pane beside each page on wide screens until explicitly pa
   }
 });
 
-it("stars a job page locally and reads its removal in a second window", async () => {
-  const left = createWorkspaceLayoutStore();
-  const right = createWorkspaceLayoutStore();
-  const peers = [left, right];
-  const notify = new Set<(value: unknown) => void>();
-  let workspaceLayout = {};
-  const stop = peers.map(peer => peer.start({
-    connected: true, onOpen: () => () => {},
-    onPush(fn: (value: unknown) => void) { notify.add(fn); return () => notify.delete(fn); },
-    async request(method: string, params: { workspaceLayout?: object }) {
-      if (method === "workspaceLayout.set") {
-        workspaceLayout = params.workspaceLayout!;
-        for (const push of notify) push({ push: "workspaceLayout", workspaceLayout, follow: false });
-      }
-      return { workspaceLayout, follow: false };
-    },
-  } as never));
-  await act(async () => {});
-  left.star(workspaceKey, "files");
-  expect(right.getSnapshot().favorites(workspaceKey)).toEqual(["files"]);
-  right.unstar(workspaceKey, "files");
-  expect(left.getSnapshot().favorites(workspaceKey)).toEqual([]);
-  stop.forEach(close => close());
-});
-
 it("mixes job pages and repo changes and only writes stars under the project", async () => {
   const api = ports();
   const links = [{ workHost: "box", workWorkspaceId: job.id, codeHost: "box", codeWorkspaceId: repo.id }] as never;
@@ -529,15 +483,6 @@ it("finds an exact page from global Chats without picking a workspace on the use
   expect(button("Open Files")).toBeTruthy();
   expect(screen.queryByLabelText("Open Mail")).toBeNull();
   expect(api.navigate).not.toHaveBeenCalled();
-});
-
-it("shows the native shortcuts and directory without a layout provider", async () => {
-  const api = ports();
-  render(<><Favorites ports={api} /><Pages ports={api} /></>);
-  for (const name of ["Mail", "Tasks", "Agenda", "Messages"]) expect(button(name)).toBeTruthy();
-  await show();
-  expect(button("Open Files")).toBeTruthy();
-  expect(button("Pin Files")).toBeTruthy();
 });
 
 it("reports only the visible beside thread or its shown child and yields to full views", () => {

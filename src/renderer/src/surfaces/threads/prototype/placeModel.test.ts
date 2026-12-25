@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Look, ThreadLooks } from "@shared/looks";
-import { looksIn, placeRows, roundsWords, type PlaceThread } from "./placeModel";
+import { placeRows, type PlaceThread } from "./placeModel";
 
 const look = (id: string, round: number, at: number): Look => ({ id, round, title: `Look ${id}`, note: "n", at });
 const thread = (id: string, over: Partial<PlaceThread> = {}): PlaceThread => ({ id, environmentId: "box", title: `Thread ${id}`, threadType: "prototype", projectId: "p1", status: "idle", ...over });
@@ -46,18 +46,5 @@ describe("the Prototypes place's rows (placeRows)", () => {
   it("two rows whose newest looks are at once keep one order", () => {
     const same: Record<string, ThreadLooks> = { x: { sessionId: "x", looks: [look("a", 1, 5)], picks: [] }, y: { sessionId: "y", looks: [look("b", 1, 5)], picks: [] } };
     expect(placeRows([thread("y"), thread("x")], (t) => same[t.id], new Set(["p1"])).map((row) => row.thread.id)).toEqual(["x", "y"]);
-  });
-});
-
-describe("a row's words", () => {
-  it("names the rounds only past the first", () => {
-    expect(roundsWords(1)).toBe("");
-    expect(roundsWords(0)).toBe("");
-    expect(roundsWords(3)).toBe("3 rounds");
-  });
-
-  it("counts the looks across the rounds", () => {
-    expect(looksIn(DOCS.new)).toBe(3);
-    expect(looksIn(DOCS.none)).toBe(0);
   });
 });

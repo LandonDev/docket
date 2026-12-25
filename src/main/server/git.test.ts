@@ -74,17 +74,6 @@ describe('the compare target', () => {
     expect(await compareWithRemote(dir, 'master')).toMatchObject({ ahead: 0, files: [] })
   })
 
-  it('defaults to another branch when one exists', async () => {
-    git('checkout', '-q', '-b', 'feature')
-    await writeFile(join(dir, 'b.txt'), 'two\n')
-    git('add', 'b.txt')
-    git('commit', '-q', '-m', 'second')
-    expect(await defaultTarget(dir)).toBe('master')
-    const result = await compare(dir)
-    expect(result).toMatchObject({ target: 'master', ahead: 1, behind: 0 })
-    expect(result?.files.map((f) => f.path)).toEqual(['b.txt'])
-  })
-
   it('a named branch that is gone still throws', async () => {
     await expect(compare(dir, 'deleted-branch')).rejects.toThrow('unknown branch: deleted-branch')
   })

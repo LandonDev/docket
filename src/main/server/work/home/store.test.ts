@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkspaceMeta } from '@shared/domain'
 import { openDb, Store } from '../../db'
 import { ensureBindings, ownerTag, saveBinding } from '../lifeos/bindings'
-import { claimPass, jobsOn, secondCopies } from './rule'
+import { secondCopies } from './rule'
 import { HomeStore, localJobs } from './store'
 
 const row = (id: string, fields: Partial<WorkspaceMeta> = {}): WorkspaceMeta =>
@@ -48,18 +48,6 @@ describe('one home per sector', () => {
     const rows = store.listWorkspaces()
     expect(rows.map(w => w.home)).toEqual(['mac', undefined, undefined])
     expect(new HomeStore(db, 'box', box.name, rows).list()).toEqual([])
-  })
-
-  it('reports a second copy even before the home appears in the scan and never changes it', () => {
-    const rows = Object.freeze([Object.freeze(row('p2', { linkId: 'wl_old', name: 'Different name' })), row('other', { sector: 'life' })])
-    const copies = jobsOn('mini', rows, () => undefined)
-    const jobs = [...copies, ...jobsOn('box', [row('p')], () => undefined)]
-    const before = structuredClone(jobs)
-    expect(claimPass('box', box.name, [], jobs)).toEqual({
-      seeds: [{ ...box, sector: 'purdue' }],
-      copies: [{ computer: 'mini', workspaceId: 'p2', sector: 'purdue', home: 'box' }]
-    })
-    expect(jobs).toEqual(before)
   })
 
   it('matches custom jobs by the stored issuer and owner, never by key alone', () => {

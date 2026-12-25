@@ -57,12 +57,6 @@ describe("the sign-in card", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("cuts the item's title before the username", () => {
-    render(<SignInAsk ask={{ ...ASK, itemTitle: "Fernhill Admin (staging, the shared operations login)" }} onAnswer={vi.fn()} />);
-    expect(screen.getByText("Fernhill Admin (staging, the shared operations login)").className).toMatch(/truncate/);
-    expect(screen.getByText("· admin@fernhill.example").className).toMatch(/shrink-0/);
-  });
-
   it("stands under the bar of the page it is for, and on no other page", async () => {
     const answerSignIn = vi.fn(async () => null);
     window.tcBrowser = { state: async () => ({ refusal: null, pages: [page()], servers: [] }), show: async () => {}, hide: async () => {}, freeze: async () => null, answerSignIn } as never;

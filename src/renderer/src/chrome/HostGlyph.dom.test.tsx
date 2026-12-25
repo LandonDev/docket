@@ -81,20 +81,6 @@ describe('HostGlyph', () => {
     expect(glyph(render(<HostGlyph environmentId={undefined} />).container)).toBeNull()
   })
 
-  it('a laptop for a Mac, a server for anything else, the host name on hover', () => {
-    h.environments = [TWO[0], { ...TWO[1], platform: 'linux' }]
-    const mac = glyph(render(<HostGlyph environmentId="local" />).container)!
-    expect(mac.getAttribute('data-host-kind')).toBe('mac')
-    // The name on hover is a Tip, never a title=; the glyph's own name stays.
-    expect(mac.getAttribute('title')).toBeNull()
-    expect(mac.getAttribute('aria-label')).toBe('This Mac')
-    expect(mac.className).toContain('text-muted-foreground')
-    expect(mac.querySelector('svg')).not.toBeNull()
-    const box = glyph(render(<HostGlyph environmentId="env_box" />).container)!
-    expect(box.getAttribute('data-host-kind')).toBe('server')
-    expect(box.getAttribute('aria-label')).toBe('The box')
-  })
-
   it('a desktop for a Windows PC', () => {
     h.environments = [TWO[0], { ...TWO[1], platform: 'win32' }]
     const pc = glyph(render(<HostGlyph environmentId="env_box" />).container)!

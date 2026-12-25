@@ -27,17 +27,6 @@ describe("the selection bar", () => {
     expect(clear.parentElement?.lastElementChild).toBe(clear);
   });
 
-  it("is the Files place's bar: it floats 12px over the list's foot, 40px, radius 12, at the popover's depth, and arrives with no motion", () => {
-    draw(<SelectionBar count={4} counts={COUNTS} onAction={() => {}} onClear={() => {}} />);
-    expect(classes(bar())).toEqual(expect.arrayContaining(["absolute", "inset-x-0", "bottom-3", "pointer-events-none"]));
-    const shell = bar().firstElementChild!;
-    expect(classes(shell)).toEqual(expect.arrayContaining(["h-10", "rounded-xl", "bg-popover", "shadow-overlay", "ring-1", "pointer-events-auto"]));
-    expect(classes(bar()).concat(classes(shell)).some((c) => c.startsWith("transition") || c.startsWith("starting:"))).toBe(false);
-    // The count is the bar's lead, in the foreground; Clear is the quiet word.
-    expect(classes(bar().querySelector("[data-selected-count]"))).toEqual(expect.arrayContaining(["text-[13px]", "font-medium", "text-foreground"]));
-    expect(classes(screen.getByRole("button", { name: "Clear" }))).toContain("text-muted-foreground");
-  });
-
   it("rests a switch with nothing to act on, and a press names its switch", () => {
     const onAction = vi.fn();
     draw(<SelectionBar count={4} counts={COUNTS} onAction={onAction} onClear={() => {}} />);

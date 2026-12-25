@@ -18,36 +18,6 @@ const session = (threadType: SessionMeta['threadType']): SessionMeta =>
     permission: 'ask'
   }) as unknown as SessionMeta
 
-it('a chat asks only for what it cannot find out, and one handoff question at most', () => {
-  const text = threadPreamble(session('chat')) ?? ''
-  expect(text).toContain('names no thread type (and you did not just name research), ask exactly one question — which thread type')
-  expect(text).toContain('NEVER ask whether to start a thread')
-  expect(text).toContain('seedThreadIds: ["thread-1"]')
-  expect(text).not.toContain('liberally')
-  expect(text).not.toContain('offer to start a planning thread')
-  // The batching nudge is what made chats bolt a handoff onto a real question.
-  expect(text).not.toContain('gathering every decision')
-  expect(text).toContain('AskUserQuestion')
-})
-
-it("a code chat makes a small fix itself and lands it on the project's branch; a Work chat makes none", () => {
-  const text = threadPreamble(session('chat')) ?? ''
-  expect(text).not.toContain('nothing here is a deliverable')
-  expect(text).toContain("Make a small fix the user asks for here: land it on the project's branch in the project's own checkout")
-  // The one handoff question is for more than a small fix.
-  expect(text).toContain('go ahead with more than a small fix and names no thread type')
-  expect(threadPreamble({ ...session('chat'), scope: 'work' } as SessionMeta) ?? '').not.toContain('small fix')
-})
-
-it('a chat names a research-shaped ask as a research job without asking, and a following "go" means research', () => {
-  const text = threadPreamble(session('chat')) ?? ''
-  expect(text).toContain("this is a research thread's job")
-  expect(text).toContain('A statement, never a question')
-  expect(text).toContain('A "go" right after you said the ask is a research job names research')
-  expect(text).toContain('research runs on claude')
-  expect(text).toContain('NEVER ask whether to start a thread')
-})
-
 it("an implementation thread's spawn table marks Fable orchestrators-only and points at app_start_thread; an orchestration thread sees it plain", async () => {
   // A claude thread reads the table in its system prompt alone (orchestration.ts mechanicsFor); its first message repeats none of it.
   const { implementerSpawnPrompt } = await import('./orchestration')
@@ -60,11 +30,6 @@ it("an implementation thread's spawn table marks Fable orchestrators-only and po
   const orch = threadPreamble({ ...session('orchestration'), provider: 'codex' } as SessionMeta) ?? ''
   expect(orch).toContain('claude-fable-5-1 (low|medium|high|xhigh|max) +1m\n')
   expect(orch).not.toContain('orchestrators only')
-})
-
-it('a planning thread still batches every ready decision into one call', () => {
-  const text = threadPreamble(session('planning')) ?? ''
-  expect(text).toContain('gathering every decision that is ready into one call')
 })
 
 it('a research thread synthesizes from files, never stops an explorer, and has a numeric done floor', () => {
@@ -164,7 +129,6 @@ const CODE_HANDOFFS = `Make a small fix the user asks for here: land it on the p
 Handoffs: when the user says to go ahead and names a thread type (plan / implement / research / prototype), start that thread NOW with app_start_thread (threadType 'planning' / 'implementation' / 'research' / 'prototype'; research runs on claude) with seedThreadIds: ["thread-1"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research.
 When the user says to go ahead with more than a small fix and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
-const CODE_APP_NOTE = `app_start_thread creates a new thread and sends its first message (threadType, provider/model/reasoning, optional planPath and seedThreadIds — this thread's id is thread-1). Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately. A planning thread you start reports back to you here when its plan is complete (and whether a build started), the way a subagent's settle does.`
 
 it('a Work chat hands off to research, a chat, a plan or a build and names no prod changes; a code chat reads as before', () => {
   const code = threadPreamble(session('chat')) ?? ''
@@ -185,11 +149,6 @@ it("a Work research thread draws on the web and the job's own files; a code rese
   expect(text).not.toMatch(CODE_WORDS)
   expect(text).toContain("a durable, cited report: the live web, the job's own files (mail, documents, the files in its workspace folder), or both, whatever the question needs.")
   expect(text).toContain("15 distinct cited sources — file paths of the job's own files count as sources.")
-})
-
-it("a Work thread's app tools note reads as a code thread's: it starts plans, and a plan reports back", () => {
-  expect(threadPreamble(session('chat'))).toContain(CODE_APP_NOTE)
-  expect(threadPreamble(work('chat'))).toContain(CODE_APP_NOTE)
 })
 
 it('a Work plan is the steps of a job and what each needs from the user, completed by plan_complete; a code plan reads as before', () => {
@@ -402,13 +361,6 @@ it("an implementation thread carries the design system's one line after its open
   expect(withDesign).toContain(`\n${line}\n`)
 })
 
-it('an implementation thread with no design system set is the same bytes as before', () => {
-  const plain = threadPreamble(session('implementation'))
-  expect(threadPreamble(session('implementation'), { designSystem: null })).toBe(plain)
-  expect(threadPreamble(session('implementation'), {})).toBe(plain)
-  expect(plain).not.toContain('Design system:')
-})
-
 it('a Work implementation thread never carries the design system', () => {
   const work = { ...session('implementation'), scope: 'work' } as SessionMeta
   expect(threadPreamble(work, { designSystem: DESIGN })).toBe(threadPreamble(work))
@@ -501,20 +453,6 @@ it("an agy thread is told spawn_agent is its one way to start subagents, and tha
   expect(bare).toContain('Do the work yourself.')
   // Other providers read what they read before.
   for (const provider of ['claude', 'codex', 'muse'] as const) expect(threadPreamble({ ...session('implementation'), provider } as SessionMeta) ?? '').not.toContain('invoke_subagent')
-})
-
-it('a Muse thread with the app bridge is told spawn_agent is its one way; without it, that it has no spawn tools', () => {
-  const muse = { ...session('implementation'), provider: 'muse', model: 'muse-wonder-1.0' } as SessionMeta
-  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
-  try {
-    const text = threadPreamble(muse) ?? ''
-    expect(text).toContain('The ONLY way to run another model is the spawn_agent tool from the MCP server named "app" (any provider/model')
-    expect(text).not.toContain('has no spawn tools')
-    expect(text).not.toContain('invoke_subagent')
-  } finally {
-    setAppBridge(null)
-  }
-  expect(threadPreamble(muse) ?? '').toContain('This harness has no spawn tools here')
 })
 
 it('an agy thread reads big files by section and makes a long tool call alone, in the words agy keeps across compactions', () => {

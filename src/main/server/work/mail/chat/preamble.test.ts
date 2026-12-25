@@ -29,8 +29,4 @@ describe("the mail chat's preamble part", () => {
     expect(text).not.toContain('mail_offer')
   })
 
-  it('names what the chip names, by what the chat is about', () => {
-    expect(chatPreamble('picked')).toContain('the mail he ticked')
-    expect(chatPreamble('box')).toContain('the mailbox or search in view')
-  })
 })

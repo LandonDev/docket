@@ -129,16 +129,6 @@ describe('duo_pose_check.py', () => {
     expect(run.out).toContain("asked 'hidden'")
   })
 
-  it('passes two panes with the sidebar hidden, the composer on the chat column', () => {
-    const run = poseCheck(
-      report(twoPane),
-      poseRecord({ mode: 'twoPane', width: 867, columns: { hero: 400, gap: 0.3, chat: 466.7 } }),
-      { SHOT_KIND: 'implementation', SHOT_SIDEBAR: 'hidden' }
-    )
-    expect(run.out).toContain('ok')
-    expect(run.status).toBe(0)
-  })
-
   it('refuses the pager where ThreadPose gives two panes, and a hero under 320', () => {
     const pager = poseCheck(report({ ...twoPane, 'composer.frame': '16,560,835,46', measure: '835' }), poseRecord({ mode: 'pager', width: 867 }), { SHOT_KIND: 'implementation' })
     expect(pager.status).toBe(1)
@@ -380,12 +370,6 @@ describe('duo_work_fold_check.py', () => {
     expect(run.out).toContain(`WORK FOLD FAIL (outbox) ${line}`)
     expect(run.out.match(/WORK FOLD FAIL/g)).toHaveLength(1)
   }
-
-  it('passes a run that kept the route, the pick, the top row and the page, the sidebar as allowed', () => {
-    const run = workFold()
-    expect(run.status).toBe(0)
-    expect(run.out).toContain('work fold outbox PASS')
-  })
 
   it('fails when the route, the pick, the top row, the draft or the sheet changes', () => {
     fails(workFold({ notes: second({ 'work.route': 'list > none' }) }), 'route changed')

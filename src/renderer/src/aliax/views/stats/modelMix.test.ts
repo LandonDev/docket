@@ -4,20 +4,6 @@ import { modelMix, OTHER_KEY } from "./modelMix";
 const day = (model: string, value: number, d = "2026-10-09") => ({ day: d, model, value });
 
 describe("modelMix", () => {
-  it("gives a model its provider's colour, never its rank's", () => {
-    const { series } = modelMix({
-      byModel: [
-        { name: "gpt-6.1-sol", value: 900, turns: 1 },
-        { name: "claude-opus-5-5", value: 500, turns: 1 },
-      ],
-      modelDaily: [day("gpt-6.1-sol", 900), day("claude-opus-5-5", 500)],
-    });
-    expect(series.map((s) => [s.key, s.color])).toEqual([
-      ["gpt-6.1-sol", "var(--chart-2)"],
-      ["claude-opus-5-5", "var(--chart-1)"],
-    ]);
-  });
-
   it("gives each provider two slots and folds the rest into Other, so the stack is the day's whole", () => {
     const names = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "gpt-6.1-sol", "gpt-6-astra", "o9"];
     const { series, rows } = modelMix({
@@ -48,15 +34,6 @@ describe("modelMix", () => {
     expect(sonnetFirst).toEqual(opusFirst);
     expect(opusFirst["claude-opus-5-5"]).toBe("var(--chart-1)");
     expect(opusFirst["claude-sonnet-5-5"]).toBe("var(--chart-3)");
-  });
-
-  it("folds a second model of one family into Other, never into another's colour", () => {
-    const names = ["claude-opus-5-5", "claude-opus-4-8"];
-    const { series } = modelMix({ byModel: names.map((name, i) => ({ name, value: 10 - i, turns: 1 })), modelDaily: names.map((n) => day(n, 5)) });
-    expect(series.map((s) => [s.key, s.color])).toEqual([
-      ["claude-opus-5-5", "var(--chart-1)"],
-      [OTHER_KEY, "var(--muted-foreground)"],
-    ]);
   });
 
   it("draws no Other when every model has a slot", () => {

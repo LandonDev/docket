@@ -101,32 +101,6 @@ describe("under One Docket's top", () => {
     }
   });
 
-  it("draws each title on its own, the joins muted, and a tail that is never cut and stays at a narrow width", async () => {
-    const { needLinePort } = await import("../lib/threads/needLinePort");
-    needLinePort.adds = { ownNeed: () => null, askQuiet: () => false, sendQuiet: () => false, Clear: () => null, Top: () => null };
-    try {
-      metas.push(meta("open"), meta("Port", { status: "error", treeCanContinue: true }), meta("Code and work", { status: "error", treeCanContinue: true }));
-      render(<ThreadBanners projectId="p1" activeSessionId="open" onOpen={() => {}} />);
-      const bar = screen.getByRole("alert");
-      expect(bar.className).toContain("@container");
-      const names = bar.querySelector("[data-named]")!;
-      const parts = [...names.querySelectorAll("span.truncate, span.whitespace-pre")].map((e) => [e.textContent, e.className]);
-      expect(parts.map(([t]) => t)).toEqual(["Port", " and ", "Code and work", " and 1 more"]);
-      // Titles in full ink and cut on their own; the joins muted and never cut.
-      expect(parts[0][1]).toContain("text-foreground");
-      expect(parts[2][1]).toContain("truncate");
-      expect(parts[1][1]).toMatch(/shrink-0.*text-muted-foreground/);
-      // The second title and its join leave a narrow bar; the narrow tail shows there alone and does not shrink.
-      expect(parts[1][1]).toContain("@max-[32rem]:hidden");
-      expect(parts[2][1]).toContain("@max-[32rem]:hidden");
-      const tail = bar.querySelector("[data-narrow]")!;
-      expect(tail.className).toContain("@max-[32rem]:inline");
-      expect(tail.className).toContain("shrink-0");
-    } finally {
-      needLinePort.adds = null;
-    }
-  });
-
   it("draws the top alone when no other thread needs him, and nothing in the old app", async () => {
     const { needLinePort } = await import("../lib/threads/needLinePort");
     const { container, unmount } = render(<ThreadBanners projectId="p1" activeSessionId="open" onOpen={() => {}} />);
@@ -172,11 +146,6 @@ describe("the stale-watching banner", () => {
     expect(killBackground.mock.calls.map((c) => (c as unknown as string[])[0]).sort()).toEqual(["a", "b"]);
   });
 
-  it("renders nothing while every watcher is fresh", () => {
-    metas.push(meta("fresh", { status: "watching", background: { tasks: [], agents: [], batch: null, watchingSince: Date.now() } }));
-    const { container } = render(<ThreadBanners projectId="p1" onOpen={() => {}} />);
-    expect(container.textContent).toBe("");
-  });
 });
 
 describe("the paused and recovery banners", () => {

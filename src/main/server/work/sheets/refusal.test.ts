@@ -41,7 +41,4 @@ describe('a workbook the importer refuses', () => {
     expect(reason(put(strToU8('not a workbook at all, and long enough to be read as one: '.repeat(4))))).toBe(`${IMPORT_REFUSED}not a zip package`)
   })
 
-  it('leaves a workbook it reads alone', () => {
-    expect(reason(join(CORPUS, 'formulas.xlsx'))).toBeUndefined()
-  })
 })

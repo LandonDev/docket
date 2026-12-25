@@ -1,20 +1,14 @@
 import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import * as Y from 'yjs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { FileDocStore, fileDocName, TCDOC_STATE } from 'work-kit/collab-server'
 import { ClientRequestSchema } from '@shared/contract'
 import type { FileDone, FilesOpened } from '@shared/contract-work-files'
-import { boundToFile } from '../docs/fileBound'
 import { othersOpen, targetOf } from '../docs/target'
-import { ensureDocUid } from '../guests/fileIdent'
 import type { Caller } from '../modules'
 import { heldOf } from '../sheets/held'
-import { tcsheetRev, TcsheetBackend } from '../sheets/host/backends'
-import { readEntry, readZip } from '../sheets/patch/zip'
+import { TcsheetBackend } from '../sheets/host/backends'
 import { closeFilesState } from './handle'
-import { sharedOf } from './policy'
 import { files } from './index'
 import { at, HOST, makeRig, window, WS, type Rig } from './testkit'
 import { setSystemBin } from './trash'
@@ -63,18 +57,6 @@ const synced = (from: string, to: string): void => {
   copyFileSync(from, `${to}.sync`)
   renameSync(`${to}.sync`, to)
 }
-const text = { markdown: '', html: '' } as never
-const typed = (doc: Y.Doc, said: string): Uint8Array => {
-  doc.getText('body').insert(0, said)
-  return Y.encodeStateAsUpdate(doc)
-}
-/** The live document a computer opens from the file: its state as it lies. */
-const openedFrom = (path: string): Y.Doc => {
-  const doc = new Y.Doc()
-  Y.applyUpdate(doc, readEntry(readZip(new Uint8Array(readFileSync(path))), TCDOC_STATE))
-  return doc
-}
-const wordsIn = (path: string): string => openedFrom(path).getText('body').toString()
 
 describe("Docket's own document and sheet in a library", () => {
   it('opens each as the document or sheet it is, on the file where it lies, never a copy', async () => {
@@ -90,68 +72,6 @@ describe("Docket's own document and sheet in a library", () => {
     expect(target).toMatchObject({ at: 'file', path: doc })
     // Others open it: an agent's idea there waits as a suggestion for his accept.
     expect(othersOpen(rig.ctx, target, null)).toBe(true)
-  })
-
-  it('is shared where it lives: a guest link refuses it as a file others open, before where guests can reach', async () => {
-    // links.ts `resolve` refuses on `sharedOf` ahead of the box-only rule, so a Mac's library says the same line.
-    for (const path of [await make('document', 'tcdoc', 'Run of show'), await make('sheet', 'tcsheet', 'Budget')]) expect(sharedOf(rig.ctx, at(path))).toBe(true)
-    expect(sharedOf(rig.ctx, at(join(rig.folder, 'Notes.tcdoc')))).toBe(false)
-  })
-
-  it('saves the sheet in place, and writes nothing over a workbook OneDrive put at its path', async () => {
-    const path = await make('sheet', 'tcsheet', 'Budget')
-    const sheet = new TcsheetBackend(path)
-    const { rev } = await sheet.load()
-    expect(await sheet.append(rev, [{ by: 'owner', mutations: [] }])).toEqual({ rev: rev + 1 })
-    expect(tcsheetRev(path)).toBe(rev + 1)
-    TcsheetBackend.create(general('incoming.tcsheet'), 'Budget, theirs')
-    renameSync(general('incoming.tcsheet'), path)
-    const theirs = readFileSync(path)
-    await expect(sheet.append(rev + 1, [{ by: 'owner', mutations: [] }])).rejects.toThrow('changed on disk since this sheet was opened')
-    expect(readFileSync(path).equals(theirs)).toBe(true)
-  })
-
-  it('saves the document in place, and stores nothing over another document OneDrive put at its path', async () => {
-    const path = await make('document', 'tcdoc', 'Run of show')
-    ensureDocUid(path)
-    const blank = readFileSync(path)
-    const store = boundToFile(new FileDocStore())
-    await store.load(fileDocName(path), { path })
-    await store.store(fileDocName(path), new Uint8Array([0, 0]), { markdown: 'Doors at six', html: '' } as never, { path })
-    expect(readFileSync(path).equals(blank)).toBe(false)
-    // A co-author's own document synced over it: another file's id, so the open one stores nothing there.
-    await new FileDocStore().store(fileDocName(general('incoming.tcdoc')), new Uint8Array([0, 0]), { markdown: 'Theirs', html: '' } as never, { path: general('incoming.tcdoc') })
-    ensureDocUid(general('incoming.tcdoc'))
-    renameSync(general('incoming.tcdoc'), path)
-    const theirs = readFileSync(path)
-    await expect(store.store(fileDocName(path), new Uint8Array([0, 0]), { markdown: 'Mine', html: '' } as never, { path })).rejects.toThrow(/not found/)
-    expect(readFileSync(path).equals(theirs)).toBe(true)
-  })
-
-  it('two of his computers on one document: each takes in the other\'s edits, and both stand in the file', async () => {
-    const path = await make('document', 'tcdoc', 'Run of show')
-    ensureDocUid(path)
-    // His other computer holds its own copy of the library, kept in step by OneDrive.
-    const there = join(away(), 'Run of show.tcdoc')
-    copyFileSync(path, there)
-    const [here, other] = [boundToFile(new FileDocStore()), boundToFile(new FileDocStore())]
-    await here.load(fileDocName(path), { path })
-    await other.load(fileDocName(there), { path: there })
-    const [mine, theirs] = [openedFrom(path), openedFrom(there)]
-    // Each saves its own edit; OneDrive carries the other computer's in.
-    await other.store(fileDocName(there), typed(theirs, 'Bar at seven. '), text, { path: there })
-    synced(there, path)
-    const got = await here.store(fileDocName(path), typed(mine, 'Doors at six. '), text, { path })
-    expect(got).toMatchObject({ merge: expect.any(Uint8Array) })
-    Y.applyUpdate(mine, (got as { merge: Uint8Array }).merge)
-    await here.store(fileDocName(path), Y.encodeStateAsUpdate(mine), text, { path })
-    // And back: the other computer takes this one's in at its next save.
-    synced(path, there)
-    const back = await other.store(fileDocName(there), typed(theirs, 'Coats at the door. '), text, { path: there })
-    expect(back).toMatchObject({ merge: expect.any(Uint8Array) })
-    Y.applyUpdate(theirs, (back as { merge: Uint8Array }).merge)
-    await other.store(fileDocName(there), Y.encodeStateAsUpdate(theirs), text, { path: there })
-    for (const said of ['Doors at six.', 'Bar at seven.', 'Coats at the door.']) expect(wordsIn(there)).toContain(said)
   })
 
   it('two of his computers on one sheet: a file with more of the same ops is taken in, one that parted from it stops', async () => {

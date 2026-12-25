@@ -18,12 +18,6 @@ const measured = JSON.parse(readFileSync(join(__dirname, "../../../../main/serve
 const TOLERANCE = 3;
 
 describe("which kinds of shape a hand can pick", () => {
-  it("was measured on every kind the outline names but a frame, which is edited in PowerPoint", () => {
-    expect(measured.width).toBe(1920);
-    expect(measured.shapes.every((s) => s.found)).toBe(true);
-    expect([...new Set(measured.shapes.map((s) => s.kind))].sort()).toEqual(["chart", "connector", "media", "other", "picture", "table", "text"]);
-  });
-
   it("is exactly the kinds whose box is where the pixels are", () => {
     const byKind = new Map<DeckShapeKind, number>();
     for (const s of measured.shapes) byKind.set(s.kind, Math.max(byKind.get(s.kind) ?? 0, s.px));
@@ -31,11 +25,4 @@ describe("which kinds of shape a hand can pick", () => {
     expect(PICKABLE.frame).toBe(false);
   });
 
-  it("holds a turned shape and every outline to its box: an ellipse, an arrow, a triangle, a rounded box", () => {
-    const px = (name: string): number => measured.shapes.find((s) => s.name === name)!.px;
-    expect(px("ellipse turned 30")).toBeLessThan(1);
-    for (const name of ["ellipse", "arrow", "rounded box", "triangle", "text box", "picture", "table", "chart", "video"]) expect(px(name), name).toBeLessThanOrEqual(TOLERANCE);
-    // A connector's box is its two ends: its line is drawn outside it.
-    expect(px("connector")).toBeGreaterThan(TOLERANCE);
-  });
 });

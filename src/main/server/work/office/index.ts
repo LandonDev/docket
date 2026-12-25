@@ -3,7 +3,7 @@ import { pressesFor } from '../files/policy'
 import { agentPrincipal, handled, NOT_HANDLED, type Principal, type TriggerSource } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import { FenceError } from '../../remote/fence'
-import type { Caller, WorkCtx, WorkModule } from '../modules'
+import type { ActKindDef, Caller, WorkCtx, WorkModule } from '../modules'
 import { ensureSuggestionTables, SuggestionStore } from '../sheets/suggestions'
 import type { OfficeCarrier } from './carrier'
 import { ensureExcelTables, ExcelHelper } from './excel'
@@ -65,6 +65,7 @@ interface Here {
   route: OutlookRoute
 }
 let made = new WeakMap<WorkCtx['db'], Here | null>()
+let acts: ActKindDef[] | undefined
 
 /** This host's carrier and what rides on it, made once per database; null where no Office runs. */
 export function hereOf(ctx: WorkCtx): Here | null {
@@ -275,11 +276,15 @@ export const office: WorkModule = {
       vmOpenOffice: (app, path) => (started ? filesDeps(started).vmOpenOffice!(app, path) : Promise.reject(new Error(NO_OFFICE)))
     })
   ],
-  acts: officeActs({
-    carrier: () => (started ? (hereOf(started)?.carrier ?? null) : null),
-    // his press on a change held in the VM's Office goes back there, woken first
-    vm: async (ctx) => (await vmAwake(), vmHereOf(ctx).carrier)
-  }),
+  // Made at the first read, not as this file loads: held.ts reaches here through the guest links and Files, so where
+  // held.ts loads first its schemas do not exist yet.
+  get acts() {
+    return (acts ??= officeActs({
+      carrier: () => (started ? (hereOf(started)?.carrier ?? null) : null),
+      // his press on a change held in the VM's Office goes back there, woken first
+      vm: async (ctx) => (await vmAwake(), vmHereOf(ctx).carrier)
+    }))
+  },
   // Office as a renderer: docx → pdf+word and the rest, each offered by a carrier only once proven there (render.ts).
   convert: officeConverters(renderDeps),
   triggers: [excelChanges(() => started)],

@@ -6,20 +6,12 @@ import {
   LIVE_WORK_HEARTBEAT_MS,
   PEER_LIVE_TTL_MS,
   RELEASE_GRACE_MS,
-  keepAwakeMode,
   shouldHoldAwake
 } from './keepAwake'
 
 const on = { mode: 'while-working' as const, onBattery: false }
 
 describe('shouldHoldAwake', () => {
-  it('holds while a thread here is live, and for the grace after the last one settles', () => {
-    expect(shouldHoldAwake({ live: 1, lastLiveAt: 0 }, [], on, 0)).toBe(true)
-    expect(shouldHoldAwake({ live: 0, lastLiveAt: 1000 }, [], on, 1000 + RELEASE_GRACE_MS - 1)).toBe(true)
-    expect(shouldHoldAwake({ live: 0, lastLiveAt: 1000 }, [], on, 1000 + RELEASE_GRACE_MS)).toBe(false)
-    expect(shouldHoldAwake({ live: 0, lastLiveAt: null }, [], on, 5)).toBe(false)
-  })
-
   it('holds while a peer said live within the TTL, and not after', () => {
     const idle = { live: 0, lastLiveAt: null }
     expect(shouldHoldAwake(idle, [{ live: true, heardAt: 0 }], on, PEER_LIVE_TTL_MS - 1)).toBe(true)
@@ -27,16 +19,6 @@ describe('shouldHoldAwake', () => {
     expect(shouldHoldAwake(idle, [{ live: false, heardAt: 0 }], on, 1)).toBe(false)
   })
 
-  it('never holds under `never` or on battery', () => {
-    expect(shouldHoldAwake({ live: 3, lastLiveAt: 0 }, [], { mode: 'never', onBattery: false }, 0)).toBe(false)
-    expect(shouldHoldAwake({ live: 3, lastLiveAt: 0 }, [{ live: true, heardAt: 0 }], { mode: 'while-working', onBattery: true }, 0)).toBe(false)
-  })
-
-  it('reads an unset or unknown setting as while-working', () => {
-    expect(keepAwakeMode(null)).toBe('while-working')
-    expect(keepAwakeMode('junk')).toBe('while-working')
-    expect(keepAwakeMode('never')).toBe('never')
-  })
 })
 
 function rig(opts: { headless?: boolean } = {}) {

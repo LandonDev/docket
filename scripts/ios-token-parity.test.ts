@@ -23,26 +23,6 @@ describe("the phone's colour tokens", () => {
     expect(set.colors[1].color.components).toEqual({ alpha: '1.000', blue: (0x16 / 255).toFixed(3), green: (0x15 / 255).toFixed(3), red: (0x14 / 255).toFixed(3) })
   })
 
-  it('take the values of the standard, in both themes', () => {
-    const { dark, light } = themes(css)
-    const hex = (theme: typeof dark, name: string) => swiftColour(tokenChannels(theme, name))
-    expect(hex(dark, 'background')).toBe('TokenColor(0x141516)')
-    expect(hex(light, 'background')).toBe('TokenColor(0xffffff)')
-    expect(hex(dark, 'foreground')).toBe('TokenColor(0xe7e8ea)')
-    expect(hex(light, 'muted-foreground')).toBe('TokenColor(0x545860)')
-    expect(hex(dark, 'faint-foreground')).toBe('TokenColor(0x737478)')
-    expect(hex(dark, 'primary')).toBe('TokenColor(0xf2f2f2)')
-    expect(hex(light, 'accent')).toBe('TokenColor(0x0d63d3)')
-    // A var() followed through the theme: dark's selected group step is muted.
-    expect(hex(dark, 'sidebar-group-selected')).toBe(hex(dark, 'muted'))
-    // A hairline stays thin; it is laid over whatever ground it crosses.
-    expect(hex(dark, 'border')).toBe('TokenColor(0xffffff, alpha: 0.09)')
-    expect(hex(light, 'input')).toBe('TokenColor(0x0f172a, alpha: 0.18)')
-    // color-mix toward transparent keeps the colour and thins its alpha.
-    expect(hex(light, 'skeleton')).toBe('TokenColor(0x13161c, alpha: 0.08)')
-    expect(hex(dark, 'del-bg')).toBe('TokenColor(0xf87171, alpha: 0.12)')
-  })
-
   it('name every token once, by the Swift spelling of its index.css name', () => {
     const names = TOKENS.flatMap((group) => group.names)
     expect(new Set(names).size).toBe(names.length)

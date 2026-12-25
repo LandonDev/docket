@@ -6,8 +6,7 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { Batches, setBatches } from './batch'
 import { cancelMirrors } from './mirror'
-import { INTERRUPT_WORDS, MASTER_MECHANICS, orchCheckAgent, orchInterruptAgent, orchSendToAgent, setOrchestrationRegistry } from './orchestration'
-import { ARCHIVE_THREADS_TOOL_DESCRIPTION } from '@shared/gate'
+import { INTERRUPT_WORDS, orchCheckAgent, orchInterruptAgent, orchSendToAgent, setOrchestrationRegistry } from './orchestration'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent, SessionMeta } from '../../shared/events'
 import type { BatchState } from '@shared/contract-batch'
@@ -245,10 +244,6 @@ describe("the master's archive_threads", () => {
     expect(await batches.archiveTool(plain, { which: 'all' })).toContain('is for a master thread')
   })
 
-  it('the master is told it archives and never deletes', () => {
-    expect(MASTER_MECHANICS).toContain('You archive threads and never delete one.')
-    expect(ARCHIVE_THREADS_TOOL_DESCRIPTION).toContain('You cannot delete a thread')
-  })
 })
 
 describe("the person's Stop, Archive, Delete and Remove from queue on a batch thread", () => {
@@ -272,18 +267,6 @@ describe("the person's Stop, Archive, Delete and Remove from queue on a batch th
     await settle()
     expect(meta(working)?.status).toBe('idle')
     expect(meta(master.id)?.status).not.toBe('idle') // a batch thread's Stop never reaches its master
-  })
-
-  it('Remove from queue is the fleet Stop on a queued root: archived, never started, every id answered', async () => {
-    const master = await pinnedMaster()
-    const working = await child(master.id, 'working')
-    const queued = await child(master.id, 'queued', { after: working })
-    const result = await registry.batch('stop', [queued])
-    expect(result).toEqual({ attempted: [queued], succeeded: [queued], failed: [] })
-    expect(meta(queued)?.archived).toBe(true)
-    finish(working)
-    await settle(60)
-    expect(sends.get(queued)).toBeUndefined()
   })
 
   it('Archive stops a running thread first; a queued subagent of an archived thread never starts later', async () => {

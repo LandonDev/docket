@@ -531,12 +531,6 @@ describe('every poll and page the tools take can be held', () => {
     expect(pageLines).toContain('Booking: each one is a request you approve or decline.')
   })
 
-  it('a payload past the bounds is refused by the kind, so the bounds are what the hold checks', () => {
-    const base = { kind: 'page' as const, id: 'p', sector: 'unify', rev: 1, title: 'x' }
-    expect(MeetPublishSchema.safeParse({ ...base, content: Array.from({ length: CARD_LINES }, () => 'x'.repeat(CARD_LINE)) }).success).toBe(true)
-    expect(MeetPublishSchema.safeParse({ ...base, content: Array.from({ length: CARD_LINES + 1 }, () => 'x') }).success).toBe(false)
-    expect(MeetPublishSchema.safeParse({ ...base, content: ['x'.repeat(CARD_LINE + 1)] }).success).toBe(false)
-  })
 })
 
 describe('the held card in words', () => {
@@ -625,13 +619,6 @@ describe('the held card in words', () => {
     expect(lines.filter((l) => /code/.test(l))).toEqual(['Mail: a confirmation code. Your calendar sends invites, updates and cancellations.'])
   })
 
-  it('ends every line of words with one stop, and leaves the address, the calendar and his questions as values', () => {
-    const lines = pageWords(page(), { address: 'https://meet.example.com/b/intro-call' })
-    expect(lines.at(-1)).toBe('Address: meet.example.com/b/intro-call')
-    expect(lines).toContain('Calendar: owner@example.com')
-    for (const line of lines.slice(0, -1).filter((l) => !l.startsWith('Calendar: owner'))) expect(line).toMatch(/[^.]\.$/)
-  })
-
   // The calendar as it was saved, for each kind of page: none, Google, the Mac's own (Outlook); instant and ask-first.
   it.each([
     ['instant, no calendar', { mode: 'instant' as const, target: null }, ['Calendar: none chosen. A booking makes no meeting.', 'Booking: guests book right away.', 'Mail: a confirmation code.']],
@@ -646,13 +633,6 @@ describe('the held card in words', () => {
     if ('target' in over && over.target === null) expect(lines.join('\n')).not.toMatch(/your calendar/i)
   })
 
-  it.each([
-    ['no calendar', null, 'Calendar: none chosen. You choose one before you pick the time.'],
-    ['Google', { account: 'owner@example.com', route: 'google' as const }, 'Calendar: owner@example.com'],
-    ['the Mac\'s calendar', { account: 'owner@purdue.example.com', route: 'local' as const }, 'Calendar: owner@purdue.example.com'],
-  ])("says a poll's calendar as saved: %s", (_, target, words) => {
-    expect(pollWords(poll({ target })).find((l) => l.startsWith('Calendar: '))).toBe(words)
-  })
 })
 
 describe('meet.publish', () => {

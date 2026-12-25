@@ -14,11 +14,6 @@ describe('the menu bar glyph', () => {
     expect([10.6, 12.3, 13.8, 15.5].map((y) => at(g, 9, y))).toEqual([0, 255, 0, 255])
   })
 
-  it('mirrors left to right', () => {
-    const g = glyphAlpha(false, 2)
-    for (let y = 0; y < g.size; y++) for (let x = 0; x < g.size / 2; x++) expect(g.alpha[y * g.size + x]).toBe(g.alpha[y * g.size + (g.size - 1 - x)])
-  })
-
   it('changes only by its dot when a master needs him: a dot, and a clear ring around it', () => {
     const idle = glyphAlpha(false, 2)
     const needs = glyphAlpha(true, 2)

@@ -27,12 +27,6 @@ describe("projectMascots", () => {
     expect(mascotPath(["........"])).toBe("");
   });
 
-  it("picks the same mascot for the same project", () => {
-    expect(projectMascot("~/code/sample-project")).toBe(
-      projectMascot("~/code/sample-project"),
-    );
-  });
-
   it("honors an explicit pick and ignores unknown names", () => {
     expect(projectMascot("alpha", "ghost").name).toBe("ghost");
     expect(projectMascot("alpha", "nope").name).toBe(

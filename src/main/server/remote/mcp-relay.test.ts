@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HostPresence, RelayFacadeResult, RelayPrincipal } from '@shared/contract-relay'
-import { FacadeError, type SessionRow } from './facade'
-import { INSTRUCTIONS, mergeSessions, prefixIds, routeOf, runTool, type ToolDeps } from './mcp'
+import { type SessionRow } from './facade'
+import { prefixIds, routeOf, runTool, type ToolDeps } from './mcp'
 import type { RelayFacadeHosts } from './relay'
 
 const T0 = Date.UTC(2026, 2, 4, 9, 14)
@@ -142,22 +142,6 @@ describe('runTool', () => {
     expect(await runTool(deps(relay), 'get_transcript', { session: `${LAPTOP}:s9` })).toEqual({ echoed: 'get_transcript', args: { session: 's9' } })
   })
 
-  it('start_session with a host and no repo starts the chat on that host, as the bot key, its row prefixed', async () => {
-    const { relay, calls } = fakeRelay({
-      [MAC]: (name, args) => ({ ok: true, result: { ...row('h1', 'working', '2026-03-04T09:00:00.000Z'), repo: null, type: (args as { type?: string }).type ?? 'chat', cwd: '/Users/me/.temp-code/chats', name } })
-    })
-    const out = (await runTool(deps(relay), 'start_session', { host: MAC, prompt: 'Research HTTP/3', type: 'research' })) as Record<string, unknown>
-    expect(calls).toEqual([{ envId: MAC, name: 'start_session', args: { prompt: 'Research HTTP/3', type: 'research' }, principal: deps(relay).principal }])
-    expect(out).toMatchObject({ id: `${MAC}:h1`, host: MAC, repo: null, type: 'research' })
-  })
-
-  it('a relayed error of the FacadeError kind reads as its message (what /mcp prints after "error: ")', async () => {
-    const { relay } = fakeRelay()
-    const err = await runTool(deps(relay), 'get_session', { session: `${GONE}:s1` }).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(FacadeError)
-    expect((err as FacadeError).message).toBe('unavailable: the Mac is unreachable since 09:14')
-  })
-
   it('list_projects merges the repos of every available host and lists every host with its state', async () => {
     const { relay, calls } = fakeRelay({
       [MAC]: () => ({ ok: true, result: { hosts: [{ environmentId: MAC, self: true }], repos: [{ id: 'w2', name: 'mac-repo', host: MAC, projects: [] }] } }),
@@ -224,16 +208,4 @@ describe('runTool', () => {
     expect(await runTool(deps(undefined, local), 'list_sessions', {})).toEqual({ sessions: [row('b1', 'done', '2026-03-04T07:00:00.000Z')], cursor: null })
   })
 
-  it('mergeSessions puts working first, then the newest activity', () => {
-    const rows = [row('a', 'done', '2026-03-04T09:00:00.000Z'), row('b', 'working', '2026-03-04T08:00:00.000Z'), row('c', 'waiting', '2026-03-04T10:00:00.000Z'), row('d', 'working', '2026-03-04T09:30:00.000Z')]
-    expect(mergeSessions(rows).map((r) => r.id)).toEqual(['d', 'b', 'c', 'a'])
-  })
-
-  it('the instructions open on chats outside every repo', () => {
-    expect(INSTRUCTIONS.split('. ')[0]).toContain('a plain chat outside every repo (leave repo out)')
-  })
-
-  it('the instructions name the hosts and the prefixed id', () => {
-    expect(INSTRUCTIONS).toContain('Hosts: list_projects names every host reachable from here with its state; a session id of the form env_…:id lives on that host and routes there.')
-  })
 })

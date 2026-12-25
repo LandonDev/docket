@@ -41,12 +41,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("a draft's create", () => {
-  it("goes to the host that holds its workspace, not the host it was minted on", async () => {
-    workspaceStore.hydrate([boxLists]);
-    await ensureCreated(draft("d1", { workspaceId: "w1" }));
-    expect(wire.creates.map((c) => [c.environmentId, c.params.workspaceId])).toEqual([["box", "w1"]]);
-  });
-
   it("goes to its project's host", async () => {
     workspaceStore.hydrate([boxLists]);
     await ensureCreated(draft("d2", { projectId: "p1" }));

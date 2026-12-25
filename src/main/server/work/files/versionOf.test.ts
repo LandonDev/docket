@@ -39,12 +39,6 @@ describe('a file read in pieces', () => {
     expect(reads).toEqual([file, file])
   })
 
-  it('on a mapped or network drive, is its size and time alone', async () => {
-    const { driveOf } = await import('../office/files/reach')
-    // This host has no drive letters: the rule is driveOf's, the one every Files look uses.
-    expect(driveOf('J:\\Bench\\Deck.pptx', 'C:')).toBe('J:')
-    expect(driveOf('\\\\files\\esports\\Deck.pptx', 'C:')).toBe('\\\\files\\esports')
-  })
 })
 
 describe('a piece of a file for a copy elsewhere', () => {

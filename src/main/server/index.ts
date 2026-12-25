@@ -890,6 +890,8 @@ export async function startServer(
   let closing = false
   const workLoading = (options.workAfter ?? Promise.resolve()).then(() => loadWork())
   let workLoader: WorkLoader | null = null
+  /** What boot itself loads of Work's files waits for that load: under the tests' module runner two loads into one cycle of Work's modules, each holding a file the other waits for, never end (every test that boots this server hung). */
+  const besideWork = <T>(load: () => Promise<T>): Promise<T> => workLoading.then(load)
   const db = openDb(dbPath)
   bootMark('db-open')
   // WAL checkpoints of both files run on a worker's own connection; the
@@ -2767,7 +2769,7 @@ export async function startServer(
       run: (threadId, tool, args, pressed) => sessions.run({ threadId, pressed }, tool, args)
     })
     // A held Teams reply is posted on these sessions at the owner's press (work/browser/teamsPost.ts); loaded apart, as all of Work is.
-    void import('./work/browser/teamsPost').then((m) => m.wireTeamsCarrier(sessions), (err) => console.log(`[computer] the Teams carrier did not load: ${String(err)}`))
+    void besideWork(() => import('./work/browser/teamsPost')).then((m) => m.wireTeamsCarrier(sessions), (err) => console.log(`[computer] the Teams carrier did not load: ${String(err)}`))
     registry.onMeta((m) => sessions.onMeta(m))
     registry.onRemoved((ids) => void sessions.end(ids))
     // A removed thread's history goes at once, wired on its own: sessions.end also runs for an archive and an idle
@@ -2894,7 +2896,7 @@ export async function startServer(
     if (!answer.ok) throw new Error('this Mac\'s Work is not signed in to LifeOS')
   }
   // A revoke Remove could not make (Work off, LifeOS down, a re-paired session) goes at the next Work sign-in.
-  void import('./work/lifeos/ctx').then(({ lifeosConnectedHooks }) => lifeosConnectedHooks.add(() => void giverDevices.revokeOwed(removeEnrollment)))
+  void besideWork(() => import('./work/lifeos/ctx')).then(({ lifeosConnectedHooks }) => lifeosConnectedHooks.add(() => void giverDevices.revokeOwed(removeEnrollment)))
   /** The setup link's pushes to this host's own windows (the Allow notice, a link's state, the PC's steps). */
   const setupListeners = new Set<(push: SetupPush) => void>()
   const toSetupWindows = (push: SetupPush): void => {
@@ -3484,7 +3486,7 @@ export async function startServer(
       const { lifeosReaderOff, windowsInstallDeps } = await import('./devices/setup/lifeosInstall')
       await lifeosReaderOff(windowsInstallDeps(), lifeosAddress().url)
     }
-  // After Work's own load, never beside it (work/load.ts: two loads into one cycle of Work's modules hang the tests).
+  // After Work's own load, as `besideWork` says.
   // Work mounts only once this is set (mountWork), so no cross-host file call meets the open default. A file
   // that cannot load is logged and Work mounts anyway: Files imports it, so Files is out then too.
   const acrossBound = workLoading
@@ -3826,7 +3828,7 @@ export async function startServer(
         const spaces = m.boxSpaces()
         if (!box || !spaces) return
         // The Microsoft Forms carrier drives only this browser, on sessions of its own (work/msforms/carrier/wire.ts).
-        void import('./work/msforms/carrier/wire').then((w) => w.wireMsCarrier(db, environmentId), (err) => console.log(`[msforms] the carrier did not load: ${String(err)}`))
+        void besideWork(() => import('./work/msforms/carrier/wire')).then((w) => w.wireMsCarrier(db, environmentId), (err) => console.log(`[msforms] the carrier did not load: ${String(err)}`))
         if (!previews) {
           previews = spaces.previews
           boxPreviews = true
@@ -3838,7 +3840,7 @@ export async function startServer(
   // The Windows VM's service for Work threads, on its own computer sessions (work/winvm/vm.ts), and its picture beside
   // them (work/winvm/host.ts): its idle row, its video and its 4 fps picture; loaded apart, as all of Work is.
   if (process.platform === 'linux')
-    void Promise.all([import('./work/winvm/vm'), import('./work/winvm/host')]).then(
+    void besideWork(() => Promise.all([import('./work/winvm/vm'), import('./work/winvm/host')])).then(
       ([m, h]) => {
         const dataDir = options.dataDir ?? dirname(dbPath)
         const vm = m.wireVm({ registry, store, dataDir })

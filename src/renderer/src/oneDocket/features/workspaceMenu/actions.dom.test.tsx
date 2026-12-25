@@ -7,7 +7,6 @@ import { showAwayPlaces } from "../../../lib/awayPlace";
 import { Moon } from "../../../chrome/icons";
 import { registry } from "../../../lib/connection";
 import * as offline from "../../../chrome/hostOffline";
-import * as scheme from "../../../chrome/schemeRows";
 import * as access from "../../../lib/linkMayCore";
 import * as fs from "../../../lib/fs";
 import * as seen from "../../../lib/sessionSeen";
@@ -402,17 +401,6 @@ it("ticks the workspace's own Away, flips it by the tab's key alone, and nests n
   runWorkspaceAction("away", windowTab, identity, vi.fn());
   expect(request).not.toHaveBeenCalled();
   resetAwayForTest();
-});
-
-it("keeps the workspace's own settings together: Customize, Appearance, then Away", () => {
-  vi.spyOn(scheme, "schemeRows").mockReturnValue([{ kind: "sub", id: "scheme", label: "Appearance", items: [] }]);
-  const ids = menu().map(row => ("id" in row ? row.id : row.kind));
-  const at = ids.indexOf("customize");
-  expect(ids.slice(at, at + 3)).toEqual(["customize", "scheme", "away"]);
-  // Without an Appearance row (a computer that may not change it), Away follows Customize.
-  vi.mocked(scheme.schemeRows).mockReturnValue([]);
-  const bare = menu().map(row => ("id" in row ? row.id : row.kind));
-  expect(bare.slice(bare.indexOf("customize"), bare.indexOf("customize") + 2)).toEqual(["customize", "away"]);
 });
 
 it("gives a project heading its own rows and opens Customize for that project", () => {

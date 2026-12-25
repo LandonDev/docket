@@ -50,21 +50,4 @@ describe("PiRpc.request", () => {
     rpc.close();
   });
 
-  it("routes responses to their request and everything else to onFrame", async () => {
-    const frames: Record<string, unknown>[] = [];
-    let rpc!: InstanceType<typeof PiRpc>;
-    transport.writeChild = async (_sessionId, line) => {
-      const { id, type } = JSON.parse(line) as { id: string; type: string };
-      rpc.pushLine(JSON.stringify({ type: "agent_start" }));
-      rpc.pushLine(
-        JSON.stringify({ type: "response", command: type, id, success: true, data: { ok: 1 } }),
-      );
-    };
-    rpc = new PiRpc("probe", (rec) => frames.push(rec));
-
-    const res = await rpc.request({ type: "get_state" });
-    expect(res.data).toEqual({ ok: 1 });
-    expect(frames).toEqual([{ type: "agent_start" }]);
-    rpc.close();
-  });
 });

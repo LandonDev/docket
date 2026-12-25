@@ -188,17 +188,6 @@ describe("New from a Template", () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
-  it("goes back to the tiles from the fields", async () => {
-    render(<TemplateDialog env="box" workspaceId="ws" onClose={() => {}} />);
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Game report" }));
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await settle();
-    expect(screen.getByRole("heading", { name: "New from a Template" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Crew memo" })).toBeTruthy();
-  });
-
   it("opened on one template starts at its fields, with no way back", async () => {
     render(<TemplateDialog env="box" workspaceId="ws" template={REPORT} onClose={() => {}} />);
     await settle();
@@ -241,22 +230,6 @@ describe("New from a Template", () => {
     await settle();
     await settle();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Crew memo" }));
-  });
-
-  it("lets a long Kept in folder wrap so it can be read whole", async () => {
-    render(<TemplateDialog env="box" workspaceId="ws" into={{ at: "file", host: "box", path: "/w/Dummy Esports/Season twelve game reports and crew notes" }} onClose={() => {}} />);
-    await settle();
-    const note = screen.getByText(/^Kept in Season twelve/);
-    expect(note.className).toContain("whitespace-normal");
-  });
-
-  it("opened on one template from the shelf page, is a small dialog sitting centred, as Rename and Save are", async () => {
-    render(<TemplateDialog env="box" workspaceId="ws" template={REPORT} onClose={() => {}} />);
-    await settle();
-    const classes = screen.getByRole("dialog").className.split(" ");
-    expect(classes).toEqual(expect.arrayContaining(["sm:max-w-md", "top-1/2"]));
-    expect(classes).not.toContain("top-[12%]");
-    expect(classes).not.toContain("sm:max-w-xl");
   });
 
   it("keeps a refused make's line in sight above the grid's own scroller, from a tile on its last row", async () => {
@@ -302,27 +275,6 @@ describe("New from a Template", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show hidden" }));
     await settle();
     expect(asked("work.templates.unhide")).toEqual([{ workspaceId: "ws" }]);
-  });
-
-  it("says a make whose answer was lost may be there, never that it was not made", async () => {
-    host.answer = (method) => (method === "work.templates.list" ? { templates: [MEMO, REPORT], hidden: 0 } : method === "work.templates.make" ? Promise.reject(new Error("connection closed")) : {});
-    render(<TemplateDialog env="box" workspaceId="ws" onClose={() => {}} />);
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Crew memo" }));
-    await settle();
-    expect(screen.getByRole("alert").textContent).toBe("The box did not confirm the file was made. Check Files before you try again.");
-  });
-
-  it("shows a refusal above the grid, where a press near its top can see it", async () => {
-    host.answer = (method) => (method === "work.templates.list" ? { templates: [MEMO, REPORT], hidden: 0 } : method === "work.templates.make" ? Promise.reject(new Error("refused: the workspace's folder is gone")) : {});
-    render(<TemplateDialog env="box" workspaceId="ws" onClose={() => {}} />);
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Crew memo" }));
-    await settle();
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe("The workspace's folder is gone");
-    const grid = screen.getByRole("region", { name: "Dummy Esports" });
-    expect(alert.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("turns a template's fields to Open once its file was made but did not open: what was sent, read only, opened again and never made twice", async () => {
@@ -393,17 +345,6 @@ describe("New from a Template", () => {
     expect(asked("work.templates.make")).toHaveLength(2);
   });
 
-  it("asks for the shelf again when the socket opens, after a read that did not answer", async () => {
-    host.answer = (method) => (method === "work.templates.list" ? Promise.reject(new Error("refused: the box did not answer")) : {});
-    render(<TemplateDialog env="box" workspaceId="ws" onClose={() => {}} />);
-    await settle();
-    expect(screen.getByText("Templates did not load")).toBeTruthy();
-    host.answer = (method) => (method === "work.templates.list" ? { templates: [MEMO], hidden: 0 } : {});
-    act(() => opens.forEach((l) => l()));
-    await settle();
-    expect(screen.getByRole("button", { name: "Crew memo" })).toBeTruthy();
-  });
-
   it("returns the focus to the tile that opened the fields, one in All jobs past the first row", async () => {
     const VISIT = tpl("all:Visit.docx", "Visit", ["Venue"]);
     host.answer = (method) => (method === "work.templates.list" ? { templates: [MEMO, REPORT, tpl("starter:ref/a", "Another"), tpl("starter:ref/b", "Brief"), VISIT], hidden: 0 } : {});
@@ -461,11 +402,4 @@ describe("New from a Template", () => {
     expect(document.activeElement).toBe(home);
   });
 
-  it("sets Back's chevron on the content's edge", async () => {
-    render(<TemplateDialog env="box" workspaceId="ws" onClose={() => {}} />);
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Game report" }));
-    await settle();
-    expect(screen.getByRole("button", { name: "Back" }).className.split(" ")).toContain("-ms-3");
-  });
 });

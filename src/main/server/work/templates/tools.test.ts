@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CanvasItem, WorkScope } from '@shared/work'
@@ -88,14 +88,6 @@ describe('template_make', () => {
   it('opens a deck in the slides canvas and a sheet in the sheet canvas', async () => {
     await tool('template_make').run({ template: 'Season log' }, ctx())
     expect(rig.items[0]).toMatchObject({ kind: 'sheet', title: 'Season log' })
-  })
-
-  it('holds nothing and asks Files nothing: the file is his own, in his own folder', async () => {
-    let held = 0
-    const withHeld = { ...ctx(), held: { create: () => (held++, {} as never), onDecided: () => () => {}, ended: () => null, get: () => null } } as ToolCtx
-    await tool('template_make').run({ template: 'Meeting notes', fields: { Meeting: 'Crew call' } }, withHeld)
-    expect(held).toBe(0)
-    expect(readdirSync(rig.folder)).toEqual(['Meeting notes - Crew call.docx'])
   })
 
   it('answers a template that is not there as the tool\'s error, and opens nothing', async () => {

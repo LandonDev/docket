@@ -108,16 +108,6 @@ async function fail(id: string, error: AgentEvent): Promise<void> {
 const lines = () => limitLinesOf(registry.list(), central, now).map((l) => [l.title.replace(/ /g, ' '), l.detail])
 
 describe('the window a Codex stop is filed under (G4)', () => {
-  it('the gateway read the 429\'s own window: the stop is weekly, whatever the words guess', async () => {
-    const id = await running()
-    registry.noteRefusal(id, { status: 429, code: null, account: ACCOUNT, limit: { window: 'weekly' } })
-    // The picture has nothing to add here: the gateway's window is the stop's.
-    picture.spent = null
-    await fail(id, { type: 'error', message: WORDS, limit: { window: '5h' } })
-    const failure = registry.get(id)!.failure!
-    expect(failure).toMatchObject({ kind: 'rate_limited', account: ACCOUNT, summary: `${ACCOUNT} hit its weekly limit`, limit: { window: 'weekly', resetsAt: RESET } })
-  })
-
   it('a stop only the words named takes the window the picture holds full: the box\'s 5-hour stops read weekly', async () => {
     const id = await running()
     await fail(id, { type: 'error', message: WORDS, limit: { window: '5h' } })

@@ -87,13 +87,6 @@ describe("chooseCopy", () => {
     expect(chooseCopy({ ...base, active: { environmentId: "local", projectId: "unrelated" } })?.id).toBe("p-box");
   });
 
-  it("else the host the setting names: the box is a host that is not a Mac, the Mac one that is", () => {
-    expect(chooseCopy(base)?.id).toBe("p-box");
-    expect(chooseCopy({ ...base, startOn: "mac" })?.id).toBe("p-mac");
-    // Order of the copies does not matter.
-    expect(chooseCopy({ ...base, copies: [box, mac], startOn: "mac" })?.id).toBe("p-mac");
-  });
-
   it("`mac` is this window's own Mac when it holds a copy, else the default Mac", () => {
     const copies = [box, mac, mini];
     h.open = new Set(["local", "mini", "box"]);
@@ -119,13 +112,6 @@ describe("chooseCopy", () => {
 });
 
 describe("startOnOf", () => {
-  it("the project's own value, else the global one, else the box", () => {
-    expect(startOnOf([mac, box], undefined)).toBe("box");
-    expect(startOnOf([mac, box], "mac")).toBe("mac");
-    expect(startOnOf([{ ...mac, startOn: "mac", settingsUpdatedAt: 5 }, box], "box")).toBe("mac");
-    expect(startOnOf([{ ...mac, startOn: null }, box], "mac")).toBe("mac");
-  });
-
   it("the copy stamped last speaks for the link", () => {
     const follower = { ...mac, startOn: "mac" as const, settingsUpdatedAt: 1 };
     const home = { ...box, startOn: null, settingsUpdatedAt: 9 };

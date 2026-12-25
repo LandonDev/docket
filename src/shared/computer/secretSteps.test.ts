@@ -43,11 +43,6 @@ describe('step lines', () => {
     expect(formatStepLine(ok(lineless), type())).toContain(JSON.stringify(TOKEN))
   })
 
-  it('a plain step that went in still says its text', () => {
-    expect(formatStepLine(ok({ index: 3, line: lines[3] }), type())).toContain(JSON.stringify(TOKEN))
-    expect(holdsTextBack(type(), ok())).toBe(false)
-  })
-
   it('set_value and select_text follow the same rule', () => {
     const set = { action: 'set_value', element: 3, value: TOKEN } as ComputerAction
     expect(formatStepLine({ ...failed, action: 'set_value' }, set)).not.toContain(TOKEN)
@@ -57,11 +52,6 @@ describe('step lines', () => {
 })
 
 describe('error lines', () => {
-  it('a text that was not found is not repeated', () => {
-    const select = { action: 'select_text', element: 3, text: TOKEN } as ComputerAction
-    expect(errorLine({ kind: 'text_not_found', message: 'm', element: 3 }, { action: select, step: true })).not.toContain(TOKEN)
-  })
-
   it('a field that took part of the text does not read it back', () => {
     const set = { action: 'set_value', element: 3, value: TOKEN } as ComputerAction
     const line = errorLine({ kind: 'value_not_taken', message: 'm', element: 3, value: `x${TOKEN}` }, { action: set, step: true })

@@ -53,11 +53,6 @@ describe("a file's kind mark", () => {
     expect(tints.unknown).toBe("Ink.muted");
   });
 
-  it("names a glyph for every kind the tint names, each in the Icon enum", () => {
-    expect(Object.keys(glyphs).sort()).toEqual(Object.keys(tints).sort());
-    for (const icon of Object.values(glyphs)) expect(icons.has(icon.slice(1)), icon).toBe(true);
-  });
-
   it("colours the glyph alone: no file row's words take a kind tint", () => {
     for (const file of ["Work/Files/FilesScreen.swift", "Work/Files/FolderScreen.swift", "Work/Share/ShareSheetView.swift"]) {
       expect(read(file), file).not.toMatch(/textStep\([^)]*KindTint/);
@@ -81,9 +76,4 @@ describe("the stage under a picture", () => {
     }
   });
 
-  it("leaves the band under the bar on the page's ground", () => {
-    const page = read("Work/Reader/FileReaderPage.swift");
-    expect(page).toMatch(/\.background\(Surface\.background\)/);
-    expect(page).toMatch(/ignoresSafeAreaEdges: \.bottom/);
-  });
 });

@@ -43,16 +43,6 @@ describe('CLAUDE.md, the index', () => {
     expect(over, `An entry says what the subject is and the rule to know before touching it. ${WHERE}`).toEqual([])
   })
 
-  it('keeps the names the entries used to carry in docs/agents/index-names.md, which links nothing itself', () => {
-    const names = readFileSync(NAMES, 'utf8')
-    // The index links each docs/agents file once; the names file writes paths as code, so that stays true.
-    expect(names.match(/\]\(docs\/agents\//g) ?? []).toEqual([])
-    // Names a thread greps for, by subject: each was in the index until it was cut.
-    for (const name of ['appRoot()', 'newThreadPermission', 'decidePreamble', 'spawnLowered', 'BOUND_PEER_METHODS', 'bridgeCallRefusal', 'ctx.held.create', 'lib/darkHeld.test.ts', 'TEMP_CODE_UPDATE_FEED', 'pickHost'])
-      expect(names, name).toContain(name)
-    expect(text).toContain('docs/agents/index-names.md')
-  })
-
   it('keeps in the loaded index the rules a thread must know before it acts, which no subject entry sends it to', () => {
     for (const rule of [
       'Master only adds to the database (new tables, defaulted columns)',

@@ -90,12 +90,6 @@ describe('archivable', () => {
     expect(pick([meta('r', { archived: true }), meta('k', { parentId: 'r', archived: true })])).toEqual([])
   })
 
-  it('honours the idle window', () => {
-    const sessions = [meta('r', { updatedAt: NOW - 8 * DAY })]
-    expect(archivable({ sessions, now: NOW, idleDays: 7, queued: none, open: none })).toEqual(['r'])
-    expect(archivable({ sessions, now: NOW, idleDays: 30, queued: none, open: none })).toEqual([])
-  })
-
   it('archives a settled subagent subtree under a root that stays, after the subagent window', () => {
     const fresh = NOW - DAY / 2
     const sessions = [

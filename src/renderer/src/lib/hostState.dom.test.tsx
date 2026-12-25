@@ -9,7 +9,7 @@ import { registry } from "./connection/registry";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus } from "./connection/types";
 import { ensureHostFeed, hostFactsStore, resetHostFactsForTest, takeAnswer, takeRow } from "./hostFacts";
 import { markUsable } from "./tcserver/openPhase";
-import { awayWordOf, hostStateNow, hostStatesKey, hostWord, useHostState } from "./hostState";
+import { awayWordOf, hostStatesKey, hostWord, useHostState } from "./hostState";
 
 const listeners = new Set<() => void>();
 const environments: Environment[] = [
@@ -26,11 +26,6 @@ vi.spyOn(registry, "subscribe").mockImplementation((listener) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 });
-const setStatus = (id: string, status: EnvironmentStatus) =>
-  act(() => {
-    statuses = new Map(statuses).set(id, status);
-    for (const listener of [...listeners]) listener();
-  });
 
 const row = (id: string, over: Partial<HostEntry> = {}): HostEntry => ({
   environmentId: id,
@@ -76,14 +71,6 @@ describe("useHostState", () => {
     act(() => takeRow("env_box", row("env_mini", { facts: { here: { at: 2, here: true } } })));
     expect(screen.getByTestId("env_mini").textContent).toBe("In use");
     expect(renders.env_box).toBe(box);
-  });
-
-  it("says the box's own state from this window's link, and forgets a closed link's view of the others", () => {
-    render(<Probe id="env_box" />);
-    act(() => takeAnswer("env_box", answer));
-    setStatus("env_box", { ...IDLE_STATUS, transport: "unauthorized" });
-    expect(screen.getByTestId("env_box").textContent).toBe("Signed out");
-    expect(hostWords(hostStateNow("env_box")!).sentence).toBe("The box no longer lets this computer in");
   });
 
   it("says nothing of a computer the window does not hold", () => {

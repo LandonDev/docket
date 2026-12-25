@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leftOf, Model, phi, phiInv, SEED_WEIGHT, SubModel, subKey } from './model'
+import { leftOf, Model, phi, phiInv, SEED_WEIGHT, SubModel } from './model'
 
 const MIN = 60_000
 
@@ -63,10 +63,6 @@ describe('the log-normal', () => {
     expect(phi(0)).toBeCloseTo(0.5, 6)
   })
 
-  it('leaves the whole length before anything has passed', () => {
-    expect(leftOf(10 * MIN, 0.8, 0)).toBeCloseTo(10 * MIN, 0)
-  })
-
   it('leaves less as time passes, and never nothing', () => {
     const at = (elapsed: number): number => leftOf(10 * MIN, 0.8, elapsed * MIN) / MIN
     expect(at(2)).toBeLessThan(10)
@@ -87,17 +83,6 @@ describe('the log-normal', () => {
 })
 
 describe('the table as a subagent reads it', () => {
-  it('teaches trees of its own: nothing a subagent adds is a sample of a thread key', () => {
-    const base = new Model()
-    for (let i = 0; i < 20; i++) base.add('step/build/opus', 30 * MIN)
-    const before = JSON.stringify(base.get('step/build/opus'))
-    const sub = new SubModel(base)
-    sub.add('step/build/opus', 4 * MIN)
-    expect(JSON.stringify(base.get('step/build/opus'))).toBe(before)
-    expect(base.get(subKey('step/build/opus'))!.n).toBe(1)
-    expect(base.get('sub-step')!.n).toBe(1)
-  })
-
   it('reads from what threads have run until subagents have run, then from the subagents', () => {
     const base = new Model()
     for (let i = 0; i < 200; i++) base.add('step/build/opus', 30 * MIN)

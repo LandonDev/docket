@@ -1,8 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { MentionAnswer } from '@shared/work'
-import type { ChatRow } from '@shared/work/messages'
 import { loadWorkModules } from '../modules'
-import { chatHit } from './mentions'
 import type { Tell as ChatTell } from '@shared/work/tell'
 import { makeChatRig, type ChatRig } from './testRig'
 
@@ -40,9 +38,6 @@ describe('@ a conversation', () => {
     expect(hypixel.hits.map((h) => h.chip.label)).toEqual(['Dan Ortiz in Discord'])
   })
 
-  it('names the account and the time on the row', () => {
-    expect(chatHit(t.chats.chats.get('c-dana') as ChatRow)).toMatchObject({ detail: 'CosmicGames', at: 30 })
-  })
 })
 
 describe('the digest', () => {

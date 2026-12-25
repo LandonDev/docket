@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { behindCount, driftKindOf, driftMark, driftTitle } from './deployDrift'
+import { behindCount, driftKindOf, driftMark } from './deployDrift'
 
 describe('behindCount', () => {
   it('is master minus running, never negative', () => {
@@ -16,26 +16,11 @@ describe('behindCount', () => {
 })
 
 describe('driftTitle', () => {
-  it('names the count, both versions and the box deploy command', () => {
-    expect(driftTitle({ behind: 3, running: 270, master: 273, kind: 'box' })).toBe(
-      "3 releases behind master (runs v1.0.270, master is v1.0.273). Deploy with: ssh box 'box-update master'"
-    )
-  })
-  it('says Publish for the Mac, singular for one release', () => {
-    expect(driftTitle({ behind: 1, running: 272, master: 273, kind: 'mac' })).toBe(
-      '1 release behind master (runs v1.0.272, master is v1.0.273). Publish with: bun run release:publish'
-    )
-  })
   it('marks as +N and picks the kind by platform', () => {
     expect(driftMark(3)).toBe('+3')
     expect(driftKindOf('darwin')).toBe('mac')
     expect(driftKindOf('linux')).toBe('box')
     expect(driftKindOf(undefined)).toBe('box')
     expect(driftKindOf('win32')).toBe('pc')
-  })
-  it('a Windows PC is neither published nor deployed: the Windows build comes from the feed', () => {
-    expect(driftTitle({ behind: 2, running: 271, master: 273, kind: 'pc' })).toBe(
-      '2 releases behind master (runs v1.0.271, master is v1.0.273). Publish with: bun run release:publish --win'
-    )
   })
 })

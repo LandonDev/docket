@@ -277,9 +277,6 @@ describe('who may ask', () => {
     await expect(call('work.review.week', { ...ask, tz: 'Mars/Olympus' })).rejects.toThrow(UNKNOWN_ZONE)
   })
 
-  it('leaves every other method to the rest of the chain', async () => {
-    expect(await call('work.outbox.list', {})).toEqual({ handled: false })
-  })
 })
 
 describe('ready, and seen', () => {

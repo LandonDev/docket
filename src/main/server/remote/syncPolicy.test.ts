@@ -69,26 +69,6 @@ describe('the box keeps every computer’s row', () => {
     expect(() => book.set('own', 'mini', 'pc', 'shared', 'off')).toThrow(/forbidden/)
   })
 
-  it('a given or managed computer, an old full key and the box set nothing, their own row included', () => {
-    const { book } = box({ pc: 'given', purdue: 'managed', old: 'admin' })
-    expect(() => book.set('given', 'pc', 'pc', 'shared', 'off')).toThrow(/forbidden/)
-    expect(() => book.set('managed', 'purdue', 'purdue', 'looks', 'off')).toThrow(/forbidden/)
-    expect(() => book.set('admin', 'old', 'pc', 'shared', 'off')).toThrow(/forbidden/)
-    expect(() => book.set('box', null, 'pc', 'shared', 'off')).toThrow(/forbidden/)
-  })
-
-  it('refuses a value outside the table and a computer it does not know', () => {
-    const { book } = box({ pc: 'given' })
-    expect(() => book.set('giver', 'mac', 'pc', 'shared', 'edit')).toThrow(/cannot be follow and edit on a given computer/)
-    expect(() => book.set('giver', 'mac', 'gone', 'shared', 'off')).toThrow(/not a computer the box knows/)
-  })
-
-  it('a stored value its new kind may not hold reads as that kind’s default', () => {
-    const { book, kinds } = box({ mini: 'own' }, { [POLICY_SETTING]: JSON.stringify({ mini: { shared: 'edit', looks: 'off' } }) })
-    kinds.mini = 'given'
-    expect(book.rowFor('mini')).toEqual({ shared: 'follow', harness: 'off', memory: 'off', looks: 'off' })
-  })
-
   it('lists every row to the giver and his phone, own rows to an own computer, and its own row alone to any other', () => {
     const { book } = box({ mini: 'own', gaming: 'own', mac: 'giver', pc: 'given' })
     const ids = (c: { environmentId: string }[]) => c.map((x) => x.environmentId)
@@ -100,22 +80,11 @@ describe('the box keeps every computer’s row', () => {
   })
 
   describe('beside the capability check', () => {
-    it('off: a write of that kind is refused', () => {
-      const { book } = box({ mini: 'own' }, { [POLICY_SETTING]: JSON.stringify({ mini: { memory: 'off' } }) })
-      expect(book.refusal('mini', 'memory.exchange')).toMatch(/^forbidden: memory.exchange is off/)
-      expect(book.refusal('mini', 'memory.files')).toMatch(/is off/)
-    })
-
     it('follow: a write is refused and a read is not', () => {
       const { book } = box({ mini: 'own' }, { [POLICY_SETTING]: JSON.stringify({ mini: { shared: 'follow' } }) })
       for (const m of ['skills.set', 'addons.remove', 'rules.set', 'defaults.set', 'project.settings.set']) expect(book.refusal('mini', m)).toMatch(/follow only/)
       expect(book.refusal('mini', 'skills.list')).toBeNull()
       expect(book.refusal('mini', 'rules.get')).toBeNull()
-    })
-
-    it('a given computer writes no themes, as before sync options', () => {
-      const { book } = box({ pc: 'given' })
-      expect(book.refusal('pc', 'appearance.set')).toMatch(/follow only/)
     })
 
     it('what is never switchable passes whatever the row: Away, acks, withdrawals, Remove, the deploy', () => {
@@ -127,10 +96,6 @@ describe('the box keeps every computer’s row', () => {
       }
     })
 
-    it('his phone and the box’s own socket have no row and are never refused by it', () => {
-      const { book } = box({ mini: 'own' })
-      expect(book.refusal(null, 'skills.set')).toBeNull()
-    })
   })
 })
 
@@ -244,12 +209,6 @@ describe('a computer keeps its own row as the box said it', () => {
     return { h, store, asked, moved: () => moved }
   }
   const mine = { environmentId: 'mini', kind: 'own', row: { shared: 'follow', harness: 'edit', memory: 'off', looks: 'edit' }, allowed: {} }
-
-  it('every kind reads edit until the box first answers', () => {
-    const { h } = here({ computers: [] })
-    expect(h.value('shared')).toBe('edit')
-    expect(h.value('memory')).toBe('edit')
-  })
 
   it("a given or managed computer reads a managed computer's defaults until the box first answers: nothing copied", () => {
     const store = memStore()

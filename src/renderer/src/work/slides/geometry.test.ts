@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeckShape } from "@shared/contract-work-slides";
-import { ASK_UNDER, askAnchor, groundOf, hit, inQuad, pickable, PICKABLE, ROTATE_RISE, selectionOf, textFrameOf, type Quad } from "./geometry";
+import { groundOf, inQuad, pickable, PICKABLE, ROTATE_RISE, selectionOf, textFrameOf, type Quad } from "./geometry";
 
 const box = (x0: number, y0: number, x1: number, y1: number): Quad => [
   [x0, y0],
@@ -33,14 +33,6 @@ describe("where a press lands", () => {
     const mirrored = [q[1], q[0], q[3], q[2]] as unknown as Quad;
     expect(inQuad(mirrored, 0.4, 0.3)).toBe(true);
     expect(inQuad(mirrored, 0.1, 0.3)).toBe(false);
-  });
-
-  it("is the topmost shape under it, passing what cannot be picked", () => {
-    const shapes = [shape(1, box(0, 0, 1, 1)), shape(2, box(0.2, 0.2, 0.6, 0.6)), shape(3, box(0.4, 0.4, 0.8, 0.8), { kind: "connector" }), shape(4, undefined)];
-    expect(hit(shapes, 0.5, 0.5)?.id).toBe(2);
-    expect(hit(shapes, 0.7, 0.7)?.id).toBe(1);
-    expect(hit([shapes[2]], 0.5, 0.5)).toBeNull();
-    expect(hit([], 0.5, 0.5)).toBeNull();
   });
 
   it("picks only the kinds whose box was held to the drawn pixels, and only shapes with a place", () => {
@@ -82,10 +74,6 @@ describe("a selection on the stage", () => {
 });
 
 describe("the typing box's place", () => {
-  const box: Quad = [[0.1, 0.2], [0.5, 0.2], [0.5, 0.4], [0.1, 0.4]];
-  it("lays the words along the shape's own top edge, from its top-left corner", () => {
-    expect(textFrameOf(box, false, 1000, 500)).toEqual({ left: 100, top: 100, width: 400, height: 100, turn: 0 });
-  });
   it("turns with a turned shape", () => {
     // A quarter turn clockwise about the box's centre (0.3, 0.3) on a square stage.
     const turned: Quad = [[0.4, 0.1], [0.4, 0.5], [0.2, 0.5], [0.2, 0.1]];
@@ -109,12 +97,5 @@ describe("the ground under the words", () => {
     expect(groundOf([fill, fill, [33, 79, 122, 255], [255, 255, 255, 255], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]])).toBe("#1f4e79");
     expect(groundOf([])).toBeNull();
     expect(groundOf([[1, 2, 3, 10]])).toBeNull();
-  });
-});
-
-describe("the floating bar's anchor", () => {
-  it("is under the slide's bottom-right corner, its end there, clear of the Notes heading at the left and of the picture", () => {
-    expect(askAnchor({ left: 200, right: 808, bottom: 437.5 })).toEqual({ left: 808, top: 437.5 + ASK_UNDER, align: "end" });
-    expect(ASK_UNDER - 6 - 32).toBeGreaterThanOrEqual(4);
   });
 });

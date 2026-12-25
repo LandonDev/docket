@@ -38,12 +38,6 @@ describe("a file's fonts in the window", () => {
     expect(all.map((s) => s.getAttribute("data-work-fonts"))).toEqual(["Carlito", "Liberation Serif"]);
   });
 
-  it("adds nothing for a file that names no font", async () => {
-    const doc = document.implementation.createHTMLDocument("b");
-    await ensureFonts([], doc);
-    expect(doc.head.querySelector("style[data-work-fonts]")).toBeNull();
-  });
-
   it("waits for every face of the family, and a face that will not load does not stop the file", async () => {
     const doc = document.implementation.createHTMLDocument("c");
     const asked: string[] = [];

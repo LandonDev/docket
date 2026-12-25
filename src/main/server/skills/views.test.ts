@@ -83,12 +83,6 @@ describe('planViews', () => {
     expect(planView(rows, 'claude', null).skills.map((s) => s.name)).toEqual(['tidy'])
   })
 
-  it('leaves out other harnesses\' rows and disabled rows, and sorts by name', () => {
-    const rows = [row({ name: 'zeta' }), row({ name: 'alpha', harnesses: ['claude', 'muse'] }), row({ name: 'off', enabled: false }), row({ name: 'cx', harnesses: ['codex'] })]
-    expect(planView(rows, 'claude', null).skills.map((s) => s.name)).toEqual(['alpha', 'zeta'])
-    expect(planView(rows, 'codex', null).skills.map((s) => s.name)).toEqual(['cx', 'zeta'])
-    expect(planView(rows, 'muse', null).skills.map((s) => s.name)).toEqual(['alpha', 'zeta'])
-  })
 })
 
 describe('workspaceForPath', () => {

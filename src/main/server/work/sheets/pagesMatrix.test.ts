@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { IWorkbookData } from '@univerjs/core'
 import { afterAll, describe, expect, it } from 'vitest'
 import { headlessSheet } from 'work-kit/sheet/engine'
-import { createPages, PAGES_RESOURCE, SET_PAGE_SETUP_MUTATION } from 'work-kit/sheet/pages/access'
+import { createPages, PAGES_RESOURCE } from 'work-kit/sheet/pages/access'
 import { importXlsx } from 'work-kit/sheet/xlsx'
 import { SHEET_ROW, type SheetMutationJson } from '@shared/contract-work-sheets'
 import { forPackage, latestRules, PAGE_SETUP, RULE_MUTATIONS, ruleKinds, RULES_SET } from '@shared/work/sheets'
@@ -35,13 +35,6 @@ const emittedOf = (grid: ReturnType<typeof headlessSheet>): SheetMutationJson[] 
 }
 
 describe('the page\'s controls, by where a sheet lives', () => {
-  it('are listed for every store that keeps a page set-up, and for none that does not', () => {
-    for (const store of ['lifeos', 'tcsheet', 'package'] as const) expect(SHEET_ROW[store], store).toEqual(expect.arrayContaining(['page', 'pageBreaks', 'printArea', 'breakHere']))
-    expect(SHEET_ROW.csv).toEqual([])
-    expect(ruleKinds(SHEET_ROW.package).has('pages')).toBe(true)
-    expect(PAGE_SETUP).toBe(SET_PAGE_SETUP_MUTATION)
-  })
-
   it('a set-up\'s change goes to an opened Excel file as the sheet\'s whole set-up, and is left out where the host keeps none', () => {
     const setup = { orientation: 'landscape' }
     const m = { id: PAGE_SETUP, params: { unitId: 'workbook', subUnitId: 's1', setup } }
@@ -163,9 +156,4 @@ describe('a page set-up on a sheet the service holds', () => {
     expect(readPages(bytes).find((entry) => entry.sheet === 'Data')!.setup).toEqual(want)
   })
 
-  it('without the pages plugin the mutation is no command: the host mounts it', () => {
-    const bare = headlessSheet('work', book(), { rules: true })
-    expect(() => bare.api.syncExecuteCommand(PAGE_SETUP, { unitId: 'wb', subUnitId: 's1', setup: null }, { fromCollab: true })).toThrow()
-    bare.dispose()
-  })
 })

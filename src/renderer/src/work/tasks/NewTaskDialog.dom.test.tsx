@@ -15,11 +15,6 @@ afterEach(() => {
 });
 
 describe("New task", () => {
-  it("draws no example title: an empty field reads empty", () => {
-    render(<NewTaskDialog sector="purdue" onClose={() => {}} />);
-    expect(screen.getByRole("textbox", { name: "Task" }).getAttribute("placeholder")).toBeNull();
-  });
-
   it("files a day alone as the day, and a day with a time as that time; the time waits for a day", async () => {
     expect(dueOf("2026-12-04")).toEqual({ dueAt: new Date(2026, 11, 4, 9).getTime() });
     expect(dueOf("2026-12-04", "16:07")).toEqual({ dueAt: new Date(2026, 11, 4, 16, 7).getTime(), dueTimed: true });

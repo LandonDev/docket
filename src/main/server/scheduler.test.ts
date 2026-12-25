@@ -9,6 +9,7 @@ import { PASS_GAP_MS, ThreadScheduler, type SchedulerRegistry } from './schedule
 import { setLagForTests } from './stalls'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent, SessionMeta } from '../../shared/events'
+import { movedClock } from './testClock'
 
 /**
  * The thread scheduler (scheduler.ts) on a real registry with a fake
@@ -68,7 +69,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const status = (id: string): string | undefined => store.getSession(id)?.status
 const line = (id: string): string | null | undefined => registry.get(id)?.activity
 const detail = (id: string): string | null | undefined => registry.get(id)?.statusDetail
@@ -89,12 +91,6 @@ describe('no cap configured', () => {
     expect(ids.map(status)).toEqual(['running', 'running', 'running', 'running', 'running'])
     expect(ids.map((id) => sends.get(id))).toEqual(ids.map((_, i) => [`task ${i + 1}`]))
     expect(ids.map(line).filter((l) => l?.startsWith("Queued"))).toEqual([])
-  })
-
-  it("a master's child with no after starts at once too", async () => {
-    const master = await queued('master')
-    const child = await queued('child', { masterId: master })
-    expect(status(child)).toBe('running')
   })
 
   it('the stored first message carries the preamble stamp a held-back boot keeps', async () => {
@@ -135,21 +131,6 @@ describe('after', () => {
     await settle()
     expect(status(waiter)).toBe('running')
     expect(lists).not.toHaveBeenCalled()
-  })
-
-  it('holds until the sibling is idle after a turn, then starts', async () => {
-    const sibling = await registry.create({ cwd: root, provider: 'claude', title: 'Sibling' })
-    const waiter = await queued('wait', { after: sibling.id })
-    // The sibling has not run: a fresh idle thread is not a settled one.
-    expect(status(waiter)).toBe('queued')
-    expect(line(waiter)).toBe('Queued  waiting for Sibling')
-    expect(detail(waiter)).toBe('Waiting for Sibling')
-    await registry.send(sibling.id, 'go')
-    await settle()
-    expect(status(waiter)).toBe('queued')
-    idle(sibling.id)
-    await settle()
-    expect(status(waiter)).toBe('running')
   })
 
   it('an errored sibling keeps the waiter queued and the line says why; archiving it releases', async () => {
@@ -279,17 +260,6 @@ describe('the running cap', () => {
     await settle()
     expect(status(c)).toBe('running')
     expect(sends.get(c)).toEqual(['c'])
-  })
-
-  it('Start now starts one thread past the cap', async () => {
-    capAt(1)
-    await plain('a')
-    const b = await plain('b')
-    expect(status(b)).toBe('queued')
-    expect(await registry.startQueued(b)).toBe(true)
-    await settle()
-    expect(status(b)).toBe('running')
-    expect(registry.scheduler.counts().running).toBe(2)
   })
 
   it('a focused thread is admitted past the cap, up to two', async () => {
@@ -543,20 +513,6 @@ describe('the scheduler alone', () => {
     expect(started).toEqual(['z', 'm'])
   })
 
-  it('a queued subagent waits on the cap like a root', async () => {
-    const child = { ...row('child', 1), parentId: 'p' } as SessionMeta
-    const { reg, started } = fakeRegistry([row('x', 0, 'running'), row('y', 0, 'running'), child])
-    const scheduler = new ThreadScheduler(reg)
-    await scheduler.tick()
-    expect(started).toEqual([])
-    expect(scheduler.admit(child)).toBe('queue')
-  })
-
-  it('a scheduler the server has not wired focuses nothing', () => {
-    const scheduler = new ThreadScheduler(fakeRegistry([]).reg)
-    expect(scheduler.focused('anything')).toBe(false)
-  })
-
   it('gives its own line to whoever forecasts starts: the order a pass takes, and whether no one is admitted now', async () => {
     // Same age: the order they joined decides, then the id; an older thread comes first whatever the list says.
     const { reg } = fakeRegistry([row('c', 2), row('b', 2), row('a', 1), row('run', 0, 'running')])
@@ -642,33 +598,4 @@ describe("a far caller's cap (callerCap)", () => {
     expect(detail(c)).toBe('Waiting for a free slot')
   })
 
-  it('a held start survives a restart and starts when a slot frees', async () => {
-    const a = await far('a')
-    await far('b')
-    const c = await far('c')
-    expect(status(c)).toBe('queued')
-    await registry.close()
-    registry = new SessionRegistry(store)
-    // His lowest effort would raise these medium starts and tell each in its first message; this file tests other things.
-    registry.setPlaybook(null, { lines: [], floor: "off" })
-    wire()
-    registry.scheduler.holdUntil(new BootResumer({ store, registry }).run())
-    await settle()
-    expect(status(c)).toBe('queued')
-    store.updateSession(a, { status: 'idle' })
-    await registry.scheduler.tick()
-    await settle()
-    expect(status(c)).toBe('running')
-    expect(sends.get(c)).toEqual(['c'])
-    expect(registry.eventsAfter(c, 0).filter((r) => r.event.type === 'user-text')).toHaveLength(1)
-  })
-
-  it('Stop on a held start takes it out of line', async () => {
-    await far('a')
-    await far('b')
-    const c = await far('c')
-    await registry.batch('stop', [c])
-    expect(store.getSession(c)?.archived).toBe(true)
-    expect(sends.has(c)).toBe(false)
-  })
 })

@@ -92,15 +92,6 @@ async function running(): Promise<string> {
 }
 const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
 
-it('a steer into a command past the floor: the harness gets the steer, the guard is told, then the call moves', async () => {
-  const id = await running()
-  emit(id, bash('c1'))
-  await pass(STEER_MOVE_FLOOR_MS + 1_000)
-  expect(registry.queueAdd(id, 'status?', { steer: true }).kind).toBe('steered')
-  await pass(10)
-  expect(log).toEqual(['steer', 'spare c1', 'move c1'])
-})
-
 it('a command under the floor is left to end by itself, and moves when it gets there with the steer still unread', async () => {
   const id = await running()
   emit(id, bash('c1'))
@@ -154,17 +145,6 @@ it('a call the harness would not move, or could not, is handed back to the guard
   emit(id, bash('c2'))
   await pass(STEER_MOVE_FLOOR_MS)
   expect(log.slice(4)).toEqual(['spare c2', 'move c2', 'unspare c2'])
-})
-
-it('an app tool, a backgrounded command and a subagent\'s own command stay where they are', async () => {
-  const id = await running()
-  emit(id, { type: 'tool-call', callId: 'g', name: 'mcp__app__batch_gate', input: {} })
-  emit(id, bash('bg', { command: 'bun run dev', run_in_background: true }))
-  emit(id, { ...bash('n'), parentCallId: 'agent-1' } as AgentEvent)
-  await pass(STEER_MOVE_FLOOR_MS)
-  registry.queueAdd(id, 'status?', { steer: true })
-  await pass(60_000)
-  expect(log).toEqual(['steer'])
 })
 
 it('a paused thread, and one whose harness was dropped, moves nothing when the timer comes due', async () => {

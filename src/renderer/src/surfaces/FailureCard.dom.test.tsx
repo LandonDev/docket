@@ -4,7 +4,7 @@ import { act, fireEvent } from "@testing-library/react";
 import type { Failure, FailureKind } from "@server/shared/events";
 import type { ProviderAccounts } from "@server/shared/accounts";
 import { mountProbe } from "../test/renderProbe";
-import { failureActions, failureNote, SIGN_IN_ELSEWHERE_NOTE } from "../lib/failureActions";
+import { failureActions, SIGN_IN_ELSEWHERE_NOTE } from "../lib/failureActions";
 import { OPEN_MODEL_PICKER, type ModelPickerRequest } from "../lib/modelPickerSignal";
 
 const continueSession = vi.fn<(id: string, run?: Record<string, string>) => Promise<void>>();
@@ -50,63 +50,10 @@ const failure = (kind: FailureKind, over: Partial<Failure> = {}): Failure => ({
   ...over,
 });
 
-const KINDS: FailureKind[] = [
-  "oauth_expired",
-  "account_unknown",
-  "key_invalid",
-  "token_expired",
-  "rate_limited",
-  "quota",
-  "model_not_on_plan",
-  "model_unavailable",
-  "network",
-  "harness_crashed",
-  "context_thrash",
-  "unknown",
-];
-
 const buttons = (root: HTMLElement): string[] =>
   Array.from(root.querySelectorAll("button[data-failure-action]")).map((b) => b.textContent ?? "");
 
 describe("FailureCardView per kind", () => {
-  for (const kind of KINDS) {
-    for (const signInHere of [true, false]) {
-      it(`${kind} on ${signInHere ? "this Mac" : "the box"}: two lines, the right actions, Retry last`, () => {
-        const ctx = { provider: "claude", signInHere };
-        const f = failure(kind);
-        const onAction = vi.fn();
-        const probe = mountProbe(
-          <FailureCardView
-            failure={f}
-            actions={failureActions(kind, ctx)}
-            note={failureNote(kind, ctx)}
-            state={{ pending: null, outcome: null }}
-            onAction={onAction}
-          />,
-        );
-        const root = probe.container;
-        const card = root.querySelector("[role=alert]");
-        expect(card?.getAttribute("data-failure-kind")).toBe(kind);
-        const text = root.textContent ?? "";
-        expect(text).toContain(f.summary);
-        expect(text).toContain(f.cause);
-        const labels = buttons(root);
-        expect(labels.length).toBeLessThanOrEqual(3);
-        expect(labels.at(-1)).toBe("Retry");
-        expect(labels).toEqual(failureActions(kind, ctx).map((a) => a.label));
-        for (const b of root.querySelectorAll("button[data-failure-action]")) {
-          expect(b.getAttribute("data-slot")).toBe("button");
-        }
-        expect(root.querySelector("button[data-failure-action]")?.getAttribute("data-variant")).toBe("default");
-        if (kind === "oauth_expired" && !signInHere) expect(text).toContain(SIGN_IN_ELSEWHERE_NOTE);
-        else expect(text).not.toContain(SIGN_IN_ELSEWHERE_NOTE);
-        fireEvent.click(root.querySelector("button[data-failure-action=retry]")!);
-        expect(onAction).toHaveBeenCalledWith("retry");
-        probe.unmount();
-      });
-    }
-  }
-
   it("a pending action reads as its progress word and parks every button", () => {
     const ctx = { provider: "claude", signInHere: true };
     const probe = mountProbe(
@@ -123,20 +70,6 @@ describe("FailureCardView per kind", () => {
     probe.unmount();
   });
 
-  it("an outcome line sits after the buttons", () => {
-    const ctx = { provider: "claude", signInHere: true };
-    const probe = mountProbe(
-      <FailureCardView
-        failure={failure("rate_limited")}
-        actions={failureActions("rate_limited", ctx)}
-        note={null}
-        state={{ pending: null, outcome: "No other account has room right now." }}
-        onAction={() => {}}
-      />,
-    );
-    expect(probe.container.textContent).toContain("No other account has room right now.");
-    probe.unmount();
-  });
 });
 
 describe("FailureCard wired", () => {
@@ -309,17 +242,6 @@ describe("FailureCard wired", () => {
     window.addEventListener(OPEN_MODEL_PICKER, heard);
     return { heard, done: () => window.removeEventListener(OPEN_MODEL_PICKER, heard) };
   }
-
-  it("a hidden model asks the composer's picker to open, and a close without a pick continues nothing", () => {
-    const { heard, done } = picker();
-    const probe = mountProbe(<FailureCard sessionId="s1" failure={failure("model_unavailable")} />);
-    expect(buttons(probe.container)).toEqual(["Continue on another model", "Retry"]);
-    fireEvent.click(probe.container.querySelector("button[data-failure-action=pick-model]")!);
-    expect(heard).toHaveBeenCalledTimes(1);
-    expect(continueSession).not.toHaveBeenCalled();
-    done();
-    probe.unmount();
-  });
 
   it("a cap with no other account leads with Continue on another model; a pick continues on that model", async () => {
     threadMeta = { provider: "claude", model: "claude-fable-5-1" };

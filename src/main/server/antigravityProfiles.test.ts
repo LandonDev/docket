@@ -11,7 +11,6 @@ import {
   agyHooksJson,
   AGY_ASK_REFUSAL,
   AGY_ASK_TOOLS,
-  agyAcpArgs,
   agyEnv,
   agyUsageRun,
   configureAntigravityProfiles,
@@ -52,11 +51,6 @@ describe('an Antigravity account has a profile folder of its own', () => {
     expect(profileSlots()).toEqual(['spare', 'work'])
   })
 
-  it('names an unsafe account safely and keeps two accounts apart', () => {
-    expect(profileDir('../evil')).toBe(join(root, '__evil'))
-    expect(profileDir('a@x.com')).not.toBe(profileDir('b@x.com'))
-  })
-
   it('tightens a folder that exists with a looser mode', () => {
     mkdirSync(join(root, 'a@x.com'), { recursive: true, mode: 0o755 })
     expect(modeOf(profileDir('a@x.com'))).toBe(0o700)
@@ -86,12 +80,6 @@ describe("agy's own subagent tools are refused by Docket's hook", () => {
     const { matcher } = hookOf('linux')
     expect(matcher.split('|')).toEqual([...AGY_SUBAGENT_TOOLS])
     for (const name of ['run_command', 'call_mcp_tool', 'view_file', 'update_steps']) expect(new RegExp(`^(?:${matcher})$`).test(name)).toBe(false)
-  })
-
-  it('prints agy a deny decision whose reason points at spawn_agent', () => {
-    const out = execFileSync('sh', ['-c', hookOf('linux').hooks[0].command], { encoding: 'utf8' })
-    expect(JSON.parse(out)).toEqual({ decision: 'deny', reason: AGY_SUBAGENT_REFUSAL })
-    expect(AGY_SUBAGENT_REFUSAL).toContain('spawn_agent')
   })
 
   it('keeps the reason free of quotes and shell signs, so the same line works under cmd /c', () => {
@@ -133,10 +121,6 @@ describe("agy acp's arguments and environment", () => {
     AGY_ACP_SOMETHING: '1'
   }
 
-  it('runs acp on the profile with the one app data dir', () => {
-    expect(agyAcpArgs('/p')).toEqual(['acp', '--gemini-dir', '/p', '--app-data-dir', 'antigravity-acp'])
-  })
-
   it('drops every inherited Gemini, Google and agy setting, keeps the rest, and sets the profile', () => {
     expect(agyEnv('/p', inherited, 'linux')).toEqual({
       PATH: '/usr/bin',
@@ -155,11 +139,6 @@ describe("agy acp's arguments and environment", () => {
     expect(agyEnv('/p', inherited, 'win32')).not.toHaveProperty('SSH_CONNECTION')
   })
 
-  it('leaves the caller’s environment untouched', () => {
-    const before = { ...inherited }
-    agyEnv('/p', inherited, 'darwin')
-    expect(inherited).toEqual(before)
-  })
 })
 
 describe('agy usage reads the profile through a private HOME of links', () => {

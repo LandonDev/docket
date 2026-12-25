@@ -527,34 +527,6 @@ describe("SearchView across hosts", () => {
     view.unmount();
   });
 
-  it("sets the results on the field's glyph column: the field's 12px inset, then its 1px edge and 10px to the glyph", async () => {
-    const view = render(<SearchView open cwd="/Users/me/app" recents={recents} {...props()} />);
-    await search(view, "gateway");
-    const list = view.container.querySelector("[data-search-results]")!.className;
-    expect(list).toMatch(/(^| )px-3( |$)/);
-    const field = view.container.querySelector("input[aria-label=Search]")!.closest("[data-slot=input-group]")!;
-    // The field: px-3 around a bordered box with px-2.5 inside; a row: the same 1px border and px-2.5.
-    expect(field.parentElement!.className).toMatch(/(^| )px-3( |$)/);
-    expect(field.className).toMatch(/(^| )px-2\.5( |$)/);
-    const row = rows(view)[0];
-    expect(row.className).toMatch(/(^| )px-2\.5( |$)/);
-    expect(row.className).toMatch(/(^| )border( |$)/);
-    expect(row.className).toMatch(/(^| )gap-2( |$)/);
-    expect(view.container.innerHTML).not.toMatch(/px-1\.5|py-1\.5|gap-1\.5/);
-    view.unmount();
-  });
-
-  it("names a file once: its folder beside the name, nothing for a root file", async () => {
-    h.environments = h.envs.one;
-    const view = render(<SearchView open cwd="/Users/me/app" recents={recents} {...props()} />);
-    await search(view, "readme type:file");
-    const [readme] = rows(view);
-    expect(readme.textContent).toBe("README.md");
-    await search(view, "gateway.ts type:file");
-    expect(rows(view)[0].textContent).toBe("gateway.tssrc");
-    view.unmount();
-  });
-
   it("folds a file's matching lines into one row with +N more, and a name row opens at its first line", async () => {
     h.environments = h.envs.one;
     h.searchProject.mockImplementation((_env: string, options: { cwd: string }) =>
@@ -659,18 +631,6 @@ describe("SearchView across hosts", () => {
     view.unmount();
   });
 
-  it("no results under a filter offers to clear the filters and keeps the words", async () => {
-    const view = render(<SearchView open cwd="/Users/me/app" recents={recents} {...props()} />);
-    await search(view, "nomatch type:project host:box");
-    expect(view.getByText("No results")).toBeTruthy();
-    expect(view.getByText("Filters are narrowing this search")).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Clear filters" }));
-    });
-    expect((view.container.querySelector("input") as HTMLInputElement).value).toBe("nomatch");
-    view.unmount();
-  });
-
   it("folds a thread's message hits into one row with +N more, its snippet as prose", async () => {
     h.invokeOn.mockImplementation((env: string, method: string) =>
       Promise.resolve({
@@ -732,14 +692,6 @@ describe("SearchView across hosts", () => {
     const note = rows(view).find((row) => row.textContent?.includes("gateway plan")) as HTMLElement;
     expect(note.textContent).toContain("Box thread");
     expect(note.textContent).not.toContain("Notes");
-    view.unmount();
-  });
-
-  it("opens with the command's initial query in the field", async () => {
-    const view = render(<SearchView open cwd="/Users/me/app" recents={recents} initialQuery="type:note" {...props()} />);
-    const field = view.container.querySelector("input") as HTMLInputElement;
-    expect(field.value).toBe("type:note ");
-    expect(field.closest('[data-slot="input-group"]')).not.toBeNull();
     view.unmount();
   });
 

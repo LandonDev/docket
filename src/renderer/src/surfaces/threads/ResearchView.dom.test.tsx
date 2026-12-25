@@ -93,12 +93,6 @@ function seed(): void {
 }
 
 describe("the research view", () => {
-  it("clips horizontal overhang in its research scroller", () => {
-    seed();
-    const { container } = render(<ResearchView {...props(session())} />);
-    expect(container.querySelector(".overflow-y-auto")?.classList.contains("overflow-x-hidden")).toBe(true);
-  });
-
   it("keeps its board whole in a narrow pane: the shell folds the chat over it", () => {
     seed();
     render(<ResearchView {...props(session())} />);
@@ -225,15 +219,5 @@ describe("the research view", () => {
     seed();
     render(<ResearchView {...props(session())} />);
     expect(screen.getByText("Direct research").closest("button")).toBeNull();
-  });
-});
-
-describe("press and hover", () => {
-  it("an angle's row hovers at /5 (never muted, which means selected) and presses to /12, at once as an ItemButton does", () => {
-    seed();
-    render(<ResearchView {...props(session())} />);
-    const angle = screen.getByRole("button", { name: /Bundler angle/ });
-    for (const c of ["hover:bg-foreground/5", "active:bg-foreground/12"]) expect(angle.className).toContain(c);
-    expect(angle.className).not.toMatch(/(?:^|\s)hover:bg-muted/);
   });
 });

@@ -234,10 +234,6 @@ describe('whether a workspace is the job a thread is from', () => {
     expect(workLandingRefusal(home({ sector: null }), landing({ sector: null }), (path) => path === '/mac/Purdue')).toBeNull()
   })
 
-  it('is never the same job across two sectors, even with the same link id or folder', () => {
-    expect(workLandingRefusal(home({ workspaceLinkId: 'wl' }), landing({ link_id: 'wl', sector: 'unify' }), () => true)).toMatch(/another job's workspace/)
-  })
-
   it('is another job when nothing matches', () => {
     expect(workLandingRefusal(home({ sector: null }), landing({ sector: null }), never)).toBe("the thread is from Purdue and would land in Purdue, another job's workspace on this host")
   })

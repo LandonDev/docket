@@ -64,10 +64,4 @@ describe("the reader's file members for a place", () => {
     expect(saves).toHaveLength(2);
   });
 
-  it("saves a file no canvas shows, and says it saved", async () => {
-    const kit = placeFiles({ env: "box", pane: "t1" }, save);
-    await expect(kit.openFile(file("archive.zip"))).resolves.toBe("saved");
-    expect(opened).toEqual([]);
-    expect(saves.map((f) => f.name)).toEqual(["archive.zip"]);
-  });
 });

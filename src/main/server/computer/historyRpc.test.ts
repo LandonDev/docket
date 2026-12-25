@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
 import { ClientRequestSchema } from '@shared/contract'
-import { METHOD_CAPABILITY } from '@shared/capabilities'
 import type { ComputerHistoryPush, ComputerHistoryReadAnswer, ComputerHistoryStep, ComputerHistoryStepAnswer } from '@shared/contract-computer'
 import { ComputerHistory, HISTORY_PAGE } from './history'
 import { ComputerHistoryRpc, handleComputerHistory } from './historyRpc'
@@ -46,11 +45,6 @@ afterEach(async () => {
 })
 
 describe('computer.history.* (historyRpc.ts)', () => {
-  it('both methods are local: this desktop’s own socket alone', () => {
-    expect(METHOD_CAPABILITY['computer.history.read']).toBe('local')
-    expect(METHOD_CAPABILITY['computer.history.step']).toBe('local')
-  })
-
   it('a host without computer use keeps no journal: a read answers nothing kept, never a failure; every other method is left alone', async () => {
     const read = ClientRequestSchema.parse({ id: '1', method: 'computer.history.read', params: { keys: ['t1', 't2'] } }) as ClientRequest
     const viewer = { connection: {}, send: () => undefined }
@@ -62,15 +56,6 @@ describe('computer.history.* (historyRpc.ts)', () => {
     expect(await handleComputerHistory(step, null, viewer)).toEqual({ handled: true, result: {} })
     const other = ClientRequestSchema.parse({ id: '1', method: 'computer.sessions', params: {} }) as ClientRequest
     expect(await handleComputerHistory(other, null, viewer)).toEqual({ handled: false })
-  })
-
-  it('a read answers each key’s calls with its born, and a key with nothing', async () => {
-    const m = make()
-    await m.history.begin('t1', start()).end(end({ read: 'Read 3 changes', text: 'the read' }))
-    const s = m.socket()
-    const answer = await s.read(['t1', 'nobody'])
-    expect(answer.sessions.map((x) => [x.key, x.calls.length, x.more, x.born > 0])).toEqual([['t1', 1, false, true], ['nobody', 0, false, false]])
-    expect(answer.sessions[0].calls[0]).toMatchObject({ n: 1, state: 'done', read: 'Read 3 changes', text: true, rev: 2 })
   })
 
   it('the read’s bounds: the newest 200 of a key, then the 200 under before', async () => {

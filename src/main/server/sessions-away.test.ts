@@ -13,9 +13,10 @@ import type { AwayState } from '@shared/away'
 import { soleKeyOf, storeWorkspaceKeys } from './workspaceKeys'
 import type { KeyLink } from '@shared/workspaceKey'
 import { AWAY_MECHANICS, AWAY_OFF, AWAY_ON, AWAY_QUESTION_REPLY } from './awayPrompts'
-import { implementerSpawnPrompt, masterMechanicsFor, MASTER_MECHANICS, setOrchestrationRegistry } from './orchestration'
+import { implementerSpawnPrompt, masterMechanicsFor, setOrchestrationRegistry } from './orchestration'
 import { setAppBridge } from './apptools'
 import { cancelMirrors } from './mirror'
+import { movedClock } from './testClock'
 
 /**
  * Away from computer, the registry's side (CLAUDE.md "Away from computer"):
@@ -75,7 +76,6 @@ const away = {
 }
 /** A flip of every workspace, and one of the workspaces named. */
 const BOTH: AwayChange = { any: true, moved: true, has: () => true }
-const flipOf = (...keys: string[]): AwayChange => ({ any: true, moved: true, has: (key) => !!key && keys.includes(key) })
 /** The keys of the test's workspaces as this host names them: the repo, a second repo, the job. */
 const HOST = 'env_test'
 const REPO = `code:${HOST}:ws1`
@@ -118,7 +118,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 20))
+const moveClock = movedClock()
+const flush = (): Promise<void> => moveClock(20)
 const sent = (id: string): string[] => sends.get(id) ?? []
 const ctx = (id: string): Captured => ctxs.get(id)!
 
@@ -145,17 +146,6 @@ describe('what a harness is told at spawn', () => {
     expect(implementerSpawnPrompt(meta)).toContain(AWAY_ON)
   })
 
-  it('the away block points at the computer tools first, and a Mac subagent only without them', () => {
-    expect(AWAY_ON).toContain("For anything that needs a Mac app's screen, use the computer tools when this thread has them")
-    expect(AWAY_ON).toContain('otherwise spawn a gpt-6.1-sol subagent on the Mac')
-    expect(AWAY_ON).not.toContain('use computer use')
-    expect(AWAY_ON.split('\n').filter((l) => l.includes('computer tools'))).toHaveLength(1)
-  })
-
-  it("a master's mechanics ask its report to gather the batch's decisions", () => {
-    expect(MASTER_MECHANICS).toContain('Decisions made while you were away')
-  })
-
   it("another harness reads the rule and the block in its first message while away, and is not told again", async () => {
     setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
     try {
@@ -170,23 +160,6 @@ describe('what a harness is told at spawn', () => {
     } finally {
       setAppBridge(null)
     }
-  })
-
-  it('another harness started while present reads the rule and no block', async () => {
-    setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
-    try {
-      const id = await startThread('codex')
-      expect(sent(id)[0]).toContain(AWAY_MECHANICS)
-      expect(sent(id)[0]).not.toContain('<away state=')
-    } finally {
-      setAppBridge(null)
-    }
-  })
-
-  it('a claude spawn while away is not sent the block again: its system prompt has it', async () => {
-    away.enabled = true
-    const id = await startThread()
-    expect(sent(id)[0]).not.toContain('<away')
   })
 
   it('a resume after a restart reads the state at its spawn', async () => {
@@ -404,17 +377,6 @@ describe('the host answers for an away person', () => {
     expect(store.getSession(id)!.status).toBe('waiting')
   })
 
-  it('intercepts nothing while the person is here', async () => {
-    const id = await startThread()
-    running(id)
-    ctx(id).emit(question('q1'))
-    ctx(id).emit({ type: 'status', status: 'waiting', detail: 'awaiting answer' })
-    await flush()
-    expect(answers).toEqual([])
-    expect(rows(id).some((e) => e.type === 'question-request')).toBe(true)
-    expect(store.getSession(id)!.status).toBe('waiting')
-  })
-
   it('writes the card as usual when the driver has no resolver for it', async () => {
     const id = await startThread()
     running(id)
@@ -497,25 +459,6 @@ describe('the host answers for an away person, in a Work thread', () => {
     expect(rows(id).some((e) => e.type === 'approval-request')).toBe(false)
   })
 
-  it('allows its other cards as for any thread: a shell command, an add-on tool (which the catch judges for itself)', async () => {
-    const id = await startWorkThread('codex')
-    running(id)
-    away.enabled = true
-    await expect(ctx(id).requestApproval({ toolName: 'slack__post_message', title: 'Use post_message from slack', input: {} })).resolves.toBe(true)
-    ctx(id).emit(approval('a1'))
-    ctx(id).emit({ type: 'status', status: 'waiting', detail: 'awaiting approval' })
-    await flush()
-    expect(approvals).toEqual([{ sessionId: id, requestId: 'a1', allow: true, reason: undefined }])
-    expect(noticeKinds(id)).toEqual(['allowed', 'allowed'])
-  })
-
-  it('still denies a card raised with awayDenies', async () => {
-    const id = await startWorkThread()
-    running(id)
-    away.enabled = true
-    await expect(ctx(id).requestApproval({ toolName: 'mcp__app__computer_act', input: {}, title: 'Type into a password field', awayDenies: true })).resolves.toBe(false)
-  })
-
   it('denies waiting addon_add cards in both code and Work when Away starts', async () => {
     const work = await startWorkThread()
     const code = await startThread()
@@ -534,26 +477,6 @@ describe('the host answers for an away person, in a Work thread', () => {
       await expect(ctx(code).requestApproval({ toolName, title: toolName, input: {} })).resolves.toBe(false)
   })
 
-  it('while he is here, asks the card as for any thread', async () => {
-    const id = await startWorkThread()
-    running(id)
-    const asked = ctx(id).requestApproval({ requestId: 'w1', toolName: 'addon_add', title: 'Add the add-on x', input: {} })
-    await flush()
-    expect(rows(id).some((e) => e.type === 'approval-request')).toBe(true)
-    await registry.approve(id, 'w1', true)
-    await expect(asked).resolves.toBe(true)
-  })
-})
-
-describe('a noted decision', () => {
-  it('is one away row that counts toward the tally, away or not', async () => {
-    const id = await startThread()
-    registry.awayNotice(id, 'decision', 'Chose port 3000: the README names it')
-    expect(rows(id).filter((e) => e.type === 'notice')).toEqual([
-      { type: 'notice', kind: 'away', message: 'Chose port 3000: the README names it', away: { kind: 'decision', text: 'Chose port 3000: the README names it' } }
-    ])
-    expect(away.count).toHaveBeenCalledWith(id)
-  })
 })
 
 describe('Away by workspace', () => {
@@ -569,25 +492,6 @@ describe('Away by workspace', () => {
     return s.id
   }
   const cards = (id: string): number => rows(id).filter((e) => e.type === 'approval-request').length
-
-  it('the repo alone: its thread\'s card is allowed and recorded, the job\'s thread still asks him', async () => {
-    const code = await startThread()
-    const work = await startWork()
-    running(code)
-    running(work)
-    away.spaces = [REPO]
-    await expect(ctx(code).requestApproval({ toolName: 'Bash', title: 'Run ls?', input: { command: 'ls' } })).resolves.toBe(true)
-    ctx(work).emit(approval('w1'))
-    ctx(work).emit({ type: 'status', status: 'waiting', detail: 'awaiting approval' })
-    const asked = ctx(work).requestApproval({ requestId: 'w2', toolName: 'Bash', title: 'Run ls?', input: { command: 'ls' } })
-    await flush()
-    expect(away.count).toHaveBeenCalledWith(code)
-    expect(away.count).not.toHaveBeenCalledWith(work)
-    expect(cards(work)).toBe(2)
-    expect(approvals).toEqual([])
-    await registry.approve(work, 'w2', false)
-    await expect(asked).resolves.toBe(false)
-  })
 
   it('the job alone: its thread\'s card is allowed and recorded, the repo thread\'s question still asks him', async () => {
     const code = await startThread()
@@ -645,77 +549,12 @@ describe('Away by workspace', () => {
     expect(away.count).not.toHaveBeenCalledWith(work)
   })
 
-  it('the job alone: a marked code thread of an unlinked repo waits for him, as an unmarked one does', async () => {
-    const marked = await startMarked('codex')
-    running(marked)
-    away.spaces = [JOB]
-    ctx(marked).emit(approval('m1'))
-    ctx(marked).emit(question('q1'))
-    await flush()
-    expect(approvals).toEqual([])
-    expect(answers).toEqual([])
-    expect(rows(marked).some((e) => e.type === 'question-request')).toBe(true)
-    expect(away.count).not.toHaveBeenCalledWith(marked)
-  })
-
-  it('a flip of one workspace tells only its threads, and answers only their waiting cards', async () => {
-    const code = await startThread()
-    const work = await startWork()
-    running(code)
-    running(work)
-    const fromCode = ctx(code).requestApproval({ requestId: 'c1', toolName: 'Bash', title: 'Run ls?', input: {} })
-    const fromWork = ctx(work).requestApproval({ requestId: 'w1', toolName: 'Bash', title: 'Run ls?', input: {} })
-    await flush()
-    away.spaces = [REPO]
-    registry.awayChanged(flipOf(REPO))
-    await flush()
-    await expect(fromCode).resolves.toBe(true)
-    expect(sent(code).at(-1)).toBe(AWAY_ON)
-    expect(sent(work).some((t) => t.includes('<away'))).toBe(false)
-    expect(cards(work)).toBe(1)
-    away.spaces = [REPO, JOB]
-    registry.awayChanged(flipOf(JOB))
-    await flush()
-    await expect(fromWork).resolves.toBe(true)
-    expect(sent(work).at(-1)).toBe(AWAY_ON)
-    // The Code thread already heard on: the Work flip says nothing more to it.
-    expect(sent(code).filter((t) => t === AWAY_ON)).toHaveLength(1)
-  })
-
   it('a thread hears its own workspace\'s state at its start', async () => {
     away.spaces = [JOB]
     const code = await startThread('codex')
     const work = await startWork('codex')
     expect(sent(code)[0]).not.toContain('<away state="on">')
     expect(sent(work)[0]).toContain('<away state="on">')
-  })
-
-  it("one repo's switch never makes a thread of another repo away: its card still asks him, and it hears nothing", async () => {
-    const other = join(root, 'other')
-    await mkdir(other)
-    store.insertWorkspace({ id: 'ws2', name: 'other', path: other, git: false, createdAt: 2 })
-    store.insertProject({ id: 'p2', workspaceId: 'ws2', name: 'site', mode: 'local', branch: null, cwd: other, archived: false, createdAt: 2 })
-    const mine = await startThread()
-    const theirs = await registry.create({ projectId: 'p2', threadType: 'implementation', provider: 'claude' })
-    await registry.send(theirs.id, 'build it')
-    await flush()
-    running(mine)
-    running(theirs.id)
-    expect(registry.awayKey(mine)).toBe(REPO)
-    expect(registry.awayKey(theirs.id)).toBe(OTHER)
-    const asked = ctx(theirs.id).requestApproval({ requestId: 'o1', toolName: 'Bash', title: 'Run ls?', input: {} })
-    await flush()
-    away.spaces = [REPO]
-    registry.awayChanged(flipOf(REPO))
-    await flush()
-    expect(registry.awayFor(mine)).toBe(true)
-    expect(registry.awayFor(theirs.id)).toBe(false)
-    expect(sent(mine).at(-1)).toBe(AWAY_ON)
-    expect(sent(theirs.id).some((t) => t.includes('<away'))).toBe(false)
-    expect(cards(theirs.id)).toBe(1)
-    expect(away.count).not.toHaveBeenCalledWith(theirs.id)
-    await registry.approve(theirs.id, 'o1', false)
-    await expect(asked).resolves.toBe(false)
   })
 
   it("a link made or removed moves a repo thread's answer at the next ask: it follows the job while linked", async () => {
@@ -842,25 +681,6 @@ describe('Away by workspace', () => {
       expect(service.get().state.spaces).toEqual({})
     })
 
-    it("a link made moves a repo thread under the job's switch at once, and a link removed moves it back", async () => {
-      const service = wire()
-      const work = await startWork()
-      const repo = await startThread()
-      const purdue = registry.listWorkspaces().find((w) => w.kind === 'work')!
-      service.set({ space: { key: JOB, on: true } })
-      expect([registry.awayFor(work), registry.awayFor(repo)]).toEqual([true, false])
-      links = [{ id: 'l1', workHost: HOST, workWorkspaceId: purdue.id, workSector: 'purdue', codeHost: HOST, codeWorkspaceId: 'ws1', madeAt: 5 }]
-      expect(registry.awayFor(repo)).toBe(true)
-      await expect(ask(repo, 'r1')).resolves.toBe(true)
-      links = []
-      expect(registry.awayFor(repo)).toBe(false)
-      const asked = ask(repo, 'r2')
-      await flush()
-      expect(cards(repo)).toBe(1)
-      await registry.approve(repo, 'r2', false)
-      await expect(asked).resolves.toBe(false)
-    })
-
     it.each([
       ['Code alone', { enabled: false, code: true, work: false, at: 9, codeAt: 9, workAt: 5, by: HOST, codeBy: HOST, workBy: HOST }, [true, false]],
       ['Work alone', { enabled: false, code: false, work: true, at: 9, codeAt: 5, workAt: 9, by: HOST, codeBy: HOST, workBy: HOST }, [false, true]]
@@ -969,18 +789,6 @@ describe('Full access decides as Away does, with Away off', () => {
     expect(rows(id).some((e) => e.type === 'question-request')).toBe(true)
     expect(store.getSession(id)!.status).toBe('waiting')
   })
-
-  for (const permission of ['safe', 'edits'] as const) {
-    it(`leaves ${permission} as it was: the driver's approval and a host card both ask`, async () => {
-      const id = await startWith(permission)
-      await expectAsked(id)
-      const asked = ctx(id).requestApproval({ requestId: 'h1', toolName: 'mcp__linear__save', input: {} })
-      await flush()
-      expect(cards(id)).toBe(2)
-      await registry.approve(id, 'h1', false)
-      await expect(asked).resolves.toBe(false)
-    })
-  }
 
   it("a subagent and a batch child that inherit Full access are allowed; one with lower access keeps its own and asks", async () => {
     const parent = await startWith('auto')

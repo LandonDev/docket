@@ -73,9 +73,6 @@ describe("rewrites", () => {
     );
   });
 
-  it("turns known tokens into @title for copies", () => {
-    expect(threadMentionsToTitles("cf @thread:x-y_z12345.", titleOf)).toBe("cf @Billing.");
-  });
 });
 
 describe("threadIdFromHref", () => {

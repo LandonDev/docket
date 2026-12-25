@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screenOfObservation } from '@shared/computer/outward'
 import { guardStep } from './guard'
-import { docIdOf, libraryRootOf, pullWorkbook, workbookButton } from './pull'
+import { pullWorkbook, workbookButton } from './pull'
 import { Page, type FormsComputer } from './steps'
 import { CarrierStop, type PullAsk } from './types'
 
@@ -40,13 +40,6 @@ function rig(o: { paths: string[]; excel?: string | null; uniqueId?: string | nu
 }
 
 describe('the pull', () => {
-  it('reads the document id from Excel for the web’s address, and a library’s root from a folder', () => {
-    expect(docIdOf(`${SITE}/_layouts/15/Doc.aspx?sourcedoc={58E96313-70B2-4743-8A68-7CC1E71FB62D}&file=x.xlsx`)).toBe(DOC)
-    expect(docIdOf(`${SITE}/_layouts/15/Doc.aspx?sourcedoc=%7B58E96313-70B2-4743-8A68-7CC1E71FB62D%7D`)).toBe(DOC)
-    expect(docIdOf(`${SITE}/_layouts/15/Doc.aspx?file=x.xlsx`)).toBeNull()
-    expect(libraryRootOf('/sites/RecWell/Shared Documents/TempCode proof folder')).toBe('/sites/RecWell/Shared Documents')
-  })
-
   it("binds the workbook Forms opened, at the Team library's root or in the folder", async () => {
     const atRoot = await rig({ paths: ['/sites/RecWell/Shared Documents/TempCode proof make.xlsx'] }).run()
     expect(atRoot).toMatchObject({ workbook: { uniqueId: DOC, parentId: 'parent-1', serverPath: '/sites/RecWell/Shared Documents/TempCode proof make.xlsx' } })

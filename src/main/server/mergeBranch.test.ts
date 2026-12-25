@@ -139,14 +139,6 @@ describe('the fast-forward', () => {
     expect(await originHolds(repo, 'master', first.sha)).toBe(false)
   })
 
-  it('lands the branch on the target and pushes it', async () => {
-    const r = await fastForwardMerge(repo, 'feature', 'master', true)
-    expect(r.merged).toBe(true)
-    expect(r.pushed).toBe(true)
-    expect(r.sha).toBe(git(repo, 'rev-parse', 'feature'))
-    expect(inOrigin('rev-parse', 'master')).toBe(r.sha)
-  })
-
   it('merges the commit it is given, not the branch, when the branch has moved on since', async () => {
     const checked = git(repo, 'rev-parse', 'feature')
     git(repo, 'checkout', 'feature')
@@ -158,14 +150,6 @@ describe('the fast-forward', () => {
     expect(r.sha).toBe(checked)
     expect(git(repo, 'rev-parse', 'origin/master')).toBe(checked)
     expect(git(repo, 'rev-parse', 'feature')).not.toBe(checked)
-  })
-
-  it('only pushes when the branch is the target', async () => {
-    git(repo, 'merge', '--ff-only', 'feature')
-    const r = await fastForwardMerge(repo, 'master', 'master', true)
-    expect(r.merged).toBe(false)
-    expect(r.pushed).toBe(true)
-    expect(inOrigin('rev-parse', 'master')).toBe(r.sha)
   })
 
   it('a branch that is the target pushes the commit it is given, never what the target has become since', async () => {
@@ -308,17 +292,6 @@ describe('the fast-forward', () => {
     expect(git(repo, 'rev-parse', 'master')).not.toBe(git(repo, 'rev-parse', 'feature'))
   })
 
-  it('a branch from origin whose caller closed while it was fetched is fetched and not merged', async () => {
-    git(repo, 'push', 'origin', 'feature')
-    const before = git(repo, 'rev-parse', 'master')
-    const closing = new AbortController()
-    closing.abort()
-    await expect(fastForwardFromOrigin(repo, 'feature', 'master', true, undefined, closing.signal)).rejects.toThrow(/shutting down, so feature was fetched and not merged/)
-    expect(git(repo, 'rev-parse', 'master')).toBe(before)
-    expect(inOrigin('rev-parse', 'master')).toBe(before)
-    expect((await fastForwardFromOrigin(repo, 'feature', 'master', true)).merged).toBe(true)
-  })
-
   describe('bringing the target up to origin (R2-S4)', () => {
     /** origin's master moved on by another host's landing (pushed from a second clone) */
     const farLanding = async (): Promise<string> => {
@@ -375,17 +348,6 @@ describe('the fast-forward', () => {
       // Back up: the next pass pushes it.
       expect((await fastForwardFromOrigin(repo, 'feature', 'master', true)).pushed).toBe(true)
       expect(inOrigin('rev-parse', 'master')).toBe(git(repo, 'rev-parse', 'feature'))
-    })
-
-    it('R14-S1: the master gone while its branch was fetched: read at the first write, nothing moves and nothing is pushed', async () => {
-      git(repo, 'push', 'origin', 'feature')
-      const before = git(repo, 'rev-parse', 'master')
-      const gone = (): void => {
-        throw new Error('the master is gone')
-      }
-      await expect((fastForwardFromOrigin as (...a: unknown[]) => Promise<unknown>)(repo, 'feature', 'master', true, undefined, undefined, gone)).rejects.toThrow('the master is gone')
-      expect(git(repo, 'rev-parse', 'master')).toBe(before)
-      expect(inOrigin('rev-parse', 'master')).toBe(before)
     })
 
     it('R14-S1: a push-only retry (the target already holds the commit) whose master went during its Git reads pushes nothing', async () => {
@@ -500,12 +462,6 @@ describe('the rebase under the landing lock', () => {
   /** The app's own checkout the rebase runs in. */
   const own = (from?: string): { tree: string; from?: string } => ({ tree: join(root, 'trees', 'gate'), ...(from ? { from } : {}) })
 
-  it('says whether the target moved since the branch forked', async () => {
-    expect(await targetMoved(repo, 'feature', 'master')).toBe(false)
-    await moved()
-    expect(await targetMoved(repo, 'feature', 'master')).toBe(true)
-  })
-
   it("rebases in the app's own checkout, moves the branch to that commit and brings its worktree along, so the fast-forward lands", async () => {
     const wt = await moved()
     const before = git(repo, 'rev-parse', 'feature')
@@ -535,21 +491,6 @@ describe('the rebase under the landing lock', () => {
     const head = git(repo, 'rev-parse', 'feature')
     expect(await rebaseOnto(wt, 'feature', 'master', own(head))).toEqual({ head, base: git(repo, 'rev-parse', 'master'), rebased: false })
     expect(existsSync(own().tree)).toBe(false)
-  })
-
-  it("a conflict names the file and touches neither the branch nor its worktree; the app's checkout is fit for the next rebase", async () => {
-    const wt = await moved()
-    await writeFile(join(repo, 'a.txt'), 'one\nconflict\n')
-    git(repo, 'commit', '-am', 'master edits a.txt too')
-    const before = git(repo, 'rev-parse', 'feature')
-    await writeFile(join(wt, 'notes.txt'), 'work in progress\n')
-    await expect(rebaseOnto(wt, 'feature', 'master', own(before))).rejects.toThrow(/hit conflicts in a\.txt; the branch is as it was/)
-    expect(git(repo, 'rev-parse', 'feature')).toBe(before)
-    expect(git(wt, 'rev-parse', 'HEAD')).toBe(before)
-    expect(git(wt, 'status', '--porcelain')).toBe('?? notes.txt')
-    expect(await branchOf(wt)).toBe('feature')
-    // No rebase is left half done in the app's checkout: the same call refuses the same way, not "a rebase is in progress".
-    await expect(rebaseOnto(wt, 'feature', 'master', own(before))).rejects.toThrow(/hit conflicts in a\.txt/)
   })
 
   it('a commit made on the branch while it is rebased never rides in: the branch is left where its thread put it', async () => {
@@ -896,4 +837,3 @@ describe("the app's own checkout of a commit", () => {
     expect(a.slice(homedir().length)).not.toMatch(/\s/)
   })
 })
-

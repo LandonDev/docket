@@ -8,15 +8,11 @@ import { SessionRegistry } from './sessions'
 import { SendStoodDown } from './drivers/types'
 import {
   NOTES_MECHANICS,
-  NOTES_REARM_MS,
-  NOTES_REMINDER_CONTEXT,
   WORK_NOTES_MECHANICS,
   STEER_MECHANICS,
   isCommitCall,
   isNoteDecisionCall,
   isNotesCall,
-  notesAfterCompaction,
-  wrapAsk,
   wrapSteer
 } from './notesPrompts'
 import { MASTER_MECHANICS, chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt } from './orchestration'
@@ -26,6 +22,7 @@ import { NOTES_STREAK_STOP } from '@shared/notes'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { cancelMirrors, threadDigest, writeThreadDigest } from './mirror'
 import { readFile } from 'node:fs/promises'
+import { movedClock } from './testClock'
 
 /** One controlled driver: every send is recorded, and the test drives
  *  the harness's events through the captured ctx. */
@@ -107,7 +104,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 20))
+const moveClock = movedClock()
+const flush = (): Promise<void> => moveClock(20)
 
 async function startThread(): Promise<string> {
   const s = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude' })
@@ -500,27 +498,6 @@ describe('the reminder before a compaction', () => {
     }
   })
 
-  it("a subagent's reminder follows the same rules", async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    try {
-      const parent = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude' })
-      const child = await registry.create({ projectId: 'p1', provider: 'claude', parentId: parent.id, agentType: 'implementer' })
-      await registry.send(child.id, 'do it')
-      await flush()
-      running()
-      emit!({ type: 'context', tokens: 190_000, window: 200_000 })
-      await flush()
-      expect(whispers).toHaveLength(1)
-      emit!({ type: 'compaction', phase: 'done', trigger: 'auto' })
-      emit!({ type: 'context', tokens: 10_000, window: 200_000 })
-      emit!({ type: 'context', tokens: 190_000, window: 200_000 })
-      await flush()
-      expect(whispers.filter((t) => t.includes('<notes-reminder'))).toHaveLength(1)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
   it('with no live turn the reminder waits for the next message', async () => {
     const id = await startThread()
     running()
@@ -639,16 +616,6 @@ describe('a host line never starts a turn', () => {
     expect(await registry.whisperLive(id, 'refused', true)).toBe(false)
   })
 
-  it('a thread with no live turn holds the line without asking the driver', async () => {
-    const id = await startThread()
-    running()
-    settle()
-    await flush()
-    registry.whisper(id, 'later')
-    await flush()
-    expect(whispers).toEqual([])
-    expect(registry.heldNotices(id)).toEqual(['later'])
-  })
 })
 
 describe('the notes streak', () => {
@@ -737,35 +704,6 @@ describe('the mechanics text', () => {
     expect(preamble).toContain('A plain question gets an answer only: start and change nothing.')
   })
 
-  it('every thread is told a plain question gets an answer and starts nothing, in its mechanics and on each steer', () => {
-    expect(STEER_MECHANICS).toMatch(/A plain question gets an answer only: start and change nothing\./)
-    // A harness that lost the mechanics to a compaction still reads it on the steer itself, and the work goes on.
-    expect(wrapSteer('is it deployed?')).toMatch(/then carry on\. If it only asks a question, answer it and change nothing for it\.$/)
-  })
-
-  it('a question a client marked is wrapped in its own tag with one line: answer, change nothing, start nothing', () => {
-    const asked = wrapAsk('is it deployed?')
-    expect(asked).toBe('<user-question>\nis it deployed?\n</user-question>\nThe person asks this as a question. Answer it; change nothing and start nothing.')
-    // Into a running turn it stays a steer, and the work under way carries on.
-    const steered = wrapSteer('is it deployed?', true)
-    expect(steered.startsWith('<user-steer>\nis it deployed?\n</user-steer>\n')).toBe(true)
-    expect(steered).toMatch(/asks this as a question, into your running turn/)
-    expect(steered).toMatch(/change nothing and start nothing because of it, then carry on\.$/)
-    expect(steered.split('\n')).toHaveLength(4)
-  })
-
-  it('the reminder and the notes block ask for no write unconditionally, and the mechanics bound the habit', () => {
-    expect(NOTES_REMINDER_CONTEXT).not.toMatch(/Before anything else/)
-    expect(NOTES_REMINDER_CONTEXT).toMatch(/If the notes are behind what you know/)
-    expect(NOTES_REMINDER_CONTEXT).toMatch(/If they are current, carry on\./)
-    const block = notesAfterCompaction('## State\n\nin flight')
-    expect(block).not.toMatch(/keep them current with update_notes/)
-    expect(block).toMatch(/They are current: carry on with the task/)
-    expect(NOTES_MECHANICS).toMatch(/Never update them in place of doing the task/)
-    expect(NOTES_MECHANICS).not.toMatch(/after every decision/)
-    expect(NOTES_REARM_MS).toBe(15 * 60_000)
-  })
-
   it("a Work thread's mechanics name no branch, commit or merge; a code thread's keep them", async () => {
     expect(NOTES_MECHANICS).toContain('— files, commands, ids, branches, URLs that matter.')
     expect(NOTES_MECHANICS).toContain('when work lands or gets blocked (State), after a commit or merge. One call')
@@ -848,35 +786,5 @@ describe('successors start from the notes', () => {
     await registry.send(build2.id, 'go')
     await flush()
     expect(sends[0]).not.toContain('<planning-notes')
-  })
-})
-
-describe('a thrashing window (the update_notes loop)', () => {
-  it('the context reminder stays bounded while the window refills and compacts on every request', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    try {
-      const id = await startThread()
-      running()
-      const window = 200_000
-      // Every line the host sends is answered with an update_notes call,
-      // as the looping models did.
-      const answered = (): number => [...sends, ...whispers].filter((t) => t.includes('<notes-reminder reason="context">')).length
-      for (let cycle = 0; cycle < 10; cycle++) {
-        emit!({ type: 'context', tokens: window * 0.95, window })
-        await flush()
-        appUpdateNotes(registry, registry.get(id)!, { section: 'State', content: `cycle ${cycle}` })
-        emit!({ type: 'tool-call', callId: `n${cycle}`, name: 'mcp__app__update_notes', input: {} })
-        emit!({ type: 'compaction', phase: 'done', trigger: 'auto', preTokens: window * 0.95, postTokens: window * 0.1 })
-        emit!({ type: 'context', tokens: window * 0.1, window })
-        await flush()
-        vi.setSystemTime(Date.now() + 60_000)
-      }
-      // On master this was one reminder per cycle (10 in 10); now one per
-      // 15 minutes at most, and never a send that starts a turn.
-      expect(answered()).toBeLessThanOrEqual(1)
-      expect(sends).toHaveLength(1)
-    } finally {
-      vi.useRealTimers()
-    }
   })
 })

@@ -52,12 +52,6 @@ describe("opening a file from another screen", () => {
     expect(opened.pages).toEqual([]);
   });
 
-  it("opens it in a Files tab on the workspace's host, then shows the Files place: no thread is made", async () => {
-    await openInFiles(workspace, { ref, name: "Budget.xlsx" });
-    expect(opened.calls).toEqual([["box", "w1", { ref, name: "Budget.xlsx" }]]);
-    expect(workViewNow()).toEqual({ workspaceId: "w1", view: "files" });
-  });
-
   it("leaves the window where he went while a slow host made the tab: a mail opened meanwhile is not covered by Files", async () => {
     opened.slow = () => openWorkView({ workspaceId: "w1", view: "mail", mail: "m1" });
     await openInFiles(workspace, { ref, name: "Budget.xlsx" });

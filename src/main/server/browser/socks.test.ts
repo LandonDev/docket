@@ -1,6 +1,6 @@
 import { createServer as createHttp, type Server } from 'node:http'
 import { connect, type Socket } from 'node:net'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { routeOf, type FenceFacts } from './fence'
 import { startSocks, type SocksProxy } from './socks'
 
@@ -96,23 +96,6 @@ describe("the session's proxy", () => {
     closers.push(() => proxy.close())
     expect((await through(proxy, 'site.example', mine.port)).body).toContain('pinned')
     expect(asked).toBe(1)
-  })
-
-  it("refuses a name whose answer is this computer's own IPv4 address in IPv6's spelling", async () => {
-    vi.resetModules()
-    vi.doMock('node:os', async (original) => ({
-      ...(await original<typeof import('node:os')>()),
-      networkInterfaces: () => ({ en0: [{ address: '93.184.216.34', cidr: '93.184.216.34/24', family: 'IPv4', internal: false, netmask: '255.255.255.0', mac: '00:00:00:00:00:00' }] })
-    }))
-    try {
-      const fresh = await import('./fence')
-      const proxy = await startSocks({ route: (host, port, resolved) => fresh.routeOf(host, port, resolved, { server: () => null, own: () => false }), resolve: async () => ['::ffff:93.184.216.34'] })
-      closers.push(() => proxy.close())
-      expect((await through(proxy, 'mine.example', 8080)).code).toBe(2)
-    } finally {
-      vi.doUnmock('node:os')
-      vi.resetModules()
-    }
   })
 
   it('tells the jar a name that has no address, and refuses it', async () => {

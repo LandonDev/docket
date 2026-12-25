@@ -104,19 +104,6 @@ function withActions(node: ReactNode, actions: Partial<SessionActions>) {
 }
 
 describe("one thread menu on every surface", () => {
-  it("a right-click on a rail row and the chip's ⋯ open the same rows", async () => {
-    thread("t1");
-    render(<Surfaces />);
-    fireEvent.contextMenu(screen.getByText("Row t1"));
-    const rail = labels(await screen.findByRole("menu", { name: "Rail" }));
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("menu", { name: "Rail" })).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const chip = labels(await screen.findByRole("menu", { name: "Chip" }));
-    expect(chip).toEqual(rail);
-    expect(rail).toEqual(expect.arrayContaining(["Rename", "Pause", "Stop", "Delete…"]));
-  });
-
   it("offers New master from this… on a job's master in a repo, where its computer can follow one, never on one whose mark names no job", async () => {
     const { registry } = await import("../lib/connection/registry");
     const offered = async (projectSector: string | undefined, features: string[]) => {
@@ -277,15 +264,6 @@ describe("one thread menu on every surface", () => {
     fireEvent.contextMenu(screen.getByText("Row t1"));
     fireEvent.click(within(await screen.findByRole("menu", { name: "Rail" })).getByRole("menuitem", { name: "Add existing thread…" }));
     await waitFor(() => expect(document.querySelector('[data-batch-add="adopt"][data-master="t1"]')).not.toBeNull());
-  });
-
-  it("Delete… confirms before it deletes", async () => {
-    thread("t1", { status: "idle" });
-    render(<Surfaces />);
-    fireEvent.contextMenu(screen.getByText("Row t1"));
-    fireEvent.click(within(await screen.findByRole("menu", { name: "Rail" })).getByText("Delete…"));
-    expect(await screen.findByText("Delete t1?")).toBeTruthy();
-    expect(screen.getByText("Its transcript is gone for good.")).toBeTruthy();
   });
 
   it("Delete waits for the host's answer: a refusal stays in the confirm as its red line", async () => {

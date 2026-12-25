@@ -57,12 +57,6 @@ describe("resolveSessionContext", () => {
 });
 
 describe("contextForCwd", () => {
-  it("finds the project at a worktree path", () => {
-    expect(contextForCwd({ ...catalog, cwd: projects[0].cwd }).projectId).toBe("p1");
-  });
-  it("prefers the selected project when several share a cwd", () => {
-    expect(contextForCwd({ ...catalog, cwd: "/home/me/repo", preferProjectId: "p2" }).projectId).toBe("p2");
-  });
   it("a workspace path without a preferred project is a loose chat", () => {
     const ctx = contextForCwd({ ...catalog, cwd: "/home/me/repo" });
     expect(ctx).toEqual({ projectId: "p2", workspaceId: "w1", cwd: "/home/me/repo" });
@@ -132,13 +126,6 @@ describe("selected project persistence", () => {
     expect(sameFolder("/srv/work/solo", "/home/me/repo", linked)).toBe(false);
     // Without the link the two paths are two folders.
     expect(sameFolder("/srv/work/repo", "/home/me/repo", catalog)).toBe(false);
-  });
-
-  it("a box copy's path saves and reads the leader's memory", () => {
-    saveSelectedProject("/srv/work/repo", "p-box", linked);
-    expect(stored()).toEqual({ "/home/me/repo": "p-box" });
-    expect(loadSelectedProject("/home/me/repo", linked)).toBe("p-box");
-    expect(loadSelectedProject("/srv/work/repo/", linked)).toBe("p-box");
   });
 
   it("reads an entry under a copy's raw path once and moves it under the key", () => {

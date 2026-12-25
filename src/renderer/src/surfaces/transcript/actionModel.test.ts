@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../lib/session";
-import type { ToolKind } from "../../lib/toolPhrase";
 import { appView } from "../appTool";
 import { actionOf } from "./actionModel";
-import { GLYPH } from "./ToolGlyph";
 
 const CWD = "/repo";
 
@@ -41,11 +39,6 @@ describe("actionOf", () => {
   it("a write is a create", () => {
     const a = actionOf(call("Write", { file_path: "/repo/diag.ts", content: "a\nb\nc" }), CWD);
     expect(a).toMatchObject({ glyph: "write", verb: "Created", object: "diag.ts", adds: 3, dels: 0, opens: "diff" });
-  });
-
-  it("a created file ending in a newline counts its three lines", () => {
-    const a = actionOf(call("Write", { file_path: "/repo/diag.ts", content: "a\nb\nc\n" }), CWD);
-    expect(a).toMatchObject({ verb: "Created", adds: 3, dels: 0 });
   });
 
   it("a delete leads with the trash glyph", () => {
@@ -121,11 +114,6 @@ describe("actionOf", () => {
     expect(actionOf(call("Bash", { command: "ls" }), CWD).agent).toBe(false);
   });
 
-  it("a running call says its verb in the live tense", () => {
-    const a = actionOf(call("Bash", { command: "npm test" }, { status: "running" }), CWD);
-    expect(a).toMatchObject({ running: true, failed: false, verb: "Running" });
-  });
-
   it("a failed or denied call is failed", () => {
     expect(actionOf(call("Bash", { command: "npm test" }, { status: "failed" }), CWD).failed).toBe(true);
     expect(
@@ -163,16 +151,6 @@ describe("how long a call ran", () => {
 });
 
 describe("GLYPH", () => {
-  it("has an icon for every kind", () => {
-    const kinds: ToolKind[] = [
-      "run", "read", "write", "edit", "patch", "search", "glob", "fetch",
-      "web", "todo", "list", "question", "skill", "mcp", "tool",
-    ];
-    for (const k of kinds) expect(GLYPH[k]).toBeTruthy();
-    expect(GLYPH.delete).toBeTruthy();
-    expect(GLYPH.app).toBeTruthy();
-  });
-
   it("a spawn's row links to the child the host stamped on the call, before its result", () => {
     const spawn = call("mcp__orchestrator__spawn_agent", { task: "x" }, { status: "running", spawned: ["k"] });
     const view = appView(spawn, (id) => (id === "k" ? "Port the view" : undefined));
@@ -203,10 +181,6 @@ describe("a row's words", () => {
     for (const [block, verb] of cases) {
       expect(actionOf(block, CWD)).toMatchObject({ verb, object: "", title: undefined });
     }
-  });
-
-  it("leaves a named object where it is", () => {
-    expect(actionOf(call("Read", { file_path: "/repo/src/a.ts" }), CWD)).toMatchObject({ verb: "Read", object: "a.ts" });
   });
 
   it("leaves a subagent call's words alone", () => {

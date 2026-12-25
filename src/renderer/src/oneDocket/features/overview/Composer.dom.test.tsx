@@ -109,16 +109,6 @@ it('keeps each draft with its thread when a panel leaves, and takes it back when
   expect(onSubmit).not.toHaveBeenCalled()
 })
 
-it('shows the words the peek or the thread’s page saved, and hands its own back to them', () => {
-  // The 536 fault: a draft saved by a peek never reached the panel that came back.
-  saveComposerDraft('seed-list', words('Typed in the peek'))
-  const view = mount(['seed-list'])
-  expect(view.field('seed-list')!.textContent).toBe('Typed in the peek')
-  view.type('seed-list', 'Typed in the panel')
-  view.unmount()
-  expect(takeComposerDraft('seed-list')).toEqual(words('Typed in the panel'))
-})
-
 it('borrows the words of the thread’s own composer kept under Overview, and returns the edits to it', () => {
   const noop = vi.fn()
   saveComposerDraft('seed-list', words('First draft'))

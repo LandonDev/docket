@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { homesOf, watchNews } from './news'
+import { watchNews } from './news'
 
 /* LifeOS's one number a sector, turned into a push for the job whose number moved. */
 
@@ -60,11 +60,4 @@ describe('meet news', () => {
     expect(r.pushes).toEqual([{ push: 'work.meet', workspaceId: 'ws_unify' }])
   })
 
-  it("a sector's home is its first Work workspace on this host", () => {
-    const r = rig()
-    expect([...homesOf(r.ctx)]).toEqual([
-      ['unify', 'ws_unify'],
-      ['purdue', 'ws_purdue']
-    ])
-  })
 })

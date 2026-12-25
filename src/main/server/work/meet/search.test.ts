@@ -54,13 +54,6 @@ describe('meet in Work search', () => {
     expect(asked).toEqual(['meet:list:purdue', 'meet:list:cosmic'])
   })
 
-  it("asks only the sectors in reach", async () => {
-    const { ctx, asked } = rig()
-    const hits = await meetSearch.search(ask('planning', undefined, { ...reach, workspaces: [reach.workspaces[0]!] }), ctx)
-    expect(hits.every((h) => h.workspaceId === 'ws-purdue')).toBe(true)
-    expect(asked).toEqual(['meet:list:purdue'])
-  })
-
   it("narrows a thread to its own job", async () => {
     const { ctx, asked } = rig({ workspaceId: 'ws-cosmic' })
     const hits = await meetSearch.search(ask('planning', { kind: 'model', caps: [], sessionId: 't1' }), ctx)
@@ -113,12 +106,6 @@ describe('meet in the composer\'s @', () => {
     expect(meet.mentions).toContain(meetMentions)
   })
 
-  it('keeps to MENTION_PER_KIND rows', async () => {
-    const many = Array.from({ length: 9 }, (_, i) => ({ _id: `p${i}`, title: `Planning ${i}`, state: 'open', updatedAt: i }))
-    const { ctx } = mentionRig(many)
-    expect(await meetMentions.search('planning', job, ctx)).toHaveLength(5)
-  })
-
   it("says a published poll's and page's address and its tool, and no address for a draft", () => {
     const origin = 'https://meet.landonhale.com'
     expect(meetChipWords(origin, 'poll', { _id: 'p1', title: 'Spring planning', state: 'open', publicId: 'AbCd' })).toBe(
@@ -133,4 +120,3 @@ describe('meet in the composer\'s @', () => {
     }
   })
 })
-

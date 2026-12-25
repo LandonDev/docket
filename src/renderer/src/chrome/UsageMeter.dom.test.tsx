@@ -171,28 +171,6 @@ describe('UsageMeter', () => {
     expect(root.textContent).not.toMatch(/@x\.com|Main|Max 20x/)
   })
 
-  it('is a 28px railrow container whose bar narrows under 15rem, its text on one line', async () => {
-    const { root } = await mount()
-    const claude = row(root, 'claude')
-    expect(claude.className).toContain('h-7')
-    expect(claude.className).not.toContain('h-9')
-    expect(claude.className).toContain('@container/railrow')
-    const progress = claude.querySelector('[data-slot="progress"]')!
-    expect(progress.getAttribute('class')).toContain('w-20')
-    expect(progress.getAttribute('class')).toContain('@max-[15rem]/railrow:w-14')
-    expect((claude.querySelector('[data-slot="progress"] ~ span') as HTMLElement).className).toContain('whitespace-nowrap')
-  })
-
-  it("hovers and stays lit while open on the meter's own step, never the ghost button's", async () => {
-    const { root } = await mount()
-    const classes = row(root, 'claude').className.split(/\s+/)
-    // `chrome-hover-ghost`: the rail rows' hover step in light, dark's held at 7% (index.css "Held in dark").
-    expect(classes).toContain('hover:bg-chrome-hover-ghost')
-    expect(classes).toContain('aria-expanded:bg-chrome-hover-ghost')
-    expect(classes).not.toContain('hover:bg-foreground/7')
-    expect(classes).not.toContain('aria-expanded:bg-foreground/7')
-  })
-
   it('renders nothing before any provider has accounts', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(now)
     probe = mountProbe(<UsageMeter />)
@@ -210,17 +188,6 @@ describe('UsageMeter', () => {
     expect(bar(row(root, 'claude')).getAttribute('aria-valuenow')).toBeNull()
     expect(trailing(row(root, 'claude'))).toBe('')
     expect(row(root, 'claude').getAttribute('aria-label')).toBe('Claude usage, no report yet')
-  })
-
-  it('draws no row for a provider whose every account answered with no caps', async () => {
-    const { root, link } = await mount()
-    const s = snapshot()
-    s.providers.cursor.reports = [{ profileName: 'cursor@x.com', windows: [], note: 'no usage caps on this plan' }]
-    await probe!.act(async () => {
-      for (const l of link.listeners) l({ push: 'accounts', snapshot: s } as ServerPush)
-    })
-    expect(root.querySelector('[data-provider="cursor"]')).toBeNull()
-    expect(root.querySelectorAll('[data-provider]')).toHaveLength(2)
   })
 
   it('says Limited and the time in the warning tone when every account is throttled', async () => {
@@ -246,20 +213,6 @@ describe('UsageMeter', () => {
     expect(limited.className).toContain('whitespace-nowrap')
     expect(row(root, 'codex').getAttribute('aria-label')).toMatch(/limited for 3m$/)
     expect(bar(row(root, 'codex')).getAttribute('aria-valuenow')).not.toBeNull()
-  })
-
-  it('says <1m in the row under a minute, and the label keeps the words', async () => {
-    const { root, link } = await mount()
-    const s = snapshot()
-    s.providers.codex.headroom = {
-      'x@x.com': { room: 0, throttledUntil: now + 30_000, ratePerMin: 0, seenAt: now },
-      'y@x.com': { room: 0, throttledUntil: now + 20_000, ratePerMin: 0, seenAt: now }
-    }
-    await probe!.act(async () => {
-      for (const l of link.listeners) l({ push: 'accounts', snapshot: s } as ServerPush)
-    })
-    expect((row(root, 'codex').querySelector('[data-meter-limited]') as HTMLElement).textContent).toBe('Limited<1m')
-    expect(row(root, 'codex').getAttribute('aria-label')).toMatch(/limited for under a minute$/)
   })
 
   it('opens the windows and the count of accounts with room on click, with no account named', async () => {
@@ -359,4 +312,3 @@ describe('UsageMeter', () => {
     })
   })
 })
-

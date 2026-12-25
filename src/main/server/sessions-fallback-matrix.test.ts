@@ -9,6 +9,7 @@ import { openDb, Store } from './db'
 import { BootResumer } from './resumeAfterBoot'
 import { INTERRUPT_WORDS, orchInterruptAgent, setOrchestrationRegistry } from './orchestration'
 import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
+import { movedClock } from './testClock'
 
 /**
  * The Opus fallback's nudge, cell by cell (.temp-code/plans/docket-philosophy/r1/D-fallback-matrix.md):
@@ -169,7 +170,9 @@ const entered = new Set<string>()
 const failBoot = new Set<string>()
 /** A harness going down waits on its model's gate: the Fable one before the move's write, the Opus one in a rollback. */
 const down: { fable: Promise<void>; opus: Promise<void> } = { fable: Promise.resolve(), opus: Promise.resolve() }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = movedClock()
+/** A wait on real work the moved clock cannot hurry: a boot's own processes, a harness's exit. */
+const REAL_WORK = { timeout: 10_000, interval: 20 }
 const settle = () => sleep(LIMIT_CONTINUE_DELAY_MS + 200)
 /** A gate held until its opener is called. */
 function gate(): { promise: Promise<void>; open: () => void } {
@@ -1519,9 +1522,11 @@ const CELLS: Cell[] = [
     failOther.add(child)
     slots = 2
     scheduleAgain()
+    const errors = (): number => registry.eventsAfter(child, 0).filter((r) => r.event.type === 'error' && !r.event.stopped).length
+    const read = () => [errors() > 0, store.owedStart(child), registry.queueList(child).map((q) => q.text), sentText(child, 'the held task')]
+    await vi.waitFor(() => expect(read()).toEqual([true, null, ['the held task'], 0]), REAL_WORK)
     await sleep(600)
-    const errors = registry.eventsAfter(child, 0).filter((r) => r.event.type === 'error' && !r.event.stopped).length
-    expect([errors > 0, store.owedStart(child), registry.queueList(child).map((q) => q.text), sentText(child, 'the held task')]).toEqual([true, null, ['the held task'], 0])
+    expect(read()).toEqual([true, null, ['the held task'], 0])
   } },
   { cell: "O31i a child's queued kickoff whose driver setup fails before its last check (Antigravity's model selection): after his Pause it stays owed and his Resume sends it once; with no word of his, the reason is on the row and the start answers false", run: async () => {
     let slots = 1
@@ -1767,8 +1772,10 @@ const CELLS: Cell[] = [
     await vi.waitFor(() => expect(preparing.has(child)).toBe(true))
     await Promise.race([registry.pauseRun(parent), sleep(300)])
     p.open()
+    const read = () => [sentText(child, 'the held task'), registry.get(child)?.status, store.owedStart(child)?.state]
+    await vi.waitFor(() => expect(read()).toEqual([0, 'paused', 'waiting']), REAL_WORK)
     await sleep(400)
-    expect([sentText(child, 'the held task'), registry.get(child)?.status, store.owedStart(child)?.state]).toEqual([0, 'paused', 'waiting'])
+    expect(read()).toEqual([0, 'paused', 'waiting'])
     await registry.resumeAllPaused()
     await vi.waitFor(() => expect(sentText(child, 'the held task')).toBe(1))
     await sleep(300)

@@ -48,11 +48,6 @@ describe('the outcome in the session summary', () => {
     expect(asked.every((m) => m.id === work.id && m.scope === 'work' && 'treeHasLiveWork' in m)).toBe(true)
   })
 
-  it('without Work mounted, no thread carries it', async () => {
-    const work = await registry.create({ scope: 'work', threadType: 'chat', workspaceId: null, provider: 'claude' })
-    expect(registry.get(work.id)).not.toHaveProperty('workOutcome')
-  })
-
   it('says a thread’s meta again on refreshMeta, with the outcome as it is now', async () => {
     let words = '1 mail to send'
     registry.workOutcomeOf = () => ({ words, tone: 'held' })

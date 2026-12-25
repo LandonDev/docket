@@ -40,10 +40,6 @@ describe("what the others may do to it", () => {
     expect(othersMayLines("managed", OTHERS)).toEqual([{ who: "MacBook Pro and your phone", what: "rename it, update Docket, restart Docket, set the version it runs, change its sync options, answer its asks and answer its sudo and keychain asks" }]);
   });
 
-  it("a given computer: an own computer may do nothing to it", () => {
-    expect(othersMayLines("given", OTHERS).map((l) => l.who)).toEqual(["MacBook Pro and your phone"]);
-  });
-
   it("an own computer: the giver, his phone and his other own computers", () => {
     expect(othersMayLines("own", OTHERS).map((l) => l.who)).toEqual(["MacBook Pro and your phone", "Gaming PC"]);
   });

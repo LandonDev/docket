@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_PRINCIPAL } from '@shared/capabilities'
 import type { ClientRequest } from '@shared/contract'
@@ -25,8 +25,8 @@ let db: ReturnType<typeof openDb>
 let said: ReturnType<typeof vi.spyOn>
 const deps = () => ({ db, store: new Store(db), registry: { get: () => null } as unknown as SessionRegistry, environmentId: 'env_test', dataDir: dir, log: () => {} })
 const req = (method: string, params?: unknown): ClientRequest => ({ id: '1', method, params }) as ClientRequest
+// Loading every pillar is the cost here, so the file loads them once, in the first two tests' order: no pillar yet, then all.
 beforeEach(() => {
-  vi.resetModules()
   dir = mkdtempSync(join(tmpdir(), 'tc-work-load-'))
   db = openDb(join(dir, 'test.db'))
   said = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -63,9 +63,9 @@ describe('the registry', () => {
   })
 
   it("the host starts with the pillars that loaded, and the one that did not answers why instead of 'not built'", async () => {
-    const { loadWorkModules } = await import('./modules')
+    const { loadWorkModules, PILLAR_LOADERS } = await import('./modules')
     const { startWork } = await import('./ctx')
-    await loadWorkModules()
+    await loadWorkModules(PILLAR_LOADERS)
     const work = startWork(deps())
     work.settings.set({ enabled: true })
     await expect(work.handle(req('work.frameio.list', {}), LOCAL_PRINCIPAL)).rejects.toThrow(/^work: frameio did not load: .*libframeio\.so/)
@@ -116,15 +116,29 @@ describe('the host code around Work', () => {
   const source = (file: string): string => readFileSync(resolve(import.meta.dirname, '..', file), 'utf8')
   /**
    * The files under work/ a host file may load when it loads: the guarded door, the helper that imports nothing of Work,
-   * the PC's folder reader (the Windows helper the host hands the remote listener, which imports only procTree), and
-   * the links' rows (Away's places read them), which import only types.
+   * the PC's folder reader (the Windows helper the host hands the remote listener, which imports only procTree),
+   * the links' rows (Away's places read them), which import only types, and the scope rules with the shelf a job and
+   * its repos share (read at boot, before Work's mount).
    */
-  const SAFE = ['./work/load', './work/toolInput', './work/files/places/winDir', './work/links/rows']
+  const SAFE = ['./work/load', './work/toolInput', './work/files/places/winDir', './work/links/rows', './work/shelf', './work/scope']
+  /** Every file a file loads as it loads, itself included. */
+  const loads = (file: string, seen = new Set<string>()): Set<string> => {
+    if (seen.has(file)) return seen
+    seen.add(file)
+    for (const [, type, from] of source(file).matchAll(/^(?:import|export) (type )?[^\n]*? from '(\.[^']+)'/gm)) {
+      const at = join(dirname(file), from)
+      const found = type ? undefined : [`${at}.ts`, join(at, 'index.ts')].find((f) => existsSync(resolve(import.meta.dirname, '..', f)))
+      if (found) loads(found, seen)
+    }
+    return seen
+  }
   it('imports nothing of Work that could load a pillar: only types, the guarded loader and the input helper', () => {
     for (const file of ['index.ts', 'apptools.ts']) {
       const eager = [...source(file).matchAll(/^import (type )?[^\n]*? from '(\.\/work\/[^']+)'/gm)].filter((m) => !m[1] && !SAFE.includes(m[2])).map((m) => m[2])
       expect(eager, file).toEqual([])
     }
+    // none of the safe ones reaches a pillar through what it loads
+    for (const file of SAFE) expect([...loads(`${file.slice(2)}.ts`)].filter((f) => PILLAR_IDS.some((id) => f === `work/${id}/index.ts`)), file).toEqual([])
     // the folder reader stays a leaf: nothing of Work loads through it
     expect([...source('work/files/places/winDir.ts').matchAll(/^import [^\n]*? from '(\.[^']+)'/gm)].map((m) => m[1])).toEqual(['../../../procTree'])
     // nor through the links' rows

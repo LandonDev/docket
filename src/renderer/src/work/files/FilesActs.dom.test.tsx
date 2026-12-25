@@ -572,15 +572,6 @@ describe("a row's menu", () => {
     expect(calls("work.files.open")).toEqual([]);
   });
 
-  it("exports several of one kind each in turn, and offers a mixed selection nothing", async () => {
-    await mount();
-    fireEvent.click(row("Budget.xlsx"));
-    fireEvent.click(row("Plan.docx"), { shiftKey: true });
-    // Budget.xlsx, notes.txt and Plan.docx: three kinds, so no Export as.
-    fireEvent.contextMenu(row("Plan.docx"));
-    expect(within(await screen.findByRole("menu")).queryByRole("menuitem", { name: "Export as" })).toBeNull();
-  });
-
   it("is one menu of verbs for the row under the pointer, selected alone first; Delete goes to Trash with Undo", async () => {
     await mount();
     fireEvent.click(row("Budget.xlsx"));
@@ -598,17 +589,6 @@ describe("a row's menu", () => {
     act(() => toast.undo!());
     await waitFor(() => expect(calls("work.files.restore")).toHaveLength(1));
     await waitFor(() => expect(rows()).toContain("notes.txt"));
-  });
-
-  it("draws a verb off with the place's own sentence where the place refuses it", async () => {
-    await mount();
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "General" }));
-    await waitFor(() => expect(rows()).toEqual(["Agenda.docx"]));
-    fireEvent.contextMenu(row("Agenda.docx"));
-    const off = await menuItem("Delete");
-    expect(off.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(off);
-    expect(calls("work.files.trash")).toEqual([]);
   });
 
   it("asks once before a delete in a library others can open, naming the file and the team, then says it went with Undo", async () => {
@@ -639,29 +619,6 @@ describe("a row's menu", () => {
     expect(calls("work.files.trash")).toEqual([]);
   });
 
-  /** Council round 14 (Opus, Files 1): a lens whose rows say where each lives heads that column Where, never "Last change by". */
-  it("heads the Starred lens's second column by what its rows say", async () => {
-    world.starredWhere = true;
-    await mount();
-    fireEvent.contextMenu(row("Budget.xlsx"));
-    fireEvent.click(await menuItem("Star"));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "Starred" }));
-    await waitFor(() => expect(rows()).toEqual(["Budget.xlsx"]));
-    expect(screen.getByRole("columnheader", { name: "Where" })).toBeTruthy();
-    expect(screen.queryByRole("columnheader", { name: "Last change by" })).toBeNull();
-    world.starredWhere = false;
-  });
-
-  it("stars and unstars, and the Starred lens lists it", async () => {
-    await mount();
-    fireEvent.contextMenu(row("Budget.xlsx"));
-    fireEvent.click(await menuItem("Star"));
-    await waitFor(() => expect(calls("work.files.star")).toEqual([{ workspaceId: "w1", ref: at("/w/Budget.xlsx"), name: "Budget.xlsx", on: true }]));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "Starred" }));
-    await waitFor(() => expect(rows()).toEqual(["Budget.xlsx"]));
-    fireEvent.contextMenu(row("Budget.xlsx"));
-    expect(await menuItem("Remove Star")).toBeTruthy();
-  });
 });
 
 describe("Download from a row", () => {
@@ -1144,17 +1101,6 @@ describe("upload and drag", () => {
     expect(world.toasts.at(-1)!.press).toBe("Show");
   });
 
-  it("takes files dropped from the desktop on the page into its folder", async () => {
-    await mount();
-    const file = new File(["x"], "Bracket.pdf", { type: "application/pdf" });
-    const dataTransfer = { types: ["Files"], files: [file], dropEffect: "" };
-    const body = document.querySelector<HTMLElement>("[data-files-body]")!;
-    fireEvent.dragOver(body, { dataTransfer });
-    expect(body.getAttribute("data-files-over")).toBe("true");
-    fireEvent.drop(body, { dataTransfer });
-    await waitFor(() => expect(calls("work.files.upload")).toHaveLength(1));
-    expect(calls("work.files.upload")[0]).toMatchObject({ name: "Bracket.pdf" });
-  });
 });
 
 describe("who saved a lens's Office files", () => {

@@ -34,7 +34,7 @@ afterEach(async () => {
   await registry.close()
   db.close()
   vi.unstubAllEnvs()
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
 const rows = () => ({ projects: db.prepare('SELECT * FROM projects ORDER BY id').all(), filed: db.prepare('SELECT id, project_id, workspace_id, cwd FROM sessions ORDER BY id').all() as { id: string }[] })

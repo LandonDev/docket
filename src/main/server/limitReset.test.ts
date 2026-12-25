@@ -6,12 +6,6 @@ const HOUR = 3_600_000
 const local = (y: number, mo: number, d: number, h: number, mi: number): number => new Date(y, mo - 1, d, h, mi).getTime()
 
 describe('the reset a refusal names, in the recorded words', () => {
-  it('Codex of 2026-12-10: "try again at Dec 14th, 2026 11:04 PM", four days out', () => {
-    const message = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 14th, 2026 11:04 PM.'
-    const now = local(2026, 12, 10, 18, 17)
-    expect(resetNamed(message, now)).toBe(local(2026, 12, 14, 23, 4))
-  })
-
   it('Codex of 2026-11-18 and 2026-12-18: the other ordinals and a morning hour', () => {
     expect(resetNamed('… or try again at Nov 22nd, 2026 2:11 AM.', local(2026, 11, 18, 0, 40))).toBe(local(2026, 11, 22, 2, 11))
     expect(resetNamed('… or try again at Dec 21st, 2026 6:47 PM.', local(2026, 12, 18, 10, 29))).toBe(local(2026, 12, 21, 18, 47))

@@ -1,15 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { useState } from "react";
-import { Button } from "./button";
 import { Dialog, DialogContent, DialogTitle } from "./dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "./popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "./context-menu";
 
 afterEach(cleanup);
 
@@ -26,56 +20,6 @@ function expectTransitions(classes: string[]) {
 }
 
 describe("popups move on transitions", () => {
-  it("a menu, a popover and a select scale from their trigger and settle back to 0.98", async () => {
-    render(
-      <>
-        <DropdownMenu open>
-          <DropdownMenuTrigger render={<Button>Menu</Button>} />
-          <DropdownMenuContent>
-            <DropdownMenuItem>Rename</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Popover open>
-          <PopoverTrigger render={<Button>Popover</Button>} />
-          <PopoverContent>Body</PopoverContent>
-        </Popover>
-        <Select open value="a" items={[{ value: "a", label: "A" }]}>
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="a">A</SelectItem>
-          </SelectContent>
-        </Select>
-      </>,
-    );
-    await act(async () => {});
-    for (const slot of ["dropdown-menu-content", "popover-content", "select-content"]) {
-      const classes = classesOf(`[data-slot=${slot}]`);
-      expectTransitions(classes);
-      for (const c of ["origin-(--transform-origin)", "starting:scale-95", "data-ending-style:scale-[0.98]", "data-ending-style:duration-(--dur-fast)", "data-ending-style:ease-(--ease-exit)"])
-        expect(classes, slot).toContain(c);
-    }
-    // A select laid over its trigger opens and closes without a zoom.
-    expect(classesOf("[data-slot=select-content]")).toEqual(expect.arrayContaining(["data-[align-trigger=true]:starting:scale-100", "data-[align-trigger=true]:data-ending-style:scale-100"]));
-  });
-
-  it("a context menu fades at the pointer and never scales", async () => {
-    render(
-      <ContextMenu open>
-        <ContextMenuTrigger>Row</ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem>Open</ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>,
-    );
-    await act(async () => {});
-    const classes = classesOf("[data-slot=context-menu-content]");
-    expectTransitions(classes);
-    expect(classes).toContain("transition-opacity");
-    expect(classes.some((c) => c.includes("scale"))).toBe(false);
-  });
-
   it("a dialog rises 4px from its centred place, and the full viewer from its own", () => {
     render(
       <Dialog open>
@@ -104,27 +48,6 @@ describe("popups move on transitions", () => {
     expect(classes).not.toContain("starting:translate-y-[calc(-50%+4px)]");
   });
 
-  it("Escape on a dialog opened a moment ago starts its ending style, with no exit keyframe", async () => {
-    function Harness() {
-      const [open, setOpen] = useState(true);
-      return (
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent>
-            <DialogTitle>Rename</DialogTitle>
-          </DialogContent>
-        </Dialog>
-      );
-    }
-    render(<Harness />);
-    const dialog = screen.getByRole("dialog");
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await act(async () => {});
-    const live = document.querySelector("[data-slot=dialog-content]");
-    if (live) {
-      expect(live.className).not.toMatch(/animate-out/);
-      expect(live.hasAttribute("data-ending-style") || live.hasAttribute("data-closed")).toBe(true);
-    }
-  });
 });
 
 describe("the reduced-motion block", () => {

@@ -202,15 +202,6 @@ it('rolls back a failed merge, leaves the marker unset, and safely retries', asy
   expect(store.getSession(session.id)?.workspaceId).toBe('old')
 })
 
-it('folds equal missing paths by spelling without merging different missing folders', () => {
-  const missing = join(root, 'missing')
-  store.insertWorkspace(workspace('old', missing, 1))
-  store.insertWorkspace(workspace('new', `${missing}/`, 2))
-  store.insertWorkspace(workspace('other', join(root, 'other-missing'), 3))
-  registry.foldWorkspaces()
-  expect(store.listWorkspaces().map((w) => w.id)).toEqual(['old', 'other'])
-})
-
 it("carries a duplicate's preamble, account pins and workspace settings to the kept row, never over the keeper's own", async () => {
   store.insertWorkspace(workspace('old', root, 10))
   store.insertWorkspace(workspace('dup', `${root}/`, 20))

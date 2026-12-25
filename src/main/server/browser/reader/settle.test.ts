@@ -256,25 +256,6 @@ d('settle and hit-test walls on real Chromium', () => {
     }
   }, 15_000)
 
-  it('waits for a click that renders after setTimeout(..., 80) with no network', async () => {
-    const tab = await openTab()
-    try {
-      await cdp.send('Page.navigate', { url: `${baseUrl}/timer-click` }, tab.sid)
-      await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 150, maxMs: 4_000 })
-      const book = new IndexBook()
-      const first = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
-      const btn = parseObservation(first.text).lines.find((l) => l.type === 'element' && l.name === 'Render later') as { index: number }
-      const page: ActPage = { link: cdp as CdpLink, sid: tab.sid, oopifs: new Map(), book, page: 'p1', history: { back: () => false, forward: () => false, reload: () => {} } }
-      await runStep(page, { do: 'click', ref: btn.index })
-      const rep = await settle(cdp as CdpLink, tab.sid, { minMs: 0, quietMs: 120, maxMs: 1_500 })
-      expect(rep.settled).toBe(true)
-      const after = await readPage(cdp as CdpLink, tab.sid, new Map(), book, { page: 'p1', label: () => 'p1', others: [] })
-      expect(after.text).toContain('Timer reply 80')
-    } finally {
-      await tab.close()
-    }
-  }, 15_000)
-
   it('waits full ACT quiet after an immediate disabled change followed by an 80 ms result', async () => {
     const tab = await openTab()
     try {

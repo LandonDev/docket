@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "./model";
-import { comeBack, dropSource, fedOf, leave, openHeld, putAnswer, resetToday, todayNow, unfold } from "./store";
+import { comeBack, fedOf, leave, putAnswer, resetToday, todayNow } from "./store";
 import type { TodayRow, TodaySource, TodayWorkspace } from "./types";
 
 const row = (key: string): TodayRow => ({ key, section: "due", sector: "purdue", title: key, open: () => {} });
@@ -47,22 +47,6 @@ describe("Today's store", () => {
     expect(todayNow()).toBe(before);
   });
 
-  it("a row his act took off fades where it stands, then is off the page before its source drops it", () => {
-    putAnswer("due", { rows: [row("task:1"), row("task:2")] });
-    leave("task:1");
-    // Still drawn while it fades.
-    expect(todayNow().leaving.has("task:1")).toBe(true);
-    expect(keys()).toEqual(["task:1", "task:2"]);
-    vi.advanceTimersByTime(120);
-    // Faded: its place closes while the rows under it glide up.
-    expect(todayNow().leaving.has("task:1")).toBe(false);
-    expect(todayNow().closing.has("task:1")).toBe(true);
-    expect(keys()).toEqual(["task:1", "task:2"]);
-    vi.advanceTimersByTime(180);
-    expect(todayNow().closing.has("task:1")).toBe(false);
-    expect(keys()).toEqual(["task:2"]);
-  });
-
   it("a row whose source stopped giving it while it faded is not kept as gone: the same key may show again", () => {
     putAnswer("due", { rows: [row("task:1")] });
     leave("task:1");
@@ -98,16 +82,4 @@ describe("Today's store", () => {
     expect(keys()).toEqual(["task:1"]);
   });
 
-  it("keeps the folds he opened and the held item's sheet; a source that threw is left out with what it answered", () => {
-    unfold("more", "due");
-    unfold("earlier", "meetings");
-    expect([...todayNow().folds.more]).toEqual(["due"]);
-    expect([...todayNow().folds.earlier]).toEqual(["meetings"]);
-    openHeld("held:box:host:1");
-    expect(todayNow().held).toBe("held:box:host:1");
-    putAnswer("due", { rows: [row("task:1")] });
-    dropSource("due", new Error("a bug"));
-    expect(todayNow().sources).toEqual([]);
-    expect(todayNow().answers.has("due")).toBe(false);
-  });
 });

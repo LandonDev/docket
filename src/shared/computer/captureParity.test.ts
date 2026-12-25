@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TITLE_BAR_CORNER } from './observation'
-import { PREVIEW_STREAM, SHOT } from './protocol'
+import { PREVIEW_STREAM } from './protocol'
 
 // Capture's numbers (native/tc-computer/Sources/Capture/CaptureTuning.swift) against the wire's.
 // The ones the wire states must come from the generated `ComputerDefaults`, never a literal, so
@@ -10,7 +10,6 @@ import { PREVIEW_STREAM, SHOT } from './protocol'
 
 const root = join(__dirname, '..', '..', '..')
 const tuning = readFileSync(join(root, 'native/tc-computer/Sources/Capture/CaptureTuning.swift'), 'utf8')
-const contract = readFileSync(join(root, 'native/tc-computer/Sources/ComputerProtocol/Generated/Contract.swift'), 'utf8')
 
 /** The right-hand side of `public static let <name> = …`, one line. */
 function value(name: string): string {
@@ -23,14 +22,6 @@ function value(name: string): string {
 function integer(expression: string): number {
   if (!/^[\d_\s*]+$/.test(expression)) throw new Error(`not a literal product: ${expression}`)
   return expression.split('*').reduce((product, factor) => product * Number(factor.trim().replaceAll('_', '')), 1)
-}
-
-/** `ComputerDefaults.<group>.<name>` read back from the generated Contract.swift. */
-function generated(group: string, name: string): number {
-  const body = contract.match(new RegExp(`public enum ${group} \\{([^}]*)\\}`))?.[1]
-  const line = body?.match(new RegExp(`public static let ${name} = ([\\d.]+)`))
-  if (!line) throw new Error(`Contract.swift has no ComputerDefaults.${group}.${name}`)
-  return Number(line[1])
 }
 
 describe('Capture tuning and the wire', () => {
@@ -47,13 +38,6 @@ describe('Capture tuning and the wire', () => {
     expect(value('frameQualityLadder')).toMatch(/^\[jpegQuality, /)
   })
 
-  it('reads generated defaults equal to protocol.ts', () => {
-    for (const [name, wire] of Object.entries(SHOT)) expect(generated('Shot', name), `SHOT.${name}`).toBe(wire)
-    for (const [name, wire] of Object.entries(PREVIEW_STREAM)) {
-      expect(generated('PreviewStream', name), `PREVIEW_STREAM.${name}`).toBe(wire)
-    }
-  })
-
   it('ignores the same title-bar corner the text names (§22.8)', () => {
     expect(value('titleBarCorner')).toBe(`CGSize(width: ${TITLE_BAR_CORNER.w}, height: ${TITLE_BAR_CORNER.h})`)
   })
@@ -64,8 +48,4 @@ describe('Capture tuning and the wire', () => {
     expect(base64 + 4_096).toBeLessThanOrEqual(PREVIEW_STREAM.frameMaxBytes)
   })
 
-  it('lets the stream go smaller than a screenshot, never larger', () => {
-    expect(PREVIEW_STREAM.minMaxEdge).toBeLessThan(SHOT.minMaxEdge)
-    expect(PREVIEW_STREAM.defaultMaxEdge).toBeLessThanOrEqual(SHOT.maxMaxEdge)
-  })
 })

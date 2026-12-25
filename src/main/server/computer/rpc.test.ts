@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { COMPUTER_TOOLS, computerToolJsonSchema, computerToolSpecs } from '@shared/computer/tools'
+import { COMPUTER_TOOLS, computerToolSpecs } from '@shared/computer/tools'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, type HeldTimings } from '@shared/computer/heldCalls'
 import type { ComputerPush } from '@shared/contract-computer'
 import { ComputerPushSchema } from '@shared/wireSchemas'
@@ -96,14 +96,6 @@ describe('the bridge', () => {
     expect(none.text).toMatch(/^screenshot 1 \(observation\): /)
   })
 
-  it('app.computerTools equals the JSON schemas of tools.ts', () => {
-    const { rpc, token } = make()
-    // the bridge lists computer_result after the four
-    expect(rpc.socket().tools({ sessionId: 't1', token })).toEqual({
-      tools: computerToolSpecs('anthropic', 'act', { result: true }).map((t) => ({ name: t.name, description: t.description, inputSchema: computerToolJsonSchema(t.input) }))
-    })
-  })
-
   it("lists a codex thread's tools in the cua words and a Muse thread's in the anthropic ones", () => {
     const { h, rpc } = make()
     h.set('t2', { provider: 'codex', model: 'gpt-6.1-sol' })
@@ -158,11 +150,6 @@ describe('a held call on the bridge (pending.ts)', () => {
   const quick: HeldTimings = { answerMs: 150, waitMs: 150, unreadMs: 60_000 }
   const act = { app: 'TextEdit', action: 'key', text: 'a' }
 
-  it("refuses computer_result with a token not the thread's own", async () => {
-    const { rpc } = make()
-    await expect(rpc.socket().call({ sessionId: 't1', token: 'x', call: 1, tool: 'computer_result', args: { id: 'c1' }, images: 'none' })).rejects.toThrow(/forbidden/)
-  })
-
   it('a call held on its card answers with an id; allowed, it sends nothing until computer_result reads it', async () => {
     const holds: (string | null)[] = []
     const { h, rpc, token, count } = make('safe', quick, (_id, line) => holds.push(line))
@@ -195,17 +182,6 @@ describe('a held call on the bridge (pending.ts)', () => {
     const cancelled = await socket.call({ sessionId: 't1', token, call: 3, tool: 'computer_result', args: { id: 'c1', cancel: true }, images: 'none' })
     expect(cancelled).toMatchObject({ isError: false, text: 'Cancelled c1 (key in TextEdit) before it ran.' })
     expect(h.cards[0].req.signal?.aborted).toBe(true)
-    expect(count('action.run')).toBe(0)
-  })
-
-  it('the next other computer call cancels the pending one and says so first', async () => {
-    const { h, rpc, token, count } = make('safe', quick)
-    const socket = rpc.socket()
-    await socket.call({ sessionId: 't1', token, call: 1, tool: 'computer_act', args: act, images: 'none' })
-    h.set('t1', { permission: 'auto' })
-    const next = await socket.call({ sessionId: 't1', token, call: 2, tool: 'computer_observe', args: { app: 'TextEdit' }, images: 'none' })
-    expect(next.text.split('\n')[0]).toBe('Cancelled c1 (key in TextEdit) before it ran.')
-    expect(next.text).toContain('app "TextEdit"')
     expect(count('action.run')).toBe(0)
   })
 

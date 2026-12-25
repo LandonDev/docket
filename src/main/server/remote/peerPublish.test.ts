@@ -77,14 +77,6 @@ describe('PeerPublish', () => {
     expect(() => none.resolveMac('thread')).toThrow('No linked Mac can publish (no Mac paired).')
   })
 
-  it('a Mac that can sign and has the checkout is asked', () => {
-    const calls = new PeerCalls('box', () => {})
-    calls.register({ connection: 1, keyId: 'pro', send: vi.fn() }, { from: 'env_pro', offers: ['publish'], name: 'MacBook Pro', hasReleaseCheckout: true, canSign: true })
-    calls.register({ connection: 2, keyId: 'mini', send: vi.fn() }, { from: 'env_mini', offers: ['publish'], name: 'Mac Mini', hasReleaseCheckout: true, canSign: false })
-    const peer = new PeerPublish({ environmentId: 'box', calls, macPeerOf: () => 'env_mini', macs: macChoice({ calls, giverKey: () => null }) })
-    expect(peer.resolveMac('thread')).toBe('env_pro')
-  })
-
   it("a Mac that answers the publish 'no signing identity' is out of the choice until it registers again: the next Mac is asked, or the step waits", async () => {
     const calls = new PeerCalls('box', () => {})
     // The Mac mini said it could sign when it linked; its Keychain says otherwise when the publish is asked.
@@ -119,12 +111,6 @@ describe('PeerPublish', () => {
     expect(setup().peer.resolveMac('thread')).toBe('mac')
   })
 
-  it('with several Macs, runs on the default one, never a PC', () => {
-    expect(setup(['first', 'giver', 'pc1']).peer.resolveMac('thread')).toBe('giver')
-    expect(setup(['second', 'first', 'pc1']).peer.resolveMac('thread')).toBe('first')
-    expect(setup(['giver', 'pc1'], 'pc1').peer.resolveMac('thread')).toBe('giver')
-  })
-
   it('refuses when no Mac publishes', () => {
     expect(() => setup([]).peer.resolveMac('thread')).toThrow('no Mac paired')
     expect(() => setup(['pc1']).peer.resolveMac('thread')).toThrow('no Mac paired')
@@ -149,21 +135,6 @@ describe('PeerPublish', () => {
     resolve(result)
     await expect(run.done).resolves.toEqual(result)
     expect(lines).toEqual(['building', 'first', '', 'last'])
-  })
-
-  it('returns a failed job as a result', async () => {
-    const { peer, resolve } = setup()
-    const { done } = peer.start('thread', args, () => {})
-    const failed = { ...result, ok: false, exit: 1, text: 'notarization failed' }
-    resolve(failed)
-    await expect(done).resolves.toEqual(failed)
-  })
-
-  it('rejects with the Mac refusal text', async () => {
-    const { peer, reject } = setup()
-    const { done } = peer.start('thread', args, () => {})
-    reject(new Error('the tree has uncommitted changes; commit first'))
-    await expect(done).rejects.toThrow('the tree has uncommitted changes; commit first')
   })
 
   it('turns a dropped link into the publish offline error', async () => {

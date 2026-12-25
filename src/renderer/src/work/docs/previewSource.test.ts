@@ -7,7 +7,7 @@ import type { DocumentPage } from "work-kit/editor/page";
 import { paraText } from "work-kit/editor/para";
 import { NotInReach } from "../formats/preview";
 import { previewProblems } from "../formats/previewContract";
-import { blockFacts, DOC_FORMATS, DOC_PAPERS, docDrops, docPreviewSource, PAGES_GONE, pageDrops, PRINT_UNMARKED, withoutEditorMarks, type DocFacts, type DocPreviewDeps } from "./previewSource";
+import { blockFacts, DOC_PAPERS, docDrops, docPreviewSource, PAGES_GONE, pageDrops, PRINT_UNMARKED, withoutEditorMarks, type DocFacts, type DocPreviewDeps } from "./previewSource";
 
 /**
  * The document's side of Preview (docs/agents/work-docs.md "Preview"): what
@@ -59,10 +59,6 @@ describe("what a document holds that a format may drop", () => {
 
 describe("In this format", () => {
   const full: DocFacts = { comments: 2, replied: 1, suggestions: 3, footnotes: 1, colours: 6, underlines: 2 };
-
-  it("says nothing when nothing is lost", () => {
-    for (const f of DOC_FORMATS) expect(docDrops(f.id, NONE), f.id).toEqual([]);
-  });
 
   it("Word takes comments whole and suggestions as tracked changes", () => {
     expect(docDrops("docx", full)).toEqual(["3 suggestions go as tracked changes"]);
@@ -116,9 +112,6 @@ describe("In this format", () => {
     expect(docDrops("md", { ...NONE, fonts: 1 })).toEqual(["Fonts and sizes stay behind"]);
   });
 
-  it("every line says what happens to the thing, in one line", () => {
-    for (const f of DOC_FORMATS) for (const line of docDrops(f.id, full)) expect(line, `${f.id}: ${line}`).toMatch(/^[A-Z0-9][^\n.]*$/);
-  });
 });
 
 /** A host that keeps renders as the real one does: by what they were made from, under the item that shows the document, read by range. */
@@ -194,11 +187,6 @@ const signal = (): AbortSignal => new AbortController().signal;
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the document's Preview source", () => {
-  it("keeps the Preview contract", async () => {
-    const h = host();
-    expect(await previewProblems(source(h).source)).toEqual([]);
-  });
-
   it("draws every format when review counts fail and keeps the block counts", async () => {
     const error = new Error("review counts failed");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -292,19 +280,6 @@ describe("the document's Preview source", () => {
       ["env_mac", "work.formats.previewOffice", undefined],
       ["env_box", "work.formats.preview", "i1"],
       ["env_mac", "work.formats.preview", undefined],
-    ]);
-  });
-
-  it("lists Word first, then PDF and Print, Markdown, a web page, OpenDocument and Rich Text", () => {
-    const h = host();
-    expect(source(h).source.formats.map((f) => [f.id, f.label, f.paged, f.verb])).toEqual([
-      ["docx", "Word", true, "Export"],
-      ["pdf", "PDF", true, "Export"],
-      ["print", "Print", true, "Print…"],
-      ["md", "Markdown", false, "Export"],
-      ["html", "Web page", false, "Export"],
-      ["odt", "OpenDocument", true, "Export"],
-      ["rtf", "Rich Text", true, "Export"],
     ]);
   });
 

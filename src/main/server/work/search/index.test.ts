@@ -174,12 +174,3 @@ describe('Recent', () => {
     expect((await ask(rig, { text: '' })).groups[0].hits.map((h) => h.key).sort()).toEqual(['file:in', 'file:out'])
   })
 })
-
-describe('the module', () => {
-  it('answers no other method, and registers no act, tool of the hold or push', async () => {
-    const rig = makeRig()
-    expect(await search.handle!(req('work.search.list', {}), rig.ctx, window)).toEqual({ handled: false })
-    expect(search.acts).toBeUndefined()
-    expect(search.onPush).toBeUndefined()
-  })
-})

@@ -47,7 +47,4 @@ describe("the phone's status words", () => {
     expect(activity).toContain(`case .waiting: "${STATUS_WORD.waiting}"`);
   });
 
-  it("are parsed from the enum", () => {
-    expect(statusWords('public enum StatusWord {\n    public static let working = "Working"\n}')).toEqual({ working: "Working" });
-  });
 });

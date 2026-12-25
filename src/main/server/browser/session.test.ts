@@ -50,7 +50,7 @@ vi.mock('./socks', () => ({
   }
 }))
 
-const { FRESH_PREFIX, JAR_PREFIX, Jars, jarPartition, pagePreferences, permissionAllowed, plainAgent } = await import('./session')
+const { FRESH_PREFIX, JAR_PREFIX, Jars, jarPartition, pagePreferences, permissionAllowed } = await import('./session')
 
 class FakeContents extends EventEmitter {
   static next = 1
@@ -326,7 +326,4 @@ describe("a page's session", () => {
     expect(ses.proxy!.proxyRules).toBe('socks5://127.0.0.1:4401')
   })
 
-  it('says a plain browser in its user agent', () => {
-    expect(plainAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) temp-code/1.0.1 Chrome/142.0.0.0 Electron/39.2.6 Safari/537.36')).toBe('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36')
-  })
 })

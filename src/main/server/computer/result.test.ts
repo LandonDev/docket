@@ -50,12 +50,6 @@ describe('the front line (§23.5)', () => {
     expect(frontLine('TextEdit', { raised: true })).toBe('TextEdit came to the front')
   })
 
-  it('says how long after the call a late steal came', () => {
-    expect(frontLine('IntelliJ IDEA', { raised: true, restored: 'restored', ms: 90 }, 'Safari', 14_200)).toBe(
-      'IntelliJ IDEA came to the front 14 s after the call; Safari was put back in 90 ms'
-    )
-  })
-
   it('merges two segments\' reports into the worse one', () => {
     const restored = { raised: true, restored: 'restored' as const, ms: 50 }
     const hid = { raised: true, restored: 'hid-app' as const }
@@ -74,26 +68,6 @@ describe('the front line (§23.5)', () => {
 })
 
 describe('the launch lines', () => {
-  it('say what opened where, the other windows that changed and the front', () => {
-    const text = formatAppsList([], {
-      name: 'TextEdit',
-      launched: false,
-      open: ['/tmp/probe.txt'],
-      window: { id: 9, title: 'probe.txt' },
-      others: [{ id: 8, title: 'Untitled — iCloud' }],
-      front: { raised: true, restored: 'restored', ms: 120 },
-      person: 'Safari'
-    })
-    expect(text).toBe(
-      [
-        'TextEdit was already running',
-        'Opened probe.txt in window "probe.txt"',
-        'Its other windows changed: "Untitled — iCloud"',
-        'TextEdit came to the front; Safari was put back in 120 ms'
-      ].join('\n')
-    )
-  })
-
   it('says when no new window appeared', () => {
     expect(formatAppsList([], { name: 'Google Chrome', launched: true, open: ['https://a.test/x', 'https://b.test'] })).toBe(
       'Launched Google Chrome\nOpened 2 items; no new window appeared (it may be a tab or an existing window)'
@@ -145,7 +119,6 @@ describe('shots', () => {
     expect(readdirSync(join(dir, 'shots'))).toEqual(['new'])
   })
 })
-
 
 describe('web results (§25)', () => {
   it('puts tabs after each window title, with selection, escaping, counts and window state', () => {

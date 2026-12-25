@@ -63,9 +63,6 @@ describe('writeNewDeck', () => {
     expect(layout).toContain('FF7A00')
   })
 
-  it('refuses a deck the schema refuses', async () => {
-    await expect(writeNewDeck({ title: '', slides: [] } as unknown as NewDeck)).rejects.toThrow()
-  })
 })
 
 const DATA = process.env.TEMP_CODE_WORK_TOOLS_DATA

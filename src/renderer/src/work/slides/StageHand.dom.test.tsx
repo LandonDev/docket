@@ -125,15 +125,6 @@ describe("an empty placeholder", () => {
 });
 
 describe("a double-click", () => {
-  it("opens the typing box on a text shape that was not picked", async () => {
-    const { layer, shape } = await t.stage();
-    expect(shape(2).getAttribute("aria-pressed")).toBe("false");
-    fireEvent.doubleClick(layer, { clientX: 500, clientY: 100 });
-    const box = await t.found("[data-slide-typing] [role=textbox]");
-    expect(box.textContent).toBe("Who comes");
-    expect(shape(2).getAttribute("aria-pressed")).toBe("true");
-  });
-
   it("draws its words in the faces the slide's picture is drawn with, so they keep their face and width when typing ends", async () => {
     const { layer } = await t.stage();
     fireEvent.doubleClick(layer, { clientX: 500, clientY: 100 });

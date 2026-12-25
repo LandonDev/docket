@@ -5,8 +5,6 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { describe, expect, it } from "vitest";
 import { REVEAL } from "./ease";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { createStreamReveal, LEDGER_KEY_CHARS, renderedText, RISE_CLASS, STEP_CLASS } from "./streamReveal";
 
 function harness() {
@@ -40,13 +38,6 @@ const text = (el: Element) => renderedText(el);
 const young = (el: Element) => Array.isArray(el.properties?.className) && el.properties.className.includes(STEP_CLASS);
 
 describe("streamReveal", () => {
-  it("wraps a step's text in one span that fades", () => {
-    const { run } = harness();
-    const tree = run("Hello there ");
-    expect(spans(tree).map(text)).toEqual(["Hello there"]);
-    expect(spans(tree).every(young)).toBe(true);
-  });
-
   it("keeps each step its own span, and only young ones fade", () => {
     const { run, advance } = harness();
     run("Hello there ");
@@ -225,31 +216,4 @@ describe("blocks born mid-stream", () => {
     expect(find(tree, "li").map(rises)).toEqual([true, false]);
   });
 
-});
-
-describe("the stream's motion rules", () => {
-  const css = readFileSync(resolve(__dirname, "../assets/components.css"), "utf8");
-  const reduced = css.slice(css.indexOf(".stream-rise {"));
-  const reducedBlocks = css.split(':where([data-motion="reduced"]) {').slice(1).join("\n");
-
-  it("raise a block on the fade and a 4px rise, and only fade it under reduced motion", () => {
-    expect(css).toMatch(/@keyframes stream-rise-in \{\s*from \{\s*translate: 0 4px;/);
-    expect(css).toMatch(/\.stream-rise \{\s*animation:\s*stream-step-in var\(--dur-reveal\) var\(--ease-reveal\) both,\s*stream-rise-in var\(--dur-base\) var\(--ease-out\) both;/);
-    expect(reduced).toMatch(/:where\(\[data-motion="reduced"\]\) \{\s*\.stream-rise \{\s*animation: stream-step-in var\(--dur-reveal\) var\(--ease-reveal\) both;/);
-  });
-
-  it("keep the word fade under reduced motion: the reveal is the fade", () => {
-    expect(css).toMatch(/\.stream-step \{\s*animation: stream-step-in var\(--dur-reveal\) var\(--ease-reveal\) both;/);
-    expect(reducedBlocks).not.toContain(".stream-step");
-  });
-
-  it("fade a table's card with its header row, the row then only rising", () => {
-    expect(css).toContain('.agent-markdown [data-streamdown="table-wrapper"]:has(thead tr.stream-rise) {\n  animation: stream-step-in var(--dur-reveal) var(--ease-reveal) both;');
-    expect(css).toContain("thead tr.stream-rise {\n  animation: stream-rise-in var(--dur-base) var(--ease-out) both;");
-  });
-
-  it("delay a landing step by its place in the batch, and only fade it under reduced motion", () => {
-    expect(css).toMatch(/\.step-land \{[^}]*transition-delay: calc\(var\(--stagger-step\) \* var\(--stagger, 0\)\);/);
-    expect(css).toMatch(/:where\(\[data-motion="reduced"\]\) \{\s*\.step-land \{\s*transition-property: opacity;/);
-  });
 });

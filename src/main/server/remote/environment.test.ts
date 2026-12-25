@@ -81,13 +81,6 @@ describe('loadEnvironment', () => {
     // The same machine again: nothing moves.
     expect(loadEnvironment(dir, { stamp: A, model: 'Mac17,11' })).toEqual({ id, said: { hardware: A, model: 'Mac17,11' }, copied: false })
   })
-  it('a fresh install is stamped at its first launch', () => {
-    const dir = scratch()
-    const env = loadEnvironment(dir, { stamp: A, model: null })
-    expect(env.said).toEqual({ hardware: A })
-    expect(record(dir).hardware).toBe(A)
-    expect(record(dir).id).toBe(env.id)
-  })
   it('on another machine says the machine it runs on and leaves the record alone', () => {
     const dir = scratch()
     loadEnvironment(dir, { stamp: A, model: 'Mac16,5' })

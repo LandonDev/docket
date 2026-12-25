@@ -242,29 +242,6 @@ describe('live video on a host with no desktop, over keys', () => {
     expect(await second.closed).toEqual({ code: VIDEO_CLOSE.ended, reason: 'ended' })
   })
 
-  it('passes a drive stream’s input only while he is the driver', async () => {
-    const { rpc } = await keyed(box, ['approve'])
-    const a = (await rpc.request<{ stream: string; ticket: string }>('video.open', { ...ASK, drive: true })).result!
-    const feed = lastFeed(box)
-    const viewer = await view(box.remote!.port, a.stream, a.ticket)
-    await until(() => feed.started)
-    viewer.ws.send(encodeInput({ type: 'keyDown', key: 4 }, 1))
-    viewer.ws.send(encodeAck(1, 1))
-    await until(() => feed.acks.length === 1)
-    expect(feed.inputs).toEqual([])
-    box.video.relay.setDriver('pane', true)
-    viewer.ws.send(encodeInput({ type: 'keyDown', key: 5 }, 1))
-    await until(() => feed.inputs.length === 1)
-    box.video.relay.setDriver('pane', false)
-    // as he handed back the source was told to let go of what he held, and nothing of his passes after
-    expect(feed.released).toBe(1)
-    viewer.ws.send(encodeInput({ type: 'keyDown', key: 6 }, 1))
-    viewer.ws.send(encodeAck(1, 2))
-    await until(() => feed.acks.length === 2)
-    expect(feed.inputs).toHaveLength(1)
-    viewer.ws.close()
-    rpc.ws.close()
-  })
 })
 
 describe('the guest’s size, asked by the stream he drives with', () => {

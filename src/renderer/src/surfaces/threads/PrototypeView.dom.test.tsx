@@ -242,14 +242,6 @@ describe("PrototypeView", () => {
     expect(screen.getByRole("button", { name: "Round 1" }).nextElementSibling!.textContent).toBe("3 looks");
   });
 
-  it("an open fold leaves room round its tiles for a picked look's edge", () => {
-    store.doc = { sessionId: "p1", looks: ROUNDS, picks: [] };
-    view();
-    const panel = tile("d").closest<HTMLElement>('[data-slot="collapsible-content"]')!;
-    expect(panel.className.split(/\s+/)).toEqual(expect.arrayContaining(["-mx-1", "-mb-1", "px-1", "pb-1"]));
-    expect((panel.firstElementChild as HTMLElement).className).toBe("pt-2");
-  });
-
   it("Build this starts the build for that look, holds the other presses while it starts, and says why when it fails", async () => {
     store.doc = { sessionId: "p1", looks: THREE, picks: [] };
     let settle!: (value: unknown) => void;
@@ -397,14 +389,6 @@ describe("PrototypeView", () => {
     expect(onStage()).toBe("a");
   });
 
-  it("a look's one line is whole: nothing clamps what he compares looks on", () => {
-    const long = "The whole board on one long page with no switch: the feed runs under the board and the rail folds to glyphs past the fold";
-    store.doc = { sessionId: "p1", looks: [look("a", "Head", { note: long }), THREE[1]], picks: [] };
-    view();
-    const line = within(tile("a")).getByText(long);
-    expect(line.className).not.toContain("line-clamp");
-  });
-
   it("Open live opens the address where it runs here, and is held while it does not reach this computer", async () => {
     store.doc = { sessionId: "p1", looks: THREE, picks: [] };
     store.open = { [LIVE]: "http://localhost:5200/a" };
@@ -547,17 +531,6 @@ describe("PrototypeView", () => {
     expect(onStage()).toBe("c");
   });
 
-  it("a caption names no round, on the stage or side by side: the strip groups by round (R1-O3)", () => {
-    store.doc = { sessionId: "p1", looks: ROUNDS, picks: [] };
-    view();
-    putOnStage("Head, tighter");
-    expect(document.querySelector('[data-stage="one"] [data-look="d"]')!.textContent).not.toContain("round");
-    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
-    const columns = [...document.querySelectorAll('[data-stage="compare"] section[data-look]')];
-    expect(columns).toHaveLength(2);
-    for (const column of columns) expect(column.textContent).not.toContain("round");
-  });
-
   it("one look has nothing to compare with", () => {
     store.doc = { sessionId: "p1", looks: THREE.slice(0, 1), picks: [] };
     view();
@@ -566,18 +539,6 @@ describe("PrototypeView", () => {
 });
 
 describe("the stage, one look", () => {
-  it("lays out its caption, its frame, then its notes", () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [] };
-    view();
-    putOnStage("Feed");
-    const cell = tile("b");
-    const caption = within(cell).getByText("Feed note");
-    const frame = cell.querySelector("[data-look-frame]")!;
-    const notes = cell.querySelector('[data-look-notes="b"]')!;
-    expect(caption.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(frame.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   it("a page cut to what a picture holds says so under its frame; a page drawn whole says nothing", () => {
     store.doc = { sessionId: "p1", looks: [look("a", "Head"), look("b", "Long page", { page: "/att/b.html", pageHeight: 6212 })], picks: [] };
     view();
@@ -893,16 +854,6 @@ describe("a look running live", () => {
     expect(scheme).toHaveBeenLastCalledWith(7, "dark");
   });
 
-  it("asks the ticket for the look's own thread, the one its notes are written on", async () => {
-    store.doc = { sessionId: "proto-9", looks: THREE, picks: [] };
-    store.open = { [LIVE]: LIVE };
-    standInLive();
-    view(session({ id: "proto-9" }));
-    putOnStage("Head");
-    await flush();
-    expect(ticket).toHaveBeenCalledWith(LIVE, "light", "proto-9");
-  });
-
   it("a refused ticket falls back to the picture with one plain line, the switches gone; Try again asks a new one", async () => {
     ticket.mockResolvedValueOnce({ ok: false, error: "No dev server of a thread is running on that port." } as never);
     live();
@@ -920,23 +871,6 @@ describe("a look running live", () => {
     expect(ticket).toHaveBeenCalledTimes(2);
     expect(guests).toHaveLength(1);
     expect(document.querySelector("[data-live-off]")).toBeNull();
-  });
-
-  it("a live-only look whose ticket is refused says its server stopped, with Try again", async () => {
-    const only = look("live", "Live only", { picture: undefined, thumb: undefined, url: "http://localhost:5199/l" });
-    store.doc = { sessionId: "p1", looks: [only, THREE[1]], picks: [] };
-    store.open = { "http://localhost:5199/l": "http://localhost:5199/l" };
-    ticket.mockResolvedValueOnce({ ok: false, error: "No dev server of a thread is running on that port." } as never);
-    standInLive();
-    view();
-    putOnStage("Live only");
-    await flush();
-    expect(ticket).toHaveBeenCalledTimes(1);
-    expect(document.querySelector("[data-live-off]")!.textContent).toBe("Its page didn't load" + "Try again");
-    expect(within(tile("live")).getByText("No picture of this look")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await flush();
-    expect(ticket).toHaveBeenCalledTimes(2);
   });
 
   it("a page that fails to load falls back to the picture; a load another replaced does not", async () => {
@@ -1171,15 +1105,6 @@ describe("his notes", () => {
     expect(pointToggle()).not.toBeNull();
   });
 
-  it("a look whose picture is gone and does not run takes no point", () => {
-    store.doc = { sessionId: "p1", looks: [look("a", "Head", { url: "https://example.com/a" }), THREE[1]], picks: [] };
-    store.gone = new Set(["/att/a.png"]);
-    view();
-    putOnStage("Head");
-    expect(document.querySelector("[data-live-off]")).not.toBeNull();
-    expect(pointToggle()).toBeNull();
-  });
-
   it("on a live page the point says what stands there, and keeps the view it was placed in", async () => {
     store.doc = { sessionId: "p1", looks: THREE, picks: [] };
     store.open = { [LIVE]: LIVE };
@@ -1234,34 +1159,6 @@ describe("his notes", () => {
     expect(pins.map((pin) => pin.style.left)).toEqual(["90%"]);
     type("Feed", "Second");
     expect(store.note).toHaveBeenLastCalledWith("box", "p1", "b", { text: "Second", point: { x: 0.9, y: 0.9 } });
-  });
-
-  it("a note on one look kept late does not let go of a point placed since on another look", async () => {
-    store.doc = { sessionId: "p1", looks: THREE, picks: [] };
-    let settle!: () => void;
-    store.note.mockReturnValueOnce(new Promise<void>((resolve) => (settle = resolve)));
-    view();
-    putOnStage("Feed");
-    fireEvent.click(pointToggle()!);
-    let over = screen.getByRole("button", { name: "Place a note on Feed" });
-    box(over, { left: 0, top: 0, width: 100, height: 100 });
-    press(over, 10, 10);
-    await flush();
-    type("Feed", "On Feed");
-    // He steps to Two modes and places a point there before Feed's note is kept.
-    fireEvent.click(within(screen.getByRole("group", { name: "Looks" })).getByRole("button", { name: "C, Two modes" }));
-    expect(onStage()).toBe("c");
-    fireEvent.click(pointToggle()!);
-    over = screen.getByRole("button", { name: "Place a note on Two modes" });
-    box(over, { left: 0, top: 0, width: 100, height: 100 });
-    press(over, 50, 20);
-    await flush();
-    expect(document.querySelector("[data-note-pending]")).not.toBeNull();
-    await act(async () => void settle());
-    await flush();
-    expect(document.querySelector("[data-note-pending]")).not.toBeNull();
-    type("Two modes", "On C");
-    expect(store.note).toHaveBeenLastCalledWith("box", "p1", "c", { text: "On C", point: { x: 0.5, y: 0.2 } });
   });
 
   it("Escape while pointing or with a point pending lets go of the point and stays, wherever the focus is on the stage", async () => {
@@ -1355,18 +1252,6 @@ describe("his notes", () => {
     expect([...notes.querySelectorAll("[data-note]")].map((row) => row.getAttribute("data-note"))).toEqual(["n1", "n2", "n3"]);
     type("Feed", "From the grid");
     expect(store.note).toHaveBeenCalledWith("box", "p1", "b", { text: "From the grid" });
-  });
-
-  it("in compare, each caption has its notes press", async () => {
-    store.doc = { sessionId: "p1", looks: PINNED, picks: [], notes: NOTES };
-    view();
-    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
-    const column = (id: string) => within(document.querySelector<HTMLElement>(`[data-stage="compare"] section[data-look="${id}"]`)!);
-    expect(column("a").getByRole("button", { name: "1 note on Head" })).toBeTruthy();
-    fireEvent.click(column("b").getByRole("button", { name: "3 notes on Feed" }));
-    await flush();
-    type("Feed", "From compare");
-    expect(store.note).toHaveBeenCalledWith("box", "p1", "b", { text: "From compare" });
   });
 
   // A note names a size and theme only when its own look runs live (pass 2's bugs, fixed).

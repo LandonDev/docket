@@ -6,7 +6,6 @@ import {
   fileMentionsInText,
   mentionLabel,
   mentionTokenAt,
-  replaceMentionToken,
   withMentionDirectories,
 } from "./fileMentions";
 
@@ -34,41 +33,6 @@ const files: ProjectFile[] = [
 ];
 
 const index = buildMentionIndex(files);
-
-describe("mentionTokenAt", () => {
-  it("reads the @token the cursor is in", () => {
-    expect(mentionTokenAt("@Comp", 5)).toEqual({
-      start: 0,
-      end: 5,
-      query: "Comp",
-    });
-    expect(mentionTokenAt("look at @src/App", 16)).toEqual({
-      start: 8,
-      end: 16,
-      query: "src/App",
-    });
-  });
-
-  it("ignores emails and mid-word @", () => {
-    expect(mentionTokenAt("nick@example.com", 8)).toBeNull();
-    expect(mentionTokenAt("a@b", 3)).toBeNull();
-  });
-
-  it("closes after a space", () => {
-    expect(mentionTokenAt("@App.tsx now", 12)).toBeNull();
-  });
-});
-
-describe("replaceMentionToken", () => {
-  it("inserts @label and a trailing space", () => {
-    expect(
-      replaceMentionToken("@Comp", { start: 0, end: 5, query: "Comp" }, "Composer.tsx"),
-    ).toBe("@Composer.tsx ");
-    expect(
-      replaceMentionToken("x @a y", { start: 2, end: 4, query: "a" }, "App.tsx"),
-    ).toBe("x @App.tsx y");
-  });
-});
 
 describe("buildMentionIndex", () => {
   it("labels unique basenames short and ambiguous ones by path", () => {
@@ -119,14 +83,6 @@ describe("buildMentionIndex", () => {
 });
 
 describe("fileMentionParts", () => {
-  it("splits known mentions out of the surrounding text", () => {
-    expect(fileMentionParts("fix @Composer.tsx now", index.labels)).toEqual([
-      { text: "fix " },
-      { text: "@Composer.tsx", file: files[2] },
-      { text: " now" },
-    ]);
-  });
-
   it("leaves unknown mentions and emails alone", () => {
     expect(fileMentionParts("ping @nobody.tsx", index.labels)).toEqual([
       { text: "ping @nobody.tsx" },

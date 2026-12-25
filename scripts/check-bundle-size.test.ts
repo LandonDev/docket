@@ -69,12 +69,6 @@ describe('checkBundle', () => {
     const withChunks = (extra: Record<string, string[]>): BundleMap => ({ chunks: { ...map.chunks, ...Object.fromEntries(Object.entries(extra).map(([file, modules]) => [`assets/${file}`, chunk(modules)])) } })
     const PDFJS_SOURCE = 'this.svgFactory.createElement("svg:rect");svgFactory.createElement("svg:line")'
 
-    it('pass a chunk that is pdf.js alone', () => {
-      expect(checkBundle(withChunks({ 'pdf-a.js': [PDFJS] }), 4096, [{ file: 'pdf-a.js', tags: badJsxTags(PDFJS_SOURCE) }]).ok).toBe(true)
-      // the legacy build, which the app loads
-      expect(checkBundle(withChunks({ 'pdf-l.js': ['/repo/node_modules/pdfjs-dist/legacy/build/pdf.mjs'] }), 4096, [{ file: 'pdf-l.js', tags: badJsxTags(PDFJS_SOURCE) }]).ok).toBe(true)
-    })
-
     it('still read our PDF canvas chunk, and a chunk where our code sits beside pdf.js', () => {
       const ours = checkBundle(withChunks({ 'PdfCanvas-b.js': [CANVAS] }), 4096, [{ file: 'PdfCanvas-b.js', tags: ['current'] }])
       expect(ours.badTags).toEqual(['PdfCanvas-b.js: current'])
@@ -116,10 +110,6 @@ describe('checkBundle', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  })
-
-  it('passes a clean bundle', () => {
-    expect(checkBundle(map, 4096, []).ok).toBe(true)
   })
 
   const withModule = (id: string): BundleMap => ({

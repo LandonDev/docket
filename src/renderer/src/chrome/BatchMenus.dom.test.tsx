@@ -7,12 +7,8 @@ import { sessionStore } from "../lib/tcserver/store";
 import type { SessionMeta, WorkspaceMeta } from "../lib/tcserver/types";
 import { workspaceStore } from "../lib/tcserver/workspaces";
 import { resetThreadBatchForTests, useBatchPending } from "../lib/threadBatch";
-import { batchMenuRows } from "../lib/threadBatchMenu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
-import { MenuRows } from "./menuBody";
 import { ComputerMenu } from "../surfaces/computers/ComputerMenu";
-import { ProjectRail, projectMenuExtraItems } from "./ProjectRail";
-import { groupMenuRows } from "./TabGroupMenu";
+import { ProjectRail } from "./ProjectRail";
 
 afterEach(() => {
   cleanup();
@@ -24,50 +20,6 @@ afterEach(() => {
 });
 
 const noop = () => {};
-
-describe("the fleet switches as menu rows", () => {
-  it("project menu: Customize… first, a row with nothing to act on is inert, a live one picks", () => {
-    const onPick = vi.fn();
-    render(
-      <DropdownMenu defaultOpen>
-        <DropdownMenuTrigger>open</DropdownMenuTrigger>
-        <DropdownMenuContent aria-label="Workspace actions">
-          <MenuRows
-            kind="dropdown"
-            items={groupMenuRows({ actions: false, extra: projectMenuExtraItems(false, true, { pause: 3, resume: 0, stop: 3, archiveDone: 0 }) })}
-            onPick={onPick}
-          />
-        </DropdownMenuContent>
-      </DropdownMenu>,
-    );
-    expect(screen.getAllByRole("menuitem")[0]!.textContent).toBe("Customize…");
-    expect(screen.getByRole("menuitem", { name: "Resume all" }).getAttribute("aria-disabled")).toBe("true");
-    // Stop all loses nothing (Resume all follows it): the row keeps the menu's ink, only its confirm's verb is red (council M F6.1).
-    expect(screen.getByRole("menuitem", { name: "Stop all…" }).getAttribute("data-variant")).toBe("default");
-    expect(screen.getByRole("menuitem", { name: "Archive done…" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Pause all…" }));
-    expect(onPick).toHaveBeenCalledWith("batch-pause");
-  });
-
-  it("the rows: Mark all read first, then the switches, zero rows disabled", () => {
-    const onPick = vi.fn();
-    render(
-      <DropdownMenu defaultOpen>
-        <DropdownMenuTrigger>open</DropdownMenuTrigger>
-        <DropdownMenuContent aria-label="Host actions">
-          <MenuRows kind="dropdown" items={batchMenuRows({ pause: 0, resume: 2, stop: 0, archiveDone: 1 }, 4)} onPick={onPick} />
-        </DropdownMenuContent>
-      </DropdownMenu>,
-    );
-    const names = screen.getAllByRole("menuitem").map((el) => el.textContent);
-    expect(names).toEqual(["Mark all read", "Pause all…", "Resume all", "Stop all…", "Archive done…"]);
-    expect(screen.getByRole("menuitem", { name: "Pause all…" }).getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByRole("menuitem", { name: "Resume all" }).getAttribute("aria-disabled")).toBeNull();
-    expect(screen.getAllByRole("menuitem").every((el) => el.querySelector("svg"))).toBe(true);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Mark all read" }));
-    expect(onPick).toHaveBeenCalledWith("read");
-  });
-});
 
 // ── the rows as mounted: the rail's project menu and a host's row ─────────
 

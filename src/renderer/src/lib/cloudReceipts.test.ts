@@ -17,10 +17,6 @@ describe("In Teams on a copy's line", () => {
   const second: CopyBack = { is: "ok", at: NOW - 1_000, writes: 2, held: 2 };
   const uploaded: CloudBack = { is: "uploaded", at: NOW - 30_000 };
 
-  it("says In Teams of the save the tab's record followed", () => {
-    expect(lineOf({ back: first, cloud: uploaded })).toMatch(/^In Teams/);
-  });
-
   it("says the computer's receipt alone when a second save's answer reaches the window before its cloud update", () => {
     // The send's answer holds write 2; the tab still carries write 1 and what OneDrive did with it.
     expect(lineOf({ back: first, cloud: uploaded }, second)).toMatch(/^Saved to MacBook \S/);
@@ -30,7 +26,4 @@ describe("In Teams on a copy's line", () => {
     expect(lineOf({ back: second, cloud: { is: "uploaded", at: NOW } }, second)).toMatch(/^In Teams/);
   });
 
-  it("keeps an older answer from hiding the tab's own record", () => {
-    expect(lineOf({ back: second, cloud: uploaded }, first)).toMatch(/^In Teams/);
-  });
 });

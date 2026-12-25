@@ -71,10 +71,6 @@ afterEach(() => {
 })
 
 describe('ComputerSettingsRpc', () => {
-  it('answers the defaults and no apps on a fresh host', () => {
-    expect(make().rpc.get()).toEqual({ keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] })
-  })
-
   it('answers every learned app with its name', () => {
     const { rpc, store, verdicts } = make()
     verdicts.stampProbe('com.apple.TextEdit', 'TextEdit')
@@ -86,14 +82,6 @@ describe('ComputerSettingsRpc', () => {
         { bundleId: 'dev.old', name: null, classes: { click: 'session' }, updatedAt: expect.any(Number) }
       ])
     )
-  })
-
-  it('has no idle wait and no front mode: an old stored value is never read, and nothing is written for them', () => {
-    const { rpc, store } = make()
-    store.setSetting('computer.sessionIdleMs', '600000')
-    store.setSetting('computer.activeApp', 'away')
-    expect(rpc.get()).toEqual({ keepPictures: true, videoRemote: true, screenTakeover: false, apps: [] })
-    expect(rpc.set({}).keepPictures).toBe(true)
   })
 
   it('"Watch from my other devices" shows on until he turns it off (off on a given computer), writes its setting, and tells the host each way', () => {

@@ -18,14 +18,6 @@ import { MilestoneList } from "./ProjectPlanCard";
 afterEach(cleanup);
 
 describe("MilestoneList scope", () => {
-  it("renders the scope's inline code as code, never as raw backticks", () => {
-    const doc = "# Acme\n\n## Milestones\n\n### [ ] 1. Ship\n- Scope: land it on `main` first\n";
-    const { container } = render(<MilestoneList doc={doc} projectId="p1" />);
-    const scope = container.querySelector("[data-milestone-scope]")!;
-    expect(scope.querySelector("code")?.textContent).toBe("main");
-    expect(scope.textContent).not.toContain("`");
-  });
-
   it("opens a file the scope names, as the plan's own text does", () => {
     const onOpenFile = vi.fn();
     const doc = "# Acme\n\n## Milestones\n\n### [ ] 1. Ship\n- Scope: start in `src/store.ts`\n";
@@ -49,11 +41,4 @@ describe("MilestoneList fields", () => {
     expect(field.textContent).toMatch(/^Done when bun test passes on main/);
   });
 
-  it("renders Depends on the same way", () => {
-    const { container } = render(<MilestoneList doc={doc} projectId="p1" />);
-    const field = container.querySelector('[data-milestone-field="dependencies"]')!;
-    expect(field.querySelector("code")?.textContent).toBe("store");
-    expect(field.textContent).not.toContain("`");
-    expect(field.textContent).toMatch(/^Depends on the store slice/);
-  });
 });

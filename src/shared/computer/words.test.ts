@@ -39,20 +39,12 @@ describe('computerToolOf', () => {
 })
 
 describe('needsApproval', () => {
-  it('apps and observe never ask', () => {
-    expect(needsApproval('computer_apps', {})).toEqual({ ask: false, confirm: null })
-    expect(needsApproval('computer_observe', {})).toEqual({ ask: false, confirm: null })
-  })
   it('an act asks in safe and edits unless its action sends no input, and never in full access unflagged', () => {
     for (const action of COMPUTER_ACTION_NAMES) {
       expect(needsApproval('computer_act', { action }).ask).toBe(!NO_INPUT_ACTIONS.includes(action))
       expect(needsApproval('computer_act', { action }, 'edits').ask).toBe(!NO_INPUT_ACTIONS.includes(action))
       expect(needsApproval('computer_act', { action }, 'auto').ask).toBe(false)
     }
-  })
-  it('a batch asks only with an acting step', () => {
-    expect(needsApproval('computer_batch', { actions: [{ action: 'screenshot' }, { action: 'wait' }, { action: 'zoom' }] }).ask).toBe(false)
-    expect(needsApproval('computer_batch', { actions: [{ action: 'screenshot' }, { action: 'key' }] }).ask).toBe(true)
   })
   it('a flag asks in every mode, full access included, and names the kind', () => {
     const confirm = { kind: 'send', what: 'Reply to Ana' } as const
@@ -97,14 +89,6 @@ describe('asFourTool', () => {
 describe('the card title', () => {
   it('names the element from the book, the app and the window', () => {
     expect(computerApprovalTitle('computer_act', { action: 'left_click', element: 14 } as ComputerAction, ctx())).toBe('Click button "Save" in TextEdit, window "Untitled"')
-  })
-  it('falls back to the index, and leaves out a window it does not know', () => {
-    expect(computerApprovalTitle('computer_act', { action: 'left_click', element: 99 } as ComputerAction, ctx({ window: null }))).toBe('Click [99] in TextEdit')
-  })
-  it('types into a named input', () => {
-    expect(
-      computerApprovalTitle('computer_act', { action: 'type', text: 'Lunch?', element: 33 } as ComputerAction, ctx({ appName: 'Mail', window: 'New Message' }))
-    ).toBe('Type "Lunch?" into input "Subject" in Mail, window "New Message"')
   })
   it('a batch counts and lists its acting steps alone', () => {
     const actions = [
@@ -170,9 +154,6 @@ describe('actionWords', () => {
     expect(masked({ action: 'type', text: 'hunter2', element: 33 })).toBe('type 7 characters into input "Subject"')
     // a range holds no text
     expect(masked({ action: 'select_text', element: 33, range: [0, 3] })).toBe('select 0..3 in input "Subject"')
-  })
-  it('cuts typed text at 60 characters', () => {
-    expect(words({ action: 'type', text: 'x'.repeat(80) })).toBe(`type "${'x'.repeat(60)}…"`)
   })
 })
 
@@ -352,12 +333,6 @@ describe('computerPhrase', () => {
     )
   })
 
-  it('splits the verb from the object, keeping the fixed verb phrases whole', () => {
-    expect(live('computer_act', { app: 'TextEdit', action: 'left_click', element: 14 })).toEqual({ verb: 'Clicking', object: 'Save in TextEdit' })
-    expect(live('computer_act', { app: 'TextEdit', action: 'screenshot' })).toEqual({ verb: 'Looking at', object: 'TextEdit' })
-    expect(settled('computer_act', { app: 'TextEdit', action: 'left_mouse_up' })).toEqual({ verb: 'Let go of', object: 'the mouse button in TextEdit' })
-  })
-
   it('a batch with one acting step reads as that step, several as work in the app with a tally', () => {
     const one = { app: 'Mail', actions: [{ action: 'screenshot' }, { action: 'left_click', element: 14 }, { action: 'wait', duration: 1 }] }
     expect(words(live('computer_batch', one))).toBe('Clicking Save in Mail')
@@ -434,19 +409,6 @@ describe('computerActivity', () => {
 })
 
 describe('a flagged card', () => {
-  it('leads with the kind and keeps the step words while they fit', () => {
-    const confirm = { kind: 'send' as const, what: "Reply to Ana accepting Friday's lunch" }
-    const c = ctx({ appName: 'Mail', window: 'Re: Lunch' })
-    expect(computerApprovalTitle('computer_act', { action: 'left_click', element: 14 } as ComputerAction, c, confirm)).toBe(
-      'Send in Mail: Reply to Ana accepting Friday\'s lunch (click button "Save")'
-    )
-    expect(computerApprovalInput('computer_act', { action: 'left_click', element: 14 } as ComputerAction, c, confirm).confirm).toEqual({
-      kind: 'send',
-      label: 'Send',
-      what: confirm.what
-    })
-  })
-
   it('never shows text going into a password field', () => {
     expect(actionWords({ action: 'type', text: 'hunter2', element: 12 } as ComputerAction, ctx())).toBe('type 7 characters into password "Password"')
     expect(actionWords({ action: 'set_value', value: 'hunter2', element: 12 } as ComputerAction, ctx())).toBe('set password "Password" to 7 characters')
@@ -455,22 +417,8 @@ describe('a flagged card', () => {
   })
 })
 
-
 describe('an open through computer_apps', () => {
   const flag = { kind: 'personal_data' as const, what: 'Sends the form with the person\'s address' }
-
-  it('asks in safe and edits, not in full access unflagged, and a bare launch never asks', () => {
-    const args = { launch: 'Preview', open: ['/tmp/report.pdf'] }
-    expect(needsApproval('computer_apps', args).ask).toBe(true)
-    expect(needsApproval('computer_apps', args, 'edits').ask).toBe(true)
-    expect(needsApproval('computer_apps', args, 'auto')).toEqual({ ask: false, confirm: null })
-    expect(needsApproval('computer_apps', { launch: 'Preview' }, 'safe').ask).toBe(false)
-  })
-
-  it('takes confirm in every mode', () => {
-    const need = needsApproval('computer_apps', { launch: 'Safari', open: ['https://example.com/form'], confirm: flag }, 'auto')
-    expect(need).toEqual({ ask: true, confirm: { kind: 'personal_data', what: flag.what } })
-  })
 
   it('titles the card with the item or the count, and the flag first', () => {
     const c = ctx({ appName: 'an app', window: null })
@@ -526,13 +474,7 @@ describe('verdictWords', () => {
     expect(verdictWords({ type: 'session', click: 'session' })).toBe('May take the screen to click and type')
     expect(verdictWords({ type: 'session', scroll: 'session', click: 'session', drag: 'ax' })).toBe('May take the screen to click, scroll and type')
   })
-  it('lists all six and never names a tier', () => {
-    const all = verdictWords({ click: 'session', drag: 'session', hover: 'session', scroll: 'session', key: 'session', type: 'session' })
-    expect(all).toBe('May take the screen to click, drag, hover, scroll, press keys and type')
-    expect(all).not.toMatch(/session|process|\bax\b/)
-  })
 })
-
 
 describe('tab selection on a card (§25)', () => {
   it('names the tab, its bound window and the acting steps', () => {

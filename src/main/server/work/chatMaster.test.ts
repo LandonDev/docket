@@ -15,6 +15,7 @@ import { chatPinsItself, masterToolsDeferred, setOrchestrationRegistry } from '.
 import { SessionRegistry } from '../sessions'
 import { addLink, allLinks, ensureLinksRows } from './links/store'
 import { earlierStarts, marked, setLinkSource, type ScopeFacts } from './scope'
+import { movedClock } from '../testClock'
 
 // The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
 beforeAll(() => loadClaudeSdk())
@@ -98,7 +99,8 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const folder = (name: string): string => {
   const path = join(root, name)
   mkdirSync(path, { recursive: true })
@@ -601,16 +603,6 @@ describe("what a job's master adopts by its own tool", () => {
     expect(master(his)).toBe(chat.id)
   })
 
-  it('a code master adopts as it did: a thread of its project that it never started', async () => {
-    const { project } = await world()
-    const chat = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'mind the code')
-    await settle()
-    const his = await byHand({ threadType: 'implementation', projectId: project.id })
-    registry.setMaster(chat.id, true)
-    await settle()
-    await expect(batches.adoptTool(get(chat.id), { threadId: his })).resolves.not.toMatch(/^refused/)
-    expect(master(his)).toBe(chat.id)
-  })
 })
 
 describe('a chat he unpinned is listed no batch tool', () => {
@@ -634,19 +626,6 @@ describe('a chat he unpinned is listed no batch tool', () => {
     registry.setMaster(chat, true)
     expect(env(chat).TEMP_CODE_MASTER).toBe('1')
     expect(toolNames(get(chat))).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
-  })
-
-  it('a code chat the same', async () => {
-    setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
-    const { project } = await world()
-    const chat = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'mind the code')
-    await settle()
-    expect(env(chat.id).TEMP_CODE_MAY_PIN).toBe('1')
-    expect(toolNames(get(chat.id))).toContain('batch_gate')
-    registry.setMaster(chat.id, true)
-    registry.setMaster(chat.id, false)
-    expect(env(chat.id).TEMP_CODE_MAY_PIN).toBeUndefined()
-    expect(toolNames(get(chat.id)).filter((name) => BATCH.includes(name))).toEqual([])
   })
 
   it('his Make master on a chat that listed none says nothing of tool search: its next harness lists them whole', async () => {

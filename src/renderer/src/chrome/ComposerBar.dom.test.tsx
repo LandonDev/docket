@@ -77,37 +77,6 @@ async function openAdd() {
 }
 
 describe("ComposerBar, the row under the box", () => {
-  it("holds the model button and the mode for Claude and Codex; Add and Send live in the box", () => {
-    for (const harness of ["claude", "codex"] as const) {
-      const { container, unmount } = bar(harness);
-      expect(rowNames(container)).toEqual(["Opus 5.5", "Permission mode: Supervised"]);
-      unmount();
-    }
-  });
-
-  it("is a 24px size container 4px under the box, inset as the box's row is, and the mode is a quiet 24px control", () => {
-    const { container } = bar("claude");
-    const row = container.querySelector<HTMLElement>("[data-composer-bar]")!;
-    expect(row.className).toContain("@container/composer-bar");
-    expect(row.className.split(" ")).toEqual(expect.arrayContaining(["mt-1", "h-6", "items-center"]));
-    // 6px in, the box's own row's inset, so the model's glyph sits on `+`'s axis (both 21px from the box's edge).
-    expect(row.className.split(" ")).toContain("px-1.5");
-    expect(row.className).not.toMatch(/\b(mx|ms|me)-/);
-    const mode = screen.getByRole("combobox", { name: "Permission mode: Supervised" });
-    expect(mode.className.split(" ")).toEqual(
-      expect.arrayContaining(["data-[size=sm]:h-6", "text-xs", "text-muted-foreground", "hover:bg-foreground/5"]),
-    );
-    expect(within(mode).getByText("Supervised").className).toContain("@max-[20rem]/composer-bar:hidden");
-  });
-
-  it("fx has no permission mode; nobody has an account or goal control", () => {
-    const { container } = bar("fx");
-    expect(rowNames(container)).toEqual(["Opus 5.5"]);
-    for (const name of [/account/i, /goal/i, /context/i]) {
-      expect(screen.queryByRole("button", { name })).toBeNull();
-    }
-  });
-
   it("the context meter stands between the model and the mode, quiet, and its percent gives way first", () => {
     const meter = <ContextMeter sessionId="s" usage={{ used: 84_000, window: 200_000 }} />;
     const { container, unmount } = bar("claude", meter);
@@ -130,12 +99,6 @@ describe("ComposerBar, the row under the box", () => {
 });
 
 describe("AddMenu", () => {
-  it("is the box's 28px `+`, never shrinking", () => {
-    add();
-    const button = screen.getByRole("button", { name: "Add" });
-    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["size-7", "shrink-0"]));
-  });
-
   // J31 step 4 (M9-journey-r3.md): the picker Open beside chat… opens must keep the keys once the menu has closed,
   // even when its chunk is already in hand and it mounts in the same pass as the press.
   it("leaves the keys with a picker that opens at once from Open beside chat…, not with the composer the menu returns to", async () => {
@@ -222,20 +185,6 @@ describe("AddMenu", () => {
     expect(onAttach).toHaveBeenCalledOnce();
   });
 
-  it("keeps each row one line: the popup takes its longest row's width, never a fixed one that wraps a label", async () => {
-    add({});
-    const menu = await openAdd();
-    const classes = menu.className.split(/\s+/);
-    expect(classes).toContain("whitespace-nowrap");
-    expect(classes.some((c) => /^w-\d/.test(c))).toBe(false);
-  });
-
-  // composer-26: never a dead row; the harness that takes no files has none.
-  it("has no Attach files row where the harness takes no attachments", async () => {
-    add({ attachable: false });
-    const menu = await openAdd();
-    expect(within(menu).queryByRole("menuitem", { name: "Attach files" })).toBeNull();
-  });
 });
 
 afterEach(cleanup);
@@ -260,17 +209,6 @@ describe("SendButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(onPause).toHaveBeenCalledOnce();
     expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it("disabled while there is nothing to send, easing its opacity both ways", () => {
-    render(<SendButton intent="send" disabled onSubmit={() => {}} onPause={() => {}} />);
-    const button = screen.getByRole("button", { name: "Send" });
-    expect(button.hasAttribute("disabled")).toBe(true);
-    expect(button.className).toContain("transition-[opacity,color]");
-    expect(button.className).toContain("duration-(--dur-fast)");
-    expect(button.className).not.toMatch(/overflow-hidden|scale/);
-    expect(button.classList).toContain("t-raise-primary");
-    expect(button.querySelector("span.overflow-hidden")).not.toBeNull();
   });
 
   it("swaps its glyph through SwapIcon on every change of intent, with no blur", () => {

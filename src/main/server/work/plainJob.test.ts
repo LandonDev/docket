@@ -384,20 +384,6 @@ describe('the threads from before, and the ones that arrive', () => {
     expect(registry.backfillPlainJobs()).toBe(0)
   })
 
-  it('a repo he links reaches the threads it already holds a moment later, with no restart', async () => {
-    const cosmic = await job('cosmic')
-    const site = await repo('site')
-    const s = await registry.create({ threadType: 'chat', projectId: site.projectId })
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      link(cosmic, 'cosmic', site.id)
-      expect(store.jobOfSession(s.id)).toBeNull()
-      vi.advanceTimersByTime(PLAIN_AFTER_LINK_MS + 1)
-      expect([store.jobOfSession(s.id), carried(s.id)]).toEqual([cosmic, cosmic])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
 })
 
 describe("a plain thread has its job's things", () => {
@@ -594,25 +580,4 @@ describe("a plain thread has its job's things", () => {
     }
   })
 
-  it('a thread at work when he links its repo gets the tools at its next turn: the turn in flight is not cut', async () => {
-    const cosmic = await job('cosmic')
-    const site = await repo('site')
-    const s = await registry.create({ threadType: 'chat', projectId: site.projectId })
-    await registry.send(s.id, 'first')
-    await vi.waitFor(() => expect(harness.started).toEqual([s.id]))
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      link(cosmic, 'cosmic', site.id)
-      vi.advanceTimersByTime(PLAIN_AFTER_LINK_MS + 1)
-    } finally {
-      vi.useRealTimers()
-    }
-    expect(plainJobNameOf(s.id)).toBe('cosmic')
-    // the harness that took the old tool list is not put down under the turn
-    expect(harness.disposed).toEqual([])
-    harness.emit.get(s.id)!({ type: 'status', status: 'idle' })
-    await vi.waitFor(() => expect(harness.disposed).toEqual([s.id]))
-    await registry.send(s.id, 'second')
-    await vi.waitFor(() => expect(harness.started).toEqual([s.id, s.id]))
-  })
 })

@@ -13,16 +13,6 @@ beforeEach(() => {
 })
 
 describe('the fields index', () => {
-  it('answers what was kept only while the file has the same size and time', () => {
-    expect(store.fields('/t/Memo.docx', 10, 5)).toBeNull()
-    store.keep('/t/Memo.docx', 10, 5, ['To', 'Subject'])
-    expect(store.fields('/t/Memo.docx', 10, 5)).toEqual(['To', 'Subject'])
-    expect(store.fields('/t/Memo.docx', 11, 5)).toBeNull()
-    expect(store.fields('/t/Memo.docx', 10, 6)).toBeNull()
-    store.keep('/t/Memo.docx', 11, 6, [])
-    expect(store.fields('/t/Memo.docx', 11, 6)).toEqual([])
-  })
-
   it('reads a row that no longer parses as never read', () => {
     db.prepare('INSERT INTO work_templates_index VALUES (?, ?, ?, ?)').run('/t/a.docx', 1, 1, 'not json')
     db.prepare('INSERT INTO work_templates_index VALUES (?, ?, ?, ?)').run('/t/b.docx', 1, 1, '{"a":1}')

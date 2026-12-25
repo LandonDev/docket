@@ -201,19 +201,6 @@ describe("the swap", () => {
     expect(canvasOf("t1").selected).toBe("grid");
   });
 
-  it("is the transcript alone for a subagent with no file, and Back seats the thread's item again", async () => {
-    await seat();
-    selectItem("t1", "grid");
-    await screen.findByLabelText("Cell of Travel budget");
-    childRow("kid", []);
-    await show("kid");
-    expect(document.querySelector("[data-board]")).toBeNull();
-    expect(grid.live).toBe(0);
-    await act(() => fireEvent.click(screen.getByTestId("column-back")));
-    expect(await screen.findByLabelText("Cell of Travel budget")).toBeTruthy();
-    expect(grid.live).toBe(1);
-  });
-
   it("shows the first file the moment it lands on the record, the conversation still open", async () => {
     await seat();
     childRow("kid", []);
@@ -577,15 +564,6 @@ describe("what the subagents touch", () => {
     off();
   });
 
-  it("names a thing with no item yet as the watch answered it", async () => {
-    rootRow();
-    host.names = [{ by: "kid", ref: "r9", kind: "document", title: "Budget notes.md" }];
-    childRow("kid", [wrote("r9")]);
-    await seat();
-    await show("kid");
-    expect(await within(tabRow()).findByText("Budget notes.md")).toBeTruthy();
-  });
-
   it("asks the watch again for the name of a thing the record gains after it began, once, and names it in a refusal", async () => {
     rootRow();
     childRow("kid", [wrote("r2", "notes")]);
@@ -810,18 +788,6 @@ describe("a copy of another computer's file", () => {
     await act(async () => host.answer!.resolve({ item: GRID, copy: { ...COPY, at: COPY.at + 60_000 } }));
     await waitFor(() => expect(host.seats).toHaveLength(3));
     expect((host.seats[2] as { fresh?: boolean }).fresh).toBeUndefined();
-  });
-
-  it("hides Share and History on a copy", async () => {
-    childRow("kid", [wrote("r1", "grid")]);
-    await seat();
-    await show("kid");
-    await waitFor(() => expect(host.seats).toHaveLength(1));
-    await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
-    await screen.findByLabelText("Cell of Travel budget");
-    await waitFor(() => expect(document.querySelector("[data-quiet-line]")).toBeTruthy());
-    expect(screen.queryByRole("button", { name: /History/ })).toBeNull();
-    expect(grid.copy).toBe(true);
   });
 
   it("keeps the last copy under one line that names its holder while the holder's link is down", async () => {

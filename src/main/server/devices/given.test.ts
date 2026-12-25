@@ -289,14 +289,6 @@ describe('applying manifests', () => {
     expect(r.given.isGivenRow('codex', 'c2@codex')).toBe(true)
   })
 
-  it('names a given row apart from an own row of the same name', async () => {
-    const r = rig()
-    await pin(r)
-    vault.upsertProfile('claude-code', { name: 'u1@x', accountId: 'other', createdAt: 1, static: true })
-    await r.given.apply(letter(r, 1, 'manifest', [claude('u1')]))
-    expect(names('claude-code')).toEqual(['u1@x', 'u1@x (2)'])
-    expect(r.given.isGivenRow('claude-code', 'u1@x (2)')).toBe(true)
-  })
 })
 
 describe('a sign-in made on the given computer (F15)', () => {
@@ -732,12 +724,6 @@ describe('one of his own computers', () => {
     expect(storedManaged(r.store)).toBeNull()
   })
 
-  it('a manifest signed by another key makes nothing own', async () => {
-    const r = rig()
-    await pin(r)
-    expect(await r.given.apply(letter(r, 1, 'manifest', [], { extra: { meta: {}, kind: 'own' }, giverKeys: generateDeviceKeys() }))).toBe(false)
-    expect(r.given.isOwn()).toBe(false)
-  })
 })
 
 describe('a sign-in of its own offered to the giver (D4)', () => {

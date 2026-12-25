@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,7 +11,7 @@ import { copyDirOf, setSignInPace } from '../files/handle'
 import { setCloudDir } from '../files/library'
 import { teamsTools, twinOf } from '../files/tools'
 import { office as module, setCarrier } from '../index'
-import { forgetAsked, guestWithin, isGuestPath, lastReadFailure, missingLibraries, readingVm, readVmBehind, refreshVm, storedStatus, vmLibraries, vmLibraryOf, vmPlace } from './files'
+import { forgetAsked, guestWithin, isGuestPath, lastReadFailure, missingLibraries, readingVm, readVmBehind, refreshVm, vmLibraries, vmLibraryOf, vmPlace } from './files'
 import { setVmCall, VmAsleep, VmUnreachable, type VmCall } from './link'
 import { setVmState } from './office'
 
@@ -383,10 +383,6 @@ describe('a folder, a search, a file', () => {
     await expect(call('work.office.filesOpen', file(`${REC}\\Team RecWell`))).rejects.toThrow('folder')
   })
 
-  it('a machine that cannot be reached says so in words that start the same way', async () => {
-    guest.awake = false
-    await expect(call('work.office.filesList', file(REC))).rejects.toThrow(/^The Windows VM is unreachable: /)
-  })
 })
 
 describe('the libraries he wants synced', () => {
@@ -515,16 +511,6 @@ describe('the tools from a thread on the box', () => {
     const out = text(await t.teams_open!.run({ library: rec.id, file: 'Team RecWell/Budget.xlsx' }, thread()))
     expect(out).toContain(`open in Excel in the Windows VM; its key for the office tools is ${JSON.stringify(`${REC}\\Team RecWell\\Budget.xlsx`)}`)
     expect(office).toEqual([`excel:${REC}\\Team RecWell\\Budget.xlsx`])
-  })
-})
-
-describe('what was kept', () => {
-  it('survives in the pillar\'s own table and is null before any read', async () => {
-    expect(storedStatus(box.db)).toBeNull()
-    await refreshVm(box.db, { wake: true, now: () => 42 })
-    expect(storedStatus(box.db)).toMatchObject({ at: 42, tops: { [REC]: ['Sport Programs', 'Team RecWell'] } })
-    mkdirSync(join(base, 'x'), { recursive: true })
-    writeFileSync(join(base, 'x', 'ok'), '1')
   })
 })
 

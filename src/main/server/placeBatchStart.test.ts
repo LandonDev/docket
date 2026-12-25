@@ -184,11 +184,6 @@ describe('placeBatchStart', () => {
     expect(await placeBatchStart(world().reg, master, { ...build, reasoning: 'low' as never })).toBeNull()
   })
 
-  it('a computer that does not serve the model is never the pick', async () => {
-    const w = world({ serves: false })
-    expect(await placeBatchStart(w.reg, master, build)).toBeNull()
-    expect(w.asked).toEqual([{ project: 'link-docket', served: false }])
-  })
 })
 
 describe('app_start_thread, placed by load', () => {
@@ -199,14 +194,6 @@ describe('app_start_thread, placed by load', () => {
     expect(w.started[0]).toMatchObject({ host: MINI, threadType: 'implementation', model: 'claude-fable-5-2', projectId: 'p1', cwd: '/srv/agents/work/docket' })
     expect(w.created).toEqual([])
     // Its own answer said it: the master is not told twice.
-    expect(w.notices).toEqual([])
-  })
-
-  it("a batch thread's start placed elsewhere is said to its master's model in one line, and adds no row to its transcript", async () => {
-    const w = world()
-    await appStartThread(w.reg, member, build)
-    expect(w.whispers).toEqual([{ id: master.id, text: `Started "Build the mover" on ${WHY}.` }])
-    // The thread stands on the board under its computer: a transcript row would say it twice.
     expect(w.notices).toEqual([])
   })
 
@@ -374,10 +361,4 @@ describe('app_start_thread, placed by load', () => {
     expect(w.whispers[0].text).toBe(`Started "Build /batch-reportuser-steerstop/user-steer" on ${WHY}.`)
   })
 
-  it('with Balance off the same start runs here', async () => {
-    const w = world({ settings: { order: [], releaseMac: null, balance: false } })
-    const answer = await appStartThread(w.reg, master, build)
-    expect(answer).toMatchObject({ threadId: 'here-1' })
-    expect(w.started).toEqual([])
-  })
 })

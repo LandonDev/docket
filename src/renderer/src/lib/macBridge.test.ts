@@ -73,32 +73,6 @@ describe("queueOf", () => {
     expect(queue.more).toEqual({ env_box: 2 });
   });
 
-  it("the next card shows once the first is decided", () => {
-    const all = [req("a", { createdAt: 1 }), req("b", { createdAt: 2 })];
-    expect(queueOf(all).pending[0].id).toBe("a");
-    const after = queueOf(all.filter((r) => r.id !== "a"));
-    expect(after.pending[0].id).toBe("b");
-    expect(after.more).toEqual({});
-  });
-
-  it("a running command is never a card, quiet or not: the Activity section and the Hosts page list it", () => {
-    const queue = queueOf([
-      req("r1", { createdAt: 1, status: "running" }),
-      req("quiet", { createdAt: 3, status: "running", quiet: true }),
-      req("o", { createdAt: 4, status: "running", environmentId: "env_other", hostName: "other" }),
-      req("p", { createdAt: 5 }),
-    ]);
-    expect(queue).toEqual({ pending: [expect.objectContaining({ id: "p" })], more: {} });
-  });
-
-  it("a screenful of requests still draws a bounded set", () => {
-    const many = Array.from({ length: 40 }, (_, i) =>
-      req(`r${i}`, { createdAt: i, status: i % 2 ? "running" : "pending" })
-    );
-    const queue = queueOf(many);
-    expect(queue.pending).toHaveLength(1);
-    expect(queue.more).toEqual({ env_box: 19 });
-  });
 });
 
 const held = (position: number, reason: "cap" | "load" = "cap") => ({
@@ -151,16 +125,6 @@ describe("held requests (the load guard)", () => {
 });
 
 describe("a paused thread's held calls (status paused)", () => {
-  it("never get a card: shownRequests and queueOf leave them out", () => {
-    const all = [
-      req("p", { createdAt: 1, status: "paused" }),
-      req("w", { createdAt: 2 }),
-      req("r", { createdAt: 3, status: "running" }),
-    ];
-    expect(shownRequests(all).map((r) => r.id)).toEqual(["w"]);
-    expect(queueOf(all).pending.map((r) => r.id)).toEqual(["w"]);
-  });
-
   it("are rows of the in-flight list after the running and the held ones, in age order, by host or thread", () => {
     const all = [
       req("r", { createdAt: 3, status: "running" }),

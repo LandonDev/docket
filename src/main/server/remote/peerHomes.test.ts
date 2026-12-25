@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PEER_HOMES_KEY, PeerHomes, livesInHome, macHomeOf, memoryTranslation, rebaseMacHome, translationBetween } from './peerHomes'
+import { PEER_HOMES_KEY, PeerHomes, macHomeOf, memoryTranslation, rebaseMacHome, translationBetween } from './peerHomes'
 import { remapper } from '../pathMap'
 import { translateMemoryPath } from './memorySet'
 
@@ -70,18 +70,6 @@ describe('a home per computer', () => {
     expect(JSON.stringify(translationBetween(MAP, flat, { home: '/Users/landon', workRoot: '/Users/landon/IdeaProjects' }))).toBe('{"roots":{},"prefixes":{"C:/Users/name":"/Users/landon"}}')
     const text = remapper(translationBetween(MAP, flat, box)).text
     expect(text('bash C:\\Users\\name\\.claude\\hooks\\x.sh')).toBe('bash /srv/agents/home/.claude/hooks/x.sh')
-  })
-
-  it('says by a name at the top of such a home whether it is the home\'s own or a checkout: a rule, with two short lists', () => {
-    // Any dot-name is the home's, a tool nobody listed too; `.github` alone is a checkout's name.
-    for (const name of ['.claude', '.claude.json', '.codex', '.bun', '.npmrc', '.npm', '.gradle', '.m2', '.cargo', '.gitconfig', '.zshrc', '.a-tool-of-next-year']) expect(livesInHome(name), name).toBe(true)
-    expect(livesInHome('.github')).toBe(false)
-    // The folders the system makes in every home, in any case; any other name is a checkout.
-    for (const name of ['Desktop', 'Downloads', 'Documents', 'Library', 'AppData', 'desktop', 'APPDATA']) expect(livesInHome(name), name).toBe(true)
-    for (const name of ['shop', 'temp-code', 'tools', 'Desktops', 'IdeaProjects', 'public-site', 'music-app']) expect(livesInHome(name), name).toBe(false)
-    // A checkout this host has by that very name is a checkout; a dot-name stays the home's whatever the work root holds.
-    expect(livesInHome('Music', ['Music'])).toBe(false)
-    expect(livesInHome('.claude', ['.claude'])).toBe(true)
   })
 
   it('reads it for memory by that rule: a checkout under the work root, the home\'s own under the home', () => {

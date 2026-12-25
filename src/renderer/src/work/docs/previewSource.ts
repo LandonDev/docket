@@ -166,7 +166,7 @@ const some = (n: number, one: string, many: string): string | null => (n > 0 ? (
  * the document. Each line says what happens to the thing. Only what is true
  * of today's writers is said. LibreOffice keeps linked replies in OpenDocument.
  * In Rich Text, it makes them separate comments and sets theme text colours
- * to their current RGB values (formats/previewLosses.live.test.ts).
+ * to their current RGB values.
  * An agent's suggestions stay out of the file until he accepts them.
  */
 export function docDrops(format: DocFormat, facts: DocFacts): string[] {

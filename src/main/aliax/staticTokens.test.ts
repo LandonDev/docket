@@ -87,19 +87,6 @@ function make(over: Partial<ConstructorParameters<typeof StaticTokens>[0]> = {})
 }
 
 describe('StaticTokens.convert', () => {
-  it('takes the refresh route first when this host holds the grant, and the row state clears on success', async () => {
-    seed('one', grantBlob())
-    const { tokens, deps } = make({
-      mintFromRefresh: vi.fn(async () => ({ ok: true as const, name: 'one', minted: { expiresAt: NOW + YEAR_S * 1000, scopes: ['user:profile', 'user:inference'], account: { uuid: 'u1', email: 'one@x.test' } } }))
-    })
-    const out = await tokens.convert('one')
-    expect(out).toMatchObject({ ok: true, name: 'one' })
-    expect(deps.mintFromRefresh).toHaveBeenCalledWith('one', expect.anything())
-    expect(deps.mintInWindow).not.toHaveBeenCalled()
-    expect(deps.syncAll).toHaveBeenCalledTimes(1)
-    expect(tokens.progress()).toBeNull()
-  })
-
   it('falls back to the stored claude.ai session in a hidden window, files the token and drops the grant', async () => {
     seed('one', grantBlob())
     const { tokens, deps, windows } = make()

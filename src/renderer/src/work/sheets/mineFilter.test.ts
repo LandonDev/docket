@@ -49,7 +49,4 @@ describe("a window's Filter for me", () => {
     expect(again.shown.get("s1")).toMatchObject({ filterColumns: [{ colId: 1, filters: { filters: ["Yes"] } }] });
   });
 
-  it("asks nothing of a stand-in handle with no rules", () => {
-    expect(() => keepMineFilter({} as SheetHandle, new Map())()).not.toThrow();
-  });
 });

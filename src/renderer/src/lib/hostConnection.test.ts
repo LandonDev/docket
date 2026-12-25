@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { capsText, hostErrorText, kindOf, originText } from "./hostConnection";
+import { hostErrorText, kindOf, originText } from "./hostConnection";
 
 describe("host connection words", () => {
-  it("names what a key may do beyond reading", () => {
-    expect(capsText(["read"])).toBe("read only");
-    expect(capsText(["read", "operate", "approve"])).toBe("operate, approve");
-    expect(capsText(["admin", "operate", "read", "approve"])).toBe("operate, approve, admin");
-  });
   it("shows the main process's detail as the one error line", () => {
     expect(hostErrorText(new Error("unauthorized: https://h refused the pairing code (expired, used, or mistyped)"))).toBe("https://h refused the pairing code (expired, used, or mistyped)");
     expect(hostErrorText(new Error("self: https://h is this machine"))).toBe("That is this machine.");

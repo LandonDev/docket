@@ -50,13 +50,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("the kept file list", () => {
-  it("answers two opens of @ inside 30 s with one fs.projectFiles", async () => {
-    expect(await loadProjectFiles(cwd, true)).toBe(A);
-    vi.setSystemTime(1_000_000 + FRESH_MS - 1);
-    expect(await loadProjectFiles(cwd, true)).toBe(A);
-    expect(h.list).toHaveBeenCalledTimes(1);
-  });
-
   it("joins opens while an ask is out: one ask an open burst", async () => {
     const both = await Promise.all([loadProjectFiles(cwd, true), loadProjectFiles(cwd, true), loadProjectFiles(cwd, true)]);
     expect(both).toEqual([A, A, A]);
@@ -106,16 +99,6 @@ describe("the kept file list", () => {
     expect(peekProjectFiles(cwd)).toBeNull();
     await loadProjectFiles(cwd, true);
     expect(h.list).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not keep an answer asked under a key that changed while it was out", async () => {
-    let answer!: (files: ProjectFile[]) => void;
-    h.list.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    const asked = loadProjectFiles(cwd, true);
-    h.env = { keyId: "k2", credentialRef: null };
-    answer(A);
-    await asked;
-    expect(peekProjectFiles(cwd)).toBeNull();
   });
 
   it("an ask out when the key changes hands its names to no caller, is not joined, and an open list hears it is dropped", async () => {

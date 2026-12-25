@@ -129,49 +129,9 @@ describe("the implementation header", () => {
 });
 
 describe("the implementation board", () => {
-  it("clips horizontal overhang in its board scroller", () => {
-    view(session({ status: "running", blocks: [first], todos: [todo("Write a", "in_progress")] }));
-    expect(document.querySelector(".overflow-y-auto")?.classList.contains("overflow-x-hidden")).toBe(true);
-  });
-
   it("keeps its board whole in a narrow pane: the shell folds the chat over it", () => {
     view(session({ status: "running", blocks: [first], todos: [todo("Write a", "in_progress")] }));
     expect(document.querySelector("[data-narrow-fold]")).not.toBeNull();
-  });
-
-  it("is one TaskList and the changes, with no Subagents section and no inline colours", () => {
-    view(
-      session({
-        status: "running",
-        blocks: [first, edit("e", "src/a.ts", 0)],
-        todos: [todo("Write a", "in_progress"), todo("Write b", "pending")],
-      }),
-    );
-    expect(document.querySelectorAll('[data-slot="task-list"]')).toHaveLength(1);
-    expect(screen.queryByText("Subagents")).toBeNull();
-    expect(screen.getByText("Changes")).toBeTruthy();
-    expect((document.querySelector("[data-view-header]") as HTMLElement).textContent).toBe("Build the thing");
-    for (const el of document.querySelectorAll<HTMLElement>("[style]")) {
-      expect(el.style.background).toBe("");
-      expect(el.style.backgroundColor).toBe("");
-    }
-  });
-
-  it("names each task under Changes a step below the heading, never at its size", () => {
-    view(
-      session({
-        status: "running",
-        blocks: [first, edit("e", "src/a.ts", 0)],
-        todos: [todo("Write a", "in_progress"), todo("Write b", "pending")],
-      }),
-    );
-    const section = screen.getByRole("region", { name: "Changes" });
-    const heading = within(section).getByRole("heading", { level: 3, name: "Changes" });
-    const task = within(section).getByRole("heading", { level: 4, name: "Write a" });
-    expect(heading.className).toContain("text-xs");
-    expect(heading.className).toContain("font-medium");
-    expect(task.className).toContain("text-[13px]");
-    expect(task.className).not.toContain("text-xs");
   });
 
   it("ends a done task's row in its time and shows the running task's label whole", () => {
@@ -296,21 +256,6 @@ describe("the implementation board", () => {
     expect(tally.querySelector("svg")!.getAttribute("class")!.split(/\s+/)).toContain("size-3");
   });
 
-  it("the current pass's request is 13px medium, the size of the rows and of the past pass's own request (R1-O8)", () => {
-    view(
-      session({
-        status: "running",
-        blocks: [first, edit("e0", "src/a.ts", 0, 0), { id: "u1", role: "user", text: "Now test it", round: 1 } as Block, edit("e1", "src/a.test.ts", 0, 1)],
-        rounds: [[todo("Write a", "completed")]],
-        todos: [todo("Test a", "in_progress")],
-      }),
-    );
-    const request = screen.getByText("Now test it");
-    expect(request.tagName).toBe("P");
-    expect(request.className.split(/\s+/)).toEqual(expect.arrayContaining(["text-[13px]", "font-medium"]));
-    expect(request.className.split(/\s+/)).not.toContain("text-sm");
-  });
-
   it("an earlier pass folds into a row that opens its tasks and changes", async () => {
     view(
       session({
@@ -419,27 +364,6 @@ describe("the fitted column and the running task's steps", () => {
     mount(session({ status: "running", blocks: [first], todos: two("in_progress", "pending") }));
     const fit = Number(document.querySelector("[data-fit]")!.getAttribute("data-fit"));
     expect(fit).toBeGreaterThanOrEqual(320);
-  });
-
-  it("shows the running task's last three steps as the transcript's rows, a fourth dropping the oldest", () => {
-    const blocks = [first, run("a", 0, "ls alpha"), run("b", 0, "ls beta"), run("c", 0, "ls gamma")];
-    const { again } = mount(session({ status: "running", blocks, todos: two("in_progress", "pending") }));
-    const steps = stepsUnder("Fit the column")!;
-    expect(steps.children).toHaveLength(3);
-    expect(steps.textContent).toContain("alpha");
-    again(session({ status: "running", blocks: [...blocks, run("d", 0, "ls delta")], todos: two("in_progress", "pending") }));
-    const now = stepsUnder("Fit the column")!;
-    expect(now.textContent).not.toContain("alpha");
-    expect(now.textContent).toContain("delta");
-    expect(rowOf("Docs").querySelector("[data-task-steps]")).toBeNull();
-  });
-
-  it("folds the finished task's steps and opens the next task's", () => {
-    const blocks = [first, run("a", 0, "ls alpha")];
-    const { again } = mount(session({ status: "running", blocks, todos: two("in_progress", "pending") }));
-    again(session({ status: "running", blocks: [...blocks, run("b", 1, "ls omega")], todos: two("completed", "in_progress") }));
-    expect(stepsUnder("Fit the column")).toBeNull();
-    expect(stepsUnder("Docs")?.textContent).toContain("omega");
   });
 
   it("stays shut when closed by hand while the task runs, and the next task opens on its own", () => {

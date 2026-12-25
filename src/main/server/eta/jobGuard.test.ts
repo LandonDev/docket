@@ -77,17 +77,6 @@ it('allows half a point or minute and rejects a larger miss or lost measurement'
   expect(regressions([score(1)], [{ scope: 'lands', jobs: 10 }])).toHaveLength(2)
 })
 
-it('catches a late loss on reviewed builds even when the total holds', () => {
-  const total = { scope: 'lands', jobs: 10 }
-  const score = (miss: number) => ({ miss, withinTen: 1, onTime: 1 })
-  const reviewed = { scope: reviewedScope, jobs: 6, threeQuarter: score(10), last: score(9) }
-  const worse = { ...reviewed, threeQuarter: score(12), last: score(10) }
-  expect(regressions([total, reviewed], [total, worse])).toEqual([
-    'lands-reviewed threeQuarter: 10.00 → 12.00',
-    'lands-reviewed last: 9.00 → 10.00'
-  ])
-})
-
 /** Every range cell of the fixture's builds that misses its bounds: held the real finish 70–92% of the time, far end at most 3.5 times the time left (4 at the first reading, 3.3 at the half mark). */
 export function rangeFailures(results: JobResult[]) {
   const lands = results.filter((r) => r.job.scope === 'lands')

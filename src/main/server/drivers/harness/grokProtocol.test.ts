@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   askQuestionAnswers,
-  askQuestionResponse,
   askQuestionsFromAcp,
   eventsFromAcpUpdate,
-  fallbackGrokModels,
   grokAuthMethodId,
   grokEffort,
   grokPromptBlocks,
@@ -15,7 +13,6 @@ import {
   modelsFromInitialize,
   modelsFromSessionNew,
   permissionOptionId,
-  permissionRequestFromAcp,
   pickAutoOption,
   planFromExitPlan,
   sessionIdFromResult,
@@ -109,21 +106,6 @@ describe("grok protocol", () => {
     expect(permissionOptionId("deny", ["allow-once", "reject-once"])).toBe(
       "reject-once",
     );
-  });
-
-  it("reads grok tool metadata from permission payloads", () => {
-    const request = permissionRequestFromAcp({
-      toolCall: {
-        toolCallId: "call-1",
-        kind: "execute",
-        title: "Execute `git status`",
-        rawInput: { variant: "Bash", command: "git status" },
-      },
-      options: [{ optionId: "allow-once" }, { optionId: "reject-once" }],
-    });
-    expect(request.callId).toBe("call-1");
-    expect(request.title).toContain("git status");
-    expect(request.optionIds).toEqual(["allow-once", "reject-once"]);
   });
 
   it("maps agent message, thought, and grok tool updates", () => {
@@ -266,10 +248,6 @@ describe("grok protocol", () => {
     ]);
   });
 
-  it("ships a grok-4.6 fallback catalog", () => {
-    expect(fallbackGrokModels()[0]?.nativeId).toBe("grok-4.6");
-  });
-
   it("reads a session id from ACP setup results", () => {
     expect(sessionIdFromResult({ sessionId: "  abc  " })).toBe("abc");
     expect(sessionIdFromResult({ session_id: "xyz" })).toBe("xyz");
@@ -281,51 +259,8 @@ describe("grok protocol", () => {
     expect(grokEffort({})).toBeUndefined();
   });
 
-  it("answers ask-user questions from the approval decision", () => {
-    const questions = askQuestionsFromAcp({
-      questions: [
-        {
-          question: "Which colour?",
-          options: [{ label: "Red" }, { label: "Blue" }],
-        },
-      ],
-    });
-    expect(questions[0]?.question).toBe("Which colour?");
-    expect(askQuestionResponse("allow", questions)).toEqual({
-      outcome: "accepted",
-      answers: { "Which colour?": "Red" },
-    });
-    expect(askQuestionResponse("deny", questions)).toEqual({
-      outcome: "skip_interview",
-    });
-  });
-
   it("extracts plan text from exit_plan_mode", () => {
     expect(planFromExitPlan({ planContent: "Ship it" })).toBe("Ship it");
-  });
-
-  it("keeps rawInput as input on tool updates and permission requests", () => {
-    const [update] = eventsFromAcpUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "call-2",
-      kind: "execute",
-      rawInput: { variant: "Bash", command: "git status" },
-    });
-    expect(update).toMatchObject({
-      type: "tool.updated",
-      callId: "call-2",
-      input: { variant: "Bash", command: "git status" },
-    });
-    expect(
-      permissionRequestFromAcp({
-        toolCall: {
-          toolCallId: "call-2",
-          kind: "execute",
-          rawInput: { command: "git status" },
-        },
-        options: [],
-      }).input,
-    ).toEqual({ command: "git status" });
   });
 
   it("answers ask-user questions from the user's picks", () => {

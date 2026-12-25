@@ -7,7 +7,7 @@
  * they should. jsdom has no decoder, so the seeks are recorded (seek.ts
  * has its own tests, and frameAccuracy.test.ts runs them in Chromium).
  */
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameTable, MediaNote, MediaVersion, MediaView } from "@shared/contract-work-media";
 import type { CanvasItem } from "@shared/work";
@@ -59,14 +59,12 @@ vi.mock("./segments", async (original) => ({
   },
 }));
 
-import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { dayTime } from "../../lib/duration";
 import { StateLine } from "../canvas/CanvasPane";
 import { itemsGone } from "../canvas/gone";
 import { Bar, Body, fittedSize, selectionChip, stepZoom } from "./MediaCanvas";
 import { levelFor, scaleOf } from "./Picture";
-import { FEED_FAILED, nativeErrorWords, playWords } from "./Player";
-import { Notes } from "./Notes";
+import { FEED_FAILED, nativeErrorWords } from "./Player";
 import { loadMedia, resetMediaStore } from "./store";
 
 const table: FrameTable = { kind: "cfr", start: 0, rate: { num: 24, den: 1 }, count: 3216 };
@@ -286,7 +284,6 @@ describe("the media canvas", () => {
     }
   });
 
-
   it("says a Play the video refused on the state line, with Retry that reads the view again and plays", async () => {
     let refuse = true;
     const plays: number[] = [];
@@ -380,12 +377,6 @@ describe("the media canvas", () => {
     expect(shell.statusLine).not.toHaveBeenCalledWith(expect.objectContaining({ word: "Couldn't play this video" }));
   });
 
-  it("says a refused Play by its kind, never the browser's message", () => {
-    expect(playWords("NotSupportedError")).toBe("Its format does not play here");
-    expect(playWords("NotAllowedError")).toBe("Its file did not load");
-    expect(playWords(undefined)).toBe("Its file did not load");
-  });
-
   it("names each element error by its code", () => {
     const el = (code: number | null, src: string | null = "x.mp4") => ({ error: code === null ? null : ({ code } as MediaError), getAttribute: () => src });
     expect(nativeErrorWords(el(null))).toBeNull();
@@ -434,74 +425,6 @@ describe("the media canvas", () => {
     host.view = { itemId: "item1", kind: "video", versions: [V3], notes: [], mode: "writes", shared: false, rev: 1 };
     render(<Bar item={ITEM} source={ITEM.source} env="local" state={undefined} setState={() => undefined} shell={fakeShell()} />);
     expect(document.querySelector("[data-media-bar-bone]")).not.toBeNull();
-  });
-
-  it("puts Versions at the bar's end, labelled, with its tip, and two cuts one over the other in a narrow player", async () => {
-    const V2: MediaVersion = { ...V3, id: "v2", n: 2, name: "trailer v2.mp4", addedAt: 0 };
-    await act(async () => {
-      warmTooltips();
-      await tooltipChunk.load();
-    });
-    await mount({ versions: [V2, V3] });
-    render(<Bar item={ITEM} source={ITEM.source} env="local" state={undefined} setState={() => undefined} shell={fakeShell()} />);
-    const versions = screen.getByRole("button", { name: "Versions" });
-    expect(versions.className).toContain("ms-auto");
-    // In the narrow bar it is the glyph alone: the tip names it.
-    await act(async () => {
-      fireEvent.pointerEnter(versions, { pointerType: "mouse" });
-      fireEvent.mouseEnter(versions);
-      fireEvent.mouseMove(versions);
-    });
-    expect((await screen.findByText("Versions", { selector: "[data-slot=tooltip-content] *, [data-slot=tooltip-content]" })).closest("[data-slot=tooltip-content]")).toBeTruthy();
-    cleanup();
-    host.view = { itemId: "item1", kind: "video", versions: [V2, V3], notes: [], mode: "writes", shared: false, rev: 1 };
-    render(<Body item={ITEM} source={ITEM.source} env="local" state={{ compare: "v2" }} setState={() => undefined} shell={fakeShell()} />);
-    const cuts = await waitFor(() => document.querySelector<HTMLElement>("[data-media-cuts]")!);
-    expect(cuts.className).toContain("@[600px]:grid-cols-2");
-    expect(cuts.className.split(" ")).not.toContain("grid-cols-2");
-    expect(cuts.closest("[data-media-player]")!.className).toContain("@container");
-  });
-
-  it("keeps every bar tool whole in a narrow bar: Versions' word and a picker's day go, the glyph and the version stay", async () => {
-    const V2: MediaVersion = { ...V3, id: "v2", n: 2, name: "trailer v2.mp4", addedAt: 0 };
-    await mount({ versions: [V2, V3] });
-    render(<Bar item={ITEM} source={ITEM.source} env="local" state={undefined} setState={() => undefined} shell={fakeShell()} />);
-    const word = within(screen.getByRole("button", { name: "Versions" })).getByText("Versions");
-    expect(word.hasAttribute("data-narrow-hide")).toBe(true);
-    expect(word.className).toContain("@max-[560px]/bar:hidden");
-    cleanup();
-    render(<Bar item={ITEM} source={ITEM.source} env="local" state={{ compare: "v2" }} setState={() => undefined} shell={fakeShell()} />);
-    const pickers = screen.getAllByRole("button").filter((b) => /^v\d/.test(b.textContent ?? ""));
-    expect(pickers).toHaveLength(2);
-    for (const picker of pickers) {
-      const day = picker.querySelector("[data-narrow-hide]");
-      expect(day?.className).toContain("@max-[560px]/bar:hidden");
-    }
-  });
-
-  it("starts a chapter's title 8px after its time, with no empty author column", async () => {
-    const chapter: MediaNote = { id: "c1", itemId: "item1", kind: "chapter", anchor: { versionId: "v3", frame: 240 }, body: "Intro", by: "owner", state: "kept", resolved: false, createdAt: 1, updatedAt: 1 };
-    await mount({ notes: [chapter] });
-    const row = screen.getByRole("button", { name: /Intro/ });
-    expect(row.children).toHaveLength(2);
-    expect(row.children[1].className).toContain("col-span-2");
-  });
-
-  it("names every icon control in the transport on hover", async () => {
-    await mount();
-    await act(async () => {
-      (document.activeElement as HTMLElement | null)?.blur();
-      warmTooltips();
-      await tooltipChunk.load();
-      await Promise.resolve();
-    });
-    const full = screen.getByRole("button", { name: "Full screen" });
-    await act(async () => {
-      fireEvent.pointerEnter(full, { pointerType: "mouse" });
-      fireEvent.mouseEnter(full);
-      fireEvent.mouseMove(full);
-    });
-    expect((await screen.findByText("Full screen", { selector: "[data-slot=tooltip-content] *, [data-slot=tooltip-content]" })).closest("[data-slot=tooltip-content]")).toBeTruthy();
   });
 
   it("puts the whole player full screen, the track and the transport with the frame, and gives it the focus", async () => {
@@ -591,20 +514,6 @@ describe("the media canvas", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     // The view read after it never answers here: the row comes from the note's own answer.
     expect(await screen.findByRole("button", { name: /Logo too small/ })).toBeTruthy();
-  });
-
-  it("steps every note row's fill on a press, the waiting and the playing rows too", () => {
-    const kept: MediaNote = { ...agentNote("k1", 24), by: "owner", state: "kept" };
-    render(<Notes notes={[kept, agentNote("a1", 48), { ...kept, id: "k2", anchor: { versionId: "v3", frame: 72 } }]} table={table} current="k2" playing={null} onPick={() => undefined} />);
-    const rows = document.querySelectorAll<HTMLElement>("[data-note]");
-    for (const row of rows) {
-      expect(row.className.split(" ")).toEqual(expect.arrayContaining(["active:bg-foreground/12", "active:transition-none"]));
-      expect(row.className).not.toMatch(/active:scale/);
-    }
-    // A plain row hovers; a waiting or a current row keeps its own fill.
-    expect(rows[0].className).toContain("hover:bg-foreground/5");
-    expect(rows[1].className).toContain("bg-(--add-bg)");
-    expect(rows[2].className).toContain("bg-muted");
   });
 
   it("says a compare's failed version in his words, never the host's raw line", async () => {

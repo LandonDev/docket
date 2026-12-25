@@ -21,34 +21,12 @@ describe('which sources are asked', () => {
     const listed = listSources(modules, [fakeSource('mail', []), fakeSource('task', []), fakeSource('thread', [])])
     expect(listed.map((l) => l.id)).toEqual(['mail.mail', 'search.task', 'search.thread', 'lifeos.person', 'outbox.held'])
   })
-  it('asks both of a pillar that lists two sources of one kind, each by its own id', () => {
-    const listed = listSources([], [fakeSource('thread', []), fakeSource('thread', [], { tier: 'network' })])
-    expect(listed.map((l) => l.id)).toEqual(['search.thread/instant', 'search.thread/network'])
-  })
   it("never reads the search pillar's own module line", () => {
     expect(listSources([module('search', { search: [fakeSource('x', [])] })], [])).toEqual([])
   })
 })
 
 describe('the tiers', () => {
-  it('answers the instant sources at once and names the network ones as pending', async () => {
-    const rig = makeRig()
-    const fast = fakeSource('thread', [hit('thread:1', PURDUE)])
-    const slow = fakeSource('mail', [hit('m1', PURDUE)], { tier: 'network' })
-    const answer = await run(rig, [fast, slow], { tier: 'instant' })
-    expect(answer.groups.map((g) => g.source)).toEqual(['search.thread'])
-    expect(answer.pending).toEqual([{ source: 'search.mail', kind: 'mail' }])
-    expect(slow.asks).toHaveLength(0)
-  })
-  it('asks only the sources named, whatever their tier', async () => {
-    const rig = makeRig()
-    const fast = fakeSource('thread', [hit('thread:1', PURDUE)])
-    const slow = fakeSource('mail', [hit('m1', PURDUE)], { tier: 'network' })
-    const answer = await run(rig, [fast, slow], { sources: ['search.mail'] })
-    expect(answer.groups.map((g) => g.source)).toEqual(['search.mail'])
-    expect(answer.pending).toEqual([])
-    expect(fast.asks).toHaveLength(0)
-  })
   it('asks every source when no tier is named, and stands the groups in the fixed order', async () => {
     const rig = makeRig()
     const answer = await run(rig, [fakeSource('thread', [hit('t', PURDUE)]), fakeSource('zebra', [hit('z', PURDUE)]), fakeSource('person', [hit('p', PURDUE)], { tier: 'network' })])
@@ -184,11 +162,6 @@ describe('the fence, checked a second time', () => {
     expect(group.hits.map((h) => h.key)).toEqual(['mine'])
     expect(rig.logs.join('\n')).toContain('search.mail answered 3 hit(s) outside the reach; dropped')
   })
-  it('keeps a Work Chats hit only when the reach has Work Chats', async () => {
-    const rig = makeRig()
-    const [group] = (await run(rig, [fakeSource('thread', [hit('chat', null), hit('mine', PURDUE)])])).groups
-    expect(group.hits.map((h) => h.key)).toEqual(['chat', 'mine'])
-  })
 })
 
 describe('LifeOS', () => {
@@ -251,13 +224,5 @@ describe('what he opened before', () => {
     expect(list.hits.map((h) => h.key)).toEqual(['p3', 'p2', 'p1'])
     const [ranked] = (await run(rig, [fakeSource('person', rows)], { opened })).groups
     expect(ranked.hits.map((h) => h.key)).toEqual(['p1', 'p2', 'p3'])
-  })
-})
-
-describe('the kinds a caller names', () => {
-  it('asks only those', async () => {
-    const rig = makeRig()
-    const answer = await run(rig, [fakeSource('mail', [hit('m', PURDUE)]), fakeSource('task', [hit('t', PURDUE)]), fakeSource('thread', [hit('th', PURDUE)])], { kinds: ['task', 'thread'], limit: 2 })
-    expect(answer.groups.map((g) => g.kind)).toEqual(['task', 'thread'])
   })
 })

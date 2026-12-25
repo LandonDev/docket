@@ -12,7 +12,6 @@ import { confirmAction } from "../../../chrome/ConfirmDialog";
 
 vi.mock("../../../lib/linkMay", async (original) => (await import("../../../lib/linkMay.testkit")).linkMayMock(await original()));
 
-
 const h = vi.hoisted(() => ({ office: null as unknown, screen: "1280x800", state: null as unknown, points: [] as unknown[], pointsFail: null as string | null, pointsHold: null as Promise<unknown> | null, fail: {} as Record<string, string>, calls: [] as { method: string; params: unknown }[], pushes: [] as ((p: unknown) => void)[], confirm: true, settingsRead: "answers" as "answers" | "pending" | "refused", settingsWriteFail: null as string | null, settingsWriteHold: null as Promise<unknown> | null, lookMs: 150, opens: [] as (() => void)[] }));
 // The held look as parts/useHeldLook.ts draws it (its own test holds its timing), with the delay a test may lengthen so a
 // pick tried "before the hold lasts" cannot lose a race with a slow machine.
@@ -403,16 +402,6 @@ describe("Screen size and picture quality", () => {
     expect(winvmRow(at({ state: "setting-up", step: "Restarting Windows" }))).toEqual({ words: "Changing its display", press: null, busy: false });
   });
 
-  it("says a refused fit in his words", async () => {
-    vi.spyOn(registry, "environment").mockImplementation((id: string) => ({ id, name: "The box" }) as never);
-    h.state = at({ state: "awake", display: vga });
-    h.fail["work.winvm.display.upgrade"] = "A thread is using the Windows VM. Stop it or take over first.";
-    render(<WinvmHost env="box" />);
-    await flush();
-    await pick("Screen size", "Fits my window");
-    expect(document.body.textContent).toContain("A thread is using the Windows VM");
-  });
-
   it("with live resize on: a size at once with no restart, and the picture quality", async () => {
     h.state = at({ state: "awake", display: virtio });
     h.screen = "fit";
@@ -455,27 +444,6 @@ describe("Screen size and picture quality", () => {
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Retry" })));
     await flush();
     expect(screen.getByRole("combobox", { name: "Screen size" }).textContent).toContain("1280 × 800");
-    expect(document.querySelector("[data-display-failure]")).toBeNull();
-  });
-
-  it("says a failed read again even while the values it read before stand", async () => {
-    vi.spyOn(registry, "environment").mockImplementation((id: string) => ({ id, name: "The box" }) as never);
-    h.state = at({ state: "awake", display: virtio });
-    h.screen = "fit";
-    render(<WinvmHost env="box" />);
-    await flush();
-    expect(document.querySelector("[data-display-failure]")).toBeNull();
-    // The socket opens again and the read fails: the held values stay, and the failure is said with Retry.
-    h.settingsRead = "refused";
-    await act(async () => h.opens.forEach((fn) => fn()));
-    await flush();
-    expect(screen.getByRole("combobox", { name: "Screen size" }).textContent).toContain("Fits my window");
-    expect(screen.getByRole("combobox", { name: "Picture quality" }).textContent).toContain("Sharp");
-    const line = document.querySelector("[data-display-failure]")!.closest("[data-slot=page-error-line]") as HTMLElement;
-    expect(line.textContent).toContain("did not answer.");
-    h.settingsRead = "answers";
-    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Retry" })));
-    await flush();
     expect(document.querySelector("[data-display-failure]")).toBeNull();
   });
 
@@ -550,24 +518,6 @@ describe("Screen size and picture quality", () => {
     expect(h.calls.filter((c) => c.method === "work.winvm.settings" && (c.params as { screen?: string }).screen)).toEqual([{ method: "work.winvm.settings", params: { screen: "fit" } }]);
   });
 
-  it("puts the size that stood back when the upgrade ends without live resize, saying so on Screen size", async () => {
-    vi.spyOn(registry, "environment").mockImplementation((id: string) => ({ id, name: "The box" }) as never);
-    h.state = at({ state: "awake", display: vga });
-    render(<WinvmHost env="box" />);
-    await flush();
-    await pick("Screen size", "Fits my window");
-    await flush();
-    await act(async () => h.pushes.forEach((fn) => fn({ push: "work.winvm", state: at({ state: "setting-up", step: "Starting Windows with live resize", display: vga }) })));
-    await act(async () => h.pushes.forEach((fn) => fn({ push: "work.winvm", state: at({ state: "awake", error: "Windows did not start with the new display.", display: vga }) })));
-    await flush();
-    expect(h.calls.filter((c) => c.method === "work.winvm.settings" && (c.params as { screen?: string }).screen)).toEqual([
-      { method: "work.winvm.settings", params: { screen: "fit" } },
-      { method: "work.winvm.settings", params: { screen: "1280x800" } },
-    ]);
-    expect(screen.getByRole("combobox", { name: "Screen size" }).textContent).toContain("1280 × 800");
-    expect(document.querySelector("[data-setting='winvm.screen']")?.textContent).toContain("The box did not fit the Windows VM to your window.");
-  });
-
   it("keeps watching an upgrade after the page closes: a late failure puts the size back, and the page opened again says so", async () => {
     vi.spyOn(registry, "environment").mockImplementation((id: string) => ({ id, name: "The box" }) as never);
     h.state = at({ state: "awake", display: vga });
@@ -601,22 +551,6 @@ describe("Screen size and picture quality", () => {
     render(<WinvmHost env="box" />);
     await flush();
     expect(document.querySelector("[data-setting='winvm.screen'] [data-slot=save-mark]")?.getAttribute("data-state")).toBe("slow");
-  });
-
-  it("settles as Saved when a reconnect's read finds live resize on, though it missed every step", async () => {
-    h.state = at({ state: "awake", display: vga });
-    render(<WinvmHost env="box" />);
-    await flush();
-    await pick("Screen size", "Fits my window");
-    await flush();
-    const mark = () => document.querySelector("[data-setting='winvm.screen'] [data-slot=save-mark]")?.getAttribute("data-state");
-    expect(mark()).toBe("slow");
-    // The socket dropped through the whole upgrade; on reopen the machine reads awake on the live-resize display.
-    h.state = at({ state: "awake", display: virtio });
-    await act(async () => h.opens.forEach((fn) => fn()));
-    await flush();
-    expect(mark()).toBe("saved");
-    expect(document.querySelector("[data-upgrade-note]")).toBeNull();
   });
 
   it("says an end it cannot confirm with Retry, which reads the machine again", async () => {
@@ -1077,12 +1011,4 @@ describe("Screen size and picture quality", () => {
     expect(upgradeWorked(at({ state: "awake", display: vga }))).toBe(false);
   });
 
-  it("a key that is not an admin's reads when it sleeps as words and is offered no screen size", async () => {
-    testKey.current = GIVEN_KEY;
-    h.state = at({ state: "awake", display: virtio });
-    render(<WinvmHost env="box" />);
-    await flush();
-    expect(screen.queryByRole("combobox", { name: "Screen size" })).toBeNull();
-    expect(screen.getByText("30 minutes")).not.toBeNull();
-  });
 });

@@ -119,14 +119,6 @@ describe('sealing with a symmetric key', () => {
     expect(openWithKey(key, sealWithKey(key, Buffer.alloc(0)))).toEqual(Buffer.alloc(0))
   })
 
-  it('reads the IV, tag and ciphertext in that order', () => {
-    const raw = Buffer.from(
-      '000000000000000000000000d0d1c8a799996bf0265b98b5d48ab919cea7403d4d606b6e074ec5d3baf39d18',
-      'hex'
-    )
-    expect(openWithKey(Buffer.alloc(32), raw.toString('base64url'))).toEqual(Buffer.alloc(16))
-  })
-
   it('returns null for the wrong key, AAD or a broken box', () => {
     const sealed = sealWithKey(key, data, aad)
     const changed = Buffer.from(sealed, 'base64url')

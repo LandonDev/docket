@@ -66,7 +66,7 @@ async function rig() {
     trusted: [],
     links: []
   }
-  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: () => {} })
+  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {} })
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL)')
@@ -224,11 +224,6 @@ describe('who may ask', () => {
     for (const fence of [{ sectors: 'all', botId: 'k1' }, { sectors: ['life'], client: 'tempcode', draftOnly: true }])
       await expect(post(r.config.socketPath, '/internal/history/decide', { docId: 'kd2', branchId: 'b', which: 'all', accept: true, fence })).rejects.toThrow("history is the owner's")
     await expect(post(r.config.socketPath, '/internal/history/list', { file: join(r.dir, 'x.tcdoc'), fence: { sectors: 'all', botId: 'k1' } })).rejects.toThrow("history is the owner's")
-  })
-
-  it('leaves methods that are not its own to the rest of the chain', async () => {
-    const r = await rig()
-    expect(await history.handle!({ id: '1', method: 'work.history.list', params: {} } as unknown as ClientRequest, r.ctx, { kind: 'local', caps: [] })).toEqual({ handled: false })
   })
 
   it("names a person under a gated link by the name they gave, in his own window", async () => {

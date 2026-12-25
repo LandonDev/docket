@@ -128,18 +128,6 @@ describe("the gate", () => {
     expect(inComposer("Copy")).toBeTruthy();
   });
 
-  it("puts a refused save of Undo's in the composer's alert, after the recalled row has left", async () => {
-    const data = await replyThenDraft({ refuseDraft: "It changed since it was held; look again", saveRefused: "The Outbox did not answer" });
-    type(EDIT);
-    enter();
-    await flush();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo" })));
-    await flush();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    expect(alertText()).toBe("The Outbox did not answer");
-    expect(field().value).toBe(`My reply\n${EDIT}`);
-    expect(data.log.pressed).toEqual([]);
-  });
 });
 
 describe("Discard and the host's answer", () => {

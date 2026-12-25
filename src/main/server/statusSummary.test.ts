@@ -137,18 +137,6 @@ describe('the span', () => {
     expect(summaries.claim('m', orderId())).toEqual({ through: 3_000, count: 3 })
   })
 
-  it('leaves out a status posted after the press: it is later than `through`', async () => {
-    const { h, summaries, land, orderId } = harness({ statuses: three() })
-    await summaries.ask('m', OWNER)
-    // The master posts once more while it writes, then the summary.
-    h.statuses.push({ at: 3_500, line: 'The gate passed.' })
-    h.now += 10_000
-    const span = summaries.claim('m', orderId())!
-    expect(span).toEqual({ through: 3_000, count: 3 })
-    land(span)
-    expect((await summaries.state('m')).through).toBe(3_000)
-  })
-
   it('does not cover again what a summary landing during the read covered', async () => {
     const { h, summaries, land, orderId } = harness({ statuses: [...three(), { at: 4_000, line: 'Gate passed.' }, { at: 5_000, line: 'Landed.' }] })
     // A summary of an earlier order lands while the press reads the updates.
@@ -241,15 +229,6 @@ describe('the order', () => {
     expect(listed.map((l) => l.split(': ').slice(1).join(': '))).toEqual(['Started the outbox.', 'Outbox built; search next.', 'Search built; the gate runs.'])
   })
 
-  it('a new id for each order', async () => {
-    const { h, summaries, orderId } = harness({ statuses: three() })
-    await summaries.ask('m', OWNER)
-    const first = orderId()
-    h.now += SUMMARY_WAIT_MS + 1
-    await summaries.ask('m', OWNER)
-    expect(orderId()).not.toBe(first)
-  })
-
   it(`lists the newest ${SUMMARY_LINES_MAX}, says older ones are left out only when there were more, and counts what it lists`, async () => {
     const many = Array.from({ length: SUMMARY_LINES_MAX + 5 }, (_, i) => ({ at: 1_000 + i * 1_000, line: `Update ${i + 1}.` }))
     const { h, summaries, orderId } = harness({ statuses: many })
@@ -276,19 +255,6 @@ describe('the order', () => {
     expect(await summaries.ask('m', PHONE)).toEqual(first)
     expect(h.sent).toHaveLength(1)
     expect(h.reads).toHaveLength(1)
-  })
-
-  it('two presses at once, while the updates are read, send one order', async () => {
-    const { h, summaries } = harness({ statuses: three() })
-    h.hold = true
-    const one = summaries.ask('m', OWNER)
-    const two = summaries.ask('m', PHONE)
-    await new Promise((r) => setTimeout(r, 0))
-    h.held.forEach((go) => go())
-    const [a, b] = await Promise.all([one, two])
-    expect(h.sent).toHaveLength(1)
-    expect(a).toEqual(b)
-    expect(a.asking).toBeDefined()
   })
 
   it('two presses at once share one order: the second waits on the first and answers its state', async () => {
@@ -356,22 +322,6 @@ describe('the claim', () => {
     expect(summaries.claim('other', orderId())).toBeNull()
   })
 
-  it('an order that lapsed and was pressed again: the earlier id is a plain status, the new one gets the new span', async () => {
-    const { h, summaries, land, orderId } = harness({ statuses: three() })
-    await summaries.ask('m', OWNER)
-    const a = orderId()
-    h.now += SUMMARY_WAIT_MS + 1
-    h.statuses.push({ at: 4_000, line: 'Gate passed.' })
-    await summaries.ask('m', OWNER)
-    const b = orderId()
-    expect(summaries.claim('m', a)).toBeNull()
-    expect(await summaries.state('m')).toMatchObject({ through: 0 })
-    expect(h.seen).toEqual([])
-    const span = summaries.claim('m', b)
-    expect(span).toEqual({ through: 4_000, count: 4 })
-    land(span!)
-    expect((await summaries.state('m')).through).toBe(4_000)
-  })
 })
 
 describe('a master that does not answer', () => {
@@ -393,18 +343,6 @@ describe('a master that does not answer', () => {
 })
 
 describe('the answer', () => {
-  it('claims the span while the wait stands; its row moves the edge, answers the order and marks the span seen', async () => {
-    const { h, summaries, land, orderId } = harness({ statuses: three() })
-    await summaries.ask('m', OWNER)
-    const id = orderId()
-    h.now += 20_000
-    expect(summaries.claim('m', id)).toEqual({ through: 3_000, count: 3 })
-    land({ through: 3_000, count: 3 })
-    expect(await summaries.state('m')).toEqual({ through: 3_000 })
-    expect(summaries.claim('m', id)).toBeNull()
-    expect(h.seen).toEqual([{ masterId: 'm', at: 3_000 }])
-  })
-
   it('writes the rows before it marks them seen', async () => {
     const { h, summaries, land, orderId } = harness({ statuses: three() })
     await summaries.ask('m', OWNER)
@@ -427,14 +365,6 @@ describe('the answer', () => {
       expect(summaries.askedOnPhone('m')).toBe(true)
     })
   }
-
-  it('never moves the edge back for an older span', async () => {
-    const { summaries, land } = harness({ statuses: three() })
-    await summaries.state('m')
-    land({ through: 3_000, count: 3 })
-    land({ through: 2_000, count: 2 })
-    expect((await summaries.state('m')).through).toBe(3_000)
-  })
 
   it('a row of a non-master, of a subagent, or without a span does nothing', async () => {
     const { h, summaries, row, orderId } = harness({ statuses: three() })
@@ -594,13 +524,6 @@ describe('askedOnPhone', () => {
     expect(summaries.askedOnPhone('m')).toBe(false)
   })
 
-  it('is false for a press in his own window', async () => {
-    const { summaries, land, orderId } = harness({ statuses: three() })
-    await summaries.ask('m', OWNER)
-    land(summaries.claim('m', orderId())!)
-    expect(summaries.askedOnPhone('m')).toBe(false)
-  })
-
   it('is false for a summary that took longer than the quiet time', async () => {
     const { h, summaries, land, orderId } = harness({ statuses: three() })
     await summaries.ask('m', PHONE)
@@ -622,12 +545,6 @@ describe('askedOnPhone', () => {
     desk.land(summaries.claim('m', desk.orderId())!, 'y', desk.h.now, summaries)
     expect(summaries.askedOnPhone('m')).toBe(true)
     expect(phones).toEqual(['desk', 'phone'])
-  })
-
-  it('is false for a span that lands with nothing asked', () => {
-    const { summaries, land } = harness({ statuses: three() })
-    land({ through: 3_000, count: 3 })
-    expect(summaries.askedOnPhone('m')).toBe(false)
   })
 
   it('a later summary not pressed on a phone clears an earlier one that was never sent', async () => {

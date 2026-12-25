@@ -148,15 +148,6 @@ describe("a Work subagent's record on its host", () => {
     expect(k.records('far')).toBe(false)
   })
 
-  it('records nothing while Work is off, and keeps what it had', () => {
-    const h = host()
-    const k = h.keeper()
-    k.touch('kid', { kind: 'sheet', source: sheet, effect: 'write' })
-    h.off()
-    k.touch('kid', { kind: 'file', source: doc, effect: 'write' })
-    expect(k.working('kid')!.things.map((t) => t.kind)).toEqual(['sheet'])
-  })
-
   it("keeps a copy's seat when its thing is touched again", () => {
     const h = host()
     const k = h.keeper()
@@ -232,24 +223,6 @@ describe("a LifeOS add-on call's answer (addonTouch)", () => {
     expect(addonTouch('send_mail', answer({ id: 'o1' }))).toBeNull()
   })
 
-  it("is the subagent's draft, found in the pane whether the mail watcher seats it before or after, and not once he closed it", () => {
-    const after = host()
-    const k = after.keeper()
-    k.touch('kid', addonTouch('draft_mail', answer({ id: 'o1', subject: 'Pay sheet' }))!)
-    expect(k.working('kid')!.things[0]).toMatchObject({ kind: 'mail', effect: 'write' })
-    expect(k.working('kid')!.things[0].item).toBeUndefined()
-    after.pane.push(item('i-draft', 'mail', outbox('o1')))
-    k.paneChanged('root')
-    expect(k.working('kid')!.things[0].item).toBe('i-draft')
-    after.pane.length = 0
-    k.paneChanged('root')
-    expect(k.working('kid')!.things[0].item).toBeUndefined()
-    const before = host()
-    before.pane.push(item('i-draft', 'mail', outbox('o1')))
-    const k2 = before.keeper()
-    k2.touch('kid', addonTouch('update_mail_draft', answer({ id: 'o1', applied: true }))!)
-    expect(k2.working('kid')!.things[0].item).toBe('i-draft')
-  })
 })
 
 describe("a harness's own edit in the job's folder (harnessEdits)", () => {

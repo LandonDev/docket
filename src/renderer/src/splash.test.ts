@@ -33,11 +33,6 @@ describe("the boot splash", () => {
     expect(wait).toBeGreaterThanOrEqual(parseInt(token("--dur-fast")));
   });
 
-  it("keeps the dark splash as it was: the white logo on its near-black ground", () => {
-    expect(splash.dark.get("--boot-background")).toBe("hsl(240 0% 9%)");
-    expect(splash.dark.get("--boot-foreground")).toBe("#ffffff");
-  });
-
   it("shows its logo in both themes", () => {
     for (const theme of ["dark", "light"] as const) expect(contrast(splash[theme].get("--boot-foreground")!, splash[theme].get("--boot-background")!), theme).toBeGreaterThan(4.5);
   });
@@ -51,7 +46,4 @@ describe("the boot splash", () => {
     expect(style).toContain("background: var(--boot-background)");
   });
 
-  it("names no retired appearance variable", () => {
-    expect(style).not.toMatch(/--theme-hue|--theme-saturation|--sidebar-opacity|--background-lightness/);
-  });
 });

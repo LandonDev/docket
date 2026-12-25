@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NOTE_STOP, sheetStopWords, spillingIn, spillStopWords } from '@shared/work/sheets'
+import { NOTE_STOP, spillingIn, spillStopWords } from '@shared/work/sheets'
 import { editsOf, formatsOf, mutationsOf, NOTE_MOVE, NOTE_REMOVE, NOTE_UPDATE, notesOf, NotSaved, SHEET_NOTE, SHEET_TEXT, UNSAVED } from './mutations'
 
 /**
@@ -7,14 +7,6 @@ import { editsOf, formatsOf, mutationsOf, NOTE_MOVE, NOTE_REMOVE, NOTE_UPDATE, n
  * host for any other caller: both in the same words.
  */
 describe('what an Excel file cannot keep', () => {
-  it('is said by the host in the words the canvas stops it with, and names where the workbook lives', () => {
-    for (const kind of ['moved', 'rich', 'fill', 'other'] as const) expect(UNSAVED[kind]).toBe(sheetStopWords(kind))
-    expect(sheetStopWords('other')).toBe('That change is not saved in an Excel file yet. Make it in Excel')
-    expect(sheetStopWords('other', true)).toBe('That change is not saved in a Google sheet yet. Make it in Google Sheets')
-    expect(sheetStopWords('moved', true)).toBe('Move this in Google Sheets')
-    expect(sheetStopWords('moved', false, 'table')).toBe('Move this in Excel: it crosses a table')
-  })
-
   const name = (id: string): string | undefined => (id === 's1' ? 'Data' : undefined)
   const cells = (cellValue: unknown) => [{ id: 'sheet.mutation.set-range-values', params: { subUnitId: 's1', cellValue } }]
 

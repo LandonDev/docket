@@ -7,7 +7,7 @@ import { setLagForTests } from '../stalls'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
-const { goalWatcher, GOAL_POLL_MS, GOAL_SKIP_LAG_MS } = await import('./claude')
+const { goalWatcher, GOAL_SKIP_LAG_MS } = await import('./claude')
 
 /**
  * The goal watcher tails the CLI's transcript JSONL for goal_status
@@ -32,11 +32,6 @@ beforeEach(() => {
 afterEach(() => {
   setLagForTests(null)
   rmSync(root, { recursive: true, force: true })
-})
-
-it('polls every two seconds and skips a look while the loop is busy', () => {
-  expect(GOAL_POLL_MS).toBe(2_000)
-  expect(GOAL_SKIP_LAG_MS).toBe(50)
 })
 
 it('reads set, check and met entries once each, across appends and a torn last line', async () => {

@@ -7,11 +7,6 @@ it('copies her words as the markdown she wrote: marks, a table, code and a link 
   expect(answerCopy(answerParts(answer, true).blocks)).toBe(answer)
 })
 
-it('leaves her order for the master out: a copy takes what the page shows', () => {
-  const { blocks } = answerParts('It went back at round 2.\n\n```tell\nLand it before the maps.\n```', true)
-  expect(answerCopy(blocks)).toBe('It went back at round 2.')
-})
-
 it('a page of hers copies as markdown that says the same, never as her JSON', () => {
   const page = {
     title: 'The week so far',

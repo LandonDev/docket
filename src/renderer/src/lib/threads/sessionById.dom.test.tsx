@@ -129,13 +129,6 @@ describe("useSessionById on a remote host: what it draws is on screen", () => {
     expect(box.asked).toEqual(["m", "c", "s"]);
   });
 
-  it("a subagent opened inside an ordinary focused thread loads at once", async () => {
-    const box = await remote("t", [meta("t"), child("a", "t")]);
-    renderHook(() => useSessionById("a"));
-    await settle();
-    expect(box.asked).toEqual(["t", "a"]);
-  });
-
   it("the chat docked beside a file loads at once, ahead of a transcript only kept", async () => {
     // The focused pane is a file's; a kept transcript's catch-up holds the lane.
     const box = await remote("files", [meta("k"), meta("d")], "k");

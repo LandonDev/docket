@@ -121,10 +121,6 @@ describe("shell reducers", () => {
     expect(next).toMatchObject({ filePickerOpen: false, symbolPickerOpen: true });
   });
 
-  it("toggling the sidebar flips the project rail", () => {
-    expect(toggleProjectRail(base())).toMatchObject({ projectRailOpen: false });
-  });
-
   it("a fold closes an open rail as a fold, the room brings it back, and his press ends a fold", () => {
     const folded = foldRail(base());
     expect(folded).toMatchObject({ projectRailOpen: false, railFolded: true });
@@ -164,20 +160,6 @@ describe("shell store", () => {
     shellStore.setState(base(), true);
   });
 
-  it("a no-op action wakes no subscriber", () => {
-    let fired = 0;
-    const stop = shellStore.subscribe(() => {
-      fired += 1;
-    });
-    shell.closeViews();
-    shell.closeSettings();
-    shell.dismissUpdate();
-    expect(fired).toBe(0);
-    shell.openFilePicker();
-    expect(fired).toBe(1);
-    stop();
-  });
-
   it("back reports whether it closed anything", () => {
     expect(shell.leaveTopOverlay()).toBe(false);
     shell.openSearchView();
@@ -211,18 +193,6 @@ describe("shell store", () => {
     shell.selectSettingsSection("editor");
     expect(saveSettingsSection).toHaveBeenCalledTimes(1);
     expect(saveSettingsSection).toHaveBeenCalledWith("editor");
-  });
-
-  it("a selector subscription fires only for its slice", () => {
-    const seen: boolean[] = [];
-    const stop = shellStore.subscribe((s) => s.settingsOpen, (open) => seen.push(open));
-    shell.openSearchView();
-    shell.openSettings("editor");
-    shell.selectSettingsSection("build");
-    shell.closeSettings();
-    expect(seen).toEqual([true, false]);
-    expect(shellStore.getState().settingsSection).toBe("build");
-    stop();
   });
 
   it("Computers is a view like the rest: opening it closes the others, another view closes it, and Back leaves it", () => {

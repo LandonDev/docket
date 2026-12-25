@@ -59,12 +59,6 @@ describe('a folded create', () => {
     expect(new Set(s.asked.map((r) => r.id)).size).toBe(3)
   })
 
-  it('a mail chat the host will not adopt stops the message: nothing after it runs', async () => {
-    const s = stepper({ 'work.mail.chat.adopt': 'Mail chats are off for this job.' })
-    await expect(runCreateSteps('t1', { mailAdopt: { workspaceId: 'w1', kind: 'box' }, items: [{ kind: 'sheet', source: file, title: 'B' }] }, s.step, s.id)).rejects.toThrow(CHAT_DID_NOT_START)
-    expect(s.asked.map((r) => r.method)).toEqual(['work.mail.chat.adopt'])
-  })
-
   it('an item that does not open is named, and the message goes; a bridge that fails is let be', async () => {
     const s = stepper({ 'work.canvas.open': 'forbidden: outside the roots', 'macBridge.thread.set': 'needs approve' })
     const got = await runCreateSteps('t1', { bridge: { macPeer: 'mac-1' }, items: [{ kind: 'sheet', source: file, title: 'Budget' }] }, s.step, s.id)

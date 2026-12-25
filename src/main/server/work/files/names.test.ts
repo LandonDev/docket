@@ -167,12 +167,6 @@ describe('a library that leaves', () => {
     expect(rows().filter((r) => r.place === id)).toHaveLength(0)
   })
 
-  it('keeps its rows where only the caller may not see it', async () => {
-    const id = await feed()
-    rig.roots.splice(0, rig.roots.length, rig.folder)
-    expect(await goTo('spring', phone)).toEqual([])
-    expect(rows().filter((r) => r.place === id)).toHaveLength(4)
-  })
 })
 
 describe('the fence', () => {

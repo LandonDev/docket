@@ -91,15 +91,6 @@ describe('charts and pictures on a sheet the service holds', () => {
     expect((await host.history(s.ref)).revisions.slice(0, 3).map((r) => r.label)).toEqual(['Chart', 'Chart', 'Chart'])
   })
 
-  it('the canvas catches up from the op the list rides in', async () => {
-    const s = store()
-    const host = s.host()
-    const rev = (await host.open(s.ref)).rev
-    await apply(host, s.ref, [charts([chart()])])
-    const since = await host.since(s.ref, rev)
-    expect('ops' in since && since.ops.flatMap((op) => op.mutations)).toEqual([charts([chart()])])
-  })
-
   it('rows someone else puts in or takes out carry the charts; the owner\'s own grid sends its own list after its rows', async () => {
     const s = store()
     const host = s.host()

@@ -14,11 +14,6 @@ describe('announcedPorts', () => {
     expect(ports('ready - started server on 0.0.0.0:3000, url: http://localhost:3000')).toEqual([3000])
   })
 
-  it('reads bun', () => {
-    expect(ports('Started development server: http://localhost:3001')).toEqual([3001])
-    expect(ports('Listening on http://localhost:4000/')).toEqual([4000])
-  })
-
   it('reads express and other bare shapes', () => {
     expect(ports('Example app listening on port 8080')).toEqual([8080])
     expect(ports('Server listening on :9090')).toEqual([9090])

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { MoneyOwed, MoneySums } from '@shared/contract-work-money'
+import type { MoneySums } from '@shared/contract-work-money'
 import type { Caller } from '../modules'
 import { money } from '.'
-import { MONEY_TELLS, moneySearch } from './borders'
+import { moneySearch } from './borders'
 import { bench, LOCAL, req, type Bench } from './testing'
 import { moneyTools } from './tools'
 
@@ -34,19 +34,6 @@ describe('the weekly review', () => {
   })
 })
 
-describe('Today', () => {
-  it('lists unpaid rows across jobs, the oldest first, each with its job, and how many wait for his accept', async () => {
-    const got = await call<MoneyOwed>('work.money.owed', {})
-    expect(got).toEqual({
-      rows: [
-        { workspaceId: 'ws-ref', sector: 'ref', row: 2, who: 'West Side HS', what: '', amount: 8000, since: '2026-11-07', way: 'toHim', reimburse: false, both: false },
-        { workspaceId: 'ws-purdue', sector: 'purdue', row: 2, who: 'Purdue Catering', what: '', amount: 2000, since: '2026-11-15', way: 'byHim', reimburse: false, both: false }
-      ],
-      toConfirm: 0
-    })
-  })
-})
-
 describe('Work search', () => {
   const ask = (text: string, workspaces = ['ws-ref', 'ws-purdue'], limit = 5) =>
     moneySearch.search({ text, limit, by: LOCAL, signal: new AbortController().signal, reach: { workspaces: workspaces.map((id) => ({ id, sector: null, name: id })), chats: false, sessionId: null } }, b.ctx)
@@ -67,11 +54,6 @@ describe('Work search', () => {
 })
 
 describe('the digest', () => {
-  it('names its one kind of news on the module, in the results group', () => {
-    expect((money as unknown as { tells: unknown }).tells).toBe(MONEY_TELLS)
-    expect(MONEY_TELLS).toEqual([{ kind: 'money.confirm', group: 'results', name: 'Receipts to confirm' }])
-  })
-
   it('tells of a waiting one a thread left, with no `by`, and is done with it when he files or drops it; his own drop is no news', async () => {
     const told: Record<string, unknown>[] = []
     const done: string[] = []

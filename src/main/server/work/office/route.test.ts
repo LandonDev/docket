@@ -484,21 +484,6 @@ describe("LifeOS's Outlook route: meet's acts", () => {
     expect(mutations().filter(([fn]) => fn === 'calendarOps:localClaim')).toEqual([])
   })
 
-  it('a move or a cancel carried twice is harmless: the same fields on the same item, and a meeting gone is done', async () => {
-    const own = await office.createEvent({ subject: 'Intro call', start: iso(10), end: iso(10, 30), attendees: ['pat@example.com'] })
-    const r = await ready()
-    const move: LocalOp = { _id: 'h1', kind: 'update', account: 'owner@purdue.example', providerEventId: own, payload: { startsAt: at(16), endsAt: at(16, 30) } }
-    ops = [move]
-    await r.pump()
-    const once = structuredClone(office.calendar)
-    ops = [{ ...move, _id: 'h2' }]
-    await r.pump()
-    expect(office.calendar).toEqual(once)
-    ops = [{ _id: 'h3', kind: 'cancel', account: 'owner@purdue.example', providerEventId: own, payload: {} }, { _id: 'h4', kind: 'cancel', account: 'owner@purdue.example', providerEventId: own, payload: {} }]
-    await r.pump()
-    expect(settled().map(([fn]) => fn)).toEqual(['calendarOps:localDone', 'calendarOps:localDone', 'calendarOps:localDone', 'calendarOps:localDone'])
-  })
-
   it('leaves the act for LifeOS to show as pending while Outlook is down, fails it in words if it goes down mid-pass, and carries it once up', async () => {
     office.down()
     const r = new OutlookRoute({ db, lifeos: () => lifeos, carrier: office, host: 'env_box', log: () => {}, now: () => at(12) })

@@ -9,16 +9,8 @@ vi.mock('./windows', () => ({ targetWindow: vi.fn(() => null) }))
 // Capture's aim (./aim) reads `is` from the toolkit, which loads the real electron past the mock above.
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 
-const { appshotReady, excludeSearches, registerAppshotIpc } = await import('./appshots')
+const { appshotReady, registerAppshotIpc } = await import('./appshots')
 const electron = await import('electron')
-
-it('finds the installed app by both its names, so a copy from before the rename stays out of the shot', () => {
-  expect(excludeSearches()).toEqual([
-    ['-x', 'Docket'],
-    ['-x', 'TempCode'],
-    ['-f', 'temp-code']
-  ])
-})
 
 it('a window announcing appshot-ready any number of times is watched for its end once', () => {
   const destroyed: (() => void)[] = []

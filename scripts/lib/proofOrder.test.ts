@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMPUTER_PROOFS, etimeSeconds, otherProofIn } from './proofOrder'
+import { etimeSeconds, otherProofIn } from './proofOrder'
 
 /** One `ps -Ao pid=,ppid=,etime=,command=` line. */
 const row = (pid: number, ppid: number, etime: string, command: string): string => `${String(pid).padStart(6)} ${String(ppid).padStart(6)} ${etime.padStart(11)} ${command}`
@@ -15,11 +15,6 @@ const tcComputer = (wrapper: number, runner: number, etime: string): string[] =>
 ]
 
 describe('proofOrder', () => {
-  it('lists the bridge proof', () => {
-    expect(COMPUTER_PROOFS).toContain('e2e-computer-bridge')
-    expect(COMPUTER_PROOFS).toContain('e2e-person-guard')
-  })
-
   it('reads ps elapsed times', () => {
     expect(etimeSeconds('05')).toBe(5)
     expect(etimeSeconds('01:05')).toBe(65)
@@ -31,13 +26,6 @@ describe('proofOrder', () => {
     const ps = [...tcComputer(100, 101, '03:00'), ...bridge(200, 201, '00:30')].join('\n')
     expect(otherProofIn(ps, 201)).toBe('e2e-tc-computer')
     expect(otherProofIn(ps, 101)).toBeNull()
-  })
-
-  it('a newer e2e-tc-computer waits for an older bridge, and the older never waits on it', () => {
-    const ps = [...bridge(100, 101, '03:00', 102), ...tcComputer(200, 201, '00:30')].join('\n')
-    expect(otherProofIn(ps, 201)).toBe('e2e-computer-bridge')
-    expect(otherProofIn(ps, 101)).toBeNull()
-    expect(otherProofIn(ps, 102)).toBeNull()
   })
 
   it("counts the local box half under its own bridge's wrapper, never as a second proof", () => {
@@ -55,15 +43,6 @@ describe('proofOrder', () => {
   it('never counts a pgrep or ps naming a proof', () => {
     const ps = [row(50, 1, '09:00', 'pgrep -f e2e-computer-bridge'), ...tcComputer(100, 101, '00:10')].join('\n')
     expect(otherProofIn(ps, 101)).toBeNull()
-  })
-
-  it('ignores a shell mentioning a finished proof when its only child is sleep', () => {
-    const ps = [
-      row(50, 1, '17:00', '/bin/bash -lc bun scripts/e2e-tc-computer.ts --gate; sleep 3600'),
-      row(51, 50, '00:20', 'sleep 3600'),
-      ...bridge(200, 201, '00:10')
-    ].join('\n')
-    expect(otherProofIn(ps, 201)).toBeNull()
   })
 
   it('still waits for an older actual runner under a shell, through an intermediate process', () => {

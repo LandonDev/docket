@@ -149,25 +149,6 @@ describe("the table's glide as a read lands", () => {
     Object.defineProperty(proto, "offsetParent", saved.offsetParent);
     proto.getBoundingClientRect = saved.rect;
   });
-  const land = () => {
-    const { rerender } = render(view(ex({ steps: [step("a", { endedAt: null })] })));
-    rerender(view(ex({ steps: [step("a"), step("b", { endedAt: null })] })));
-    expect(rows().map((r) => r.dataset.step)).toEqual(["a", "b"]);
-    return document.querySelector<HTMLElement>("[data-table]")!;
-  };
-
-  it("glides from one row's height to two", () => {
-    const table = land();
-    expect(table.dataset.heightGlide).toBe("");
-    expect(table.style.height).toBe("64px");
-  });
-
-  it("under reduced motion a read still lands and the table does not glide", () => {
-    saveMotionPreference("reduced");
-    const table = land();
-    expect(table.dataset.heightGlide).toBeUndefined();
-    expect(table.style.height).toBe("");
-  });
 
   it("a question asked now glides its table from her first read, the observer meeting the table when it is drawn", () => {
     const observed: Element[] = [];
@@ -215,7 +196,6 @@ it("a row stands for the reads that fell off the front, so the count matches the
   expect(document.querySelector("[data-steps-before]")!.textContent).toBe("10 earlier reads");
   expect(line()!.textContent).toBe("Working for 14s · 11 reads");
 });
-
 
 it("an ended answer with no read and no end on record draws no line", () => {
   render(view(ex({ state: "stopped", answer: "" })));

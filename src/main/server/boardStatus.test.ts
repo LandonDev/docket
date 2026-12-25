@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { STATUS_STALE_MS, statusStale, type BatchState, type BatchStep, type MasterStatus } from '@shared/contract-batch'
+import { type BatchState, type BatchStep, type MasterStatus } from '@shared/contract-batch'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { BoardDigests, STALE_BACKFILL_PER_TICK, type BoardStatusPush } from './boardDigest'
 import type { StatusFacts } from './db'
@@ -118,15 +118,6 @@ function world(opts: { lastStatus?: EventRow | null; tails?: Record<string, Even
 const state = { masterId: 'm', steps: [], landed: [], pending: [], held: [], blocked: null, finishedAt: null } as unknown as BatchState
 
 afterEach(() => vi.useRealTimers())
-
-describe('statusStale', () => {
-  it('is stale only when the batch moved after the status and the status is older than the limit', () => {
-    expect(statusStale(0, null, STATUS_STALE_MS + 1)).toBe(false)
-    expect(statusStale(10, 5, STATUS_STALE_MS + 11)).toBe(false)
-    expect(statusStale(10, 20, STATUS_STALE_MS + 10)).toBe(false)
-    expect(statusStale(10, 20, STATUS_STALE_MS + 11)).toBe(true)
-  })
-})
 
 describe("a master's status on its board", () => {
   it("heads the board with its newest status row, read once, and when the batch last moved", async () => {

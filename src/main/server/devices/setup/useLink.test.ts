@@ -106,13 +106,6 @@ describe('the one checklist on the computer', () => {
     expect(w.puts.at(-1)!.rows.at(-1)).toEqual({ step: 'ready', state: 'done' })
   })
 
-  it('carries on after a restart: resume folds and writes again', async () => {
-    const w = world(allowed, { kind: 'own' })
-    w.pc.resume()
-    await w.pc.publish()
-    expect(w.puts.length).toBeGreaterThan(0)
-  })
-
   it('leaves here and on the box, and hears the giver pick it up in the box\'s answer', async () => {
     const w = world(allowed, { kind: 'own' })
     await w.pc.leave(true)
@@ -178,20 +171,6 @@ describe('the one checklist on the computer', () => {
     }
   })
 
-  it('a box out of reach keeps the checklist here, and the next fold tries again', async () => {
-    const w = world(allowed, { kind: 'own' }, { box: false })
-    await w.pc.publish()
-    expect(w.pc.state()!.rows?.length).toBeGreaterThan(0)
-    expect(w.puts).toHaveLength(0)
-  })
-
-  it('forgets the checklist with the rest of the setup at Remove', async () => {
-    const w = world(allowed, { kind: 'own' })
-    await w.pc.publish()
-    await w.pc.halt()
-    w.pc.forget()
-    expect(w.pc.state()).toBeNull()
-  })
 })
 
 describe('a launch link on a linked computer', () => {

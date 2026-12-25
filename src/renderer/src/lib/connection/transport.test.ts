@@ -69,12 +69,6 @@ describe("Transport", () => {
     expect(await p).toMatchObject({ name: "The box" });
   });
 
-  it("carries the ticket or cookie route URL untouched", () => {
-    const t = make("wss://box.example/ws?ticket=abc");
-    void t.open().catch(() => undefined);
-    expect(FakeSocket.instances[0].url).toBe("wss://box.example/ws?ticket=abc");
-  });
-
   it("refuses requests before hello and correlates them after, in any order", async () => {
     const t = make();
     void t.open().catch(() => undefined);

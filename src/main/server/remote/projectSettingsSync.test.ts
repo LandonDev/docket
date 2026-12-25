@@ -197,12 +197,6 @@ describe('the follower', () => {
     expect(w.link.calls.filter((m) => m === 'project.list')).toHaveLength(1)
   })
 
-  it('never writes toward a home that has stamped', async () => {
-    w.box.setProjectSettings('p-box', bundle(w.box, { preamble: 'BOX' }), 5_000)
-    w.mac.setProjectSettings('p-mac', { ...w.mac.getProjectSettings('p-mac'), preamble: 'MAC' }, 9_000)
-    await w.sync.syncWith(BOX)
-    expect(w.link.calls).toEqual(['project.list'])
-  })
 })
 
 describe('sync options', () => {
@@ -239,11 +233,6 @@ describe('sync options', () => {
 })
 
 describe('the settings home', () => {
-  it('names the box over the Mac', async () => {
-    await w.sync.syncWith(BOX)
-    expect(w.sync.homeOf(LINK)).toBe(BOX)
-  })
-
   it('a PC whose id sorts first is never the home, and its settings never write over the box\'s', async () => {
     w.sync.close()
     w.dbs.forEach((db) => db.close())

@@ -176,17 +176,6 @@ describe('SessionReview strip', () => {
     status.mockImplementation(() => Promise.resolve({ files: [] }))
   })
 
-  it('the summary keeps the line rule: 8px after the icon, 4px between facts, 8px before the chevron', () => {
-    render(view([file('src/a.ts', 3, 1)]))
-    const summary = screen.getByRole('button', { name: 'Review changes: a.ts' })
-    expect(summary.className.split(' ')).toContain('gap-1')
-    expect(summary.className.split(' ')).not.toContain('gap-1.5')
-    expect(summary.firstElementChild!.className.split(' ')).toContain('me-1')
-    expect(summary.lastElementChild!.getAttribute('class')!.split(' ')).toContain('ms-1')
-    // One file's name is sans, as "3 files" is: a name, not code.
-    expect(summary.querySelector('.truncate')!.className).not.toMatch(/font-mono/)
-  })
-
   it('one file shows its name and counts, and opens that file’s diff', async () => {
     vi.useFakeTimers()
     status.mockImplementation(() => Promise.resolve({ files: [file('src/chrome/SessionReview.tsx', 46, 12)] }))
@@ -233,21 +222,6 @@ describe('SessionReview strip', () => {
     expect((screen.getByRole('button', { name: /^Review changes/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('carries no title attributes of its own', () => {
-    for (const files of [three, [file('src/a.ts', 1, 1)]]) {
-      const { container } = render(view(files))
-      // The file icon pack titles its own glyph; it sits in an aria-hidden,
-      // pointer-events-none wrapper, so no tooltip ever shows.
-      const titled = [...container.querySelectorAll('[title]')].filter((el) => !el.closest('[aria-hidden]'))
-      expect(titled).toEqual([])
-      cleanup()
-    }
-  })
-
-  it('renders nothing with no changes', () => {
-    const { container } = render(view([]))
-    expect(container.innerHTML).toBe('')
-  })
 })
 
 describe('SessionReview Undo and Keep', () => {

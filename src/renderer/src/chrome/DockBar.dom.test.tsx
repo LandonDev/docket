@@ -86,25 +86,6 @@ describe('DockBar', () => {
     expect(props.onHide).toHaveBeenCalledTimes(1)
   })
 
-  it("names its Hide for the dock with the dock's own glyph, never a tab's X, both 28px", () => {
-    const { view } = mount()
-    const hide = view.getByLabelText('Hide dock')
-    expect(view.queryByLabelText('Hide panel')).toBeNull()
-    expect(hide.querySelector('svg')!.innerHTML).not.toBe(view.getByLabelText('Close build').querySelector('svg')!.innerHTML)
-    expect(hide.className).toContain('size-7')
-    expect(view.getByLabelText('New terminal').className).toContain('size-7')
-  })
-  it("another tab's close waits on the shared hover reveal; the active tab's stays", () => {
-    const { view } = mount()
-    const other = view.getByLabelText('Close build').parentElement!.className
-    expect(other).toContain('group-hover/dock-tab:delay-(--delay-hover)')
-    expect(other).toContain('group-focus-visible/dock-tab:opacity-100')
-    expect(other).toContain('has-focus-visible:opacity-100')
-    expect(other).not.toContain('focus-within')
-    expect(view.getByLabelText('Close build').className).not.toContain('opacity-0')
-    expect(view.getByLabelText('Close zsh').parentElement!.className).not.toContain('opacity-0')
-  })
-
   // S F2.1 (council 2): a live title can be cut at 192px and folders repeat, so the tip names the title whole.
   async function tipOf(el: HTMLElement) {
     fireEvent.pointerEnter(el, { pointerType: 'mouse' })

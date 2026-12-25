@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from '../src/shared/contract'
-import { citations, expandBraces, sectionOf, wireNames } from './lib/docsCitations'
+import { citations, sectionOf, wireNames } from './lib/docsCitations'
 
 const REPO = resolve(__dirname, '..')
 
@@ -34,11 +34,6 @@ describe('the citation extractor', () => {
       'docs/computer-protocol.md',
       'native/tc-computer/README.md'
     ])
-  })
-
-  it('expands one level of braces', () => {
-    expect(expandBraces('src/main/server/{headroom,accountScore}.ts')).toEqual(['src/main/server/headroom.ts', 'src/main/server/accountScore.ts'])
-    expect(expandBraces('src/a.ts')).toEqual(['src/a.ts'])
   })
 
   it('cuts a section at the next heading, and answers null for a missing one', () => {

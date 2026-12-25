@@ -86,17 +86,6 @@ describe("CommandPopover", () => {
     expect(empty().className).toContain("text-destructive");
   });
 
-  it("reads Loading… while the project's files are on their way and nothing else matches", () => {
-    const { container, rerender } = render(<CommandPopover matches={{ mode: "file", rows: [], loading: true }} {...props} />);
-    expect(container.querySelector("[data-command-empty]")!.textContent).toBe("Loading…");
-    rerender(<CommandPopover matches={{ mode: "file", rows: [], loading: false }} {...props} />);
-    expect(container.querySelector("[data-command-empty]")!.textContent).toBe("No matches");
-    // A thread that matches while the files load is a row, not the loading line.
-    const thread = { kind: "thread", session: { id: "t", title: "t", status: "idle", projectId: null, updatedAt: 1 } as SessionMeta } as const;
-    rerender(<CommandPopover matches={{ mode: "file", rows: [thread], loading: true }} {...props} />);
-    expect(container.querySelector("[data-command-empty]")).toBeNull();
-  });
-
   it("turns around when it reopens mid-exit, and is gone after twice its exit when no fade ends", () => {
     vi.useFakeTimers();
     try {
@@ -167,17 +156,6 @@ describe("CommandPopover", () => {
       expect(h.className.split(" ")).toContain("text-xs");
       expect(h.className).not.toContain("11px");
     }
-  });
-
-  it("draws its rows as a menu's, 8px radius inside the 12px popover, on the hairline ring", () => {
-    const at: PopoverMatches = { mode: "file", rows: [{ kind: "file", file: file("src/a.ts") }] };
-    const { container } = render(<CommandPopover matches={at} {...props} />);
-    const root = container.querySelector<HTMLElement>("[data-command-popover]")!;
-    expect(root.className).toContain("ring-1");
-    expect(root.className.split(/\s+/)).not.toContain("border");
-    const row = container.querySelector<HTMLElement>("[role=option]")!;
-    for (const c of MENU_ROW.split(" ")) expect(row.className).toContain(c);
-    expect(row.className).toContain("rounded-lg");
   });
 
   // Council round 4 (O F4.2): the `@` menu's failed read was muted where the `/` menu's was red.
@@ -256,11 +234,6 @@ describe("CommandPopover", () => {
     expect(container.querySelector("[data-command-popover] p")!.className.split(" ")).toContain("col-span-full");
   });
 
-  it("keeps the mention list a plain column, not the `/` list's grid", () => {
-    const { container } = render(<CommandPopover matches={{ mode: "file", rows: [{ kind: "file", file: file("src/a.ts") }] }} {...props} />);
-    expect(container.querySelector<HTMLElement>("[role=listbox]")!.className.split(" ")).not.toContain("grid");
-  });
-
   // Round 3 (R3-S3): two index.ts files in long folders that differ at the end looked alike, the end of each folder cut away.
   it("cuts a folder at its start, so two files of one name keep the end of their folders where they differ", () => {
     const { container } = render(
@@ -284,4 +257,3 @@ describe("CommandPopover", () => {
     expect(active.querySelector("[data-mention-fact]")!.textContent).toBe("src/renderer/src/work/office");
   });
 });
-

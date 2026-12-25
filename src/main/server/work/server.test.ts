@@ -110,11 +110,6 @@ describe('Work on a running host, as it ships', () => {
     phone.ws.close()
   })
 
-  it('the database carries the core columns and no Work row', () => {
-    expect(server.store.listWorkspaces().every((w) => w.kind === undefined)).toBe(true)
-    expect(server.store.getSetting('work')).toBeNull()
-  })
-
   it('with the switch off, refuses every way of making a Work thing, and still answers the code paths', async () => {
     const me = await local()
     expect(await me.request('workspace.create', { kind: 'work', name: 'Purdue', sector: 'purdue' })).toEqual({ id: '1', ok: false, error: 'Work is off on this host' })

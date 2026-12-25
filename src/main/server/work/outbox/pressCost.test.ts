@@ -8,6 +8,7 @@ import type { ClientRequest } from '@shared/contract'
 import { LOCAL_PRINCIPAL } from '@shared/capabilities'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { openDb, Store } from '../../db'
+import { watchLoop, workedMs } from '../../loopBlock.testkit'
 import { SessionRegistry } from '../../sessions'
 import { startWork, type Work } from '../ctx'
 import { WORK_MODULES, type ActKindDef, type WorkModule } from '../modules'
@@ -59,24 +60,12 @@ const rpc = async <T,>(method: string, params: unknown): Promise<T> => {
   return answer.result as T
 }
 
-/** The longest stretch the loop went without a turn while `run` ran, read from a 1 ms timer's gaps. */
+/** What `run` cost: the time this process worked, and the longest stretch it held the loop. */
 async function longestBlock<T>(run: () => Promise<T>): Promise<{ result: T; ms: number; block: number }> {
-  let last = performance.now()
-  let block = 0
-  const tick = setInterval(() => {
-    const now = performance.now()
-    block = Math.max(block, now - last)
-    last = now
-  }, 1)
-  const started = performance.now()
-  try {
-    const result = await run()
-    const ms = performance.now() - started
-    block = Math.max(block, performance.now() - last)
-    return { result, ms, block }
-  } finally {
-    clearInterval(tick)
-  }
+  const longest = watchLoop()
+  const started = workedMs()
+  const result = await run().catch((err) => (longest(), Promise.reject(err)))
+  return { result, ms: workedMs() - started, block: longest() }
 }
 
 beforeEach(async () => {

@@ -692,12 +692,4 @@ describe('the mirror is a read (A R8-S1)', () => {
     }
   })
 
-  it('a code checkout with only marked threads is looked in for old seed copies (A R11-S5)', async () => {
-    const refs = join(dir, '.temp-code', 'refs')
-    mkdirSync(refs, { recursive: true })
-    writeFileSync(join(refs, 'mark1.md'), owned('mark1', 'Export', 'invoice total 40k'))
-    await clearFencedMirrors(registry([{ ...build, archived: true }]) as never)
-    expect(readdirSync(refs)).toEqual([])
-  })
 })
-

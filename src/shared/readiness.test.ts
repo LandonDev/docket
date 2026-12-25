@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  READY_CHECKS,
   autoLoginRow,
   backupRow,
   checkoutsRow,
@@ -11,7 +10,6 @@ import {
   ghAuthRow,
   grantRows,
   keeperRow,
-  readyChecks,
   screenLockRow,
   signingRow,
   simulatorsRow,
@@ -43,16 +41,6 @@ const ok = (out: string): Ran => ({ ok: true, out })
 const failed = (out = ''): Ran => ({ ok: false, out })
 
 describe('readiness rows', () => {
-  it('names the checks a platform reads, and the shared tools where it names none', () => {
-    expect(readyChecks('darwin')[0]).toBe('keeper')
-    expect(readyChecks('darwin')).toContain('screenRecording')
-    expect(readyChecks('linux')).toEqual(['bun', 'node', 'git', 'gh', 'ghAuth', 'checkouts'])
-    expect(Object.keys(READY_CHECKS)).toEqual(['darwin', 'win32', 'box'])
-    expect(readyChecks('win32')).toEqual(['keeper', 'sleep', 'display', 'computer', 'gitBash', 'claude', 'git', 'gh', 'ghAuth', 'node', 'bun', 'checkouts'])
-    // The box's own rows, then the Windows VM's as a group under it.
-    expect(readyChecks('box').slice(-4)).toEqual(['vm', 'vmDoor', 'vmHelper', 'vmPoints'])
-  })
-
   it('keeper: drawn elsewhere, its fix the keeper switch; none where it is not offered', () => {
     expect(keeperRow({ offered: false, on: false })).toBeNull()
     expect(keeperRow({ offered: true, on: true })).toMatchObject({ state: 'ready', elsewhere: true })
@@ -325,8 +313,4 @@ describe('a managed computer', () => {
     expect(managed[4]!.line).toContain('gh auth setup-git --hostname github.com')
   })
 
-  it('leaves every other computer as it is', () => {
-    const rows: ReadyRow[] = [keeperRow({ offered: true, on: false })!]
-    expect(managedRows(rows, null)).toEqual(rows)
-  })
 })

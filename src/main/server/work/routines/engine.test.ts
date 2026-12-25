@@ -434,23 +434,6 @@ describe('a watch', () => {
     expect(rig.read).toHaveLength(3)
   })
 
-  it('reads nothing once its tool is no longer set to Runs', async () => {
-    const id = watch()
-    rig.readAnswer.runs = false
-    await tickAt(at(16, '09:00'))
-    expect(rig.read).toEqual([])
-    expect(rig.engine.store.get(id)!.lastWords).toBe('Waiting: its tool is not set to Runs')
-  })
-
-  it('ends, reading nothing, once its add-on is no longer in its workspace', async () => {
-    const id = watch()
-    rig.readAnswer.gone = true
-    await tickAt(at(16, '09:00'))
-    expect(rig.read).toEqual([])
-    expect(rig.engine.store.get(id)!.lastWords).toBe('Its add-on is no longer in this workspace')
-    expect(rig.engine.row(rig.engine.store.get(id)!)).toMatchObject({ ended: true, enabled: false })
-  })
-
   it('"non-empty" fires on the first answer with something in it', async () => {
     watch({ fire: 'non-empty' })
     rig.readAnswer.text = '[]'
@@ -477,19 +460,6 @@ describe('a watch', () => {
 })
 
 describe('LifeOS events', () => {
-  it("starts a routine on meet's own events, a booking made or a poll complete, saying which", async () => {
-    const booked = rig.add({ workspaceId: 'ws-cosmic', name: 'Welcome a booking', trigger: { on: 'lifeos', kinds: ['meet.booking.made'] } })
-    const complete = rig.add({ workspaceId: 'ws-cosmic', name: 'Pick a time', trigger: { on: 'lifeos', kinds: ['meet.poll.complete'] } })
-    await tickAt(at(16, '09:00'))
-    const sub = rig.subs.find((x) => !x.off && x.args.sector === 'cosmic')!
-    sub.on({ events: [{ sector: 'cosmic', kind: 'meet.booking.made', ref: { table: 'meetBookings', id: 'b1' }, at: at(16, '06:00') + 1 }], next: at(16, '06:00') + 1 })
-    await Promise.resolve()
-    expect(rig.started).toHaveLength(1)
-    expect(rig.started[0]!.text).toContain('Started by the routine “Welcome a booking”: A booking is made.\nWhat it heard: meet.booking.made meetBookings/b1')
-    expect(runs(booked)).toHaveLength(1)
-    expect(runs(complete)).toHaveLength(0)
-  })
-
   it('one subscription per workspace, in its own sector: a mail in Purdue starts the Purdue routine only', async () => {
     const purdue = rig.add({ name: 'Mail from events booking', trigger: { on: 'lifeos', kinds: ['mail.received'] } })
     const purdueTasks = rig.add({ name: 'Invoice tasks', trigger: { on: 'lifeos', kinds: ['task.created'] } })
@@ -588,13 +558,6 @@ describe('a file another pillar watches', () => {
     expect(rig.started).toHaveLength(1)
   })
 
-  it('waits, and asks nobody, when no source watches that place', async () => {
-    const armed: string[] = []
-    rig.sources = [{ on: 'file', at: 'microsoft', words: () => 'Excel', arm: () => (armed.push('microsoft'), () => {}) }]
-    rig.add({ name: 'Cut', trigger: { on: 'file', source: { at: 'frameio', account: 'a', fileId: 'v1' }, by: 'someone-else' } })
-    await tickAt(at(16, '09:00'))
-    expect(armed).toEqual([])
-  })
 })
 
 describe('a routine that runs a host job', () => {

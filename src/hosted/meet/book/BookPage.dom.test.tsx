@@ -78,16 +78,6 @@ const service =
   }
 
 describe('a booking page', () => {
-  it('asks for a length first when there are several', async () => {
-    at('/b/intro')
-    route = service()
-    render(<BookPage slug="intro" />)
-    expect(await screen.findByText('Choose a length')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /15 min/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /30 min/ })).toBeTruthy()
-    expect(screen.queryByLabelText('Name')).toBeNull()
-  })
-
   it('says a paused page and an ended one with their titles, and a missing one', async () => {
     at('/b/intro/call30')
     route = service({ kind: 'page', state: 'paused', title: 'Intro call', owner: OWNER, job: 'Purdue Esports', nonce: 'n' })
@@ -162,4 +152,3 @@ describe('a booking page', () => {
     expect(calls.filter((c) => c.path.startsWith('/m/page/intro/slots')).length).toBe(2)
   })
 })
-

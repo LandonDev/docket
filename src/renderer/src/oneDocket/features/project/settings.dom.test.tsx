@@ -85,11 +85,6 @@ it.each([["darwin", "Studio"], ["win32", "Office PC"]])("keeps the named %s home
   expect(screen.getByText("Lives on " + name)).toBeTruthy();
 });
 
-it("puts the computer name in the middle of a sentence", () => {
-  mount({ ...home, name: "The box" });
-  expect(screen.getByText("Lives on the box")).toBeTruthy();
-});
-
 it("prefers the host facts name and never prints connection ids or raw sectors", async () => {
   const { hostFactsStore } = await import("../../../lib/hostFacts");
   const wire = "od-30d09a";

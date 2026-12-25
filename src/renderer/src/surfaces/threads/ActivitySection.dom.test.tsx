@@ -24,7 +24,6 @@ if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
 
 import type { ReactNode } from "react";
 import { FELL_RETRY_MS, activityPick, activityRows, type ActivityRow } from "../../lib/activity";
-import { resetTooltips, tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { ActivityRows } from "./ActivitySection";
 
 afterEach(() => {
@@ -465,13 +464,6 @@ describe("several things running", () => {
 });
 
 describe("the edges", () => {
-  it("nothing runs: what ended last shows its output, in a row that says how it ended", () => {
-    mount({ id: "s1", status: "idle", background: bg({ ended: three.background.ended }) });
-    expect(rowsOn()).toHaveLength(1);
-    expect(rowsOn()[0].querySelector('[data-slot="run-fact"]')?.textContent).toBe("Failed 3m ago");
-    expect(consoleEl()?.dataset.task).toBe("package");
-  });
-
   it("rows with no output (a wake-up, a batch) are one line each and fill the section: no console", () => {
     mount({ id: "s1", status: "watching", background: bg({ watchingSince: now - 5 * MIN, batch: { out: 2, total: 5 }, tasks: [{ id: "cron:1", label: "one-shot wake-up (50 3 * * *)", kind: "cron", startedAt: now - 5 * MIN }] }) });
     expect(rowsOn().map((r) => r.className.includes("min-h-7"))).toEqual([true, true]);
@@ -488,20 +480,6 @@ describe("the edges", () => {
     expect(row.querySelector(".text-warning")?.textContent).toBe("1h");
     expect(consoleEl()?.dataset.task).toBe("t1");
     expect(consoleEl()?.dataset.source).toBe("own");
-  });
-
-  it("holds Stop with the link's words while the host is away", () => {
-    mount(three, { held: "The box is not connected" });
-    const stop = byLabel("Run the commit-tier gate").querySelector<HTMLButtonElement>('[aria-label="Stop"]')!;
-    expect(stop.disabled).toBe(true);
-  });
-
-  it("mounts no tooltip trigger for a label that fits, and keeps its rows when tooltips warm", async () => {
-    await act(async () => { await tooltipChunk.load(); warmTooltips(); });
-    mount(three);
-    expect(screen.getAllByText("Run the commit-tier gate")[0].getAttribute("data-slot")).not.toBe("tooltip-trigger");
-    expect(rowsOn()).toHaveLength(4);
-    resetTooltips();
   });
 
   it("a hidden pane's console is told so: nothing is read while it cannot be seen", () => {

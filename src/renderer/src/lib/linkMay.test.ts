@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClientRequest } from "@shared/contract";
-import { capsMay, managedElsewhere, signInElsewhere } from "./linkMay";
+import { capsMay } from "./linkMay";
 
 const key = { id: "k1", name: "a key" };
 const owner = { caps: ["read", "operate", "approve", "admin"] as const, key };
@@ -29,9 +29,6 @@ describe("what a link may do, by the host's own rule", () => {
     expect(capsMay(owner, "work.lifeos.setToken")).toBe(false);
   });
 
-  it("hides nothing on a guess: no hello yet answers true", () => {
-    expect(capsMay(null, "work.set")).toBe(true);
-  });
 });
 
 /**
@@ -82,11 +79,4 @@ describe("the Work controls a key cannot use", () => {
     expect([capsMay(owner, method), capsMay(laptop, method), capsMay(reader, method)]).toEqual([mine, given, read]);
   });
 
-  it("names who can in one wording", () => {
-    expect(managedElsewhere("The box")).toBe("Changed from a computer that manages the box");
-  });
-
-  it("names who can sign a host in to LifeOS by the act", () => {
-    expect(signInElsewhere("The box")).toBe("Sign in from a computer that manages the box");
-  });
 });

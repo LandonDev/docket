@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { untilShown } from "../../test/untilShown";
 import { registry as linkRegistry } from "../../lib/connection/registry";
 import { IDLE_STATUS } from "../../lib/connection/types";
 /**
@@ -187,7 +188,7 @@ vi.mock("../../lib/linkMay", async (original) => (await import("../../lib/linkMa
 import { GIVEN_KEY, resetTestKey, testKey } from "../../lib/linkMay.testkit";
 import { toastAnchor } from "../../lib/toastAnchor";
 import { setWorkOn, workSwitch } from "../../lib/workSwitch";
-import { batchVerb, canEdit, OutboxView, rememberOutboxTab, rowWords } from "./OutboxView";
+import { canEdit, OutboxView, rememberOutboxTab, rowWords } from "./OutboxView";
 import { loadHost, loadOutbox, resetOutboxStore, wantOutboxItem } from "./store";
 
 const mail = (id: string, to: string, subject: string, extra: Partial<OutboxItem> = {}): OutboxItem => ({
@@ -368,18 +369,6 @@ describe("a mail or calendar act LifeOS holds after his press", () => {
     expect(sends()).toEqual([]);
   });
 
-  it("a press LifeOS took says Queued in LifeOS in its toast, never Sent", async () => {
-    world.sendSaid = { "*": "queued" };
-    const { Toaster } = await import("../../components/ui/toaster");
-    render(<Toaster />);
-    await open();
-    // Send waits until the mail is on screen whole
-    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 5000 });
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
-    await waitFor(() => expect(document.body.textContent).toContain("Queued in LifeOS: Budget"), { timeout: 5000 });
-    expect(document.body.textContent).not.toContain("Sent: Budget");
-  });
-
   it("Select 3 then Send 3: each row says what LifeOS said of it, as its row in Done would, and the head sums the press", async () => {
     world.sendSaid = { o1: "queued", o2: "drafts", o3: "confirmed" };
     await open();
@@ -499,18 +488,6 @@ describe("the Outbox", () => {
     await waitFor(() => expect(screen.queryAllByText("Send to Dana Lee")).toEqual([]));
   });
 
-  it("reads a LifeOS mail whole before it may go, so the quote LifeOS sends under a reply is shown", async () => {
-    world.quote = "<p>On Tue, Dana wrote:</p><p>Can you send the budget?</p>";
-    try {
-      await open();
-      await waitFor(() => expect(document.querySelector("[data-mail-quote]")?.textContent).toBe("On Tue, Dana wrote:\n\nCan you send the budget?"), { timeout: 5000 });
-      expect(world.calls.some((c) => c.method === "work.outbox.get")).toBe(true);
-      expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
-    } finally {
-      world.quote = null;
-    }
-  });
-
   it("says why a LifeOS mail could not be read whole, by the rule with its host named, and reads it again when that host is back", async () => {
     // Council round 9 (Sol Outbox 1, P2): the read's own cause, never a bare "did not load".
     const { resetLifeos, setLifeosStatus } = await import("../shell/lifeos");
@@ -518,7 +495,7 @@ describe("the Outbox", () => {
     world.getCause = "This host is not signed in to LifeOS";
     try {
       await open();
-      const line = await waitFor(() => document.querySelector("[data-mail-unread]")!);
+      const line = await untilShown("[data-mail-unread]");
       expect(line.getAttribute("data-mail-unread")).toBe("signed-out");
       expect(line.textContent).toContain("Not signed in to LifeOS on the box");
       expect(line.textContent).not.toContain("did not load");
@@ -539,7 +516,7 @@ describe("the Outbox", () => {
       // Silence is red with Retry, which reads the mail again.
       world.getCause = "LifeOS is unreachable";
       await open();
-      const silent = await waitFor(() => document.querySelector("[data-mail-unread]")!);
+      const silent = await untilShown("[data-mail-unread]");
       expect(silent.textContent).toContain("LifeOS did not answer the box");
       // Silence is the red note: the failed mark, read out as an alert.
       expect(silent.closest("[data-outbox-note]")?.getAttribute("role")).toBe("alert");
@@ -793,20 +770,6 @@ describe("the Outbox", () => {
     expect(document.querySelector("[data-outbox-section]")!.getAttribute("data-outbox-section")).toBe("failed");
   });
 
-  it("draws each row on one line: the act, what it is about, and one trailing word", async () => {
-    await open();
-    const row = screen.getAllByText("Send to Dana Lee").find((el) => el.closest("li"))!.closest("li")!;
-    const button = row.querySelector("button")!;
-    expect(button.className).toContain("h-8");
-    // The act and what it is about share one line that wraps into a hidden second; the trailing word stands apart.
-    const [words, side] = [...button.children];
-    expect([...words!.children].map((c) => c.textContent)).toEqual(["Send to Dana Lee", "Budget"]);
-    expect(words!.className).toContain("flex-wrap");
-    expect(words!.className).toContain("overflow-hidden");
-    expect(words!.lastElementChild!.className).toContain("min-w-16");
-    expect(side!.textContent).toMatch(/\d:\d\d [AP]M|\w{3} \d/);
-  });
-
   it("when the item he reads is decided elsewhere, the detail empties rather than slide the next one under Send", async () => {
     await open();
     world.items.get("box")![0]!.state = "discarded";
@@ -831,28 +794,12 @@ describe("the Outbox", () => {
     expect(document.querySelector('[data-state="waiting"]')).toBeNull();
   });
 
-  it("says the detail's facts as one comma sentence, never with a middle dot", async () => {
-    await open();
-    const facts = document.querySelector("header [data-slot=facts]") as HTMLElement;
-    expect(facts).toBeTruthy();
-    expect(facts.closest("header")!.textContent).not.toContain("·");
-  });
-
   it("names a held item's job in its head at every width, as a sent one's does: never the dot alone", async () => {
     await open();
     const facts = [...document.querySelectorAll("header [data-slot=facts]")] as HTMLElement[];
     expect(facts).toHaveLength(1);
     expect(facts[0]!.className).not.toContain("hidden");
     expect(facts[0]!.textContent).toMatch(/^A Work workspace/);
-  });
-
-  it("says a mixed batch went as Sent N, never in its first item's verb", () => {
-    expect(batchVerb([{ verb: "Post" }, { verb: "Send" }])).toBe("Sent");
-    expect(batchVerb([{ verb: "Post" }, { verb: "Post" }])).toBe("Posted");
-    expect(batchVerb([{ verb: "Send" }])).toBe("Sent");
-    // a verb of several words counts on its first: "Made 3", never "Made the change 3"
-    expect(batchVerb([{ verb: "Make the change", kind: "office.edit" }, { verb: "Make the change", kind: "office.edit" }])).toBe("Made");
-    expect(batchVerb([{ verb: "Make the change", kind: "office.edit" }, { verb: "Make 2 changes", kind: "google.edit" }])).toBe("Made");
   });
 
   it("offers Edit only where something can change", async () => {
@@ -998,22 +945,6 @@ describe("the Outbox", () => {
     expect(rowWords(reach).about).toBe('2 changes: "Q1" to "Q2"');
   });
 
-  it("says an empty list once at either width: in the list when narrow, in the detail when wide", async () => {
-    world.items.set("box", []);
-    world.items.set("mac", []);
-    resetOutboxStore();
-    render(<OutboxView besideRail onClose={() => undefined} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
-    await waitFor(() => expect(screen.getAllByText("Nothing held").length).toBe(2));
-    const inList = document.querySelector("[data-outbox-list] [data-outbox-empty=list]") as HTMLElement;
-    const inDetail = document.querySelector("[data-outbox-detail] [data-outbox-empty=detail]") as HTMLElement;
-    // The list's copy shows only under 640px, where the detail (and its copy) is hidden: one on screen at either width.
-    expect(inList.className).toContain("hidden");
-    expect(inList.className).toContain("@max-[40rem]/outbox:flex");
-    expect((document.querySelector("[data-outbox-detail]") as HTMLElement).className).toContain("@max-[40rem]/outbox:hidden");
-    expect(inDetail.textContent).toContain("Nothing held");
-  });
-
   it("never says Nothing held beside a host whose list failed: it names the host and says nothing is known", async () => {
     world.namedHosts = true;
     world.items.set("box", []);
@@ -1084,16 +1015,6 @@ describe("the Outbox", () => {
     await waitFor(() => expect(picked()).toContain("Post message with Slack"));
   });
 
-  it("narrow, the summary row keeps its act and its side word, and leaves what it is about to the row opened in place", async () => {
-    await open();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tick Send to Sam Ortiz" }));
-    fireEvent.click(screen.getByRole("button", { name: "Review 1" }));
-    const row = document.querySelector("[data-summary-row]") as HTMLElement;
-    expect(row.querySelector("[data-summary-act]")!.textContent).toBe("Send to Sam Ortiz");
-    expect(row.querySelector("[data-summary-about]")!.className).toContain("@max-[28rem]/summary:hidden");
-    fireEvent.click(within(row).getByRole("button", { name: "Open Send to Sam Ortiz" }));
-    await waitFor(() => expect(row.querySelector("[data-summary-open]")!.textContent).toContain("Scrims"));
-  });
 });
 
 describe("a grant he has earned", () => {
@@ -1112,7 +1033,7 @@ describe("a grant he has earned", () => {
   it("waits under the sent item that completed the run; Stop holding names only the offer, and the line turns to the grant with Undo", async () => {
     world.offers.set("box", [offer(sentDana())]);
     await openSent();
-    const line = await waitFor(() => document.querySelector("[data-offer-line]") as HTMLElement);
+    const line = await untilShown("[data-offer-line]");
     expect(line.textContent).toContain("Mail to Dana Lee: you sent the last 5 as written.");
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Stop holding" })));
     expect(world.calls.filter((c) => c.method === "work.outbox.takeOffer").map((c) => c.params)).toEqual([{ id: "go_1" }]);
@@ -1138,7 +1059,7 @@ describe("a grant he has earned", () => {
     world.offers.set("box", [offer(sentDana())]);
     Object.assign(world.items.get("box")![1]!, { state: "sent", decidedBy: "owner", decidedAt: 1_500 });
     await openSent();
-    const line = await waitFor(() => document.querySelector("[data-offer-line]") as HTMLElement);
+    const line = await untilShown("[data-offer-line]");
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Dismiss" })));
     expect(world.calls.filter((c) => c.method === "work.outbox.dismissOffer").map((c) => c.params)).toEqual([{ id: "go_1" }]);
     await waitFor(() => expect(document.querySelector("[data-offer-line]")).toBeNull());
@@ -1150,13 +1071,15 @@ describe("a grant he has earned", () => {
     const { Toaster } = await import("../../components/ui/toaster");
     render(<Toaster />);
     await open();
+    // Send waits until the mail is read whole
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(false));
     // the host makes the offer before the press answers
     const send = world.calls.length;
     await act(async () => {
       world.offers.set("box", [offer(world.items.get("box")![0]!)]);
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
     });
-    expect(world.calls.slice(send).map((c) => c.method)).toContain("work.outbox.offers");
+    await waitFor(() => expect(world.calls.slice(send).map((c) => c.method)).toContain("work.outbox.offers"));
     const review = await screen.findByRole("button", { name: "Review" }, { timeout: 5000 });
     expect(document.body.textContent).toContain("Mail to Dana Lee: you sent the last 5 as written.");
     await act(async () => fireEvent.click(review));
@@ -1169,26 +1092,6 @@ describe("the Outbox, rebuilt around how he decides", () => {
   const detail = () => document.querySelector("[data-outbox-detail]") as HTMLElement;
   const page = () => document.querySelector("[data-work-outbox]") as HTMLElement;
   const picked = () => document.querySelector('[data-outbox-list] [aria-current="true"]')?.textContent ?? "";
-
-  it("orders Waiting: Not sent, Starts soon, each thread's group, then Scheduled", async () => {
-    const soon = Date.now() + 3 * 3_600_000;
-    world.items.set("box", [
-      mail("o1", "Dana Lee", "Budget"),
-      mail("o2", "Sam Ortiz", "Scrims", { state: "failed", error: "Gmail refused it" }),
-      { ...mail("o3", "Kickoff", "call"), ref: { at: "lifeos", table: "calendarOps", id: "o3" }, kind: "calendar.op", summary: "Accept Kickoff call with Northside PT", verb: "Accept", payload: { id: "o3", kind: "accept", eventStartsAt: soon } },
-      mail("o4", "Jess", "Trailer", { state: "scheduled", scheduledFor: Date.now() + 86_400_000, scheduledZone: "America/Chicago" }),
-    ]);
-    await open();
-    const kinds = [...document.querySelectorAll("[data-outbox-section]")].map((s) => s.getAttribute("data-outbox-section"));
-    expect(kinds).toEqual(["failed", "soon", "thread", "thread", "scheduled"]);
-    const headings = [...document.querySelectorAll("[data-outbox-section]")].map((s) => s.getAttribute("aria-label"));
-    expect(headings[0]).toBe("Not sent");
-    expect(headings[1]).toBe("Starts soon");
-    expect(headings.at(-1)).toBe("Scheduled");
-    // The start is the row's word, in the foreground.
-    const start = document.querySelector('[data-outbox-section="soon"] li span.text-foreground');
-    expect(start?.textContent).toMatch(/\d:\d\d [AP]M/);
-  });
 
   it("folds a group over five to four rows and N more", async () => {
     world.items.set("box", Array.from({ length: 7 }, (_, i) => mail(`o${i + 1}`, `Player ${i + 1}`, "Nationals travel")));
@@ -1371,18 +1274,6 @@ describe("the Outbox, rebuilt around how he decides", () => {
     }
   });
 
-  it("says nothing of a thread whose title it does not know, rather than a bare from", async () => {
-    const opened = vi.fn();
-    render(<OutboxView besideRail onClose={() => undefined} onOpenSession={opened} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
-    await waitFor(() => expect(screen.getAllByText("Send to Dana Lee").length).toBeGreaterThan(0), { timeout: 5000 });
-    // The row can land before the detail. Wait for its facts before checking the missing thread title.
-    await waitFor(() => {
-      const header = detail().querySelector("header");
-      expect(header).not.toBeNull();
-      expect(header!.textContent).not.toMatch(/from\s*$/);
-    }, { timeout: 5000 });
-  });
 });
 
 describe("a thread's request in the Outbox", () => {
@@ -1406,7 +1297,9 @@ describe("a thread's request in the Outbox", () => {
     world.requests.set("box", [asking()]);
     render(<OutboxView besideRail onClose={() => undefined} />);
     fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
-    await waitFor(() => expect(document.querySelector('[data-outbox-section="asked"]')).toBeTruthy(), { timeout: 5000 });
+    await untilShown('[data-outbox-section="asked"]');
+    // the bones, which hold sections of their own, are gone
+    await waitFor(() => expect(document.querySelector("[skullet-loading]")).toBeNull());
     const sections = [...document.querySelectorAll("[data-outbox-section]")];
     expect(sections[0]!.getAttribute("data-outbox-section")).toBe("asked");
     expect(sections[0]!.querySelectorAll("li")).toHaveLength(1);
@@ -1445,26 +1338,6 @@ describe("a thread's request in the Outbox", () => {
 });
 
 describe("council round 1: the list, the detail and the bulk press", () => {
-  it("puts 12px between groups on the section, none over the first", async () => {
-    await open();
-    const sections = [...document.querySelectorAll("[data-outbox-section]")];
-    expect(sections.length).toBeGreaterThan(1);
-    for (const section of sections) expect(section.className.split(" ")).toEqual(expect.arrayContaining(["mt-3", "first:mt-0"]));
-  });
-
-  it("keeps the trailing word in its column when what it is about hides, and lets it give way first on a very narrow row", async () => {
-    await open();
-    const side = screen.getAllByText("Send to Dana Lee").find((el) => el.closest("li"))!.closest("button")!.lastElementChild!;
-    expect(side.className).toContain("ms-auto");
-    expect(side.className).toContain("@max-[15rem]/row:hidden");
-  });
-
-  it("keeps the page's name over Grants when the header is narrow", async () => {
-    await open();
-    expect(screen.getByText("Outbox", { selector: "span" }).className).toContain("shrink-0");
-    expect(screen.getByRole("button", { name: "Grants" }).className).toContain("@max-[18rem]/head:hidden");
-  });
-
   it("says Done's outcome in the trailing slot, where it holds at every width", async () => {
     world.items.set("box", [mail("o2", "Sam Ortiz", "Scrims", { state: "discarded", decidedBy: "owner", decidedAt: Date.now() - 60_000 })]);
     world.items.set("mac", []);

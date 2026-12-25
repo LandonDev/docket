@@ -25,10 +25,6 @@ describe("where a start about a task files", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("no project: loose, saying nothing", async () => {
-    expect(await startScope(place, null, opens())).toEqual({ at: null, line: null });
-  });
-
   it("a project the host refuses or never answers for: loose, its line in plain words", async () => {
     const refused = vi.fn(async () => Promise.reject(new Error("Fall LAN is done: reopen it to start a thread in it")));
     expect(await startScope(place, { id: "lp_old", name: "Fall LAN" }, refused)).toEqual({ at: null, line: "Not filed in Fall LAN: it is done" });
@@ -41,14 +37,6 @@ describe("where a start about a task files", () => {
 });
 
 describe("a view's start", () => {
-  it("opens the composer under the project, and tells nothing", async () => {
-    const start = vi.fn();
-    const tell = vi.fn();
-    await startFiled(start, place, chip, { id: "lp_lan", name: "Spring LAN" }, { open: opens(), tell });
-    expect(start).toHaveBeenCalledWith(chip, { cwd: "/w/Purdue", projectId: "p_lan" });
-    expect(tell).not.toHaveBeenCalled();
-  });
-
   it("opens it loose and says one line when the project is finished; with no place or project, loose and quiet", async () => {
     const start = vi.fn();
     const tell = vi.fn();

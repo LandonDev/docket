@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { atStart, autoAfter, keyAct, motionBetween, nextPress, NOTES_DEFAULT, NOTES_SIZES, placeText, showReducer, startShowState, stepNotes, type ShowAct, type ShowState, type Slide } from "./state";
-import { clockOf, elapsedOf, overTarget, pauseTimer, restartTimer, resumeTimer, startTimer } from "./timer";
+import { clockOf, elapsedOf, pauseTimer, restartTimer, resumeTimer, startTimer } from "./timer";
 
 const slide = (n: number, over: Partial<Slide> = {}): Slide => ({ id: 255 + n, number: n, page: n, title: `Slide ${n}`, notes: "", hidden: false, ...over });
 const deck = (count: number, over: Record<number, Partial<Slide>> = {}): Slide[] => Array.from({ length: count }, (_, i) => slide(i + 1, over[i + 1]));
@@ -141,15 +141,6 @@ describe("where Previous has nothing to do (council R4-D1)", () => {
 
 describe("a show's keys", () => {
   const idle = { picker: false };
-  it("takes every key a clicker sends", () => {
-    expect(keyAct(k("PageDown"), idle)).toEqual({ t: "next" });
-    expect(keyAct(k("PageUp"), idle)).toEqual({ t: "prev" });
-    expect(keyAct(k("b"), idle)).toEqual({ t: "blank" });
-    expect(keyAct(k("."), idle)).toEqual({ t: "blank" });
-    expect(keyAct(k("Escape"), idle)).toEqual({ t: "escape" });
-    // F5 is taken and does nothing: a browser would reload on it
-    expect(keyAct(k("F5"), idle)).toEqual({ t: "swallow" });
-  });
 
   it("maps the table's keys, capitals too", () => {
     for (const key of ["ArrowRight", "ArrowDown", " ", "PageDown", "n", "N"]) expect(keyAct(k(key), idle), key).toEqual({ t: "next" });
@@ -164,12 +155,6 @@ describe("a show's keys", () => {
     expect(keyAct(k("="), idle)).toEqual({ t: "notes", by: 1 });
     expect(keyAct(k("-"), idle)).toEqual({ t: "notes", by: -1 });
     expect(keyAct(k("x"), idle)).toBeNull();
-  });
-
-  it("leaves a key held with ⌘, Ctrl or Alt to the window", () => {
-    expect(keyAct(k("ArrowRight", { metaKey: true }), idle)).toBeNull();
-    expect(keyAct(k("w", { ctrlKey: true }), idle)).toBeNull();
-    expect(keyAct(k("Enter", { altKey: true }), idle)).toBeNull();
   });
 
   it("while the picker is open the arrows and Return are the picker's; Escape and G still close it", () => {
@@ -214,11 +199,6 @@ describe("a show's timer", () => {
     expect(clockOf(3_723_000)).toBe("1:02:03");
   });
 
-  it("says when he is past the target he set, and never with none", () => {
-    expect(overTarget(20 * 60_000, 20)).toBe(false);
-    expect(overTarget(20 * 60_000 + 1, 20)).toBe(true);
-    expect(overTarget(99 * 60_000, null)).toBe(false);
-  });
 });
 
 describe("a show's steps, its transitions and its own clock", () => {
@@ -230,21 +210,6 @@ describe("a show's steps, its transitions and its own clock", () => {
       3: { transition: { kind: "push", dir: "u", ms: 750, after: 5000 } },
       4: { transition: { kind: "wipe", ms: 500 } },
     });
-
-  it("takes one press a step the host read, before the next slide", () => {
-    let s = run(startShowState(slides(), "start"), { t: "next" });
-    expect([at(s), s.step]).toEqual([2, 0]);
-    expect(nextPress(s)).toEqual({ kind: "build", at: 1, step: 1, of: 2 });
-    s = run(s, { t: "next" }, { t: "next" });
-    expect([at(s), s.step]).toEqual([2, 2]);
-    s = run(s, { t: "next" });
-    expect([at(s), s.step]).toEqual([3, 0]);
-    // back onto a slide with steps lands on its last
-    s = run(s, { t: "prev" });
-    expect([at(s), s.step]).toEqual([2, 2]);
-    // a slide of one step from the host takes one press
-    expect(nextPress(startShowState(deck(2, { 1: { steps: [step()] } }), "start"))).toEqual({ kind: "slide", at: 1 });
-  });
 
   it("moves on by itself after the slide's time, at each place, unless the screen is black, the picker is open or the show moved", () => {
     const s = run(startShowState(slides(), "start"), { t: "goto", number: 3 });

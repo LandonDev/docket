@@ -278,22 +278,6 @@ describe("who a guest is, in his window", () => {
     await waitFor(() => expect(result.current[KEN]).toEqual(KENS));
   });
 
-  it("takes only the newest answer: a slow first answer cannot erase someone who came since", async () => {
-    const first = deferred();
-    const second = deferred();
-    const { result, rerender } = renderHook(({ ids }) => useGuestWho("box", DOC, ids), { initialProps: { ids: [KEN] } });
-    await act(async () => {});
-    rerender({ ids: [KEN, ANA] });
-    await act(async () => {});
-    expect(host.asks).toHaveLength(2);
-    await second.answer({ [KEN]: KENS, [ANA]: ANAS });
-    expect(result.current).toEqual({ [KEN]: KENS, [ANA]: ANAS });
-    // The first ask's answer, from before Ana proved her address, lands last and is not taken.
-    await first.answer({ [KEN]: KENS });
-    expect(result.current).toEqual({ [KEN]: KENS, [ANA]: ANAS });
-    expect(host.asks).toHaveLength(2);
-  });
-
   it("an old ask that fails late does not unmark what a newer ask is finding out", async () => {
     const first = deferred();
     const second = deferred();

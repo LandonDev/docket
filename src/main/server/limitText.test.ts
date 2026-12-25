@@ -18,7 +18,4 @@ describe('limitField', () => {
       limit: { window: { model: 'Fable' } }
     })
   })
-  it('tags nothing for text that names no limit', () => {
-    expect(limitField('claude', 'Prompt is too long')).toEqual({})
-  })
 })

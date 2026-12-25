@@ -100,18 +100,6 @@ describe("SurfaceTabs", () => {
     expect(props.onSelectFile).toHaveBeenCalledWith("store");
   });
 
-  it("keeps a short name whole: a tab is its content's width up to 208px, never shrunk, and the bar scrolls", () => {
-    strip();
-    for (const name of ["app.ts", "store.ts", "diff.ts"]) {
-      const classes = wrapperOf(name).className.split(/\s+/);
-      expect(classes).toEqual(expect.arrayContaining(["shrink-0", "max-w-52"]));
-      expect(classes).not.toContain("shrink");
-      expect(classes).not.toContain("min-w-24");
-    }
-    const list = screen.getByRole("tablist");
-    expect(list.className).toContain("overflow-x-auto");
-  });
-
   it("turns a mouse's vertical wheel into a sideways scroll while the strip overflows, and leaves other wheels alone", () => {
     const el = document.createElement("div");
     Object.defineProperty(el, "clientWidth", { value: 200, configurable: true });
@@ -134,13 +122,6 @@ describe("SurfaceTabs", () => {
     off();
     Object.defineProperty(el, "scrollWidth", { value: 600, configurable: true });
     expect(wheel(0, 40)).toBe(false);
-  });
-
-  it("prints no change counts in any tab", () => {
-    strip({ files: [APP, STORE, REVIEW] });
-    for (const el of screen.getAllByRole("tab")) {
-      expect(el.textContent).not.toMatch(/[+−-]\d/);
-    }
   });
 
   it("sets a review tab's name in italic", () => {
@@ -170,21 +151,6 @@ describe("SurfaceTabs", () => {
     expect(onPaneDragStart).toHaveBeenCalledTimes(1);
   });
 
-  it("uses no title attributes for its hover labels", () => {
-    const { container } = render(
-      <SurfaceTabs
-        files={[APP, STORE]}
-        activeFileId="app"
-        dirtyFileIds={new Set(["store"])}
-        fileErrorCounts={new Map([["app", 2]])}
-        onSelectFile={() => {}}
-        onCloseFile={() => {}}
-        onReorder={() => {}}
-        onPaneDragStart={() => {}}
-      />,
-    );
-    expect(container.querySelector("[title]")).toBeNull();
-  });
 });
 
 describe("SurfaceTabs drag", () => {

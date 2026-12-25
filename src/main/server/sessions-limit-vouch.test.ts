@@ -11,6 +11,7 @@ import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry } from './sessions'
 import { splitPath } from 'aliax-core'
 import { rescope } from './gatewayCore'
 import { CUT_BACKOFF_MS } from '@shared/limitResume'
+import { movedClock } from './testClock'
 
 /**
  * Room the host can vouch for (R1-S1, R1-O6), through the real account service and the real headroom store: a host
@@ -47,7 +48,7 @@ vi.mock('./drivers', () => {
   return { BUILT_IN_DRIVERS: { claude: driver('claude'), muse: driver('muse') } }
 })
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = movedClock()
 const settle = () => sleep(LIMIT_CONTINUE_DELAY_MS + 200)
 const HOUR = 3_600_000
 

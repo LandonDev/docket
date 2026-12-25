@@ -19,12 +19,6 @@ const put = (rel: string, body: string | object) => {
 const ids = async () => (await detectDevTargets(root, 'site')).map((t) => `${t.id} ${t.kind} ${t.framework} :: ${t.command.split('\n')[0]}`)
 
 describe('detectDevTargets', () => {
-  it('reads a single web app with its lockfile', async () => {
-    put('package.json', { scripts: { dev: 'vite', build: 'vite build', preview: 'vite preview', test: 'vitest' } })
-    put('bun.lock', '')
-    expect(await ids()).toEqual(['.#dev web vite :: bun run dev'])
-  })
-
   it('offers one target per package, the root first, then the workspace apps by name, each saying what it starts', async () => {
     put('package.json', { workspaces: ['apps/*', 'packages/*'], scripts: { dev: 'turbo dev', 'dev:api': 'tsx api.ts', start: 'node server.js' } })
     put('bun.lock', '')

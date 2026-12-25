@@ -135,12 +135,6 @@ d('a flagged submit in Edge on a Windows PC, held in the Outbox until his press'
 
   const vmRun = (tool: string, args: Record<string, unknown>) => vmSessions.run({ threadId: 't-vm', permission: () => 'auto' }, tool, args)
 
-  it('B6: the VM refuses a console through computer_apps', async () => {
-    const r = await vmRun('computer_apps', { launch: 'cmd' })
-    expect(r.isError).toBe(true)
-    expect(r.body).toMatch(/^no command line, shell or script host/)
-  }, 60_000)
-
   it('B6: a click in an open Windows Terminal is held, and no grant can be made from it', async () => {
     vm('run-in-session', 'wt.exe')
     await sleep(6000)

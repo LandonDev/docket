@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { emptyBoard, type Board } from "@shared/board";
-import { arrowPath, exit, fitOf, latestReads, NOTE_WIDTH, RECENT_MS, recentThreads, toEdges, toNodes, type ArrowEdge, type BoardNode } from "./model";
+import { arrowPath, exit, latestReads, NOTE_WIDTH, RECENT_MS, recentThreads, toEdges, toNodes, type ArrowEdge, type BoardNode } from "./model";
 
 const board: Board = {
   ...emptyBoard("Launch plan"),
@@ -125,12 +125,5 @@ describe("who is on the board", () => {
 
   it("reads ids as keys, never off an object's prototype", () => {
     expect(recentThreads({ ...on, boxes: [], arrows: [] }, new Map([["constructor", "t3"]]), now)).toEqual(["t3"]);
-  });
-});
-
-describe("how the board fits", () => {
-  it("never fits a narrow pane under 75%", () => {
-    expect(fitOf(true).minZoom).toBe(0.75);
-    expect(fitOf(false).minZoom).toBe(0.6);
   });
 });

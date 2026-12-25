@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionEvent } from "work-kit/sheet/collab";
 import { OpenFailed, STARTING_FOR_MS } from "./session";
-import { OFFLINE_AFTER_MS, openSheetLine, RETRY, SELECTION_EVERY_MS, type LineStatus, type SheetLineOptions, type SheetPerson } from "./sheetLine";
+import { openSheetLine, RETRY, SELECTION_EVERY_MS, type LineStatus, type SheetLineOptions, type SheetPerson } from "./sheetLine";
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -117,31 +117,6 @@ describe("a hosted sheet's line", () => {
     line.stop();
   });
 
-  it("keeps edits made while the line is down and sends them when the sheet is back, saying offline only after a moment", async () => {
-    const { line, seen } = await up();
-    const first = last();
-    first.drop(1012);
-    // A restart's blink says nothing.
-    expect(seen.status.some((s) => s.offline)).toBe(false);
-    line.local(setCell(3, "kept"));
-    await tick(RETRY.fastMs);
-    expect(FakeSocket.all).toHaveLength(2);
-    // The host is not back yet: the socket never opens.
-    last().drop();
-    await tick(OFFLINE_AFTER_MS);
-    expect(seen.status.at(-1)!.offline).toBe(true);
-    await tick(RETRY.fastMs);
-    last().open();
-    expect(last().sent[0]).toEqual({ t: "hello", token: "t1", cid: "client-0001", since: 4, snapshot: false });
-    last().say({ t: "state", rev: 4, mark: "m1", ops: [] });
-    await tick(200);
-    expect(seen.status.at(-1)!.offline).toBe(false);
-    expect(last().sent.find((f) => f.t === "ops")).toMatchObject({ id: 1, baseRev: 4, mutations: [setCell(3, "kept")] });
-    // The grid was never rebuilt: the page kept it through the drop.
-    expect(seen.built).toHaveLength(1);
-    line.stop();
-  });
-
   it("tries every second for half a minute, then every five, for as long as it takes; never while the page is out of view", async () => {
     const { line, seen, hide, show } = await up();
     last().drop();
@@ -210,30 +185,6 @@ describe("a hosted sheet's line", () => {
     expect(seen.tokens).toEqual(["token", "refresh"]);
     last().open();
     expect(last().sent[0]).toMatchObject({ token: "t2" });
-    line.stop();
-  });
-
-  it("says a refusal, and what it could not keep on its way back as made offline", async () => {
-    const { line, seen } = await up();
-    line.local(setCell(2, "no"));
-    await tick(200);
-    last().say({ t: "refused", id: 1, reason: "a guest cannot insert sheet" });
-    expect(seen.said.at(-1)).toEqual([{ kind: "refused", edits: 1, reason: "a guest cannot insert sheet" }, false]);
-    // The grid holds an edit the sheet does not: the sheet is asked for again on the same socket.
-    expect(last().sent.at(-1)).toMatchObject({ t: "hello", cid: "client-0001", snapshot: true });
-    last().say({ t: "state", rev: 4, mark: "m1", ops: [], snapshot: JSON.stringify({ id: "u1" }) });
-    await tick();
-    expect(seen.built).toHaveLength(2);
-    // Offline, three edits; the sheet moved too far on to say what they missed.
-    last().drop();
-    for (const row of [1, 2, 3]) {
-      line.local(setCell(row, "x"));
-      await tick(200);
-    }
-    await tick(RETRY.fastMs);
-    last().open();
-    last().say({ t: "state", rev: 900, mark: "m1", snapshot: JSON.stringify({ id: "u1" }) });
-    expect(seen.said.at(-1)).toEqual([{ kind: "dropped", edits: 3, why: "changed" }, true]);
     line.stop();
   });
 

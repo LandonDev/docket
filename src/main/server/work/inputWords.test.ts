@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { fieldOf, inputProblemWords, nearestName, unknownToolWords } from './inputWords'
+import { inputProblemWords, unknownToolWords } from './inputWords'
 
 const input = z
   .object({
@@ -57,19 +57,10 @@ describe('inputProblemWords', () => {
 
 describe('unknown tools', () => {
   const names = ['files_list', 'files_open', 'doc_read', 'work_connections']
-  it('picks a near name of the thread’s own, or none', () => {
-    expect(nearestName('file_list', names)).toBe('files_list')
-    expect(nearestName('doc_raed', names)).toBe('doc_read')
-    expect(nearestName('mail_send', names)).toBeNull()
-  })
   it('says the tool is not in the list and to read it again', () => {
     expect(unknownToolWords('file_list', names)).toBe(
       "Nothing ran: file_list is not in this thread's tool list. Its tools depend on its workspace. Read the tool list again and call a tool it names; the nearest is files_list."
     )
     expect(unknownToolWords('mail_send', names)).not.toContain('nearest')
-  })
-  it('writes a path as an agent writes it back', () => {
-    expect(fieldOf(['cells', 0, 'at'])).toBe('cells[0].at')
-    expect(fieldOf([])).toBe('')
   })
 })

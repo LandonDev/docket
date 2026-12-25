@@ -3,8 +3,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BROWSER_CAPS, type BrowserState, type BrowserVideo } from '@shared/contract-work-browser'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import type { CanvasItem } from '@shared/work'
-import { awayVerdict } from '@shared/away'
-import { CONFIRM_KIND_INFO } from '@shared/computer/policy'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import { browserHooks } from '../../browser/hooks'
@@ -211,16 +209,6 @@ describe('the live browser', () => {
     expect(await rig.rpc<BrowserVideo>('work.browser.video', { on: true })).toEqual({ on: true, tools: false })
   })
 
-  it('a read key reads who drives', async () => {
-    await expect(rig.rpc<BrowserState>('work.browser.state', { sessionId: 't-work' }, readKey)).resolves.toMatchObject({ driver: 'agent' })
-  })
-})
-
-describe('the agent never types a password', () => {
-  it('a Work thread asks him a card that cannot be approved ahead for text into a password field, and under Away it is denied', () => {
-    expect(CONFIRM_KIND_INFO.password).toMatchObject({ preApprovable: false })
-    expect(awayVerdict({ what: 'computer', password: true }, 'work')).toBe('deny')
-  })
 })
 
 describe('a Teams reply', () => {

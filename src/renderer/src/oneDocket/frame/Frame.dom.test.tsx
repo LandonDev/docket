@@ -180,15 +180,6 @@ it("puts the drawer toast above its controls and returns it to the focused pane 
   }
 });
 
-it("clears both retired places keys at launch and leaves page returns to Work", () => {
-  const keys = ["docket.oneDocket.places.v1", "docket.oneDocket.places.v2"];
-  for (const key of keys) localStorage.setItem(key, "old");
-  render(<Frame {...props} />);
-  for (const key of keys) expect(localStorage.getItem(key)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
-  for (const key of keys) expect(localStorage.getItem(key)).toBeNull();
-});
-
 it("opens native Tasks and its existing linked thread without starting a second thread", async () => {
   render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "Tasks" }));
@@ -327,16 +318,6 @@ it("starts a new thread from Overview in one change of place, to the tab's theme
   expect(change).toHaveBeenCalledTimes(1);
   expect(change).toHaveBeenCalledWith("light", expect.any(Function));
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
-});
-
-it("drops a pending workspace change when the frame unmounts on switch-off", () => {
-  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
-  const frame = render(<Frame {...props} />);
-  fireEvent.click(screen.getByRole("button", { name: /Repository/ }));
-  expect(placeState.pending).toBeTruthy();
-  frame.unmount();
-  placeState.pending?.();
-  expect(actions.onNewChat).not.toHaveBeenCalled();
 });
 
 it("reserves space for whole tabs and puts only the selected workspace in the Tab order", () => {

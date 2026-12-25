@@ -13,10 +13,6 @@ const build = (over: Partial<HeapProcess> = {}): HeapProcess => ({
 })
 
 describe("the build's heap", () => {
-  it('gives the renderer twice what it was measured to need', () => {
-    expect(BUILD_HEAP_MB).toBeGreaterThanOrEqual(8192)
-  })
-
   it('runs a build under the default heap again with the limit, keeping its arguments', () => {
     expect(heapRerunArgs(build({ argv: ['node', '/r/node_modules/.bin/electron-vite', 'build', '--mode', 'production'] }))).toEqual([
       `--max-old-space-size=${BUILD_HEAP_MB}`,

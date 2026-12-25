@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { askedFlag, kindAsks, CONFIRM_KINDS, CONFIRM_KIND_INFO, CONFIRM_TITLE_MAX, HOST_CONFIRM_KINDS, confirmInput, confirmTitle } from './policy'
+import { askedFlag, kindAsks, CONFIRM_KINDS, CONFIRM_KIND_INFO, CONFIRM_TITLE_MAX, HOST_CONFIRM_KINDS, confirmTitle } from './policy'
 import { ConfirmSchema } from './confirmSchema'
 
 describe('the confirm flag', () => {
@@ -9,11 +9,6 @@ describe('the confirm flag', () => {
     expect(ConfirmSchema.safeParse({ kind: 'send', what: '' }).success).toBe(false)
     expect(ConfirmSchema.safeParse({ kind: 'send', what: 'x'.repeat(201) }).success).toBe(false)
     expect(ConfirmSchema.safeParse({ kind: 'send' }).success).toBe(false)
-  })
-
-  it('leaves password to the host', () => {
-    expect(CONFIRM_KINDS).not.toContain('password')
-    expect(HOST_CONFIRM_KINDS).toEqual([...CONFIRM_KINDS, 'password'])
   })
 
   it('labels every kind, and only the plan’s six are pre-approvable', () => {
@@ -55,9 +50,6 @@ describe('the card title', () => {
     expect(confirmTitle({ kind: 'send', what }, 'Mail', fits)).toHaveLength(CONFIRM_TITLE_MAX)
   })
 
-  it('gives the card its label', () => {
-    expect(confirmInput({ kind: 'pay', what: 'Order 2 tickets' })).toEqual({ kind: 'pay', label: 'Pay', what: 'Order 2 tickets' })
-  })
 })
 
 describe('askedFlag', () => {

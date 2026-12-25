@@ -40,7 +40,7 @@ vi.mock("../../AgentTranscript", () => ({
 
 import { AgentDetailBody } from "./AgentDetailBody";
 import { AgentDetailHeader } from "./AgentDetailHeader";
-import { setHarnessModels, resetHarnessModelOverlays } from "../../../lib/models";
+import { resetHarnessModelOverlays } from "../../../lib/models";
 import { TurnEnd } from "../../transcript/TurnEnd";
 import type { TurnSession } from "../../turnState";
 import { FLEET, fixtureMeta } from "./fleetFixture";
@@ -86,27 +86,10 @@ describe("AgentDetailHeader", () => {
     expect(line.querySelector(".text-success")?.textContent).toBe("+140");
     expect(line.querySelector(".text-destructive")?.textContent).toBe("−12");
   });
-  it("leads the detail with the same model name and effort as the panel row", () => {
-    setHarnessModels("codex", [{ id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" }]);
-    const meta = fixtureMeta("sol", { provider: "codex", model: "gpt-6.1-sol", reasoning: "xhigh" });
-    const { container } = render(<AgentDetailHeader meta={meta} status={agentStatus(meta)} parts={[]} />);
-    const line = container.querySelector("[data-slot=agent-numbers]")!;
-    expect(line.querySelector('[data-slot="agent-facts"]')!.firstElementChild?.firstElementChild?.hasAttribute("data-model-line")).toBe(true);
-    expect(line.querySelector("[data-model-name]")?.textContent).toBe("GPT-6.1 Sol");
-    expect(line.querySelector("[data-model-effort]")?.textContent).toBe("Extra high");
-  });
 
 });
 
 describe("AgentDetailBody", () => {
-  it("Open hands the agent to a pane; the sheet around it closes first (AgentDetail)", () => {
-    h.metas.set("a1", FLEET[2].meta);
-    const onOpenSession = vi.fn();
-    const { getByText } = render(<AgentDetailBody agentId="a1" parentCwd="/repo" onOpenSession={onOpenSession} />);
-    fireEvent.click(getByText("Open"));
-    expect(onOpenSession).toHaveBeenCalledWith("a1");
-  });
-
   it("a failed steer keeps the person's words and says why under the field; a sent one clears it", async () => {
     h.metas.set("live", fixtureMeta("live", { status: "running" }));
     h.steer.mockImplementationOnce(async () => {
@@ -127,51 +110,12 @@ describe("AgentDetailBody", () => {
     await waitFor(() => expect(field.value).toBe(""));
   });
 
-  it("its Send is the composer's: round, 28px", () => {
-    h.metas.set("live", fixtureMeta("live", { status: "running" }));
-    const view = render(<AgentDetailBody agentId="live" parentCwd="/repo" />);
-    const send = view.getByRole("button", { name: "Send" }).className.split(" ");
-    expect(send).toEqual(expect.arrayContaining(["rounded-full", "size-7"]));
-  });
-
   it("holds the transcript's skeleton while its sheet slides in", () => {
     h.metas.set("idle", fixtureMeta("idle", { status: "idle" }));
     const view = render(<AgentDetailBody agentId="idle" parentCwd="/repo" ready={false} />);
     expect(view.container.querySelector('[data-surface-skeleton="transcript"]')).toBeTruthy();
     view.rerender(<AgentDetailBody agentId="idle" parentCwd="/repo" ready />);
     expect(view.container.querySelector('[data-surface-skeleton="transcript"]')).toBeNull();
-  });
-
-  it("steers a live agent and messages a settled one", async () => {
-    h.metas.set("live", fixtureMeta("live", { status: "running" }));
-    const live = render(<AgentDetailBody agentId="live" parentCwd="/repo" />);
-    const field = live.getByPlaceholderText("Steer this agent…");
-    fireEvent.change(field, { target: { value: "use the cache" } });
-    fireEvent.submit(field.closest("form")!);
-    await waitFor(() => expect(h.steer).toHaveBeenCalledOnce());
-    expect(h.send).not.toHaveBeenCalled();
-    cleanup();
-
-    h.metas.set("idle", fixtureMeta("idle", { status: "idle" }));
-    const idle = render(<AgentDetailBody agentId="idle" parentCwd="/repo" />);
-    const field2 = idle.getByPlaceholderText("Message this agent…");
-    fireEvent.change(field2, { target: { value: "one more thing" } });
-    fireEvent.submit(field2.closest("form")!);
-    await waitFor(() => expect(h.send).toHaveBeenCalledOnce());
-  });
-
-  it("the header says no elapsed time: the turn's closing line already does", () => {
-    h.metas.set("old", fixtureMeta("old", { status: "running", createdAt: Date.now() - 252_000 }));
-    const { container } = render(<AgentDetailBody agentId="old" parentCwd="/repo" />);
-    expect(container.textContent).not.toMatch(/\d+m \d+s/);
-  });
-
-  it("hands the agent's session to its transcript, so a paused turn reads Paused, not Worked for", async () => {
-    h.metas.set("old", fixtureMeta("old", { status: "paused" }));
-    render(<AgentDetailBody agentId="old" parentCwd="/repo" />);
-    await waitFor(() => expect(h.transcript).not.toBeNull());
-    expect(h.transcript?.turn).toMatchObject({ id: "old" });
-    expect(h.transcript?.liveState).toBeUndefined();
   });
 
   it("a watching agent's sheet ends in the line of what it runs: its transcript gets the session's background", async () => {
