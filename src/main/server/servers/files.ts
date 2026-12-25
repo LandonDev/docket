@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { constants, realpathSync } from 'node:fs'
-import { lstat, open, rename, type FileHandle } from 'node:fs/promises'
+import { link, lstat, open, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { ServersState, ServerTransfer } from '@shared/contract-servers'
 import { partOf, type ServerStream, type ServicePush } from '@shared/servers/service'
@@ -140,6 +140,16 @@ async function take(ask: FileAsk, real: string, stream: ServerStream, hold: (h: 
   await h.chmod(was?.isFile() ? was.mode & 0o777 : found ? found.mode & 0o777 : 0o644 & ~process.umask()).catch(() => undefined)
   if (found) await h.utimes(found.modifiedAt / 1000, found.modifiedAt / 1000).catch(() => undefined)
   await h.close()
-  await rename(part, real)
+  if (ask.replace) await rename(part, real)
+  // another file of the same copy may have come to this name since it was looked at, `readme` to `README` on a disk that
+  // takes them for one, and a rename would write over it: a second name for the part is refused then
+  else
+    await link(part, real).then(
+      () => unlink(part),
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EEXIST') throw err
+        return rename(part, real)
+      }
+    )
   stream.send(WELL)
 }
