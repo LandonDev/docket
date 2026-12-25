@@ -123,6 +123,8 @@ struct ServerWaitCard: View {
             TCButtonRow {
                 ForEach(allows.dropFirst() + [.deny], id: \.self) { answer in
                     WideButton(words.label(answer), busy: sent == answer, corner: Radius.row) { decide(answer) }
+                        // one that would wrap puts them under each other
+                        .lineLimit(1)
                 }
             }
         }

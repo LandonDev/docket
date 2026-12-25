@@ -17,6 +17,7 @@ struct ServerPage: View {
                     .tcTitle("Server")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("server-page")
     }
 }
@@ -49,7 +50,7 @@ private struct ServerBody: View {
                     .tcRow()
             }
             Section {
-                NewTerminalRow(home: home, server: server)
+                NewTerminalRow(home: home, server: server, said: live?.state == .failed ? live?.error?.words : nil)
                 Button { navigator.detailStack.append(Route.serverFolder(serverId: server.id, path: nil)) } label: {
                     ServerPageLine(icon: .folder, title: "Files")
                 }
@@ -131,7 +132,7 @@ private struct ServerStanding: View {
     let live: ServerLive?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+        HStack(spacing: Layout.rowGap) {
             Text(ServerList.address(server))
                 .textStep(.title)
                 .textSelection(.enabled)
@@ -206,6 +207,7 @@ private struct ChangedKey: View {
         }
         .padding(.vertical, Layout.rowVertical)
         .tcRow()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("server-changed-key")
     }
 
@@ -266,6 +268,8 @@ struct ServerPageLine: View {
 private struct NewTerminalRow: View {
     let home: EnvironmentClient
     let server: ServerRow
+    /// Why the server does not let him in, as the page says it already.
+    let said: String?
     @Environment(ShellNavigator.self) private var navigator
     @State private var busy = false
     @State private var failure: String?
@@ -278,7 +282,7 @@ private struct NewTerminalRow: View {
         .disabled(busy)
         .tcRow()
         .accessibilityIdentifier("server-new-terminal")
-        if let failure {
+        if let failure, failure != said {
             FailedRead(words: failure, retry: nil, identifier: "server-open-failed", tint: Tint.destructiveText)
         }
     }

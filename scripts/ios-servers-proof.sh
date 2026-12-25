@@ -16,7 +16,9 @@ mkdir -p "$out"
 : > "$out/servers.log"
 bun scripts/ios-servers-host.ts > "$out/host.json" 2> "$out/host.err" &
 host=$!
-trap 'kill -TERM $host 2>/dev/null; wait $host 2>/dev/null' EXIT
+build=
+trap 'kill $build $host 2>/dev/null; wait $host 2>/dev/null' EXIT
+trap 'exit 143' TERM INT
 for _ in $(seq 120); do
   grep -q pairingLink "$out/host.json" && break
   kill -0 $host 2>/dev/null || { cat "$out/host.err" >&2; exit 1; }
@@ -41,11 +43,11 @@ xcodebuild "$([ "${TC_SERVERS_BUILT:-}" = 1 ] && echo test-without-building || e
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$derived" -only-testing:TempCodeUITests/ServersTests \
   ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -skipMacroValidation -skipPackagePluginValidation COMPILATION_CACHE_ENABLE_CACHING=YES > "$out/xcodebuild.log" 2>&1 &
 build=$!
-# xcodebuild test can stay up after its suite has ended (Xcode 27.1): stopped by its own pid, 20 s after its last line
+# XCTest waits five minutes for the simulator's crash reporter after a test (Xcode 27.1): stopped by its own pid at the walk's last line
 while kill -0 $build 2>/dev/null; do
-  if grep -qE "Test Suite '(ServersTests|Selected tests)' (passed|failed)" "$out/xcodebuild.log"; then sleep 20; kill $build 2>/dev/null; break; fi
+  if grep -q "^PASS  the walk came to its end" "$out/servers.log" || grep -qE "Test Suite '(ServersTests|Selected tests)' (passed|failed)" "$out/xcodebuild.log"; then kill $build 2>/dev/null; break; fi
   sleep 3
 done
 grep -E "error:|BUILD FAILED" "$out/xcodebuild.log" | sort -u | head -40
 cat "$out/servers.log"
-! grep -q "^FAIL" "$out/servers.log" && [ -s "$out/servers.log" ]
+! grep -q "^FAIL" "$out/servers.log" && grep -q "the walk came to its end" "$out/servers.log"

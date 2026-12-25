@@ -34,6 +34,7 @@ struct TerminalPage: View {
             TerminalBody(home: home, state: state, terminalId: terminalId)
                 .id(terminalId)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("terminal-page")
     }
 }
@@ -54,8 +55,9 @@ private struct TerminalBody: View {
     private var server: ServerRow? { terminal.flatMap { t in state.servers.first { $0.id == t.serverId } } }
 
     var body: some View {
-        // his own is his to type in at once; an agent's is watched until he takes over
-        let drives = if case .owner? = terminal?.openedBy { true } else { false }
+        // his own is his to type in at once, and one he just opened may not be in the state yet; an agent's is watched
+        // until he takes over
+        let drives = if case .owner? = terminal?.openedBy { true } else { NewTerminal.typesIn == terminalId }
         let others = server.map { ServerTerminalList.open(on: $0.id, in: state) } ?? []
         let title = server?.name ?? "Terminal"
         VStack(spacing: 0) {
@@ -176,7 +178,8 @@ struct TerminalVerb: View {
     @State private var busy = false
 
     var body: some View {
-        if stream.status == .live, !stream.mine || agent {
+        // not before the shell says who drives: on one he just opened it would flash
+        if stream.status == .live, stream.toldDriver, !stream.mine || agent {
             Button(stream.mine ? "Hand Back" : "Take Over", action: press)
                 .disabled(busy)
                 .accessibilityIdentifier("terminal-verb")

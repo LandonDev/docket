@@ -144,11 +144,33 @@ final class ServersTests: XCTestCase {
         return String(decoding: Data(base64Encoded: data) ?? Data(), as: UTF8.self)
     }
 
+    /// Typed where the caret is. XCTest ends the whole walk at a key with no caret to take it, so that is a line of its own.
+    @MainActor
+    private func type(_ app: XCUIApplication, _ words: String) {
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 4) else { return check("a keyboard is up to type \(words.debugDescription)", false) }
+        app.typeText(words)
+    }
+
     // MARK: - the parts
+
+    /// One test for all of them: after each test XCTest waits five minutes for the simulator's crash reporter (Xcode 27.1).
+    /// The last line lets the script end the run without that wait.
+    @MainActor
+    func testServers() {
+        walkList()
+        walkTerminal()
+        walkThread()
+        walkAsks()
+        walkSignIn()
+        walkNotice()
+        walkFiles()
+        walkLooks()
+        check("the walk came to its end", true)
+    }
 
     /// The list by group, its search, and a server that shows another key.
     @MainActor
-    func test1List() {
+    private func walkList() {
         guard wants("list") else { return }
         let app = launch()
         check("the list shows every server", at(app, "server-row-web-1").waitForExistence(timeout: 40), app.debugDescription.prefix(6000))
@@ -181,7 +203,7 @@ final class ServersTests: XCTestCase {
 
     /// A shell of his own: typed in, the keys a phone lacks, a turn of the phone, and the way back to it.
     @MainActor
-    func test2Terminal() {
+    private func walkTerminal() {
         guard wants("terminal") else { return }
         let app = launch()
         press(app, "server-row-web-1", within: 40)
@@ -195,28 +217,28 @@ final class ServersTests: XCTestCase {
         let held = cells(id)
         check("the shell is as wide as the screen holds", held[0] >= 40 && held[0] <= (pad ? 220 : 70) && held[1] >= 8, held)
 
-        app.typeText("cd shop && ./deploy.sh\n")
+        type(app, "cd shop && ./deploy.sh\n")
         check("what he types runs", until(20) { self.screen(id).contains("Release 214 is live") }, screen(id))
         shot("12-deployed")
 
-        app.typeText("cat sho")
+        type(app, "cat sho")
         press(app, "key-tab")
         check("Tab completes", until { self.screen(id).contains("cat shop.conf") }, screen(id))
-        app.typeText("\n")
-        app.typeText("tail -f access.log\n")
+        type(app, "\n")
+        type(app, "tail -f access.log\n")
         wait(2)
         shot("13-following")
         press(app, "key-ctrl")
         shot("14-ctrl-held", settle: 0.2)
-        app.typeText("c")
-        app.typeText("echo stopped\n")
+        type(app, "c")
+        type(app, "echo stopped\n")
         check("Ctrl and C stop what runs, and Ctrl lets go after one key", until { self.screen(id).contains("\nstopped") }, screen(id))
         press(app, "key-up")
         press(app, "key-up")
         check("Up brings the last commands", until { self.screen(id).trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("tail -f access.log") }, screen(id).suffix(200))
         press(app, "key-esc")
         press(app, "key-ctrl")
-        app.typeText("u")
+        type(app, "u")
 
         press(app, "key-keyboard")
         check("the keyboard goes, and the shell takes its room", until { self.cells(id)[1] > held[1] + 4 }, cells(id))
@@ -248,7 +270,7 @@ final class ServersTests: XCTestCase {
         call("servers.terminal.type", ["terminalId": id, "text": "echo while away\r"])
         app.activate()
         shot("19-back-after-long", settle: 0.25)
-        app.typeText("echo typed-on-return\n")
+        type(app, "echo typed-on-return\n")
         check("what he types as he comes back is whole", until { self.screen(id).contains("\ntyped-on-return") }, screen(id))
         check("back, it has the shell again", until(8) { self.driver(id) == "owner" }, driver(id))
         shot("20-back-caught-up", settle: 1)
@@ -266,7 +288,7 @@ final class ServersTests: XCTestCase {
 
     /// An agent's shell, reached from its thread: watched without a trace, taken over, handed back.
     @MainActor
-    func test3Thread() {
+    private func walkThread() {
         guard wants("thread") else { return }
         guard let web = ids["web-1"], let made = call("servers.terminal.open", ["serverId": web, "cols": 100, "rows": 30, "title": "restart"], thread: "release"), let id = made["id"] as? String else {
             return check("the agent opens a shell", false)
@@ -289,7 +311,7 @@ final class ServersTests: XCTestCase {
         check("Take Over gives him the keyboard", until { self.driver(id) == "owner" }, driver(id))
         check("the shell takes this screen's size", until { self.cells(id) != [100, 30] }, cells(id))
         shot("33-taken-over", settle: 1)
-        app.typeText("n\n")
+        type(app, "n\n")
         check("he answers the question", until { self.screen(id).contains("Left running") }, screen(id))
         check("the agent's typing is refused meanwhile", ask("/call", ["thread": "release", "method": "servers.terminal.type", "params": ["terminalId": id, "text": "ls\r"]]) == nil)
         press(app, "terminal-verb")
@@ -307,7 +329,7 @@ final class ServersTests: XCTestCase {
 
     /// The acts that wait for him: a command, a one-time yes, a password, and the answer from the notice.
     @MainActor
-    func test4Asks() {
+    private func walkAsks() {
         guard wants("asks") else { return }
         guard let db = ids["db-1"] else { return check("db-1 is there", false) }
         let app = launch(["TC_TEST_ROUTE": "thread", "TC_TEST_THREAD": "Check the nightly backup"])
@@ -360,7 +382,7 @@ final class ServersTests: XCTestCase {
 
     /// A sign-in that waits for him: a passphrase typed on the phone, one he says no to, and a touch given at the computer.
     @MainActor
-    func test5SignIn() {
+    private func walkSignIn() {
         guard wants("signin") else { return }
         guard let vault = ids["vault"] else { return check("vault is there", false) }
         func asks() -> Bool { rows("live").contains { $0["asks"] is [String: Any] } }
@@ -374,7 +396,7 @@ final class ServersTests: XCTestCase {
         shot("46-passphrase")
         choose(app, "Cancel")
         check("a no takes it away", until { !card.exists && !asks() })
-        check("and the page says why nothing opened", app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'got no answer'")).firstMatch.waitForExistence(timeout: 10), app.debugDescription.prefix(6000))
+        check("and the page says why nothing opened", app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'was not given'")).firstMatch.waitForExistence(timeout: 10), app.debugDescription.prefix(6000))
         shot("47-no-answer")
 
         press(app, "server-new-terminal")
@@ -409,7 +431,7 @@ final class ServersTests: XCTestCase {
 
     /// The same act answered from its notice, with the app in the background.
     @MainActor
-    func test6Notice() {
+    private func walkNotice() {
         guard wants("notice"), let device = env["TC_SERVERS_DEVICE"], let db = ids["db-1"] else { return }
         let app = launch(["TC_TEST_ROUTE": "settings"])
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -439,7 +461,7 @@ final class ServersTests: XCTestCase {
 
     /// His files there: a folder, an edit, one that changed under him, a picture, a log that grows, and the copies.
     @MainActor
-    func test7Files() {
+    private func walkFiles() {
         guard wants("files") else { return }
         guard let web = ids["web-1"], let db = ids["db-1"] else { return check("the servers are there", false) }
         let app = launch()
@@ -481,7 +503,7 @@ final class ServersTests: XCTestCase {
         press(app, "server-folder-add")
         shot("56-add")
         choose(app, "New Folder…")
-        app.typeText("from-phone")
+        type(app, "from-phone")
         choose(app, "Create")
         check("a new folder stands there", at(app, "server-file-from-phone").waitForExistence(timeout: 8))
         at(app, "server-file-from-phone").press(forDuration: 1)
@@ -516,7 +538,7 @@ final class ServersTests: XCTestCase {
 
     /// The screens in the dark, and at a large reading size: pictures to look at, with nothing cut from the list's names.
     @MainActor
-    func test8Looks() {
+    private func walkLooks() {
         guard wants("looks") else { return }
         defer { XCUIDevice.shared.appearance = .light }
         let looks: [(String, XCUIDevice.Appearance, [String])] = [
@@ -538,7 +560,7 @@ final class ServersTests: XCTestCase {
             back(app)
             press(app, "server-new-terminal")
             _ = app.keyboards.firstMatch.waitForExistence(timeout: 8)
-            app.typeText("cd shop && ./deploy.sh\n")
+            type(app, "cd shop && ./deploy.sh\n")
             wait(6)
             shot("73-\(look)-terminal")
             app.terminate()

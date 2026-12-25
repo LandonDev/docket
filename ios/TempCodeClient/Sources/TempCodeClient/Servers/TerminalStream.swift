@@ -39,6 +39,8 @@ public final class TerminalStream {
     /// This phone has the keyboard.
     public private(set) var mine = false
     public private(set) var driver: TerminalDriver?
+    /// This socket has said who drives. Its first screen comes before that, and `mine` is still the last socket's.
+    public private(set) var toldDriver = false
     /// The terminal's size, its driver's; nil before the first screen.
     public private(set) var size: Size?
 
@@ -90,8 +92,6 @@ public final class TerminalStream {
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var paused = false
     @ObservationIgnored private var line: Line?
-    /// This socket has said who drives. Its first screen comes before that, and `mine` is still the last socket's.
-    @ObservationIgnored private var toldDriver = false
     @ObservationIgnored private var retrying: Task<Void, Never>?
     @ObservationIgnored private var beat: Task<Void, Never>?
     @ObservationIgnored private var acking: Task<Void, Never>?
@@ -301,7 +301,7 @@ public final class TerminalStream {
         set(\.driver, driver)
         // answered after its link dropped: the next socket asks for the keyboard, and what he typed waits for it
         guard line != nil else { return }
-        toldDriver = true
+        set(\.toldDriver, true)
         let waiting = typed
         typed = nil
         guard now else { return }
@@ -449,7 +449,7 @@ public final class TerminalStream {
         beat = nil
         line?.end()
         line = nil
-        toldDriver = false
+        set(\.toldDriver, false)
     }
 
     /// A half-dead link says nothing: the socket is asked now and then, and one that does not answer is opened again.

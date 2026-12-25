@@ -95,6 +95,7 @@ struct ServersScreen: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a server")
         .navigationTitle("Servers")
         .tcTitle("Servers")
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("servers")
     }
 }

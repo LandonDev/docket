@@ -20,6 +20,7 @@ struct ServerFolderScreen: View {
                 EmptyState("This server was removed", icon: .serverRack)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("server-folder")
     }
 }
@@ -232,6 +233,7 @@ struct ServerFileScreen: View {
             FileBody(home: home, serverId: serverId, server: state.servers.first { $0.id == serverId }?.name ?? "the server", path: path)
                 .id(path)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("server-file")
     }
 }
