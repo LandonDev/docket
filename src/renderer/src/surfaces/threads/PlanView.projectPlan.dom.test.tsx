@@ -13,7 +13,9 @@ vi.mock("../../lib/projectPlan", () => ({
   pinProjectPlan: (...a: unknown[]) => pinProjectPlan(...(a as [])),
 }));
 const metas: Record<string, unknown> = {};
+const wanted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../../lib/tcserver/store", () => ({
+  useWanted: (ids: unknown[]) => void wanted.push(...ids),
   sessionStore: {
     onMetaChange: () => () => {},
     metaOf: (id: string) => metas[id] ?? null,
@@ -215,6 +217,8 @@ describe("PlanView for a project plan", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: "Start build" })).toBeNull();
+    // An archived build is in no list: it is asked for, or the plan would offer Start again.
+    expect(wanted).toContain("build-1");
     expect(document.querySelector("[data-plan-ready]")).toBeNull();
     const handoff = screen.getByRole("button", { name: /Implementation/ });
     expect(handoff.textContent).toContain("Working");

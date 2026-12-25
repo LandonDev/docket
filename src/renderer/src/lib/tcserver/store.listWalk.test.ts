@@ -46,6 +46,7 @@ class Host implements Link {
   environmentId = ENV;
   connected = true;
   readonly profile = "remote" as const;
+  features: string[] = [];
   threads = new Map<string, Wire>();
   calls: { method: string; params: Record<string, unknown> }[] = [];
   /** This run of the host: a cursor of another run answers `reset`. */
@@ -244,6 +245,19 @@ describe("a thread that moves while the list is read", () => {
     await vi.waitFor(() => expect(host.asks).toHaveLength(1));
     host.remove("old");
     await finish(read);
+    expect(sessionStore.metaOf("old")).toBeNull();
+  });
+
+  it("a thread asked for by its id and deleted before the answer came stays gone", async () => {
+    await boot([]);
+    host.features = ["list.ids"];
+    host.threads.set("old", wire("old", 1, { archived: true }));
+    host.readAtAsk = true;
+    const read = sessionStore.ensureMeta("old");
+    await vi.waitFor(() => expect(host.asks).toHaveLength(1));
+    host.remove("old");
+    await finish(read);
+    expect(await read).toBeNull();
     expect(sessionStore.metaOf("old")).toBeNull();
   });
 

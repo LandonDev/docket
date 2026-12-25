@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/too
 import { usePlanFile } from "../../hooks/usePlanFile";
 import { resolveModel } from "../../lib/models";
 import type { Block, Session } from "../../lib/session";
-import { useLiveEdits, type LiveEditState } from "../../lib/tcserver/store";
+import { useLiveEdits, useWanted, type LiveEditState } from "../../lib/tcserver/store";
 import { emptyThread } from "../../lib/tcserver/todos";
 import { useMetaById } from "../../lib/threads/agents";
 import { planHeading } from "../../lib/threads/planDoc";
@@ -199,6 +199,7 @@ export function ImplementationView(props: ThreadViewProps) {
   const title = (session.planPath ? planHeading(planDoc) : null) ?? (firstLine(goal) || session.title);
   // The planning thread the plan came from: the server's link, so the
   // build points back even once the plan is archived.
+  useWanted([session.planThreadId]);
   const plan = useMetaById(session.planThreadId ?? null);
   const planPath = session.planPath;
   const actions = (

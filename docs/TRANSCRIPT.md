@@ -732,7 +732,7 @@ event rows in 13–17 ms (box CPU).
   rows shows the composer under one muted line (`NoRowsLine`), an id the
   host does not show is refused (`unknown session`) and reads `gone`, and
   a provisional entry (a tab opened or restored before its meta came) is
-  settled by its host's archived sets, never as a draft. A thread adopted
+  settled by its host's answer for its id, never as a draft. A thread adopted
   after a start (`startThread`, plan.implement) loads like any open, so
   the brief its host stored before answering is in its first page; only a
   thread this window created empty (`adopt(meta, { created: true })`)

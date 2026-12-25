@@ -1,4 +1,4 @@
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { ApprovalToastNotice } from "../approvalToast";
 import { noteBootResume } from "../bootResume";
 import type { Attachment, Block, HarnessId, LoadState, Session } from "../session";
@@ -21,6 +21,7 @@ import { modeForPolicy } from "./access";
 import { applyRowBody, emptyFold, FoldBuilder, foldEvent, foldOptimisticUser, reconcilePending, sealSegment, type FoldState } from "./fold";
 import type { EventsPage, SessionChanges, SessionPage } from "@server/shared/wire";
 import type { ResumeAsk } from "@server/shared/resumeAsk";
+import type { HostFeature } from "@shared/capabilities";
 import type { MirrorCursor, MirrorHost } from "@server/shared/launchMirror";
 import { HISTORY_PAGE_ROWS } from "@server/shared/wireBudgets";
 import type { ContextUsage } from "../contextUsage";
@@ -851,6 +852,10 @@ class SessionStore {
     this.readyDone = false;
     this.archivedScopes.clear();
     this.archivedLoads.clear();
+    this.idBatches.clear();
+    this.idLoads.clear();
+    this.idsAnswered.clear();
+    this.wanted.clear();
     this.mounted = null;
     this.apart.clear();
     this.apartOwners.clear();
@@ -1128,8 +1133,8 @@ class SessionStore {
   // ── server sync ────────────────────────────────────────────────────
 
   /** Archived scopes already fetched: `proj:<id>` for one project's archived
-   *  threads (the header's shelf), `*` for all of them (search, a deep
-   *  link). The default list carries only unarchived sessions, so the
+   *  threads (the header's shelf), `ids:<id>,<id>` for the threads asked by id
+   *  in one tick with their families (`askIds`), `*` for all of them (search, the Archive page). The default list carries only unarchived sessions, so the
    *  thousands of archived metas never ride the boot frame. */
   private archivedScopes = new Set<string>();
   private archivedLoads = new Map<string, Promise<void>>();
@@ -1139,6 +1144,7 @@ class SessionStore {
     if (what === "*") return { archived: true };
     // An older host drops the unknown key and answers every archived thread: more than asked, never less.
     if (what === "work") return { archived: true, scope: "work" };
+    if (what.startsWith("ids:")) return { archived: true, ids: what.slice(4).split(",") };
     return { archived: true, projectId: what.slice(5) };
   }
 
@@ -1233,11 +1239,88 @@ class SessionStore {
     return load;
   }
 
+  /** By host, the ids asked of it in this tick: they go in one ask. */
+  private idBatches = new Map<string, { ids: Set<string>; load: Promise<void> }>();
+  /** `<env>|<id>`: asked and not answered yet, and answered (the thread is here, or that host has none). */
+  private idLoads = new Map<string, Promise<void>>();
+  private idsAnswered = new Set<string>();
+  /** Threads something on screen names that no host has given yet (`want`). */
+  private wanted = new Set<string>();
+
+  /** Asks one host for a thread its live list lacks, with its family (sessions.ts `familyRows`). */
+  private askIds(environmentId: string, id: string): Promise<void> {
+    const key = `${environmentId}|${id}`;
+    const asked = this.answeredFor(environmentId, id) ? Promise.resolve() : this.idLoads.get(key);
+    if (asked) return asked;
+    let batch = this.idBatches.get(environmentId);
+    if (!batch) {
+      const ids = new Set<string>();
+      const load = Promise.resolve().then(async () => {
+        this.idBatches.delete(environmentId);
+        const scope = `ids:${[...ids].join(",")}`;
+        await this.ensureArchivedScope(environmentId, scope, { retry: false });
+        const answered = this.archivedScopes.has(`${environmentId}|${scope}`);
+        for (const each of ids) {
+          this.idLoads.delete(`${environmentId}|${each}`);
+          if (answered) this.idsAnswered.add(`${environmentId}|${each}`);
+        }
+      });
+      batch = { ids, load };
+      this.idBatches.set(environmentId, batch);
+    }
+    batch.ids.add(id);
+    this.idLoads.set(key, batch.load);
+    return batch.load;
+  }
+
+  /** What a whole list asks of a host's archive again: each scope it answered, and every thread asked by id in one ask. */
+  private askedArchived(environmentId: string): Record<string, unknown>[] {
+    const scopes = [...this.archivedScopes].filter((scope) => scopeEnvironment(scope) === environmentId).map((scope) => this.archivedParams(scope));
+    const ids = scopes.flatMap((params) => (params.ids as string[] | undefined) ?? []);
+    return [...scopes.filter((params) => !params.ids), ...(ids.length ? [{ archived: true, ids }] : [])];
+  }
+
+  /** Whether the host reads `session.list`'s `ids`. */
+  private takesIds(environmentId: string): boolean {
+    return this.attached.get(environmentId)?.link.features?.includes("list.ids" satisfies HostFeature) ?? false;
+  }
+
+  /** Whether a host has answered for this id: asked by it, or its whole archive listed. */
+  private answeredFor(environmentId: string, id: string): boolean {
+    return this.archivedScopes.has(`${environmentId}|*`) || this.idsAnswered.has(`${environmentId}|${id}`);
+  }
+
+  /** Asks one host for a thread to open: by its id, or, of a host too old to take one, every archived thread. */
+  private askFor(environmentId: string, id: string): Promise<void> {
+    return this.takesIds(environmentId) ? this.askIds(environmentId, id) : this.ensureArchived(environmentId, undefined, { retry: false });
+  }
+
   /**
-   * The meta for `id`, asking the archived sets when the live lists lack it
+   * Something on screen names these threads (a mention, a plan's link, a task's mark): one this window has no meta for,
+   * an archived one mostly, is asked of every host that takes an id, once each. A name is never worth a whole archive,
+   * so an older host is not asked, and a host still listing is asked once it has listed (`settleDrafts`).
+   */
+  want(ids: readonly string[]): void {
+    for (const ref of ids) {
+      // A thread of another computer is named `<host>:<id>`.
+      const id = ref.slice(ref.lastIndexOf(":") + 1);
+      if (!id || this.entries.has(id)) continue;
+      this.wanted.add(id);
+      for (const environmentId of this.listedOk) this.askWanted(environmentId, id);
+    }
+  }
+
+  private askWanted(environmentId: string, id: string): void {
+    if (this.entries.has(id)) this.wanted.delete(id);
+    else if (this.takesIds(environmentId) && this.attached.get(environmentId)?.link.connected) void this.askIds(environmentId, id);
+  }
+
+  /**
+   * The meta for `id`, asking the hosts when the live lists lack it
    * (a tab or link to a thread archived since). The owning host goes first
    * when it is known (the entry's host, a launch-mirror row's, or `hostId`:
-   * an `@thread:<env>:<id>` reference's), then the other hosts; only a
+   * an `@thread:<env>:<id>` reference's), then the other hosts, those too
+   * old to take an id last (each lists its whole archive); only a
    * connected host is asked, once, with no retry, so a host that is down or
    * stalled never holds the open.
    */
@@ -1248,13 +1331,17 @@ class SessionStore {
     const named = hostId ?? this.environmentOf(id);
     const owner = named ? this.attachedEnvironmentFor(named) : undefined;
     if (owner && connected(owner)) {
-      await this.ensureArchived(owner, undefined, { retry: false });
+      await this.askFor(owner, id);
       const found = this.metaOf(id);
       if (found) return found;
     }
     const rest = this.environmentIds().filter((environmentId) => environmentId !== owner && connected(environmentId));
-    await Promise.all(rest.map((environmentId) => this.ensureArchived(environmentId, undefined, { retry: false })));
-    return this.metaOf(id);
+    for (const byId of [true, false]) {
+      await Promise.all(rest.filter((environmentId) => this.takesIds(environmentId) === byId).map((environmentId) => this.askFor(environmentId, id)));
+      const found = this.metaOf(id);
+      if (found) return found;
+    }
+    return null;
   }
 
   /**
@@ -1327,10 +1414,10 @@ class SessionStore {
 
   /**
    * A provisional entry resolves on its host's word, never as a draft: the
-   * archived sets are asked (the owner first, then the other connected
-   * hosts), a meta found fills the entry and its transcript loads, and with
-   * none it reads `gone` only once the owner has listed and answered its
-   * archived set. While the owner is down the entry keeps loading (the pane
+   * hosts are asked for it (`ensureMeta`: the owner first, then the other
+   * connected ones), a meta found fills the entry and its transcript loads,
+   * and with none it reads `gone` only once the owner has listed and
+   * answered for the id. While the owner is down the entry keeps loading (the pane
    * says slow); its first list asks again (`settleDrafts`).
    */
   async resolveProvisional(id: string): Promise<void> {
@@ -1343,16 +1430,16 @@ class SessionStore {
       void this.ensureLoaded(id, "load").catch(() => undefined);
       return;
     }
-    if (this.listedOk.has(owner) && this.archivedScopes.has(`${owner}|*`)) this.markGone(id);
+    if (this.listedOk.has(owner) && this.answeredFor(owner, id)) this.markGone(id);
   }
 
   /**
-   * Every host this window holds is connected and answered its whole list, archived threads too: a thread none of
-   * them names, after `ensureMeta`, is gone (deleted), not merely on a host that is down.
+   * Every host this window holds is connected, listed, and answered for this id: a thread none of them names, after
+   * `ensureMeta`, is gone (deleted), not merely on a host that is down.
    */
-  everyHostListed(): boolean {
+  everyHostListed(id: string): boolean {
     const ids = this.environmentIds();
-    return ids.length > 0 && ids.every((e) => !!this.attached.get(e)?.link.connected && this.listedOk.has(e) && this.archivedScopes.has(`${e}|*`));
+    return ids.length > 0 && ids.every((e) => !!this.attached.get(e)?.link.connected && this.listedOk.has(e) && this.answeredFor(e, id));
   }
 
   /** No host knew a provisional entry's id: its pane says so. */
@@ -1365,7 +1452,7 @@ class SessionStore {
 
   private archivedScopeLoaded(meta: SessionMeta): boolean {
     return (
-      this.archivedScopes.has(`${meta.environmentId}|*`) ||
+      this.answeredFor(meta.environmentId, meta.id) ||
       (meta.scope === "work" && this.archivedScopes.has(`${meta.environmentId}|work`)) ||
       (!!meta.projectId && this.archivedScopes.has(`${meta.environmentId}|proj:${meta.projectId}`))
     );
@@ -1511,9 +1598,8 @@ class SessionStore {
     await this.readList(attached, async (heard) => {
       const lists = await Promise.all([
         this.fetchList(link, undefined, heard),
-        ...[...this.archivedScopes]
-          .filter((scope) => scopeEnvironment(scope) === environmentId)
-          .map((scope) => this.fetchList(link, this.archivedParams(scope), heard).catch(() => ({ metas: [] as SessionMeta[], paged: false }))),
+        ...this.askedArchived(environmentId)
+          .map((params) => this.fetchList(link, params, heard).catch(() => ({ metas: [] as SessionMeta[], paged: false }))),
       ]);
       const seen = new Set<string>(heard);
       for (const { metas, paged } of lists) {
@@ -2158,6 +2244,7 @@ class SessionStore {
    *  somewhere (archived, moved, deleted), never a draft: it is asked after. */
   private settleDrafts(environmentId: string): void {
     this.listedOk.add(environmentId);
+    for (const id of this.wanted) this.askWanted(environmentId, id);
     let changed = false;
     for (const [id, entry] of this.entries) {
       if (entry.provisional) {
@@ -3926,6 +4013,15 @@ export function useSessionMetasWhen(enabled: boolean): SessionMeta[] {
 /** One session's server meta as React state; null for a draft or unknown id. */
 export function useSessionMeta(id: string | null | undefined): SessionMeta | null {
   return useSyncExternalStore(subscribeMetas, () => (id ? sessionStore.metaOf(id) : null));
+}
+
+/** Asks the hosts for the threads drawn here that this window has no meta for (`SessionStore.want`): an archived one is
+ *  in no live list, so a component that names a thread it did not open calls this beside its read of the meta. */
+export function useWanted(ids: readonly (string | null | undefined)[]): void {
+  const key = ids.filter(Boolean).join("\n");
+  useEffect(() => {
+    if (key) sessionStore.want(key.split("\n"));
+  }, [key]);
 }
 
 /** The meta at the top of a session's parent chain (itself when it has no parent, the last before a cycle closes);

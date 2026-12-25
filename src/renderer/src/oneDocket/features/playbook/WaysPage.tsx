@@ -14,7 +14,7 @@ import { reveal } from "../../../components/ui/reveal";
 import { loadToast } from "../../../components/ui/toaster";
 import { cn } from "../../../lib/cn";
 import { effortWord } from "../../../lib/models";
-import { useSessionMetaValue } from "../../../lib/tcserver/store";
+import { useSessionMetaValue, useWanted } from "../../../lib/tcserver/store";
 import { SaveMark } from "../../../surfaces/settings/parts/SaveMark";
 import { OpenCue } from "../../../surfaces/settings/parts/SettingRow";
 import { useSaved } from "../../../surfaces/settings/parts/useSaved";
@@ -39,6 +39,7 @@ const WORDS_ROW = "border-t border-transparent [[data-slot=page-row]+&]:border-b
 
 /** Under a line, only what differs from a plain one: who reads it when not its threads too, and the thread it was kept from. */
 function useLineWords(line: PlaybookLine): string | null {
+  useWanted([line.from?.sessionId]);
   const from = useSessionMetaValue(line.from?.sessionId, (meta) => meta.title);
   const words = [line.reach === "master" ? "Masters only" : null, from ? `from ${from}` : null].filter(Boolean).join(", ");
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : null;

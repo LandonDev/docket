@@ -79,7 +79,11 @@ proof and the sizing rules; the pieces, by name:
   for a thread the host has listed", sessionStore.test.ts "loadSession
   when the host is not connected yet"). `ensureMeta` asks the owning host
   first (the entry's, a mirror row's, or a named host), then only
-  connected hosts, once each with retry off; past a 300 ms window a tab
+  connected hosts, once each with retry off, by the id alone
+  (`session.list { ids }`: the thread, its tree and the masters above;
+  a host without `list.ids` lists its whole archive, and is asked last;
+  a component that only names a thread, maybe an archived one, calls
+  `useWanted`, one ask a tick and a host); past a 300 ms window a tab
   opens a provisional entry the meta fills whole or that reads `gone`, and
   a pane whose thread is gone shows "No longer on <host>" with Close tab
   and Open archived (`SessionGone`); the new-chat screen is a project's one
@@ -108,8 +112,8 @@ proof and the sizing rules; the pieces, by name:
   (`archiveEmptyThreads`); the board under Search, Inbox, Notes,
   Accounts or Settings is parked (`.board-parked`), never display:none.
   A provisional entry resolves on its host's word, never as a draft
-  (`resolveProvisional`: the archived sets, owner first; `gone` only once
-  the owner listed and answered; `settleDrafts` skips it), and a saved tab
+  (`resolveProvisional`: `ensureMeta`, owner first; `gone` only once
+  the owner listed and answered for the id; `settleDrafts` skips it), and a saved tab
   whose thread existed (`persisted` on its layout stub, or a titled stub
   saved before the stamp, `isPersistedStub`) that no host answered for at
   launch restores as one (`restoreProvisional` in lib/sessionStore.ts)

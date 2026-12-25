@@ -712,12 +712,14 @@ public enum Methods {
             public let archived: Bool?
             public let projectId: String?
             public let scope: String?
+            public let ids: [String]?
             public let cursor: String?
 
-            public init(archived: Bool? = nil, projectId: String? = nil, scope: String? = nil, cursor: String? = nil) {
+            public init(archived: Bool? = nil, projectId: String? = nil, scope: String? = nil, ids: [String]? = nil, cursor: String? = nil) {
                 self.archived = archived
                 self.projectId = projectId
                 self.scope = scope
+                self.ids = ids
                 self.cursor = cursor
             }
         }

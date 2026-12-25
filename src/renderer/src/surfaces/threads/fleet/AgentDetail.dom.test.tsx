@@ -38,6 +38,7 @@ vi.mock("../../AgentTranscript", () => ({
   ),
 }));
 
+import { sessionStore } from "../../../lib/tcserver/store";
 import { AgentDetail } from "./AgentDetail";
 
 const agent = (over: Partial<SessionMeta> = {}): SessionMeta =>
@@ -104,6 +105,18 @@ afterEach(() => {
 });
 
 describe("AgentDetail", () => {
+  it("asks for an agent this window does not hold, an archived one, and opens on it once it is here", () => {
+    const want = vi.spyOn(sessionStore, "want");
+    h.metas.clear();
+    const view = render(<AgentDetail agentId="a1" parentCwd="/srv/repo" onClose={() => {}} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(want).toHaveBeenCalledWith(["a1"]);
+    h.metas.set("a1", agent({ archived: true }));
+    view.rerender(<AgentDetail agentId="a1" parentCwd="/srv/repo" onClose={() => {}} />);
+    expect(screen.getByRole("dialog").getAttribute("data-slot")).toBe("sheet-content");
+    want.mockRestore();
+  });
+
   it("mounts the transcript only once the slide in has finished", async () => {
     holdAnimations();
     render(<AgentDetail agentId="a1" parentCwd="/srv/repo" onClose={() => {}} />);

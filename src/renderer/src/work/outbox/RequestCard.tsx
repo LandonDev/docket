@@ -14,7 +14,7 @@ import { useEnvironments } from "../../lib/connection";
 import { clockTime } from "../../lib/duration";
 import { keyHint } from "../../lib/keys";
 import type { Block } from "../../lib/session";
-import { storeTitleOf } from "../../lib/threadMentions";
+import { useTitlesOf } from "../../lib/threadMentions";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { Facts } from "../../surfaces/settings/hosts/Facts";
@@ -395,7 +395,7 @@ function RequestFacts({ request, onOpenSession }: { request: HostRequest; onOpen
     !request.workspaceId || request.workspaceId === WORK_CHATS_KEY
       ? layoutWords().chats
       : (workspaces.find((w) => w.environmentId === request.environmentId && w.id === request.workspaceId)?.name ?? layoutWords().aWorkspace);
-  const title = storeTitleOf(request.sessionId);
+  const title = useTitlesOf([request.sessionId])(request.sessionId);
   const from = title ? (
     onOpenSession ? (
       <span>

@@ -11,7 +11,7 @@ import { SectorDot } from "../../chrome/WorkspaceGlyph";
 import { Outbox } from "../../chrome/icons";
 import { useEnvironments } from "../../lib/connection";
 import { workSwitch } from "../../lib/workSwitch";
-import { storeTitleOf } from "../../lib/threadMentions";
+import { useTitlesOf } from "../../lib/threadMentions";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { AWAY_HEADING, awayLine, awaySections, byWorkspace, spanWords, WORK_CHATS_KEY, type AwayCounts } from "./model";
 import { refreshResult, rereadResults, undoneWord, resultsSince, undoResult, useLiveResult, type HostResult } from "./results";
@@ -155,6 +155,7 @@ export function AwayReturnWork({
     setRereadingOutbox(false);
   };
   const counts: AwayCounts = { held: held.length + requests.length || down.length, failed: failed.length, decided: report.decided.length, written: writes.written.length || writes.unread.length };
+  const titleOf = useTitlesOf([...requests, ...report.decided].map((each) => each.sessionId));
   const nameOf = (environmentId: string, workspaceId: string | null) =>
     !workspaceId || workspaceId === WORK_CHATS_KEY ? layoutWords().chats : (workspaces.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.name ?? layoutWords().aWorkspace);
   const hostOf = (environmentId: string) => (environments.length > 1 ? environments.find((e) => e.id === environmentId)?.name : undefined);
@@ -170,7 +171,7 @@ export function AwayReturnWork({
               <>
                 {/* A thread's request is one row; Open shows it in the Outbox, where his press answers it. */}
                 {requests.map((request) => (
-                  <Row key={requestKey(request)} media={<Outbox className="size-3.5 text-muted-foreground" />} title={requestName(request)} line={storeTitleOf(request.sessionId) ? `Asked in ${storeTitleOf(request.sessionId)}` : null}>
+                  <Row key={requestKey(request)} media={<Outbox className="size-3.5 text-muted-foreground" />} title={requestName(request)} line={titleOf(request.sessionId) ? `Asked in ${titleOf(request.sessionId)}` : null}>
                     <Button
                       variant="ghost"
                       size="xs"
@@ -210,7 +211,7 @@ export function AwayReturnWork({
                   ? report.decided.map((d) => (
                       <Row
                         key={`${d.environmentId}:${d.sessionId}`}
-                        title={storeTitleOf(d.sessionId) ?? "A thread"}
+                        title={titleOf(d.sessionId) ?? "A thread"}
                         line={[`${d.count} ${d.count === 1 ? "decision" : "decisions"}`, hostOf(d.environmentId)].filter(Boolean).join(", ")}
                       >
                         <Button variant="ghost" size="xs" onClick={() => onOpenSession(d.sessionId, d.environmentId)}>

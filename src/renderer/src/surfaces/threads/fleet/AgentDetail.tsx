@@ -4,6 +4,7 @@ import { X } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
 import { Sheet, SheetClose, SheetContent } from "../../../components/ui/sheet";
 import type { OpenFileFn } from "../../../lib/search";
+import { useWanted } from "../../../lib/tcserver/store";
 import { useMetaById } from "../../../lib/threads/agents";
 import { AgentDetailBody } from "./AgentDetailBody";
 
@@ -37,6 +38,7 @@ export function AgentDetail({
   initialSettled?: boolean;
   initialSteer?: { text: string; failure?: string };
 }) {
+  useWanted([agentId]);
   const meta = useMetaById(agentId);
   const [settled, setSettled] = useState(initialSettled);
   const { root, closeThen } = useClosingDialog(onClose, false);
