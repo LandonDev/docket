@@ -44,7 +44,9 @@ const named = registry.environment.bind(registry)
 const statuses = new Map([...registry.statuses(), ['box', { lastHello: { build: { headless: true } } }]])
 ;(registry as unknown as { statuses(): unknown }).statuses = () => statuses
 const statusOf = registry.statusOf.bind(registry)
-;(registry as unknown as { statusOf(id: string): unknown }).statusOf = (id: string) => (id === LOCAL_ENVIRONMENT_ID ? { lastHello: { environmentId: HOME } } : statusOf(id))
+// one object for good, as the registry gives: a new one at each read would draw without end
+const here = { lastHello: { environmentId: HOME } }
+;(registry as unknown as { statusOf(id: string): unknown }).statusOf = (id: string) => (id === LOCAL_ENVIRONMENT_ID ? here : statusOf(id))
 /** what a press opened in his browser: the proof loads it itself */
 const opened: string[] = []
 window.open = (url) => (opened.push(String(url)), null)
