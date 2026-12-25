@@ -226,9 +226,7 @@ export class OutlookRoute {
       if (!this.state.accounts.length) return
       const { lifeos, host } = this.deps
       for (const due of await lifeos().query<LocalMail[]>('outbox:localDue', { host, now: this.now })) await this.sendMail(due)
-      // The watch's own arguments (`start`), so its live answer serves and nothing goes to LifeOS; the accounts are picked here.
-      const ops = await lifeos().query<LocalOp[]>('calendarOps:localDue', {})
-      for (const op of ops.filter((o) => this.state.accounts.includes(o.account))) await this.carryOp(op)
+      await this.carryOps()
     } finally {
       this.busy = false
     }
@@ -301,6 +299,25 @@ export class OutlookRoute {
     this.journal('outbox', id, sent.id)
     await lifeos().mutation('outbox:localSent', { id, host, ...(sent.id ? { providerMessageId: sent.id } : {}) })
     this.unjournal('outbox', id)
+  }
+
+  /**
+   * The calendar acts that wait. The first ask has the watch's own arguments (`start`), so the Convex client answers it
+   * from the watch and an idle pass sends LifeOS nothing. That answer only says whether there is work: what is carried
+   * is asked for over the wire, and asked again before each later act, since one he edited or took back while this pass
+   * carried another, or waited for the link, must not go in its old form (`localClaim` checks no version). The
+   * client keeps an ask's answer only until LifeOS's next word, and the pass's mail query or the last act's ack brings
+   * one, so no ask here is served from an old answer.
+   */
+  private async carryOps(): Promise<void> {
+    const { accounts } = this.state
+    const ask = (args: { accounts?: string[] }) => this.deps.lifeos().query<LocalOp[]>('calendarOps:localDue', args)
+    if (!(await ask({})).some((o) => accounts.includes(o.account))) return
+    const due = await ask({ accounts })
+    for (const seen of due) {
+      const op = seen === due[0] ? seen : (await ask({ accounts })).find((o) => o._id === seen._id)
+      if (op) await this.carryOp(op)
+    }
   }
 
   /**

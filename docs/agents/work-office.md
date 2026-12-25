@@ -745,10 +745,13 @@ connected and Outlook is installed (checked every 5 minutes):
   through `cleanMailHtml`; plain text as HTML when there is none), then
   `localSent` with Outlook's id, or `localFailed` with the reason. Then
   `calendarOps:localDue {}`, the watch's own arguments, so the Convex client
-  answers from the watch and nothing goes to LifeOS (`route.wire.test.ts`
-  counts it); the acts on this host's accounts are picked here. Mail is asked
-  for afresh each tick: it falls due as time passes, and no watch wakes for
-  that. Of the acts, `create` makes the event and sends the
+  answers from the watch and an idle tick sends nothing for it
+  (`route.wire.test.ts` counts it). Only when that names an act on this
+  host's accounts does the pass ask over the wire,
+  `calendarOps:localDue {accounts}`, and again before each later act, so one
+  edited or taken back while the link was down never goes in its old form.
+  Mail is asked for afresh each tick: it falls due as time passes, and no
+  watch wakes for that. Of the acts, `create` makes the event and sends the
   invitation; `accept`, `decline` and `tentative` find the event by its
   calendar UID (`eventByUid`) and answer it; `update` moves or changes an
   event and `cancel` calls one off (below); `propose` fails with "do it in

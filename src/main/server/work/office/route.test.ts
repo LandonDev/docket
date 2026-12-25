@@ -24,11 +24,13 @@ let db: DatabaseSync
 const lifeos: LifeosClient = {
   async query<T>(fn: string, args: Record<string, unknown> = {}) {
     calls.push({ kind: 'query', fn, args })
-    return (fn === 'outbox:localDue' ? due.splice(0) : fn === 'calendarOps:localDue' ? ops.splice(0) : []) as T
+    return (fn === 'outbox:localDue' ? due.splice(0) : fn === 'calendarOps:localDue' ? [...ops] : []) as T
   },
   async mutation<T>(fn: string, args: Record<string, unknown> = {}) {
     calls.push({ kind: 'mutation', fn, args })
     if (fn === 'sources:register') return 'src1' as T
+    // a claimed act is no longer due
+    if (fn === 'calendarOps:localClaim' && claims) ops = ops.filter((o) => (o as LocalOp)._id !== args.id)
     if (fn.endsWith(':localClaim')) return claims as T
     if (fn === 'outbox:localSent' && ackFails-- > 0) throw new Error('lost the link')
     return null as T
@@ -170,7 +172,9 @@ describe("LifeOS's Outlook route", () => {
       { _id: 'c3', kind: 'propose', account: 'owner@purdue.example', payload: {} }
     ]
     await r.pump()
-    expect(calls.find((c) => c.fn === 'calendarOps:localDue')?.args).toEqual({})
+    // the watch's own arguments to see that something waits, then the acts themselves, afresh before each
+    const accounts = ['owner@purdue.example']
+    expect(calls.filter((c) => c.fn === 'calendarOps:localDue').map((c) => c.args)).toEqual([{}, { accounts }, { accounts }, { accounts }])
     expect(office.answers).toEqual([{ id: 'uid:abc', answer: 'accept' }])
     expect(office.calendar.map((e) => e.subject)).toEqual(['Standup', 'Review'])
     expect(mutations().filter(([fn]) => !fn.endsWith('localClaim'))).toEqual([
