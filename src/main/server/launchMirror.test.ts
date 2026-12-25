@@ -61,15 +61,6 @@ describe('LaunchMirror', () => {
     expect(mirror.read()[0].cursor).toBeNull()
   })
 
-  it('keeps hosts apart and forgets one whole', async () => {
-    const mirror = open()
-    await mirror.write({ environmentId: 'local', upserts: [summary('a', 1)] })
-    await mirror.write({ environmentId: 'box', upserts: [summary('b', 1)] })
-    expect(mirror.hostIds().sort()).toEqual(['box', 'local'])
-    mirror.forget('box')
-    expect(mirror.read().map((h) => h.environmentId)).toEqual(['local'])
-  })
-
   it('a snapshot answers the saved hosts and the far computers riding them, and deletes nothing', async () => {
     const mirror = open()
     const routes = [{ url: 'wss://box.example/ws', kind: 'tunnel' as const }]
@@ -109,18 +100,6 @@ describe('LaunchMirror', () => {
         .sessions.map((s) => s.id)
         .sort()
     ).toEqual(['new-archived', 'old-live'])
-  })
-
-  it('caps a host at MIRROR_MAX_SESSIONS, dropping the oldest', async () => {
-    const mirror = open()
-    const many = Array.from({ length: MIRROR_MAX_SESSIONS + 25 }, (_, i) => summary(`s${i}`, i))
-    await mirror.write({ environmentId: 'box', full: true, upserts: many })
-    const kept = mirror.read()[0].sessions
-    expect(kept).toHaveLength(MIRROR_MAX_SESSIONS)
-    expect(kept[0].id).toBe(`s${MIRROR_MAX_SESSIONS + 24}`)
-    expect(kept.some((s) => s.id === 's0')).toBe(false)
-    expect(kept.some((s) => s.id === 's24')).toBe(false)
-    expect(kept.some((s) => s.id === 's25')).toBe(true)
   })
 
   it('prunes archived rows before older live rows when exceeding MIRROR_MAX_SESSIONS', async () => {

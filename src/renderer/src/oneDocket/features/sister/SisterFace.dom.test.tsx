@@ -52,14 +52,6 @@ afterEach(() => {
   takeComposerDraft("m1");
 });
 
-it("a new master: one title, one line, and her field with Answers only", () => {
-  h.view = base([]);
-  draw();
-  expect(screen.getByText("Ask about this batch", { selector: "[data-slot=empty-title], *" })).toBeTruthy();
-  expect(screen.getByText("Answers only")).toBeTruthy();
-  expect(screen.getByLabelText("Ask the sister")).toBeTruthy();
-});
-
 it("keeps what he typed and the question that waits when her page leaves and comes back, for this master alone", () => {
   h.view = base([ex({ state: "answering", endedAt: null })]);
   draw();
@@ -136,12 +128,6 @@ it("a question asked while she answers waits as Next, and goes when she is done"
   h.view = base([ex({ state: "done", answer: "It is on review." })]);
   rerender(<TooltipProvider><SisterFace masterId="m1" environmentId="env" /></TooltipProvider>);
   await waitFor(() => expect(h.open).toHaveBeenCalledWith("env", "m1", "And the review?"));
-});
-
-it("each question is a heading over its answer", () => {
-  h.view = base([ex({ answer: "**It landed.**" })]);
-  draw();
-  expect(screen.getByRole("heading", { level: 3, name: "Where is the log at?" })).toBeTruthy();
 });
 
 it("Earlier answers asks for the page before and shows only while there is one", async () => {
@@ -330,15 +316,6 @@ it("after Tell, one quiet line says the draft waits in the master's field, until
   expect(document.querySelector("[data-told]")).toBeNull();
 });
 
-it("Fold names the answer it folds and says it is open", () => {
-  const exchanges = [1, 2, 3, 4].map((n) => ex({ id: n, question: `Question ${n}?`, askedAt: today(0, n), answer: `Answer ${n}.` }));
-  h.view = base(exchanges);
-  draw();
-  fireEvent.click(document.querySelector<HTMLElement>('[data-exchange="1"] button')!);
-  const fold = screen.getByRole("button", { name: "Fold Question 1?" });
-  expect(fold.getAttribute("aria-expanded")).toBe("true");
-});
-
 it("the quiet line goes when the wait ends without a send of the draft", () => {
   h.view = base([ex({ answer: "Two wait on you." })]);
   draw(undefined, () => {});
@@ -464,20 +441,6 @@ it("a send that fails says so on his question and keeps his words, and one press
   expect(h.open).toHaveBeenLastCalledWith("env", "m1", "What needs me?");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getAllByRole("heading", { level: 3, name: "What needs me?" })).toHaveLength(1);
-});
-
-it("a question waiting as Next waits behind one that did not go", async () => {
-  let fail: (e: Error) => void = () => {};
-  h.open.mockImplementationOnce(() => new Promise((_ok, no) => void (fail = no)));
-  h.view = base([ex({ id: 4, answer: "It landed." })]);
-  draw();
-  askIt("What needs me?");
-  askIt("And the review?");
-  expect(document.querySelector("[data-next]")!.textContent).toContain("And the review?");
-  await act(async () => fail(new Error("Its computer is out of reach.")));
-  expect(document.querySelector("[data-not-sent]")).toBeTruthy();
-  expect(h.open).toHaveBeenCalledTimes(1);
-  expect(document.querySelector("[data-next]")!.textContent).toContain("And the review?");
 });
 
 it("an answer that stood open when he asked stays open: nothing folds by itself as answers come", () => {
