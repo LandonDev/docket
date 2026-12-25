@@ -139,7 +139,7 @@ async function work(provider: string, title: string, message: string, decide: (w
   const { id } = await registry.create({ provider: provider as 'claude', model: MODELS[provider], reasoning: 'high', agentType: 'implementer', permission: 'auto', cwd, threadType: 'chat', parentId: null, title: `${title} on ${provider}` })
   if (open) {
     await registry.send(id, 'Say hello in one word. More comes after.')
-    for (const until = Date.now() + 120_000; registry.get(id)!.status !== 'idle'; await sleep(200)) if (Date.now() > until || registry.get(id)!.status === 'failed') throw new Error(`${title} on ${provider} never rested`)
+    for (const until = Date.now() + 120_000; registry.get(id)!.status !== 'idle'; await sleep(200)) if (Date.now() > until || registry.get(id)!.status === 'error') throw new Error(`${title} on ${provider} never rested`)
     await open()
   }
   await registry.send(id, message)

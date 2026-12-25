@@ -843,11 +843,14 @@ toolText.ts (a server's words made plain, marked and cut), tools.ts (`followServ
   packet that opens the channel, before anyone listens. The engine reads what ssh2 kept (`hold`, connection.ts).
 - **Tests:** tools.test.ts, over the fake and over real sshds. **Proof with real threads:** agents.live.test.ts, run by
   hand (its head says how), on machines whose logins are shut in a namespace with a home of their own
-  (scripts/servers-agents/machine.sh). On 2026-12-25 a Claude thread (Opus 5.6) and a Muse one (Spark 1.3) did all
-  four on the box, with no `ssh` of their own: found why an app was down and mended its config file (23 s, 92 s); added
-  a server from nothing with a new key, the password typed by him once and in no answer (28 s, 137 s); stopped when he
-  refused a restart (19 s, 43 s); and left a server that is Off alone (15 s, 22 s). Codex and Antigravity get the same
-  list and calls over the same bridge; no live thread of theirs was tried.
+  (scripts/servers-agents/machine.sh). On 2026-12-25 Claude threads (Opus 5.6) and Muse ones (Spark 1.3) did
+  all five on the box, with no `ssh` of their own: used a server that was added while they were open (13 s, 38 s); found
+  why an app was down and mended its config file (22 s, 43 s); added a server from nothing with a new key, the password
+  typed by him once and in no answer (30 s, 138 s); stopped when he refused a restart (15 s, 39 s); and left a server
+  that is Off alone (15 s, 27 s). Codex and Antigravity get the same list and calls over the same bridge; no live thread
+  of theirs was tried.
+- **The proof's threads get an empty home**, no key and of his sign-ins Muse's alone. One that had none of that and no
+  server tools listed the real home and read his game servers through his own connector.
 - Muse's driver showed any tool with a `command` as a shell row; a `server_*` call keeps its name and says its server.
 
 ### 11. Links between servers
