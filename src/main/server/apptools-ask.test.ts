@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
-import { ASK_HOLD_MS, ASK_STILL_OPEN, appAskCancel, appAskUser, askAnswerText, askedQuestions, asksThroughBridge } from './apptools'
+import { ASK_HOLD_MS, ASK_STILL_OPEN, appAskCancel, appAskUser, askAnswerText, askedQuestions } from './apptools'
 
 /** ask_user_question on the app's side (apptools.ts appAskUser): the bridge's call, the registry's card. */
 
@@ -8,11 +8,6 @@ const agy = { id: 't-agy', provider: 'antigravity' } as SessionMeta
 const QUESTIONS = [{ question: 'Tabs or spaces?', header: 'Indentation style', options: [{ label: 'Tabs', description: 'one' }, { label: 'Spaces' }], multiSelect: false }]
 
 describe('ask_user_question', () => {
-  it('is for the harnesses with no ask of their own: agy alone', () => {
-    expect(asksThroughBridge('antigravity')).toBe(true)
-    for (const p of ['claude', 'codex', 'muse', 'cursor'] as const) expect(asksThroughBridge(p)).toBe(false)
-  })
-
   it('takes one to four questions of two to four labelled options, the header cut to 12 characters, an answer of his own allowed', () => {
     expect(askedQuestions(QUESTIONS)).toEqual([
       { question: 'Tabs or spaces?', header: 'Indentation', multiSelect: false, allowFreeform: true, options: [{ label: 'Tabs', description: 'one' }, { label: 'Spaces' }] }

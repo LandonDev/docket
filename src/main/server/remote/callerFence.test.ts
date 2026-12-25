@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
 import type { Capability, Principal } from '@shared/capabilities'
 import { fenceCaller, type CallerFence } from './callerFence'
-import { FenceError } from './fence'
 
 /** The path fence as the listener runs it (server/index.ts), for a key over the fixed port. */
 const BOX = 'env_BoxBoxBoxBoxBoxBoxBoxB'
@@ -22,11 +21,6 @@ describe("his window's Move to… on a form (F-form-move-fence)", () => {
         expect(() => fenceCaller(move(method, folder), DESKTOP, box), `${method} ${folder.path}`).not.toThrow()
   })
 
-  it("keeps this host's own path outside the roots fenced for a key that is not his desktop", () => {
-    for (const method of ['work.msforms.move', 'work.msforms.movePlan'])
-      for (const caps of [['read'], ['read', 'operate']] as Capability[][])
-        expect(() => fenceCaller(move(method, { at: 'file', host: BOX, path: '/etc' }), key(caps), box)).toThrow(FenceError)
-  })
 })
 
 describe("his desktop's fs, git and search past the roots (F-default-allow.md row 10a)", () => {

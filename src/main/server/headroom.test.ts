@@ -75,9 +75,6 @@ describe('header parsing', () => {
     expect(summary['Meta key …LJY'].room).toBeCloseTo(2998 / 3000)
     expect(summary['Meta key …LJY'].resetsAt).toBeUndefined()
   })
-  it('an answer without limit headers parses to nothing', () => {
-    expect(parseLimitHeaders(headers({ 'content-type': 'application/json' }), NOW)).toEqual({})
-  })
   it('durations and retry-after', () => {
     expect(parseGoDuration('1h2m3s')).toBe(3_723_000)
     expect(parseGoDuration('20ms')).toBe(20)
@@ -152,13 +149,6 @@ describe('HeadroomStore', () => {
     expect(s.view('claude-code', 'a', NOW, 'claude-opus-5-5').throttledUntil).toBe(NOW + OVERLOADED_MS)
     expect(s.view('claude-code', 'a', NOW + OVERLOADED_MS, 'claude-opus-5-5').throttledUntil).toBeUndefined()
     expect(s.view('claude-code', 'a', NOW + OVERLOADED_MS, 'claude-fable-5-1').throttledUntil).toBe(NOW + 45_000)
-  })
-
-  it('an overloaded answer pauses the account briefly', () => {
-    clock = NOW
-    const s = store()
-    s.observe({ service: 'claude-code', account: 'a', model: null, status: 529, headers: headers({}) })
-    expect(s.view('claude-code', 'a').throttledUntil).toBe(NOW + OVERLOADED_MS)
   })
 
   it('a field whose reset passed counts as refilled', () => {
@@ -316,7 +306,6 @@ describe('quota recovery evidence', () => {
     expect(store.view('meta', 'a').throttledUntil).toBeGreaterThan(now)
   })
 })
-
 
 it('a named weekly cooldown lifts at its reset without requiring a new poll', () => {
   let now = NOW

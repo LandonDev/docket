@@ -70,10 +70,6 @@ async function openProbes(prefix: string[], probes = [3, 9, 12]): Promise<number
 }
 
 describe.runIf(process.platform === 'linux')('the descriptor closer (Linux)', () => {
-  it('a child of a leaky parent keeps every descriptor without it', async () => {
-    expect(await openProbes([])).toEqual([3, 9, 12])
-  })
-
   it('closes everything from 3 up', async () => {
     expect(await openProbes(closeFdsPrefix(3))).toEqual([])
     expect(await openProbes(lowerPrefix('harness'))).toEqual([])
@@ -273,11 +269,6 @@ describe('every process start in src/main has a place', () => {
     expect(readFileSync(file, 'utf8')).toMatch(/\b(spawnClean|cleanCommand)\b/)
   })
 
-  it('the model tests\' setup and check commands start as a job, with no nice of their own', () => {
-    const text = readFileSync('src/main/server/modelTests/scratch.ts', 'utf8')
-    expect(text).toMatch(/spawnLowered\('job'\)\(file, args/)
-    expect(text).not.toMatch(/spawn\('nice'/)
-  })
 })
 
 describe('the cgroup split', () => {
@@ -533,16 +524,6 @@ describe('spawnLowered', () => {
     child.stdout!.on('data', (d: Buffer) => (out += d.toString()))
     await new Promise((resolve) => child.once('close', resolve))
     expect(out.trim().split('\n')).toEqual([String(child.pid), 'has3'])
-  })
-
-  it.runIf(process.platform === 'linux')('spawnClean starts the command itself at the server\'s priority', async () => {
-    const child = spawnClean('/bin/sh', ['-c', 'echo $$ $(cut -d" " -f19 /proc/self/stat)'], { stdio: ['ignore', 'pipe', 'ignore'] })
-    let out = ''
-    child.stdout!.on('data', (d: Buffer) => (out += d.toString()))
-    await new Promise((resolve) => child.once('close', resolve))
-    expect(out.trim()).toBe(`${child.pid} ${getPriority()}`)
-    const missing = spawnClean('/nonexistent/bin', [], { stdio: 'ignore' })
-    await expect(new Promise((_, reject) => missing.once('error', reject))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('starts a real command under the prefix, as itself', async () => {

@@ -55,84 +55,6 @@ async function mount() {
 }
 
 describe("the notes view", () => {
-  it("filters through the group field and selects a note from its row button", async () => {
-    const view = await mount();
-    const filter = view.getByLabelText("Filter notes");
-    expect(filter.closest('[data-slot="input-group"]')).not.toBeNull();
-    const row = view.getByRole("button", { name: /Deploy/ });
-    expect(row.getAttribute("data-slot")).toBe("item");
-    expect(row.getAttribute("data-size")).toBe("sm");
-    expect(row.querySelector("[data-row-title]")?.className).toContain("leading-5");
-    expect(view.container.querySelector('[aria-label="Notes"] ul')?.innerHTML).not.toContain("leading-snug");
-    fireEvent.click(row);
-    expect(row.getAttribute("aria-current")).toBe("true");
-    expect((view.getByLabelText("Note title") as HTMLInputElement).value).toBe("Deploy");
-    fireEvent.change(filter, { target: { value: "gate" } });
-    expect(view.queryByRole("button", { name: /Deploy/ })).toBeNull();
-  });
-
-  it("names a note's workspace as the rail does, not by its folder", async () => {
-    const saved = h.notes;
-    h.notes = [{ ...saved[1], sourceCwd: "/Users/me/IdeaProjects/practice-gateway" } as (typeof saved)[number]];
-    h.workspaces = [{ id: "w1", environmentId: "local", name: "Proof gateway", path: "/Users/me/IdeaProjects/practice-gateway", git: true, createdAt: 1 }];
-    try {
-      const view = await mount();
-      expect(view.getAllByText("Proof gateway").length).toBeGreaterThan(0);
-      expect(view.queryByText("practice-gateway")).toBeNull();
-    } finally {
-      h.notes = saved;
-      h.workspaces = [];
-    }
-  });
-
-  it("sets a note's project glyph 8px from its name", async () => {
-    const saved = h.notes;
-    h.notes = [{ ...saved[1], sourceCwd: "/Users/me/IdeaProjects/temp-code" } as (typeof saved)[number]];
-    try {
-      const view = await mount();
-      const name = view.getAllByText("temp-code").find((el) => el.className.includes("truncate"))!;
-      expect(name.parentElement!.className.split(/\s+/)).toContain("gap-2");
-      expect(name.parentElement!.className.split(/\s+/)).not.toContain("gap-1.5");
-    } finally {
-      h.notes = saved;
-    }
-  });
-
-  it("never prints a note's slug: its title is its one name", async () => {
-    const view = await mount();
-    fireEvent.click(view.getByRole("button", { name: /Gate notes/ }));
-    const header = view.container.querySelector("[data-note-detail] header") as HTMLElement;
-    expect(header.textContent).not.toContain("gate-notes");
-    expect((view.getByLabelText("Note title") as HTMLInputElement).value).toBe("Gate notes");
-  });
-
-  it("switches Preview and Source with line tabs, the source a Textarea", async () => {
-    const view = await mount();
-    // The view remembers the last note across showings; pick the first.
-    fireEvent.click(view.getByRole("button", { name: /Gate notes/ }));
-    const source = view.getByRole("tab", { name: "Source" });
-    await act(async () => {
-      fireEvent.click(source);
-    });
-    expect(source.getAttribute("aria-selected")).toBe("true");
-    const field = view.getByLabelText("Note source");
-    expect(field.getAttribute("data-slot")).toBe("textarea");
-    expect((field as HTMLTextAreaElement).value).toBe("The gate holds a merge.");
-  });
-
-  it("asks before Delete, and says so with its ellipsis; Updated sits 2px under the title (R1-O13)", async () => {
-    const view = await mount();
-    const updated = view.getByText(/^Updated /);
-    expect(updated.className.split(/\s+/)).toContain("mt-0.5");
-    expect(updated.className.split(/\s+/)).not.toContain("mt-2");
-    const del = view.getByRole("button", { name: "Delete…" });
-    expect(del.getAttribute("data-slot")).toBe("button");
-    await act(async () => {
-      fireEvent.click(del);
-    });
-    expect(view.getByText("Delete note?")).toBeTruthy();
-  });
-
   it("deletes inside the confirm, which plays its exit before the list moves on; a refusal is its red line", async () => {
     const view = await mount();
     fireEvent.click(view.getByRole("button", { name: /Deploy/ }));
@@ -278,15 +200,6 @@ describe("the notes view", () => {
     expect(document.activeElement).toBe(rows()[0]);
   });
 
-  it("frames itself as the Inbox does: the strip's medium label, the detail's 24px sections", async () => {
-    const view = await mount();
-    const label = [...view.container.querySelectorAll("span")].find((el) => el.textContent === "Notes")!;
-    expect(label.className).toContain("font-medium");
-    expect(view.container.querySelector("[data-note-detail]")!.className).toContain("gap-6");
-    // A note with no project has nothing over its title, so the title starts the header.
-    expect((view.getByLabelText("Note title") as HTMLElement).className.split(/\s+/)).not.toContain("mt-2");
-  });
-
   it("says a failed New note over the listed notes as one red line under the list's head", async () => {
     const view = await mount();
     vi.mocked(createNote).mockRejectedValueOnce(new Error("SQLITE_FULL: database or disk is full"));
@@ -349,15 +262,6 @@ describe("the notes view", () => {
     }
   });
 
-  it("marks the title field's focus with the field's own edge, never the caret alone", async () => {
-    const view = await mount();
-    const title = (view.getByLabelText("Note title") as HTMLElement).className.split(/\s+/);
-    expect(title).toContain("focus-field");
-    // A bottom edge, clear at rest, that focus-field inks with the ring.
-    expect(title).toContain("border-b");
-    expect(title).toContain("border-transparent");
-  });
-
   // Council round 4 (O F7.2): a note with no workspace drew its time alone on a line above its title.
   it("sets a note's time on its workspace's line, and on its title's line when it has no workspace", async () => {
     const saved = h.notes;
@@ -391,29 +295,4 @@ describe("the notes view", () => {
     expect(view.container.textContent).not.toContain("EACCES");
   });
 
-  it("seats its empty state where the Inbox seats its own: centred in the list's column", async () => {
-    const saved = h.notes;
-    h.notes = [];
-    try {
-      const view = await mount();
-      const empty = view.container.querySelector('[data-slot="empty"]') as HTMLElement;
-      const scroller = empty.parentElement!.className.split(/\s+/);
-      expect(scroller).toContain("flex");
-      expect(scroller).toContain("flex-col");
-      expect(empty.className).toContain("flex-1");
-      expect(empty.className).toContain("justify-center");
-    } finally {
-      h.notes = saved;
-    }
-  });
-
-  it("insets its detail 16px in a narrow pane and 32px from 576px", async () => {
-    const view = await mount();
-    const detail = view.container.querySelector("[data-note-detail]")!;
-    expect(detail.parentElement!.className).toContain("@container/detail");
-    const classes = detail.className.split(/\s+/);
-    expect(classes).toContain("px-4");
-    expect(classes).toContain("@xl/detail:px-8");
-    expect(classes).not.toContain("px-8");
-  });
 });

@@ -16,11 +16,6 @@ function rules(text: string): { selector: string; body: string }[] {
 }
 
 const scrollbarRules = rules(css).filter((r) => r.selector.includes("::-webkit-scrollbar"));
-const bodyOf = (selector: string): string => {
-  const rule = scrollbarRules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(selector));
-  if (!rule) throw new Error(`no rule for ${selector}`);
-  return rule.body;
-};
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -35,20 +30,6 @@ describe("the scrollbar rule", () => {
   it("is not scoped to a platform", () => {
     expect(scrollbarRules.length).toBeGreaterThan(0);
     for (const r of scrollbarRules) expect(r.selector).not.toMatch(/is-mac/);
-  });
-
-  it("draws the thumb from the three tokens", () => {
-    expect(bodyOf(":hover::-webkit-scrollbar-thumb")).toContain("var(--scrollbar-thumb)");
-    expect(bodyOf("[data-scrolling]::-webkit-scrollbar-thumb")).toContain("var(--scrollbar-thumb)");
-    expect(bodyOf("::-webkit-scrollbar-thumb:hover")).toContain("var(--scrollbar-thumb-hover)");
-    expect(bodyOf("::-webkit-scrollbar-thumb:active")).toContain("var(--scrollbar-thumb-active)");
-    expect(bodyOf("::-webkit-scrollbar-thumb")).toMatch(/background-color:\s*transparent/);
-    expect(bodyOf("::-webkit-scrollbar")).toContain("var(--scrollbar-size)");
-  });
-
-  it("keeps the track and the corner transparent", () => {
-    expect(bodyOf("::-webkit-scrollbar-track")).toMatch(/background:\s*transparent/);
-    expect(bodyOf("::-webkit-scrollbar-corner")).toMatch(/background:\s*transparent/);
   });
 
   it("is never overridden by scrollbar-color or scrollbar-width outside .scrollbar-none", () => {

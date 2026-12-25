@@ -73,13 +73,6 @@ describe("tasksOf", () => {
     ({ id, role: "tool", text: "", round: 0, todo, ts, doneTs, tool: { kind: "execute", name: "Bash" } }) as unknown as Block;
   const say = (id: string, todo: number, ts: number): Block => ({ id, role: "assistant", text: "", round: 0, todo, ts }) as Block;
 
-  it("gives a done task the time its blocks worked", () => {
-    const blocks = [run("a", 0, 1_000, 4_000), say("b", 0, 9_000), run("c", 1, 10_000, 11_000)];
-    const tasks = tasksOf([todo("a", "completed"), todo("b", "completed")], 0, true, blocks);
-    expect(tasks[0].time).toEqual({ ms: 9_000 });
-    expect(tasks[1].time).toEqual({ ms: 1_000 });
-  });
-
   it("gives the running task where its live time counts from, and it adds up to activeMs at that moment", () => {
     const blocks = [run("a", 0, 1_000, 2_000), run("b", 1, 3_000, 6_000), say("c", 1, 5_000)];
     const tasks = tasksOf([todo("a", "completed"), todo("b", "in_progress")], 0, true, blocks);

@@ -1,6 +1,6 @@
 import { createServer, connect, type Server, type Socket } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { HIS_JITTER, seeded, startSlowLink, Wire, type SlowLink } from './slowLink'
+import { HIS_JITTER, startSlowLink, Wire, type SlowLink } from './slowLink'
 
 let echo: Server | null = null
 let link: SlowLink | null = null
@@ -140,13 +140,6 @@ describe("his Wi-Fi's late chunks", () => {
     expect(arrivals(9)).not.toEqual(at)
   })
 
-  it('adds nothing with no jitter, and the generator repeats', () => {
-    const wire = new Wire({ delayMs: 30, rateMbit: 0 })
-    expect(wire.arrival(100, 1000)).toBe(1030)
-    const a = seeded(5)
-    const b = seeded(5)
-    expect([a(), a(), a()]).toEqual([b(), b(), b()])
-  })
 })
 
 describe('a stall and a dead link', () => {

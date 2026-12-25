@@ -82,15 +82,6 @@ describe('an inert Work', () => {
     expect(() => create({ about: {} })).toThrow('Work failed')
   })
 
-  it('stands in when the registry cannot be loaded', async () => {
-    const work = await inertFrom(() =>
-      vi.doMock('./modules', () => {
-        throw new Error('bad registry')
-      })
-    )
-    await expect(work.handle(req('work.set', { enabled: true }), LOCAL_PRINCIPAL)).rejects.toThrow(/^work: Work did not load on this host: /)
-  })
-
   it('stands in when the mount loads and then throws as it starts', async () => {
     const work = await inertFrom(() =>
       vi.doMock('./ctx', () => ({

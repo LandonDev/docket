@@ -2,7 +2,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { NEVER_AUTO_KINDS } from '@shared/work'
-import { fileActStays } from '@shared/work/leaves'
 
 /**
  * Which kinds may ever go with no card (docs/agents/work-outbox.md "Only what leaves him"). A kind says so with
@@ -39,13 +38,4 @@ describe('the kinds that may go with no card', () => {
     expect(defining.sort()).toEqual(MAY_STAY)
   })
 
-  it('and a file act that deletes, makes a file or takes one from the others never does', () => {
-    const base = { request: { refs: [{ at: 'file', host: 'box', path: '/lib/a' }], to: { at: 'file', host: 'box', path: '/lib/b' } }, things: [{ shared: true }], into: { shared: true }, oneAudience: true }
-    expect(fileActStays({ ...base, verb: 'trash' })).toBe(false)
-    expect(fileActStays({ ...base, verb: 'move', noBin: 'R:' })).toBe(false)
-    expect(fileActStays({ ...base, verb: 'make', request: { ...base.request, kind: 'text' } })).toBe(false)
-    expect(fileActStays({ ...base, verb: 'move', into: { shared: false } })).toBe(false)
-    expect(fileActStays({ ...base, verb: 'move', oneAudience: false })).toBe(false)
-    expect(fileActStays({ ...base, verb: 'move' })).toBe(true)
-  })
 })

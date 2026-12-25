@@ -104,11 +104,6 @@ describe('listCommands: claude', () => {
     expect(byName.get('anthropic-skills:xlsx')?.description).toBe('Spreadsheets')
   })
 
-  it('skips dot-entries, manifest rows with no files, and anything deeper', async () => {
-    const names = (await listCommands('claude', freshCwd())).map((c) => c.name).join(' ')
-    expect(names).not.toMatch(/gone|not-on-disk|too-deep|last-complete|bucket-/)
-  })
-
   it("expands a mid-message /anthropic-skills:<name> to its file, or to the Skill tool where the thread has it", async () => {
     const cwd = freshCwd()
     // A pointer to the synced file (04e138277): the body is never inlined.

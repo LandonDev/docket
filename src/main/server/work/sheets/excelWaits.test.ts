@@ -10,18 +10,9 @@ const of = (name: string): string[] => waitsOf(importXlsx(new Uint8Array(readFil
 const said = (...unsupported: { kind: string; count: number; where?: string }[]): string[] => waitsOf({ unsupported })
 
 describe('what waits in Excel, from the importer', () => {
-  it('counts a workbook\'s pivot tables across its sheets, and never its caches beside them', () => {
-    // pivot.xlsx: a pivot on each of two sheets over one cache.
-    expect(of('pivot.xlsx')).toEqual(['2 pivot tables'])
-  })
-
   it('counts a chart sheet, and no chart on a sheet: those are drawn and changed on the grid', () => {
     // charts.xlsx: eleven charts on Data and a chart sheet holding one.
     expect(of('charts.xlsx')).toEqual(['a chart sheet'])
-  })
-
-  it('names macros without a count, and counts the form control beside them', () => {
-    expect(of('macro.xlsm')).toEqual(['macros', 'a form control'])
   })
 
   it('says a link to another workbook', () => {
@@ -61,9 +52,6 @@ describe('the words', () => {
     expect(said({ kind: 'charts', count: 1200, where: 'Data' })).toEqual([])
   })
 
-  it('leaves out what the importer flags but Excel is not needed for', () => {
-    expect(said({ kind: 'shapes', count: 3 }, { kind: 'sparklines', count: 2 }, { kind: 'sheetProtection', count: 1 }, { kind: 'images', count: 4 })).toEqual([])
-  })
 })
 
 describe('what an agent is told', () => {

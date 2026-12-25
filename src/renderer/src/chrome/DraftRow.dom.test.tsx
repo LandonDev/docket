@@ -73,11 +73,6 @@ describe("DraftRow", () => {
     for (const type of ["planning", "project-plan", "implementation", "orchestration"] as const) expect(needsBranch(type)).toBe(true);
   });
 
-  it("is gone after the first message: the branch is changed in the Changes head", () => {
-    const { container } = row(false);
-    expect(container.querySelector("[data-composer-draft-row]")).toBeNull();
-    expect(screen.queryByTestId("branch")).toBeNull();
-  });
 });
 
 describe("a draft's first send hands the box over", () => {

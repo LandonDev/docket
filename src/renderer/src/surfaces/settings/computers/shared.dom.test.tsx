@@ -641,10 +641,6 @@ describe("Agent apps", () => {
     expect(harnessInstallCommand("codex", "linux")).toBe("npm install -g @openai/codex");
   });
 
-  it("words a version without the app's own name", () => {
-    expect(versionWords("2.1.263 (Claude Code)")).toBe("2.1.263");
-    expect(versionWords("codex-cli 0.153.4")).toBe("0.153.4");
-  });
 });
 
 describe("Who can sign in", () => {

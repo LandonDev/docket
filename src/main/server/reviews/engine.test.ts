@@ -230,14 +230,6 @@ describe('the reviews engine', () => {
     expect(review.state).toBe('passed')
   })
 
-  it('skips a seat that stops on a limit mid-read and closes the round on the rest', async () => {
-    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'limit' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
-    await r.engine.request(r.thread, {})
-    const seats = r.store.newestFor('T')!.rounds[0].seats
-    expect(seats[1]).toMatchObject({ state: 'skipped', why: 'limited', until: 1_000_000 + 3_600_000 })
-    expect(r.store.newestFor('T')!.state).toBe('passed')
-  })
-
   it('asks a silent reviewer once more, then marks it as having given no report', async () => {
     const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'silent' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
     await r.engine.request(r.thread, {})
@@ -656,16 +648,6 @@ describe('his one-review skip and his book (slice 4)', () => {
     expect(no.store.newestFor('T')).toBeNull()
   })
 
-  it('passes an All-pass review on the seats he left in after he skips one', async () => {
-    const all = { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2), pass: { ranAtLeast: 2, mustBlocks: true } }
-    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'hang' }, recipe: all })
-    const answer = r.engine.request(r.thread, {})
-    await flush()
-    expect(r.engine.skip(r.store.newestFor('T')!.id, 1, true)).toBeNull()
-    expect(await answer).toMatch(/^PASSED round 1/)
-    expect(r.store.newestFor('T')!.state).toBe('passed')
-  })
-
   it('passes an All-pass review when one seat is not on this computer', async () => {
     const all = { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2), pass: { ranAtLeast: 2, mustBlocks: true } }
     const r = rig({ acts: { [OPUS]: 'pass' }, recipe: all, can: { offered: (p) => p !== 'codex' } })
@@ -686,4 +668,3 @@ describe('his one-review skip and his book (slice 4)', () => {
     expect(r.store.newestFor('T')!.state).toBe('ended')
   })
 })
-

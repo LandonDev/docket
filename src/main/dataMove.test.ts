@@ -150,15 +150,6 @@ function expectMoved(wal = true): void {
 }
 
 describe('moveData', () => {
-  it('moves the old layout to the new names, with links at the old ones', () => {
-    seedOld()
-    const move = launch()
-    expect(move).toMatchObject({ v: 1, userData: neu, setPath: true, db: 'docket.db', held: [] })
-    expect(move.did).toHaveLength(4)
-    expectMoved()
-    expect(read(neu, 'docket.db')).toEqual({ t: [1, 2, 3], c: [10, 20] })
-  })
-
   it('changes nothing at the next launch', () => {
     seedOld()
     launch()

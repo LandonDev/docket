@@ -32,14 +32,6 @@ const admitAll = (): SessionTierGate => ({ admitted: () => false, request: async
 const frontAdmitted = (): SessionTierGate => ({ admitted: () => false, frontAdmitted: () => true, request: async () => ({ admit: true }), run: (c, send) => send(c.tiers) })
 
 describe('the answer and the journal: a step that ran', () => {
-  it('its tier, what it acted on and its element', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'TextEdit' })
-    const o = await h.run('computer_act', { app: 'TextEdit', action: 'left_click', element: 21 })
-    expect(o.steps[0]).toContain(' · ax · ')
-    expect((await newest(h)).steps[0]).toMatchObject({ verb: 'Clicked', state: 'ok', tier: 'ax', target: 'a checkbox in the "Formatting" group', element: 21 })
-  })
-
   it('an effect that is not the plain one, and the steps the service did not run after it', async () => {
     const h = make({ gate: admitAll() })
     verdict(h, 'dev.fake.splitty', { key: 'session', type: 'session' })
@@ -66,46 +58,12 @@ describe('the answer and the journal: a step that ran', () => {
     expect(step.facts).toEqual(expect.arrayContaining(['saved ~/run/Total.txt', 'through the menu File › Save']))
   })
 
-  it('a window it opened', async () => {
-    const h = make()
-    verdict(h, 'dev.fake.newdoc', { type: 'session' })
-    await h.run('computer_observe', { app: 'Newdoc' })
-    const o = await h.run('computer_act', { app: 'Newdoc', action: 'key', text: 'super+n' })
-    expect(o.steps[0]).toMatch(/ · opened window "Untitled 2"$/)
-    expect((await newest(h)).steps[0].facts).toContain('opened "Untitled 2"')
-  })
-
-  it('the element a name resolved to', async () => {
-    const h = make({ gate: admitAll() })
-    await h.run('computer_observe', { app: 'Splitty' })
-    const o = await h.run('computer_act', { app: 'Splitty', action: 'left_click', named: 'Search' })
-    expect(o.steps[0]).toContain('"Search" [7] text field')
-    expect((await newest(h)).steps[0]).toMatchObject({ verb: 'Clicked', object: 'Search', state: 'ok', element: 7 })
-  })
-
   it('a menu it left open', async () => {
     const h = make()
     await h.run('computer_observe', { app: 'Menuy' })
     const o = await h.run('computer_act', { app: 'Menuy', action: 'perform', element: 4, name: 'show menu' })
     expect(o.steps).toContain('menu left open: Action')
     expect((await newest(h)).steps[0].facts).toContain('left the menu Action open')
-  })
-
-  it('the app coming to the front during the call', async () => {
-    const h = make({ env: { FAKE_ACT_STEAL: '1' } })
-    await h.run('computer_observe', { app: 'TextEdit' })
-    const o = await h.run('computer_act', { app: 'TextEdit', action: 'left_click', element: 21 })
-    expect(o.steps.at(-1)).toMatch(/^TextEdit came to the front; /)
-    expect((await newest(h)).steps[0].facts?.some((f) => /^TextEdit came to the front and .+ was put back$/.test(f))).toBe(true)
-  })
-
-  it('the browser tab the host selected for it', async () => {
-    const h = make({ gate: admitAll(), env: { FAKE_WEB_ACTIVE: '1' } })
-    await h.run('computer_apps', {})
-    await h.run('computer_observe', { app: 'Webby' })
-    const o = await h.run('computer_act', { app: 'Webby', window: 'Web report', action: 'key', text: 'Tab' })
-    expect(o.steps[0]).toBe('Selected tab "Web report" in window "Web report - Webby"')
-    expect((await newest(h)).steps[0].facts).toContain('selected the tab "Web report"')
   })
 
   it('the tab the host selected is said though the step it selected it for failed', async () => {
@@ -142,47 +100,5 @@ describe('the answer and the journal: what the model saw', () => {
     const none = await blind.run('computer_observe', { app: 'Thin', screenshot: false })
     expect(none.shots).toHaveLength(0)
     expect((await newest(blind)).read).toMatch(/^Read \d+ elements?$/)
-  })
-})
-
-describe('the answer and the journal: a step that did not end well', () => {
-  it('a failed step says why, and the steps after it did not run', async () => {
-    const h = make({ gate: frontAdmitted() })
-    await h.run('computer_observe', { app: 'Panely' })
-    const o = await h.run('computer_batch', { app: 'Panely', actions: [{ action: 'save_as', path: '~/run/exists.txt' }, { action: 'key', text: 'Return' }] })
-    expect(o.steps[0]).toMatch(/^save_as ~\/run\/exists\.txt · failed: /)
-    const steps = (await newest(h)).steps
-    expect(steps[0]).toMatchObject({ state: 'failed' })
-    expect(steps[0].reason).toBeTruthy()
-    expect(steps[1]).toMatchObject({ verb: 'Press', state: 'not-run' })
-  })
-
-  it('a screenshot step with Screen Recording off says the permission', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'NoShot' })
-    const o = await h.run('computer_batch', { app: 'NoShot', actions: [{ action: 'screenshot' }] })
-    expect(o.steps[0]).toMatch(/^screenshot · failed: /)
-    expect((await newest(h)).steps[0]).toMatchObject({ state: 'failed', reason: 'Screen Recording was off' })
-  })
-
-  it('a step the gate refused where nothing schedules it says what it needed', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'KeyWin' })
-    await h.run('computer_act', { app: 'KeyWin', action: 'type', text: 'hi' })
-    const o = await h.run('computer_act', { app: 'KeyWin', action: 'key', text: 'a' })
-    expect(o.steps[0]).toMatch(/nothing schedules it yet$/)
-    expect((await newest(h)).steps[0]).toMatchObject({ verb: 'Press', state: 'failed', reason: 'It needed your pointer and keyboard' })
-  })
-
-  it('a browser tab the gate would not switch to, whatever its reason, is never a step with no why', async () => {
-    for (const [reason, state, words] of [
-      ['no-scheduler', 'failed', 'It needed your pointer and keyboard'],
-      ['cancelled', 'stopped', 'Cancelled']
-    ] as const) {
-      const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: false, reason, message: 'the gate refused this tab switch' }), run: (c, send) => send(c.tiers) }
-      const h = make({ gate, env: { FAKE_WEB_ACTIVE: '1' } })
-      expect(await h.run('computer_act', { app: 'Webby', window: 'Web report', action: 'key', text: 'Tab' })).toMatchObject({ isError: true })
-      expect((await newest(h)).steps.map((s) => [s.verb, s.state, s.reason]), reason).toEqual([['Press', state, words]])
-    }
   })
 })

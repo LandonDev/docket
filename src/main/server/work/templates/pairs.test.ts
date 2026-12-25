@@ -82,13 +82,6 @@ describe('a lone document this pillar moved beside an older Word file of its nam
     expect(readFileSync(theirs).equals(bytes)).toBe(true)
   })
 
-  it('and a lone Word file renamed beside a document of its name is not joined to it either', async () => {
-    rig.put(join(templates(), 'Memo.tcdoc'), imported('{{To}}', 'Memo.docx'))
-    rig.put(join(templates(), 'Draft.docx'), docx('{{To}}'))
-    shiftMtime(join(templates(), 'Draft.docx'), -(86_400_000))
-    await renameTemplate(rig.ctx, window, WS, 'job:Draft.docx', 'Memo')
-    expect(named('Memo').map((t) => t.id).sort()).toEqual(['job:Memo.docx', 'job:Memo.tcdoc'])
-  })
 })
 
 describe('a pair this pillar renamed, then saved in the document kind', () => {

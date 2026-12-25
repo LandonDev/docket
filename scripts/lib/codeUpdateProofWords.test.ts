@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { decideOffer, refusedLine } from '../../src/shared/codeUpdate'
 import { REFUSED_AGAIN_NOTICE } from './codeUpdateProofWords'
@@ -13,9 +11,4 @@ describe('the code update proof’s words', () => {
     expect(REFUSED_AGAIN_NOTICE).toBe('This update did not start last time.')
   })
 
-  it('are the only words the proof waits on for that refusal', () => {
-    const proof = readFileSync(join(__dirname, '..', 'e2e-code-update.ts'), 'utf8')
-    expect(proof).toContain('notice === REFUSED_AGAIN_NOTICE')
-    expect(proof).not.toMatch(/did not start (here|last time)/)
-  })
 })

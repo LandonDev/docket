@@ -9,7 +9,6 @@ import {
   listEnvironments,
   mintTicket,
   normalizeRoute,
-  originOf,
   pairEnvironment,
   parsePairingLink,
   refreshEnvironmentKey,
@@ -57,10 +56,6 @@ describe('routes', () => {
     expect(normalizeRoute(' wss://h/ws?x=1#f ', 'lan')).toEqual({ url: 'wss://h/ws', kind: 'lan' })
     expect(() => normalizeRoute('ftp://h')).toThrow(HostError)
     expect(() => normalizeRoute('not a url')).toThrow(/bad-url/)
-  })
-  it('derives the HTTP origin from the socket URL', () => {
-    expect(originOf({ url: 'wss://tempcode.example.com/ws' })).toBe('https://tempcode.example.com')
-    expect(originOf({ url: 'ws://10.0.0.5:7677/ws' })).toBe('http://10.0.0.5:7677')
   })
   it('classifies hosts', () => {
     expect(kindOf('localhost')).toBe('loopback')

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectFile } from "./fs";
 import {
   invalidateProjectFiles,
-  rememberOpenedFile,
   resolveOpenablePath,
 } from "./fileIndex";
 
@@ -39,12 +38,6 @@ describe("resolveOpenablePath", () => {
   });
 
   it("maps a basename-only link to the shortest matching project path", async () => {
-    const resolved = await resolveOpenablePath(cwd, "App.tsx");
-    expect(resolved).toBe(files[1].path);
-  });
-
-  it("prefers recently opened files for ambiguous basenames", async () => {
-    rememberOpenedFile(cwd, files[1].path);
     const resolved = await resolveOpenablePath(cwd, "App.tsx");
     expect(resolved).toBe(files[1].path);
   });

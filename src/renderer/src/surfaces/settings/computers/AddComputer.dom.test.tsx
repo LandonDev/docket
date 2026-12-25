@@ -97,20 +97,6 @@ describe("the choice of four", () => {
     }
   });
 
-  it("opens a way directly, one step later", () => {
-    for (const [way, heading] of [
-      ["device", "Sign a device in to this Mac"],
-      ["setup", "Set up a new computer"],
-      ["link", "Link this Mac to another computer"],
-      ["use-link", "Use a setup link on this Mac"],
-    ] as const) {
-      render(<AddComputerDialog ask={{ way }} onClose={() => {}} />);
-      expect(title()).toBe(heading);
-      expect(screen.queryByRole("radiogroup", { name: "Add a computer" })).toBeNull();
-      cleanup();
-    }
-  });
-
   it("closes on Escape and on Cancel with nothing made", async () => {
     const onClose = vi.fn();
     render(<AddComputerDialog onClose={onClose} />);

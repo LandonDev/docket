@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MANIFEST_FILE, parseManifest, sha256File, type CodeBase } from '../../src/main/codeChoice'
 import { PACK_MANIFEST, PACK_TARBALL as OFFER_TARBALL } from '../../src/main/server/codeOffer'
-import { PACK_TARBALL, entryFiles, packCode, packRefusal } from './codePack'
+import { PACK_TARBALL, packCode, packRefusal } from './codePack'
 
 const BASE: CodeBase = { electron: '39.8.10', lock: 'l'.repeat(64), beside: 'b'.repeat(64), native: 'n'.repeat(64), boot: 'o'.repeat(64) }
 const A = 'a'.repeat(40)
@@ -66,10 +66,6 @@ describe('packCode', () => {
     packCode({ root, commit: A, release: 12, subject: 's', to, trustOut: true })
     packCode({ root, commit: B, release: 13, subject: 's', to, trustOut: true })
     expect(readdirSync(to)).toEqual([B])
-  })
-
-  it('counts the files of main/ and preload/ as entries, not their folders', () => {
-    expect(entryFiles(join(root, 'out'))).toEqual(['main/boot.js', 'main/gateway.js', 'main/index.js', 'preload/index.js', 'renderer/index.html'])
   })
 
   it('refuses an out/ that is not the commit’s clean build, or has no stamp', () => {

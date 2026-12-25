@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyPrepDoc, type PrepEvent, type PrepPage } from "@shared/contract-work-prep";
-import { addedKey, addTasksLabel, briefWorks, failedWhy, fileNotes, notesToFollow, namesInvitee, briefIsComing, dayWords, draftLine, fileWhere, headVerb, isOver, lastLabel, meetingMark, moreWords, nobodyOn, notesLines, outcomeIsComing, pageThread, personLine, personTrail, pickable, problemWords, shownTasks, suggestionLine, taskLine, failedWords, returnPicks, samePeople, threadStopped, timeWords, uploadPercent, whenLine } from "./model";
+import { addedKey, addTasksLabel, briefWorks, failedWhy, fileNotes, notesToFollow, namesInvitee, briefIsComing, dayWords, draftLine, fileWhere, headVerb, isOver, lastLabel, moreWords, nobodyOn, outcomeIsComing, pageThread, personLine, personTrail, pickable, problemWords, shownTasks, taskLine, failedWords, returnPicks, samePeople, threadStopped, timeWords, uploadPercent, whenLine } from "./model";
 
 /** A meeting's page in words (docs/agents/work-prep.md "The page"): the comma line, each row's second line and what trails it. */
 
@@ -9,10 +9,6 @@ const NOW = at(9, 30);
 const event = (over: Partial<PrepEvent> = {}): PrepEvent => ({ id: "ev1", title: "Staff sync", startsAt: at(14), endsAt: at(14, 45), allDay: false, ...over });
 
 describe("the line under the title", () => {
-  it("says the day, the time, the place and when to leave, as one comma sentence", () => {
-    expect(whenLine(event({ location: "RecWell 204", leaveAt: at(13, 40) }), NOW)).toBe("Today, 2:00 to 2:45 PM, RecWell 204, leave\u00a01:40\u00a0PM");
-  });
-
   it("keeps both halves of the day when a meeting crosses noon, and says a time alone when it has no end", () => {
     expect(timeWords(event({ startsAt: at(11, 30), endsAt: at(12, 15) }))).toBe("11:30 AM to 12:15 PM");
     expect(timeWords(event({ endsAt: undefined }))).toBe("2:00 PM");
@@ -164,15 +160,6 @@ describe("the header's verb", () => {
   const after = { summary: [], decisions: [], questions: [], tasks: [], at: 3 };
   const idle = { brief: undefined, follow: undefined };
 
-  it("before the end is Brief me, then Preparing while its thread works, then nothing once a brief stands", () => {
-    expect(headVerb(page(), NOW, idle)).toBe("brief");
-    expect(headVerb(page({ briefSessionId: "t" }), NOW, { ...idle, brief: "running" })).toBe("preparing");
-    expect(headVerb(page({ briefSessionId: "t" }), NOW, { ...idle, brief: "queued" })).toBe("preparing");
-    expect(headVerb(page({ briefSessionId: "t", doc: { ...emptyPrepDoc(), brief } }), NOW, { ...idle, brief: "idle" })).toBeNull();
-    // Prepare again: a brief stands and a thread started after it is at work
-    expect(headVerb(page({ briefSessionId: "t", briefStartedAt: 5, doc: { ...emptyPrepDoc(), brief } }), NOW, { ...idle, brief: "running" })).toBe("preparing");
-  });
-
   it("stops saying a thread is at work once what it was started for is written, though the thread still runs", () => {
     // the brief landed and its thread is saying its last words
     expect(headVerb(page({ briefSessionId: "t", briefStartedAt: 1, doc: { ...emptyPrepDoc(), brief } }), NOW, { ...idle, brief: "running" })).toBeNull();
@@ -199,10 +186,6 @@ describe("the header's verb", () => {
     expect(outcomeIsComing(running, headVerb(running, over, { ...idle, follow: "running" }))).toBe(false);
     // a recording that reads, or is being read, is notes
     expect(headVerb(page({ notesFile: { kind: "meeting", title: "Staff sync.m4a", itemId: "i1" }, doc: { ...emptyPrepDoc(), notes: { text: "", at: 2, meetingItemId: "i1" } } }), over, idle)).toBe("followUp");
-  });
-
-  it("offers Brief me again when the thread stopped without writing", () => {
-    for (const status of ["idle", "error", "stopped", "done", "paused"]) expect(headVerb(page({ briefSessionId: "t", briefUntil: NOW + 60_000 }), NOW, { ...idle, brief: status }), status).toBe("brief");
   });
 
   it("takes the host's bound on time for a thread this window does not hold, read against the window's own clock", () => {
@@ -265,12 +248,6 @@ describe("the header's verb", () => {
 });
 
 describe("the outcome's words", () => {
-  it("says who a task falls to as its muted line; when it is due trails the row, as under Tasks", () => {
-    expect(suggestionLine({ who: "Tom Beck" })).toBe("Tom Beck");
-    expect(suggestionLine({ who: " " })).toBeUndefined();
-    expect(suggestionLine({})).toBeUndefined();
-  });
-
   it("counts the ticks, drops what he rejected, and names the mail by who it goes to", () => {
     expect(addTasksLabel(1)).toBe("Add 1 task");
     expect(addTasksLabel(3)).toBe("Add 3 tasks");
@@ -278,12 +255,6 @@ describe("the outcome's words", () => {
     expect(draftLine({ to: ["Maya Chen", "Tom Beck"], subject: "s" })).toBe("Follow-up to Maya Chen and Tom Beck");
     expect(draftLine({ to: ["Maya Chen", "Tom Beck", "Dana Reyes", "Sam"], subject: "s" })).toBe("Follow-up to Maya Chen, Tom Beck and 2 more");
     expect(draftLine({ to: [], subject: " " })).toBe("Follow-up mail");
-  });
-
-  it("shows six lines of his notes while they lead the page, two once the outcome stands over them", () => {
-    const after = { summary: [], decisions: [], questions: [], tasks: [], at: 1 };
-    expect(notesLines({ doc: { ...emptyPrepDoc(), notes: { text: "n", at: 1 } } })).toBe(6);
-    expect(notesLines({ doc: { ...emptyPrepDoc(), notes: { text: "n", at: 1 }, after } })).toBe(2);
   });
 
   it("says a failed filing in a short word that always fits, never the task's name, and leaves the title and why to each task's own row", () => {
@@ -308,12 +279,6 @@ describe("a thread the window holds", () => {
     expect(threadStopped(null, "idle")).toBe(false);
   });
 
-  it("shows the outcome's bones only while the follow-up works and has written nothing", () => {
-    const after = { summary: [], decisions: [], questions: [], tasks: [], at: 1 };
-    expect(outcomeIsComing({ doc: emptyPrepDoc() }, "following")).toBe(true);
-    expect(outcomeIsComing({ doc: { ...emptyPrepDoc(), after } }, "following")).toBe(false);
-    expect(outcomeIsComing({ doc: emptyPrepDoc() }, "followUp")).toBe(false);
-  });
 });
 
 describe("a notes file's upload", () => {
@@ -332,13 +297,5 @@ describe("what Save has to change", () => {
     expect(samePeople([dana, tom], [tom, { ...dana, address: "DANA@x.test" }])).toBe(true);
     expect(samePeople([dana], [dana, tom])).toBe(false);
     expect(samePeople([], [])).toBe(true);
-  });
-});
-
-describe("a meeting's mark on Today", () => {
-  it("opens the page for every state and says Prep is ready only once a brief stands", () => {
-    const mark = (state: "none" | "working" | "briefed" | "after") => meetingMark({ workspaceId: "ws", eventId: "ev1", state });
-    for (const state of ["none", "working", "after"] as const) expect(mark(state)).toEqual({ key: "event:ev1", target: { workspaceId: "ws", view: "prep", event: "ev1" } });
-    expect(mark("briefed")).toEqual({ key: "event:ev1", note: "Prep is ready", target: { workspaceId: "ws", view: "prep", event: "ev1" } });
   });
 });

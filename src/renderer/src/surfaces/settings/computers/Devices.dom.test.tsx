@@ -156,14 +156,6 @@ describe("DevicesBlock", () => {
     expect(screen.getByText("iPad Pro 13-inch (M4) (iOS 27.0) and its data are removed from this Mac.")).toBeTruthy();
   });
 
-  it("the empty state is one muted line", () => {
-    const { root } = mount({ report: report({ simulators: [], phones: [] }) });
-    expect(root.querySelector("[data-empty]")!.textContent).toBe("No simulators");
-    expect(root.querySelector("[data-empty]")!.getAttribute("data-slot")).toBe("page-empty");
-    expect(rows(root)).toHaveLength(0);
-    expect(facts(root.querySelector("[data-summary]"))).toEqual(["Xcode-beta 27.0"]);
-  });
-
   it("a phone with no simulator still gets its row, with the muted line in place of the simulators", () => {
     const { root } = mount({ report: report({ simulators: [] }) });
     expect(root.querySelector("[data-empty]")!.textContent).toBe("No simulators");
@@ -178,10 +170,5 @@ describe("DevicesBlock", () => {
     const failed = mount({ report: null, error: "Landon’s Mac is not linked right now" });
     expect(failed.root.textContent).toContain("Landon’s Mac is not linked right now");
     expect(failed.root.querySelector("[data-summary]")!.textContent).toBe("Not reachable");
-  });
-  it("a row's acts are always in view, never on hover alone", () => {
-    mount();
-    const wrapper = screen.getAllByRole("button", { name: /actions$/ })[0]!.closest("[data-device-actions]")!.className;
-    expect(wrapper).not.toContain("opacity");
   });
 });

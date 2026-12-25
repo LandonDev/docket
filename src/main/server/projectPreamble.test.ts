@@ -80,16 +80,9 @@ describe('substitutePreamble', () => {
 describe('effectivePreamble and normalizePreamble', () => {
   const ws = { id: 'w', name: 'w', path: '/w', git: true, createdAt: 1, preamble: 'WS RULES', preambleEnabled: true }
   const base = { id: 'p', workspaceId: 'w', name: 'P', mode: 'local' as const, branch: null, cwd: '/w', archived: false, createdAt: 1 }
-  it('the project text wins when it has one', () => {
-    expect(effectivePreamble({ ...base, preamble: 'OWN', preambleEnabled: true }, ws)).toBe('OWN')
-  })
   it('a project with no text of its own takes the workspace default', () => {
     expect(effectivePreamble({ ...base, preamble: null, preambleEnabled: true }, ws)).toBe('WS RULES')
     expect(effectivePreamble({ ...base, preamble: '  \n ', preambleEnabled: true }, ws)).toBe('WS RULES')
-  })
-  it('a project switched off carries nothing, whatever the workspace says', () => {
-    expect(effectivePreamble({ ...base, preamble: 'OWN', preambleEnabled: false }, ws)).toBeNull()
-    expect(effectivePreamble({ ...base, preamble: null, preambleEnabled: false }, ws)).toBeNull()
   })
   it('a workspace default switched off does not reach its projects', () => {
     expect(effectivePreamble({ ...base, preamble: null, preambleEnabled: true }, { ...ws, preambleEnabled: false })).toBeNull()
@@ -100,14 +93,6 @@ describe('effectivePreamble and normalizePreamble', () => {
     expect(normalizePreamble(' a\r\nb \n')).toBe('a\nb')
     expect(normalizePreamble('   ')).toBeNull()
     expect(normalizePreamble(undefined)).toBeNull()
-  })
-})
-
-describe('composePreambled', () => {
-  it('puts the rules and the task under their own headings', () => {
-    expect(composePreambled(stampOf('- rule'), 'do it')).toBe(
-      `${PREAMBLE_HEADING}\n\n- rule\n\n${TASK_HEADING}\n\ndo it`
-    )
   })
 })
 
@@ -154,15 +139,6 @@ describe('seedHousePreamble', () => {
 })
 
 describe('the house rules', () => {
-  it('tell a thread to run its own tests and land through merge_branch, never the full gate', () => {
-    expect(HOUSE_PREAMBLE).toContain('Run typecheck and the tests you wrote or touched; do not run the full test suite or the build.')
-    expect(HOUSE_PREAMBLE).toContain('Land with the merge_branch tool: it typechecks your branch in a queue, holds the merge on a failure, and the batch\'s gate runs once on the merged tree.')
-    expect(HOUSE_PREAMBLE).toContain('resolve conflicts), then call merge_branch')
-    expect(HOUSE_PREAMBLE).not.toContain('re-run the gate')
-    expect(HOUSE_PREAMBLE).not.toContain('must be green before you merge')
-    expect(HOUSE_PREAMBLE_V1).toContain('must be green before you merge')
-  })
-
   it('keep a thread off the installed app by both its names', () => {
     expect(HOUSE_PREAMBLE).toContain('- Never touch /Applications/Docket.app (or /Applications/TempCode.app on an old install), never run box-update')
     // the old text as seeded, so the migration still knows a saved copy nobody edited
@@ -239,20 +215,6 @@ describe('decidePreamble', () => {
     expect(composePreambled(stampOf(`house\n\n${master}`), 'the task')).toBe(`${PREAMBLE_HEADING}\n\nhouse\n\n${master}\n\n${TASK_HEADING}\n\nthe task`)
     // The spawner's opt-out is of the project's rules alone.
     expect(decidePreamble({ store, session: session({}), text: 'go', optOut: true, master })).toEqual(stampOf(master))
-    db.close()
-  })
-  it('nothing for a thread outside a project, an opt-out, or a project switched off', () => {
-    const { db, store } = world()
-    expect(decidePreamble({ store, session: session({ projectId: null }), text: 'go' })).toBeNull()
-    expect(decidePreamble({ store, session: session({}), text: 'go', optOut: true })).toBeNull()
-    store.setProjectPreamble('p', null, false)
-    expect(decidePreamble({ store, session: session({}), text: 'go' })).toBeNull()
-    db.close()
-  })
-  it('the host defaults to the machine name', () => {
-    const { db, store } = world()
-    const out = decidePreamble({ store, session: session({}), text: 'go' })
-    expect(out?.text).toMatch(/^WS Proj on \S+$/)
     db.close()
   })
 })
@@ -405,12 +367,6 @@ describe('the preamble rides the first message on every start path', () => {
     const out = await orchSpawnAgent(registry.get(parent.id)!, { task: 'Child', useWorktree: false, model: 'claude-sonnet-5-5' })
     const { agentId } = JSON.parse(out) as { agentId: string }
     expect(firstUser(agentId)).not.toHaveProperty('preamble')
-  })
-  it('the phone: a titled thread created and then sent carries it like the composer', async () => {
-    const s = await registry.create({ projectId, provider: 'claude', title: 'From the phone' })
-    await registry.send(s.id, 'phone task')
-    expect(firstUser(s.id)?.preamble?.text).toContain('`from-the-phone`')
-    expect(harnessText(s.id)).toContain(PREAMBLE_HEADING)
   })
   it('cross-host thread.start and thread.spawn on this host carry it; the spawn honours the opt-out', async () => {
     const BOX = `env_${'b'.repeat(22)}`

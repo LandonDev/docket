@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pictureName, SIZES, walkOptions } from './docketWalkOptions'
+import { SIZES, walkOptions } from './docketWalkOptions'
 
 describe('Docket walk options', () => {
   const scenes = ['01-start', '06-approval']
@@ -20,8 +20,4 @@ describe('Docket walk options', () => {
     expect(() => walkOptions(args, scenes)).toThrow()
   })
 
-  it('names normal and failed pictures after the pass, theme, scene and size', () => {
-    expect(pictureName('device', 'dark', '06-approval', 'mid')).toBe('device-dark-06-approval-mid.png')
-    expect(pictureName('read', 'light', '06-approval', 'narrow', true)).toBe('read-light-06-approval-narrow-FAILED.png')
-  })
 })

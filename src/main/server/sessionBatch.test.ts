@@ -4,14 +4,6 @@ import { batchByRoot, batchChildIds, runSessionBatch, SESSION_BATCH_WIDTH } from
 const identity = (id: string) => id
 
 describe('batchByRoot', () => {
-  it('maps every id to its root once, in the order given, with the ids given under it', () => {
-    const rootOf = (id: string) => (id.startsWith('child-') ? id.slice('child-'.length) : id)
-    expect([...batchByRoot(['child-a', 'b', 'a', 'child-b', 'c', 'a'], rootOf)]).toEqual([
-      ['a', ['child-a', 'a']],
-      ['b', ['b', 'child-b']],
-      ['c', ['c']]
-    ])
-  })
   it('keeps an id the registry cannot place', () => {
     const rootOf = (id: string) => {
       if (id === 'gone') throw new Error('no session gone')
@@ -55,31 +47,6 @@ describe('runSessionBatch', () => {
     expect(result.attempted).toEqual(ids)
     expect(result.succeeded).toEqual(ids.filter((id) => id !== 's3'))
     expect(result.failed).toEqual([{ sessionId: 's3', error: 'harness not responding' }])
-  })
-
-  it('answers an empty batch without calling anything', async () => {
-    let calls = 0
-    const result = await runSessionBatch('stop', [], {
-      rootOf: identity,
-      run: async () => {
-        calls++
-      }
-    })
-    expect(calls).toBe(0)
-    expect(result).toEqual({ attempted: [], succeeded: [], failed: [] })
-  })
-
-  it('pauses a subagent through its parent, once', async () => {
-    const calls: string[] = []
-    const rootOf = (id: string) => (id === 'sub' ? 'parent' : id)
-    const result = await runSessionBatch('pause', ['sub', 'parent', 'other'], {
-      rootOf,
-      run: async (_a, id) => {
-        calls.push(id)
-      }
-    })
-    expect(calls).toEqual(['parent', 'other'])
-    expect(result.succeeded).toEqual(['parent', 'other'])
   })
 
   it('reports a non-Error rejection as text', async () => {

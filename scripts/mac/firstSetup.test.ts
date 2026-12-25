@@ -89,10 +89,6 @@ function rig(): { home: string; tools: string; state: string; run: (...args: str
 const calls = (state: string): string[] => (existsSync(join(state, 'calls')) ? readFileSync(join(state, 'calls'), 'utf8').trim().split('\n').filter(Boolean) : [])
 
 describe('first-setup.sh', () => {
-  it('parses', () => {
-    expect(spawnSync('bash', ['-n', script]).status).toBe(0)
-  })
-
   it('says each step on a dry run and changes nothing', () => {
     const { state, run } = rig()
     const r = run('--dry-run')

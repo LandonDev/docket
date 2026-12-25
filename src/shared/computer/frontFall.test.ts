@@ -53,10 +53,4 @@ describe('the step line says how long the app was in front (§26.17)', () => {
     expect(parseStepLine(plain)).toMatchObject({ tier: 'front', frontMs: 240, effect: 'changed' })
     expect(parseStepLine(plain)?.route).toBeUndefined()
   })
-  it('a step that shared a hold and did not close it says front alone', () => {
-    const line = formatStepLine(ok('key', { tier: 'front', effect: 'changed' }), { action: 'key', text: 'Down' })
-    expect(line).toBe('key Down · front · changed')
-    expect(parseStepLine(line)).toMatchObject({ tier: 'front', effect: 'changed' })
-    expect(parseStepLine(line)?.frontMs).toBeUndefined()
-  })
 })

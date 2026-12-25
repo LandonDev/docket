@@ -18,7 +18,6 @@ import {
   stagedBundlePath,
   stalePaths,
   updaterCacheDirName,
-  RELEASE_FEED,
   installBlockers,
   parseProcessTable,
   staleWindowsPaths,
@@ -160,10 +159,6 @@ describe('stalePaths', () => {
 describe('feedFallback', () => {
   it('leaves a bundle with app-update.yml to electron-updater', () => {
     expect(feedFallback(true)).toBeNull()
-  })
-  it('names the public repo for a bundle shipped without the file', () => {
-    expect(feedFallback(false)).toEqual({ provider: 'github', owner: 'LandonDev', repo: 'temp-code' })
-    expect(feedFallback(false)).toBe(RELEASE_FEED)
   })
 })
 

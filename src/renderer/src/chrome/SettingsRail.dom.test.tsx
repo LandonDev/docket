@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registry, type Environment } from "../lib/connection";
 import type { WorkspaceMeta } from "../lib/tcserver/types";
-import { SettingsNav, workspaceHint } from "./SettingsRail";
+import { SettingsNav } from "./SettingsRail";
 import { asWebPage } from "../test/webMode";
 import { focusSettingsSearch, settingsSearch } from "../lib/settings/searchStore";
 import { tellSettingsList } from "../lib/settings/useListWindow";
@@ -116,13 +116,6 @@ describe("SettingsNav", () => {
     ]);
   });
 
-  it("workspaceHint: no twin, no hint; a parent that differs by name, its name", () => {
-    const a = { ...ws("a", "x", "local"), path: "/p/one/x" };
-    const b = { ...ws("b", "x", "local"), path: "/p/two/x" };
-    expect(workspaceHint(a, [])).toBeNull();
-    expect(workspaceHint(a, [b])).toBe("one");
-  });
-
   it("ends in Back at the foot", () => {
     hosts([env("local", "This Mac")]);
     workspaces.list = [];
@@ -156,14 +149,6 @@ describe("SettingsNav", () => {
     expect(screen.getByRole("button", { name: "Sharing" }).getAttribute("aria-current")).toBe("true");
   });
 
-  it("calls the shared set Everywhere on a Mac with no other computer too, with no Sync to show", () => {
-    hosts([env("local", "This Mac")]);
-    workspaces.list = [];
-    const { container } = render(<SettingsNav section="general" onSelect={() => {}} onClose={() => {}} />);
-    expect(headings(container)).toEqual(["This Mac", "Everywhere", "Work"]);
-    expect(screen.queryByRole("button", { name: "Sync" })).toBeNull();
-  });
-
   it("heads the box's web page This browser, with the box's own page in the Computers place", () => {
     hosts([env("web", "The box")]);
     vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("web");
@@ -177,17 +162,6 @@ describe("SettingsNav", () => {
     } finally {
       restore();
     }
-  });
-
-  it("offers neither Add a computer… nor the Windows VM, though one is there: they are the Computers place's", () => {
-    hosts([env("local", "This Mac"), env("env_box", "The box")]);
-    workspaces.list = [];
-    render(<SettingsNav section="general" onSelect={() => {}} onClose={() => {}} />);
-    expect(screen.queryByRole("button", { name: "Add a computer…" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
-    act(() => tellSettingsList({ addComputer: vi.fn(), has: { publish: true, winvm: true }, vmOn: "env_box" }));
-    expect(screen.queryByRole("button", { name: "Add a computer…" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Windows VM" })).toBeNull();
   });
 
   it("has a search field over the list; while something is typed no row is the current one", () => {

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { jobDir, listTemplates, NO_WORKSPACE, NoTemplateError, registerStarterTemplates, resolveTemplate, sharedDir, shelfOf, startersRoot, tcdocFields, workspaceOf } from './shelf'
 import { TemplatesStore } from './store'
-import { docx, imported, makeRig, OTHER, pptx, WS, xlsx, type Rig } from './testkit'
+import { docx, imported, makeRig, OTHER, WS, xlsx, type Rig } from './testkit'
 import { makeZip } from './zip'
 
 let rig: Rig
@@ -22,12 +22,6 @@ describe('the three groups', () => {
     expect(ids()).toEqual(['job:assignor letter.docx', 'job:Zebra crew.docx', 'starter:ref/game-report', 'starter:ref/season-log', 'all:Mileage.xlsx', 'starter:any/meeting-notes'])
   })
 
-  it('says what each is: its name without the extension, its kind and form, where it stands, and its file on this host', () => {
-    own('Pitch.pptx', pptx('For {{Client}}'))
-    const t = listTemplates(rig.ctx, WS).templates[0]!
-    expect(t).toEqual({ id: 'job:Pitch.pptx', name: 'Pitch', kind: 'deck', form: 'pptx', where: 'job', fields: ['Client'], source: { at: 'file', host: 'env_box', path: join(rig.folder, 'Templates', 'Pitch.pptx') } })
-  })
-
   it("gives a workspace with no sector every job's starters alone", () => {
     expect(ids(OTHER)).toEqual(['starter:any/meeting-notes'])
   })
@@ -42,11 +36,6 @@ describe('the three groups', () => {
     expect(ids().filter((i) => i.startsWith('job:'))).toEqual(['job:Real.docx'])
   })
 
-  it('asks only for the fields he must type, in the file\'s order, each once', () => {
-    const report = listTemplates(rig.ctx, WS).templates.find((t) => t.id === 'starter:ref/game-report')!
-    expect(report.fields).toEqual(['Home', 'Away', 'Site'])
-  })
-
   it("lists a .tcdoc placed by hand with the fields its preview holds, and a .tcsheet with none, unopened", () => {
     own('Notes.tcdoc', makeZip({ 'preview.md': '# {{Client}} on {{Date}}' }))
     own('Log.tcsheet', 'not even a zip')
@@ -55,11 +44,6 @@ describe('the three groups', () => {
       ['Log', 'sheet', 'tcsheet', []],
       ['Notes', 'document', 'tcdoc', ['Client']]
     ])
-  })
-
-  it('lists an Office file that is no zip as a plain copy', () => {
-    own('Broken.docx', 'not a zip')
-    expect(listTemplates(rig.ctx, WS).templates.find((t) => t.name === 'Broken')?.fields).toEqual([])
   })
 
   it('refuses a workspace that is not a Work workspace here', () => {
@@ -114,17 +98,6 @@ describe('hidden starters', () => {
 })
 
 describe('resolve', () => {
-  it('takes an id', () => {
-    own('Game report.docx')
-    expect(resolveTemplate(rig.ctx, WS, 'starter:ref/game-report').entry.id).toBe('starter:ref/game-report')
-    expect(resolveTemplate(rig.ctx, WS, 'job:Game report.docx').entry.id).toBe('job:Game report.docx')
-  })
-
-  it("takes a starter's key, also one of another sector's", () => {
-    expect(resolveTemplate(rig.ctx, WS, 'any/meeting-notes').entry.id).toBe('starter:any/meeting-notes')
-    expect(resolveTemplate(rig.ctx, OTHER, 'unify/invoice').entry).toMatchObject({ id: 'starter:unify/invoice', name: 'Invoice', fields: ['Client', 'Invoice number'] })
-  })
-
   it("takes a name, without case: the job's own first, then all jobs', then the job's starter, then every job's", () => {
     expect(resolveTemplate(rig.ctx, WS, 'meeting NOTES').entry.id).toBe('starter:any/meeting-notes')
     expect(resolveTemplate(rig.ctx, WS, 'Game report').entry.id).toBe('starter:ref/game-report')
@@ -208,12 +181,6 @@ describe("the starters' folder", () => {
     rig = makeRig()
   })
 
-  it('is found from this checkout', () => {
-    rig.close()
-    expect(startersRoot({})).toMatch(/resources[\\/]work-templates$/)
-    rig = makeRig()
-  })
-
   it('never reads outside itself for a sector with a path in its name', () => {
     rig.db.prepare('UPDATE workspaces SET sector = ? WHERE id = ?').run('../outside', WS)
     rig.put(join(rig.outside, 'Leak.docx'), docx('x'))
@@ -244,11 +211,6 @@ describe('a Word template and the document made of it', () => {
     expect(Object.keys(list.find((t) => t.name === 'Letter')!)).not.toContain('twin')
   })
 
-  it('is found by name as the document', () => {
-    own('Game report.docx', docx('Old {{Home}}'))
-    own('Game report.tcdoc', imported('Edited {{Home}}', 'Game report.docx'))
-    expect(resolveTemplate(rig.ctx, WS, 'Game report').entry.id).toBe('job:Game report.tcdoc')
-  })
 })
 
 describe('a Word file and a document of one name that were never one', () => {

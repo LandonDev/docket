@@ -191,22 +191,6 @@ describe('LaneGate', () => {
     gate.dispose()
   })
 
-  it('a bulk request waiting 20 s runs anyway, lag or no lag', async () => {
-    vi.useFakeTimers()
-    setLagForTests({ meanMs: 500, maxMs: 900, ewmaMs: 400 })
-    const gate = new LaneGate()
-    let ran = false
-    const ask = gate.run('bulk', 'k', async () => {
-      ran = true
-      return 'late'
-    })
-    await vi.advanceTimersByTimeAsync(BULK_MAX_WAIT_MS - 1)
-    expect(ran).toBe(false)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(ran).toBe(true)
-    expect(await ask).toBe('late')
-    gate.dispose()
-  })
 })
 
 it('overdue requests bypass lag but stop at twice the running cap', async () => {

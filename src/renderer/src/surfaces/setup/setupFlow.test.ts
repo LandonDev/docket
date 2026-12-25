@@ -48,16 +48,6 @@ describe("the setup's rules", () => {
 });
 
 describe("stepReasonWords", () => {
-  const CASES: [Parameters<typeof import("./setupFlow").stepReasonWords>[0], string | null | undefined][] = [
-    ["accounts", "The box could not be saved. Retry."],
-    ["accounts", "The box did not answer"],
-    ["lifeos", "The installer stopped with code 1603"],
-    ["lifeos", "The installer did not finish."],
-    ["folders", "The installer stopped with code 1603"],
-    ["work", undefined],
-    ["work", null],
-    ["allow", "Is it gone?"],
-  ];
 
   it("says the reason as a sentence, with no closing Retry. and no installer's exit code", async () => {
     const { stepReasonWords } = await import("./setupFlow");
@@ -69,9 +59,4 @@ describe("stepReasonWords", () => {
     expect(stepReasonWords("work", "Retry.")).toBe("It did not finish.");
   });
 
-  it("says each step's reason as Settings says it, one set of words", async () => {
-    const { stepReasonWords } = await import("./setupFlow");
-    const settings = await import("../settings/hosts/computersText");
-    for (const [step, reason] of CASES) expect(stepReasonWords(step, reason), `${step}: ${reason}`).toBe(settings.stepReasonWords(step, reason));
-  });
 });

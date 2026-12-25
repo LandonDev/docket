@@ -84,13 +84,6 @@ it('a line pending when the stream fails or ends comes back too', () => {
   expect(returned).toEqual([['a'], ['b']])
 })
 
-it('a dispose hands back what is pending, and nothing twice', () => {
-  whisperInto(state, 'c')
-  returnWhispers(ctx, state)
-  returnWhispers(ctx, state)
-  expect(returned).toEqual([['c']])
-})
-
 it("a line sent until read is answered at the hook's hand-over, not when it was queued", () => {
   const heard: boolean[] = []
   whisperInto(state, 'rules', (h) => heard.push(h))

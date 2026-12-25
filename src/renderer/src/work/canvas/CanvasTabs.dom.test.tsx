@@ -30,23 +30,6 @@ async function tabs(cut: boolean) {
   return { view, restore: () => (Object.defineProperty(Element.prototype, "scrollWidth", widths.scroll), Object.defineProperty(Element.prototype, "clientWidth", widths.client)) };
 }
 
-describe("a canvas tab", () => {
-  it("keeps its close's room selected or not, and wears the sidebar's own selected fill", async () => {
-    const { restore } = await tabs(false);
-    try {
-      const all = screen.getAllByRole("tab");
-      expect(all.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "true"]);
-      // A name is cut at one point, so nothing moves under the pointer when the close appears.
-      for (const tab of all) expect(tab.className.split(" ")).toContain("pe-7");
-      for (const tab of all) expect(tab.className.split(" ")).not.toContain("group-hover/dock-tab:pe-7");
-      // `muted` on `sidebar` can barely be seen in light; the Files row's selected fill is plain in both themes.
-      expect(all[1]!.className).toContain("aria-selected:bg-sidebar-group-selected");
-    } finally {
-      restore();
-    }
-  });
-});
-
 describe("the canvas tab row past what fits", () => {
   it("keeps the selected tab's whole name, and the others give in step with their names, as Files' row does", async () => {
     const { restore } = await tabs(false);

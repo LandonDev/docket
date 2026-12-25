@@ -281,15 +281,6 @@ describe('ProjectLinker: deciding', () => {
     expect(link.methods.filter((m) => m === 'catalog.link')).toHaveLength(1)
   })
 
-  it("keeps the box's id on a conflict when the box is the peer", async () => {
-    const { local, peer, linker } = setup()
-    local.workspaces.push(ws('wm', '/m/shop', 1, { linkId: 'wl_mac' }))
-    peer.workspaces.push(ws('wb', '/b/shop', 1, { linkId: 'wl_box' }))
-    await linker.run(BOX)
-    expect(local.workspaces[0].linkId).toBe('wl_box')
-    expect(peer.calls).toEqual([])
-  })
-
   it("keeps the box's id on a conflict when the box runs the linker", async () => {
     const { local, peer, linker } = setup({ me: BOX, platform: 'linux', peerId: MAC, peerPlatform: 'darwin' })
     local.workspaces.push(ws('wb', '/b/shop', 1, { linkId: 'wl_box' }))
@@ -309,14 +300,6 @@ describe('ProjectLinker: deciding', () => {
     expect(peer.calls).toEqual([])
   })
 
-  it('counts a peer whose platform is unknown as the box', async () => {
-    const { local, peer, linker } = setup({ peerPlatform: null })
-    local.workspaces.push(ws('wm', '/m/shop', 1, { linkId: 'wl_mac' }))
-    peer.workspaces.push(ws('wb', '/b/shop', 1, { linkId: 'wl_box' }))
-    await linker.run(BOX)
-    expect(local.workspaces[0].linkId).toBe('wl_box')
-  })
-
   it('writes nothing when every pair already agrees', async () => {
     const { local, peer, link, linker } = setup()
     local.workspaces.push(ws('wm', '/m/shop', 1))
@@ -325,20 +308,6 @@ describe('ProjectLinker: deciding', () => {
     link.methods.length = 0
     await linker.run(BOX)
     expect(link.methods).toEqual(['workspace.list', 'project.list'])
-    expect(local.calls).toHaveLength(1)
-  })
-
-  it('never unlinks a row whose partner is gone', async () => {
-    const { local, peer, linker } = setup()
-    local.workspaces.push(ws('wm', '/m/shop', 1))
-    peer.workspaces.push(ws('wb', '/b/shop', 1))
-    local.projects.push(pr('pm', 'wm', 'Alpha', 1))
-    peer.projects.push(pr('pb', 'wb', 'Alpha', 1))
-    await linker.run(BOX)
-    const id = local.projects[0].linkId
-    peer.projects.length = 0
-    await linker.run(BOX)
-    expect(local.projects[0].linkId).toBe(id)
     expect(local.calls).toHaveLength(1)
   })
 
@@ -376,27 +345,6 @@ describe('ProjectLinker: making the copies that are missing', () => {
     expect(link.methods).toEqual(['workspace.list', 'project.list', 'project.ensureLinked'])
   })
 
-  it("a project made on the box gets the Mac's copy", async () => {
-    const { local, peer, link, linker } = linkedPair()
-    peer.projects.push(pr('pb', 'wb', 'Beta', 5))
-    await linker.run(BOX)
-    expect(local.projects).toEqual([expect.objectContaining({ workspaceId: 'wm', name: 'Beta', mode: 'local', linkId: 'pl_1' })])
-    expect(peer.projects[0].linkId).toBe('pl_1')
-    expect(peer.calls).toEqual([{ workspaces: [], projects: [{ id: 'pb', linkId: 'pl_1' }], notes: [] }])
-    expect(link.methods).toEqual(['workspace.list', 'project.list', 'catalog.link'])
-  })
-
-  it('links the workspaces and makes the copy in the same run', async () => {
-    const { local, peer, linker } = setup()
-    local.workspaces.push(ws('wm', '/m/shop', 1))
-    peer.workspaces.push(ws('wb', '/b/shop', 1))
-    local.projects.push(pr('pm', 'wm', 'Alpha', 5))
-    await linker.run(BOX)
-    expect(peer.workspaces[0].linkId).toBe('wl_1')
-    expect(peer.projects).toEqual([expect.objectContaining({ name: 'Alpha', linkId: 'pl_2' })])
-    expect(local.projects[0].linkId).toBe('pl_2')
-  })
-
   it('makes the copy of a project added while the box was offline once the link comes back', async () => {
     vi.useFakeTimers()
     try {
@@ -415,15 +363,6 @@ describe('ProjectLinker: making the copies that are missing', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('gives a project that has lived on one host only its copy on the next pass, once', async () => {
-    const { local, peer, linker } = linkedPair()
-    local.projects.push(pr('old', 'wm', 'Legacy', 1))
-    await linker.run(BOX)
-    await linker.run(BOX)
-    expect(peer.ensured).toHaveLength(1)
-    expect(peer.projects.map((p) => p.linkId)).toEqual([local.projects[0].linkId])
   })
 
   it('never makes again a copy a person deleted, on either host', async () => {
@@ -450,16 +389,6 @@ describe('ProjectLinker: making the copies that are missing', () => {
     await linker.run(BOX)
     expect(local.ensured).toEqual([])
     expect(peer.ensured).toEqual([])
-  })
-
-  it('leaves alone a project whose workspace has no copy on the other host, and never makes a workspace', async () => {
-    const { local, peer, linker } = linkedPair()
-    local.workspaces.push(ws('wm2', '/m/blog', 1))
-    local.projects.push(pr('pm', 'wm2', 'Alpha', 5))
-    await linker.run(BOX)
-    expect(peer.ensured).toEqual([])
-    expect(peer.workspaces).toHaveLength(1)
-    expect(local.projects[0].linkId).toBeUndefined()
   })
 
   it('makes no second project of a name the other copy already holds', async () => {

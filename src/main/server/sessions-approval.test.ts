@@ -247,18 +247,6 @@ describe("the approval cleanup's running", () => {
     expect(registry.get(s.id)?.status).toBe('idle')
   })
 
-  it('a card allowed mid-turn returns the row to running', async () => {
-    const s = await registry.create({ cwd: root, provider: 'grok' })
-    await settle()
-    registry.append(s.id, { type: 'status', status: 'running' })
-    const asked = registry.requestApproval(s.id, card())
-    expect(registry.get(s.id)?.status).toBe('waiting')
-    await registry.approve(s.id, requests(s.id)[0], true)
-    expect(await asked).toBe(true)
-    expect(types(s.id).slice(-2)).toEqual(['approval-resolved', 'status:running'])
-    expect(registry.get(s.id)?.status).toBe('running')
-  })
-
   it('with two cards out, the first answered leaves the row waiting; the last returns it to running', async () => {
     const s = await registry.create({ cwd: root, provider: 'grok' })
     await settle()

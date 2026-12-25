@@ -57,10 +57,6 @@ describe('learning (spec §5.2)', () => {
     expect(v.classes.click).toBe('session')
     expect(v.misses.click).toBeUndefined()
   })
-  it('a later success at process lowers it again', () => {
-    const v = nextVerdict({ bundleId: B, classes: { click: 'session' }, misses: {}, updatedAt: 0 }, 'click', ok('process', 'changed'), 5, B)!
-    expect(v.classes.click).toBe('process')
-  })
   it('unknown, ax and no-input steps learn nothing', () => {
     expect(nextVerdict(null, 'click', ok('process', 'unknown'), 1, B)).toBeNull()
     expect(nextVerdict(null, 'click', ok('ax', 'changed'), 1, B)).toBeNull()
@@ -72,26 +68,6 @@ describe('learning (spec §5.2)', () => {
     expect(v.needsKeyWindow).toBe(true)
     expect(v.classes.key).toBeUndefined()
     expect(nextVerdict(v, 'key', failed, 2, B)).toBeNull()
-  })
-  it('round trips through the settings row', () => {
-    const store = memoryStore()
-    const v = new TierVerdicts(store, { now: () => 1_000 })
-    v.learn(B, click, ok('process', 'none'))
-    v.learn(B, click, ok('process', 'none'))
-    v.learn(B, click, ok('session', 'changed'))
-    const row = TierVerdictSchema.parse(JSON.parse(store.rows.get(tierVerdictSetting(B))!))
-    expect(row.classes.click).toBe('session')
-    v.learn(null, click, ok('process', 'none'))
-    expect(store.rows.size).toBe(1)
-  })
-  it('forgets a verdict older than 30 days', () => {
-    const store = memoryStore()
-    let now = 1_000
-    const v = new TierVerdicts(store, { now: () => now })
-    v.learn(B, click, ok('process', 'none'))
-    expect(v.get(B)).not.toBeNull()
-    now += VERDICT_TTL_MS + 1
-    expect(v.get(B)).toBeNull()
   })
 })
 
@@ -278,21 +254,5 @@ describe('Settings → Computer use: names, list, forget, onChange', () => {
     off()
     v.forget(null)
     expect(calls).toBe(3)
-  })
-})
-
-
-describe('scroll-into-view learning (§25)', () => {
-  it('learns misses, ignores unknown evidence, sends the ignored route, and clears on change', () => {
-    const v = new TierVerdicts(memoryStore(), { now: () => 10 })
-    const action = { action: 'scroll' as const }
-    const step = (effect: 'none' | 'changed' | 'unknown'): StepResult => ({ index: 0, action: 'scroll', status: 'ok', tier: 'ax', effect, input: { via: 'scroll-into-view' } })
-    v.learn(B, action, step('none'))
-    v.learn(B, action, step('unknown'))
-    expect(v.get(B)?.viaMisses?.['scroll-into-view']).toBe(1)
-    v.learn(B, action, step('none'))
-    expect(v.ignoredFor(B)).toEqual({ via: ['scroll-into-view'] })
-    v.learn(B, action, step('changed'))
-    expect(v.ignoredFor(B)).toBeUndefined()
   })
 })

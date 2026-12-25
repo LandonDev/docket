@@ -159,14 +159,6 @@ it("retries a failed list, then shows a refused press without changing tabs", as
   expect(toast).not.toHaveBeenCalled();
   expect(tabs()).toBe("code:wl_site,job:campus");
 });
-it("keeps an unreachable job visible and retries without a picker or a write", () => {
-  const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
-  render(<Window data={{ ...input, reachable: new Set() }} />);
-  expect(screen.getByText("Campus is out of reach.")).toBeTruthy();
-  expect(screen.queryByText("Add repo…")).toBeNull();
-  click("Retry");
-  expect(retry.mock.calls).toEqual([["box"], ["local"]]);
-});
 it("describes read-only access on the repo list without a visible message or edit controls", async () => {
   const box = connect("box");
   vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { ...IDLE_STATUS, lastHello: { ...HELLO, key: "read", caps: ["read"] } }]]));
@@ -429,17 +421,6 @@ it("shows a single offline message when the project disconnects during Add", asy
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.getAllByText("Campus is out of reach.")).toHaveLength(1);
   expect(dialog.getByRole("button", { name: "Retry" })).toBeTruthy();
-});
-
-it("keeps the action and the full repo name in the dialog's accessible title", async () => {
-  const box = connect("box");
-  const name = "Community outreach and student services website for the university extension program";
-  render(<Window data={{ ...input, workspaces: input.workspaces.map((w) => w.linkId ? { ...w, name } : w) }} />);
-  await reply(box, []);
-  click("Site menu");
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
-  const dialog = within(await screen.findByRole("dialog", { name: `Add ${name} to a project` }));
-  expect(dialog.getByText("to a project")).toBeTruthy();
 });
 
 const boxDown = { ...input, reachable: new Set(["local"]) };

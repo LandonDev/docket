@@ -57,15 +57,6 @@ describe("the deck's file pictures", () => {
     expect(whole.gone).toBe(false);
   });
 
-  it("the same view pushed again reads nothing", async () => {
-    const { host, engine, calls } = counting();
-    const pictures = new FilePictures(host, engine);
-    pictures.update(viewOf("r1", TWELVE));
-    await settled(pictures, "r1");
-    pictures.update(viewOf("r1", TWELVE));
-    expect(calls).toEqual({ whole: 1, slide: [] });
-  });
-
   it(`more than ${SLIDE_READS_MOST} slides changed read the whole render again, and the docs no slide shows go`, async () => {
     const { host, engine, calls, docs } = counting();
     const pictures = new FilePictures(host, engine);

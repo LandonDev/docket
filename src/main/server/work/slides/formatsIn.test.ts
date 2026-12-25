@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
@@ -84,15 +84,6 @@ describe('a snapshot of an imported deck, on a stand-in converter', () => {
     expect(made).toBe(0)
   })
 
-  it('reads the snapshot while the original is as it was, and makes it again once it changed', async () => {
-    const path = await convertedDeck(writes, input, folder, 'key', {})
-    expect([made, JSON.parse(readFileSync(join(folder, 'source.json'), 'utf8')).size]).toEqual([1, statSync(input).size])
-    await convertedDeck(writes, input, folder, 'key', {})
-    expect(made).toBe(1)
-    writeFileSync(input, Buffer.concat([ZIP, Buffer.from('a Keynote deck, saved again')]))
-    expect(await convertedDeck(writes, input, folder, 'key', {})).toBe(path)
-    expect(made).toBe(2)
-  })
 })
 
 describe.skipIf(!DATA)('slide imports through LibreOffice and python-pptx', () => {

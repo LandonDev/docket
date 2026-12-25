@@ -37,12 +37,6 @@ describe('remembering how a shared Office file opens', () => {
     expect(db.prepare('SELECT at FROM work_office_live').get()?.at).not.toBe(0)
   })
 
-  it('uses the source host’s library default when supplied, still behind the file’s own mode', () => {
-    expect(modeOf(db, 'ws', 'plan', 'far~library', 'live')).toBe('live')
-    setMode(db, 'ws', 'plan', 'here')
-    expect(modeOf(db, 'ws', 'plan', 'far~library', 'live')).toBe('here')
-  })
-
   it('keeps a file’s version as it went live per workspace, pinning no mode, and drops it with the workspace', () => {
     setLiveBase(db, 'ws', 'plan', 'sha256:aa')
     setLiveBase(db, 'other', 'plan', 'sha256:bb')

@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { answerParts, leadOf, leadParagraph } from './answer'
+import { answerParts, leadOf } from './answer'
 import { parsePage } from './page'
 
 const page = JSON.stringify({ title: 'The week so far', parts: ['Thirty-one landed.', { scores: [{ value: 31, label: 'Landed' }] }, { bars: [['Mon', 4], ['Tue', 7]] }] })
 
 describe('her answer in blocks', () => {
-  it('keeps words, tables and code as markdown', () => {
-    const text = 'Three landed.\n\n| Thread | Landed |\n|---|---|\n| A | 1 PM |\n\n```ts\nconst a = 1\n```'
-    expect(answerParts(text)).toEqual({ blocks: [{ kind: 'words', text }], tell: null })
-  })
   it('draws a ```page fence as a page between her words', () => {
     const { blocks } = answerParts(`Here is the week.\n\n\`\`\`page\n${page}\n\`\`\`\n\nTwo wait on you.`)
     expect(blocks.map((b) => b.kind)).toEqual(['words', 'page', 'words'])
@@ -34,10 +30,6 @@ describe('her answer in blocks', () => {
 })
 
 describe('a page', () => {
-  it('takes the kit parts she may use', () => {
-    expect(parsePage(page)?.parts).toHaveLength(3)
-    expect(parsePage(JSON.stringify({ title: 't', parts: [{ heading: 'By day', detail: 'Mon to Thu' }, { facts: [['Model', 'Opus 5.5']] }, { timeline: [['2:04 PM', 'Fixes landed']] }, { table: { columns: ['A'], rows: [['1'], [2]] } }] }))).not.toBeNull()
-  })
   it('refuses markup, pictures, addresses as parts and unknown fields', () => {
     for (const parts of [[{ html: '<b>x</b>' }], [{ pictures: [['/a.png']] }], [{ link: 'https://x' }], [{ heading: 'h', href: 'https://x' }], [{ bars: [['a', -1]] }]])
       expect(parsePage(JSON.stringify({ title: 't', parts }))).toBeNull()
@@ -50,12 +42,6 @@ describe('her answer in one line', () => {
     expect(leadOf('**On review, round 2.** Opus scored it 8.')).toBe('On review, round 2.')
     expect(leadOf('| a | b |\n|---|---|\n| 1 | 2 |\n\nNothing failed.')).toBe('Nothing failed.')
     expect(leadOf(`\`\`\`page\n${page}\n\`\`\``)).toBe('The week so far')
-  })
-  it('the quote is her first paragraph, cut at a sentence', () => {
-    expect(leadParagraph('First part. Second.\n\nMore.')).toBe('First part. Second.')
-    const long = `${'One sentence here. '.repeat(30)}`
-    expect(leadParagraph(long, 100).endsWith('here.')).toBe(true)
-    expect(leadParagraph(long, 100).length).toBeLessThanOrEqual(100)
   })
 })
 

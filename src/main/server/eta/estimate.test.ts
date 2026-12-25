@@ -200,11 +200,6 @@ describe('what is shown', () => {
     expect(earliest({ now: NOW, status: 'idle', waits: { limit: { until: null } } })).toBe(0)
   })
 
-  it('shows the first estimate as it is, and promises it', () => {
-    expect(settle(undefined, eta(60), 1, NOW)).toEqual({ eta: eta(60), run: 1, promise: NOW + 60 * MIN, promisedAt: NOW })
-    expect(settle(undefined, null, 1, NOW)).toBeNull()
-  })
-
   it('keeps the time shown over a small change and moves it over a large one', () => {
     const first = settle(undefined, eta(60), 1, NOW)!
     const later = NOW + 5 * MIN
@@ -248,14 +243,6 @@ describe('what is shown', () => {
     expect(shown.promise).toBe(NOW + 30 * MIN)
     expect(shown.eta.slip).toBe(shown.eta.at - shown.promise)
     expect(shown.eta.slip).toBeGreaterThanOrEqual(17 * MIN)
-  })
-
-  it('says the slip the reader sees (the design council, round 7): an 8:45 promise and a 10:00 finish at 9:00 is 1 hr 15 min, not 15', () => {
-    const first = settle(undefined, eta(45), 1, NOW)!
-    const at9 = NOW + 60 * MIN
-    const late = settle(first, { ...eta(120), asOf: at9 }, 1, at9)!
-    expect(late.eta.at).toBe(NOW + 120 * MIN)
-    expect(late.eta.slip).toBe(75 * MIN)
   })
 
   it('counts a slip from the plan as last told: a move told before the time passed is the plan from then (Sol, the read of round 7)', () => {

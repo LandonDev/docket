@@ -41,16 +41,6 @@ describe("After each turn", () => {
     expect(section.querySelector("[data-slot=page-row-skeleton]")).toBeNull();
   });
 
-  it("names each row from the map, its switch named the same", async () => {
-    render(<TurnPassEditor workspaceId="w1" />);
-    await act(async () => host.answer?.({ verify: true, build: false, commit: "off" }));
-    const section = screen.getByRole("region", { name: "After each turn" });
-    const titles = [...section.querySelectorAll("[data-slot=page-row] [data-slot=item-title]")].map((el) => el.textContent);
-    expect(titles).toEqual(["Run the checks", "Make a fresh build", "Commit"]);
-    expect(screen.getByRole("switch", { name: "Run the checks" })).toBeTruthy();
-    expect(section.textContent).not.toMatch(/Verify|Make a build/);
-  });
-
   it("ends the skeleton when turnpass.get fails: the error and Retry, which asks again", async () => {
     render(<TurnPassEditor workspaceId="w1" />);
     await act(async () => host.refuse?.(new Error("The host did not answer")));

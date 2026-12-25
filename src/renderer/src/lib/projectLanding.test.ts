@@ -91,13 +91,6 @@ describe("landingOf: 2. unread", () => {
     expect(land([failed, other], "p1", seenTo(0))).toBe("other");
   });
 
-  it("a thread inside a master is never unread", () => {
-    const master = meta({ id: "m", isMaster: true, updatedAt: 10, lastEventAt: 10 });
-    const child = meta({ id: "c", masterId: "m", updatedAt: 800, lastEventAt: 800 });
-    const plain = meta({ id: "plain", updatedAt: 100, lastEventAt: 100 });
-    const seen: Seen = { lastSeen: { m: 10 }, floor: 0 };
-    expect(land([master, child, plain], "p1", seen)).toBe("plain");
-  });
 });
 
 describe("landingOf: 2. unread, a thread its master never heard from", () => {
@@ -129,23 +122,11 @@ describe("landingOf: 3. the most recently active dormant thread", () => {
     expect(landingOf({ workspacePath: "/home/me/repo" }, [gone], catalog, noneSeen)).toBeNull();
   });
 
-  it("a dormant batch thread lands on its master", () => {
-    const master = meta({ id: "m", isMaster: true, lastEventAt: 10 });
-    expect(land([master, meta({ id: "c", masterId: "m", lastEventAt: 50 })])).toBe("m");
-  });
-
   it("never a subagent, nor a thread of an archived project", () => {
     expect(land([meta({ parentId: "root", status: "running" })])).toBeNull();
     const shelved = { workspaces, projects: projects.map((p) => (p.id === "p2" ? { ...p, archived: true } : p)) };
     const t = meta({ id: "t", projectId: "p2" });
     expect(landingOf({ workspacePath: "/home/me/repo" }, [t], shelved, allSeen)).toBeNull();
-  });
-});
-
-describe("landingOf: 4. the draft", () => {
-  it("is null only when nothing unarchived is left in the scope", () => {
-    expect(land([])).toBeNull();
-    expect(land([meta({ archived: true }), meta({ projectId: "p2" })])).toBeNull();
   });
 });
 

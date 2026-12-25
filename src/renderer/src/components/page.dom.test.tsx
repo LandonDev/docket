@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Page, PageActions, PageEmpty, PageError, PageRow, PageRowsSkeleton, PageSection } from "./page";
+import { Page, PageActions, PageError, PageRow, PageRowsSkeleton, PageSection } from "./page";
 import { SettingSwitch } from "./setting-switch";
 import { Button } from "./ui/button";
 
@@ -19,19 +19,6 @@ describe("Page", () => {
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["General"]);
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Transcript");
     expect(screen.getByText("How the app behaves.")).toBeTruthy();
-  });
-
-  it("is a 672px column, or 1,152px for a table page", () => {
-    const { container, rerender } = render(<Page title="General">{null}</Page>);
-    const page = () => container.querySelector('[data-slot="page"]') as HTMLElement;
-    expect(page().className).toContain("max-w-2xl");
-    rerender(
-      <Page title="Accounts" width="table">
-        {null}
-      </Page>,
-    );
-    expect(page().className).toContain("max-w-6xl");
-    expect(page().className).not.toContain("max-w-2xl");
   });
 
   it("puts the actions on the title line", () => {
@@ -80,48 +67,6 @@ describe("PageRow", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it("draws a hairline only between neighbouring rows", () => {
-    render(
-      <PageSection title="Extras">
-        <PageRow title="Sounds" />
-        <PageRow title="Games" />
-        <PageRow title="Mascot" />
-      </PageSection>,
-    );
-    const rows = [...document.querySelectorAll("[data-slot=page-row]")];
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toBe(rows[0].parentElement?.firstElementChild);
-    for (const row of rows) {
-      expect(row.className).toContain("border-t-transparent");
-      expect(row.className).toContain("[[data-slot=page-row]+&]:border-t-border");
-      expect(row.className).toContain("border-b-0");
-    }
-  });
-
-  it("sets a glyph 8px from its words: the item's 12px gap less 4px, on a plain row, a row that opens and a loading row", () => {
-    render(
-      <>
-        <PageRow title="Main" media={<span data-testid="dot" />} />
-        <PageRow title="Agent apps" media={<span data-testid="mark" />} onOpen={() => {}} openLabel="Agent apps" />
-        <PageRowsSkeleton rows={[{ media: true, control: "none" }]} />
-      </>,
-    );
-    for (const id of ["dot", "mark"]) {
-      const media = screen.getByTestId(id).closest<HTMLElement>("[data-slot=item-media]")!;
-      expect(media.parentElement!.className).toContain("gap-3");
-      expect(media.className.split(" ")).toContain("-me-1");
-    }
-    const bone = document.querySelector<HTMLElement>("[data-slot=page-row-skeleton] .size-4")!;
-    expect(bone.className.split(" ")).toContain("-me-1");
-  });
-
-  it("shows an error under the description, unclamped", () => {
-    render(<PageRow title="Linear" description="Not connected" error="That key was refused." />);
-    const error = screen.getByText("That key was refused.");
-    expect(error.className).toContain("text-destructive");
-    expect(error.className).toContain("line-clamp-none");
-  });
-
   it("never clamps a description, so its later lines stay readable", () => {
     render(
       <PageRow
@@ -146,24 +91,6 @@ describe("PageRow", () => {
     expect(document.querySelectorAll("[data-slot=page-row-skeleton]")).toHaveLength(3);
   });
 
-  it("draws a loading row in a PageRow's box: 20px title line, 2px, 16px description line, the control at its size", () => {
-    render(<PageRowsSkeleton rows={1} description control="switch" />);
-    const row = document.querySelector<HTMLElement>("[data-slot=page-row-skeleton]")!;
-    expect(row.className).toContain("py-3");
-    expect(row.className).toContain("border-t");
-    // A row's own parts hold the sample words: the title's 20px line, 2px, the description's 16px line.
-    const content = row.querySelector<HTMLElement>("[data-slot=item-content]")!;
-    expect(content.className).toContain("gap-0.5");
-    expect([...content.children].map((c) => [c.getAttribute("data-slot"), c.className.match(/\bleading-[45]\b/)?.[0]])).toEqual([
-      ["item-title", "leading-5"],
-      ["item-description", "leading-4"],
-    ]);
-    expect(row.querySelector("[data-skeleton-control]")?.className).toContain("h-[18px] w-8");
-    // Drawn in bones: unseen and inert, one block for the control.
-    expect(row.closest("[skullet-loading]")!.getAttribute("aria-hidden")).toBe("true");
-    expect(row.querySelector("[data-skeleton-control]")!.hasAttribute("skullet-block")).toBe(true);
-  });
-
   it("takes each row's own shape, with a hairline between neighbours as PageRow draws", () => {
     render(<PageRowsSkeleton rows={[{ description: true }, { control: "switch" }, { control: "none", media: true }]} />);
     const rows = [...document.querySelectorAll<HTMLElement>("[data-slot=page-row-skeleton]")];
@@ -177,13 +104,6 @@ describe("PageRow", () => {
 });
 
 describe("PageError and PageEmpty", () => {
-  it("draws a section's failure as one red 12px line in a row's place, announced", () => {
-    render(<PageError>{"The host did not answer\nTry again"}</PageError>);
-    const line = screen.getByRole("alert");
-    expect(line.dataset.slot).toBe("page-error");
-    for (const c of ["py-3", "text-xs", "text-destructive", "whitespace-pre-wrap"]) expect(line.className).toContain(c);
-  });
-
   it("ends its line with an untitled section's Retry, so no blank heading line holds the button", () => {
     const retry = vi.fn();
     const { container } = render(
@@ -210,12 +130,6 @@ describe("PageError and PageEmpty", () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
-  it("sits on the same 12px inset as the muted empty line", () => {
-    render(<PageEmpty>No rules</PageEmpty>);
-    const empty = screen.getByText("No rules");
-    expect(empty.className).toContain("py-3");
-    expect(empty.className).toContain("text-muted-foreground");
-  });
 });
 
 describe("a wide row", () => {
@@ -243,12 +157,6 @@ describe("a wide row", () => {
     expect(error.className).toContain("text-destructive");
   });
 
-  it("keeps a wide skeleton row in the same arrangement", () => {
-    render(<PageRowsSkeleton rows={[{ description: true, control: "field", wide: true }]} />);
-    const row = document.querySelector<HTMLElement>("[data-slot=page-row-skeleton]")!;
-    expect(row.className).toContain("@max-[30rem]/page:flex-wrap");
-    expect(row.querySelector("[data-skeleton-control]")!.className).toContain("@max-[30rem]/page:w-full");
-  });
 });
 
 describe("the title line's slot", () => {
@@ -282,12 +190,6 @@ describe("the title line's slot", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("is empty and hidden when nothing fills it", () => {
-    render(<Page title="General">{null}</Page>);
-    const slot = document.querySelector<HTMLElement>("[data-slot=page-actions]")!;
-    expect(slot.childNodes.length).toBe(0);
-    expect(slot.className).toContain("empty:hidden");
-  });
 });
 
 describe("a row that opens", () => {

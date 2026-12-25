@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuestLinkRow } from "@shared/contract-work-guests";
-import { faceMap, findPeople, knownAttendees, linksFor, linkWords, pageIsQuiet, personFor, pictureOf, type DirectoryPerson, type PersonPage } from "./model";
+import { faceMap, findPeople, knownAttendees, linksFor, pageIsQuiet, personFor, pictureOf, type DirectoryPerson, type PersonPage } from "./model";
 import { mailTo, onMailto, writeMail } from "../mail/mailto";
 
 const maya: DirectoryPerson = { _id: "p1", name: "Maya Chén", emails: ["maya@school.edu"], lastAt: 5 };
@@ -80,9 +80,6 @@ describe("a person's guest links", () => {
     expect(linksFor(links, "Maya Chén", 50)).toEqual([]);
   });
 
-  it("says what a link lets them do, and until when", () => {
-    expect(linkWords("comment", new Date(2026, 11, 3).getTime())).toMatch(/^Can comment until Dec 3$/);
-  });
 });
 
 describe("a quiet page", () => {

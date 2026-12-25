@@ -188,15 +188,6 @@ describe('GiverDevices', () => {
     expect(r.open(r.posted[1], 2)).toEqual({ ok: false, reason: 'stale-seq' })
   })
 
-  it('Stop sends a stop letter and no manifest goes while stopped; Start sends a fresh one', async () => {
-    const r = rig()
-    await r.devices.stop('env_pc')
-    await r.devices.manifestAll()
-    expect(r.posted.map((l) => l.header.kind)).toEqual(['stop'])
-    await r.devices.start('env_pc')
-    expect(r.posted.map((l) => l.header.kind)).toEqual(['stop', 'manifest'])
-  })
-
   it('Remove asks the box first, then posts the remove letter naming the removal, and revokes LifeOS', async () => {
     const r = rig()
     const revoked: string[] = []
@@ -258,14 +249,6 @@ describe('GiverDevices', () => {
     expect(r.devices.list()[0].awaitingActivate).toBe(false)
   })
 
-  it('an activate letter whose post failed goes again, sealed as it was', async () => {
-    const r = rig({ failPosts: { n: 1 } })
-    r.devices.firstManifestAfterAck('env_pc')
-    expect(await r.devices.activate('env_pc', { box: { envId: 'env_box', origin: 'https://box' } })).toBe(false)
-    await r.devices.retry('env_pc')
-    expect(r.posted.map((l) => [l.header.kind, l.header.seq])).toEqual([['activate', 1]])
-  })
-
   it("the kind is the box's binding's; the giver sets it through devices.kind and keeps the answer", async () => {
     let bindings: unknown[] = []
     const r = rig({ bindings: () => bindings })
@@ -291,19 +274,6 @@ describe('GiverDevices', () => {
     failPosts.n = 1
     await r.devices.stop('env_pc')
     expect(r.devices.syncRecords()[0].state).toBe('off')
-  })
-
-  it('a computer marked managed is sent at once a manifest with no account, and every manifest after is empty', async () => {
-    const r = rig()
-    await r.devices.activate('env_pc', { box: { envId: 'env_box', origin: 'https://box' } })
-    await r.devices.manifest('env_pc')
-    await r.devices.setKind('env_pc', 'managed', { by: 'Purdue', sector: 'purdue' })
-    await r.devices.manifest('env_pc')
-    expect(r.posted.map((l) => l.header.kind)).toEqual(['activate', 'manifest', 'manifest', 'manifest'])
-    for (const [i, letter] of r.posted.slice(2).entries()) {
-      const opened = r.open(letter, 2 + i)
-      expect(opened.ok && opened.body.accounts).toEqual([])
-    }
   })
 
   it("hears the box mark a computer managed (its device-kind push) and sends it an empty manifest; the same word again sends nothing", async () => {

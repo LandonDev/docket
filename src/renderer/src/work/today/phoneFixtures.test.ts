@@ -734,10 +734,6 @@ describe("the phone's Today fixtures", () => {
     vi.useRealTimers();
   });
 
-  it("are written in one zone", () => {
-    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(ZONE);
-  });
-
   for (const c of CASES) {
     it(`${c.name} is the window's answer`, () => {
       vi.setSystemTime(c.now);

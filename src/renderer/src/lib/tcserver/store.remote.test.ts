@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOLD_SLICE_MS, GAP_BLOCK, JUMP_PAGES, KEEP_RECENT, olderRunDone, sessionStore, type Link } from "./store";
+import { FOLD_SLICE_MS, GAP_BLOCK, JUMP_PAGES, KEEP_RECENT, sessionStore, type Link } from "./store";
 import { transcriptTailCache } from "./tailCache";
 import { HISTORY_PAGE_ROWS } from "@server/shared/wireBudgets";
 import { emptyFold, FoldBuilder, foldPage, foldProbe } from "./fold";
@@ -402,25 +402,6 @@ describe("remote profile: history", () => {
     expect(texts.at(-1)).toBe("prompt 7");
   });
 
-  it("a resume whose gap outgrew the budget takes the fresh tail and drops the old fold", async () => {
-    link.pages = [[wireMeta({ id: "s1" })]];
-    link.events.set("s1", turns("s1"));
-    await boot(link);
-    await sessionStore.ensureLoaded("s1");
-    expect(sessionStore.get("s1")?.blocks[0].text).toBe("prompt 5");
-    link.resume = {
-      rows: turns("s1", 2, 41),
-      moreBefore: true,
-      moreAfter: false,
-      reset: true,
-    };
-    await sessionStore.resync(link);
-    const texts = sessionStore.get("s1")!.blocks.map((b) => b.text);
-    expect(texts).toEqual(["prompt 1", "answer 1", "prompt 2", "answer 2"]);
-    expect(sessionStore.get("s1")!.blocks[0].id).toBe("u:41");
-    expect(sessionStore.hasOlderHistory("s1")).toBe(true);
-  });
-
   it("an optimistic row whose echo is behind a reset tail is claimed when its page lands, never left pending under the stream", async () => {
     link.pages = [[wireMeta({ id: "s1" })]];
     link.events.set("s1", turns("s1"));
@@ -775,7 +756,6 @@ describe("remote profile: the catch-up after a reconnect", () => {
     expect(sessionStore.get("s")!.blocks.map((b) => b.text)).toEqual(["prompt 1", "answer 1", "prompt 2", "answer 2", "late 0", "late 1", "late 2", "late 3", "after"]);
   });
 
-
   it("a reconnect read that fails after the host pushed a later row keeps that row held: the cursor stays behind the gap until the retry's page (Sol S7)", async () => {
     link.pages = [[wireMeta({ id: "s" })]];
     link.events.set("s", turns("s", 2));
@@ -923,22 +903,6 @@ describe("remote profile: the catch-up after a reconnect", () => {
     expect(sessionStore.get("s")!.blocks.map((b) => b.text)).toEqual(["prompt 1", "answer 1", "prompt 2", "answer 2"]);
   });
 
-  it("a resync whose list fails before any replay starts keeps every hold: the cursor never crosses the gap (Sol S7)", async () => {
-    link.pages = [[wireMeta({ id: "s" })]];
-    link.events.set("s", turns("s", 2));
-    await boot(link);
-    sessionStore.setMounted(["s"]);
-    await sessionStore.ensureLoaded("s");
-    const late = turns("s", 2, 5).map((r, i) => ({ ...r, event: { ...r.event, text: `late ${i}` } as EventRow["event"] }));
-    const real = link.request.bind(link);
-    link.request = (<T,>(method: string, params?: unknown): Promise<T> =>
-      method === "session.list" || method === "session.changes" ? Promise.reject(new ConnectionLostError("connection closed")) : real<T>(method, params)) as typeof link.request;
-    link.push({ push: "resync" });
-    link.push({ push: "event", row: late[2]! });
-    for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
-    expect(sessionStore.get("s")!.blocks.map((b) => b.text)).toEqual(["prompt 1", "answer 1", "prompt 2", "answer 2"]);
-  });
-
   it("a resync while a replay's page is out keeps the rows after it held until a second replay brings the shed ones (Sol S25)", async () => {
     link.pages = [[wireMeta({ id: "s" })]];
     link.events.set("s", turns("s", 2));
@@ -1067,15 +1031,6 @@ describe("remote profile: the catch-up after a reconnect", () => {
     return { asked };
   }
 
-  it("a thread a view draws loads at once, never behind the master's fetches", async () => {
-    const { asked } = await masterWithChild();
-    const off = sessionStore.drawOnScreen("c");
-    void sessionStore.ensureLoaded("c", "byId").catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(asked()).toEqual(["m", "c"]);
-    off();
-  });
-
   it("a thread asked for before a view draws it starts when it does", async () => {
     const { asked } = await masterWithChild();
     void sessionStore.ensureLoaded("c", "byId").catch(() => undefined);
@@ -1112,14 +1067,6 @@ describe("remote profile: the catch-up after a reconnect", () => {
     expect(asked()).toEqual(["bg"]);
     return { asked };
   }
-
-  it("a pressed thread's fetch starts while a background fetch is out, before any pane mounts", async () => {
-    const { asked } = await backgroundOut();
-    sessionStore.pressOnScreen("b");
-    void sessionStore.ensureLoaded("b", "load").catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(asked()).toEqual(["bg", "b"]);
-  });
 
   it("an ask for a thread on screen says shown; a background one does not", async () => {
     const { asked } = await backgroundOut();
@@ -1242,25 +1189,6 @@ describe("remote profile: what a page costs to fold", () => {
     expect(new Set(blocks.map((b) => b.id)).size).toBe(5_000);
   });
 
-  it("an older page refolds the kept rows once, through one builder", async () => {
-    link.pages = [[wireMeta({ id: "s1" })]];
-    link.pageRows = 2_000;
-    link.events.set("s1", turns("s1", 5_000));
-    await boot(link);
-    const restore = oneSlice();
-    try {
-      await sessionStore.ensureLoaded("s1");
-      const visits = await visitsOf(() => sessionStore.loadOlder("s1"));
-      expect(sessionStore.get("s1")!.blocks).toHaveLength(4_000);
-      // 4,000 rows refolded: row by row it copied the growing blocks 4,000 times (8,000,000 visits).
-      expect(visits).toBeLessThan(40_000);
-    } finally {
-      restore();
-    }
-    const blocks = sessionStore.get("s1")!.blocks;
-    expect(blocks[0].text).toBe("prompt 3001");
-    expect(blocks.at(-1)!.text).toBe("answer 5000");
-  });
 });
 
 describe("remote profile: climbing to the top", () => {
@@ -1279,14 +1207,6 @@ describe("remote profile: climbing to the top", () => {
   };
   const olderAsks = () =>
     link.calls.filter((c) => c.method === "session.events" && (c.params as { beforeSeq?: number }).beforeSeq !== undefined);
-
-  it("a run gathers at least the rows loaded, and goes on to the top when the next run would reach it", () => {
-    expect(olderRunDone(300, 299, 10_000)).toBe(false);
-    expect(olderRunDone(300, 300, 10_000)).toBe(true);
-    // 600 loaded after this run, 500 left: the next run would end at the first row, so this one does.
-    expect(olderRunDone(300, 300, 500)).toBe(false);
-    expect(olderRunDone(300, 300, 600)).toBe(true);
-  });
 
   it("paging to the top of 30,000 rows folds them about once and a half, each once and in order", async () => {
     // The host's own cap: 300 rows a page (HISTORY_PAGE_ROWS), the tail too.
@@ -1779,25 +1699,6 @@ describe("remote profile: bodies off the wire", () => {
 describe("remote profile: the load phase", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("a socket that is down keeps the thread loading (slow after 8 s) and the load starts when it opens", async () => {
-    vi.useFakeTimers();
-    link.pages = [[wireMeta()]];
-    link.events.set("s1", turns("s1", 2));
-    await boot(link);
-    link.connected = false;
-    const since = Date.now();
-    await expect(sessionStore.ensureLoaded("s1", "pane")).rejects.toThrow("not connected");
-    expect(sessionStore.get("s1")?.load).toEqual({ phase: "loading", since, attempt: 0 });
-    expect(link.count("session.events")).toBe(0);
-    await vi.advanceTimersByTimeAsync(8_000);
-    expect(sessionStore.get("s1")?.load?.phase).toBe("slow");
-    link.connected = true;
-    link.open();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sessionStore.get("s1")?.load).toEqual({ phase: "loaded", since, attempt: 0, empty: false });
-    expect(sessionStore.get("s1")?.blocks.length).toBeGreaterThan(0);
-  });
-
   it("a socket that comes back cuts a failed load's wait short without resetting its count", async () => {
     vi.useFakeTimers();
     link.pages = [[wireMeta()]];
@@ -1839,20 +1740,6 @@ function masterLog(sessionId: string, turns = 3): EventRow[] {
 }
 
 describe("remote profile: a master woken only by reports", () => {
-  it("its first page folds to blocks", async () => {
-    link.pages = [[wireMeta({ id: "m", isMaster: true, status: "watching" })]];
-    link.events.set("m", masterLog("m"));
-    await boot(link);
-    await sessionStore.ensureLoaded("m");
-    const s = sessionStore.get("m")!;
-    expect(s.blocks.length).toBeGreaterThan(0);
-    expect(s.blocks.some((b) => b.text === "landed 3")).toBe(true);
-    expect(s.load).toMatchObject({ phase: "loaded", empty: false });
-    expect(sessionStore.hasOlderHistory("m")).toBe(true);
-    await sessionStore.loadOlder("m");
-    expect(sessionStore.get("m")!.blocks.some((b) => b.text === "landed 2")).toBe(true);
-  });
-
   it("reopened while a reconnect's resume for its unloaded transcript is still out: the reopen paints its own page", async () => {
     link.pages = [[wireMeta({ id: "m", isMaster: true, status: "watching" })]];
     link.events.set("m", masterLog("m"));

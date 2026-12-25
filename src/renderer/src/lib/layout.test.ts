@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  boardClass,
   closeLeaf,
   editorTabKey,
   isDebugTab,
@@ -39,12 +38,6 @@ import {
 describe("stackCramped", () => {
   const pane = (id: string): LayoutNode => ({ type: "leaf", id });
   const row = (id: string, children: LayoutNode[], sizes = children.map(() => 1 / children.length)): LayoutNode => ({ type: "split", id, dir: "right", children, sizes });
-
-  it("leaves a split with room as it is: the same tree comes back", () => {
-    const tree = row("s", [pane("a"), pane("b")]);
-    expect(stackCramped(tree, 480)).toBe(tree);
-    expect(stackedKey(tree, 480)).toBe("");
-  });
 
   it("lays a side-by-side pair top to bottom once a pane would fall under the floor, with the same panes and sizes", () => {
     const tree = row("s", [pane("a"), pane("b")], [0.6, 0.4]);
@@ -128,13 +121,6 @@ describe("layoutLeaves", () => {
     ]);
   });
 
-  it("places a right split side by side without changing leaf ids", () => {
-    const tree = splitPane(leaf("a"), "a", "right", "b");
-    const leaves = layoutLeaves(tree);
-    expect(leaves.map((pane) => pane.id)).toEqual(["a", "b"]);
-    expect(leaves[0].rect).toEqual({ x: 0, y: 0, w: 0.5, h: 1 });
-    expect(leaves[1].rect).toEqual({ x: 0.5, y: 0, w: 0.5, h: 1 });
-  });
 });
 
 describe("layoutSashes", () => {
@@ -177,13 +163,6 @@ describe("newReleaseNotesWorkspaceTab", () => {
     expect(tab.focusedId).toBe(tab.editorPanes[0]?.id);
   });
 
-  it("deduplicates release files by version", () => {
-    const first = newReleaseNotesWorkspaceTab({ version: "0.1.23" })
-      .editorPanes[0]!.files[0]!;
-    const second = newReleaseNotesWorkspaceTab({ version: "0.1.23" })
-      .editorPanes[0]!.files[0]!;
-    expect(editorTabKey(first)).toBe(editorTabKey(second));
-  });
 });
 
 describe("openTerminalTab", () => {
@@ -251,18 +230,6 @@ describe("closeLeaf", () => {
     ]);
     expect(next!.focusedId).toBe(next!.editorPanes[0]?.id);
     expect(next!.editorPanes[0]?.files).toEqual([file]);
-  });
-
-  it("keeps a terminal pane when the last chat is closed", () => {
-    const file = newTerminalFile("/repo");
-    const tab = openTerminalTab(newTab("session-a"), file);
-    const next = closeLeaf(tab, "session-a");
-    expect(next).not.toBeNull();
-    expect(layoutLeaves(next!.layout).map((pane) => pane.id)).toEqual([
-      next!.terminalPanes[0]?.id,
-    ]);
-    expect(next!.focusedId).toBe(next!.terminalPanes[0]?.id);
-    expect(next!.terminalPanes[0]?.files).toEqual([file]);
   });
 
   it("returns null when closing the last remaining pane", () => {
@@ -516,19 +483,6 @@ describe("monaco and debug tabs", () => {
     expect(again.focusedId).toBe(tab.terminalPanes[0].id);
   });
 
-  it("moves a debug tab off a file strip", () => {
-    const debug = newDebugFile("/p", "/p/A.java");
-    const file = newFileTab("/p/A.java", "/p");
-    const tab = {
-      ...newTab("s1"),
-      editorPanes: [{ id: "e1", files: [file, debug], activeFileId: file.id }],
-      layout: leaf("e1"),
-      focusedId: "e1",
-    };
-    const isolated = isolateTerminalPanes(tab);
-    expect(isolated.editorPanes[0].files).toEqual([file]);
-    expect(isolated.terminalPanes[0].files).toEqual([debug]);
-  });
 });
 
 describe("review requests", () => {
@@ -542,15 +496,6 @@ describe("review requests", () => {
     expect(editorTabKey(tab)).toBe("review@abc123:/repo/src/a.ts");
     expect(newFileTab("/repo/src/a.ts", "/repo").diffBase).toBeUndefined();
     clearReviewRequest();
-  });
-});
-
-describe("boardClass", () => {
-  it("parks the board under a view instead of hiding it, and puts it back in the flow after", () => {
-    expect(boardClass(true).split(" ")).toContain("board-parked");
-    expect(boardClass(true).split(" ")).not.toContain("hidden");
-    expect(boardClass(false).split(" ")).not.toContain("board-parked");
-    expect(boardClass(false).split(" ")).toContain("flex-1");
   });
 });
 

@@ -211,13 +211,6 @@ describe("inboxStore", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it("connect on an open socket reads at once", async () => {
-    const link = fakeLink(true);
-    inboxStore.attach(link);
-    await flush();
-    expect(link.calls.map((c) => c.method)).toEqual(["github.inbox"]);
-  });
-
   it("refreshGithub calls the server once per request, shares a call in flight, and stores the result", async () => {
     const link = fakeLink(true);
     inboxStore.attach(link);

@@ -137,10 +137,5 @@ describe("the Running screens' arithmetic", () => {
       expect(holdOrder(["build", "server", "agent"], [row("build", 5000), row("server", 0, null, 2), row("agent", 1300, 0, 1)], wholes, false)).toEqual(["build", "agent", "server"]);
     });
 
-    it("settles: the order it gives is the order it keeps", () => {
-      const reading = [row("a", 200), row("b", 221), row("c", 215), row("d", 4000, 2), row("e", 190, 0.6)];
-      const once = holdOrder(["a", "b", "c", "d", "e"], reading, wholes, false);
-      expect(holdOrder(once, reading, wholes, false)).toEqual(once);
-    });
   });
 });

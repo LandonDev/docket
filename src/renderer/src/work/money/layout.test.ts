@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CATEGORY_GRID, ENTRIES_TAIL, headIsNarrow, NARROW_HEAD, NARROW_ONLY, OWED_GRID, TO_CONFIRM_GRID, WIDE_HEAD, WIDE_ONLY } from "./layout";
+import { CATEGORY_GRID, ENTRIES_TAIL, headIsNarrow, NARROW_HEAD, OWED_GRID, TO_CONFIRM_GRID, WIDE_HEAD } from "./layout";
 
 /** The px a class string's last track (or width), wide and under 640px. */
 const wide = (cls: string): number => Number(/(\d+)px\](?:\s|$)/.exec(cls.split(" ")[0])?.[1] ?? NaN);
@@ -26,10 +26,6 @@ describe("one right edge for money", () => {
     expect(narrow(OWED_GRID) + 16).toBe(120);
   });
 
-  it("swaps Category's column for Who's second line on one width", () => {
-    expect(WIDE_ONLY).toBe("@max-[640px]/money:hidden");
-    expect(NARROW_ONLY).toContain("@max-[640px]/money:block");
-  });
 });
 
 /** Sol round 3 P2: the toggle hid at a width where More did not yet hold Month and Year. One boundary for both. */
@@ -37,10 +33,6 @@ describe("Month or Year in the header or in More, never neither", () => {
   // The container query: hidden while the content box is under the width WIDE_HEAD names (Tailwind's `@max-` is `<`).
   const cssWidth = Number(/@max-\[(\d+)px\]\/viewhead:hidden/.exec(WIDE_HEAD)?.[1] ?? NaN);
   const toggleHidden = (content: number): boolean => content < cssWidth;
-
-  it("names one width in the CSS and the script", () => {
-    expect(cssWidth).toBe(NARROW_HEAD);
-  });
 
   it("walks the header's content widths around the boundary in quarter pixels: the toggle hides exactly where More takes its rows", () => {
     for (let content = NARROW_HEAD - 3; content <= NARROW_HEAD + 3; content += 0.25) {

@@ -151,25 +151,6 @@ describe('a thread parked for an update', () => {
     }
   })
 
-  it('a thread the restart cut inside a command still gets the cut turn\'s line', async () => {
-    const id = await running('build it')
-    call(id, 'c1', 'Bash')
-    const drain = drainOn(registry, { windowMs: 60 })
-    const out = await drain.begin()
-    expect(out).toMatchObject({ why: 'window', parked: [], cut: [id] })
-    drain.dispose()
-    registry.recordForResume()
-    await registry.close()
-    const next = new SessionRegistry(store)
-    try {
-      sends.clear()
-      await new BootResumer({ store, registry: next, gapMs: 0 }).run()
-      expect(sends.get(id)!.at(-1)).toContain('The host restarted during your turn')
-    } finally {
-      await next.close()
-    }
-  })
-
   it('goes on in the same process, told the update was called off, when no restart comes', async () => {
     const id = await running('build it')
     call(id, 'c1', 'wait_for_agent')

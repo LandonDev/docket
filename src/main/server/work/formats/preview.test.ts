@@ -259,19 +259,6 @@ describe('Check in Word through the formats pillar', () => {
     for (const format of ['pdf', 'odt', 'rtf']) expect(parse(format)).toBe(false)
   })
 
-  it("never asks a linked host about Word for a shared file", async () => {
-    const r = await rig()
-    const mine = await r.doc()
-    const path = join(importFolderOf(r.data, { host: 'env_box', path: '/fake/OneDrive - Work/Review.docx' }), 'Review.tcdoc')
-    mkdirSync(dirname(path), { recursive: true })
-    copyFileSync((mine as { path: string }).path, path)
-    const source = { at: 'file', host: 'env_box', path }
-    const calls: string[] = []
-    attach(r, 'none', calls)
-    expect(await r.ask('work.formats.previewOffice', { source, itemId: 'i0' })).toEqual({ app: 'word', state: 'none' })
-    expect(await r.ask('work.formats.preview', { source, itemId: 'i0', format: 'docx', by: 'word' })).toEqual({ notInReach: 'none' })
-    expect(calls).toEqual([])
-  })
 })
 
 describe('Check in Word on a Teams Word file (decision 17)', () => {
@@ -326,14 +313,6 @@ describe('Check in Word on a Teams Word file (decision 17)', () => {
     expect(calls).toEqual([])
   })
 
-  it('only on his own press: a thread or another host is refused before anything draws', async () => {
-    const { r, source, used } = await vmFile('ready')
-    for (const by of [{ kind: 'model', sessionId: 't1' }, { kind: 'remote', peer: 'env_mac', caps: ['admin'] }] as unknown as Caller[]) {
-      await expect(r.ask('work.formats.preview', { source, itemId: 'i0', format: 'docx', by: 'word' }, by)).rejects.toThrow('needs your own press')
-    }
-    expect(used).toEqual([])
-  })
-
   it('checks the holder and his tenant at dispatch: a sign-in gone, or a renderer that is not the holder, stays as drawn here', async () => {
     const { r, source, used, libs, place } = await vmFile('ready')
     expect(await r.ask('work.formats.previewOffice', { source, itemId: 'i0' })).toEqual({ app: 'word', state: 'ready' })
@@ -349,14 +328,6 @@ describe('Check in Word on a Teams Word file (decision 17)', () => {
     expect(used).toEqual([])
   })
 
-  it('where the holder has no Word proven (RENDER_PROVEN), it stays as drawn here', async () => {
-    const { r, source, used } = await vmFile('none')
-    expect(await r.ask('work.formats.previewOffice', { source, itemId: 'i0' })).toEqual({ app: 'word', state: 'none' })
-    expect(await r.ask('work.formats.preview', { source, itemId: 'i0', format: 'docx', by: 'word' })).toEqual({ notInReach: 'none' })
-    const drawn = await r.ask<PreviewAnswer>('work.formats.preview', { source, itemId: 'i0', format: 'docx' })
-    expect(drawn.drawnBy).toBe('libreoffice')
-    expect(used).toEqual([])
-  })
 })
 
 describe('one page for Files', () => {

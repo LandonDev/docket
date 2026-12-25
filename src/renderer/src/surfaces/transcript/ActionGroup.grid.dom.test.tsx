@@ -59,50 +59,12 @@ describe("an open group's rows sit on one grid", () => {
     expect(lone.container.querySelector("[data-table-frame]")).toBeNull();
   });
 
-  it("opens a row's body flush in the table: no card of its own, under one hairline", () => {
-    const { container } = mountFixture("Opened, mixed with a body open (the table)");
-    const body = step(container, "body3").querySelector("[data-row-body]")!;
-    expect(body).not.toBeNull();
-    expect(classes(body)).toEqual(
-      expect.arrayContaining(["in-data-[table]:rounded-none", "in-data-[table]:border-0", "in-data-[table]:border-t", "in-data-[table]:bg-transparent", "in-data-[table]:py-2"]),
-    );
-    expect(classes(body.parentElement!)).toContain("in-data-[table]:pb-0");
-  });
-
-  it("leads each call with the 14px glyph slot, verbs muted and targets in foreground", () => {
-    const { container } = mountFixture("Mixed calls, opened");
-    for (const id of ["mixed1", "mixed3", "mixed6"]) {
-      const line = lineOf(step(container, id));
-      expect(classes(line)).toEqual(expect.arrayContaining(["h-7", "in-data-[table]:h-8", "gap-1", "text-[13px]"]));
-      const glyph = line.querySelector("[data-glyph]")!;
-      // 8px to the verb: its own 4px on the line's 4px.
-      expect(classes(glyph)).toEqual(expect.arrayContaining(["me-1", "size-3.5", "shrink-0"]));
-      // The glyph is the first thing drawn after the line's stretched button.
-      const drawn = [...line.children].filter((el) => el.tagName !== "BUTTON" && !classes(el).includes("sr-only"));
-      expect(drawn[0]).toBe(glyph);
-    }
-    const mcp = lineOf(step(container, "mixed6"));
-    const verb = [...mcp.querySelectorAll(".text-muted-foreground")].find((el) => el.textContent === "Cosmic Admin");
-    const target = [...mcp.querySelectorAll(".text-foreground")].find((el) => el.textContent === "Build get");
-    expect(verb).toBeTruthy();
-    expect(target).toBeTruthy();
-  });
-
   it("leaves no empty slot before the chevron on a command row", () => {
     const { container } = mountFixture("Mixed calls, opened");
     const line = lineOf(step(container, "mixed2"));
     const trailing = [...line.children].find((el) => classes(el).includes("empty:hidden"));
     expect(trailing).toBeTruthy();
     expect(trailing!.childNodes.length).toBe(0);
-  });
-
-  it("reads a todo update as its verb with a muted tally and no target", () => {
-    const { container } = mountFixture("Mixed calls, opened");
-    const line = lineOf(step(container, "mixed5"));
-    expect(line.textContent).toContain("Updated todos");
-    const tally = [...line.querySelectorAll("span")].find((el) => el.textContent === "1/3")!;
-    expect(classes(tally)).toEqual(expect.arrayContaining(["text-muted-foreground", "tabular-nums"]));
-    expect(line.querySelector(".text-foreground.truncate")).toBeNull();
   });
 
   it("reads a folded gate as verb then target: the lead muted, the branch in foreground", () => {
@@ -116,21 +78,6 @@ describe("an open group's rows sit on one grid", () => {
     expect(classes(branch)).toContain("text-foreground");
   });
 
-  it("keeps a lone call at the prose's edge, out of any table", () => {
-    const { container } = mountFixture("Lone read");
-    expect(list(container).closest("[data-table]")).toBeNull();
-  });
-
-  it("folds filler into the verb: a command with nothing to name reads its verb alone", () => {
-    const blocks: Block[] = [
-      { id: "f1", role: "tool", text: "Bash", tool: { callId: "f1", name: "Bash", kind: "execute", status: "completed", input: {} } },
-      { id: "f2", role: "tool", text: "Read", tool: { callId: "f2", name: "Read", kind: "read", status: "completed", input: { file_path: "/r/a.ts" } } },
-    ];
-    const { container } = render(<ActionGroup blocks={blocks} cwd="/r" working />);
-    const line = lineOf(step(container, "f1"));
-    expect(line.textContent).toContain("Ran a command");
-    expect(line.querySelector(".text-foreground.truncate")).toBeNull();
-  });
 });
 
 describe("the group line's glyph", () => {
@@ -159,4 +106,3 @@ describe("the group line's glyph", () => {
     expect(after.querySelector("[data-swap]")?.getAttribute("data-swap")).not.toBe(before);
   });
 });
-

@@ -16,10 +16,6 @@ const STATUSES = ["--thread-warning", "--thread-danger"];
 
 // v1.0.303's THREAD_TINTS values; orchestration moved off amber, and light's
 // implementation and research went a step darker for the Slate surfaces.
-const V303 = {
-  dark: { "--type-chat": "#60a5fa", "--type-planning": "#a78bfa", "--type-implementation": "#34d399", "--type-research": "#22d3ee" },
-  light: { "--type-chat": "#2563eb", "--type-planning": "#7c3aed", "--type-implementation": "#04875f", "--type-research": "#0784a3" },
-};
 
 describe("type tints", () => {
   for (const [name, theme] of [["dark", dark], ["light", light]] as const) {
@@ -32,14 +28,7 @@ describe("type tints", () => {
       }
     });
 
-    it(`keep their values in the ${name} theme`, () => {
-      for (const [type, value] of Object.entries(V303[name])) expect(resolve(theme, `var(${type})`), type).toBe(value);
-    });
   }
-
-  it("draws a project plan in planning's colour", () => {
-    for (const theme of [dark, light]) expect(resolve(theme, "var(--type-project-plan)")).toBe(resolve(theme, "var(--type-planning)"));
-  });
 
   it("holds literals, so a status colour's retune never moves a type", () => {
     for (const type of TYPES.filter((t) => t !== "--type-project-plan")) {

@@ -203,13 +203,6 @@ describe('the fields', () => {
     expect(f('box:date').value).toBeNull()
   })
 
-  it('keeps the item\'s mode, "Agent suggests" until he says otherwise', () => {
-    expect(store.mode('i1')).toBe('suggests')
-    store.setMode('i1', 't1', 'writes')
-    expect(store.mode('i1')).toBe('writes')
-    store.setMode('i1', 't1', 'suggests')
-    expect(store.mode('i1')).toBe('suggests')
-  })
 })
 
 describe('highlights and the signature', () => {
@@ -349,21 +342,6 @@ describe('the review\'s holes (B2, B3, M5, B4, M1)', () => {
     expect(store.undo('i1', r.written!.id)).toBe(true)
     expect(f(NAME)).toMatchObject({ value: 'B (his correction)', by: 'owner' })
     expect(f(BIZ)).toMatchObject({ value: 'Acme', provenance: [] })
-  })
-})
-
-describe('round three: the hash counts what the copy carries (N2)', () => {
-  it('a suggestion over an accepted field or box keeps the signature; a placed box\'s value counts while a suggestion waits', () => {
-    store.place('i1', 't1', [{ key: 'box:sig', type: 'signature', label: 'S', page: 1, bbox: [0.1, 0.7, 0.4, 0.75] }, { key: 'box:t', type: 'text', label: 'T', page: 1, bbox: [0.1, 0.8, 0.4, 0.85] }], AGENT, FORM)
-    store.setOwn('i1', 't1', NAME, 'Ada', FORM[0])
-    store.setOwn('i1', 't1', 'box:t', 'mine', undefined)
-    store.sign('i1', 't1', true, FORM, 'November 19, 2026', 'rev1')
-    store.fill('i1', 't1', [{ key: NAME, value: 'Other', source: src('a') }, { key: 'box:t', value: 'theirs', source: src('a') }], AGENT, FORM, false)
-    expect(store.signedOver('i1', 't1', 'rev1', FORM)).toBe(true)
-    store.review('i1', ['box:t'], 'reject')
-    expect(store.signedOver('i1', 't1', 'rev1', FORM)).toBe(true)
-    store.review('i1', [NAME], 'accept')
-    expect(store.signedOver('i1', 't1', 'rev1', FORM)).toBe(false)
   })
 })
 

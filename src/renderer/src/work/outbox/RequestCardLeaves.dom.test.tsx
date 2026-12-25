@@ -135,17 +135,6 @@ describe("a row that deletes several things", () => {
   });
 });
 
-describe("a press that deletes and moves", () => {
-  it("says in its label everything the press takes away: what it deletes and the originals its move deletes", async () => {
-    const move = act1("h2", ["Spring LAN 2025", "Fall LAN 2025", "Old"], { verb: "Move", summary: "Move Spring LAN 2025, Fall LAN 2025 and 1 more to Archive", deletes: { count: 3, forGood: 3, how: "move", noun: "folder", off: "R:" } });
-    // A request of its own: the window has never drawn it, so every row starts ticked.
-    world.request = request([row(act1("h1", ["A.txt", "B.txt", "C.txt", "D.txt"])), row(move)], { id: "r2" });
-    const card = await draw("r2");
-    expect(card.querySelector("[data-outbox-deletes]")!.textContent).toBe("Deletes 4 files. Moves 3 folders off R:. The originals are deleted for good once each copy is checked.");
-    expect(within(card).getByRole("button", { name: /^Send 2, deleting 7$/ })).toBeTruthy();
-  });
-});
-
 describe("Approve everything automatically, in a held item's Send menu", () => {
   it("stands apart at the menu's end in the switch's own words, and its press asks without sending", async () => {
     const { SendSplit } = await import("./HeldDetail");

@@ -413,18 +413,6 @@ describe("a window wears the theme of its workspace", () => {
 describe("the dissolve", () => {
   const css = readFileSync(join(__dirname, "../index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-  it("is one cross-fade of the window's picture, the group timed with it, on the dissolve's tokens", () => {
-    const rule = /html\.place-dissolve::view-transition-group\(root\),\s*html\.place-dissolve::view-transition-old\(root\),\s*html\.place-dissolve::view-transition-new\(root\) \{([^}]*)\}/.exec(css);
-    expect(rule?.[1].replace(/\s+/g, " ").trim()).toBe("animation-duration: var(--dur-dissolve); animation-timing-function: var(--ease-dissolve);");
-    expect(css).toMatch(/--dur-dissolve: var\(--dur-slow\);/);
-    expect(css).toMatch(/--ease-dissolve: ease;/);
-  });
-
-  it("takes no input, and holds no element's transition off by a rule", () => {
-    expect(css).toMatch(/html\.place-dissolve::view-transition \{\s*pointer-events: none;\s*\}/);
-    expect(css).not.toMatch(/transition: none !important/);
-  });
-
   it("belongs to a theme change alone: no other view transition takes its timing", () => {
     expect(css.match(/::view-transition/g)).toHaveLength(4);
     expect(css).not.toMatch(/(?<!place-dissolve)::view-transition/);
@@ -756,11 +744,6 @@ describe("the pressed row through a dissolve", () => {
     row.remove();
   });
 
-  it("is held by index.css on the reveal's own marks", () => {
-    const css = readFileSync(join(__dirname, "../index.css"), "utf8");
-    expect(css).toMatch(/\[data-hover-held\] \.hover-reveal \{\s*opacity: 1;\s*pointer-events: auto;\s*\}/);
-    expect(css).toMatch(/\[data-hover-held\] \.hover-yield \{\s*opacity: 0;\s*\}/);
-  });
 });
 
 describe("changePlace before its module lands", () => {

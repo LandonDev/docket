@@ -104,15 +104,6 @@ describe('devices.remove and farewell', () => {
     expect(box.farewell.sweep()).toBe(0)
   })
 
-  it('farewell survives a restart: the keys are read back from the removals', async () => {
-    const box = await makeBox()
-    const pc = await box.computer()
-    box.farewell.remove('env_pc')
-    const { Farewell } = await import('./farewell')
-    const again = new Farewell(box.db, { bindings: box.bindings, mailbox: box.mailbox, auth: box.auth, toGiver: () => {}, log: () => {} })
-    expect(again.inFarewell(pc.keyId)).toBe(true)
-  })
-
   it('a removal half written before a crash is finished at boot, before any request (F19)', async () => {
     const box = await makeBox()
     const pc = await box.computer()

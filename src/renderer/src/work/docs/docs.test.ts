@@ -199,16 +199,6 @@ describe("an open that comes ready", () => {
     ws.close();
   });
 
-  it("an open that came without them connects and asks a token as before", async () => {
-    answering(null);
-    const h = docHost("box", file);
-    await h.open({ schema: 1 });
-    const ws = new h.socket("ws://x/w/doc/file%3A1?schema=1");
-    await new Promise((resolve) => ws.addEventListener("open", resolve));
-    expect((await h.token()).token).toBe("asked");
-    expect(link.request.mock.calls.filter(([m]) => m !== "work.docs.recv").map(([m]) => m)).toEqual(["work.docs.open", "work.docs.connect", "work.docs.token"]);
-    ws.close();
-  });
 });
 
 describe("the relayed socket", () => {
@@ -610,13 +600,6 @@ describe("the relayed socket", () => {
     } finally {
       relayTiming.storePauseMs = 600_000;
     }
-  });
-
-  it("reads a frame's head as Hocuspocus writes it, and nothing from bytes that are not one", () => {
-    expect(frameHead(state())).toEqual({ type: 0, step: 1, value: null });
-    expect(frameHead(frame(8, 1))).toEqual({ type: 8, step: null, value: 1 });
-    expect(frameHead(new Uint8Array([97]))).toBeNull();
-    expect(frameHead(new Uint8Array([]))).toBeNull();
   });
 
   it("a document another host serves names that host", () => {

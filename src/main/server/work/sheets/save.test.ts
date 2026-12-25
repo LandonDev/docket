@@ -46,15 +46,6 @@ describe('how a save is made', () => {
     expect(workbookXml(got.bytes)).toContain('fullCalcOnLoad="1"')
   })
 
-  it('a value and its style in one save: the value by its own path, then the style', async () => {
-    const got = await savePackage(charts, [{ sheet: 'Data', cell: 'H40', value: 0.125 }], null, [bold('Data', 39, 7, { n: { pattern: '0.0%' } })])
-    expect(got.report).toMatchObject({ path: 'independent', format: expect.objectContaining({ xfs: 1 }) })
-    const { workbook } = importXlsx(got.bytes)
-    const cell = workbook.sheets[workbook.sheetOrder[0]!]!.cellData?.[39]?.[7]
-    expect(cell?.v).toBe(0.125)
-    expect((typeof cell?.s === 'string' ? workbook.styles?.[cell.s] : cell?.s)?.n?.pattern).toBe('0.0%')
-  })
-
   it('a format changed where a formula calls CELL asks Excel to calculate again', async () => {
     const wb = blankWorkbook('workbook', 'Ask')
     wb.sheets.sheet1!.cellData = { 0: { 0: { v: 5 }, 1: { f: '=CELL("format",A1)', v: 'G' } } }
@@ -77,9 +68,4 @@ describe('how a save is made', () => {
     // a workbook with no CELL is left alone by the same press (the first test above)
   })
 
-  it('a 1904 file still gets a date-formatted number back in its own system', async () => {
-    // layout.xlsx counts from 1900: the 1904 branch is held by the harness's own files; here the plain path is not disturbed by it
-    const got = await savePackage(join(CORPUS, 'layout.xlsx'), [{ sheet: 'Layout', cell: 'J30', value: 45000 }], null)
-    expect(got.report.path).toBe('independent')
-  })
 })

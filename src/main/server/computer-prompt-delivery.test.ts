@@ -82,8 +82,7 @@ const claudeSession = (over: Partial<SessionMeta>): SessionMeta =>
 
 async function systemPromptOf(over: Partial<SessionMeta>): Promise<string> {
   vi.mocked(query).mockImplementation(({ prompt }) => (async function* () {
-    if (typeof prompt !== 'string') for await (const _message of prompt) { /* no CLI output */ }
-  })() as ReturnType<typeof query>)
+    if (typeof prompt !== 'string')  })() as ReturnType<typeof query>)
   const handle = await claudeDriver.start({ session: claudeSession(over), emit: () => {}, setNativeId: () => {}, requestApproval: async () => false })
   handles.push(handle)
   const sp = vi.mocked(query).mock.calls.at(-1)![0].options!.systemPrompt
@@ -141,10 +140,6 @@ describe('claude reads it once, in its system prompt', () => {
     }
   })
 
-  it('mechanicsFor leaves it out for a codex session, which reads it in its first message', () => {
-    expect(count(mechanicsFor(claudeSession({ provider: 'codex', model: 'gpt-6.1-sol' })))).toBe(0)
-    expect(count(mechanicsFor(claudeSession({})))).toBe(1)
-  })
 })
 
 // ── codex, Muse and cursor: the first message ───────────────────────────

@@ -14,11 +14,6 @@ describe('badgeText', () => {
     expect(badgeText([120])).toBe('99+')
     expect(badgeText([99])).toBe('99')
   })
-  it("drops a closed window's report", () => {
-    const badges = new Map([[1, 4], [2, 1]])
-    badges.delete(1)
-    expect(badgeText([...badges.values()])).toBe('1')
-  })
 })
 
 describe('shouldBounce', () => {

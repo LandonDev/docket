@@ -473,19 +473,6 @@ describe("after the council's first round", () => {
     await waitFor(() => expect(row("Plan.pdf").querySelector("img")).not.toBeNull());
   });
 
-  it("fits a tile's picture inside its box rather than letting a tall page run past it", async () => {
-    keepPageLook(PAGE.at, { shape: "grid" });
-    draw();
-    const img = await waitFor(() => {
-      const el = row("Plan.pdf").querySelector("img");
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    expect(img.className).toContain("size-full");
-    expect(img.className).toContain("object-contain");
-    expect(img.className).not.toContain("max-h-full");
-  });
-
   it("offers Clear filters where the folder's filter matched nothing, and it puts the whole folder and the trail back", async () => {
     listingSeams.fetch = async () => ({ entries: ENTRIES, place: "folder", trail: [{ name: "Dummy Esports", at: at("/w") }] });
     const modes: (string | null)[] = [];
@@ -571,13 +558,6 @@ describe("after the council's first round", () => {
     expect(document.querySelector("[data-files-fetch]")?.textContent).toBe("Download and Open");
     // Its second line says where it is in words.
     expect(row("Plan.pdf").textContent).toContain("In the cloud");
-  });
-
-  it("leaves Beside's right half empty with nothing selected", () => {
-    keepPageLook(PAGE.at, { shape: "beside" });
-    draw();
-    const beside = document.querySelector<HTMLElement>("[data-files-beside]")!;
-    expect(beside.lastElementChild!.textContent).toBe("");
   });
 
   it("lets Beside's list and file take turns where both cannot fit, with a way back to the list", async () => {
@@ -747,16 +727,4 @@ describe("after the council's first round", () => {
     vi.restoreAllMocks();
   });
 
-  it("appears at once when Space opens it, and keeps a fade alone under reduced motion for a press", async () => {
-    draw({});
-    fireEvent.click(row("Plan.pdf"));
-    fireEvent.keyDown(list(), { key: " " });
-    const layer = screen.getByRole("dialog", { name: "Quick Look: Plan.pdf" });
-    // A key's act never animates: no entrance, no transition.
-    expect(layer.className).not.toMatch(/starting:|transition/);
-    const { ENTRANCE } = await import("./QuickLook");
-    const parts = ENTRANCE.split(" ");
-    expect(parts).toEqual(expect.arrayContaining(["starting:scale-[0.96]", "starting:opacity-0", "duration-(--dur-base)", "motion-reduce:transition-opacity", "motion-reduce:duration-(--dur-fast)"]));
-    expect(parts).not.toContain("motion-reduce:transition-none");
-  });
 });

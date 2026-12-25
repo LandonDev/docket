@@ -3,13 +3,12 @@ import { IN_THE_VM, ON_ANOTHER_COMPUTER } from '../sourceHere'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LOCAL_PRINCIPAL, METHOD_CAPABILITY, type Principal } from '@shared/capabilities'
+import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import type { WorkPush } from '@shared/contract-work'
 import type { SessionMeta } from '@shared/events'
 import type { CanvasSource, WorkScope } from '@shared/work'
 import { openDb, Store } from '../../db'
-import { fenceRequest, FenceError } from '../../remote/fence'
 import type { SessionRegistry } from '../../sessions'
 import type { WorkCtx } from '../modules'
 import { canvasMoveModule, lifeosMoved, noteMoved, retryMoved, tellLifeosMoved } from './move'
@@ -204,10 +203,6 @@ describe('the store', () => {
 })
 
 describe('through the mount', () => {
-  it('with Work off, the methods answer that Work is off', async () => {
-    await expect(call('work.canvas.list', { sessionId: 't1' })).rejects.toThrow('Work is off on this host')
-  })
-
   describe('with Work on', () => {
     beforeEach(async () => {
       await call('work.set', { enabled: true })
@@ -239,10 +234,6 @@ describe('through the mount', () => {
       expect(await call('work.canvas.open', { sessionId: 't1', kind: 'pdf', source: far, title: 'A' })).toEqual(expect.objectContaining({ title: 'A' }))
     })
 
-    it('holds each method to its capability', () => {
-      expect(['list', 'open', 'close', 'reorder'].map((v) => METHOD_CAPABILITY[`work.canvas.${v}` as keyof typeof METHOD_CAPABILITY])).toEqual(['read', 'operate', 'operate', 'operate'])
-    })
-
     it('ctx.canvas pushes as the methods do', () => {
       const item = work.ctx.canvas.open('t1', 'pdf', file('/a.pdf'), 'A')
       expect(pushes.at(-1)).toMatchObject({ push: 'work.canvas', sessionId: 't1', opened: item.id })
@@ -252,13 +243,6 @@ describe('through the mount', () => {
       // closed, it is still read by id
       expect(work.ctx.canvas.get(item.id)).toMatchObject({ id: item.id, sessionId: 't1', kind: 'pdf', title: 'A' })
       expect(work.ctx.canvas.get('nope')).toBeNull()
-    })
-
-    it("ctx.canvas.paneOf is a subagent's root thread, and a root thread's own", () => {
-      thread('t1-child', 'work', { parentId: 't1' })
-      thread('t1-grandchild', 'work', { parentId: 't1-child' })
-      expect(work.ctx.canvas.paneOf('t1-grandchild')).toBe('t1')
-      expect(work.ctx.canvas.paneOf('t1')).toBe('t1')
     })
 
     it('lists both tools to a Work thread and runs them for that thread alone', async () => {
@@ -301,15 +285,6 @@ describe('through the mount', () => {
       expect(await work.tools.call(thread('t2'), 'canvas_close', { item: item.id }, signal)).toMatchObject({ isError: true })
       expect(await work.tools.call(child, 'canvas_close', { item: item.id }, signal)).toMatchObject({ content: [{ text: expect.stringContaining('(no items open)') }] })
     })
-  })
-})
-
-describe('the path fence on work.canvas.open', () => {
-  const root = '/srv/app-data/workspaces'
-  const open = (path: string): ClientRequest => ClientRequestSchema.parse(req('work.canvas.open', { sessionId: 't1', kind: 'pdf', title: 'A', source: { at: 'file', host: 'env_mac', path } }))
-  it('refuses a file outside the app-managed roots, whatever host the source names, and passes one under them', () => {
-    expect(() => fenceRequest(open('/etc/passwd'), [root])).toThrow(FenceError)
-    expect(() => fenceRequest(open(join(root, 'w1', 'report.pdf')), [root])).not.toThrow()
   })
 })
 

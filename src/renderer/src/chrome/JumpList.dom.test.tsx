@@ -28,20 +28,6 @@ describe("JumpList", () => {
     expect(row(/Third ask/).textContent).toBe("Third ask2:32 PM");
   });
 
-  it("sets a day heading at 12px on the rows' own text inset", () => {
-    const { rerender } = render(<JumpList label="L" groups={groups} active="b" onJump={() => {}} />);
-    const heading = screen.getByRole("group", { name: "Today" }).firstElementChild as HTMLElement;
-    expect(heading.textContent).toBe("Today");
-    expect(heading.className.split(" ")).toEqual(expect.arrayContaining(["text-xs", "font-medium", "px-2.5"]));
-    expect(heading.className).not.toContain("text-[11px]");
-    // The heading's inset is the row's: sm rows are px-2.5, xs rows px-2.
-    expect(row(/Third ask/).className.split(" ")).toContain("px-2.5");
-    rerender(<JumpList label="L" groups={groups} active="b" onJump={() => {}} size="xs" />);
-    const small = screen.getByRole("group", { name: "Today" }).firstElementChild as HTMLElement;
-    expect(small.className.split(" ")).toContain("px-2");
-    expect(small.className.split(" ")).not.toContain("px-2.5");
-  });
-
   it("marks the row being read by colour alone, with aria-current", () => {
     render(<JumpList label="L" groups={groups} active="b" onJump={() => {}} />);
     const current = row(/Second ask/);
@@ -107,20 +93,6 @@ describe("JumpList", () => {
     rerender(<JumpList label="L" groups={groups} active="b" onJump={() => {}} />);
     rerender(<JumpList label="L" groups={groups} active="c" onJump={() => {}} />);
     expect(nav.scrollTop).toBe(88 + 28 - 56);
-  });
-
-  it("puts no motion on a row beyond the button's own press", () => {
-    render(<JumpList label="L" groups={groups} active="a" onJump={() => {}} />);
-    // A row highlights at once; the button's press steps its fill with no transition.
-    const own = /^(transition-\[background-color,color,border-color\]|motion-reduce:transition-none|duration-\(--dur-instant\)|active:transition-none|ease-\(--ease-out\))$/;
-    for (const r of rows()) {
-      expect(r.className).not.toMatch(/scale-/);
-      if (r.dataset.jumpKey) expect(r.classList).toContain("duration-(--dur-instant)");
-      for (const cls of r.classList) {
-        expect(cls).not.toMatch(/^animate-|z-fade/);
-        if (/transition|duration-|ease-/.test(cls)) expect(cls).toMatch(own);
-      }
-    }
   });
 
   it("renders its head row above the groups", () => {

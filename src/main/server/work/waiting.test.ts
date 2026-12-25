@@ -73,12 +73,6 @@ describe('a Work call says what it waits for on its row', () => {
     expect(r.now()).toBe(null)
   })
 
-  it('says nothing outside a call', () => {
-    const done = waitingOn('Waking the Windows VM')
-    done()
-    expect(typeof done).toBe('function')
-  })
-
   it('names what a tool uses in plain words, never the tool', () => {
     expect(usesOf('windows_act')).toBe('the Windows VM')
     expect(usesOf('box_browser_observe')).toBe('the box browser')

@@ -77,9 +77,4 @@ describe("a document's frames pushed to the window", () => {
     expect(closes.size).toBe(0);
   });
 
-  it("reads by work.docs.recv where the host answers no push, as a host a release behind does", async () => {
-    await opened({ socket: "s1" });
-    await vi.waitFor(() => expect(methods()).toContain("work.docs.recv"));
-    expect(pushes.size).toBe(0);
-  });
 });

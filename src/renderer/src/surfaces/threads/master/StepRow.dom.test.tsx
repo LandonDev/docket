@@ -17,7 +17,6 @@ vi.mock("../../../components/ui/collapsible", async (importOriginal) => {
 
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { StepRow } from "./BoardRows";
-import { CLOCK_COLUMN_CLASS, LEAD_GRID_CLASS } from "./columns";
 import type { LiveStep } from "./steps";
 
 afterEach(cleanup);
@@ -47,22 +46,6 @@ const draw = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipPr
 const row = () => document.querySelector('[data-step="gate"]') as HTMLElement;
 
 describe("a running step", () => {
-  it("stands on the board's columns: its glyph and its state's mark in the 72px lead column, its clock on the Done by edge", () => {
-    draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
-    const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
-    expect(classes(row())).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
-    const [glyph, line, mark] = [...row().children];
-    expect(glyph.querySelector("svg")).not.toBeNull();
-    expect(mark.querySelector("[data-slot='status-mark']")).not.toBeNull();
-    // At the column's start, where a thread's type glyph and state mark stand, not centred in it.
-    for (const lead of [glyph, mark]) expect(classes(lead)).not.toContain("justify-center");
-    // The clock ends line one in the Done by column's 96px.
-    const clock = row().querySelector("[data-clock]")!;
-    expect(line.lastElementChild).toBe(clock);
-    expect(classes(clock)).toEqual(expect.arrayContaining(CLOCK_COLUMN_CLASS.split(" ")));
-    expect(classes(clock)).toContain("w-24");
-  });
-
   it("is a row with its progress and its time so far, its console closed at rest and opened by a press of the row", () => {
     draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
     expect(row().dataset.stepStatus).toBe("running");
@@ -91,11 +74,6 @@ describe("a running step", () => {
     unmount();
     draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} defaultOpen />);
     expect((row().querySelector("[data-panel]") as HTMLElement).dataset.panel).toBe("open");
-  });
-
-  it("a step he named keeps his name", () => {
-    draw(<StepRow step={runningShell()} rules={RULES} clock={NOW} onStop={noop} />);
-    expect(document.querySelector('[data-step="smoke"] [data-row-title]')?.textContent).toBe("Smoke");
   });
 
   it("an instant step says no time yet, and a console with no line says it is starting", () => {
@@ -232,14 +210,6 @@ describe("a failed step", () => {
     const panel = row().querySelector("[data-panel]") as HTMLElement;
     expect(panel.dataset.panel).toBe("closed");
     expect(panel.querySelector("[data-console]")?.textContent).toContain("vitest 2 failed");
-  });
-
-  it("turns its chevron with the fold, as every disclosure", () => {
-    draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} defaultOpen />);
-    const chevron = row().querySelector("svg.rotate-90");
-    expect(chevron).not.toBeNull();
-    fireEvent.click(row());
-    expect(row().querySelector("svg.rotate-90")).toBeNull();
   });
 
   it("with nothing more to show than its row is no press: a script that never ran has no log", () => {

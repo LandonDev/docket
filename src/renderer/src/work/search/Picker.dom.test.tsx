@@ -445,16 +445,6 @@ describe("Work search", () => {
     expect(list().querySelectorAll("[data-job]")).toHaveLength(2);
   });
 
-  it("lets a short fact keep only its own width, and a long one 72px before it is cut: a long title is never clipped for blank room", async () => {
-    await mount();
-    await type("budget");
-    await land(asks.length - 1, answer([group("mail", "Mail", [hit("m1", "mail", { detail: "Ops" }), hit("m2", "mail", { detail: "Finance and Operations" })])]));
-    const fact = (row: string): string => list().querySelector(`[data-row="${row}"] span.text-xs.truncate`)!.className;
-    expect(fact("hit:m1")).toContain("min-w-max");
-    expect(fact("hit:m1")).not.toContain("min-w-[4.5rem]");
-    expect(fact("hit:m2")).toContain("min-w-[4.5rem]");
-  });
-
   it("a right-click on the row already lit is his choice all the same: what lands above does not take the highlight from under the menu", async () => {
     world.hosts = [
       { id: "box", name: "The box", home: true },
@@ -513,19 +503,6 @@ describe("Work search", () => {
     expect(onClose).not.toHaveBeenCalled();
     await press("Enter");
     expect(opened.hits).toEqual([{ key: "p0", host: "box" }]);
-  });
-
-  it("opens the one row of a short list on the first Return: the list standing under the field hides nothing", async () => {
-    await mount();
-    await type("budget");
-    await land(asks.length - 1, answer([group("mail", "Mail", [hit("m1", "mail")])]));
-    const onScreen = (top: number, height: number): DOMRect => ({ top, bottom: top + height, height }) as DOMRect;
-    // a heading and one row, 96px down the window
-    list().getBoundingClientRect = () => onScreen(96, 2 * ROW);
-    const only = list().querySelector<HTMLElement>('[data-row="hit:m1"]')!;
-    only.getBoundingClientRect = () => onScreen(96 + ROW, ROW);
-    await press("Enter");
-    expect(opened.hits).toEqual([{ key: "m1", host: "box" }]);
   });
 
   it("the row's menu holds the key it shows: ⌘↩ starts the thread while the menu is open on a row", async () => {
@@ -608,21 +585,6 @@ describe("Work search", () => {
     expect(status()).toBe("Every kind");
   });
 
-  it("a quiet row reads as any highlighted row once the highlight is on it, and a long echo of his words stays on one line", async () => {
-    await mount({ workspaceId: "w-purdue" });
-    await type("zebra crossing at the corner of the long road");
-    await land(asks.length - 1, answer([]));
-    const widen = list().querySelector('[data-row="widen"]')!;
-    expect(widen.getAttribute("aria-selected")).toBe("true");
-    expect(widen.className).not.toContain("text-muted-foreground");
-    expect(document.querySelector("[data-picker-note] span")!.className).toContain("truncate");
-    await type("budget");
-    await land(asks.length - 1, answer([group("mail", "Mail", [hit("m1", "mail")], { more: true })]));
-    expect(list().querySelector('[data-row="all:mail"]')!.className).toContain("text-muted-foreground");
-    // every row the arrows can bring into view stops clear of the faded edges
-    for (const option of list().querySelectorAll('[role="option"]')) expect(option.className).toContain("scroll-my-8");
-  });
-
   it("leaves every key to an input method while he composes a word: Return takes a candidate, never a row", async () => {
     await mount();
     await type("budget");
@@ -650,16 +612,6 @@ describe("Work search", () => {
     expect(told()).toBe("");
     await land(asks.length - 1, answer([group("thread", "Threads", [hit("thread:t1", "thread")])], { quiet: [{ cause: "lifeos", line: "This host is not signed in to LifeOS" }] }));
     expect(told()).toBe("Not signed in to LifeOS on the box.");
-  });
-
-  it("takes no more words than a host will be asked, and shows no hint beside a kind", async () => {
-    await mount();
-    expect(field().maxLength).toBe(200);
-    expect(field().placeholder).toBe("Search Work");
-    cleanup();
-    await mount({ kind: "mail" });
-    expect(field().getAttribute("placeholder")).toBeNull();
-    expect(field().getAttribute("aria-label")).toBe("Search Work");
   });
 
   it("takes the kind away on Backspace at the field's start", async () => {

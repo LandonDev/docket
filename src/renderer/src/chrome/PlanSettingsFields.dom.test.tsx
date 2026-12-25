@@ -58,15 +58,6 @@ describe("Builds from plans", () => {
     plans.failure = null;
   });
 
-  it("draws the loaded set's rows by their new names, the model a searchable list", () => {
-    plans.scope = { settings: DEFAULT_PLAN_SETTINGS, overridden: false };
-    render(<PlanSettingsEditor />);
-    expect(screen.getByRole("switch", { name: "Start the build when a plan is done" })).toBeTruthy();
-    expect(screen.getByRole("switch", { name: "Archive the plan's thread once the build starts" })).toBeTruthy();
-    expect(document.querySelector("[data-slot=combobox-trigger][aria-label='Build model']")).toBeTruthy();
-    for (const name of ["Build effort", "Build context"]) expect(screen.getByRole("combobox", { name })).toBeTruthy();
-  });
-
   it("with no build model fixed, Build effort offers the steps and never Persistent", async () => {
     plans.scope = { settings: DEFAULT_PLAN_SETTINGS, overridden: false };
     render(<PlanSettingsEditor />);

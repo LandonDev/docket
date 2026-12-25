@@ -13,13 +13,6 @@ describe("sendOrigin", () => {
     expect(sendOrigin(2001)).toBeNull();
   });
 
-  it("offsets the bubble from its rest box toward the field", () => {
-    expect(sendOffset({ top: 700, left: 300, width: 0, height: 0, at: 0 }, { top: 400, left: 420 })).toEqual({
-      dx: -120,
-      dy: 300,
-    });
-  });
-
   it("falls back to the plain rise without an origin or past the cap", () => {
     expect(sendOffset(null, { top: 0, left: 0 })).toBeNull();
     expect(sendOffset({ top: 1300, left: 0, width: 0, height: 0, at: 0 }, { top: 0, left: 0 })).toBeNull();

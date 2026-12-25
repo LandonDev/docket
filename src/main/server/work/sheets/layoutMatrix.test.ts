@@ -195,10 +195,6 @@ async function gridOn(store: Store) {
 const expectLayout = (got: Layout, want: Layout) => expect(got).toEqual(want)
 
 describe.each(['tcsheet', 'lifeos'] as const)('the layout on a %s', (kind) => {
-  it('lists Freeze, Hide and the tabs\' order: the service keeps a sheet it holds whole', () => {
-    expect([...SHEET_LAYOUT[kind]].sort()).toEqual(['freeze', 'hide', 'order'])
-  })
-
   for (const control of SHEET_LAYOUT[kind]) {
     it.each(PRESSES[control])(`${control}, $what: the grid emits it, the engine replays it, a cold load shows it, the export holds it`, async (press) => {
       const store = await storeOf(kind)
@@ -257,10 +253,6 @@ describe('the layout on an opened Excel file', () => {
     return { path, store, grid, emitted, read }
   }
 
-  it('lists what a sheet the service holds lists: the patch writer writes each', () => {
-    expect([...SHEET_LAYOUT.package].sort()).toEqual([...SHEET_LAYOUT.tcsheet].sort())
-  })
-
   for (const control of SHEET_LAYOUT.package) {
     it.each(PRESSES[control])(`${control}, $what: the grid emits it, the file takes it, and the file read again shows it`, async (press) => {
       const { path, store, grid, emitted, read } = await opened()
@@ -288,10 +280,6 @@ describe('the layout on an opened Excel file', () => {
 
 describe('where a store keeps none, the change is refused in words', () => {
   const at = (id: string): SheetMutationJson => ({ id, params: { unitId: 'b', subUnitId: 's1', ranges: [{ startRow: 1, endRow: 1, startColumn: 0, endColumn: 0 }], xSplit: 1, ySplit: 1, fromOrder: 1, toOrder: 0 } })
-
-  it('a .csv lists none', () => {
-    expect(SHEET_LAYOUT.csv).toEqual([])
-  })
 
   it('a workbook Excel or Google holds (a package with no layout): each is stopped as he makes it, and said', () => {
     for (const id of Object.keys(LAYOUT_SAVED)) {

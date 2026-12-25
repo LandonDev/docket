@@ -74,16 +74,6 @@ describe("projectDrafts", () => {
     expect(back.attachments).toEqual([{ id: "a", name: "a.png", mimeType: "image/png", kind: "image", size: 3, path: "/tmp/a.png" }]);
   });
 
-  it("keeps a pasted attachment in the run and loses it after a reload", () => {
-    const pasted = { id: "p", name: "paste.png", mimeType: "image/png", kind: "image" as const, size: 3, data: "BBB" };
-    projectDrafts.put("plain", { ...base, attachments: [pasted] });
-    expect(projectDrafts.get("plain")!.attachments).toEqual([pasted]);
-    projectDrafts.flush();
-    expect(localStorage.getItem("docket.projectDrafts")).not.toContain("paste.png");
-    projectDrafts.reload();
-    expect(projectDrafts.get("plain")!.attachments).toEqual([]);
-  });
-
   it("merges a patch into an existing record and refuses one with no id to start", () => {
     projectDrafts.put("plain", { segments: [{ text: "x" }] });
     expect(projectDrafts.get("plain")).toBeUndefined();

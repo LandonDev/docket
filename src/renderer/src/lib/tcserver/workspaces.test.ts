@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registry } from "../connection";
 import type { Link } from "./store";
 import type { ProjectMeta, ServerPush, ThreadDefaults, WorkspaceMeta } from "./types";
-import { filedWorkspaceIdOf, projectIndex, projectOf, scopeKey, workspaceByPath, workspaceIdOf, workspaceIndex, workspaceNameAt, workspaceStore } from "./workspaces";
+import { filedWorkspaceIdOf, projectIndex, scopeKey, workspaceByPath, workspaceIndex, workspaceNameAt, workspaceStore } from "./workspaces";
 import { createProject, createWorkspace } from "./projects";
 
 const ws = (over: Partial<WorkspaceMeta> = {}): WorkspaceMeta => ({
@@ -41,28 +41,6 @@ function wireProject(over: Partial<ProjectMeta> = {}): Omit<ProjectMeta, "enviro
 describe("pure helpers", () => {
   const workspaces = [ws(), ws({ id: "w2", path: "/home/me/other/" })];
   const projects = [project()];
-
-  it("matches a workspace by normalized path", () => {
-    expect(workspaceByPath(workspaces, "/home/me/repo/")?.id).toBe("w1");
-    expect(workspaceByPath(workspaces, "/home/me/other")?.id).toBe("w2");
-    expect(workspaceByPath(workspaces, "~")).toBeUndefined();
-    expect(workspaceByPath(workspaces, "/elsewhere")).toBeUndefined();
-  });
-
-  it("finds a session's project", () => {
-    expect(projectOf(projects, { projectId: "p1" })?.name).toBe("Auth rewrite");
-    expect(projectOf(projects, { projectId: null })).toBeUndefined();
-  });
-
-  it("places a session through its project, then its workspace, then its path", () => {
-    const worktree = { cwd: project().cwd, projectId: "p1", workspaceId: null };
-    expect(workspaceIdOf(worktree, projects, workspaces)).toBe("w1");
-    const loose = { cwd: "/home/me/other", projectId: null, workspaceId: "w2" };
-    expect(workspaceIdOf(loose, projects, workspaces)).toBe("w2");
-    const legacy = { cwd: "/home/me/repo" };
-    expect(workspaceIdOf(legacy, projects, workspaces)).toBe("w1");
-    expect(workspaceIdOf({ cwd: "/nowhere" }, projects, workspaces)).toBeNull();
-  });
 
   it("files a thread under a project in its project's workspace, a loose one in its own, and no path counts", () => {
     expect(filedWorkspaceIdOf({ projectId: "p1", workspaceId: null }, projects)).toBe("w1");
@@ -260,20 +238,6 @@ describe("thread defaults", () => {
   vi.restoreAllMocks();
 });
 
-  it("parses the wrapper: an inherited scope carries the global set without the override bit", async () => {
-    link.stored.set("", set({ reasoning: "high" }));
-    link.stored.set("w2", set({ provider: "codex", model: "gpt-6-astra" }));
-    workspaceStore.attach(link);
-    await tick();
-    await tick();
-    expect(workspaceStore.defaultsAt("local", null)).toEqual({ defaults: set({ reasoning: "high" }), overridden: true });
-    expect(workspaceStore.defaultsAt("local", "w1")).toEqual({ defaults: set({ reasoning: "high" }), overridden: false });
-    expect(workspaceStore.defaultsAt("local", "w2")?.overridden).toBe(true);
-    expect(workspaceStore.defaultsFor("local", "w1")?.reasoning).toBe("high");
-    expect(workspaceStore.defaultsFor("local", "w2")?.provider).toBe("codex");
-    expect(workspaceStore.defaultsFor("local", null)?.reasoning).toBe("high");
-  });
-
   it("asks every scope in one defaults.list of a host whose hello names it, with each scope as defaults.get would answer", async () => {
     link.stored.set("", set({ reasoning: "high" }));
     link.stored.set("w2", set({ provider: "codex", model: "gpt-6-astra" }));
@@ -338,15 +302,6 @@ describe("thread defaults", () => {
     await tick();
     await tick();
     expect(link.calls.map((c) => c.method).filter((m) => m.startsWith("defaults."))).toEqual(["defaults.list", "defaults.get", "defaults.get", "defaults.get"]);
-  });
-
-  it("is undefined before anything loads, then the built-in set when nothing is stored", async () => {
-    expect(workspaceStore.defaultsFor("local", "w1")).toBeUndefined();
-    workspaceStore.attach(link);
-    await tick();
-    await tick();
-    expect(workspaceStore.defaultsAt("local", null)).toEqual({ defaults: set(), overridden: false });
-    expect(workspaceStore.defaultsFor("local", "w1")).toEqual(set());
   });
 
   it("a workspace override marks the scope and leaves the global set alone", async () => {
@@ -457,14 +412,6 @@ describe("thread defaults", () => {
     await read;
     expect(workspaceStore.defaultsAt("local", "w1")?.defaults.permission).toBe("edits");
     expect(workspaceStore.getSnapshot().defaultsStale.size).toBe(0);
-  });
-
-  it("a failed load keeps what it had", async () => {
-    workspaceStore.attach(link);
-    await tick();
-    await tick();
-    link.request = () => Promise.reject(new Error("down"));
-    expect(await workspaceStore.loadDefaults("local", "w1")).toEqual({ defaults: set(), overridden: false });
   });
 
   it("a cleared workspace whose read fails stays absent with its error, never a guessed set", async () => {

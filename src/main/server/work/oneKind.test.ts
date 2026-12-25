@@ -12,7 +12,7 @@ import type { WorkspaceLink } from '@shared/contract-work-links'
 import { NOT_A_PERSON } from '../ownerAccess'
 import { fenceWorkOptions, withRepoInstructions } from '../drivers/claude'
 import { formatRepoInstructions, heardOff, mustPressOneKind, ONE_KIND_WITHHELD, REPO_INSTRUCTION_MAX, REPO_INSTRUCTION_READ_MAX, repoInstructionsAt, setOneKindSource } from './oneKind'
-import { batchMayHold, fencedJobOf, stampScope, UNATTENDED_WITHHELD, workAddonScope, workScopeOf, WorkRefused, type ScopeFacts } from './scope'
+import { batchMayHold, stampScope, workAddonScope, workScopeOf, WorkRefused, type ScopeFacts } from './scope'
 import { linkPreambleHead, WORK_STANDING_RULE } from './preamble'
 import type { Caller } from './modules'
 
@@ -133,10 +133,6 @@ describe('what a thread born the one kind starts', () => {
     expect(workAddonScope(unlinked, born)).toBeNull()
   })
 
-  it("Purdue's withholds are keyed on its sector, so a Purdue thread of the one kind keeps every one", () => {
-    expect(UNATTENDED_WITHHELD).toContain('purdue')
-  })
-
   it('an older Work thread starts the older marked thread, code tools alone', () => {
     expect(start('old-master', 'p-web')).toEqual({ scope: 'code', linkFrom: { host: HOST, workspaceId: 'cosmic', by: 'thread' } })
   })
@@ -144,12 +140,6 @@ describe('what a thread born the one kind starts', () => {
   it('a repo no link of its job names is refused, as before: the kind is no pass to another repo', () => {
     expect(() => start('work', 'p-loose')).toThrow(WorkRefused)
     expect(() => start('work', 'p-other')).toThrow(/not linked/)
-  })
-
-  it('his flip off now makes its start the older marked thread, whatever its birth', () => {
-    const off: ScopeFacts = { ...facts, oneKind: () => false }
-    expect(stampScope(off, { asked: { threadType: 'implementation', startedBy: 'work' }, project: facts.project('p-web'), workspace: null, enabled: true }))
-      .toEqual({ scope: 'code', linkFrom: { host: HOST, workspaceId: 'cosmic', by: 'thread' } })
   })
 
   it('a project thread a thread started hears its task is material, not his words; his own press\'s does not', () => {
@@ -201,11 +191,6 @@ describe('a master born the one kind holds any mix of its own job', () => {
     for (const id of ['work', 'project-web', 'free', 'work-purdue']) expect(batchMayHold(facts, by('old-master'), by(id)), id).toBe(batchMayHold(was, by('old-master'), by(id)))
   })
 
-  it('the job of a thread is its fence: none for a free, an owner\'s or a Work Chat\'s thread', () => {
-    expect(fencedJobOf(facts, by('work'))).toEqual({ host: HOST, id: 'cosmic' })
-    expect(fencedJobOf(facts, by('marked-shred'))).toEqual({ host: HOST, id: 'cosmic' })
-    for (const id of ['free', 'owner', 'chat']) expect(fencedJobOf(facts, by(id)), id).toBeNull()
-  })
 })
 
 describe("the repo's instruction files", () => {

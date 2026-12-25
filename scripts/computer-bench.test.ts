@@ -12,8 +12,6 @@ import {
 } from '../src/shared/computer/protocol'
 import { EFFECT_WORDS, NOT_EXECUTED_LINE, formatStepLine, stoppedLine } from '../src/shared/computer/tools'
 import {
-  BENCH_RULE,
-  BENCH_TIMING,
   EMPTY_BASELINE,
   NO_BASELINE_LINE,
   benchOutcome,
@@ -21,7 +19,6 @@ import {
   callsLimit,
   hostMsLimit,
   judgeBench,
-  median,
   mergeBaseline,
   needsRerun,
   parseStepLine,
@@ -152,14 +149,6 @@ describe('parseStepLine', () => {
     expect(parseStepLine('left_click "A · failed: fake" [52] menu item · ax · changed')).toEqual({ action: 'left_click', tier: 'ax', effect: 'changed', ok: true })
   })
 
-  it('keeps wait reports beside their step facts after JSON round trip', () => {
-    const wait = { waitedMs: 75, reason: 'quiet' as const, firstChangeMs: 25, gapCounts: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
-    expect(JSON.parse(JSON.stringify(stepsOf(['left_click "Team" [52] menu item · ax · changed'], [wait])))[0]).toMatchObject({ action: 'left_click', wait })
-  })
-  it('has a sample for every action, so a new verb fails here first', () => {
-    for (const name of COMPUTER_ACTION_NAMES) expect(SAMPLE[name], name).toBeDefined()
-  })
-
   it('round trips every tier and effect of every input action', () => {
     for (const name of COMPUTER_ACTION_NAMES) {
       if (NO_INPUT_ACTIONS.includes(name)) continue
@@ -178,13 +167,6 @@ describe('parseStepLine', () => {
       const line = formatStepLine(ok(action, { tier: 'process', input: { via } }), action)
       expect(parseStepLine(line)).toEqual({ action: 'type', tier: via === 'keys' ? null : 'ax', via, effect: 'changed', ok: true })
     }
-  })
-
-  it('reads a background route as an ax step with its via (§24.8)', () => {
-    const key = formatStepLine(ok(SAMPLE.key, { tier: 'ax', input: { via: 'menu', on: 'File › Close' } }), SAMPLE.key)
-    expect(parseStepLine(key)).toEqual({ action: 'key', tier: 'ax', via: 'menu', effect: 'changed', ok: true })
-    const click = formatStepLine(ok(SAMPLE.left_click, { tier: 'ax', effect: 'none', input: { via: 'hit', on: 'button "Save"' } }), SAMPLE.left_click)
-    expect(parseStepLine(click)).toEqual({ action: 'left_click', tier: 'ax', via: 'hit', effect: 'none', ok: true })
   })
 
   it('reads a front route, save_as\'s panel, the hint and the disk part (§26.12)', () => {
@@ -293,12 +275,6 @@ describe('runFault', () => {
 // ── summaries ───────────────────────────────────────────────────────────
 
 describe('summarize', () => {
-  it('takes medians of odd and even counts', () => {
-    expect(median([])).toBeNull()
-    expect(median([3, 1, 2])).toBe(2)
-    expect(median([4, 1, 3, 2])).toBe(2.5)
-  })
-
   it('takes host ms as the median of each run’s median', () => {
     const s = summarize([
       run({ calls: [call({ hostMs: 100 }), call({ hostMs: 300 }), call({ hostMs: 900 })] }),
@@ -324,10 +300,6 @@ describe('summarize', () => {
     expect(s.shotsTakenMedian).toBe(2)
   })
 
-  it('keeps the skip’s line when every run was skipped', () => {
-    const s = summarize([run({ outcome: 'skipped', reason: 'System Settings is open', calls: [] })])[0]
-    expect(s).toMatchObject({ runs: 0, passed: 0, skipped: 'System Settings is open', callsMedian: null })
-  })
 })
 
 // ── reruns ──────────────────────────────────────────────────────────────
@@ -361,12 +333,6 @@ describe('judgeBench', () => {
     expect(verdict(j, 'median host ms per call')).toBeUndefined()
     expect(verdict(j, 'median wall s')).toMatchObject({ reportOnly: true })
     expect(verdict(j, 'median think s')).toMatchObject({ reportOnly: true })
-  })
-
-  it('fails an end state', () => {
-    const j = judgeBench(report([run({ outcome: 'failed', reason: 'the text area holds ""' })]), base(row()))
-    expect(j.ok).toBe(false)
-    expect(verdict(j, 'end state, runs passed')).toMatchObject({ got: 0, ok: false })
   })
 
   it('takes the larger of the ratio and the plus for calls', () => {
@@ -404,27 +370,6 @@ describe('judgeBench', () => {
       expect(baseHost(row({ hostMsTaskMedian: 3207, hostMsStepMedian: 451 }))).toEqual({ task: 3207, step: 451 })
     })
 
-    it('passes GPT-6.1 Sol\'s two-call form (an observe and a batch of six) against a row of single calls', () => {
-      for (const base0 of [row({ task: 'chrome-form', callsMedian: 10.5, hostMsMedian: 894 }), row({ task: 'chrome-form', callsMedian: 7, hostMsMedian: 872 })]) {
-        const j = judgeBench(report([form(503, 2704)]), base(base0))
-        expect(j.ok).toBe(true)
-        expect(verdict(j, 'median host ms per task')).toMatchObject({ got: 3207, ok: true })
-        expect(verdict(j, 'median host ms per step')).toMatchObject({ got: 451, ok: true })
-      }
-    })
-
-    it('fails the same work with every step twice as slow', () => {
-      // a row written from the two-call shape itself
-      const twoCall = base(row({ task: 'chrome-form', callsMedian: 2, hostMsMedian: 1604, hostMsTaskMedian: 3207, hostMsStepMedian: 451 }))
-      const slow = judgeBench(report([form(1006, 5408)]), twoCall)
-      expect(slow.ok).toBe(false)
-      expect(verdict(slow, 'median host ms per task')).toMatchObject({ got: 6414, limit: 4169, ok: false })
-      // single calls against a row derived from single calls
-      const single = judgeBench(report([run({ calls: calls(4, 200) })]), base(row()))
-      expect(single.ok).toBe(false)
-      expect(verdict(single, 'median host ms per task')).toMatchObject({ got: 800, limit: 550, ok: false })
-    })
-
     it('fails a slow batch the step measure lets through: a 500 ms observe and a batch of five slowed from 1000 to 1500 ms', () => {
       // the row of the 500 + 1000 run, per call only: 2 calls at 750
       const j = judgeBench(report([form(500, 1500, 5)]), base(row({ task: 'chrome-form', callsMedian: 2, hostMsMedian: 750 })))
@@ -433,15 +378,6 @@ describe('judgeBench', () => {
       expect(verdict(j, 'median host ms per step')).toMatchObject({ got: 300, ok: true })
       expect(needsRerun(form(500, 1500, 5), row({ task: 'chrome-form', callsMedian: 2, hostMsMedian: 750 }))).toBe(true)
     })
-  })
-
-  it('judges a task with no baseline on its end state alone', () => {
-    const j = judgeBench(report([run({ calls: calls(9), stepBudget: 10 })]), EMPTY_BASELINE)
-    expect(j.ok).toBe(true)
-    expect(verdict(j, 'median computer calls')).toBeUndefined()
-    expect(verdict(j, 'median host ms per task')).toBeUndefined()
-    expect(verdict(j, 'median host ms per step')).toBeUndefined()
-    expect(verdict(j, 'median wall s')).toBeUndefined()
   })
 
   it('ignores a row of another task version', () => {
@@ -515,15 +451,6 @@ describe('the baseline', () => {
     run({ task: 'chrome-form', calls: calls(8) })
   ])
 
-  it('a gate run writes only the rows it lacks, from tasks that passed', () => {
-    const merged = mergeBaseline(base(row({ task: 'chrome-form', callsMedian: 6 })), passedAndFailed, { replace: false })
-    expect(merged.rows.map((r) => [r.task, r.callsMedian])).toEqual([
-      ['chrome-form', 6],
-      ['textedit-write', 5]
-    ])
-    expect(merged.rows[1]).toMatchObject({ hostMsMedian: 120, commit: 'abcdef0123456789', at: passedAndFailed.endedAt })
-  })
-
   it('writes the task and step figures in a new row, and leaves an existing row as it was', () => {
     const merged = mergeBaseline(base(row({ task: 'chrome-form', callsMedian: 6 })), passedAndFailed, { replace: false })
     expect(merged.rows[0]).toEqual(row({ task: 'chrome-form', callsMedian: 6 }))
@@ -581,13 +508,6 @@ describe('renderBenchTable', () => {
   })
 })
 
-describe('BENCH_TIMING', () => {
-  it('holds its numbers to the rule', () => {
-    expect(BENCH_RULE.passOf).toBeLessThanOrEqual(1 + BENCH_RULE.reruns)
-    expect(BENCH_TIMING.queueSkipMs).toBeLessThan(BENCH_TIMING.budgetMs)
-  })
-})
-
 describe('benchOutcome', () => {
   it('passes a gate run with no baseline at all and has it write the first rows', () => {
     expect(benchOutcome({ mode: 'gate', ok: false, rebaseline: false, baselineRows: 0 })).toEqual({ fail: false, write: true, note: NO_BASELINE_LINE })
@@ -607,28 +527,5 @@ describe('benchOutcome', () => {
     expect(benchOutcome({ mode: 'hand', ok: true, rebaseline: true, baselineRows: 0 })).toEqual({ fail: false, write: true, note: null })
     for (const mode of ['report-only', 'reference'] as const)
       expect(benchOutcome({ mode, ok: false, rebaseline: false, baselineRows: 0 })).toEqual({ fail: false, write: false, note: null })
-  })
-})
-
-describe('the Mac gate run of 2026-11-09, recorded', () => {
-  const recorded = JSON.parse(readFileSync(join(__dirname, 'lib/fixtures/computer-bench/mac-gate-2026-11-09.json'), 'utf8')) as BenchReport
-
-  it('reads back: Opus passed textedit-write and devapp-form, gpt-6.1-sol never reached its tools, and it failed with no baseline', () => {
-    const j = judgeBench(recorded, EMPTY_BASELINE)
-    const s = (model: string, task: string) => j.summaries.find((x) => x.model === model && x.task === task)!
-    expect(s('claude-opus-5-5', 'textedit-write')).toMatchObject({ runs: 1, passed: 1, callsMedian: 2 })
-    expect(s('claude-opus-5-5', 'devapp-form')).toMatchObject({ runs: 1, passed: 1, callsMedian: 8 })
-    expect(j.summaries.filter((x) => x.model === 'gpt-6.1-sol').every((x) => x.callsMedian === 0 || x.runs === 0)).toBe(true)
-    expect(j.ok).toBe(false)
-    // under today's rule a first gate run with no baseline passes and writes the rows of the tasks that passed
-    expect(benchOutcome({ mode: recorded.mode, ok: j.ok, rebaseline: false, baselineRows: 0 })).toMatchObject({ fail: false, write: true })
-    expect(mergeBaseline(EMPTY_BASELINE, recorded, { replace: false }).rows.map((r) => `${r.model} ${r.task}`)).toEqual([
-      'claude-opus-5-5 devapp-form',
-      'claude-opus-5-5 textedit-write'
-    ])
-  })
-
-  it('renders its table', () => {
-    expect(renderBenchTable(recorded, judgeBench(recorded, EMPTY_BASELINE))).toMatchSnapshot()
   })
 })

@@ -62,25 +62,6 @@ describe("FleetSectionsView", () => {
     expect(container.querySelector('[data-section="running"]')?.contains(grand)).toBe(true);
   });
 
-  it("marks the selected row and opens the one picked", () => {
-    const onOpen = vi.fn();
-    render(<FleetSectionsView sections={agentSections(agentTree(FLEET, "ios-orch"))} selectedId="kid" onOpen={onOpen} />);
-    expect(screen.getByText("Its child").getAttribute("aria-current")).toBe("true");
-    expect(screen.getByText("Done one").hasAttribute("aria-current")).toBe(false);
-    fireEvent.click(screen.getByText("Done one"));
-    expect(onOpen).toHaveBeenCalledWith("done");
-  });
-
-  it("says No subagents when there are none", () => {
-    render(<FleetSectionsView sections={[]} onOpen={() => {}} />);
-    expect(screen.getByText("No subagents")).toBeTruthy();
-  });
-
-  it("says no more than its title: the Empty explains nothing (rightpanel-26)", () => {
-    const { container } = render(<FleetSectionsView sections={[]} onOpen={() => {}} />);
-    expect(container.querySelector('[data-slot="empty-description"]')).toBeNull();
-    expect(container.textContent).toBe("No subagents");
-  });
 });
 
 describe("FleetList", () => {

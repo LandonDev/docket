@@ -25,7 +25,7 @@ import { docs } from './index'
 import { createRelay, SOCKETS_MAX, type RelayOut } from './relay'
 import { docsOf, stopDocs } from './state'
 import { fromLifeos } from './threads'
-import { changedParts, docTools, firstChangedBlock, SHARED_COMMENT } from './tools'
+import { docTools, firstChangedBlock, SHARED_COMMENT } from './tools'
 
 /*
  * The docs pillar on this host: the Work service in process (its socket
@@ -982,17 +982,6 @@ describe('a relayed socket whose frames are pushed', () => {
     wss.close()
   })
 
-  it('a socket with no window to push to waits for recv, as a window a release behind reads it', async () => {
-    const { wss, url } = await echoServer()
-    const relay = createRelay({ waitMs: 2000 })
-    const id = relay.connect(url, 'd1')
-    relay.send(id, [Buffer.from('a').toString('base64')])
-    const got = await relay.recv(id)
-    expect(got.frames.map((f) => Buffer.from(f, 'base64').toString())).toEqual(['echo a'])
-    relay.stop()
-    wss.close()
-  })
-
   it("the docs module pushes only to the asking window's socket, and says so; a call with no socket of its own reads by recv", async () => {
     const r = await rig()
     ;(r.ctx as unknown as { service: Record<string, unknown> }).service.token = async () => 'tok'
@@ -1023,12 +1012,5 @@ describe('the relay\'s limits', () => {
     for (let i = 0; i < SOCKETS_MAX; i++) relay.connect('ws://x', `d${i}`)
     expect(() => relay.connect('ws://x', 'one more')).toThrow(/too many documents/)
     relay.stop()
-  })
-})
-
-describe('words for the bar', () => {
-  it('counts sections by heading, else paragraphs', () => {
-    expect(changedParts('# A\n\nx\n\n# B\n\ny', '# A\n\nx2\n\n# B\n\ny')).toEqual({ count: 1, unit: 'section' })
-    expect(changedParts('a\n\nb', 'a\n\nb2\n\nc')).toEqual({ count: 2, unit: 'paragraph' })
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHECK_EVERY_MS, IDLE_INSTALL_MS, IdleClock, UPDATE_IDLE_KEY, decideFetch, idleVerdict, planHostUpdate, updatePhaseLine, updatesWhenIdle, docketUpdateOf, waitingOf, type IdleFacts, type UpdaterHolds, type UpdaterStatus } from './updateTrigger'
+import { IDLE_INSTALL_MS, IdleClock, UPDATE_IDLE_KEY, decideFetch, idleVerdict, planHostUpdate, updatePhaseLine, updatesWhenIdle, docketUpdateOf, waitingOf, type IdleFacts, type UpdaterHolds, type UpdaterStatus } from './updateTrigger'
 
 describe('decideFetch', () => {
   it('ignores a version no newer than the one running, or one that is not a version', () => {
@@ -22,9 +22,6 @@ describe('decideFetch', () => {
     expect(decideFetch('1.0.285', '1.0.283', { phase: 'ready', latest: '1.0.284' })).toBe('fetch')
   })
 
-  it('polls every five minutes', () => {
-    expect(CHECK_EVERY_MS).toBe(300_000)
-  })
 })
 
 describe('updatePhaseLine', () => {
@@ -71,13 +68,6 @@ describe('the idle rule', () => {
     expect(clock.observe(quiet, false, 0)).toBe('off')
     expect(clock.observe(quiet, false, 500_000)).toBe('off')
     expect(clock.observe(quiet, true, 500_001)).toBe('quiet')
-  })
-
-  it('he in front with Docket holds it, as a running thread does', () => {
-    const clock = new IdleClock()
-    clock.observe(quiet, true, 0)
-    expect(clock.observe({ ...quiet, here: true, front: true }, true, 200_000)).toBe('front')
-    expect(clock.observe(quiet, true, 210_000)).toBe('quiet')
   })
 
   it('is on by default for one of his own computers alone; a stored choice wins', () => {

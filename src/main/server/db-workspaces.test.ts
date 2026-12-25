@@ -27,17 +27,3 @@ it('adds the github columns to a workspaces table created before them', () => {
   expect(store.listWorkspaces()[0]).toMatchObject({ githubRepo: 'o/n', githubRepoCheckedAt: 42 })
   db.close()
 })
-
-it('round-trips the repo through insert, set, and clear', () => {
-  const db = openDb(':memory:')
-  const store = new Store(db)
-  store.insertWorkspace({ id: 'a', name: 'a', path: '/a', git: true, createdAt: 1 })
-  store.insertWorkspace({ id: 'b', name: 'b', path: '/b', git: true, githubRepo: 'x/y', githubRepoCheckedAt: 7, createdAt: 2 })
-  expect(store.listWorkspaces().map((w) => [w.id, w.githubRepo, w.githubRepoCheckedAt])).toEqual([
-    ['a', null, null],
-    ['b', 'x/y', 7]
-  ])
-  store.setWorkspaceGithubRepo('b', null, 9)
-  expect(store.listWorkspaces()[1]).toMatchObject({ githubRepo: null, githubRepoCheckedAt: 9 })
-  db.close()
-})

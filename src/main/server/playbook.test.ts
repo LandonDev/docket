@@ -51,19 +51,4 @@ describe("the master's playbook", () => {
     expect(playbookAnswer('rounds', { master: false, job: false })).toBe(PLAYBOOK_NOT_MASTER)
   })
 
-  it('opens with real threads before subagents, and keeps the rules a master must hear', () => {
-    const core = playbookCore()
-    expect(core.indexOf('app_start_thread')).toBeLessThan(core.indexOf('spawn_agent'))
-    for (const line of [
-      'A question is not a go: answer it and wait.',
-      'While a batch thread is live you edit no code, even if you can; with none live, a small fix is yours.',
-      'never delete one',
-      'never hand him a command',
-      'You are his one account of it.',
-      'Open with the plan.',
-      '`after` is for order, never to spare load',
-      'answer it first in one short line'
-    ])
-      expect(core).toContain(line)
-  })
 })

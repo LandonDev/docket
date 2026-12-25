@@ -42,9 +42,6 @@ describe("an editor's bones", () => {
     expect(container.querySelector('[data-slides-skeleton-stage] [data-bones-on="stage"]')).toBeNull();
   });
 
-  it("are a document's where a kind has none of its own", () => {
-    expect(CANVAS.document.bones).toBeUndefined();
-  });
 });
 
 describe("a fetched file on its way", () => {

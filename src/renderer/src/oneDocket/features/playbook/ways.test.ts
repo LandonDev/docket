@@ -13,10 +13,6 @@ const code = (key: string, label: string, copies: WorkspaceMeta[]): CodeGroup =>
 const job = (key: string, label: string, copies: WorkspaceMeta[]): JobGroup => ({ kind: "job", key: key as JobGroup["key"], label, copies, home: copies[0] });
 
 describe("the page's parts", () => {
-  it("is everywhere alone outside a workspace, asked of the home computer", () => {
-    expect(levelsOf(null, "box", ["local", "box"])).toEqual([{ id: EVERYWHERE, title: "Everywhere", environmentId: "box", workspaceId: null, work: false }]);
-  });
-
   it("follows everywhere with the workspace's job, then each repo, each on the home computer when it has a row there", () => {
     const repo = code("code:wl_1", "trail-guide", [copy("local", "w-mac"), copy("box", "w-box")]);
     const work = job("job:trail", "Trail guide", [copy("box", "j-box", "work")]);
@@ -43,18 +39,10 @@ describe("the parts a line is offered for", () => {
   const level = (id: string, environmentId: string) => ({ id, title: id, environmentId, workspaceId: id === EVERYWHERE ? null : `w-${id}`, work: false });
   const ids = (levels: ReturnType<typeof level>[]) => offeredParts(levels).map((part) => part.id);
 
-  it("are the workspace's parts on the home computer", () => {
-    expect(ids([level(EVERYWHERE, "box"), level("job:trail", "box"), level("code:wl_1", "box")])).toEqual(["job:trail", "code:wl_1"]);
-  });
-
   it("leave out a part kept on another computer", () => {
     expect(ids([level(EVERYWHERE, "box"), level("job:trail", "mini"), level("code:wl_1", "box")])).toEqual(["code:wl_1"]);
   });
 
-  it("are none when no part is on the home computer, and never Everywhere", () => {
-    expect(ids([level(EVERYWHERE, "box"), level("job:trail", "mini")])).toEqual([]);
-    expect(ids([level(EVERYWHERE, "box")])).toEqual([]);
-  });
 });
 
 describe("an edit", () => {

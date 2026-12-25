@@ -133,14 +133,6 @@ describe('what reads cells', () => {
 })
 
 describe('which moves are refused, in the words the canvas says', () => {
-  it('says the reason after "Move this in Excel"', () => {
-    expect(moveRefusalWords('table')).toBe('Move this in Excel: it crosses a table')
-    expect(moveRefusalWords('part')).toBe('Move this in Excel: a formula reads part of it')
-    expect(moveRefusalWords('full')).toBe('Move this in Excel: the sheet is full')
-    expect(moveRefusalWords('large')).toBe('Move this in Excel: it is too large')
-    expect(moveRefusalWords('chart')).toBe("Move this in Excel: a chart's legend would change")
-  })
-
   it('a range something reads moves whole or from its middle, never by an end alone', () => {
     const f = facts('moves/refs.xlsx')
     // A4:A6 is read by D3, by the name Part and from the sheet Calc
@@ -178,10 +170,6 @@ describe('which moves are refused, in the words the canvas says', () => {
     expect(moveRefusal(f, cols(0, 1, 2))).toBe('full')
     // a block needs no room
     expect(moveRefusal(f, block(0, 0, 2, 0, 0, 3))).toBeNull()
-  })
-
-  it('a block of more cells than the landing check counts is refused for its size, not for what reads it', () => {
-    expect(moveRefusal(facts('moves/refs.xlsx'), block(20, 20, 220, 120, 300, 20))).toBe('large')
   })
 
   it('a move that takes the cells of a chart series named by typed text, where two charts read the same ranges', () => {

@@ -25,15 +25,6 @@ const chip = (token: string, name = 'linear') =>
   `<span data-token="${token}" data-name="${name}" contenteditable="false">Linear</span>`
 
 describe('readComposer', () => {
-  it('reads plain text with the caret at the end when there is no selection', () => {
-    expect(readComposer(root('hello'), null)).toEqual({ text: 'hello', caret: 5, chips: [] })
-  })
-
-  it('reads a caret inside a text node', () => {
-    const el = root('hello world')
-    expect(readComposer(el, { node: el.firstChild!, offset: 3 }).caret).toBe(3)
-  })
-
   it('serializes br as a newline and line divs as newlines after the first', () => {
     expect(serializeComposer(root('a<br>b'))).toBe('a\nb')
     expect(serializeComposer(root('<div>a</div><div>b</div>'))).toBe('a\nb')

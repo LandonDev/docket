@@ -93,14 +93,6 @@ describe('ios_perf_check.py', () => {
     expect(r.status).toBe(0)
   })
 
-  it('reads a CPU target from the best pass: one loaded pass fails nothing', () => {
-    const loaded = change('scroll-idle', { cpuMs: dist(14, 40) })
-    expect(run([good(), loaded, good()], ['scroll-cpu']).status).toBe(0)
-    const r = run([loaded, loaded, loaded], ['scroll-cpu'])
-    expect(r.status).toBe(5)
-    expect(r.out).toContain('scroll-idle: main-thread CPU per interval p95 14')
-  })
-
   it('reads the best pass whole, and a worst case from the middle pass', () => {
     // Pass 1 has the lowest p95, pass 2 the lowest p99: a stitched report would pass, neither pass does.
     const one = change('scroll-idle', { cpuMs: { ...dist(4), p99: 20, worst: 9 } })

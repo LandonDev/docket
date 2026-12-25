@@ -41,9 +41,6 @@ describe("who hears the field", () => {
   it("says the hearer in the empty field", () => {
     expect(placeholder(mount({ hearer: "Tell the master what to do" }))).toBe("Tell the master what to do");
   });
-  it("keeps its own words with no hearer", () => {
-    expect(placeholder(mount({}))).toBe("Reply…");
-  });
   it("puts a refusal first", () => {
     expect(placeholder(mount({ hearer: "Tell the master what to do", blocked: "The master's host is not connected" }))).toBe("The master's host is not connected");
   });

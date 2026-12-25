@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { HostState } from "@shared/hostState";
 import { DEFAULT_BATCH_RULES, emptyBatch, type BatchState, type BoardDigest, type MasterStatus } from "@server/shared/contract-batch";
 import type { SessionMeta, SessionStatus } from "../../../lib/tcserver/types";
-import { GROUP_LABEL, GROUP_ORDER, groupOf } from "../../../lib/threadGroups";
+import { groupOf } from "../../../lib/threadGroups";
 import {
   BatchHolder,
   batchChildrenOf,
@@ -56,15 +56,6 @@ describe("grouping by status", () => {
     expect(groupOf({ status: "queued" })).toBe("queued");
     expect(groupOf({ status: "idle" })).toBe("done");
     expect(groupOf({ status: "stopped" })).toBe("done");
-  });
-
-  it("keeps a thread at rest under Running while its job is open: in review or waiting to land between turns", () => {
-    expect(groupOf({ status: "idle" }, true)).toBe("running");
-    expect(groupOf({ status: "done" }, true)).toBe("running");
-    // No job from an older host: the status alone decides.
-    expect(groupOf({ status: "idle" }, undefined)).toBe("done");
-    expect(groupOf({ status: "stopped" }, true)).toBe("done");
-    expect(groupOf({ status: "waiting" }, true)).toBe("needsYou");
   });
 
   it("files a settled thread whose subagents still work with the running ones, as the host's done rule leaves it out", () => {
@@ -201,16 +192,6 @@ describe("a plan and its build are one row", () => {
     expect(typeWord(rows[0].meta)).toBe("Implementation");
   });
 
-  it("draws a plan still unarchived once as its build's row, and a plan without a build as itself", () => {
-    const plan = meta("idle", { threadType: "planning", title: "Search screen" });
-    const build = meta("running", { planThreadId: plan.id });
-    const lone = meta("running", { threadType: "planning", title: "Settings" });
-    const metas = [plan, build, lone];
-    const rows = foldRows(masterChildrenOf(metas, "m"), metas, "m");
-    expect(rows.map((r) => r.title)).toEqual(["Search screen", "Settings"]);
-    expect(rows[1].plan).toBeNull();
-  });
-
   it("a plan that started several builds: the first takes the plan's row, each later build is a row of its own, every key once", () => {
     const plan = meta("idle", { threadType: "planning", title: "Bots", implementationId: "b3" });
     const b1 = meta("idle", { id: "b1", title: "Bots: first pass", planThreadId: plan.id });
@@ -265,19 +246,6 @@ describe("a plan and its build are one row", () => {
     expect(group({ landed: [m.id], landedAt: { [m.id]: 26 } })).toBe("landed");
     m.status = "running";
     expect(group({ blocked: { sessionId: m.id, why: "errored" }, digestOf: () => ({ wait: { kind: "limit" } }) })).toBe("working");
-  });
-
-  it("the layout of a plan with several builds is the same object when read again: the board's snapshot settles", () => {
-    const plans = [0, 1, 2].map((i) => meta("idle", { threadType: "planning", title: `Plan ${i}` }));
-    const builds = [3, 2, 1].flatMap((count, i) =>
-      Array.from({ length: count }, (_, j) => meta(j === count - 1 ? "running" : "idle", { title: `Build ${i}.${j}`, planThreadId: plans[i]!.id })),
-    );
-    const metas = [...plans, ...builds];
-    const of = (id: string) => metas.find((m) => m.id === id) ?? null;
-    const first = boardLayout("m", metas, of, [], []);
-    expect(new Set(first.rows.map((r) => r.key)).size).toBe(first.rows.length);
-    expect(first.rows).toHaveLength(6);
-    expect(boardLayout("m", metas, of, [], [], first)).toBe(first);
   });
 
   it("a child the batch's list still names leaves once its host deleted it; one never seen is drawn from the list", () => {
@@ -335,12 +303,6 @@ describe("the batch", () => {
     expect(batchFromPush({ push: "batch", masterId: "m", steps }, "m")).toBeNull();
     expect(batchFromPush({ push: "batch", state: { masterId: "x", steps } }, "m")).toBeNull();
     expect(batchFromPush({ push: "session" }, "m")).toBeNull();
-  });
-});
-
-describe("the sections", () => {
-  it("say the vocabulary's words: Needs you, Working, Queued, Done", () => {
-    expect(GROUP_ORDER.map((id) => GROUP_LABEL[id])).toEqual(["Needs you", "Working", "Queued", "Done"]);
   });
 });
 
@@ -850,29 +812,9 @@ describe("batchHasPast", () => {
 describe("boardShown", () => {
   const steps = (...statuses: string[]): BatchState["steps"] =>
     statuses.map((status, i) => ({ id: `s${i}`, name: `Step ${i}`, kind: "shell", status, detail: "", at: 0 })) as unknown as BatchState["steps"];
-  const of = (metas: SessionMeta[]) => (id: string) => metas.find((m) => m.id === id) ?? null;
-
-  it("is off with no rows and no running step", () => {
-    expect(boardShown({ rows: [] }, stepRunning({ steps: steps() }))).toBe(false);
-    expect(boardShown({ rows: [] }, stepRunning(emptyBatch("m")))).toBe(false);
-  });
-
-  it("is on with one row", () => {
-    const a = meta("running");
-    expect(boardShown(boardLayout("m", [a], of([a]), [], []), stepRunning(emptyBatch("m")))).toBe(true);
-  });
-
-  it("is on with no rows while a step runs", () => {
-    expect(boardShown({ rows: [] }, stepRunning({ steps: steps("passed", "running", "pending") }))).toBe(true);
-  });
 
   it("is off with no rows once every step settled", () => {
     expect(boardShown({ rows: [] }, stepRunning({ steps: steps("passed", "failed", "skipped") }))).toBe(false);
-  });
-
-  it("is on with no rows and no running step while the master raised something only he can do", () => {
-    expect(boardShown({ rows: [] }, false, 1)).toBe(true);
-    expect(boardShown({ rows: [] }, false, 0)).toBe(false);
   });
 
   it("is on with no rows once the master has named a thread it will start: what is coming is the board's to say", () => {

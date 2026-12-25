@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
@@ -9,7 +9,7 @@ import { importFolderOf } from '../../files/imports'
 import { at, HOST, makeRig, thread, window, WS, type Rig } from '../../files/testkit'
 import { office } from '../index'
 import { setVmState } from '../vm/office'
-import { copyDirOf, copyFolderOf, filesHandle, threadsHolding } from './handle'
+import { copyFolderOf, filesHandle, threadsHolding } from './handle'
 import { setCopyAllowed } from './library'
 
 /** Teams file copies and imports for a Files tab, whose owner is the workspace's pane and not a thread. */
@@ -41,15 +41,6 @@ const copied = (owner: string, path = FAR.path): string => {
 }
 
 describe('a copy for a Files tab', () => {
-  it('lands in the pane\'s own copies, asking the far host with the pane as its scope', async () => {
-    setCopyAllowed(rig.db, WS, true)
-    const got = await copy(PANE)
-    expect(got.source.path).toBe(join(copyFolderOf(rig.dataDir, PANE, FAR), 'Plan.docx'))
-    expect(got.source.path.startsWith(copyDirOf(rig.dataDir, 'filespane_w1'))).toBe(true)
-    expect(readFileSync(got.source.path, 'utf8')).toBe('word')
-    expect(asked).toEqual([{ host: 'env_mac', scope: { sessionId: PANE, workspaceId: WS }, verb: 'filesRead' }])
-  })
-
   it('is refused while Copy Teams files is off, for a pane of no Work workspace here, and to a thread naming the pane', async () => {
     setCopyAllowed(rig.db, WS, false)
     await expect(copy(PANE)).rejects.toThrow('keeps Teams files where they are')

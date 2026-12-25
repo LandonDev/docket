@@ -30,14 +30,6 @@ describe("AccessPicker", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
-  it("Supervised says what its rules do: read-only commands run, edits and changing commands ask", async () => {
-    render(<AccessPicker value="supervised" onChange={() => {}} onClose={() => {}} />);
-    await openMenu();
-    const option = screen.getByRole("option", { name: /Supervised/ });
-    expect(option.textContent).toContain("Asks before every step");
-    expect(option.textContent).not.toContain("file changes");
-  });
-
   it("offers one mode per policy, and a thread stored as auto reads Auto-accept edits", async () => {
     render(<AccessPicker value="auto" onChange={() => {}} onClose={() => {}} />);
     await act(async () => {

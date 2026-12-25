@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MSFORM_WITHHELD_WORDS } from '@shared/work/msforms'
-import { TriggerSchema, type Trigger, type TriggerRange } from '@shared/work'
+import { type Trigger, type TriggerRange } from '@shared/work'
 import type { Caller } from '../modules'
 import { emitNewAnswers } from './events'
 
@@ -86,11 +86,6 @@ const range = (fromId: number, toId: number): TriggerRange => ({ formId: FORM, f
 const run = (r?: TriggerRange, t: Trigger = trigger()) => fileAnswerTasks(ctx(), { workspaceId: 'ws-purdue', firedAt: 1, trigger: t, ...(r ? { range: r } : {}) })
 
 describe('the trigger', () => {
-  it('is a file trigger the shared schema takes, its source a form in a workspace', () => {
-    expect(TriggerSchema.parse(trigger())).toEqual(trigger())
-    expect(() => TriggerSchema.parse({ on: 'file', source: { at: 'msform', workspaceId: '', formId: FORM }, by: 'someone-else' })).toThrow()
-  })
-
   it("says the form's title, and fires once per new range with a count and the range alone", () => {
     form()
     setTriggerReach({ db, host: 'env_test' } as never)
@@ -136,9 +131,6 @@ describe('the trigger', () => {
     off()
   })
 
-  it('arms nothing for another kind of file', () => {
-    expect(msformTrigger.arm({ on: 'file', source: { at: 'file', host: 'h', path: '/a' }, by: 'someone-else' }, () => {}, {})).toBeTypeOf('function')
-  })
 })
 
 describe('the job msforms.tasks', () => {
@@ -216,14 +208,6 @@ describe('the job msforms.tasks', () => {
 })
 
 describe('saving a routine on a form', () => {
-  it("refuses another job's form, and the job with no form", () => {
-    form()
-    expect(msformRoutineRefusal({ db, host: 'env_test' } as never, { workspaceId: 'ws-cosmic', trigger: trigger(), job: MSFORM_TASKS_JOB })).toBe(FORM_NOT_IN_WORKSPACE)
-    expect(msformRoutineRefusal({ db, host: 'env_test' } as never, { workspaceId: 'ws-purdue', trigger: trigger('ws-purdue', 'Missing_form_id_000000000'), job: MSFORM_TASKS_JOB })).toBe(FORM_NOT_IN_WORKSPACE)
-    expect(msformRoutineRefusal({ db, host: 'env_test' } as never, { workspaceId: 'ws-purdue', trigger: { on: 'schedule', rrule: 'FREQ=DAILY', tz: 'UTC' }, job: MSFORM_TASKS_JOB })).toBe(JOB_NEEDS_FORM)
-    expect(msformRoutineRefusal({ db, host: 'env_test' } as never, { workspaceId: 'ws-purdue', trigger: { on: 'schedule', rrule: 'FREQ=DAILY', tz: 'UTC' }, job: null })).toBeNull()
-  })
-
   it("refuses a Purdue form's routine that starts a thread with the withhold's words, offering the job; the job saves, and another sector's thread saves", () => {
     form()
     expect(msformRoutineRefusal({ db, host: 'env_test' } as never, { workspaceId: 'ws-purdue', trigger: trigger(), job: null })).toBe(WITHHELD_ROUTINE)

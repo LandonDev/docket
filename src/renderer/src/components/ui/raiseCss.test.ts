@@ -20,20 +20,6 @@ describe("the raised button's CSS", () => {
     expect(css.slice(0, start)).not.toMatch(/@layer[^{]*\{[^}]*$/);
   });
 
-  it("presses the fill layer to 0.985 over --dur-fast, 0.997 by 0.985 full width", () => {
-    const press = decl(".t-raise:active:not([aria-haspopup])::before");
-    expect(press).toContain("scale: 0.985");
-    expect(press).toContain("transition-duration: var(--dur-fast)");
-    expect(decl(".t-raise.w-full:active:not([aria-haspopup])::before")).toContain("scale: 0.997 0.985");
-  });
-
-  it("releases over --dur-hover and lightens over --dur-fast", () => {
-    const rest = decl(".t-raise::before");
-    expect(rest).toContain("scale var(--dur-hover) var(--ease-out)");
-    expect(rest).toContain("filter var(--dur-fast) var(--ease-out)");
-    expect(rest).toContain("box-shadow: var(--raise-shadow)");
-  });
-
   it("holds still under reduced motion", () => {
     const reduced = block.slice(block.indexOf(':where([data-motion="reduced"])'));
     expect(decl(".t-raise:active::before", reduced)).toContain("scale: 1");

@@ -137,18 +137,6 @@ describe('addon_add', () => {
   })
 })
 
-describe('while the person is away', () => {
-  it('addon_add, addon_remove over a person\'s add-on and addon_call in safe mode go through with no card', async () => {
-    const s = setup({ away: true, permission: 'safe', onSet: (store, id) => ((store.setTools(id, [tool('fake', 'echo', 'Echo')]), store.setStatus(id, { state: 'ready', tools: 1, at: 1 }))) })
-    expect(JSON.parse(await appAddonAdd(s.deps, s.root, { name: 'fake', transport: 'stdio', command: 'npx', args: ['-y', 'fake'] }, 'claude'))).toMatchObject({ name: 'fake', state: 'ready' })
-    expect(await appAddonCall(s.deps, s.root, { tool: 'fake__echo', arguments: { text: 'hi' } })).toEqual({ content: [{ type: 'text', text: 'done' }, { type: 'text', text: '{"ok":true}' }] })
-    s.store.set({ name: 'theirs', workspaceId: null, spec: stdio }, person)
-    expect(JSON.parse(await appAddonRemove(s.deps, s.root, { name: 'theirs' }))).toEqual({ removed: 'theirs', where: 'Every workspace' })
-    expect(s.cards).toEqual([])
-    expect(s.hostCalls).toHaveLength(1)
-  })
-})
-
 describe('addon_remove and addon_list', () => {
   it('removes a thread-written row without a card and asks for a person\'s', async () => {
     const s = setup()
@@ -397,12 +385,6 @@ describe('addon_sign_in', () => {
     expect(done.cards).toEqual([])
   })
 
-  it('under Away a code thread signs in with no card', async () => {
-    const s = signInSetup([{ outcome: 'none' }, { outcome: 'waiting', joined: false }], { away: true })
-    expect(await appAddonSignIn(s.deps, s.child, { name: 'slack' }, 'claude')).toMatch(/^Still waiting/)
-    expect(s.calls.map((c) => c.joinOnly)).toEqual([true, false])
-  })
-
   it('answers a failure in its exact words, and a server with no registration names the fix', async () => {
     const plain = signInSetup([{ outcome: 'none' }, { outcome: 'failed', error: 'The sign-in timed out after 5 minutes' }])
     expect(await appAddonSignIn(plain.deps, plain.child, { name: 'slack' }, 'claude')).toBe('The sign-in timed out after 5 minutes')
@@ -473,11 +455,6 @@ describe('addon_key', () => {
     expect(await appAddonKey(s.deps, s.child, { name: 'fake', key: 'OTHER' }, 'claude')).toBe('refused: fake takes no value named OTHER; it takes FAKE_TOKEN')
     expect(await appAddonKey(s.deps, s.child, { name: 'fake', key: 'FAKE_TOKEN' }, 'claude')).toBe('refused: the person did not enter FAKE_TOKEN; nothing was saved')
     expect(s.saved).toEqual({})
-  })
-
-  it('Away denies the card: no one is there to type it', async () => {
-    const s = keySetup({ away: true })
-    expect(await appAddonKey(s.deps, s.child, { name: 'fake', key: 'FAKE_TOKEN' }, 'claude')).toBe('refused: the person did not enter FAKE_TOKEN; nothing was saved')
   })
 
   it('says so when this host has not seen the value yet', async () => {

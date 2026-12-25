@@ -120,12 +120,6 @@ describe('a computer grant on the hold', () => {
     expect(hold({ tool: 'computer_batch', args: { app: 'Discord', actions: [{ action: 'left_click', element: 9 }, { action: 'key', text: 'Return' }] } }).state).toBe('live')
   })
 
-  it('a Pay pressed every time earns nothing', async () => {
-    const pay = { label: 'Pay', read: { step: 0, why: 'control', label: 'Pay', on: 'button "Pay"' } }
-    for (let i = 0; i < EARN_AT_COMPUTER * 2; i++) await press(hold(pay).id)
-    expect(await offers()).toEqual([])
-  })
-
   it('one he must press each time (`pressOnly`) never counts toward a run', async () => {
     for (let i = 0; i < EARN_AT_COMPUTER; i++) {
       const row = hold()

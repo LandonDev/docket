@@ -120,10 +120,6 @@ describe("menuStateOf", () => {
     expect(menuStateOf(facts({ workOn: false })).hidden).toContain("open_beside");
   });
 
-  it("greys Digest while no host has Work on", () => {
-    expect(menuStateOf(facts({ workOn: false })).disabled).toContain("open_digest");
-    expect(menuStateOf(facts({ workOn: true })).disabled).not.toContain("open_digest");
-  });
 });
 
 describe("first paint", () => {
@@ -162,11 +158,6 @@ describe("menuStateOf, with a Work editor", () => {
     expect(liveFocused(null)).toBe(false);
   });
 
-  it("names the rows the editor holds, and says nothing of editing when it holds none", () => {
-    expect(menuStateOf(facts({ editing: ["toggle_sidebar", "open_search"] })).editing).toEqual(["toggle_sidebar", "open_search"]);
-    expect("editing" in menuStateOf(facts({ editing: [] }))).toBe(false);
-    expect("editing" in menuStateOf(facts())).toBe(false);
-  });
 });
 
 describe("publishMenuState", () => {

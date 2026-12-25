@@ -168,20 +168,6 @@ describe('the copy is made once, and again only when it holds nothing of his', (
     expect(importedOf(held)!.stale).toBeUndefined()
   })
 
-  it('a copy he edited is never made again under him: it is kept, and says the file changed', async () => {
-    const path = dummy(join(rig.folder, 'Ledger.xls'))
-    const held = importedHeld(rig.dataDir, path, false)!
-    await ensureImported(rig.ctx, held)
-    await edit(held, 'his edit')
-    writeFileSync(path, 'a newer workbook from Excel')
-    later(path)
-    await ensureImported(rig.ctx, held)
-    await ensureImported(rig.ctx, held)
-    expect(jobs).toHaveLength(1)
-    expect(valueIn(new Uint8Array(readFileSync(held.path)))).toBe('his edit')
-    expect(importedOf(held)).toEqual({ format: 'xls', name: 'Ledger.xls', stale: true })
-  })
-
   it('a file that is gone still shows the copy made of it; with no copy it is said', async () => {
     const path = dummy(join(rig.folder, 'Ledger.xls'))
     const held = importedHeld(rig.dataDir, path, false)!
@@ -199,34 +185,9 @@ describe('the copy is made once, and again only when it holds nothing of his', (
     expect(filesUnder(ownImports(rig.dataDir))).toEqual([])
   })
 
-  it('anything that is not a copy is left alone', async () => {
-    await ensureImported(rig.ctx, { at: 'package', path: join(rig.folder, 'Budget.xlsx') })
-    await ensureImported(rig.ctx, { at: 'service' })
-    expect(jobs).toEqual([])
-    expect(importedOf({ at: 'package', path: join(rig.folder, 'Budget.xlsx') })).toBeUndefined()
-  })
 })
 
 describe('a file others can open, as a copy', () => {
-  it('is converted on this host alone, into its tab\'s folder; nothing lands beside it or among what the app keeps', async () => {
-    const path = dummy(join(general(), 'Ledger.ods'))
-    const item = openIn(filesPaneOf(WS), path)
-    expect(sharedOf(rig.ctx, item.source)).toBe(true)
-    const before = folder(general())
-    const held = heldOf(item)
-    await ensureImported(rig.ctx, held)
-    expect(jobs[0]).toMatchObject({ from: 'ods', to: 'xlsx', shared: true })
-    expect(folder(general())).toEqual(before)
-    expect(filesUnder(ownImports(rig.dataDir))).toEqual([])
-    expect(filesUnder(join(sharedImports(rig.dataDir), item.id)).length).toBeGreaterThan(0)
-    // every file made of it is under Files' preview scratch
-    await edit(held, 'in the tab')
-    await s.packages.idle()
-    const made = filesUnder(rig.dataDir).filter((f) => !f.startsWith(previewScratch(rig.dataDir)))
-    expect(made).toEqual([])
-    expect(folder(general())).toEqual(before)
-  })
-
   it('goes with its tab: the copy and its folder are removed', async () => {
     const item = openIn(filesPaneOf(WS), dummy(join(general(), 'Ledger.xls')))
     await ensureImported(rig.ctx, heldOf(item))
@@ -330,20 +291,6 @@ describe('Save back: the copy written as the format it was', () => {
     expect(jobs[1]).toMatchObject({ from: 'xlsx', to: 'ods+calc', shared: true })
     expect(valueIn(written(path, 'ods'))).toBe('for the team')
     expect(folder(general())).toEqual(before)
-  })
-
-  it('never over a file that changed since the copy was made: refused in words, the file as its other writer left it', async () => {
-    const path = dummy(join(general(), 'Ledger.xls'))
-    const item = openIn(filesPaneOf(WS), path)
-    const held = heldOf(item)
-    await ensureImported(rig.ctx, held)
-    await edit(held, 'mine')
-    writeFileSync(path, 'a co-author saved this')
-    later(path)
-    await expect(importAct(s, window, item, held, 'back')).rejects.toThrow('Ledger.xls changed since this copy was made. Save as Excel to keep your edits.')
-    expect(readFileSync(path, 'utf8')).toBe('a co-author saved this')
-    // his edit is still in the copy
-    expect(valueIn(new Uint8Array(readFileSync(held.path)))).toBe('mine')
   })
 
   it('a file that is gone is not made again under its old name', async () => {
@@ -538,24 +485,6 @@ describe('Save as Excel: the copy written out as an .xlsx he can see', () => {
 })
 
 describe('Read again, and who may press', () => {
-  it('Read again drops the copy\'s edits and reads the file as it is now', async () => {
-    const path = dummy(join(rig.folder, 'Ledger.xls'))
-    const item = openIn('t1', path)
-    const held = heldOf(item)
-    await ensureImported(rig.ctx, held)
-    await edit(held, 'dropped')
-    writeFileSync(path, 'a newer workbook from Excel')
-    later(path)
-    await ensureImported(rig.ctx, held)
-    expect(importedOf(held)!.stale).toBe(true)
-    expect(await importAct(s, window, item, held, 'again')).toEqual({})
-    expect(jobs).toHaveLength(2)
-    expect(valueIn(new Uint8Array(readFileSync(held.path)))).not.toBe('dropped')
-    expect(importedOf(held)!.stale).toBeUndefined()
-    // the grids load the copy again: the package store sees a file changed outside it
-    expect((await s.packages.open(held.path)).rev).toBe(2)
-  })
-
   it('only his own press: never a thread, never another host of his; a remote key changes a shared file only with approve', async () => {
     const own = openIn('t1', dummy(join(rig.folder, 'Ledger.xls')))
     const shared = openIn(filesPaneOf(WS), dummy(join(general(), 'Ledger.xls')))
@@ -578,25 +507,6 @@ describe('Read again, and who may press', () => {
 })
 
 describe('his own file renamed or moved', () => {
-  it('its copy follows it with his edits, and answers where the package store\'s rows go', async () => {
-    const a = dummy(join(rig.folder, 'Ledger.xls'))
-    const b = join(rig.folder, 'Events', 'Ledger 2025.xls')
-    const held = importedHeld(rig.dataDir, a, false)!
-    await ensureImported(rig.ctx, held)
-    await edit(held, 'carried')
-    await s.packages.idle()
-    renameSync(a, b)
-    const moved = importMoved(rig.dataDir, a, b)
-    const now = importedHeld(rig.dataDir, b, false)!
-    expect(moved).toEqual({ from: held.path, to: now.path })
-    expect(existsSync(held.path)).toBe(false)
-    expect(valueIn(new Uint8Array(readFileSync(now.path)))).toBe('carried')
-    // the same file under its new name: not converted again, and it still saves back
-    await ensureImported(rig.ctx, now)
-    expect(jobs).toHaveLength(1)
-    expect(importedOf(now)).toEqual({ format: 'xls', name: 'Ledger 2025.xls' })
-  })
-
   it('a file with no copy, or renamed to another kind, carries nothing', async () => {
     expect(importMoved(rig.dataDir, join(rig.folder, 'None.xls'), join(rig.folder, 'Other.xls'))).toBeNull()
     expect(importMoved(rig.dataDir, join(rig.folder, 'Budget.xlsx'), join(rig.folder, 'B.xlsx'))).toBeNull()

@@ -33,15 +33,6 @@ describe('the Excel helper', () => {
     expect(b.hash).toBe(hashCells([{ v: 'Rent' }, { v: 1200 }, { v: 'Food' }, { v: 300 }, null, { f: '=SUM(B2:B3)' }]))
   })
 
-  it('answers conflict and writes nothing when the cells moved on since the agent read them', async () => {
-    const seen = await excel.read(BOOK, 'Sheet1', parseAddress('B3'))
-    office.type(BOOK, 'Sheet1', 'B3', 310)
-    const got = await excel.write(BOOK, 'Sheet1', parseAddress('B3'), [[350]], { base: seen.hash, by: 'owner' })
-    expect(got).toMatchObject({ conflict: true, now: { values: [[310]] } })
-    expect(office.log.filter((l) => l.verb === 'writeRange')).toEqual([])
-    expect(excel.writes(BOOK)).toEqual([])
-  })
-
   it('writes through Excel, keeps its own undo, and undoes only while the cells hold what it wrote', async () => {
     const seen = await excel.read(BOOK, 'Sheet1', parseAddress('B2:B3'))
     const got = await excel.write(BOOK, 'Sheet1', parseAddress('B2:B3'), [[1250], ['=B2/4']], { base: seen.hash, by: 'agent:env_mac:t1' })

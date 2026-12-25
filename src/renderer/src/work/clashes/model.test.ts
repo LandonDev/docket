@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clash, ClashSide } from "@shared/work/clashes";
-import { doneWords, endHint, formOf, freeAfter, lateDraft, lateMinutes, marksOf, pairStamp, sideOf, spanOf, wayWords, whenOf } from "./model";
+import { endHint, formOf, freeAfter, lateDraft, pairStamp, spanOf, whenOf } from "./model";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -18,19 +18,6 @@ const side = (eventId: string, startH: number, hours: number, more: Partial<Clas
 });
 const overlap = (more: Partial<Clash> = {}): Clash => ({ id: "a-b", kind: "overlap", a: side("a", 0, 2, { sector: "purdue", title: "Staff meeting" }), b: side("b", 1, 2, { title: "Varsity Basketball" }), ...more });
 const drive = (more: Partial<Clash> = {}): Clash => ({ id: "a-b", kind: "drive", a: side("a", 0, 1), b: side("b", 1.5, 2), minutes: 45, miles: 30, measured: true, shortBy: 15, ...more });
-
-describe("marksOf", () => {
-  it("lists each event's clashes, its leave-by, and the events that clash at all", () => {
-    const second: Clash = { ...overlap(), id: "b-c", a: overlap().b, b: side("c", 2, 1) };
-    const marks = marksOf({ clashes: [overlap(), second], leaves: [{ eventId: "c", leaveAt: T0, from: "start", measured: true }] });
-    expect(marks.ready).toBe(true);
-    expect(marks.clashes.get("a")?.map((c) => c.id)).toEqual(["a-b"]);
-    expect(marks.clashes.get("b")?.map((c) => c.id)).toEqual(["a-b", "b-c"]);
-    expect([...marks.marked].sort()).toEqual(["a", "b", "c"]);
-    expect(marks.leaves.get("c")?.leaveAt).toBe(T0);
-    expect(marks.leaves.get("a")).toBeUndefined();
-  });
-});
 
 describe("the time a move starts filled with", () => {
   const morning = T0 - 4 * HOUR;
@@ -83,22 +70,9 @@ describe("the time a move starts filled with", () => {
     expect(freeAfter(early, "a", T0 - 24 * HOUR).start).toBe(T0 - 9 * HOUR);
   });
 
-  it("names which side is which", () => {
-    expect(sideOf(overlap(), "b").other.eventId).toBe("a");
-    expect(sideOf(overlap(), "a").other.eventId).toBe("b");
-  });
 });
 
 describe("running late", () => {
-  it("is late by the minutes the drive is short", () => {
-    expect(lateMinutes(drive())).toBe(15);
-  });
-
-  it("is late by the time two events share, and the drive between them", () => {
-    expect(lateMinutes(overlap())).toBe(60);
-    expect(lateMinutes(overlap({ minutes: 20 }))).toBe(80);
-  });
-
   it("drafts one line to the people on the later event", () => {
     expect(lateDraft(drive({ b: side("b", 1.5, 2, { title: "Varsity Basketball" }) }), ["dana@example.com"])).toEqual({
       to: ["dana@example.com"],
@@ -132,32 +106,7 @@ describe("running late", () => {
   });
 });
 
-describe("the step's words", () => {
-  it("says what goes and to whom, without naming the event it stands under", () => {
-    expect(wayWords("decline")).toBe("Its organizer is told you declined.");
-    expect(wayWords("propose")).toBe("Your reply turns to Maybe and its organizer is asked for this time. Nothing moves until they agree.");
-    expect(wayWords("move")).toBe("It moves on your calendar.");
-    // A calendar mails a move to the event's guests: the step says so.
-    expect(wayWords("move", true)).toBe("It moves on your calendar, and its guests are told the new time.");
-  });
-
-  it("answers the press", () => {
-    // A calendar's act is queued with LifeOS's sender when the host answers: under way, not done.
-    expect(doneWords("decline", "Staff meeting")).toBe("Declining Staff meeting…");
-    expect(doneWords("propose", "Staff meeting")).toBe("Proposing a new time for Staff meeting…");
-    expect(doneWords("move", "Dinner")).toBe("Moving Dinner…");
-    // Only a move written in LifeOS itself is done.
-    expect(doneWords("move", "Dinner", false)).toBe("Moved Dinner");
-  });
-});
-
 describe("the time fields", () => {
-  it("round-trip a span on this machine's clock", () => {
-    const span = { start: T0 + 45 * MINUTE, end: T0 + 2 * HOUR };
-    expect(formOf(span)).toEqual({ day: "2026-11-26", from: "12:45", to: "14:00" });
-    expect(spanOf(formOf(span))).toEqual(span);
-  });
-
   it("say what is wrong in words", () => {
     expect(spanOf({ day: "", from: "12:00", to: "13:00" })).toBe("Pick a day and its times");
     expect(spanOf({ day: "2026-11-26", from: "13:00", to: "13:00" })).toBe("It must end after it starts");

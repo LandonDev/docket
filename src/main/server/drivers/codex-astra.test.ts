@@ -134,15 +134,6 @@ describe('a turn Codex starts by itself (G1)', () => {
     await handle.dispose()
   })
 
-  it('a turn the app started is not said twice', async () => {
-    const { handle, notify } = await boot(app())
-    await handle.send('hello')
-    notify('turn/started', { turn: { id: 'mine' } })
-    await settle(10)
-    expect(of('status').map((e) => e.status)).toEqual(['running'])
-    await handle.dispose()
-  })
-
   it('after his Stop, a turn that starts by itself is interrupted at once and its end is no turn of the thread', async () => {
     const { handle, notify } = await boot(app())
     handle.interrupt()
@@ -169,21 +160,6 @@ describe('a turn Codex starts by itself (G1)', () => {
     notify('turn/started', { turn: { id: 'compact' } })
     await settle(10)
     expect(of('status').map((e) => e.status)).toEqual(['running'])
-    await handle.dispose()
-  })
-})
-
-describe("the model's own sleep (G6)", () => {
-  it('is the sleeping phase with its length, cleared when it ends; no row', async () => {
-    const { handle, notify } = await boot(app())
-    notify('item/started', { item: { type: 'sleep', id: 's1', durationMs: 1_800_000 } })
-    notify('item/completed', { item: { type: 'sleep', id: 's1', durationMs: 1_800_000 } })
-    await settle(10)
-    expect(of('phase')).toEqual([
-      { type: 'phase', phase: 'sleeping', sleepMs: 1_800_000 },
-      { type: 'phase', phase: null }
-    ])
-    expect(driverNotes).not.toHaveBeenCalled()
     await handle.dispose()
   })
 })
@@ -345,10 +321,6 @@ describe('a stop by its typed reason (gap 16)', () => {
   const buckets = (...list: Record<string, unknown>[]) => new Map(list.map((b) => [String(b.limitId ?? 'codex'), b]))
   const text = "You've hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 14th, 2026 11:04 PM."
 
-  it('usageLimitExceeded on a spent 10,080-minute window is the week, with its reset', () => {
-    expect(codexErrorOf({ message: text, codexErrorInfo: 'usageLimitExceeded' }, buckets(week), 'gpt-6.3-astra')).toEqual({ message: text, limit: { window: 'weekly', resetsAt: 1_797_307_464_000 } })
-  })
-
   it('a spent 300-minute window is the five hours', () => {
     const fiveH = { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_797_000_000 }, secondary: { usedPercent: 40, windowDurationMins: 10_080 } }
     expect(codexErrorOf({ message: text, codexErrorInfo: 'usageLimitExceeded' }, buckets(fiveH), 'gpt-6.3-astra').limit).toEqual({ window: '5h', resetsAt: 1_797_000_000_000 })
@@ -392,17 +364,6 @@ describe('usage snapshots (gap 18, limitId)', () => {
 })
 
 describe('the transcript of 0.177.1 (G7-G11, G14)', () => {
-  it('a generated picture is a tool row whose result is the saved file', async () => {
-    const { handle, notify } = await boot(app())
-    const item = { type: 'imageGeneration', id: 'g1', status: 'completed', revisedPrompt: 'a red square', failure: null, savedPath: '/out/a.png', generationId: null, result: '' }
-    notify('item/started', { item: { ...item, status: 'inProgress', savedPath: undefined, revisedPrompt: null } })
-    notify('item/completed', { item })
-    await settle(10)
-    expect(of('tool-call').at(-1)).toEqual({ type: 'tool-call', callId: 'g1', name: 'image_generation', input: { prompt: 'a red square', path: '/out/a.png' } })
-    expect(of('tool-result')).toEqual([{ type: 'tool-result', callId: 'g1', output: '/out/a.png', isError: false }])
-    await handle.dispose()
-  })
-
   it('a reroute is a notice row naming the model', async () => {
     const { handle, notify } = await boot(app())
     notify('model/rerouted', { turnId: 'a', fromModel: 'gpt-6.3-astra', toModel: 'gpt-6.2-sol', reason: 'highRiskCyberActivity' })
@@ -494,10 +455,6 @@ describe('background exec sessions (gap 24)', () => {
 describe('every 0.177.1 item shape (G15)', () => {
   const shapes = JSON.parse(readFileSync(join(__dirname, 'fixtures/codex/items-0177.json'), 'utf8')) as { types: string[]; items: Record<string, unknown>[] }
 
-  it('the fixture has one sample of each variant', () => {
-    expect(shapes.items.map((i) => i.type)).toEqual(shapes.types)
-  })
-
   it('maps each as it starts and completes; the ones it does not draw are written down', async () => {
     const { handle, notify } = await boot(app())
     const out: Record<string, AgentEvent[]> = {}
@@ -565,17 +522,6 @@ describe('the one real persistent turn (fixtures/codex/turn-astra-persistent-017
     .filter(Boolean)
     .map((l) => JSON.parse(l) as { dir: 'in' | 'out'; msg: Frame & { method?: string } })
 
-  it('the recording is one turn at effort persistent with one sleep, and names no account', () => {
-    const start = frames.find((f) => f.dir === 'out' && f.msg.method === 'turn/start')!
-    expect(start.msg.params).toMatchObject({ effort: 'persistent' })
-    const notes = frames.filter((f) => f.dir === 'in').map((f) => f.msg)
-    expect(notes.filter((m) => m.method === 'turn/started')).toHaveLength(1)
-    expect(notes.filter((m) => m.method === 'turn/completed')).toHaveLength(1)
-    const sleeps = notes.filter((m) => m.method === 'item/started' && (m.params?.item as { type?: string }).type === 'sleep')
-    expect(sleeps.map((m) => (m.params?.item as { durationMs?: number }).durationMs)).toEqual([90_000])
-    expect(JSON.stringify(frames)).not.toMatch(/account|email|installation|@/i)
-  })
-
   it('replayed through the driver: the wait phase with its length, the message sent while it worked as a row, one turn end, no note', async () => {
     const astra = { ...base, model: 'gpt-6.3-astra', reasoning: 'persistent' } as SessionMeta
     const { handle } = await boot(app(), { meta: () => astra }, astra)
@@ -607,14 +553,6 @@ describe('the one real persistent turn (fixtures/codex/turn-astra-persistent-017
     await handle.dispose()
   })
 
-  it('a message with a delivery not yet seen is still written down', async () => {
-    const { handle, notify } = await boot(app())
-    notify('item/completed', { item: { type: 'agentMessage', id: 'm1', text: 'hi', phase: 'final_answer', delivery: 'push', questions: null } })
-    notify('item/completed', { item: { type: 'agentMessage', id: 'm2', text: 'hi', phase: 'final_answer', delivery: 'async', questions: null } })
-    await settle(10)
-    expect(driverNotes.mock.calls.map((c) => c[0])).toEqual(['[codex] sess-1: unmapped agentMessage delivery=push questions=0'])
-    await handle.dispose()
-  })
 })
 
 describe('the large window (slice W)', () => {

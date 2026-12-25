@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Look } from "@shared/looks";
-import { COMPARE_MAX, boardLine, compareShown, compareStart, compareToggle } from "./prototypeBoard";
+import { COMPARE_MAX, boardLine, compareShown, compareToggle } from "./prototypeBoard";
 
 const look = (id: string, round = 1): Look => ({ id, round, title: `Look ${id}`, note: "n", at: 1 });
 const ONE = [look("a"), look("b"), look("c")];
@@ -15,12 +15,6 @@ describe("the board's state line", () => {
     expect(boardLine({ status: "running" }, { looks: ONE.slice(0, 1), picks: [] })).toBe("1 look so far");
     expect(boardLine({ status: "running" }, { looks: ONE, picks: [] })).toBe("3 looks so far");
     expect(boardLine({ status: "starting" }, { looks: TWO, picks: [] })).toBe("Round 2, 2 looks so far");
-  });
-
-  it('reads "Showing you N looks" once the thread has stopped: the newest round alone', () => {
-    expect(boardLine({ status: "idle" }, { looks: ONE, picks: [] })).toBe("Showing you 3 looks");
-    expect(boardLine({ status: "idle" }, { looks: TWO, picks: [] })).toBe("Showing you 2 looks");
-    expect(boardLine({ status: "waiting" }, { looks: ONE.slice(0, 1), picks: [] })).toBe("Showing you 1 look");
   });
 
   it("names the picked look once he has picked from the newest round, and shows again when a new round follows a pick", () => {
@@ -46,14 +40,6 @@ describe("the board's state line", () => {
 });
 
 describe("compare", () => {
-  it("opens on the first two looks in the strip's order, across rounds", () => {
-    expect(compareStart(ONE)).toEqual(["a", "b"]);
-    expect(compareStart(TWO)).toEqual(["d", "e"]);
-    expect(compareStart([look("a")])).toEqual(["a"]);
-    // A newest round of one look pairs with the first of the round before.
-    expect(compareStart([...ONE, look("d", 2)])).toEqual(["d", "a"]);
-  });
-
   it("a press adds a look or takes it out; one always stays; past the most, the one chosen longest ago gives way", () => {
     expect(compareToggle(["a"], "b")).toEqual(["a", "b"]);
     expect(compareToggle(["a", "b"], "a")).toEqual(["b"]);

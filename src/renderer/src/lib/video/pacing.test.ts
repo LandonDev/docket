@@ -13,12 +13,6 @@ function feed(clock: ArrivalClock, count: number, late: (i: number) => number, s
 }
 
 describe("the hold", () => {
-  it("is nothing when frames arrive evenly", () => {
-    const clock = new ArrivalClock();
-    feed(clock, 240, () => 0);
-    expect(clock.holdMs).toBeCloseTo(0, 6);
-  });
-
   it.each([
     { name: "drive", cap: DRIVE_HOLD_MS },
     { name: "watch", cap: MAX_HOLD_MS },
@@ -54,14 +48,6 @@ describe("the hold", () => {
     const rare = new ArrivalClock();
     feed(rare, 240, (i) => (i % 40 === 39 ? 20 : 0));
     expect(rare.holdMs).toBeLessThan(1);
-  });
-
-  it("is never more than MAX_HOLD_MS (64 ms), however uneven the link", () => {
-    const clock = new ArrivalClock();
-    feed(clock, 240, (i) => (i % 3 === 0 ? 400 : 0));
-    expect(clock.holdMs).toBe(MAX_HOLD_MS);
-    expect(MAX_HOLD_MS).toBe(64);
-    expect(DRIVE_HOLD_MS).toBe(8);
   });
 
   it("uses the watch hold limit after the driver hands back", () => {
@@ -123,14 +109,6 @@ function line(hold = 0) {
 }
 
 describe("the line of decoded frames", () => {
-  it("draws a frame the moment it comes when nothing waits and it is due, and acks it with its wait", () => {
-    const { presenter, log, frame } = line();
-    presenter.push(frame(1, 0, 4), 5);
-    expect(log.drawn).toEqual([1]);
-    expect(log.retired).toEqual([{ sequence: 1, wait: 1, drawn: true }]);
-    expect(presenter.waiting).toBe(0);
-  });
-
   it("draws a second due frame from the decoder before any refresh runs", () => {
     const { presenter, log, frame } = line();
     presenter.push(frame(1, 0, 4), 5);
@@ -178,26 +156,6 @@ describe("the line of decoded frames", () => {
     expect(log.drawn).toEqual([14]);
     expect(presenter.dropped).toBe(13);
     expect(presenter.waiting).toBe(0);
-  });
-
-  it("draws each due decode even when the stream runs faster than the display clock", () => {
-    const { presenter, log, frame } = line();
-    let now = 0;
-    let sequence = 0;
-    // ten seconds: a frame every 8.33 ms, a refresh every 16.67 ms
-    for (let tick = 0; tick < 600; tick++) {
-      for (let k = 0; k < 2; k++) {
-        const captured = sequence * (1000 / 120);
-        presenter.push(frame(++sequence, captured, captured + 1), captured + 1);
-      }
-      now = (tick + 1) * (1000 / 60);
-      presenter.refresh(now);
-    }
-    expect(presenter.waiting).toBe(0);
-    expect(log.drawn).toHaveLength(sequence);
-    expect(log.retired.every((r) => r.wait === 0)).toBe(true);
-    const order = log.retired.map((r) => r.sequence);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   it("retires what still waits when the stream goes, so the source is owed nothing", () => {

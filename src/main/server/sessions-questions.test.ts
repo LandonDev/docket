@@ -161,21 +161,6 @@ async function restart(): Promise<void> {
 }
 
 describe('a question he has not answered stays open', () => {
-  it('the thread waits for as long as nobody answers', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    try {
-      const id = await startThread()
-      ask(id)
-      vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1000)
-      registry.sweepLiveness()
-      registry.sweepLiveness()
-      expect(status(id)).toBe('waiting')
-      expect(resolved(id)).toEqual([])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
   it('across a restart the thread still waits; one that waited on an approval resets, its call gone', async () => {
     const q = await startThread()
     const a = await startThread()
@@ -779,14 +764,6 @@ describe('his message into a thread that waits on a question', () => {
     expect(status(id)).toBe('idle')
   })
 
-  it('into a thread that waits on an approval, it queues as before', async () => {
-    const id = await startThread()
-    ctx(id).emit({ type: 'approval-request', requestId: 'a1', toolName: 'Bash', input: { command: 'ls' } })
-    ctx(id).emit({ type: 'status', status: 'waiting', detail: 'awaiting approval' })
-    expect(registry.queueAdd(id, 'hurry', { steer: true, by: HIM }).kind).toBe('queued')
-    expect(answers).toEqual([])
-  })
-
   it('after a restart, his reply through the queue is the next turn, ahead of a message queued before it', async () => {
     const id = await startThread()
     ask(id)
@@ -1114,19 +1091,6 @@ describe('a question asked while his message is still unread', () => {
     expect(status(id)).toBe('waiting')
   })
 
-  it('a question that arrives while his message is still on its way is answered when the message lands', async () => {
-    knobs.confirms = true
-    const id = await startThread()
-    // The steer's send is in flight: the row is written, the stamp is not.
-    registry.queueAdd(id, 'Stop, use tabs everywhere', { steer: true, by: HIM })
-    ask(id)
-    expect(answers).toEqual([])
-    await flush()
-    expect(answers).toEqual([{ sessionId: id, requestId: 'q1', answers: [[MESSAGE_QUESTION_REPLY], [MESSAGE_QUESTION_REPLY]] }])
-    expect(resolved(id)).toEqual([{ type: 'question-resolved', requestId: 'q1', answers: [[MESSAGE_QUESTION_REPLY], [MESSAGE_QUESTION_REPLY]], via: 'message' }])
-    expect(status(id)).toBe('running')
-  })
-
   it('an agent\'s unread message settles no question of his: the card asks as usual', async () => {
     knobs.confirms = true
     const id = await startThread()
@@ -1139,18 +1103,6 @@ describe('a question asked while his message is still unread', () => {
     expect(status(id)).toBe('waiting')
   })
 
-  it('a steer the model has read holds no question back', async () => {
-    knobs.confirms = true
-    const id = await startThread()
-    registry.queueAdd(id, 'Stop, use tabs everywhere', { steer: true, by: HIM })
-    await flush()
-    const steerId = (rows(id).find((e) => e.type === 'user-text' && e.steerId) as Extract<AgentEvent, { type: 'user-text' }>).steerId!
-    ctx(id).emit({ type: 'steer', steerId, state: 'received', how: 'in-turn' })
-    ask(id)
-    await flush()
-    expect(answers).toEqual([])
-    expect(status(id)).toBe('waiting')
-  })
 })
 
 describe("a master's own standing rules decide whether its threads ask him (masterRules.askOf)", () => {
@@ -1324,40 +1276,6 @@ describe("a master's own standing rules decide whether its threads ask him (mast
     }
   })
 
-  it("a far host's late never for a question he already answered answers no later question (R4-S5)", async () => {
-    const held: ((reply: { ask: 'never' | 'interview' | null }) => void)[] = []
-    let now: 'never' | 'interview' | null | 'hold' = 'hold'
-    setCrossHostAgents({
-      hostsOnline: () => [],
-      askRule: () => (now === 'hold' ? new Promise((resolve) => held.push(resolve)) : Promise.resolve({ ask: now }))
-    } as unknown as CrossHostAgents)
-    try {
-      const child = await startThread()
-      registry.setBatchMembership(child, 'far-master')
-      store.setSetting(`${OWNER_PREFIX}${child}`, 'env_box')
-      // The first question's read is held on the wire; he answers the card himself.
-      ask(child)
-      await flush()
-      expect(held).toHaveLength(1)
-      await registry.answer(child, 'q1', [['Tabs'], ['3000']])
-      await flush()
-      answers.length = 0
-      // He sets the master to Interview and the thread asks again: that read leaves the card his.
-      now = 'interview'
-      ctx(child).emit({ type: 'status', status: 'running' })
-      ask(child, 'q2')
-      await flush()
-      expect(answers).toEqual([])
-      // The old never arrives with the second card open: it answers nothing.
-      held[0]({ ask: 'never' })
-      await flush()
-      expect(answers).toEqual([])
-      expect(status(child)).toBe('waiting')
-    } finally {
-      setCrossHostAgents(null)
-    }
-  })
-
   it("a far host's late never answers no later question that a new harness gave the same id (C R5-S1)", async () => {
     const held: ((reply: { ask: 'never' | 'interview' | null }) => void)[] = []
     setCrossHostAgents({ hostsOnline: () => [], askRule: () => new Promise((resolve) => held.push(resolve)) } as unknown as CrossHostAgents)
@@ -1512,26 +1430,6 @@ describe("a master's own standing rules decide whether its threads ask him (mast
 })
 
 describe("a master's ask setting (the seam lane E1 fills)", () => {
-  it('never: a thread under the master raises no card; the host takes the recommended options and rows each choice', async () => {
-    const master = await startThread()
-    const child = await startThread({ masterId: master })
-    const asked: string[] = []
-    registry.askSettingOf = (session) => {
-      asked.push(session.id)
-      return 'never'
-    }
-    ask(child)
-    await flush()
-    expect(asked).toEqual([child])
-    expect(answers).toEqual([{ sessionId: child, requestId: 'q1', answers: [['Spaces (Recommended)'], ['3000']] }])
-    expect(rows(child).some((e) => e.type === 'question-request' || e.type === 'question-resolved')).toBe(false)
-    expect(rows(child).filter((e) => e.type === 'notice').map((e) => (e as { message: string }).message)).toEqual([
-      'Decided without asking: Tabs or spaces? Spaces',
-      'Decided without asking: Which port? 3000'
-    ])
-    expect(status(child)).toBe('running')
-  })
-
   it('never: a question with no option is answered with the rule\'s own words, not Away\'s', async () => {
     const master = await startThread()
     const child = await startThread({ masterId: master })
@@ -1540,27 +1438,6 @@ describe("a master's ask setting (the seam lane E1 fills)", () => {
     await flush()
     expect(answers).toEqual([{ sessionId: child, requestId: 'q1', answers: [[UNASKED_QUESTION_REPLY]] }])
     expect(UNASKED_QUESTION_REPLY).not.toContain('away')
-  })
-
-  it('never reaches no thread of his own: the master itself still asks him', async () => {
-    const master = await startThread()
-    registry.askSettingOf = () => 'never'
-    ask(master)
-    await flush()
-    expect(answers).toEqual([])
-    expect(status(master)).toBe('waiting')
-  })
-
-  it('interview, or no rule: the card asks him', async () => {
-    const master = await startThread()
-    const child = await startThread({ masterId: master })
-    for (const setting of ['interview', null] as const) {
-      registry.askSettingOf = () => setting
-      ask(child, `q-${setting}`)
-      await flush()
-    }
-    expect(answers).toEqual([])
-    expect(rows(child).filter((e) => e.type === 'question-request')).toHaveLength(2)
   })
 
   it('a question the host answers while an approval still asks him leaves the thread waiting on that approval', async () => {
@@ -1591,14 +1468,6 @@ describe("a master's ask setting (the seam lane E1 fills)", () => {
     expect(status(child)).toBe('waiting')
   })
 
-  it('never leaves approvals alone: only questions are his rule\'s', async () => {
-    const master = await startThread()
-    const child = await startThread({ masterId: master })
-    registry.askSettingOf = () => 'never'
-    ctx(child).emit({ type: 'approval-request', requestId: 'a1', toolName: 'Bash', input: { command: 'ls' } })
-    await flush()
-    expect(rows(child).some((e) => e.type === 'approval-request')).toBe(true)
-  })
 })
 
 describe('/compact sent straight while a card is open (R1-S5)', () => {

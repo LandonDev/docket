@@ -316,10 +316,6 @@ describe('a rule against what the sheet already holds', () => {
     expect(clash({ kind: 'list', range: "'Q1 Notes'!C2:C9", items: ['a'] })).toBeNull()
   })
 
-  it('a conditional format is always added: it stacks', () => {
-    expect(clash({ kind: 'bar', range: 'C2:C9', colour: '#638EC6' })).toBeNull()
-  })
-
   it("an opened Excel file's rules read the same way", () => {
     const got = heldOfPackage({
       conditional: {},

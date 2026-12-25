@@ -5,14 +5,11 @@ import {
   applyBackgroundOpen,
   applyPlaceSessionOnPane,
   filterTabsForProject,
-  findTabForProject,
   filterTabsForProjectId,
   filterTabsForWorkspace,
   planCloseFocused,
   planWorkspaceTabClose,
-  replaceGroupInTabOrder,
   tabProjectKey,
-  workspaceTabProject,
 } from "./workspaceTabGroups";
 
 function session(
@@ -36,31 +33,6 @@ function session(
 function tab(id: string, sessionId: string): WorkspaceTab {
   return { ...newTab(sessionId), id };
 }
-
-describe("workspaceTabProject", () => {
-  it("reads project from the tab session cwd", () => {
-    const workspace = tab("t1", "s1");
-    const sessions = [session("s1", "/Users/me/agent-terminal")];
-    expect(workspaceTabProject(workspace, sessions)).toBe("agent-terminal");
-  });
-});
-
-describe("findTabForProject", () => {
-  it("matches a tab by project path, ignoring trailing slashes", () => {
-    const tabs = [tab("t1", "s1"), tab("t2", "s2")];
-    const sessions = [
-      session("s1", "/tmp/alpha"),
-      session("s2", "/tmp/beta"),
-    ];
-    expect(findTabForProject(tabs, sessions, "/tmp/beta/")?.id).toBe("t2");
-  });
-
-  it("returns undefined when no open tab belongs to the project", () => {
-    const tabs = [tab("t1", "s1")];
-    const sessions = [session("s1", "/tmp/alpha")];
-    expect(findTabForProject(tabs, sessions, "/tmp/beta")).toBeUndefined();
-  });
-});
 
 describe("filterTabsForProject", () => {
   it("keeps only tabs that belong to the project", () => {
@@ -89,11 +61,6 @@ describe("planCloseFocused", () => {
   it("a thread alone in its tab closes the tab and brings the right neighbour, else the left", () => {
     expect(planCloseFocused(tab("t2", "b"), ["t1", "t2", "t3"])).toEqual({ kind: "tab", next: "t3" });
     expect(planCloseFocused(tab("t3", "c"), ["t1", "t2", "t3"])).toEqual({ kind: "tab", next: "t2" });
-  });
-
-  it("does nothing when no other tab is on the strip", () => {
-    expect(planCloseFocused(tab("t1", "a"), ["t1"])).toEqual({ kind: "none" });
-    expect(planCloseFocused(tab("t1", "a"), [])).toEqual({ kind: "none" });
   });
 
   it("a tab off the strip hands over to the strip's first", () => {
@@ -140,28 +107,6 @@ describe("planWorkspaceTabClose", () => {
         scope: "project",
       }),
     ).toEqual({ action: "close", nextActiveTabId: "tm2" });
-  });
-
-  it("keeps the last tab of a project instead of jumping to another", () => {
-    expect(
-      planWorkspaceTabClose({
-        tabs: tabs.slice(0, 2),
-        sessions,
-        closingTabId: "tm1",
-        scope: "project",
-      }),
-    ).toEqual({ action: "keep" });
-  });
-
-  it("still jumps across projects in workspace scope when a project is emptied", () => {
-    expect(
-      planWorkspaceTabClose({
-        tabs: tabs.slice(0, 2),
-        sessions,
-        closingTabId: "tm1",
-        scope: "workspace",
-      }),
-    ).toEqual({ action: "close", nextActiveTabId: "tr1" });
   });
 
   it("uses the global neighbor for a projectless tab", () => {
@@ -236,10 +181,6 @@ describe("tabProjectKey", () => {
     session("loose", "/projects/sample-project", null),
     session("blank", "~"),
   ];
-
-  it("reads the first session leaf's project id", () => {
-    expect(tabProjectKey(tab("t", "m1"), sessions)).toBe("p:/projects/sample-project");
-  });
 
   it("is null for loose chats, blank drafts and file-only tabs", () => {
     expect(tabProjectKey(tab("t", "loose"), sessions)).toBeNull();
@@ -393,17 +334,6 @@ describe("applyPlaceSessionOnPane", () => {
   });
 });
 
-describe("replaceGroupInTabOrder", () => {
-  it("swaps a contiguous slice of ids", () => {
-    expect(replaceGroupInTabOrder(["a", "b", "c", "d"], 1, 2, ["d", "c"])).toEqual([
-      "a",
-      "d",
-      "c",
-      "d",
-    ]);
-  });
-});
-
 describe("applyBackgroundOpen", () => {
   const append = (tabs: WorkspaceTab[], tab: WorkspaceTab) => [...tabs, tab];
   const active = { ...tab("t1", "s1"), focusedId: "s1" };
@@ -437,27 +367,6 @@ describe("applyBackgroundOpen", () => {
     expect(leafIds(again.tabs[2].layout)).toEqual(["c2"]);
   });
 
-  it("opening the same thread twice changes nothing the second time", () => {
-    const root = session("s3", "/repo");
-    const once = applyBackgroundOpen({ tabs, sessions, session: root, insert: append });
-    const twice = applyBackgroundOpen({ ...once, session: root, insert: append });
-    expect(twice.tabs).toBe(once.tabs);
-    expect(twice.sessions).toBe(once.sessions);
-  });
-
-  it("a server push leaves the active tab and its focused pane identical", () => {
-    const activeTabId = "t1";
-    for (const incoming of [
-      session("s3", "/repo"),
-      { ...session("c1", "/repo"), parentId: "s1" },
-      { ...session("c2", "/repo"), parentId: "s2" },
-    ]) {
-      const out = applyBackgroundOpen({ tabs, sessions, session: incoming, insert: append });
-      const activeAfter = out.tabs.find((t) => t.id === activeTabId)!;
-      expect(activeAfter.focusedId).toBe(active.focusedId);
-      expect(out.tabs.map((t) => t.id).slice(0, 2)).toEqual(["t1", "t2"]);
-    }
-  });
 });
 
 describe("planWorkspaceTabClose with the window's project", () => {

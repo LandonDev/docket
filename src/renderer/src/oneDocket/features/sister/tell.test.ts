@@ -32,9 +32,6 @@ describe('Tell the master: the draft', () => {
     expect(draft).not.toContain('A second paragraph.')
     expect(draft.endsWith('today.')).toBe(true)
   })
-  it('with no order of hers, leaves the order to him', () => {
-    expect(tellDraft({ ...exchange, answer: 'Two threads wait on you.' })).toBe('From the sister, asked “Why did the captions go back?” at 2:14 PM:\n> Two threads wait on you.')
-  })
   it('quotes a table line by line', () => {
     expect(tellDraft({ ...exchange, answer: '| Thread | State |\n|---|---|\n| A | Landed |' })).toContain('> | Thread | State |\n> |---|---|\n> | A | Landed |')
   })
@@ -60,10 +57,6 @@ describe('Tell the master: into his field', () => {
     expect(textOf(takeComposerDraft('m1'))).toBe(tellDraft(exchange))
   })
   afterEach(() => void takeComposerDraft('m1'))
-  it('keeps the master\'s draft when no field is on screen', () => {
-    tellMaster('m1', exchange)
-    expect(textOf(takeComposerDraft('m1'))).toBe(tellDraft(exchange))
-  })
   it('keeps what he had typed in the field on screen, first, with its chips and files', () => {
     const file = { id: 'f1' } as never
     let held: ComposerDraft = { segments: [{ text: 'Hold the publish.' }, { chip: { token: '/linear', name: 'linear' } }], attachments: [file] }

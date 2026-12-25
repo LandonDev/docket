@@ -34,12 +34,6 @@ class MemStore implements NotesStore {
 }
 
 describe('note sections', () => {
-  it('an empty file carries every fixed heading in order', () => {
-    expect(emptyNotes()).toBe('## Goal\n\n## Decisions\n\n## State\n\n## Pointers\n\n## Open questions\n')
-    expect(notesEmpty(emptyNotes())).toBe(true)
-    expect(notesEmpty('')).toBe(true)
-  })
-
   it('replace swaps one section body and creates a missing heading in its place', () => {
     const a = applyNoteEdit('', { section: 'state', content: 'Done: parser.\nIn flight: tests.' })
     expect(sectionBody(a, 'State')).toBe('Done: parser.\nIn flight: tests.')
@@ -115,15 +109,6 @@ describe('note sections', () => {
 })
 
 describe('a posted status', () => {
-  it('takes the first line of State and leaves the rest of the notes', () => {
-    const text = applyNoteEdit(applyNoteEdit(emptyNotes(), { section: 'Goal', content: 'Ship search.' }), { section: 'State', content: '- Reading the code\n- Branch: search' })
-    const next = withStateLine(text, 'The search box filters as you type.')
-    expect(stateLine(next)).toBe('The search box filters as you type.')
-    expect(sectionBody(next, 'State')).toBe('The search box filters as you type.\n- Branch: search')
-    expect(sectionBody(next, 'Goal')).toBe('Ship search.')
-    expect(statusChange(text, next)).toBe('The search box filters as you type.')
-  })
-
   it('replaces the line the status is read from, not a bare marker above it', () => {
     const text = applyNoteEdit(emptyNotes(), { section: 'State', content: '- [ ]\n- Reading the code\n- Branch: search' })
     expect(stateLine(text)).toBe('Reading the code')

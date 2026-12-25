@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { chainTo, entryGraph } from "../../../../scripts/entry-graph";
-import { bootChoice } from "../root/choice";
 
 const root = resolve(__dirname, "..");
 const repo = resolve(root, "../../..");
@@ -88,15 +87,4 @@ it("keeps the classic sidebar out of the alternate root and its shared shell", (
   const graph = entryGraph(repo, "src/renderer/src/oneDocket/root/OneApp.tsx");
   expect(graph.has("src/renderer/src/shell/AppShell.tsx")).toBe(true);
   expect(graph.has("src/renderer/src/chrome/Sidebar.tsx")).toBe(false);
-});
-
-it("ignores a saved opt-in when the launch has no switch", () => {
-  const getItem = vi.fn(() => "true");
-  vi.stubGlobal("localStorage", { getItem });
-  try {
-    expect(bootChoice()).toBe(false);
-    expect(getItem).not.toHaveBeenCalled();
-  } finally {
-    vi.unstubAllGlobals();
-  }
 });

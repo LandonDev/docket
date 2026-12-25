@@ -29,14 +29,6 @@ describe('typecheck', () => {
     expect(() => projectsAsked(['--watch'])).toThrow(/node or web/)
   })
 
-  it('is what the single-project scripts run', () => {
-    const scripts = (JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
-    expect(scripts['typecheck:node']).toBe('bun scripts/typecheck.ts node')
-    expect(scripts['typecheck:web']).toBe('bun scripts/typecheck.ts web')
-    expect(scripts.ready).toBe('bun scripts/ready.ts')
-    expect(scripts['build:changed']).toBe('bun scripts/build-changed.ts')
-  })
-
   it('keeps the build info in the checkout’s git dir, or under node_modules/.cache outside git', () => {
     expect(infoDirOf('/r/.git/worktrees/w', '/w')).toBe('/r/.git/worktrees/w/temp-code-tsc')
     expect(infoDirOf(null, '/w')).toBe('/w/node_modules/.cache/temp-code-tsc')

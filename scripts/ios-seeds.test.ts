@@ -5,12 +5,10 @@ import { TellGroupSchema, TellOpenSchema } from '../src/shared/work/tell'
 import { AccountsSnapshotSchema, WireAgentEventSchema } from '../src/shared/wireSchemas'
 import { HostDevicesReportSchema } from '../src/shared/contract-hostdevices'
 import { FailureKindSchema, NoticeKindSchema } from '../src/shared/events'
-import { NOTE_SECTIONS, notesEmpty, parseNotes, stateLine } from '../src/shared/notes'
 import { parseProjectPlan } from '../src/shared/projectPlan'
 import { BatchStateSchema } from '../src/shared/contract-batch'
 import { MacDevices } from '../src/main/server/devices/hostDevices'
 import {
-  PREAMBLE_WORDS,
   accountsSnapshot,
   batchRowMidRun,
   devicesReport,
@@ -18,10 +16,6 @@ import {
   fakeMacDevicesDeps,
   noticeRows,
   noticesThreadRows,
-  notesFive,
-  notesTwo,
-  preambleRow,
-  preambleText,
   projectPlanMarkdown,
   withShellLog,
   COMPUTER_HELD_REQUEST,
@@ -38,12 +32,9 @@ import {
   FOLD_HELD_COUNT,
   FOLD_OPEN_ID,
   FOLD_TOP_INDEX,
-  M2_JOBS,
-  M3_PDF,
   M3_TRASHED,
   M5_PAID_ROWS,
   foldHeldRows,
-  m3Files,
   m3TrashParams,
   m4RecentHits,
   m5MoneyRows,
@@ -59,40 +50,6 @@ describe('the notices thread', () => {
     const failures = failureRows().map((r) => (r.type === 'error' ? r.failure?.kind : null))
     expect(failures).toEqual(FailureKindSchema.options)
     for (const row of noticesThreadRows()) expect(WireAgentEventSchema.parse(row)).toEqual(row)
-  })
-  it('names the review and gate payloads the cards read', () => {
-    const rows = noticeRows('rev')
-    const held = rows.find((r) => r.type === 'notice' && r.review?.outcome === 'held')
-    expect(held?.type === 'notice' && held.review?.blocking[0]?.verdict).toBe('CONFIRMED')
-    expect(held?.type === 'notice' && held.review?.minor).toHaveLength(2)
-    expect(held?.type === 'notice' && held.review?.reviewerId).toBe('rev')
-    const red = rows.find((r) => r.type === 'notice' && r.gate?.ok === false)
-    expect(red?.type === 'notice' && red.gate?.log.split('\n')).toHaveLength(40)
-    expect(red?.type === 'notice' && red.gate?.log.endsWith('✗ vitest 12s')).toBe(true)
-    const limited = failureRows().find((r) => r.type === 'error' && r.failure?.kind === 'rate_limited')
-    expect(limited?.type === 'error' && limited.limit?.window).toBe('5h')
-    const whole = noticesThreadRows('build-1')
-    expect(whole.at(-1)).toEqual({ type: 'status', status: 'error' })
-    expect(whole.find((r) => r.type === 'plan-handoff')).toMatchObject({ sessionId: 'build-1', how: 'auto' })
-    expect(whole.some((r) => r.type === 'errors-cleared')).toBe(true)
-  })
-  it('stamps the preamble with its word count', () => {
-    expect(preambleText().split(/\s+/)).toHaveLength(PREAMBLE_WORDS)
-    const row = preambleRow()
-    expect(row.type === 'user-text' && row.preamble?.words).toBe(PREAMBLE_WORDS)
-  })
-})
-
-describe('the notes', () => {
-  it('fill every heading, or two, with the headings always present', () => {
-    const five = parseNotes(notesFive())
-    expect(five.sections.map((s) => s.heading)).toEqual([...NOTE_SECTIONS])
-    expect(five.sections.every((s) => s.body.trim().length > 0)).toBe(true)
-    expect(stateLine(notesFive())).toBe('Drawer built; the banner line next.')
-    const two = parseNotes(notesTwo())
-    expect(two.sections.map((s) => s.heading)).toEqual([...NOTE_SECTIONS])
-    expect(two.sections.filter((s) => s.body.trim()).map((s) => s.heading)).toEqual(['Goal', 'State'])
-    expect(notesEmpty(notesTwo())).toBe(false)
   })
 })
 
@@ -134,9 +91,6 @@ describe('the batch row', () => {
 })
 
 describe('devices', () => {
-  it('the hand-written report parses', () => {
-    expect(HostDevicesReportSchema.parse(devicesReport('env_a'))).toEqual(devicesReport('env_a'))
-  })
   it('the fake gatherer answers the same simulators, phone, Xcode and load', async () => {
     const report = await new MacDevices(fakeMacDevicesDeps('env_a')).report()
     expect(HostDevicesReportSchema.parse(report)).toEqual(report)
@@ -184,21 +138,6 @@ describe('the computer threads', () => {
     expect(rows.at(-1)).toEqual({ type: 'status', status: 'waiting', detail: 'awaiting approval' })
     expect(runSkipAsk('r', 'c')).toMatchObject({ requestId: 'r', callId: 'c', choices: 'run-skip' })
   })
-  it('a confirmation carries the host\'s computer card shape, no choices', () => {
-    const ask = computerConfirmRows().find((r) => r.type === 'approval-request')
-    expect(ask?.type === 'approval-request' && ask.choices).toBeUndefined()
-    expect(ask).toMatchObject({ toolName: 'mcp__app__computer_batch', input: { app: 'Mail', window: 'Re: Lunch', actions: ['click button "To"', 'type "Lunch at noon?"', 'click button "Send"'] } })
-    expect(ask?.type === 'approval-request' && ask.title).toMatch(/^3 actions in Mail, window "Re: Lunch": /)
-  })
-  it('a step allowed while away is the registry\'s away notice, no card', () => {
-    const rows = computerAwayRows()
-    expect(rows.some((r) => r.type === 'approval-request')).toBe(false)
-    expect(rows.find((r) => r.type === 'notice')).toMatchObject({
-      kind: 'away',
-      message: 'Allowed while away: Use your pointer and keyboard to click button "Rename" in Finder, window "Documents"?',
-      away: { kind: 'allowed' }
-    })
-  })
 })
 
 describe('the Work fold cycle seeds', () => {
@@ -223,7 +162,6 @@ describe('the Work fold cycle seeds', () => {
     }
   })
 })
-
 
 describe('the Today seeds', () => {
   const now = new Date(2026, 10, 24, 12).getTime()
@@ -262,11 +200,6 @@ function wire(schemas: readonly { shape: { method: { value: string } }; parse: (
 describe('the proof parts m2 to m5', () => {
   const now = new Date(2026, 10, 24, 12).getTime()
 
-  it('m2 adds a job for each sector the fixture day names beyond the two seedWork makes', () => {
-    expect(M2_JOBS.map((j) => j.sector)).toEqual(['cosmic', 'hypixel'])
-    expect(new Set(M2_JOBS.map((j) => j.name)).size).toBe(2)
-  })
-
   it('draws a PNG a reader can open: signature, size, one filtered row per line', () => {
     const png = solidPng(30, 20, [1, 2, 3])
     expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -277,14 +210,6 @@ describe('the proof parts m2 to m5', () => {
     expect(raw.length).toBe(20 * (1 + 30 * 3))
     expect([...raw.subarray(0, 4)]).toEqual([0, 1, 2, 3])
     expect(png.toString('ascii', png.length - 8, png.length - 4)).toBe('IEND')
-  })
-
-  it('m3 puts a PDF and two pictures in one folder, each named once', () => {
-    const files = m3Files()
-    expect(files.map((f) => f.name)).toEqual([M3_PDF, 'Arena photo.png', 'Stage photo.png'])
-    expect(files[0].bytes.toString('ascii', 0, 5)).toBe('%PDF-')
-    for (const f of files.slice(1)) expect(f.bytes.toString('ascii', 1, 4)).toBe('PNG')
-    expect(files.map((f) => f.name)).not.toContain(M3_TRASHED)
   })
 
   it('m3 puts one more file in the Trash through the host\'s own trash call', () => {

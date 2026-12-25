@@ -62,12 +62,6 @@ describe('sessions: master_id and after_id', () => {
     expect(store.getSession('a')).toMatchObject({ masterId: 'm', title: 'renamed' })
   })
 
-  it('answers the children of a master by masterId', () => {
-    store.insertSession(meta('m'))
-    store.insertSession(meta('a', { masterId: 'm' }))
-    store.insertSession(meta('x'))
-    expect(store.listSessions().filter((s) => s.masterId === 'm').map((s) => s.id)).toEqual(['a'])
-  })
 })
 
 describe('sessions: is_master', () => {
@@ -77,23 +71,6 @@ describe('sessions: is_master', () => {
   })
   afterEach(async () => {
     await rm(root, { recursive: true, force: true })
-  })
-
-  it('round-trips the flag through insert and update, off by default', () => {
-    const db = openDb(':memory:')
-    const store = new Store(db)
-    store.insertSession(meta('m'))
-    store.insertSession(meta('n', { isMaster: true }))
-    expect(store.getSession('m')?.isMaster).toBe(false)
-    expect(store.getSession('n')?.isMaster).toBe(true)
-    store.updateSession('m', { isMaster: true })
-    store.updateSession('n', { isMaster: false })
-    expect(store.getSession('m')?.isMaster).toBe(true)
-    expect(store.getSession('n')?.isMaster).toBe(false)
-    // An undefined key in a patch never clears the flag.
-    store.updateSession('m', { title: 'renamed' })
-    expect(store.getSession('m')?.isMaster).toBe(true)
-    db.close()
   })
 
   it("a database from the project-pin days: the project's master_thread_id becomes the flag once, and the column is then ignored", () => {

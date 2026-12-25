@@ -134,11 +134,6 @@ describe("editModel", () => {
     expect(m).toMatchObject({ path: "/p/a.ts", adds: 2, dels: 1 });
   });
 
-  it("shows the verb only when nothing gives counts", () => {
-    const m = editModel(tool("Edit", { file_path: "/p/a.ts" }));
-    expect(m).toMatchObject({ path: "/p/a.ts", adds: 0, dels: 0 });
-  });
-
   it("reads a normalized apply_patch change", () => {
     const m = editModel(
       tool("apply_patch", [

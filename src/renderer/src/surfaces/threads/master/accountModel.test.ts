@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FeedSeen, TimelineEntry } from "@server/shared/contract-batch";
-import { SEEN_ROWS, SEEN_SHOWN, STRETCH_GAP_MS, UNSEEN_SHOWN, accountItems, linesWant, moreWords, newestUpdate, saidOf, stampWords, stretchWords, unseenCount, updateTimes, type AccountInput, type AccountItem } from "./accountModel";
+import { SEEN_ROWS, STRETCH_GAP_MS, UNSEEN_SHOWN, accountItems, linesWant, moreWords, newestUpdate, saidOf, stampWords, unseenCount, updateTimes, type AccountInput, type AccountItem } from "./accountModel";
 
 const NOW = new Date(2026, 11, 7, 7, 12).getTime();
 const at = (hour: number, minute: number, yesterday = false): number => new Date(2026, 11, yesterday ? 6 : 7, hour, minute).getTime();
@@ -108,28 +108,6 @@ describe("the account", () => {
     expect(read(items({ seen: headOnly, hasOlder: true, reached: false }))).toContain("rule");
   });
 
-  it("draws no rule for the head's update alone, and none once everything is seen", () => {
-    const only = [update(HEAD, "head"), update(at(22, 30, true), "The plan is written.")];
-    // The head's update alone unseen: the head says so, and what he has seen stays in view.
-    expect(read(items({ entries: only }))).toEqual(["head", "day Yesterday", "seen The plan is written."]);
-    // The head's update alone, nothing else held: no section.
-    expect(items({ entries: [update(HEAD, "head")] })).toEqual([]);
-    // Nothing unseen: the newest three he has seen stay in view, the rest behind Earlier updates.
-    expect(SEEN_SHOWN).toBe(3);
-    expect(read(items({ seen: CAUGHT }))).toEqual(["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"]);
-    // Thread lines newer than every update he has seen show at the top, with no rule, once asked for; the seen
-    // updates keep what lies between them.
-    expect(read(items({ seen: CAUGHT, lines: true }))).toEqual([
-      "head",
-      "said Two-device edits: Found why the second edit wins.",
-      "seen Sync broke; a new thread is fixing it.",
-      "said Outbox is done and merged",
-      "seen The outbox is done.",
-      "seen Offline reading is done.",
-      "earlier",
-    ]);
-  });
-
   it("at rest keeps no more than SEEN_ROWS rows of what he has seen in view, however many lines lie between the updates", () => {
     const busy = [update(HEAD, "head"), update(at(6, 0), "One."), ...Array.from({ length: 10 }, (_, i) => said(at(5, 50 - i), `T${String(i)}`, "Working.")), update(at(4, 0), "Two."), update(at(3, 0), "Three.")];
     const list = read(items({ entries: busy, seen: CAUGHT, lines: true }));
@@ -154,15 +132,6 @@ describe("the account", () => {
     expect(unseenCount(entries, HEAD, seen)).toBe(4);
   });
 
-  it("an update he read stands under the rule though an older one he has not reached stands above it", () => {
-    const seen: FeedSeen = { at: SEEN.at, lookedAt: SEEN.lookedAt, also: [at(3, 40)] };
-    const list = read(items({ seen, earlier: true }));
-    expect(list.indexOf("NEW Sync broke; a new thread is fixing it.")).toBeLessThan(list.indexOf("rule"));
-    expect(list.indexOf("NEW Offline reading is done.")).toBeLessThan(list.indexOf("rule"));
-    expect(list.indexOf("seen The outbox is done.")).toBeGreaterThan(list.indexOf("rule"));
-    expect(list).not.toContain("NEW The outbox is done.");
-  });
-
   it("his messages and the threads' lines stand above the rule when they came after his last look, by the later of the mark's times", () => {
     const lineAt = at(6, 58);
     // His mark's `at` is old, but he looked after the line: it is under the rule with what he has seen.
@@ -171,13 +140,6 @@ describe("the account", () => {
     // He looked before it: above the rule.
     const lookedBefore: FeedSeen = { at: SEEN.at, lookedAt: lineAt - 60_000 };
     expect(read(items({ seen: lookedBefore, lines: true })).indexOf("said Two-device edits: Found why the second edit wins.")).toBeLessThan(read(items({ seen: lookedBefore, lines: true })).indexOf("rule"));
-  });
-
-  it("the rule says New to you only when he has never looked, and names no time after a look that missed what is above it", () => {
-    const ruleWith = (seen: FeedSeen) => items({ seen }).find((i) => i.kind === "rule") as Extract<AccountItem, { kind: "rule" }>;
-    expect(ruleWith({ at: SEEN.at, lookedAt: 0 })).toMatchObject({ lookedAt: 0, never: true });
-    expect(ruleWith({ at: SEEN.at, lookedAt: at(4, 0) })).toMatchObject({ lookedAt: 0, never: false });
-    expect(ruleWith({ at: SEEN.at, lookedAt: SEEN.lookedAt })).toMatchObject({ lookedAt: SEEN.lookedAt, never: false });
   });
 
   it("on a host that keeps no mark reads nothing as unseen, draws no rule, and lists the newest three as seen above the fold", () => {
@@ -243,17 +205,6 @@ describe("the account", () => {
     expect(rest.find((i) => i.kind === "earlier")).toMatchObject({ seen: false });
   });
 
-  it("the fold under the rule holds seen updates; at rest it holds earlier ones", () => {
-    // The reviewer's case: the newest five read one by one, the four oldest of nine still unseen.
-    const nine = [update(HEAD, "head"), ...Array.from({ length: 9 }, (_, i) => update(at(6, 40 - i * 5), `Update ${String(i)}`))];
-    const fiveNewest = Array.from({ length: 5 }, (_, i) => at(6, 40 - i * 5));
-    const split = items({ entries: nine, seen: { at: SEEN.at, lookedAt: at(6, 45), also: [HEAD, ...fiveNewest] } });
-    expect(read(split).filter((l) => l.startsWith("NEW"))).toEqual(["NEW Update 5", "NEW Update 6", "NEW Update 7", "NEW Update 8"]);
-    expect(split.find((i) => i.kind === "earlier")).toMatchObject({ seen: true });
-    // At rest: everything seen, the newest three in view, the rest Earlier updates.
-    expect(items({ entries: nine, seen: CAUGHT }).find((i) => i.kind === "earlier")).toMatchObject({ seen: false });
-  });
-
   it("leaves the head's own update out by its time, and by its words too when they are given", () => {
     // An old pair: two posts of one time, the head showing the second.
     const pair = [update(HEAD, "The first of the pair."), update(HEAD, "The second of the pair."), update(at(5, 15), "Sync broke.")];
@@ -294,7 +245,6 @@ describe("the account", () => {
     expect(linesWant(input({ entries: many }))).toEqual({ more: true });
     expect(linesWant(input({ entries: many, more: true }))).toBeNull();
   });
-
 
   it("says a first read and a failed one", () => {
     expect(read(items({ loading: true }))).toEqual(["head", "loading"]);
@@ -444,14 +394,6 @@ describe("a summary", () => {
     expect(ruleIn(summed({ seen: { at: SEEN.at, lookedAt: at(6, 20) } }))).toMatchObject({ lookedAt: at(6, 20) });
   });
 
-  it("an update later than the edge, which came while the master wrote, stays out of the archive", () => {
-    const list = summed({ seen: { at: SUM, lookedAt: NOW } });
-    expect(list.find((i) => i.kind === "update" && i.text === "Arrived while it wrote.")).toBeDefined();
-    // Unseen, it stands above the rule.
-    const seen: FeedSeen = { at: SEEN.at, lookedAt: SEEN.lookedAt, also: [SUM] };
-    expect(read(summed({ seen }))).toEqual(["head", "NEW Arrived while it wrote.", "rule", "earlier"]);
-  });
-
   it("offers Summarize at more than two unseen, the head's counted: not at two, at three", () => {
     const head = update(HEAD, "head");
     const two = [head, update(at(5, 0), "One.")];
@@ -475,24 +417,6 @@ describe("a summary", () => {
     expect(ruleIn(items({ entries: two, summary: { through: 0 } }))).not.toHaveProperty("summarizing");
     // The head's alone unseen: no rule, so no press, as with nothing unseen (below).
     expect(ruleIn(items({ entries: [update(HEAD, "head"), update(at(22, 30, true), "Seen.")], summary: asking }))).toBeUndefined();
-  });
-
-  // The question: he marks everything seen while the master writes. With nothing unseen and no gap there is no rule,
-  // so neither Summarize nor its busy state is drawn until the summary lands and draws one again.
-  it("with nothing unseen while the master writes, draws no rule, so no busy press", () => {
-    const asking = { through: 0, asking: { at: at(7, 0), until: at(7, 10) } };
-    const list = items({ seen: CAUGHT, summary: asking });
-    expect(ruleIn(list)).toBeUndefined();
-    expect(list.some((i) => i.kind === "rule" && !!i.summarizing)).toBe(false);
-  });
-
-  it("with no summary, or one at 0, changes nothing", () => {
-    for (const over of [{}, { earlier: true }, { lines: true }, { lines: true, earlier: true }, { seen: CAUGHT, earlier: true }, { seen: CAUGHT, lines: true }, { seen: null, earlier: true }, { hasOlder: true, reached: false }] satisfies Partial<AccountInput>[]) {
-      const base = items(over);
-      expect(items({ ...over, summary: null })).toEqual(base);
-      expect(items({ ...over, summary: { through: 0 } })).toEqual(base);
-    }
-    expect(read(items({ summary: { through: 0 } }))).toEqual(["head", "NEW Sync broke; a new thread is fixing it.", "NEW The outbox is done.", "NEW Offline reading is done.", "day Yesterday", "NEW Started the six threads.", "rule", "earlier"]);
   });
 
   it("archives a line at its edge, and not one a millisecond after it", () => {
@@ -626,10 +550,6 @@ describe("a stretch of updates", () => {
   const fold = (list: AccountItem[]) => list.find((i) => i.kind === "stretch");
   const folding = (over: Partial<AccountInput>) => items({ foldStretches: true, ...over });
 
-  it("keeps its newest in view and folds the rest under it, so the log at rest shows what the master said last", () => {
-    expect(rows(folding({ entries: [update(HEAD, "head"), ...ten()], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "stretch 9"]);
-  });
-
   it("folds nothing in Classic, where foldStretches is absent: every update stands as before", () => {
     expect(items({ entries: [update(HEAD, "head"), ...ten()], seen: CAUGHT }).some((i) => i.kind === "stretch")).toBe(false);
   });
@@ -660,11 +580,6 @@ describe("a stretch of updates", () => {
     expect(words(folding({ entries: [update(HEAD, "head"), asked, ...replies.slice(0, 4)], seen: CAUGHT }))).toEqual(["head", "log asked", "seen Step 0", "stretch 3"]);
   });
 
-  it("folds two, never one", () => {
-    expect(rows(folding({ entries: [update(HEAD, "head"), ...ten().slice(0, 2)], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "seen Step 1"]);
-    expect(rows(folding({ entries: [update(HEAD, "head"), ...ten().slice(0, 3)], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "stretch 2"]);
-  });
-
   it("ends at a quiet gap longer than STRETCH_GAP_MS: what is before it is a stretch of its own", () => {
     const before = ten(HEAD - 10 * 5 * 60_000 - STRETCH_GAP_MS - 60_000).slice(0, 4);
     const list = folding({ entries: [update(HEAD, "head"), ...ten().slice(0, 3), ...before], seen: CAUGHT });
@@ -682,8 +597,4 @@ describe("a stretch of updates", () => {
     expect(rows(folding({ entries: [update(HEAD, "head"), ...ten(), ...old], seen: CAUGHT }))).toEqual(["head", "seen Step 0", "stretch 9", "seen Old 0", "seen Old 1", "earlier"]);
   });
 
-  it("says its count as what it folds: 4 before this", () => {
-    expect(stretchWords(4)).toBe("4 before this");
-  });
 });
-

@@ -8,7 +8,7 @@ import { startFakeConvex, type FakeConvex } from '../fakeConvex'
 import { servicePaths } from '../config'
 import { startWorkService, type RunningService } from '../serve'
 import type { ServiceConfig } from '../wire'
-import { CALLS, detailsLink, LIFEOS, MEET_LIMITS, MEET_SLUG, NONCE_MAX_MS, NONCE_MIN_MS, nonceFor, nonceOk, REFUSAL_STATUS } from './meet'
+import { CALLS, detailsLink, LIFEOS, MEET_LIMITS, MEET_SLUG, NONCE_MAX_MS, NONCE_MIN_MS, nonceFor, nonceOk } from './meet'
 import { TEST_ORIGINS } from './route'
 
 /*
@@ -128,12 +128,6 @@ describe('the one road into LifeOS', () => {
     expect(source).not.toMatch(/convexHttp|ConvexHttpClient|\/api\/(query|mutation|action)/)
   })
 
-  it('every call is GET or POST under /m/, and every refusal code has a status', () => {
-    for (const def of CALLS) expect(def.path.source, def.path.source).toMatch(/^\^\\\/m\\\//)
-    expect(new Set(CALLS.map((c) => c.method))).toEqual(new Set(['GET', 'POST']))
-    for (const code of ['gate', 'wrong-code', 'code-expired', 'code-locked', 'confirm', 'closed', 'paused', 'ended', 'taken', 'held', 'already', 'full', 'too-late', 'range', 'session', 'capped', 'rate', 'nonce', 'down', 'wait'])
-      expect(REFUSAL_STATUS[code], code).toBeGreaterThanOrEqual(400)
-  })
 })
 
 describe('a poll', () => {

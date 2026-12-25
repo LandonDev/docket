@@ -37,13 +37,6 @@ describe('held call words', () => {
     expect(unknownHeldLine('c9')).toBe('nothing held under "c9": its result was given, or it was cancelled')
   })
 
-  it('are whole words, never a double space, under 300 characters', () => {
-    for (const l of lines) {
-      expect(l).not.toContain('  ')
-      expect(l.length).toBeLessThan(300)
-      expect(l).toBe(l.trim())
-    }
-  })
 })
 
 describe('heldTimings', () => {

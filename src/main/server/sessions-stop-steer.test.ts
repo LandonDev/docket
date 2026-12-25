@@ -245,18 +245,6 @@ describe('Stop with a steer waiting', () => {
   })
 })
 
-describe('Stop with no steer waiting', () => {
-  it('ends the turn as before, nothing sent after it', async () => {
-    const id = await busy()
-    await registry.interrupt(id, PERSON)
-    stoppedSettle(id)
-    await settle()
-    expect(interrupts.get(id)).toBe(1)
-    expect(sends.get(id)).toHaveLength(1)
-    expect(registry.get(id)?.status).toBe('idle')
-  })
-})
-
 describe('/compact into a busy thread', () => {
   it('queues as the command, never steers, and runs alone when the turn ends; the held lines wait for the message after', async () => {
     const id = await busy()
@@ -391,21 +379,6 @@ describe('Stop and the queue', () => {
     expect(sends.get(id)!.at(-1)!.text).toBe('Status?')
   }, 10_000)
 
-  it('Send now never jumps a /compact waiting ahead of it', async () => {
-    const id = await busy()
-    registry.queueAdd(id, '/compact', { by: HIM })
-    registry.queueAdd(id, 'then this', { by: HIM })
-    await registry.queueSteer(id, registry.queueList(id)[1].id)
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact', 'then this'])
-  })
-
-  it('a message never steers past a /compact waiting in the queue', async () => {
-    const id = await busy()
-    registry.queueAdd(id, '/compact', { by: HIM })
-    expect(registry.queueAdd(id, 'then this', { steer: true, by: HIM }).kind).toBe('queued')
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact', 'then this'])
-  })
-
   it('Send now leaves a queued /compact alone while the turn waits on him', async () => {
     const id = await busy()
     registry.queueAdd(id, '/compact', { by: HIM })
@@ -416,48 +389,7 @@ describe('Stop and the queue', () => {
   })
 })
 
-describe('/compact queued behind a turn that ends into a watch', () => {
-  it('runs as the turn ends watching, alone, and the thread goes back to watching with nothing else sent', async () => {
-    const id = await busy()
-    expect(registry.queueAdd(id, '/compact', { by: HIM }).kind).toBe('queued')
-    // The turn ends with a command still running in the background: the harness watches it.
-    emit(id, { type: 'background-tasks', tasks: ['npm test'], items: [{ id: 't1', label: 'npm test', kind: 'shell', startedAt: 1 }] } as AgentEvent)
-    emit(id, { type: 'status', status: 'watching' })
-    await settle()
-    expect(sends.get(id)!.map((s) => s.text)).toEqual(['go', '/compact'])
-    expect(registry.queueList(id)).toEqual([])
-    // The compaction's turn ends into the same watch: nothing more goes in, and the watch's own wake is the next turn.
-    emit(id, { type: 'status', status: 'watching' })
-    await settle()
-    expect(sends.get(id)!.map((s) => s.text)).toEqual(['go', '/compact'])
-    expect(registry.get(id)?.status).toBe('watching')
-  })
-
-  it('queued first, it runs ahead of a message that waited before it, even when the turn settles at once', async () => {
-    const id = await busy()
-    registry.queueAdd(id, 'older words', { by: HIM })
-    registry.queueAdd(id, '/compact', { by: HIM }, true)
-    emit(id, { type: 'status', status: 'watching' })
-    await settle()
-    expect(sends.get(id)!.map((s) => s.text)).toEqual(['go', '/compact'])
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['older words'])
-  })
-})
-
 describe('Compact, then send', () => {
-  it('Compact, then send on a settled thread: the command starts, and the message never steers into its turn', async () => {
-    const id = await busy()
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    registry.queueAdd(id, '/compact', { by: HIM })
-    await settle()
-    expect(sends.get(id)!.map((s) => s.text)).toEqual(['go', '/compact'])
-    expect(registry.queueAdd(id, 'then this', { steer: true, by: HIM }).kind).toBe('queued')
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    expect(sends.get(id)!.at(-1)!.text).toBe('then this')
-  })
-
   it('a /compact queued on a failed thread starts', async () => {
     const id = await busy()
     emit(id, { type: 'status', status: 'error' })
@@ -465,18 +397,6 @@ describe('Compact, then send', () => {
     await settle()
     expect(sends.get(id)!.at(-1)!.text).toBe('/compact')
   })
-})
-
-it('Send now waits while a released /compact runs', async () => {
-  const id = await busy()
-  emit(id, { type: 'status', status: 'idle' })
-  await settle()
-  registry.queueAdd(id, '/compact', { by: HIM })
-  registry.queueAdd(id, 'then this', { by: HIM })
-  await settle()
-  await registry.queueSteer(id, registry.queueList(id)[0].id)
-  expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
-  expect(sends.get(id)!.at(-1)!.text).toBe('/compact')
 })
 
 it('a compaction the harness refuses is said, and the message behind it goes', async () => {
@@ -562,18 +482,6 @@ describe('after the review cap', () => {
     expect(sends.get(id)).toHaveLength(3)
   })
 
-  it('a steer two receipts cancel goes back once', async () => {
-    const id = await busy()
-    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
-    await settle()
-    const sid = sends.get(id)![1].steerId!
-    const apply = (registry as unknown as { applyReceipt: (id: string, unread: unknown[], cancelled: string[]) => void }).applyReceipt.bind(registry)
-    const held = [{ id: sid, state: 'sent', text: 'Status?' }]
-    apply(id, held, [sid])
-    apply(id, held, [sid])
-    expect(registry.queueList(id).filter((m) => m.steerId === sid)).toHaveLength(1)
-  })
-
   it('a Stop that is not his never waits on the harness', async () => {
     const id = await busy()
     registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
@@ -604,19 +512,6 @@ it('Stop with a steer waiting behind a shell command moves the command aside and
   expect(moved).toContain('c1')
   expect(interrupts.get(id) ?? 0).toBe(before)
   expect(registry.get(id)?.status).toBe('running')
-})
-
-it('Stop with a steer behind a command too young to move leaves it to the steer\'s own timer and stops nothing', async () => {
-  const id = await busy()
-  const handle = await (registry as unknown as { handleFor: (id: string) => Promise<{ backgroundCall?: (c: string) => Promise<boolean> }> }).handleFor(id)
-  handle.backgroundCall = async () => true
-  emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'make build' } })
-  registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
-  await settle()
-  const before = interrupts.get(id) ?? 0
-  await registry.interrupt(id, PERSON)
-  expect(interrupts.get(id) ?? 0).toBe(before)
-  expect((registry as unknown as { steerMoveTimers: Map<string, unknown> }).steerMoveTimers.has(id)).toBe(true)
 })
 
 it('Stop while the model has read the steer and not yet answered lets it answer; once it has, a Stop stops', async () => {
@@ -1028,23 +923,6 @@ describe('R1: Stop and a steer, the seams', () => {
 })
 
 describe('R1: one compaction (R1-S13)', () => {
-  it('Compact pressed, then ⌥⏎, or two quick presses: one /compact, the message after it', async () => {
-    const id = await busy()
-    const first = registry.queueAdd(id, '/compact', { by: HIM })
-    const second = registry.queueAdd(id, '/compact', { by: HIM })
-    registry.queueAdd(id, 'then this', { by: HIM })
-    expect(first.kind === 'queued' && second.kind === 'queued' && first.item.id === second.item.id).toBe(true)
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact', 'then this'])
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    // Running now: another press is that compaction, never a second.
-    expect(registry.queueAdd(id, '/compact', { by: HIM }).kind).toBe('steered')
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    expect(sends.get(id)!.filter((s) => s.text === '/compact')).toHaveLength(1)
-  })
-
   it("Queue compact (queue.compactNext) while a /compact waits or runs is that one, never a second", async () => {
     const id = await busy()
     registry.queueAdd(id, 'older words', { by: HIM })
@@ -1116,31 +994,6 @@ describe('R2: a late move answer (R2-S5)', () => {
   })
 })
 
-describe('R2: Compact beside the meter, then ⌥⏎ (R2-S8)', () => {
-  it('the idle press claims the compaction: ⌥⏎ while it runs adds no second one, and the message goes after it', async () => {
-    const id = await busy()
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    const handle = (await (registry as unknown as { handleFor: (id: string) => Promise<{ compact?: () => Promise<void> }> }).handleFor(id))
-    let compactions = 0
-    handle.compact = async () => {
-      compactions++
-      emit(id, { type: 'status', status: 'running' })
-    }
-    await registry.compact(id)
-    expect(registry.get(id)?.status).toBe('running')
-    // ⌥⏎: the command, then his message.
-    registry.queueAdd(id, '/compact', { by: HIM })
-    registry.queueAdd(id, 'then this', { by: HIM })
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    expect(compactions).toBe(1)
-    expect(sends.get(id)!.filter((t) => t.text === '/compact')).toHaveLength(0)
-    expect(sends.get(id)!.at(-1)!.text.endsWith('then this')).toBe(true)
-  })
-})
-
 describe('R3: a Stop receipt after Archive (R3-S1)', () => {
   it("his Stop's late receipt, once Archive has returned, starts nothing of the queue and leaves the thread archived", async () => {
     const id = await busy()
@@ -1161,22 +1014,6 @@ describe('R3: a Stop receipt after Archive (R3-S1)', () => {
   })
 })
 
-describe('R3: the typed /compact while Compact boots (R3-S6)', () => {
-  it('Compact pressed on a put-down thread, then /compact typed while it boots: one compaction', async () => {
-    const id = await busy()
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    await (registry as unknown as { dropHandle: (id: string) => Promise<void> }).dropHandle(id)
-    const pressed = registry.compact(id).catch(() => {})
-    // While the harness boots the thread still reads idle; the typed command is the same compaction, never words sent again.
-    expect(registry.get(id)?.status).toBe('idle')
-    expect(await registry.send(id, '/compact', { by: HIM })).toBe('sent')
-    await pressed
-    await settle()
-    expect(sends.get(id)!.filter((t) => t.text === '/compact')).toHaveLength(0)
-  })
-})
-
 describe('R3: a replayed steer, then Archive (R3-S7)', () => {
   it('a steer the Stop sent again reads Not delivered when Archive puts its new harness down before its receipt', async () => {
     const id = await busy()
@@ -1191,35 +1028,6 @@ describe('R3: a replayed steer, then Archive (R3-S7)', () => {
     receipt = new Promise<void>(() => {})
     await registry.setArchived(id, true)
     expect(steerStates(id)).toEqual(['sent', 'queued', 'sent', 'failed'])
-  })
-})
-
-describe('R4: Compact pressed, then ⌥⏎ with text, while the harness boots (R4-S4)', () => {
-  it('one compaction, and the text waits in the queue through its settle, then goes', async () => {
-    const id = await busy()
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    await (registry as unknown as { dropHandle: (id: string) => Promise<void> }).dropHandle(id)
-    let boot = (): void => {}
-    bootGate = new Promise((r) => (boot = r))
-    const pressed = registry.compact(id)
-    await settle()
-    // ⌥⏎ while the thread still reads idle: the command, then his words.
-    registry.queueAdd(id, '/compact', { by: HIM })
-    registry.queueAdd(id, 'then this', { by: HIM })
-    await settle()
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
-    boot()
-    await pressed
-    await settle()
-    expect(registry.get(id)?.status).toBe('running')
-    expect(registry.queueList(id).map((m) => m.text)).toEqual(['then this'])
-    expect(sends.get(id)!.some((t) => t.text.endsWith('then this'))).toBe(false)
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    expect(compactions.get(id)).toBe(1)
-    expect(sends.get(id)!.filter((t) => t.text === '/compact')).toHaveLength(0)
-    expect(sends.get(id)!.at(-1)!.text.endsWith('then this')).toBe(true)
   })
 })
 

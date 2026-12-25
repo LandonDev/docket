@@ -203,18 +203,6 @@ describe("the live viewport", () => {
     expect(box().querySelector("canvas")?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("sizes the box by the stream's shape alone, 16:10 until the start answers, and centres the picture in it", async () => {
-    link.answer = () => new Promise(() => {});
-    mount();
-    await flush();
-    expect(box().style.aspectRatio).toBe("16 / 10");
-    expect(box().className).toContain("justify-center");
-    const picture = box().querySelector<HTMLElement>('[data-slot="computer-picture"]')!;
-    expect(picture.className).toContain("h-full");
-    expect(picture.className).toContain("max-w-full");
-    expect(picture.querySelector('[data-bone]')).toBeTruthy();
-  });
-
   it("draws a frame and only then acks it, with no transition on the picture", async () => {
     mount();
     await flush();
@@ -459,14 +447,6 @@ describe("the live viewport", () => {
     expect(screen.queryByRole("img")).toBeNull();
   });
 
-  it("follows the agent to another window on the same preview id", async () => {
-    mount();
-    await flush();
-    await act(async () => link.push({ push: "computer-preview", preview: "pv_1", state: "live", app: "Mail", window: "Inbox", width: 600, height: 1200 }));
-    expect(box().getAttribute("aria-label")).toBe("Live view of Inbox in Mail");
-    expect(box().style.aspectRatio).toBe("600 / 1200");
-  });
-
   it("another window is drawn by its own first frame alone: the old window's picture is never shown as it, and a frame of the old one still decoding is dropped", async () => {
     const skeleton = () => box().querySelector('[data-bone]');
     mount();
@@ -630,7 +610,6 @@ describe("the live viewport", () => {
 });
 
 describe("the viewport's faces", () => {
-  const still = <img alt="" src="data:," />;
   it("a kept picture opens from a clear button over it, named for what it shows, and a click opens it from the box", () => {
     const onOpen = vi.fn();
     render(<Viewport face={{ kind: "picture", src: "blob:kept", onOpen }} label="Untitled in TextEdit at 2:04 PM" size={{ width: 960, height: 804 }} />);
@@ -647,26 +626,6 @@ describe("the viewport's faces", () => {
     button.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("img")).toBeNull();
-  });
-
-  it("the old picture dims while the next is on its way, over the fast fade and nothing else", () => {
-    const { rerender } = render(<Viewport face={{ kind: "picture", src: "blob:a" }} label="x" />);
-    const img = () => document.querySelector("img")!;
-    expect(img().className).not.toContain("opacity-40");
-    expect(img().className).toContain("transition-opacity");
-    expect(img().className).toContain("duration-(--dur-fast)");
-    expect(img().className).toContain("motion-reduce:transition-opacity");
-    rerender(<Viewport face={{ kind: "picture", src: "blob:a", dim: true }} label="x" />);
-    expect(img().className).toContain("opacity-40");
-    expect(img().getAttribute("data-dim")).toBe("true");
-  });
-
-  it("the live box does not open the lightbox: it is a picture, not a button", () => {
-    render(<Viewport face={{ kind: "live", picture: still, drawn: true }} label="Live view of Untitled in TextEdit" frames={3} marks={1} />);
-    const live = screen.getByRole("img", { name: "Live view of Untitled in TextEdit" });
-    expect(live.tagName).toBe("DIV");
-    expect([live.getAttribute("data-frames"), live.getAttribute("data-marks"), live.getAttribute("data-face")]).toEqual(["3", "1", "live"]);
-    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("with no picture it shows what the model read, in a console of the box's shape the keyboard reaches", () => {

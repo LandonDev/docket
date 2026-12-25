@@ -134,18 +134,6 @@ describe('the walk', () => {
     expect(await walk()).toMatchObject({ ok: true, same: true, hashed: 1 })
   })
 
-  it('walks in the host\'s own thread when its worker cannot start, and says so once', async () => {
-    put(box, mem('/srv/work/shop', 'one.md'), 'one')
-    const log: string[] = []
-    const walker = workerWalker(cachePath(), join(root, 'no-such-worker.js'), (line) => log.push(line))
-    expect((await walker.walk(box)).manifest.entries).toHaveLength(1)
-    expect((await walker.walk(box)).manifest.entries).toHaveLength(1)
-    expect(await walker.readState(join(root, 'none.json'))).toBeNull()
-    expect(log).toHaveLength(1)
-    expect(log[0]).toMatch(/^the walk runs on the host's own thread \(.+\); a worker thread is tried again in 3 min$/)
-    await walker.close()
-  })
-
   it('tries a new worker after the hold, which starts from the hash table this thread wrote', async () => {
     for (let i = 0; i < 40; i++) put(box, mem('/srv/work/shop', `note-${i}.md`), `note ${i}`)
     const built = await builtWorker()

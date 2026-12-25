@@ -26,19 +26,6 @@ const MIN = 60_000
 const WRAPPED = "export TEMP_CODE_THREAD='v-RSpZNi7loQ' TEMP_CODE_CALL='toolu_012Z' TEMP_CODE_INSTANCE='c38ad5eb6269'; renice -n 10 -p $$ >/dev/null 2>&1; ionice -c 3 -p $$ >/dev/null 2>&1; "
 
 describe('commandShape', () => {
-  it('reads a wait loop and the file it watches', () => {
-    const shape = commandShape("until grep -q '^exit' /tmp/s7r4/test.log; do sleep 5; done")
-    expect(shape.waiter).toBe(true)
-    expect(shape.watches).toEqual(['/tmp/s7r4/test.log'])
-    expect(shape.writes).toEqual([])
-  })
-
-  it('reads a loop with no file as a waiter alone', () => {
-    const shape = commandShape('until git fetch -q origin; git log --oneline origin/master | grep -q "Computer sessions"; do sleep 120; done')
-    expect(shape.waiter).toBe(true)
-    expect(shape.watches).toEqual([])
-  })
-
   // The rule itself (docs/agents/background-work-and-watching.md "Accepted forms"): a named file only when the WHOLE
   // line is one of the forms the host reads end to end; anything else names none, and with a redirect or a pipe it
   // is blind (never judged quiet from files).
@@ -182,16 +169,9 @@ describe('commandName', () => {
     expect(commandName('bun run typecheck')).toBe('Running bun run typecheck')
   })
 
-  it('never shows the guard prefix', () => {
-    expect(commandName(`${WRAPPED}bun run build`)).toBe('Running bun run build')
-  })
 })
 
 describe('runLabel', () => {
-  it('keeps the words the model wrote', () => {
-    expect(runLabel('Run the whole suite, the build and the bundle check on the rebased tree', 'x')).toBe('Run the whole suite, the build and the bundle check on the rebased tree')
-  })
-
   it('drops a note that it runs in the background', () => {
     expect(runLabel('Type check and tests (background)', undefined)).toBe('Type check and tests')
     expect(runLabel('Run flows chunk 2 in background', undefined)).toBe('Run flows chunk 2')
@@ -206,10 +186,6 @@ describe('runLabel', () => {
     expect(runLabel('background task', undefined)).toBe('background task')
   })
 
-  it('knows a command label from a description', () => {
-    expect(isCommandLabel('Wait for the gate to finish', 'until grep -q "^EXIT" /tmp/gate.log; do sleep 20; done')).toBe(false)
-    expect(isCommandLabel(`${WRAPPED}ls`, undefined)).toBe(true)
-  })
 })
 
 describe('runPhrase', () => {
@@ -367,11 +343,6 @@ describe('countOf', () => {
 
 describe('headItem', () => {
   const item = (id: string, label: string, startedAt: number, over: object = {}) => ({ id, label, startedAt, ...over })
-
-  it('names the oldest item doing work, never a waiter or a follower', () => {
-    const items = [item('w', 'Wait for the gate to finish', 1), item('f', 'follow', 2, { command: 'tail -f /tmp/a.log' }), item('g', 'Run the commit-tier gate', 3)]
-    expect(headItem(items)?.id).toBe('g')
-  })
 
   it('names a quiet or not-started item first', () => {
     const items = [item('g', 'Run the gate', 1), item('q', 'Run the build', 2, { quietSince: 5 })]

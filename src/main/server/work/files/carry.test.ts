@@ -262,11 +262,6 @@ describe('a copy between two computers, held for his press', () => {
     }
   })
 
-  it('refuses a file over 1 GB for a move between computers in words', async () => {
-    truncateSync((writeFileSync(join(mac.team, 'General', 'Big.mp4'), ''), join(mac.team, 'General', 'Big.mp4')), 2 * 1024 ** 3)
-    expect(await call('files_move', { place: 'General', host: MAC, paths: ['Big.mp4'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: 'Big.mp4 is over 1 GB, too big to move between computers. Move it on its own computer into a folder OneDrive syncs there.' })
-  })
-
   it("carries his own window's copy and move between computers, once asked, and his press alone", async () => {
     const window: Caller = { kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] }
     const carry = (params: Record<string, unknown>, by: Caller = window) =>

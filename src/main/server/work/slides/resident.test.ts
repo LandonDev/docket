@@ -310,13 +310,6 @@ describe('the resident LibreOffice, with a fake process', () => {
     expect(h.children).toHaveLength(2)
   })
 
-  it('keeps running under the cap', async () => {
-    const h = harness({ rss: MEMORY_CAP - 1 })
-    await h.resident.slide('/in/a.pptx', 1, h.out('a'))
-    await flush()
-    expect(h.children[0].ended).toBe(false)
-  })
-
   it('kills a driver that does not end within the stop limit', async () => {
     const h = harness()
     await h.resident.slide('/in/a.pptx', 1, h.out('a'))

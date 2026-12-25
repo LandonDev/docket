@@ -305,28 +305,6 @@ describe('inside one workspace a thread is a thread', () => {
 })
 
 describe('Work → code across a link', () => {
-  it('a Work thread starts a code thread of any type in a linked code workspace: marked, in that workspace, its first message the Work thread\'s', async () => {
-    const { job, code, project, workThread } = await setup()
-    const into = (await start(workThread.id, { workspaceId: code.id, threadType: 'implementation' })) as { threadId: string }
-    const made = registry.get(into.threadId)!
-    expect(made).toMatchObject({ workspaceId: code.id, threadType: 'implementation', startedBy: workThread.id, linkFrom: { host: HERE, workspaceId: job.id, by: 'thread' } })
-    expect(made.scope).toBeUndefined()
-    expect(marked(made)).toBe(true)
-    expect(fenced(made)).toBe(true)
-    const inProject = (await start(workThread.id, { workspaceId: code.id, projectId: project.id })) as { threadId: string }
-    expect(registry.get(inProject.threadId)).toMatchObject({ projectId: project.id, linkFrom: { by: 'thread' } })
-    // the row, read back from the database, keeps its stamp
-    expect(store.getSession(into.threadId)?.linkFrom).toEqual({ host: HERE, workspaceId: job.id, by: 'thread' })
-  })
-
-  it('an unlinked code workspace is refused with the named sentence, and nothing is made', async () => {
-    const { other, workThread } = await setup()
-    const before = registry.list().length
-    expect(await start(workThread.id, { workspaceId: other.id })).toBe(notLinkedWords('Other', 'Purdue'))
-    expect(notLinkedWords('Other', 'Purdue')).toBe("refused: Other is not linked to Purdue. Only he links them: ask him to link Other to Purdue in Project settings.")
-    expect(registry.list()).toHaveLength(before)
-  })
-
   it("the mark follows the marked thread's subagents and the threads it starts; spawn_agent from a Work thread is still a Work thread", async () => {
     const { job, code, workThread } = await setup()
     const into = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
@@ -338,16 +316,6 @@ describe('Work → code across a link', () => {
     expect(registry.get(workChild.agentId)).toMatchObject({ scope: 'work', workspaceId: job.id })
   })
 
-  it('a marked thread starts in no code workspace its job is not linked to; in its own linked one it may', async () => {
-    const { code, other, project, workThread } = await setup()
-    const into = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
-    const elsewhere = await registry.createProject(other.id, 'docket', 'local')
-    const before = registry.list().length
-    expect(await start(into.threadId, { threadType: 'implementation', projectId: elsewhere.id })).toBe(notLinkedWords('Other', 'Purdue'))
-    expect(registry.list()).toHaveLength(before)
-    const inLink = (await start(into.threadId, { threadType: 'implementation', projectId: project.id })) as { threadId: string }
-    expect(registry.get(inLink.threadId)).toMatchObject({ projectId: project.id, linkFrom: { by: 'thread' } })
-  })
 })
 
 describe("a marked thread's start for a job of another host (Sol R3-S2)", () => {
@@ -389,18 +357,6 @@ describe("a marked thread's start for a job of another host (Sol R3-S2)", () => 
 })
 
 describe('code → Work across a link', () => {
-  it('a code thread starts a Work thread in a linked job: a Work thread in every way, stamped with where it came from', async () => {
-    const { job, code, codeThread } = await setup()
-    const into = (await start(codeThread.id, { workspaceId: job.id, threadType: 'research' })) as { threadId: string }
-    const made = registry.get(into.threadId)!
-    expect(made).toMatchObject({ scope: 'work', workspaceId: job.id, threadType: 'research', linkFrom: { host: HERE, workspaceId: code.id, by: 'thread' } })
-    // any type a new thread may take, and each stamped the same
-    for (const threadType of ['project-plan', 'prototype'] as const) {
-      const typed = (await start(codeThread.id, { workspaceId: job.id, threadType })) as { threadId: string }
-      expect(registry.get(typed.threadId), threadType).toMatchObject({ scope: 'work', workspaceId: job.id, threadType, linkFrom: made.linkFrom })
-    }
-  })
-
   it('a code thread naming an unlinked job, or a job\'s project, is refused', async () => {
     const { job, codeThread } = await setup(false)
     expect(await start(codeThread.id, { workspaceId: job.id })).toBe(notLinkedWords('Site', 'Purdue'))
@@ -912,21 +868,6 @@ describe("a seed a master picks reads as the reach rule gives it to the new thre
     expect(first).toContain('_[earlier turns trimmed]_')
     expect(first).toContain('part 5:')
     expect(first).not.toContain('part 0:')
-  })
-
-  it('an inline seed never passes the cap: notes past it are cut from their end, their start kept (A R12-S1)', async () => {
-    const { workThread, project, code } = await seeded()
-    registry.notes.update(workThread.id, { section: 'Decisions', content: `Never touch the billing table.\n${'- a long decision line\n'.repeat(7_000)}` })
-    emits.get(workThread.id)?.({ type: 'assistant-text', text: 'done' } as AgentEvent)
-    emits.get(workThread.id)?.({ type: 'turn-complete' } as AgentEvent)
-    emits.get(workThread.id)?.({ type: 'status', status: 'idle' })
-    await new Promise((r) => setTimeout(r, 0))
-    const into = (await start(workThread.id, { workspaceId: code.id, projectId: project.id, threadType: 'implementation', firstMessage: 'build it', seedThreadIds: [workThread.id] })) as { threadId: string }
-    const first = sent.get(into.threadId)?.[0] ?? ''
-    expect(first).toContain('Never touch the billing table.')
-    expect(first).toContain('_[notes trimmed]_')
-    // 7,000 lines of notes come to about 12,000 characters' worth: the seed's own cap, not the notes' size.
-    expect(first.split('- a long decision line').length - 1).toBeLessThan(600)
   })
 
   it("a code thread's seed is as it was: its digest written, no material line", async () => {

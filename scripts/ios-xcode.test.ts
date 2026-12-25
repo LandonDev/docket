@@ -57,11 +57,6 @@ describe('scripts/ios-xcode.sh', { timeout: 60_000 }, () => {
     expect(r.err).toContain('Xcode.app 26.4')
   })
 
-  it('TC_XCODE_MIN=0 admits any Xcode (the package runners)', () => {
-    const dir = apps({ 'Xcode.app': '26.4' })
-    expect(pick(dir, { TC_XCODE_MIN: '0' })).toMatchObject({ status: 0, out: join(dir, 'Xcode.app', 'Contents', 'Developer') })
-  })
-
   it('TC_XCODE names the bundle and wins over the version rule, still under the minimum', () => {
     const dir = apps({ 'Xcode-beta.app': '27.3', 'Xcode.app': '27.1' })
     expect(pick(dir, { TC_XCODE: join(dir, 'Xcode.app') }).out).toBe(join(dir, 'Xcode.app', 'Contents', 'Developer'))

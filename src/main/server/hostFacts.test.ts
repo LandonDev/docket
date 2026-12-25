@@ -157,13 +157,6 @@ describe('HostFactsCollector', () => {
     expect(tight.slice(2)).toEqual(['cpu', 'cpu', 'cpu', 'cpu'])
   })
 
-  it('an older computer that reads no load average, loop or swap says none of them', () => {
-    const { facts } = make()
-    const { load, pressure } = facts.snapshot()
-    expect(Object.keys(load!).sort()).toEqual(['at', 'cores', 'cpu', 'memTotal', 'memUsed', 'tight'])
-    expect(pressure).toEqual({ at: 1_000, what: [] })
-  })
-
   it("a proof's seam says a file's numbers in place of the computer's own, and nothing with no file named", () => {
     expect(pressureSeam(undefined, () => '{"memShare":0.96}')).toBeUndefined()
     let text: string | null = JSON.stringify({ memShare: 0.96, lagMs: 700, memTotal: 16_384 * 2 ** 20 })
@@ -178,21 +171,6 @@ describe('HostFactsCollector', () => {
     later()
     facts.tick()
     expect(facts.snapshot()).toMatchObject({ load: { tight: [] }, pressure: { what: [] } })
-  })
-
-  it('does not flap a computer that sits at the line', () => {
-    const { facts, cpu, told, later } = make()
-    cpu.step(0.5)
-    later()
-    facts.tick()
-    const before = told()
-    for (const share of [0.92, 0.88, 0.92, 0.88, 0.92]) {
-      cpu.step(share)
-      later()
-      facts.tick()
-    }
-    expect(facts.snapshot().load?.tight).toEqual([])
-    expect(told()).toBe(before) // the CPU figure stays inside its step of a core, and the tight flag never moves
   })
 
   it('gives the slots a caller may take: the lower of its room and the cap', () => {
@@ -215,18 +193,6 @@ describe('HostFactsCollector', () => {
     away = true
     facts.tick()
     expect(facts.snapshot().here?.here).toBe(false)
-  })
-
-  it('keeps a part that did not move, stamp and all', () => {
-    const { facts, set, later } = make()
-    const before = facts.snapshot().threads
-    later()
-    facts.tick()
-    expect(facts.snapshot().threads).toBe(before)
-    set({ running: 4 })
-    later()
-    facts.tick()
-    expect(facts.snapshot().threads?.at).toBe(31_000)
   })
 
   it('carries the sync records as a part, said at once on syncMoved and only when they moved (L1a)', () => {

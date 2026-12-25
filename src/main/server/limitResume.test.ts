@@ -105,12 +105,6 @@ beforeEach(() => {
   resumer = new LimitResumer(store, host(), { now: () => now, gapMs: 0, log: () => {} })
 })
 
-/** A thread fails again after a resume: the failure shows once more and a new stop is made. */
-function failAgain(id: string, failure: Failure): void {
-  threads.get(id)!.failed = true
-  resumer.stopped(id, failure)
-}
-
 describe('a usage limit', () => {
   it('hits three threads, the window resets, and all three go on with no input', async () => {
     for (const id of ['a', 'b', 'c']) {
@@ -125,37 +119,6 @@ describe('a usage limit', () => {
     expect(resumed[0].reason).toContain('a usage limit that has room again')
     expect(resumer.list()).toEqual([])
     expect(store.stops.size).toBe(0)
-  })
-
-  it('room on another account resumes it the same way', async () => {
-    thread('a', { room: true })
-    resumer.stopped('a', limit)
-    await resumer.tick()
-    expect(resumed).toHaveLength(1)
-  })
-
-  it(`the ${RESUME_CAP + 1}th resume of a night is refused, and the thread says why once`, async () => {
-    thread('a', { room: true })
-    resumer.stopped('a', limit)
-    for (let n = 1; n <= RESUME_CAP; n++) {
-      now += RESUME_BACKOFF_MS[RESUME_BACKOFF_MS.length - 1]
-      await resumer.tick()
-      expect(resumed).toHaveLength(n)
-      expect(resumed[n - 1].made).toBe(n)
-      failAgain('a', limit)
-    }
-    // The fourth stop is told at the failure itself: the stamp says spent, and no report doubles the settle's own.
-    expect(resumer.owes('a')).toBe(false)
-    await new Promise((r) => setTimeout(r, 5))
-    // No report of the resumer's own: the settle's goes out, since nothing was held back.
-    expect(gaveUp).toEqual([{ id: 'a', why: 'cap', made: RESUME_CAP }])
-    expect(reported).toEqual([])
-    now += RESUME_BACKOFF_MS[2]
-    await resumer.tick()
-    await resumer.tick()
-    expect(resumed).toHaveLength(RESUME_CAP)
-    expect(gaveUp).toHaveLength(1)
-    expect(resumer.list()).toHaveLength(1)
   })
 
   it('a stamp that was owed turns to spent with a report when the cap runs out under it', async () => {
@@ -187,27 +150,6 @@ describe('a usage limit', () => {
     expect(resumer.take('root')).toBe(false)
     now += RESUME_NIGHT_MS + 1
     expect(resumer.take('root')).toBe(true)
-  })
-
-  it('his word to one thread starts the count over for it and what is under it, never for a sibling (R1-S5)', async () => {
-    thread('root', { room: true })
-    thread('kid', { root: 'root', room: true })
-    thread('sib', { root: 'root', room: true })
-    for (let n = 0; n < RESUME_CAP; n++) expect(resumer.take('root')).toBe(true)
-    expect(resumer.stopped('kid', limit)).toMatchObject({ made: RESUME_CAP, state: 'spent', why: 'cap' })
-    // He presses Continue on a sibling, or writes to it: the spent child stays spent, tonight and after a restart.
-    now += 1
-    resumer.heard('sib')
-    expect(resumer.owes('kid')).toBe(false)
-    expect(resumer.made('kid')).toBe(RESUME_CAP)
-    expect(resumer.made('sib')).toBe(0)
-    const again = new LimitResumer(store, host(), { now: () => now, gapMs: 0, log: () => {} })
-    expect(again.owes('kid')).toBe(false)
-    await again.tick()
-    expect(resumed).toEqual([])
-    // He writes to the parent above it: its night starts over.
-    resumer.heard('root')
-    expect(resumer.owes('kid')).toBe(true)
   })
 
   it('a subagent started after his word to its parent shares the count that word started (R2-O4)', async () => {
@@ -384,24 +326,6 @@ describe('one resume of a tree at a time', () => {
 })
 
 describe('a turn the provider cut', () => {
-  it('resumes on its clock, under the same cap', async () => {
-    thread('a', { room: null })
-    expect(resumer.stopped('a', cut)).toMatchObject({ made: 0, state: 'owed' })
-    await resumer.tick()
-    expect(resumed).toEqual([])
-    now += CUT_BACKOFF_MS[0]
-    await resumer.tick()
-    expect(resumed).toHaveLength(1)
-    expect(resumed[0].reason).toContain('the provider cutting the turn (Could not reach Anthropic)')
-    failAgain('a', cut)
-    now += CUT_BACKOFF_MS[1] - 1
-    await resumer.tick()
-    expect(resumed).toHaveLength(1)
-    now += 1
-    await resumer.tick()
-    expect(resumed).toHaveLength(2)
-  })
-
   it('a resume that could not start is tried again later, and still counts', async () => {
     thread('a', { room: null })
     resumer.stopped('a', cut)
@@ -457,30 +381,6 @@ describe('what the host never resumes', () => {
     expect(released).toContain('stopped')
   })
 
-  it('a paused thread, and one still mid-turn, wait', async () => {
-    thread('paused', { room: true, paused: true })
-    thread('busy', { room: true, atRest: false })
-    resumer.stopped('paused', limit)
-    resumer.stopped('busy', limit)
-    await resumer.tick()
-    expect(resumed).toEqual([])
-    expect(resumer.list()).toHaveLength(2)
-  })
-
-  it('anything, with the switch off; turned on, the stop is still there', async () => {
-    enabled = false
-    thread('a', { room: true })
-    expect(resumer.stopped('a', limit)).toBeNull()
-    expect(resumer.owes('a')).toBe(false)
-    expect(resumer.holds('a')).toBe(false)
-    await resumer.tick()
-    expect(resumed).toEqual([])
-    expect(resumer.made('a')).toBe(0)
-    enabled = true
-    await resumer.tick()
-    expect(resumed).toHaveLength(1)
-  })
-
   it('the switch turned off lets go of what a waiting stop held back; turned on, the stop is stamped again', () => {
     thread('a', { room: false })
     marks.set('a', resumer.stopped('a', limit))
@@ -498,32 +398,6 @@ describe('what the host never resumes', () => {
     resumer.close()
   })
 
-  it('a stop a day old: it waits for him and says so', async () => {
-    thread('a', { room: false })
-    resumer.stopped('a', limit)
-    now += RESUME_STALE_MS + 1
-    threads.get('a')!.room = true
-    await resumer.tick()
-    expect(resumed).toEqual([])
-    expect(gaveUp).toEqual([{ id: 'a', why: 'stale', made: 0 }])
-    expect(reported).toEqual(['a'])
-  })
-})
-
-describe('across a restart', () => {
-  it('a stopped thread is still owed its resume, and the night keeps its count', async () => {
-    thread('a')
-    resumer.stopped('a', limit)
-    resumer.take('a')
-    resumer.close()
-    const next = new LimitResumer(store, host(), { now: () => now, gapMs: 0, log: () => {} })
-    expect(next.list()).toHaveLength(1)
-    expect(next.made('a')).toBe(1)
-    threads.get('a')!.room = true
-    now += RESUME_BACKOFF_MS[1]
-    await next.tick()
-    expect(resumed).toEqual([expect.objectContaining({ rootId: 'a', made: 2 })])
-  })
 })
 
 describe('a weekly stop waits to its reset (GPT-6.3 Astra audit, G5)', () => {

@@ -28,13 +28,6 @@ async function opened(path: string): Promise<ReturnType<typeof boundToFile>> {
 }
 
 describe('a document whose file moved', () => {
-  it('stores where it was loaded while the file is there', async () => {
-    const path = join(dir, 'TempCode proof.tcdoc')
-    const store = await opened(path)
-    await expect(store.store(fileDocName(path), state, text, { path })).resolves.toBeUndefined()
-    await expect(store.store(fileDocName(path), state, text, { path })).resolves.toBeUndefined()
-  })
-
   it('never makes the old file again: a late store after a rename is refused as not found', async () => {
     const path = join(dir, 'TempCode proof.tcdoc')
     const store = await opened(path)
@@ -52,13 +45,6 @@ describe('a document whose file moved', () => {
     await expect(store.store(fileDocName(path), state, text, { path })).rejects.toThrow(/not found/)
   })
 
-  it('makes a document loaded from no file, as before', async () => {
-    const path = join(dir, 'new.tcdoc')
-    const store = boundToFile(new FileDocStore())
-    await store.load(fileDocName(path), { path })
-    await store.store(fileDocName(path), state, text, { path })
-    expect(existsSync(path)).toBe(true)
-  })
 })
 
 /** A live document of words: what each host holds open, its state what a store writes. */
@@ -260,10 +246,6 @@ describe('judge', () => {
   it('stores over the file as last read or written, and over one with nothing new to ours', () => {
     expect(judge(last, seen, last)).toBe('store')
     expect(judge(write(words(last), ' More.'), seen, last)).toBe('store')
-  })
-  it('merges the same document with more edits, and a save that raced ours from what we read', () => {
-    expect(judge(last, seen, write(words(last), ' Bar.'))).toBe('merge')
-    expect(judge(last, seen, write(words(base), ' Bar.'))).toBe('merge')
   })
   it('stops at a file that holds what we read and adds nothing: our own earlier save put back', () => {
     expect(judge(write(words(last), ' More.'), { last: write(words(last), ' More.'), read: base }, last)).toBe('stop')

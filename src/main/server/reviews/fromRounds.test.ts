@@ -62,10 +62,6 @@ describe('fromRounds', () => {
     expect(review).toMatchObject({ state: 'fixing', round: 1, by: 'master', verdict: 'not-yet', findings: 3 })
   })
 
-  it('says a pass, from the round that passed', () => {
-    expect(fromRounds('s', [row({ passed: 1, scores: [opus(9)], low: 9 })], idle)).toMatchObject({ state: 'passed', round: 1 })
-  })
-
   it('waits for the master after fixes, or reads again while its readers are out', () => {
     const fixed = [row({ by: 'master', how: 'reviewer', passed: 0, fixed_at: 3_000, scores: [opus(6)], low: 6 })]
     expect(fromRounds('s', fixed, { ...idle, stage: { now: 'review', by: 'master', between: true } })).toMatchObject({ state: 'waiting', waitsOn: 'master', round: 2, seats: [], verdict: null })

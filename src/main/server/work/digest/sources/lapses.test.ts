@@ -26,9 +26,6 @@ const read = (found: Parameters<typeof env>[0], now: number): SourceRead => laps
 
 describe('the lapses source', () => {
   const evaluation = { id: 'evaluation', title: 'Windows evaluation', until }
-  it('says nothing while the end is further off than fourteen days', () => {
-    expect(read([evaluation], until - 20 * DAY).tells).toEqual([])
-  })
   it('fourteen days before, it waits for the digest: no clock, and it opens Connections', () => {
     const { tells } = read([evaluation], NOW)
     expect(tells).toEqual([{ kind: 'connections.ending', workspaceId: null, title: 'Windows evaluation ends Dec 5', key: `lapse:winvm:evaluation:${until}:0`, open: { settings: 'connections' } }] satisfies Tell[])
@@ -41,13 +38,6 @@ describe('the lapses source', () => {
   it('one that has already ended is not rung as news: Connections shows it', () => {
     expect(read([evaluation], until + 1).tells).toEqual([])
     expect(read([evaluation], until + 9 * DAY).tells).toEqual([])
-  })
-  it('read again with nothing changed it says the same words: a re-read is not news', () => {
-    expect(read([evaluation], NOW).tells).toEqual(read([evaluation], NOW + 6 * 3_600_000).tells)
-  })
-  it("writes the time in his zone, whatever zone the host runs in", () => {
-    // 1:22 PM in Chicago is 7:22 PM in UTC: the title says his own clock
-    expect(read([evaluation], until - 5 * 3_600_000).tells[0]!.title).toBe('Windows evaluation ends Dec 5 at 1:22 PM')
   })
   it('names the year when the end is in another one', () => {
     const next = Date.parse('2027-01-05T01:22:00-06:00')

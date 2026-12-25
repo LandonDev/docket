@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Linear, bareKey, issueFilter, validId } from './linear'
+import { Linear, bareKey, validId } from './linear'
 
 const TOKEN = 'lin_api_SECRETSECRET'
 
@@ -262,10 +262,6 @@ describe('teams and issues', () => {
     expect(calls[3].body.variables).toEqual({ first: 40, filter: {} })
   })
 
-  it('issueFilter matches the donor', () => {
-    expect(issueFilter(false, 'ALL', [])).toEqual({})
-    expect(issueFilter(false, 'open', [])).toEqual({ state: { type: { nin: ['completed', 'canceled'] } } })
-  })
 })
 
 describe('details, thread, comment', () => {

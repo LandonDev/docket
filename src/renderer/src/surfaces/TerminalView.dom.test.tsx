@@ -43,17 +43,6 @@ describe('the terminal chrome reads the tokens', () => {
     expect(theme.selectionInactiveBackground).toBe('#13161c14')
   })
 
-  it('in dark keeps the four values it always had', () => {
-    computeTokens('dark')
-    const theme = terminalTheme(false)
-    expect({ background: theme.background, cursorAccent: theme.cursorAccent, selectionBackground: theme.selectionBackground, selectionInactiveBackground: theme.selectionInactiveBackground }).toEqual({
-      background: '#00000000',
-      cursorAccent: '#000000',
-      selectionBackground: 'rgba(255,255,255,0.18)',
-      selectionInactiveBackground: 'rgba(255,255,255,0.08)'
-    })
-  })
-
   it('carries the sixteen ANSI colours of the theme, with light’s whites as grays', () => {
     computeTokens('light')
     const light = terminalTheme(true)

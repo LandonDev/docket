@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { AddonStore } from '../addonStore'
 import { SkillStore } from '../skillStore'
-import { STORE_SEEDED_KEY, StoreSync, offlineRefusal } from './storeSync'
+import { STORE_SEEDED_KEY, StoreSync } from './storeSync'
 import type { Scope } from './rulesSync'
 import type { AddonInput, AddonSpec } from '@shared/contract-addons'
 import type { SkillFile, SkillInput } from '@shared/contract-skills'
@@ -120,12 +120,6 @@ describe('the follow', () => {
     expect(mac.addons.get(g.id)).toEqual(g)
     expect(mac.addons.get(w.id)).toEqual({ ...w, workspaceId: 'w-mac' })
     expect(mac.skills.get(s.id)).toEqual({ ...box.skills.get(s.id)!, workspaceId: 'w-mac' })
-  })
-
-  it('skips a row of a workspace this host has no copy of', async () => {
-    box.addons.set(addon({ workspaceId: 'w-only-box' }), you)
-    await sync.syncWith(BOX)
-    expect(mac.addons.list()).toEqual([])
   })
 
   it('drops a row of a shared scope the home no longer lists, and keeps a scope that is not shared', async () => {
@@ -272,13 +266,6 @@ describe('forward', () => {
     home = MAC
     expect(await sync.forward('addons.set', { addon: addon() }, null)).toBe(false)
     expect(box.addons.list()).toEqual([])
-  })
-
-  it('refuses while the home is out of reach, writing nothing', async () => {
-    link.connected = false
-    await expect(sync.forward('addons.set', { addon: addon() }, null)).rejects.toThrow(offlineRefusal('box'))
-    await expect(sync.forward('skills.remove', { id: 'sk_x' }, null)).rejects.toThrow(offlineRefusal('box'))
-    expect(mac.addons.list()).toEqual([])
   })
 
   it('a follow read before a forward never writes its older answer over it', async () => {

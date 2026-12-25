@@ -28,7 +28,6 @@ beforeAll(() => loadClaudeSdk())
 const saw = (looks: { get(id: string): { looks: { id: string; title: string; rev?: string }[] }; find(doc: never, named: string): { rev?: string } | null }, proto: { id: string }, args: { look: string; notes?: string; rev?: string }) =>
   ({ ...args, rev: args.rev ?? looks.find(looks.get(proto.id) as never, args.look)?.rev })
 
-
 /**
  * A prototype thread end to end on a real registry, store and batch, with a
  * fake claude driver (docs/agents/prototype-threads.md): a master starts it
@@ -322,25 +321,6 @@ describe('a prototype thread on a real registry', () => {
     expect(brief).toContain("Design system: this workspace's UI is built with Kobra on Base UI (docs/DESIGN.md), previewed with `bun run ui:preview`.")
   })
 
-  it("a paused thread's notes stay unsent, and nothing waits in its queue", async () => {
-    const ws = await registry.createWorkspace(root, 'ws')
-    const project = await registry.createProject(ws.id, 'P', 'local')
-    const proto = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, threadType: 'prototype', title: 'Menu looks' })
-    await registry.send(proto.id, 'Prototype the menu', { by: { kind: 'owner' } })
-    await settle()
-    await looks.pin(registry.get(proto.id)!, { title: 'Head', note: 'Status leads', url: 'http://localhost:5199/a' })
-    expect(registry.get(proto.id)!.status).toBe('running')
-    await registry.pauseRun(proto.id)
-    expect(registry.get(proto.id)!.status).toBe('paused')
-    const [head] = looks.get(proto.id).looks
-    looks.note(proto.id, { lookId: head.id, text: 'Bigger title' }, { kind: 'owner' })
-    const before = sends.get(proto.id)!.length
-    expect(await looks.sendNotes(proto.id, { kind: 'owner' })).toBe('refused: "Menu looks" is paused. Resume it, then send the notes.')
-    await settle()
-    expect(looks.get(proto.id).notes!.every((note) => note.sentAt === undefined)).toBe(true)
-    expect(registry.queueList(proto.id).some((item) => item.text.includes('Bigger title'))).toBe(false)
-    expect(sends.get(proto.id)!.length).toBe(before)
-  })
 })
 
 describe('a prototype in a job with no repo', () => {

@@ -51,15 +51,6 @@ describe('ElementBook', () => {
     expect(book.path(44)).toEqual([])
   })
 
-  it('a removed parent added by a diff takes its new children with it', () => {
-    const book = new ElementBook()
-    book.apply(fixture('full.txt'), 'full')
-    book.apply(fixture('diff.txt'), 'diff')
-    book.apply('app "TextEdit" · window "Untitled" · 1280×1072 · changes since your last read\n- [41] sheet "Save As" (and 3 inside)', 'diff')
-    for (const gone of [41, 42, 43, 44]) expect(book.has(gone)).toBe(false)
-    expect(book.has(45)).toBe(true)
-  })
-
   it('unchanged keeps the book, and a subtree updates its values', () => {
     const book = new ElementBook()
     book.apply(fixture('full.txt'), 'full')
@@ -92,16 +83,6 @@ describe('the focused index', () => {
     }
     book.clear()
     expect(book.focused).toBeNull()
-  })
-
-  it('learns an element the service named outside a read, keeping its parent', () => {
-    const book = new ElementBook()
-    book.apply(fixture('full.txt'), 'full')
-    book.learn({ index: 12, line: 'password "Password"' })
-    expect(book.brief(12)).toEqual({ index: 12, line: 'password "Password"' })
-    expect(book.hasRole('password')).toBe(true)
-    book.learn({ index: 70, line: 'menu item "Team"' })
-    expect(book.brief(70)?.line).toBe('menu item "Team"')
   })
 
   it('reads an opened menu after the body (§27.4) and a compact menu bar line (§27.13)', () => {

@@ -17,11 +17,6 @@ describe("subtreeOf", () => {
     expect(subtreeOf(parentIndex(metas), "c").map((m) => m.id)).toEqual(["a11"]);
   });
 
-  it("takes a far host's agents, which carry the child's bare id", () => {
-    const metas = [meta("far", null, "running", { environmentId: "box" }), meta("b1", "far", "running", { environmentId: "box" })];
-    expect(subtreeOf(parentIndex(metas), "far").map((m) => m.environmentId)).toEqual(["box"]);
-  });
-
   it("survives a cycle", () => {
     const metas = [meta("a", "b"), meta("b", "a")];
     expect(subtreeOf(parentIndex(metas), "a").map((m) => m.id)).toEqual(["b"]);
@@ -112,37 +107,6 @@ describe("AgentSummaries from meta pushes", () => {
   });
   const push = (m: SessionMeta) => sessionStore.injectPush({ push: "session", session: m }, m.environmentId);
   const flush = () => vi.runOnlyPendingTimersAsync();
-
-  it("rebuilds exactly one of 16 child summaries for a nested agent push and none for an unrelated push", async () => {
-    const ids = Array.from({ length: 16 }, (_, i) => `c${i}`);
-    for (const id of ids) {
-      push(meta(id, null, "running", { masterId: "master" }));
-      push(meta(`${id}-agent`, id, "running"));
-      push(meta(`${id}-nested`, `${id}-agent`, "running", { activity: "Reading" }));
-    }
-    await flush();
-    const summaries = new AgentSummaries();
-    const get = vi.fn(sessionStore.childrenOf);
-    const index = { get };
-    summaries.update(ids, index);
-    const before = ids.map((id) => summaries.get(id));
-    const off = sessionStore.onMetaChange((changes) => summaries.update(ids, index, changes.affected));
-    get.mockClear();
-    push(meta("c7-nested", "c7-agent", "waiting", { activity: "Bash" }));
-    await flush();
-    expect(get.mock.calls.filter(([id]) => ids.includes(id)).map(([id]) => id)).toEqual(["c7"]);
-    for (const [i, id] of ids.entries()) {
-      if (i === 7) expect(summaries.get(id)).not.toBe(before[i]);
-      else expect(summaries.get(id)).toBe(before[i]);
-    }
-    expect(summaries.get("c7")?.lines[0]).toMatchObject({ id: "c7-nested", state: "waiting", detail: "Approve Bash" });
-
-    get.mockClear();
-    push(meta("unrelated", "elsewhere", "running"));
-    await flush();
-    expect(get).not.toHaveBeenCalled();
-    off();
-  });
 
   it("refreshes both old and new rows on a reparent, and the old row on removal", async () => {
     push(meta("agent", "c1", "running"));

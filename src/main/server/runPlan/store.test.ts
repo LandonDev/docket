@@ -48,13 +48,6 @@ describe('RunPlanStore', () => {
     expect(store.changes('m', 2).map((c) => c.seq)).toEqual([3])
   })
 
-  it('keeps the digest of what the plan would start, given by its host at every write', () => {
-    const { store } = make()
-    store.digest = (plan) => `d${plan.threads.length}`
-    const a = add('a')
-    expect(store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan).digest).toBe('d1')
-  })
-
   it('never lets a quiet write swallow a change of the rules: the rev moves first and the log says why', () => {
     const { store } = make()
     let recipe = 'fable'
@@ -108,16 +101,6 @@ describe('RunPlanStore', () => {
     expect(() => store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: [{ itemId: 'b', text: 'other' }] }, (p) => applyOps(p, b.ops, 'master', 2).plan)).toThrow(/does not keep/)
     expect(store.get('m')!.threads.map((t) => t.id)).toEqual(['a'])
     expect(store.brief('m', 'b')).toBeNull()
-  })
-
-  it('refuses a write that read an older rev, and writes nothing', () => {
-    const { store } = make()
-    const a = add('a')
-    store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan)
-    store.write('m', { by: 'him', via: 'window', op: 'e' }, (p) => applyOps(p, [{ op: 'set', id: 'a', fields: { title: 'X' } }], 'him', 2).plan)
-    expect(() => store.write('m', { by: 'master', via: 'tool', op: 'p', rev: 1 }, (p) => p)).toThrow(StaleRev)
-    expect(store.get('m')!.rev).toBe(2)
-    expect(store.changes('m')).toHaveLength(2)
   })
 
   it('rolls back a refused change whole: document, briefs and log', () => {

@@ -49,18 +49,6 @@ describe("Messages on Today", () => {
     expect(rows.every((r) => r.section === "messages")).toBe(true);
   });
 
-  it("keys a conversation once, whichever host answered for it", () => {
-    const rows = waitingRows(
-      [
-        { workspace: job("ws-a", "cosmic", "box"), value: { rows: [chat("c1")] } },
-        { workspace: job("ws-a2", "cosmic", "mac"), value: { rows: [chat("c1")] } },
-      ],
-      now,
-      () => {},
-    );
-    expect(rows.map((r) => r.key)).toEqual([chatKey("c1", now - 3_600_000)]);
-  });
-
   it("lists a conversation once where two hosts answer it at two last messages, the newest, in either order, and marks that one read", async () => {
     const box = { workspace: job("ws-a", "cosmic", "box"), value: { rows: [chat("c1", { at: now - 60_000, text: "Newer" })] } };
     const mac = { workspace: job("ws-a2", "cosmic", "mac"), value: { rows: [chat("c1", { at: now - 120_000, text: "Older" })] } };

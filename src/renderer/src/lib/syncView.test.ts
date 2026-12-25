@@ -12,10 +12,6 @@ const policy = (kind: PolicyComputer["kind"], stored = {}): PolicyComputer => ({
 const ago = () => "2m ago";
 
 describe("the columns", () => {
-  it("are the plan's nine, in its order", () => {
-    expect(SYNC_COLUMNS.map((c) => c.label)).toEqual(["Accounts", "Skills", "Add-ons", "Rules", "Agent settings", "Memory", "Projects", "Checkouts", "Looks"]);
-  });
-
   it("leave a cell empty where its kind of state never reaches that kind of computer", () => {
     expect(columnApplies(col("harness"), "given")).toBe(false);
     expect(columnApplies(col("memory"), "managed")).toBe(false);

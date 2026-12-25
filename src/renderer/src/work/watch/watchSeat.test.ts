@@ -71,20 +71,6 @@ describe("following", () => {
     expect(show(state, [thing("r-b", "b"), thing("r-a", "a")], () => NOW - DWELL_MS).show).toBe("r-b");
   });
 
-  it("shows the first file the moment it arrives, the conversation still open", () => {
-    let state = startWatch("k", false, false);
-    expect(show(state, []).show).toBeNull();
-    state = show(state, []).state;
-    const first = show(state, [thing("r-a", "a")]);
-    expect(first.show).toBe("r-a");
-    expect(first.state.folded).toBe(false);
-  });
-
-  it("keeps a finished child's last file shown: the record stays and nothing moves", () => {
-    const things = [thing("r-a", "a"), thing("r-b", "b")];
-    const state = show(startWatch("k", false, true), things).state;
-    expect(show(state, things, () => NOW - 60_000, NOW + 60_000)).toMatchObject({ show: "r-a", wait: null });
-  });
 });
 
 describe("leaving and rejoining", () => {

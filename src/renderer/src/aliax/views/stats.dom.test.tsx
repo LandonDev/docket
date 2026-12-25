@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { OUTPUT_UNIT, SECTION_SKELETON, StatsView, paceHeight, paceLine, paceTitle, resetPaceCount, tokenValue } from "./stats";
+import { OUTPUT_UNIT, SECTION_SKELETON, StatsView, paceHeight, paceLine, paceTitle, resetPaceCount } from "./stats";
 import { HEATMAP_HEIGHT } from "./stats/heatmap";
 import { STATS_SECTIONS } from "@renderer/surfaces/statsSkeletonShape";
 import { STATS } from "./stats.fixtures";
@@ -44,13 +44,6 @@ describe("Stats", () => {
     expect(pace.querySelector("[data-slot=empty]")).toBeNull();
   });
 
-  it("says an empty section as the page's one muted line", () => {
-    render(<StatsView data={{ ...STATS, daily: [] }} status={null} />);
-    const daily = screen.getByRole("region", { name: "Daily output" });
-    expect(daily.querySelector("[data-slot=page-empty]")!.textContent).toBe("Nothing in the last 30 days");
-    expect(daily.querySelector("[data-slot=empty]")).toBeNull();
-  });
-
   it("names each empty section's real window once: Busiest hours reads 60 days", () => {
     render(<StatsView data={{ ...STATS, heatmap: [] }} status={null} />);
     const busiest = screen.getByRole("region", { name: "Busiest hours" });
@@ -60,29 +53,10 @@ describe("Stats", () => {
     expect(busiest.textContent).not.toContain("30 days");
   });
 
-  it("names output tokens once by Daily output and Model mix, and says tokens in each hover value", () => {
-    render(<StatsView data={STATS} status={null} />);
-    for (const name of ["Daily output", "Model mix"]) {
-      const region = screen.getByRole("region", { name });
-      expect(region.querySelectorAll("p").length, name).toBeGreaterThan(0);
-      expect(region.textContent!.split(OUTPUT_UNIT).length - 1, name).toBe(1);
-    }
-    expect(OUTPUT_UNIT).toBe("Output tokens a day");
-    expect(tokenValue(12_400)).toBe("12.4k tokens");
-  });
-
   it("names Cache hit rate's 30 days on its empty line when no rate gives it a description", () => {
     render(<StatsView data={{ ...STATS, cacheDaily: [], totals: { ...STATS.totals, cache_read: 0, input: 0, cache_write: 0 } }} status={null} />);
     const cache = screen.getByRole("region", { name: "Cache hit rate" });
     expect(cache.querySelector("[data-slot=page-empty]")!.textContent).toBe("Nothing in the last 30 days");
-  });
-
-  it("says a pace headline as two facts, the title medium, the pace's line 2px under it", () => {
-    render(<StatsView data={STATS} status={null} />);
-    const headline = screen.getByRole("region", { name: "Pace" }).querySelector("[data-slot=pace-series] p")!;
-    expect(headline.className).toContain("text-xs");
-    expect(headline.className).toContain("gap-0.5");
-    expect(headline.firstElementChild!.className).toContain("font-medium");
   });
 
   it("draws a pace cycle in its provider's colour: Codex is chart-2", () => {

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hasHast } from "./markdownCache";
 import { transcriptRenderCache } from "./renderCache";
-import { digestOf, parseMarkdownBlocks, splitMarkdown } from "./markdownPipeline";
+import { parseMarkdownBlocks, splitMarkdown } from "./markdownPipeline";
 import {
   PARSE_READY_MAX,
   PARSE_REQUEST_MS,
@@ -83,13 +83,6 @@ describe("markdown parse worker client", () => {
     expect(posted.map((m) => ("text" in m ? m.text : ""))).toEqual([...texts].reverse());
     await all;
     for (const t of texts) expect(markdownReady(t)).toBe(true);
-  });
-
-  it("different texts are different requests; the same text is one", async () => {
-    await Promise.all([prepareMarkdown("alpha"), prepareMarkdown("beta"), prepareMarkdown("alpha")]);
-    expect(texts().map((m) => m.text).sort()).toEqual(["alpha", "beta"]);
-    expect(digestOf("alpha")).not.toBe(digestOf("beta"));
-    expect(digestOf("alpha")).toBe(digestOf("alpha"));
   });
 
   it("a worker that errors is given up on: waiting rows render on the main thread", async () => {

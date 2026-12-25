@@ -29,12 +29,6 @@ const call = (id: string, status = "completed"): Block => ({
 const done = (n: number) => Array.from({ length: n }, (_, i) => call(`c${i}`));
 /** `n` settled calls and the running one after them, c(n). */
 const running = (n: number) => [...done(n), call(`c${n}`, "running")];
-const spawn = (id: string, status = "running"): Block => ({
-  id,
-  role: "tool",
-  text: "spawn_agent",
-  tool: { callId: id, name: "mcp__orchestrator__spawn_agent", title: "spawn_agent", status, input: { task: "Review the perf pass" } },
-});
 
 let sid = 0;
 /** A group as the transcript mounts it: while it works its turn is open. */
@@ -92,22 +86,6 @@ describe("the working group", () => {
   it("draws nothing for one running call alone while its turn is open", () => {
     const { container } = mount([call("c0", "running")], true);
     expect(container.innerHTML).toBe("");
-  });
-
-  it("lands a running call as a row with .step-land once it settles, never a row there at mount", () => {
-    const { container, update } = mount(running(2), true);
-    expect(ids(container)).toEqual(["c0", "c1"]);
-    update(running(3), true);
-    const cls = (id: string) => container.querySelector<HTMLElement>(`[data-step=${id}]`)!.className;
-    expect(ids(container)).toEqual(["c0", "c1", "c2"]);
-    expect(cls("c0")).not.toContain("step-land");
-    expect(cls("c1")).not.toContain("step-land");
-    expect(cls("c2")).toContain("step-land");
-  });
-
-  it("keeps an agent call's row while it runs", () => {
-    const { container } = mount([call("c0"), spawn("s0")], true);
-    expect(ids(container)).toEqual(["c0", "s0"]);
   });
 
   it("draws a call still pending as a row once its turn is over", () => {

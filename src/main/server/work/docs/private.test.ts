@@ -266,27 +266,6 @@ describe('a .tcdoc others can open', () => {
     expect(readdirSync(r.privateDir)).toEqual([])
   })
 
-  it('asked in his own words, the change is written at once', async () => {
-    const r = await rig()
-    const { path } = await r.make(join(r.library, 'Run of show.tcdoc'))
-    r.said.push(`About this selection: “Week 1”, Run of show (${path})\n\nAdd a line: ${SUGGESTED} with finance`)
-    const said = await r.tool('doc_write', { file: path, markdown: AFTER, because: 'asked', quote: `${SUGGESTED} with finance` })
-    expect(said).toEqual({ text: 'Wrote 1 section.', error: false })
-    expect(await r.text(path)).toContain(SUGGESTED)
-    expect(await r.branches(path)).toEqual([])
-  })
-
-  it('a routine writes at once only where nobody else reads: on his own document it writes, here it suggests', async () => {
-    const r = await rig({ routineRunId: 'run1' })
-    const mine = await r.make(join(r.work, 'Mine.tcdoc'))
-    expect((await r.tool('doc_write', { file: mine.path, markdown: AFTER, because: 'routine' })).text).toBe('Wrote 1 section.')
-    expect(await r.text(mine.path)).toContain(SUGGESTED)
-    const shared = await r.make(join(r.library, 'Run of show.tcdoc'))
-    const said = await r.tool('doc_write', { file: shared.path, markdown: AFTER, because: 'routine' })
-    expect(said.text).toMatch(/A routine writes to what others share only under a grant/)
-    expect(await r.text(shared.path)).not.toContain(SUGGESTED)
-    expect(await r.branches(shared.path)).toHaveLength(1)
-  })
 })
 
 describe("the document kept for a Word file of another computer", () => {

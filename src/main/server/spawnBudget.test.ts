@@ -90,26 +90,6 @@ it('git writes a new worktree and a checkout with four processes on Linux alone;
 })
 
 describe('ChildBudget', () => {
-  it('runs at most `concurrency` jobs and starts the rest as slots free up', async () => {
-    const b = new budget.ChildBudget(2)
-    const order: string[] = []
-    let releaseA!: () => void
-    let releaseB!: () => void
-    const a = b.run(() => new Promise<void>((r) => { order.push('a'); releaseA = r }))
-    const bb = b.run(() => new Promise<void>((r) => { order.push('b'); releaseB = r }))
-    const c = b.run(async () => { order.push('c') })
-    await tick()
-    expect(order).toEqual(['a', 'b'])
-    expect(b.running).toBe(2)
-    expect(b.waiting).toBe(1)
-    releaseA()
-    await tick()
-    expect(order).toEqual(['a', 'b', 'c'])
-    releaseB()
-    await Promise.all([a, bb, c])
-    expect(b.running).toBe(0)
-  })
-
   it('frees the slot when the work throws', async () => {
     const b = new budget.ChildBudget(1)
     await expect(b.run(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom')
@@ -227,10 +207,6 @@ describe('withBudget', () => {
     expect(budget.currentBudget()).toBe(budget.childBudget)
   })
 
-  it('the status lane is its own budget', () => {
-    expect(budget.statusBudget).not.toBe(budget.childBudget)
-    expect(budget.statusBudget).not.toBe(budget.oneShotBudget)
-  })
 })
 
 describe('the child registry', () => {

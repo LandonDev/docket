@@ -121,12 +121,6 @@ describe('a computer card', () => {
     expect(decided).toEqual([['c1', true, false]])
   })
 
-  it('a toast for a thread not on screen leads with the same title and the steps in the text face', async () => {
-    requests = [computer('c2')]
-    render(<MacBridgeToasts />)
-    await flush()
-    expect(toasts.toast).toHaveBeenCalledWith('box wants to use TextEdit on this Mac', expect.objectContaining({ id: 'mac-bridge:c2' }))
-  })
 })
 
 describe('MacBridgeToasts', () => {

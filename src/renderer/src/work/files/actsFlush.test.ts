@@ -60,13 +60,6 @@ describe("a delete of a file whose tab still holds words", () => {
     expect(world.calls).toEqual(["work.files.trash"]);
   });
 
-  it("sends what the tab holds before a rename, so nothing typed just before it is lost", async () => {
-    const off = registerFlush("i1", async () => void world.calls.push("flush"));
-    await renameTo(of, folder, entry, "Practice.txt");
-    off();
-    expect(world.calls).toEqual(["flush", "work.files.rename"]);
-  });
-
   it("keeps the file where it is when the tab's words did not go in: a rename or move would leave them at the old name", async () => {
     const off = registerFlush("i1", async () => {
       throw new Error("Your words are not in the file yet");

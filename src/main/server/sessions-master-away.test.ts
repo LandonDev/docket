@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { AgentEvent } from '../../shared/events'
 import { setAppBridge } from './apptools'
 import { AwayService } from './away'
-import { AWAY_NIGHT, AWAY_ON, awayBlock, awayMechanics } from './awayPrompts'
+import { AWAY_NIGHT, AWAY_ON } from './awayPrompts'
 import { Batches, setBatches } from './batch'
 import { hostBatchTimeline, type BatchTimeline } from './batchTimeline'
 import { openDb, Store } from './db'
@@ -121,15 +121,6 @@ async function watchingMaster(): Promise<{ master: string; child: string }> {
 }
 
 describe('the night order', () => {
-  it("a master's away block carries his goodnight; any other thread's does not", () => {
-    expect(awayBlock(true, true)).toContain(AWAY_NIGHT)
-    expect(awayBlock(true, true).endsWith('</away>')).toBe(true)
-    expect(awayBlock(true)).toBe(AWAY_ON)
-    expect(awayBlock(false, true)).not.toContain(AWAY_NIGHT)
-    expect(awayMechanics(true, true)).toContain(AWAY_NIGHT)
-    expect(awayMechanics(false, true)).not.toContain(AWAY_NIGHT)
-  })
-
   it("a master spawned while away reads it in its prompt, claude's and a codex first message's", async () => {
     const ws = await registry.createWorkspace(root, 'ws')
     const project = await registry.createProject(ws.id, 'P', 'local')

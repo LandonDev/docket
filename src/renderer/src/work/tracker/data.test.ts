@@ -72,24 +72,6 @@ describe("asking the hosts", () => {
     expect(reconcileKept([{ environmentId: "pc", overview: { jobs: [] }, error: null }], ["pc"], () => "connecting", () => true)).toEqual([{ environmentId: "pc", overview: { jobs: [] }, error: null }]);
   });
 
-  it("keeps the last answer for the window: a second visit draws it at once while the hosts are asked again", async () => {
-    rigged();
-    resetTracker();
-    vi.spyOn(workSwitch, "hosts").mockReturnValue(new Set(["box"]));
-    const request = vi.fn(async () => ({ jobs: [job("b-purdue", "purdue", [project("lan")])] }));
-    vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
-    const first = renderHook(() => useTracker());
-    expect(first.result.current.loading).toBe(true);
-    await waitFor(() => expect(first.result.current.jobs.map((j) => j.sector)).toEqual(["purdue"]));
-    first.unmount();
-    const second = renderHook(() => useTracker());
-    expect(second.result.current.loading).toBe(false);
-    expect(second.result.current.jobs.map((j) => j.sector)).toEqual(["purdue"]);
-    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-    second.unmount();
-    resetTracker();
-  });
-
   it("a warm reads the overview ahead: the visit opens on it, its first read joins the warm's ask, and its next reads are sent", async () => {
     rigged();
     resetTracker();

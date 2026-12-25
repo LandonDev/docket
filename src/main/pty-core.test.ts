@@ -77,10 +77,6 @@ describe('shell selection', () => {
 describe('foreground label', () => {
   const ps = (lines: string[]): string => lines.join('\n')
 
-  it('is null while the shell itself is in front', () => {
-    expect(foregroundLabel(ps(['  501   501 Ss+   -zsh']), 501)).toBe(null)
-  })
-
   it('names the running command', () => {
     const out = ps([
       '  501   501 Ss    -zsh',

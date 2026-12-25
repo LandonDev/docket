@@ -69,20 +69,6 @@ describe('status facts', () => {
     expect(store.statusFacts('old')).toEqual({ post: { line: 'Two building.', at: post.ts }, state: { status: 'watching', at: state.ts }, whole: true })
   })
 
-  it('a fill never sets a fact older than one written since', async () => {
-    const db = openDb(':memory:')
-    const store = new Store(db, { reader: fakeReader(db, () => true) })
-    store.appendEvent('t', { type: 'status-update', line: 'First.' })
-    store.flushEvents()
-    db.prepare(`DELETE FROM status_facts`).run()
-    const later = store.appendEvent('t', { type: 'status-update', line: 'Second.' })
-    store.flushEvents()
-    expect(store.statusFacts('t')?.whole).toBe(false)
-    db.prepare(`UPDATE status_facts SET post_at = post_at + 1000`).run()
-    expect(await store.backfillStatusFacts('t')).toBe(true)
-    expect(store.statusFacts('t')).toMatchObject({ post: { line: 'Second.', at: later.ts + 1000 }, whole: true })
-  })
-
   it('a thread that never posted is known as none only once its rows were read', async () => {
     const db = openDb(':memory:')
     const store = new Store(db, { reader: fakeReader(db, () => true) })

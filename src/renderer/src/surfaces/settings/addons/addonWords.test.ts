@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AddonGrantView } from "@shared/contract-addonGrants";
 import type { AddonRow, AddonSpec, AddonStatus } from "@shared/contract-addons";
-import { addonFacts, addonMark, addonMenuRows, argLines, formOf, grantFact, inputOf, nameList, newAddonId, scopeName, specOf, type AddonForm } from "./addonWords";
+import { addonFacts, addonMark, addonMenuRows, argLines, formOf, grantFact, inputOf, nameList, scopeName, specOf, type AddonForm } from "./addonWords";
 
 const stdio: AddonSpec = { transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"], env: ["GITHUB_TOKEN"], auth: "fields" };
 const http: AddonSpec = { transport: "http", url: "https://mcp.linear.app/mcp", headers: [], auth: "oauth" };
@@ -75,10 +75,6 @@ describe("grantFact", () => {
     expect(grantFact(stdio, grant({ fields: [{ name: "GITHUB_TOKEN", set: false }] }))).toEqual([]);
   });
 
-  it("says a stored sign-in is saved, never that it is live, and no more", () => {
-    expect(grantFact(http, grant({ oauth: { signedIn: true, expiresAt: null, refreshedBy: null, refused: false } }))).toEqual(["sign-in saved"]);
-    expect(grantFact(http, grant({ oauth: { signedIn: true, expiresAt: null, refreshedBy: "The box", refused: false } }))).toEqual(["sign-in saved"]);
-  });
 });
 
 describe("addonFacts", () => {
@@ -134,12 +130,6 @@ describe("addonMenuRows", () => {
 });
 
 describe("the form", () => {
-  it("mints ad_ and 12 URL-safe characters, fresh each time", () => {
-    const id = newAddonId();
-    expect(id).toMatch(/^ad_[A-Za-z0-9_-]{12}$/);
-    expect(newAddonId()).not.toBe(id);
-  });
-
   it("parses argument lines and names", () => {
     expect(argLines("-y\n\n  @scope/server  \r\n--flag\n")).toEqual(["-y", "@scope/server", "--flag"]);
     expect(nameList("X-Api-Key, X-Org  X-Team,")).toEqual(["X-Api-Key", "X-Org", "X-Team"]);

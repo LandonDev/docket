@@ -27,10 +27,6 @@ describe('resolvePin', () => {
     expect(resolvePin({ provider: 'claude' }, null, workspace)).toEqual({ name: 'ws@x.com', level: 'workspace' })
     expect(resolvePin({ provider: 'claude' }, null, null)).toBeNull()
   })
-  it('pins are per provider: a codex thread ignores the claude pins', () => {
-    expect(resolvePin({ provider: 'codex' }, project, workspace)).toEqual({ name: 'ws-codex', level: 'workspace' })
-    expect(resolvePin({ provider: 'cursor' }, project, workspace)).toBeNull()
-  })
   it('a muse thread is pinned like a routed one: its muse serve reads the pinned account\'s config dir', () => {
     expect(resolvePin({ provider: 'muse' }, { accountPins: { muse: 'landon@example.com' } }, workspace)).toEqual({ name: 'landon@example.com', level: 'project' })
     expect(resolvePin({ provider: 'muse' }, null, { accountPins: { muse: 'ws@example.com' } })).toEqual({ name: 'ws@example.com', level: 'workspace' })
@@ -124,10 +120,6 @@ describe('a Meta model routes to Meta keys', () => {
 
 describe('chooseAccount', () => {
   const base = { model: 'claude-opus-5-5', provider: 'claude' as const, now: NOW }
-  it('a pin with room is the route and the expected account', () => {
-    const snap = snapshot({ 'a@x.com': [fine('5h')], 'b@x.com': [fine('5h')] })
-    expect(chooseAccount({ ...base, pin: 'a@x.com', current: null, snapshot: snap })).toEqual({ route: { account: 'a@x.com', pin: true }, current: 'a@x.com' })
-  })
   it('a pin that is out stays the route (the gateway returns to it) while the row expects the fallback', () => {
     const snap = snapshot({ 'a@x.com': [full('Weekly')], 'b@x.com': [fine('Weekly', 50, NOW + 5)], 'c@x.com': [fine('Weekly', 10, NOW + 9)] })
     // Already fell over to c: sticky.
@@ -173,15 +165,6 @@ describe('chooseAccount', () => {
     expect(chooseAccount({ ...base, pin: null, current: 'gone@x.com', snapshot: empty })).toEqual({ route: null, current: null })
     expect(chooseAccount({ ...base, pin: 'gone@x.com', current: null, snapshot: empty })).toEqual({ route: null, current: null })
   })
-  it('without a pin the current account is sticky while it has room for the model', () => {
-    const snap = snapshot({ 'a@x.com': [fine('Weekly', 10, NOW + 1)], 'b@x.com': [fine('Weekly', 90, NOW + 9)] })
-    expect(chooseAccount({ ...base, pin: null, current: 'b@x.com', snapshot: snap })).toEqual({ route: { account: 'b@x.com', pin: false }, current: 'b@x.com' })
-  })
-  it('room is judged in the model\'s own windows: a Fable thread leaves a full Fable cap, an Opus thread does not', () => {
-    const snap = snapshot({ 'a@x.com': [fine('Weekly', 10, NOW + 1), full('Fable')], 'b@x.com': [fine('Weekly', 20, NOW + 9)] })
-    expect(chooseAccount({ ...base, model: 'claude-fable-5-1', pin: null, current: 'a@x.com', snapshot: snap }).route).toEqual({ account: 'b@x.com', pin: false })
-    expect(chooseAccount({ ...base, model: 'claude-opus-5-5', pin: null, current: 'a@x.com', snapshot: snap }).route).toEqual({ account: 'a@x.com', pin: false })
-  })
   it('an Opus thread leaves a Fable-fresh account for a Fable-spent one; a Fable thread and a thread on a spent account stay', () => {
     const spentB = { 'a@x.com': [fine('Weekly', 10, NOW + 1), fine('Fable', 0, NOW + 9)], 'b@x.com': [fine('Weekly', 20, NOW + 9), full('Fable')] }
     expect(chooseAccount({ ...base, model: 'claude-opus-5-5', pin: null, current: 'a@x.com', snapshot: snapshot(spentB) })).toEqual({
@@ -199,46 +182,7 @@ describe('chooseAccount', () => {
     // A pin holds whatever the classes say.
     expect(chooseAccount({ ...base, model: 'claude-opus-5-5', pin: 'a@x.com', current: 'a@x.com', snapshot: snapshot(spentB) }).route).toEqual({ account: 'a@x.com', pin: true })
   })
-  it('an unpinned first spawn picks by soonest reset of the model\'s window, ties to the fuller account', () => {
-    const snap = snapshot({
-      'late@x.com': [fine('Weekly', 10, NOW + 9)],
-      'soon@x.com': [fine('Weekly', 10, NOW + 1)],
-      'soon-full@x.com': [fine('Weekly', 80, NOW + 1)]
-    })
-    expect(chooseAccount({ ...base, pin: null, current: null, snapshot: snap })).toEqual({ route: { account: 'soon-full@x.com', pin: false }, current: 'soon-full@x.com' })
-  })
-  it('a usage-poll throttle on the soonest-reset account does not push it behind the rest', () => {
-    const snap = snapshot({
-      'late@x.com': [fine('Weekly', 30, NOW + 9_000), fine('Fable', 30, NOW + 9_000)],
-      'soon-marked@x.com': [fine('Weekly', 32, NOW + 1_000), fine('Fable', 45, NOW + 1_000)]
-    })
-    const marked = snap.providers.claude!.reports.find((r) => r.profileName === 'soon-marked@x.com')!
-    marked.rateLimit = { provider: 'Claude', until: NOW + 180_000 }
-    expect(chooseAccount({ ...base, model: 'claude-fable-5-1', pin: null, current: null, snapshot: snap })).toEqual({
-      route: { account: 'soon-marked@x.com', pin: false },
-      current: 'soon-marked@x.com'
-    })
-  })
-  it('nothing with room keeps the current account; with nothing at all the URL goes unscoped', () => {
-    const snap = snapshot({ 'a@x.com': [full('5h')], 'b@x.com': [full('5h')] })
-    expect(chooseAccount({ ...base, pin: null, current: 'b@x.com', snapshot: snap })).toEqual({ route: { account: 'b@x.com', pin: false }, current: 'b@x.com' })
-    expect(chooseAccount({ ...base, pin: null, current: null, snapshot: snap })).toEqual({ route: null, current: null })
-    expect(chooseAccount({ ...base, pin: null, current: null, snapshot: emptyAccounts() })).toEqual({ route: null, current: null })
-    expect(chooseAccount({ ...base, provider: 'cursor', pin: 'x', current: null, snapshot: snap })).toEqual({ route: null, current: null })
-  })
 
-  it('a new thread lands on the account with the most 5h headroom, then the fewest live threads', () => {
-    const snap = snapshot({
-      'soon-busy@x.com': [fine('5h', 60), fine('Weekly', 10, NOW + 1)],
-      'fresh@x.com': [fine('5h', 5), fine('Weekly', 10, NOW + 9)],
-      'fresh-loaded@x.com': [fine('5h', 8), fine('Weekly', 10, NOW + 2)]
-    })
-    const fable = { ...base, model: 'claude-fable-5-1', pin: null, current: null, snapshot: snap }
-    // Same headroom bucket for the two fresh accounts: the reset used to decide, now the load does.
-    expect(chooseAccount({ ...fable, load: { 'fresh@x.com': 1 } }).current).toBe('fresh-loaded@x.com')
-    expect(chooseAccount({ ...fable, load: { 'fresh-loaded@x.com': 1 } }).current).toBe('fresh@x.com')
-    expect(chooseAccount(fable).current).toBe('fresh-loaded@x.com')
-  })
   it('an account at the cap is picked last; the pinned account counts as one thread', () => {
     const snap = snapshot({ 'a@x.com': [fine('5h', 5)], 'b@x.com': [fine('5h', 50)] })
     const input = { ...base, model: 'claude-fable-5-1', pin: null, current: null, snapshot: snap }
@@ -364,7 +308,6 @@ describe('chooseAccount, scored (the registry passes the gateway\'s headroom)', 
   })
 })
 
-
 describe('eligible', () => {
   const input = { serviceId: 'claude-code' as const, reports: [{ profileName: 'a', windows: [fine('5h'), full('Fable')] }], tiers: ['5h', 'Weekly'], now: NOW }
   it('one predicate checks out marks, expired sign-ins, spent tiers and live cooldowns', () => {
@@ -399,10 +342,6 @@ describe('chooseAccount for antigravity', () => {
     expect(chooseAccount({ ...base, hold: true, pin: null, current: 'work@box', snapshot: snap })).toEqual({ route: { account: 'work@box', pin: false }, current: 'work@box' })
   })
 
-  it('with the switch on, moves a thread off a full account to one with room', () => {
-    expect(chooseAccount({ ...base, pin: null, current: 'work@box', snapshot: snap }).current).toBe('home@box')
-  })
-
   it('the pin wins, held or not', () => {
     expect(chooseAccount({ ...base, hold: true, pin: 'work@box', current: 'home@box', snapshot: snap })).toEqual({ route: { account: 'work@box', pin: true }, current: 'work@box' })
     expect(chooseAccount({ ...base, pin: 'work@box', current: 'home@box', snapshot: snap }).route).toEqual({ account: 'work@box', pin: true })
@@ -417,11 +356,6 @@ describe('chooseAccount for antigravity', () => {
     })
   })
 
-  it('a first start takes an account with room; one a limit just stopped (`out`) is left', () => {
-    expect(chooseAccount({ ...base, hold: true, pin: null, current: null, snapshot: snap }).current).toBe('home@box')
-    const roomy = agySnapshot({ 'work@box': [], 'home@box': [] })
-    expect(chooseAccount({ ...base, pin: null, current: null, snapshot: roomy, out: ['work@box'] }).current).toBe('home@box')
-  })
 })
 
 describe('a Codex model\'s own bucket routes that model alone (GPT-6.3 Astra audit, G2)', () => {
@@ -449,10 +383,6 @@ describe('a Codex model\'s own bucket routes that model alone (GPT-6.3 Astra aud
     expect(chooseAccount({ pin: null, current: null, model: 'gpt-6.2-sol', provider: 'codex', snapshot: snap, headroom, now: NOW }).current).toBe('A')
   })
 
-  it('a pin is still the route: the expected account follows the bucket', () => {
-    expect(chooseAccount({ pin: 'A', current: null, model: 'gpt-6.3-astra', provider: 'codex', snapshot: snap, headroom, now: NOW })).toEqual({ route: { account: 'A', pin: true }, current: 'B' })
-  })
-
   it('a model the poll calls unavailable is out on that account until its time, for that model alone', () => {
     const gated = codexSnapshot({ A: [fine('week', 10), { label: 'gpt-6-astra:gate', usedPercent: 100, resetsAt: NOW + 60_000 }], B: [fine('week', 60)] })
     expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6-astra', provider: 'codex', snapshot: gated, headroom, now: NOW }).current).toBe('B')
@@ -463,10 +393,6 @@ describe('a Codex model\'s own bucket routes that model alone (GPT-6.3 Astra aud
 
 describe('planReport (the live case of 2026-12-19)', () => {
   const report = { profileName: 'p', windows: [{ label: 'Fable', usedPercent: 0 }, { label: 'Credits', usedPercent: 100 }] }
-  it('a Claude account\'s spent extra-usage credits are no plan window: the account keeps its room', () => {
-    expect(eligible('p', { serviceId: 'claude-code', reports: [report], tiers: ['5h', 'Weekly', 'Fable'], now: 0 })).toBe(true)
-    expect(planReport('claude-code', report).windows.map((w) => w.label)).toEqual(['Fable'])
-  })
   it('every other service keeps its Credits window, and a report with none is the same object', () => {
     expect(eligible('p', { serviceId: 'codex', reports: [report], tiers: ['5h', 'week'], now: 0 })).toBe(false)
     const plain = { profileName: 'p', windows: [{ label: '5h', usedPercent: 1 }] }

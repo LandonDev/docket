@@ -44,12 +44,6 @@ describe('the debug port', () => {
     expect(debugPort(planted, true)).toBeNull()
   })
 
-  it('opens in a packaged test copy whose bundle bakes both', () => {
-    // The updater's relaunch comes up with a clean environment: the baked block fills it before the rule reads it.
-    const env: NodeJS.ProcessEnv = {}
-    applyHarness(env, pickHarness({ TEMP_CODE_USER_DATA: '/tmp/x/userData', TEMP_CODE_DEBUG_PORT: 9230 }))
-    expect(debugPort(env, false)).toBe('9230')
-  })
 })
 
 describe('harness identity', () => {

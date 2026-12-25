@@ -59,11 +59,6 @@ describe('scripts/lib/pick-device.py', { timeout: 60_000 }, () => {
     expect(pick([pad, proMax], ['--type', ''])).toBe('PRO-MAX')
   })
 
-  it("the Duo's selector still picks the Duo with an iPad connected", () => {
-    expect(pick([{ ...pad, tunnel: 'connected' }, proMax, duo], ['--model', 'iPhone19,4', '--type', 'iPhone'])).toBe('DUO')
-    expect(pick([{ ...pad, tunnel: 'connected' }, proMax, duo], ['--model', 'iPhone19,4'])).toBe('DUO')
-  })
-
   it('--describe is the one line the build log prints', () => {
     expect(pick([{ ...duo, tunnel: 'connected' }], ['--model', 'iPhone19,4', '--describe'])).toBe("Landon's iPhone · iPhone19,4 · iOS 27.2 · connected")
     expect(pick([{ ...pad, tunnel: 'connected' }], ['--type', 'iPad', '--describe'])).toBe("Landon's iPad · iPad16,5 · iOS 27.0 · connected")

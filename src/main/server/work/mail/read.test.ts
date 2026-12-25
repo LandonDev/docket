@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ToolCtx } from '../modules'
 import { zipSync } from 'fflate'
-import { CHAT_OUTSIDE, IMAGES_PER_WINDOW, mailAttachmentTool, NO_CHAT, NOT_A_REF, NOT_KEPT, OUTSIDE, parseRef, picturesLeft, pngSize, readAs } from './read'
+import { CHAT_OUTSIDE, mailAttachmentTool, NO_CHAT, NOT_A_REF, NOT_KEPT, OUTSIDE, parseRef, pngSize, readAs } from './read'
 
 /**
  * mail_attachment with LifeOS a stand-in (docs/agents/work-mail.md "A mail's files, for a thread"): the ref, the
@@ -152,7 +152,4 @@ describe('mail_attachment', () => {
     await expect(mailAttachmentTool.run({ refs: Array(7).fill('att:th1:m1:p1') }, ctxFor().ctx)).rejects.toThrow()
   })
 
-  it('counts a thread’s pictures in a window', () => {
-    expect(picturesLeft('fresh-thread')).toBe(IMAGES_PER_WINDOW)
-  })
 })

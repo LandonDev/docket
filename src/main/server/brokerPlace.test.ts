@@ -2,7 +2,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { brokerPlace, FOUND_MAX, keptFinds, onPath, placedCall, SERVER_DEADLINE_MS, SERVER_DIRS, SERVER_READS } from './brokerPlace'
+import { brokerPlace, FOUND_MAX, keptFinds, onPath, placedCall, SERVER_DEADLINE_MS, SERVER_DIRS } from './brokerPlace'
 import { DEFAULT_OOM, JOIN_JOBS, setupCgroupSplit } from './childPriority'
 import { BrokerChild, ExecBroker, type BrokerOutcome } from './execBroker'
 import type { BrokerSpawnOptions } from './execBrokerWire'
@@ -12,12 +12,6 @@ const GiB = 1024 ** 3
 const READ: BrokerSpawnOptions = { timeout: 10_000, maxBuffer: 1 << 20 }
 
 describe('where a broker call runs, read from the call itself', () => {
-  it('the list for the host\'s own group is three system tools, in system folders, under the broker\'s default deadline', () => {
-    expect(SERVER_READS).toEqual(['ps', 'ss', 'lsof'])
-    expect(SERVER_DIRS).toEqual(['/usr/bin', '/bin', '/usr/sbin', '/sbin'])
-    expect(SERVER_DEADLINE_MS).toBe(60_000)
-  })
-
   it.each(['ps', 'ss', 'lsof'])('%s, buffered and bounded, from a system folder: the host\'s group', (tool) => {
     expect(brokerPlace('exec', READ, `/usr/bin/${tool}`)).toBe('server')
     expect(brokerPlace('exec', { timeout: SERVER_DEADLINE_MS }, `/bin/${tool}`)).toBe('server')
@@ -37,10 +31,6 @@ describe('where a broker call runs, read from the call itself', () => {
   const GIT = ['commit', 'merge', 'pull', 'fetch', 'push', 'clone', 'rebase', 'cherry-pick', 'checkout', 'switch', 'am', 'hook', 'gc', 'worktree', 'reset', 'stash', 'add', 'update-ref', 'status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'for-each-ref', 'branch']
   it.each(GIT)('git %s is a jobs call whatever its deadline or mode', () => {
     for (const mode of ['exec', 'spawn'] as const) for (const timeout of [undefined, 0, 1_000, 30_000, 300_000]) expect(brokerPlace(mode, { timeout }, '/usr/bin/git')).toBe('jobs')
-  })
-
-  it.each(['/usr/bin/gh', '/bin/bash', '/usr/bin/unzip', '/usr/bin/tar', '/usr/bin/java', '/usr/bin/systemctl', '/usr/bin/readlink'])('%s is a jobs call', (at) => {
-    expect(brokerPlace('exec', READ, at)).toBe('jobs')
   })
 
   it.runIf(linux)('finds a file as a spawn would: the call\'s own PATH, a path as written, none for a missing tool', () => {

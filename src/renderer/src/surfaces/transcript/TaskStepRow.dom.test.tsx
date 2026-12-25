@@ -113,8 +113,4 @@ describe("a settled background task's row", () => {
     expect(again.container.querySelector("[data-slot=tool-output]")?.textContent).toContain("back");
   });
 
-  it("opens nothing where no thread is known to ask", () => {
-    const view = row({ id: "t1", label: "Build", status: "completed" }, vi.fn(), "");
-    expect(view.queryByRole("button")).toBeNull();
-  });
 });

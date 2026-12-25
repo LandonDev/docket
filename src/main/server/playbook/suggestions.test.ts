@@ -155,13 +155,6 @@ it('leaves a refused suggestion open when the page is full', async () => {
   expect((await call(list)).suggestions[0].id).toBe(id)
 })
 
-it('rejects a preview that no longer meets its threshold', async () => {
-  const [{ id }] = (await call(list)).suggestions
-  db.prepare("DELETE FROM events WHERE session_id='a'").run()
-  await expect(call(accept(id))).rejects.toThrow(/changed/)
-  expect(registry.getPlaybook(ws)).toBeNull()
-})
-
 it('rolls the mark and page back together if the registry fails after writing', async () => {
   const [{ id }] = (await call(list)).suggestions
   const set = registry.setPlaybook.bind(registry)

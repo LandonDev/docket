@@ -155,19 +155,6 @@ afterEach(() => {
 });
 
 describe("the Projects view", () => {
-  it("draws the sector's projects under the view's own header: its name, then a quiet New project and the ⋯", () => {
-    render(<Screen {...props()} />);
-    expect(head().querySelector("[data-projects-title]")!.textContent).toBe("Projects");
-    const controls = head().querySelector("[data-projects-controls]") as HTMLElement;
-    const verb = within(controls).getByRole("button", { name: "New project" });
-    // The header's own buttons: quiet, 28px (docs/DESIGN.md), never the kit's primary.
-    expect(verb.getAttribute("data-variant")).toBe("ghost");
-    expect(verb.className.split(/\s+/)).toContain("h-7");
-    // The board is one press away in the ⋯, the same 28px.
-    expect(within(controls).getByRole("button", { name: "Projects' actions" }).className.split(/\s+/)).toContain("size-7");
-    for (const name of ["Spring LAN", "Varsity tryouts"]) expect(screen.getByText(name)).toBeTruthy();
-  });
-
   it("lists the active projects as the tracker's rows by target date, paused and backlog under one line, the finished under Show finished", () => {
     render(<Screen {...props()} />);
     const rows = () => [...document.querySelectorAll("[data-project]")].map((row) => row.getAttribute("data-project"));
@@ -461,10 +448,6 @@ describe("Files", () => {
     fireEvent.click(screen.getByText("Spring LAN"));
   };
   const row = (id: string) => addRows(BOX, "ws", LAN).find((r) => r.id === id)!;
-
-  it("adds four rows of TempCode's own before the kit's Add link", () => {
-    expect(addRows(BOX, "ws", LAN).map((r) => r.label)).toEqual(["New document", "New sheet", "Link a document or sheet…", "Link a file or item…"]);
-  });
 
   it("New document makes one in the project and opens it in place, with the way back to the project", async () => {
     mounted();

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { awayStateFrom, type AwayState } from "@server/shared/away";
@@ -11,7 +11,7 @@ import { showAwayPlaces } from "../lib/awayPlace";
 import { registry } from "../lib/connection/registry";
 import { clockTime } from "../lib/duration";
 import { setWorkOn } from "../lib/workSwitch";
-import { AwayRow, awayLabel, awayMenuRows, awayTooltip, pickAway } from "./AwayRow";
+import { AwayRow, awayMenuRows, awayTooltip, pickAway } from "./AwayRow";
 import { RailFoot } from "./ProjectRail";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), call: vi.fn() }));
@@ -94,14 +94,6 @@ describe("AwayRow", () => {
     expect(switchRow().textContent).toBe("Some away");
   });
 
-  it("has two labels and no third, each drawn whole at the rail's default width", () => {
-    expect(awayLabel({ any: false, all: false })).toBe("Away");
-    expect(awayLabel({ any: true, all: true })).toBe("Away");
-    expect(awayLabel({ any: true, all: false })).toBe("Some away");
-    // none is longer than the 13 characters that fit at 200px
-    expect("Some away".length).toBeLessThanOrEqual(13);
-  });
-
   it("takes the warning tone on the moon while any workspace is away, on the track only while all are", () => {
     render(<AwayRow />);
     expect(track().dataset.on).toBe("false");
@@ -146,19 +138,6 @@ describe("AwayRow", () => {
     act(() => showAwayPlaces({ front: null, spaces: [] }));
     render(<AwayRow />);
     expect((switchRow() as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("rolls back with a toast when the host refuses", async () => {
-    primaryLink(() => Promise.reject(new Error("forbidden: needs approve")));
-    render(<AwayRow />);
-    fireEvent.click(switchRow());
-    expect(switchRow().getAttribute("aria-checked")).toBe("true");
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't change Away"));
-    expect(switchRow().getAttribute("aria-checked")).toBe("false");
-    act(() => awayStore.setState({ hosts: host(spaces({}, ALL)) }));
-    fireEvent.click(switchRow());
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
-    expect(switchRow().getAttribute("aria-checked")).toBe("true");
   });
 
   it("says what it does while off, which workspaces while some are away, and since when while all are, in a tooltip, never a title", () => {

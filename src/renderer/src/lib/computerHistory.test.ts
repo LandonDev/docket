@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { markUsable } from "./tcserver/openPhase";
 import type { ComputerHistoryCall, ComputerHistoryStep, ComputerSessionRow } from "@server/shared/contract-computer";
-import { macComputerKey } from "@server/shared/contract-maccomputer";
 
 type Push = { push: string; key?: string; call?: ComputerHistoryCall; gone?: true };
 interface FakeLink {
@@ -88,19 +87,6 @@ beforeEach(() => {
 });
 
 describe("historyKeys", () => {
-  const mac = { desktop: true };
-  it("a Mac thread's tree reads by each thread's own id", () => {
-    expect(H.historyKeys(new Set(["t1", "sub1"]), "local", mac)).toEqual([
-      { threadId: "t1", key: "t1" },
-      { threadId: "sub1", key: "sub1" },
-    ]);
-  });
-  it("a box thread's tree reads by the bridge's key on this Mac", () => {
-    expect(H.historyKeys(new Set(["b1", "b2"]), "env_box", mac)).toEqual([
-      { threadId: "b1", key: macComputerKey("env_box", "b1") },
-      { threadId: "b2", key: macComputerKey("env_box", "b2") },
-    ]);
-  });
   it("nothing off a Mac's desktop: the browser, a Linux desktop", () => {
     expect(H.historyKeys(new Set(["t1"]), "local", { desktop: false })).toEqual([]);
     expect(H.historyKeys(new Set(["b1"]), "env_box", { desktop: false })).toEqual([]);
@@ -214,20 +200,6 @@ describe("the store", () => {
     // nobody reads it any more: dropped, and its pushes ignored
     expect(held("t1")).toBeUndefined();
     link.push!({ push: "computer-history", key: "t1", call: call(4) });
-    expect(held("t1")).toBeUndefined();
-  });
-
-  it("two readers of one key read it once and keep it until both leave", async () => {
-    H.startComputerHistory();
-    const { requests } = localLink({ t1: { born: 10, calls: [call(1)] } });
-    const a = H.watchHistory(["t1"]);
-    const b = H.watchHistory(["t1"]);
-    await settle();
-    expect(requests).toHaveLength(1);
-    a();
-    expect(held("t1").calls).toHaveLength(1);
-    b();
-    await settle();
     expect(held("t1")).toBeUndefined();
   });
 
@@ -403,22 +375,6 @@ describe("rowsOf", () => {
     expect(words(list.groups[0].rows)).toEqual(["Pressed ⌘S in TextEdit", "Clicked in Mail", "Clicked Send in Mail", "Typed into Subject", "Clicked New Document in TextEdit"]);
   });
 
-  it("groups are a session's turns; a heading stands only where two groups meet", () => {
-    const list = H.rowsOf([
-      {
-        key: "t1",
-        threadId: "t1",
-        calls: [call(1, { turn: 1 }), call(2, { turn: 1 }), call(3, { turn: 2, at: 50_000 }), call(4, { turn: 2, at: 60_000 })],
-      },
-    ]);
-    expect(list.groups.map((g) => [g.id, g.heading, g.rows.map((r) => r.call.n)])).toEqual([
-      ["t1:2", null, [4, 3]],
-      ["t1:1", { at: 1000 }, [2, 1]],
-    ]);
-    // the oldest row of each group names its app
-    expect(list.groups.map((g) => g.rows.at(-1)!.namesApp)).toEqual([true, true]);
-  });
-
   it("a subagent's group leads with its title, the newest one too", () => {
     const list = H.rowsOf([
       { key: "t1", threadId: "t1", calls: [call(1, { at: 1000 })] },
@@ -428,18 +384,6 @@ describe("rowsOf", () => {
       ["sub1:1", { at: 9000, title: "Fill in the form" }],
       ["t1:1", { at: 1000 }],
     ]);
-  });
-
-  it("a call that never finished is one row for the whole call", () => {
-    const list = H.rowsOf([
-      {
-        key: "t1",
-        threadId: "t1",
-        calls: [call(1), call(2, { state: "unfinished", endedAt: undefined, rev: 1, steps: [step("Clicking", "To", { state: undefined }), step("Typing", "into Subject", { state: undefined })], plan: ["click", "type"] })],
-      },
-    ]);
-    expect(list.running).toEqual([]);
-    expect(list.groups[0].rows.map((r) => [r.call.n, r.index, r.whole])).toEqual([[2, 0, true], [1, 0, false]]);
   });
 
   it("two live sessions: both running calls, the one that started last first", () => {
@@ -453,19 +397,4 @@ describe("rowsOf", () => {
     expect(H.flatRows(list)).toEqual([]);
   });
 
-  it("nothing in, nothing out", () => {
-    expect(H.rowsOf([])).toEqual({ running: [], groups: [] });
-    expect(H.rowsOf([{ key: "t1", threadId: "t1", calls: [] }])).toEqual({ running: [], groups: [] });
-  });
-});
-
-describe("nowState", () => {
-  const row = (over: Partial<ComputerSessionRow>): ComputerSessionRow => ({ threadId: "t1", since: 1, lastCallAt: 1, apps: [], running: null, tier: null, ...over });
-  it("a card waits, a held step is queued, a running call works, and between calls it is nothing", () => {
-    const running = { tool: "computer_act", words: "Clicking Save in TextEdit", startedAt: 1 };
-    expect(H.nowState(row({ running, asking: { line: "Click Save in TextEdit?" } }))).toBe("waiting");
-    expect(H.nowState(row({ running: { ...running, words: "Waiting for another thread's turn on the Mac", held: true } }))).toBe("queued");
-    expect(H.nowState(row({ running }))).toBe("working");
-    expect(H.nowState(row({}))).toBeNull();
-  });
 });

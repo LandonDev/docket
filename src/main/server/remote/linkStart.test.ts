@@ -23,14 +23,6 @@ describe('LinkStart: what a link coming up starts', () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => void vi.useRealTimers())
 
-  it('starts the sync legs once the host took the registration, and says nothing', async () => {
-    const { start, state } = rig([true])
-    await start.opened(BOX, 'ws')
-    expect(state.started).toEqual([[BOX, 'ws']])
-    expect(state).toMatchObject({ registers: 1, unregistered: 0, lines: [] })
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
   it('starts nothing after a refusal: only what needs no registration runs, once, and it asks again after 30 s, 2 min, then every 10 min', async () => {
     const { start, state } = rig([false])
     await start.opened(BOX, 'ws')

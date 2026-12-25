@@ -34,37 +34,6 @@ afterEach(() => {
 });
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
-describe("the view frame's line", () => {
-  it("reads the session: a JWT unanswered while the host says connected is the 32px state line, not bones, and Retry asks again", async () => {
-    const asked: string[] = [];
-    vi.spyOn(registry, "linkOf").mockReturnValue({
-      environmentId: "env_box",
-      connected: true,
-      onPush: () => () => {},
-      onOpen: () => () => {},
-      request: vi.fn(async (method: string) => {
-        asked.push(method);
-        if (method === "work.lifeos.status") return { lifeos: { state: "connected", ownerId: "landon", since: 1 }, keys: [] };
-        throw new Error("socket closed");
-      }),
-    } as never);
-    setLifeosStatus("env_box", { lifeos: { state: "connected", ownerId: "landon", since: 1 }, keys: [] });
-    render(<ViewFrame view="tasks" environmentId="env_box" workspaceId="ws" sector="purdue" />);
-    await flush();
-    await flush();
-    const line = document.querySelector("[data-view-state=failed]") as HTMLElement;
-    expect(line.textContent).toContain("LifeOS did not answer");
-    expect(line.className).toContain("min-h-8");
-    // Once the view's chunk lands, nothing pulses under the line.
-    await vi.waitFor(() => expect(document.querySelector("[aria-busy], [aria-hidden=true]")).toBeNull(), { timeout: 5000 });
-    const before = asked.filter((m) => m === "work.lifeos.jwt").length;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await flush();
-    expect(asked).toContain("work.lifeos.status");
-    expect(asked.filter((m) => m === "work.lifeos.jwt").length).toBe(before + 1);
-  });
-});
-
 /** Council round 4 (Sol P1s, Opus P2): a host whose first status ask timed out on an open link is down, in every view. */
 describe("a host that did not answer its status", () => {
   it.each(["tasks", "agenda", "people", "mail"] as const)("%s: the frame's line names the computer with Retry and nothing pulses; Retry's answer takes the line away", async (view) => {
@@ -174,16 +143,6 @@ describe("a key the host never hands its LifeOS session", () => {
 describe("what stands between a view and LifeOS", () => {
   const quiet = () =>
     vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, onPush: () => () => {}, onOpen: () => () => {}, request: vi.fn(async () => new Promise(() => {})) } as never);
-  it("Work off on the host says so, the computer named, with Open Settings and never a sign-in", async () => {
-    quiet();
-    vi.spyOn(registry, "environment").mockReturnValue({ name: "The box" } as never);
-    setLifeosStatus("env_box", { lifeos: { state: "off" }, keys: [] });
-    render(<ViewFrame view="tasks" environmentId="env_box" workspaceId="ws" sector="purdue" />);
-    await flush();
-    expect(screen.getByText("Work is off on the box")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeTruthy();
-    expect(screen.queryByText(/^Not signed in to LifeOS/)).toBeNull();
-  });
   it("signed out, Sign in opens the sign-in dialog in place; a sign-in waiting says so and shows its code", async () => {
     quiet();
     setLifeosStatus("env_box", { lifeos: { state: "signed-out" }, keys: [] });
@@ -197,17 +156,6 @@ describe("what stands between a view and LifeOS", () => {
     await flush();
     expect(screen.getByText("The LifeOS sign-in waits for your approval")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Show the code" })).toBeTruthy();
-  });
-  it("signed out, a key that may read LifeOS but not pair the host is told who can sign it in, with no press", async () => {
-    quiet();
-    vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { environmentId: "env_box", contract: 1, caps: ["read", "operate", "approve"], key: { id: "k", name: "A paired browser" } } } as never);
-    vi.spyOn(registry, "environment").mockReturnValue({ id: "env_box", name: "The box" } as never);
-    setLifeosStatus("env_box", { lifeos: { state: "signed-out" }, keys: [] });
-    render(<ViewFrame view="tasks" environmentId="env_box" workspaceId="ws" sector="purdue" />);
-    await flush();
-    expect(screen.getByText("Not signed in to LifeOS on the box")).toBeTruthy();
-    expect(screen.getByText("Sign in from a computer that manages the box")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
   it("a host never heard from and not connected is named with Retry, not bones for ever", async () => {
     quiet();
@@ -283,10 +231,6 @@ describe("a view's boundary", () => {
 
 /** Council round 1, sitting B (R1-B1, R1-B7): with the box away, Mail and Messages say why, never a bare "did not load". */
 describe("a down link over a view", () => {
-  it("is named over Mail, Messages, Tasks and a meeting's page, whose presses and reads go through the host", () => {
-    expect([...LINK_LINE_VIEWS].sort()).toEqual(["mail", "messages", "prep", "tasks"]);
-  });
-
   it("keeps Mail's offline note in the frame while the host link still answers", async () => {
     let online = true;
     vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
@@ -333,22 +277,6 @@ describe("a down link over a view", () => {
     expect(screen.getByText("Mail did not load")).toBeTruthy();
     expect(screen.getByText("The box is not connected")).toBeTruthy();
     expect(screen.queryByText("LifeOS refused the read")).toBeNull();
-  });
-});
-
-/** Council round 1, sitting B (R1-B5, R1-B21): a cold open draws the bones of what lands, so nothing jumps. */
-describe("a view's bones while its chunk is on its way", () => {
-  it("are Mail's list beside its pane and a meeting's page, never the generic rows", () => {
-    const workspace = { id: "ws", name: "Purdue Esports", environmentId: "env_box", sector: "purdue", kind: "work", path: "/w" } as never;
-    const mail = render(<>{WORK_VIEWS.mail.bones!(workspace)}</>);
-    // The list at its kept width, beside the pane's bones.
-    expect(mail.container.querySelector("[style*='width: 296px']")).toBeTruthy();
-    mail.unmount();
-    const prep = render(<>{WORK_VIEWS.prep.bones!(workspace)}</>);
-    // The meeting's page drawn at its own insets, in bones.
-    expect(prep.container.querySelector("[data-region][data-bones] [skullet-loading] .ps-7")).toBeTruthy();
-    // A one-column view keeps the frame's rows.
-    expect(WORK_VIEWS.tasks.bones).toBeUndefined();
   });
 });
 

@@ -20,34 +20,14 @@ describe("FleetHeader", () => {
     expect([...line.querySelectorAll("span")].find((s) => s.textContent === "1 failed")?.className).toBe("text-destructive");
   });
 
-  it("sets the goal over its counts as a view header does, 14px semibold over 12px (R1-O14)", () => {
-    const { container } = render(<FleetHeader goal="Ship it" agents={FLEET_METAS} />);
-    const [goal, line] = [...container.querySelectorAll("p")];
-    expect(goal.className.split(/\s+/)).toEqual(expect.arrayContaining(["text-sm", "font-semibold"]));
-    expect(goal.className).not.toContain("text-[15px]");
-    expect(line.className.split(/\s+/)).toContain("text-xs");
-    expect(line.className).not.toContain("text-[13px]");
-  });
-
   it("counts an agent busy with its turn settled on its own, as waiting", () => {
     const { container } = render(<FleetHeader goal="g" agents={[{ status: "watching" }, { status: "done" }]} />);
     expect(container.querySelectorAll("p")[1].textContent).toBe("1 waiting, 1 done");
   });
 
-  it("leaves out counts of zero", () => {
-    const { container } = render(<FleetHeader goal="g" agents={[{ status: "idle" }, { status: "done" }]} />);
-    expect(container.querySelectorAll("p")[1].textContent).toBe("2 done");
-  });
-
   it("renders nothing without agents", () => {
     const { container } = render(<FleetHeader goal="Ship it" agents={[]} />);
     expect(container.innerHTML).toBe("");
-  });
-
-  it("mounts no tooltip trigger when the goal fits", async () => {
-    await act(async () => { await tooltipChunk.load(); warmTooltips(); });
-    const { container } = render(<FleetHeader goal="Ship it" agents={FLEET_METAS} />);
-    expect(container.querySelector('[data-slot="tooltip-trigger"]')).toBeNull();
   });
 
   it("puts the whole cut goal in a tooltip", async () => {

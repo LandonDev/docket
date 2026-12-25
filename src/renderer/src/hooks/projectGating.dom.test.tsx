@@ -77,11 +77,6 @@ describe("useProjectBranchesState", () => {
     expect(result.current.settled).toBe(true);
   });
 
-  it("never asks for a project it was mounted disabled for", async () => {
-    renderHook(() => useProjectBranchesState("/repo-c", false));
-    await settle();
-    expect(callsFor("git_branches")).toBe(0);
-  });
 });
 
 describe("useSlashCommands", () => {

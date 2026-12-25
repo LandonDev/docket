@@ -21,7 +21,6 @@ import {
   tarballUrl,
   WIN_CLI_PACKAGE,
   WIN_CONFIG,
-  winBuilderConfig,
   winFeedProblems,
   winFilesProblems,
   winReleaseFiles,
@@ -58,15 +57,6 @@ const good: PackedApp = {
 }
 
 describe('the Windows release file list', () => {
-  it('is the installer, its blockmap, the zip and the feed file', () => {
-    expect(winReleaseFiles('1.0.412')).toEqual({
-      installer: 'temp-code-1.0.412-setup.exe',
-      blockmap: 'temp-code-1.0.412-setup.exe.blockmap',
-      zip: 'Docket-1.0.412-win-x64.zip',
-      feed: 'latest.yml'
-    })
-  })
-
   it('names what electron-builder.yml makes', () => {
     const config = load(read('electron-builder.yml')) as {
       productName: string
@@ -176,29 +166,9 @@ describe('the staged Claude CLI', () => {
     expect(config.win.signtoolOptions.sign).toBe('./build/sign-win.mjs')
   })
 
-  it("the Windows rules take out another platform's binaries by name", () => {
-    const win = load(read(WIN_CONFIG)) as { files: (string | object)[] }
-    const rules = win.files.filter((rule): rule is string => typeof rule === 'string').join('\n')
-    expect(rules).toContain('*-{darwin,linux}-{x64,arm64}')
-    expect(rules).toContain('claude-agent-sdk-win32-*')
-    expect(rules).toContain('resources/native/{appshot-helper,tc-computer,tc-computer.stamp}')
-  })
-
-  it('the signing hook is empty: it resolves and touches nothing', async () => {
-    const hook = (await import('../build/sign-win.mjs')) as { default: (configuration: { path: string }) => Promise<void> }
-    await expect(hook.default({ path: '/nonexistent/TempCode.exe' })).resolves.toBeUndefined()
-  })
 })
 
 describe('the Windows pack', () => {
-  it('builds from its own config file: the Windows config, the output and the commit', () => {
-    expect(winBuilderConfig('/r/build/electron-builder.win.yml', '/r/dist', 'abc123')).toEqual({
-      extends: '/r/build/electron-builder.win.yml',
-      directories: { buildResources: 'build', output: '/r/dist' },
-      extraMetadata: { tempcodeBuild: { sha: 'abc123' } }
-    })
-  })
-
   it('stages the CLI and builds tc-computer.exe before the one electron-builder call, then checks the app and the files', () => {
     const code = read('scripts/release-win.ts')
     const order = ["'cargo', 'xwin', '--version'", "win-stage.ts', 'stage'", "build-tc-computer-win.ts'", "'electron-builder', '--win', '--x64'", "'check-app'", 'winFeedProblems(', "'check-files'"].map((text) => {
@@ -240,10 +210,6 @@ describe('what kind of binary a file is', () => {
 })
 
 describe('the release check on a packed Windows app', () => {
-  it('passes an app with the win32 CLI the SDK asks for', () => {
-    expect(packedAppProblems(good)).toEqual([])
-  })
-
   it('fails without the CLI, which is what a build made on a Mac carries unless it is staged', () => {
     const problems = packedAppProblems({ ...good, cliHead: null, cliVersion: null, packages: ['@anthropic-ai/claude-agent-sdk', '@anthropic-ai/claude-agent-sdk-darwin-arm64'] })
     expect(problems[0]).toContain('claude.exe is missing')

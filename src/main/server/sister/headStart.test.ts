@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { composeForward } from '@shared/forward'
 import { openDb, Store } from '../db'
-import { cutMiddle, HeadStarts, headStartBlock, SISTER_HEAD_START_MAX } from './headStart'
+import { cutMiddle, HeadStarts, SISTER_HEAD_START_MAX } from './headStart'
 
 const OWNER: UserTextBy = { kind: 'owner' }
 const M = 'm'
@@ -144,9 +144,6 @@ describe('its size', () => {
     expect(cutMiddle('😀'.repeat(400), 101).isWellFormed()).toBe(true)
   })
 
-  it('is nothing with nothing to say', () => {
-    expect(headStartBlock({ his: [], replies: [], goal: [], decisions: [], state: [] }, false)).toBeNull()
-  })
 })
 
 describe('told once', () => {

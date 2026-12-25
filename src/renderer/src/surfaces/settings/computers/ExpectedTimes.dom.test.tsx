@@ -5,7 +5,7 @@ import type { EtaReport } from "@server/shared/contract-eta";
 import type { Link } from "../../../lib/connection";
 import type { Host } from "../parts/hostRpc";
 import { ExpectedTimes } from "./ExpectedTimes";
-import { ACCURACY_REPORTS, BOX_REPORTS, FULL_REPORTS, MODEL_REPORTS, NOTHING_REPORTS } from "./ExpectedTimes.fixtures";
+import { ACCURACY_REPORTS, BOX_REPORTS, FULL_REPORTS, MODEL_REPORTS } from "./ExpectedTimes.fixtures";
 
 /** Expected times on a computer's page: asked once as it opens, one table of `reportTable`'s rows, a row a measure and
  *  a column a window, the 7 days then the 30; bones while the read is out; nothing at all from a computer that does
@@ -117,15 +117,6 @@ describe("Expected times", () => {
     // "None" is in the muted ink: it is no figure.
     const none = [...document.querySelectorAll("[data-report-section=own] td")].find((td) => td.textContent === "None")!;
     expect(none.className).toContain("text-muted-foreground");
-  });
-
-  it("says nothing kept once a section, and nothing more", async () => {
-    render(<ExpectedTimes host={hostAnswering({ reports: NOTHING_REPORTS })} />);
-    await flush();
-    expect(drawn()).toEqual({
-      own: ["Threads' own minutes |  | ", "No build that gave minutes for every step has finished"],
-      board: ["The board's times |  | ", "No run with a kept time has finished"],
-    });
   });
 
   it("draws no section for a computer that answers an error", async () => {

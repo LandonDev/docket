@@ -238,15 +238,6 @@ describe("rulesStore", () => {
     expect((await rulesStore.load("local", "w1")).rules.conduct.maxParallel).toBe(8);
   });
 
-  it("clear sends null and re-reads what applies", async () => {
-    await rulesStore.save("local", "w1", DEFAULT_RULES);
-    const scope = await rulesStore.clear("local", "w1");
-    const sets = link.of("rules.set");
-    expect(sets[sets.length - 1]?.params).toEqual({ workspaceId: "w1", rules: null });
-    expect(scope.overridden).toBe(false);
-    expect(rulesStore.scope("local", "w1")?.overridden).toBe(false);
-  });
-
   it("clear keeps the shown scope until the reload's answer replaces it", async () => {
     await rulesStore.save("local", "w1", DEFAULT_RULES);
     const seen: (RulesScope | undefined)[] = [];

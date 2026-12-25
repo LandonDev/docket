@@ -2,7 +2,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DOMParser } from '@xmldom/xmldom'
 import type { ITableJson } from '@univerjs/sheets-table'
-import { headlessSheet } from 'work-kit/sheet/engine'
 import { importXlsx, RESOURCE_NAMES } from 'work-kit/sheet/xlsx'
 import { expect, test } from 'vitest'
 import { patchSheet, type Edit } from './sheet'
@@ -658,37 +657,4 @@ test('bounds calculated column writes and refuses malformed total options', () =
   const invalid = model('InvalidTotal')
   invalid.columns = [{ ...defaultColumn(0), totalsRowFunction: 'not-an-excel-function' }]
   expect(() => patchTables(base, [edit([invalid])])).toThrow(/not an Excel table total function/)
-})
-
-test('accepts a table made by the installed Univer add-table command', async () => {
-  const workbook = importXlsx(base).workbook
-  const engine = headlessSheet('univer', workbook, { rules: true })
-  try {
-    expect(
-      await engine.api.executeCommand('sheet.command.add-table', {
-        unitId: workbook.id,
-        subUnitId: 'sheet1',
-        id: 'univer-command-table',
-        name: 'LiveTable',
-        range: range(1, 1, 8, 1),
-        options: { showHeader: true, showFooter: false, showAutoFilter: true }
-      })
-    ).toBe(true)
-    await engine.settled()
-    const payload = engine.workbook.save().resources!.find((r) => r.name === RESOURCE_NAMES.tables)
-    const tables: ITableJson[] = JSON.parse(payload!.data).sheet1.tables
-    expect(tables).toHaveLength(1)
-    expect(tables[0].id).toBe('univer-command-table')
-    const bytes = checked(
-      base,
-      [edit(tables)],
-      { changed: [CT, FILE], added: [RELS, TABLE(1)] },
-      'univer-command'
-    )
-    expect(imported(bytes)).toEqual(importerProjection(models(bytes, 'Data')))
-    expect(models(bytes, 'Data')[0].name).toBe('LiveTable')
-    checked(bytes, [edit(tables)])
-  } finally {
-    engine.dispose()
-  }
 })

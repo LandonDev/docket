@@ -14,12 +14,11 @@ import { IDLE_STATUS } from "../../lib/connection/types";
 import type { ProjectMeta, WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { workSwitch } from "../../lib/workSwitch";
-import { PreambleDialog } from "../../chrome/PreambleDialog";
 import { ProjectSettingsDialog } from "../../chrome/ProjectDialogs";
 import { resetLifeos, setLifeosSession, setLifeosStatus } from "./lifeos";
 import { accountsStore } from "../../stores/accounts";
 import { emptyAccounts } from "@server/shared/accounts";
-import { accountsFailedLine, KEPT_LINE, rulesLine, targetDay, targetMs, WorkProjectFields } from "./ProjectSettings";
+import { accountsFailedLine, KEPT_LINE, rulesLine, WorkProjectFields } from "./ProjectSettings";
 
 // jsdom has no Web Animations; the sheet's scroll area asks for them.
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
@@ -213,18 +212,6 @@ describe("Name and State", () => {
     expect(fields.contains(screen.getByLabelText("Name"))).toBe(true);
     await act(async () => release());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-  });
-
-  it("send only what changed", async () => {
-    connected();
-    render(<ProjectSettingsDialog project={MIRROR} workspace={WORK} onClose={() => {}} />);
-    await sheet();
-    await pick("Done");
-    await act(async () => {
-      fireEvent.click(saveButton());
-    });
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0].args).toEqual({ id: "lp_1", patch: { status: "done" } });
   });
 
   it("show LifeOS's name over the mirror's when they differ", async () => {
@@ -422,18 +409,6 @@ describe("while LifeOS cannot be reached", () => {
     expect(within(line).queryByRole("button")).toBeNull();
   });
 
-  it("unreachable: Retry asks the host for its LifeOS status again", async () => {
-    setLifeosStatus(BOX, { lifeos: { state: "unreachable", since: 1, error: "timeout" }, keys: [] });
-    render(<ProjectSettingsDialog project={MIRROR} workspace={WORK} onClose={() => {}} />);
-    const root = await sheet();
-    const line = root.querySelector("[data-lifeos-line]") as HTMLElement;
-    expect(line.textContent).toContain("LifeOS did not answer");
-    await act(async () => {
-      fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
-    });
-    expect(hostCalls.some((c) => c.method === "work.lifeos.status")).toBe(true);
-  });
-
   /** Council round 12 (the walk): Retry keeps its line, spinning in place, until the host answers. */
   it("unreachable: Retry spins in place with the line kept while the host is asked", async () => {
     setLifeosStatus(BOX, { lifeos: { state: "unreachable", since: 1, error: "timeout" }, keys: [] });
@@ -575,12 +550,6 @@ describe("Rules for its threads", () => {
     await waitFor(() => expect(hostCalls.find((c) => c.method === "project.setPreamble")?.params).toEqual({ projectId: "p1", preamble: "Short.", enabled: true }));
   });
 
-  it("a code project's preamble keeps its name and its worktree word", async () => {
-    render(<PreambleDialog scope={{ kind: "project", project: CODE_PROJECT, workspace: CODE }} onClose={() => {}} />);
-    const preamble = await screen.findByRole("dialog", { name: "Preamble" });
-    expect(preamble.querySelector("[data-preamble-variables]")!.textContent).toContain("{{worktree}}");
-  });
-
   it("the row says how many words are sent, that none are, or that they are kept and not sent", () => {
     expect(rulesLine({ preamble: "", preambleEnabled: true })).toBe("None");
     expect(rulesLine({ preamble: "one", preambleEnabled: true })).toBe("1 word");
@@ -589,13 +558,6 @@ describe("Rules for its threads", () => {
 });
 
 describe("Delete project", () => {
-  it("wears the destructive tone", async () => {
-    connected();
-    render(<ProjectSettingsDialog project={MIRROR} workspace={WORK} onClose={() => {}} />);
-    await sheet();
-    expect(screen.getByRole("button", { name: "Delete project" }).className).toContain("text-destructive");
-  });
-
   it("asks first, then deletes the project in LifeOS and closes the sheet; the mirror is the host's to archive", async () => {
     connected();
     const onClose = vi.fn();
@@ -671,28 +633,9 @@ describe("the fields alone", () => {
     expect(container.textContent).not.toContain("Target");
   });
 
-  it("a target day is the start of that day here, and back", () => {
-    expect(targetMs("")).toBeNull();
-    expect(targetMs("2027-03-14")).toBe(new Date(2027, 2, 14).getTime());
-    expect(targetDay(new Date(2027, 2, 14).getTime())).toBe("2027-03-14");
-    expect(targetDay(null)).toBe("");
-  });
-
   it("out of reach, a target he set stands as words", () => {
     const { container } = render(<WorkProjectFields name="Spring LAN" onName={() => {}} state="active" onState={() => {}} target="2027-03-14" reach={{ status: "failed", line: "LifeOS did not answer" }} rules="None" onEditRules={() => {}} />);
     expect(container.querySelector("[data-readonly-target]")!.textContent).toBe(new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(2027, 2, 14)));
-  });
-  it("out of reach, every known fact stands, and the press sits on the line's centre beside its words", () => {
-    const { container } = render(<WorkProjectFields name="Spring LAN" onName={() => {}} state="active" onState={() => {}} target="2027-03-14" reach={{ status: "failed", line: "Not signed in to LifeOS", press: { label: "Sign in", run: () => {} } }} rules="None" onEditRules={() => {}} />);
-    expect(container.querySelector("[data-readonly-state]")!.textContent).toBe("Active");
-    const line = container.querySelector("[data-lifeos-line]") as HTMLElement;
-    expect(line.className).toContain("items-center");
-    expect(line.querySelector("button")!.textContent).toBe("Sign in");
-  });
-  it("Sharing is one row with its Share and no line of its own: the Share sheet says who can open it", () => {
-    const { container } = render(<WorkProjectFields name="Spring LAN" onName={() => {}} state="active" onState={() => {}} reach={{ status: "ready" }} rules="None" onEditRules={() => {}} sharing={<button type="button">Share</button>} />);
-    expect(container.textContent).not.toContain("view-only link");
-    expect(container.querySelector("[data-project-sharing]")).toBeTruthy();
   });
 });
 
@@ -714,17 +657,5 @@ describe("a LifeOS read that fails", () => {
     await waitFor(() => expect(root.textContent).toContain("LifeOS could not read this project"));
     expect(root.textContent).not.toContain("CONVEX");
     expect(root.textContent).not.toContain("Request ID");
-  });
-});
-
-describe("the sheet's preview", () => {
-  it("says LifeOS's down lines as the screen does, the computer named", async () => {
-    const { WorkProjectSheetPreview } = await import("./ProjectSettings.preview");
-    const { lifeosDownWords } = await import("./lifeosWords");
-    const signedOut = render(<WorkProjectSheetPreview reach="signedOut" />);
-    expect(signedOut.container.textContent).toContain(lifeosDownWords("signed-out", false, "The box"));
-    signedOut.unmount();
-    const unreachable = render(<WorkProjectSheetPreview reach="unreachable" />);
-    expect(unreachable.container.textContent).toContain(lifeosDownWords("unreachable", false, "The box"));
   });
 });

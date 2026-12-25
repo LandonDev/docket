@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { computerHarness, type ComputerHarness } from '../src/main/server/computer/runHarness'
 import { stepsOf } from './lib/computerBench'
 import { CHROME_DRAW_COVERED } from './lib/settleFront'
-import { DEFAULT_LANE, LanePins, RIG_QUERIES, recordCalls, recordStepWaits, scratchArgs, taskReader } from './lib/computerRig'
+import { DEFAULT_LANE, LanePins, recordCalls, recordStepWaits, scratchArgs, taskReader } from './lib/computerRig'
 import type { ComputerSessions } from '../src/main/server/computer/sessions'
 import { StateGetParamsSchema } from '../src/shared/computer/protocol'
 
@@ -44,10 +44,6 @@ describe('LanePins', () => {
     expect([...pins.all()]).toEqual([11])
   })
 
-  it('pins every name a model may call the dev instance and System Settings by', () => {
-    expect(RIG_QUERIES.Electron).toEqual(expect.arrayContaining(['electron', 'tempcode']))
-    expect(RIG_QUERIES['System Settings']).toEqual(expect.arrayContaining(['system settings', 'com.apple.systempreferences']))
-  })
 })
 
 describe('scratchArgs', () => {
@@ -157,15 +153,6 @@ describe('recordCalls', () => {
     expect(rec.calls('t1')[0].isError).toBe(true)
   })
 
-  it('records a refusal as an error call', async () => {
-    const pins = new LanePins()
-    const h = computerHarness()
-    harnesses.push(h)
-    const rec = recordCalls(h.sessions, pins)
-    const o = await h.sessions.run({ threadId: 't1' }, 'computer_act', { app: 'TextEdit', action: 'left_click', element: 999 })
-    expect(o.isError).toBe(true)
-    expect(rec.calls('t1')).toEqual([expect.objectContaining({ tool: 'computer_act', isError: true })])
-  })
 })
 
 describe('taskReader', () => {

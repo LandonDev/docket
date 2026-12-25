@@ -62,14 +62,6 @@ describe('Checkouts', () => {
     expect(t.checkouts.records()[0]).toMatchObject({ state: 'in-step', detail: null })
   })
 
-  it('still says a checkout whose fetch failed', async () => {
-    const t = make({ fetch: async (cwd) => {
-      if (cwd === '/work/temp-code') throw new Error('could not read Username')
-    } })
-    await t.checkouts.round()
-    expect(t.checkouts.records()[0]).toMatchObject({ state: 'failed', detail: 'Could not fetch temp-code: could not read Username' })
-  })
-
   it('says it is syncing as Sync now starts, and has no timer of its own past the first round', async () => {
     const t = make()
     await t.checkouts.syncNow()

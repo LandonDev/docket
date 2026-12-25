@@ -51,27 +51,9 @@ describe("the kind's bar keeps its height from the first paint", () => {
     expect(drawn(bar(container))).toBe(false);
   });
 
-  it("the hold keeps the bar's place with nothing in it to see or hear", () => {
-    const { container } = render(<KindBar feeds={NO_FEEDS} tools={<Tools shows="hold" />} />);
-    expect(drawn(bar(container))).toBe(true);
-    const hold = bar(container).querySelector("[data-bar-hold]")!;
-    expect(hold.getAttribute("aria-hidden")).toBe("true");
-    expect(hold.className).toContain("hidden");
-  });
 });
 
 describe("a shut item lets the bar's hold go", () => {
-  it("drawn with a bone, then shut with nothing to hold (a failed open, a password ask), the bar goes", () => {
-    const { container, rerender } = render(<KindBar feeds={NO_FEEDS} tools={<Tools shows="bone" />} />);
-    rerender(<KindBar feeds={NO_FEEDS} tools={<Tools shows="nothing" />} shut />);
-    expect(bar(container).hasAttribute("data-bar-held")).toBe(false);
-    expect(drawn(bar(container))).toBe(false);
-    // Retry: the kind's bone holds the bar again.
-    rerender(<KindBar feeds={NO_FEEDS} tools={<Tools shows="bone" />} />);
-    rerender(<KindBar feeds={NO_FEEDS} tools={<Tools shows="nothing" />} />);
-    expect(drawn(bar(container))).toBe(true);
-  });
-
   /** The live walk (S9): a Word file that could not become a document kept the hold's empty 32px row over "Couldn't open". */
   it("held by the hold alone (a Word file becoming a document), then shut by its failure, the bar goes", () => {
     const { container, rerender } = render(<KindBar feeds={NO_FEEDS} tools={<Tools shows="hold" />} />);

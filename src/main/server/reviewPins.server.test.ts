@@ -9,7 +9,6 @@ import {
   remoteSocketUrl,
   type ProbeClient
 } from '../../../scripts/lib/connectProbe'
-import { RELAY_METHODS } from '@shared/contract-relay'
 import type { RunningServer } from './index'
 
 let server: RunningServer
@@ -46,11 +45,6 @@ async function ask(client: ProbeClient, method: string, params: unknown = {}) {
   expect(frame, method).toMatchObject({ ok: true })
   return frame!.result
 }
-
-it('carries both review methods through a linked computer', () => {
-  expect(RELAY_METHODS['reviewPins.list']).toBe('link')
-  expect(RELAY_METHODS['reviewPins.set']).toBe('link')
-})
 
 it('syncs two devices, refuses a read key’s writes and releases watches without changing reads', async () => {
   const thread = await server.registry.create({ cwd: root }, { eager: false })

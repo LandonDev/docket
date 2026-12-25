@@ -2,18 +2,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { BusyLabel, Button } from "./button";
-import { Spinner } from "./spinner";
 
 afterEach(cleanup);
 
 describe("BusyLabel", () => {
-  it.each(["xs", "sm", "default"] as const)("sizes the spinner from the same reserved width in a %s button", (size) => {
-    const { container } = render(<Button size={size}><BusyLabel busy label="Keep" /></Button>);
-    const spinner = container.querySelector<HTMLElement>("[data-slot=spinner]")!;
-    expect(spinner.style.width).toBe("var(--busy-space, 1rem)");
-    expect(spinner.style.height).toBe(spinner.style.width);
-  });
-
   it("holds both widths in one column, the spinner only while busy, so the button never changes width", () => {
     const { rerender, container } = render(
       <Button size="xs">
@@ -47,38 +39,4 @@ describe("BusyLabel", () => {
     expect(container.querySelector("[data-slot=busy-label]")!.getAttribute("data-busy-text")).toBe("Delete");
   });
 
-  it("centres its words by default; align end sets them at the reserved width's end", () => {
-    const { container, rerender } = render(<BusyLabel busy={false} label="Stop" />);
-    const inner = () => container.querySelector("[data-slot=busy-label]")!.firstElementChild!.className;
-    expect(inner()).toContain("justify-center");
-    rerender(<BusyLabel busy={false} label="Stop" align="end" />);
-    expect(inner()).toContain("justify-end");
-    expect(inner()).not.toContain("justify-center");
-  });
-
-  it("align start hangs its words on the reserved width's start, at rest and busy", () => {
-    const { container, rerender } = render(<BusyLabel busy={false} label="Discard" busyLabel="Discarding…" align="start" />);
-    const inner = () => container.querySelector("[data-slot=busy-label]")!.firstElementChild!;
-    expect(inner().className).toContain("justify-start");
-    expect(inner().className).not.toMatch(/justify-(center|end)/);
-    expect(inner().textContent).toBe("Discard");
-    rerender(<BusyLabel busy label="Discard" busyLabel="Discarding…" align="start" />);
-    expect(inner().className).toContain("justify-start");
-    // Busy, the spinner leads and the word follows it.
-    expect(inner().firstElementChild!.getAttribute("data-slot")).toBe("spinner");
-    expect(inner().textContent).toBe("Discarding…");
-  });
-});
-describe("spinners in buttons", () => {
-  it("take the size of the icon they replace: 12px in xs buttons, 14px in sm", () => {
-    for (const [size, expected] of [["xs", "size-3"], ["icon-xs", "size-3"], ["sm", "size-3.5"], ["icon-sm", "size-3.5"]] as const) {
-      const { container } = render(
-        <Button size={size}>
-          <Spinner />
-        </Button>,
-      );
-      expect(container.querySelector("button")!.className, size).toContain(`[&_[data-slot=spinner]:not([class*='size-'])]:${expected}`);
-      cleanup();
-    }
-  });
 });

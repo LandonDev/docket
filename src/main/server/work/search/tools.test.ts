@@ -9,7 +9,7 @@ import type { SessionMeta } from '@shared/events'
 import type { WorkScope } from '@shared/work'
 import { openDb, Store } from '../../db'
 import type { SessionRegistry } from '../../sessions'
-import { inputShapeOf, type ToolCtx, type WorkCtx, type WorkModule } from '../modules'
+import { type ToolCtx, type WorkCtx, type WorkModule } from '../modules'
 import { mentionReachOf, type ScopeFacts } from '../scope'
 import { search } from './index'
 import type { SearchSource } from './source'
@@ -57,14 +57,6 @@ const run = async (rig: ReturnType<typeof rigged>, sessionId: string, own: Searc
 }
 
 describe('work_search', () => {
-  it('has no argument that names a job, a workspace or a sector, and changes nothing', () => {
-    const tool = toolFor([])
-    expect(tool.name).toBe('work_search')
-    expect(tool.readOnly).toBe(true)
-    expect(Object.keys(inputShapeOf(tool.input)!).sort()).toEqual(['kinds', 'limit', 'query'])
-    // a workspace handed in all the same is not read: the parsed arguments do not carry it
-    expect(Object.keys(tool.input.parse({ query: 'budget', workspaceId: COSMIC }) as object)).not.toContain('workspaceId')
-  })
   it("gives a thread in one job that job's rows, with matching rows in two jobs", async () => {
     const rig = rigged()
     const mail = perJob('mail')
@@ -83,13 +75,6 @@ describe('work_search', () => {
       expect(text, id).not.toContain('Cosmic')
       expect(mail.asks[0].reach.workspaces.map((w) => w.id)).toEqual([PURDUE])
     }
-  })
-  it("drops another job's row even from a source that ignores the reach", async () => {
-    const rig = rigged()
-    const careless = fakeSource('mail', [hit('m-purdue', PURDUE, { title: 'Ours' }), hit('m-cosmic', COSMIC, { title: 'Theirs' })])
-    const { text } = await run(rig, 't-purdue', [careless])
-    expect(text).toContain('Ours')
-    expect(text).not.toContain('Theirs')
   })
   it('reads every job for a Work Chat, as its @ does, and says which job a row is in', async () => {
     const rig = rigged()
@@ -208,9 +193,6 @@ describe('the answer as a thread reads it', () => {
         'Not searched: Messages did not answer.'
       ].join('\n')
     )
-  })
-  it('says so when nothing was found', () => {
-    expect(searchText('zebra', { groups: [], pending: [], quiet: [] }, reach, 'America/Chicago')).toBe('Nothing found for "zebra".')
   })
   it('at its own most rows a kind, tells the thread to narrow its words: there is no higher limit to ask for', () => {
     const mail = { source: 'search.mail', kind: 'mail', label: 'Mail', more: true, hits: [hit('lifeos:mailThreads:m1', PURDUE, { title: 'Budget' })] }

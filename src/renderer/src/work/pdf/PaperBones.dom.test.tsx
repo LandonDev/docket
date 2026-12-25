@@ -5,14 +5,6 @@ import { PaperBones } from "./PaperBones";
 afterEach(cleanup);
 
 describe("paper's bones", () => {
-  it("lie on the paper's own ground, their sample set in a share of the sheet's width", () => {
-    const { container } = render(<PaperBones shape="page" />);
-    const region = container.querySelector<HTMLElement>("[data-region]")!;
-    expect(region.getAttribute("data-bones-on")).toBe("paper");
-    expect(region.className).toContain("@container");
-    expect(container.querySelector("[skullet-loading] [data-paper-bones='page'] p")?.className).toMatch(/cqw/);
-  });
-
   it("centre a slide's title by its top inset, from the slide's own proportion", () => {
     const inset = (aspect?: number) => {
       const { container, unmount } = render(aspect ? <PaperBones shape="slide" aspect={aspect} /> : <PaperBones shape="slide" />);

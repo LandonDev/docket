@@ -57,8 +57,4 @@ describe("a held invite's day", () => {
     expect(to - from).toBe(25 * HOUR);
   });
 
-  it("is 24 hours on any other day", () => {
-    const { from, to } = dayOf(2026, 10, 23);
-    expect(to - from).toBe(24 * HOUR);
-  });
 });

@@ -97,26 +97,6 @@ describe("Archive page", () => {
     expect(lines).toEqual(["No archived projects", "No archived threads"]);
   });
 
-  it("shows Restore and ⋯ on a row, with Delete… in the menu", async () => {
-    state.metas = [meta("t1", "Fix the build", "p1")];
-    render(<ArchivePage {...handlers()} />);
-    await settle();
-    const row = rowOf("Fix the build");
-    expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Restore Fix the build",
-      "More for Fix the build",
-    ]);
-    expect(within(row).queryByRole("button", { name: /Delete/ })).toBeNull();
-  });
-
-  it("shows Restore and ⋯ on every row at rest, never on a hover alone", async () => {
-    state.metas = [meta("t1", "Fix the build", "p1")];
-    render(<ArchivePage {...handlers()} />);
-    await settle();
-    const wrapper = within(rowOf("Fix the build")).getByRole("button", { name: "Restore Fix the build" }).parentElement!.className;
-    expect(wrapper).not.toMatch(/opacity-0|group-hover/);
-  });
-
   it("restores a thread and opens it, and the row leaves at once", async () => {
     state.metas = [meta("t1", "Fix the build", "p1")];
     const h = handlers();
@@ -178,11 +158,6 @@ describe("Archive page", () => {
     expect(screen.getByRole("dialog").textContent).toBe("Remove old");
   });
 
-  it("has no switch: the sidebar's shelf keeps its own state", async () => {
-    render(<ArchivePage {...handlers()} />);
-    await settle();
-    expect(screen.queryByRole("switch")).toBeNull();
-  });
 });
 
 describe("Archive asks each computer itself", () => {

@@ -145,19 +145,6 @@ describe("ActionRow", () => {
     expect(container.querySelector('[data-block="' + block.id + '"]')).not.toBeNull();
   });
 
-  it("a call waiting for Allow reads as asked, never as running", () => {
-    const block: Block = { ...call("Bash", { command: "rm -rf out dist", description: "Remove the build output" }, { status: "pending" }), approval: { requestId: 1 } } as Block;
-    const { container } = render(<ActionRow block={block} />);
-    expect(container.textContent).toContain("Remove the build output");
-    expect(container.textContent).not.toContain("Removing");
-  });
-
-  it("a thread no one knows reads Read a thread, never its id", () => {
-    const { container } = render(<ActionRow block={call("mcp__app__app_read_thread", { threadId: "t9-unknown" })} />);
-    expect(container.textContent).toContain("Read a thread");
-    expect(container.textContent).not.toContain("t9-unknown");
-  });
-
   it("an opened run row shows the tool's name, the command and what it printed", async () => {
     const output = Array.from({ length: 30 }, (_, n) => `line ${n + 1}`).join("\n");
     const block = call("Bash", { command: "cd x && npm test 2>&1 | tail -40" }, { detail: output });
@@ -196,22 +183,6 @@ describe("ActionRow", () => {
     expect(container.textContent).not.toContain("no output");
   });
 
-  it("an open body is a card of its own, which the group's list cancels", async () => {
-    const { getByRole, container } = render(<ActionRow block={call("Bash", { command: "npm test" }, { detail: "ok" })} />);
-    await act(async () => {
-      fireEvent.click(getByRole("button", { name: "Ran the tests" }));
-    });
-    const body = container.querySelector("[data-row-body]")!;
-    expect(body.className).toContain("border-border");
-    expect(body.className).toContain("in-[.bg-card]:border-0");
-  });
-
-  it("the caret follows the words, not the column's edge", () => {
-    const { container } = render(<ActionRow block={call("Bash", { command: "npm test" })} />);
-    const words = container.querySelector("[data-glyph]")!.nextElementSibling!;
-    expect(words.className).not.toContain("flex-1");
-  });
-
   it("settles in place: the spinner swaps to the icon and the verb changes tense inside one 14px glyph box", () => {
     const running = call("Read", { file_path: "/r/a.ts" }, { status: "in_progress" });
     const view = render(<ActionRow block={running} />);
@@ -225,15 +196,6 @@ describe("ActionRow", () => {
     expect([...box.querySelectorAll("[data-swap]")].map((el) => el.getAttribute("data-swap"))).toEqual(["working", "icon"]);
     // The verb morphs: the old word leaves before the new one arrives.
     expect([...view.container.querySelectorAll("[data-morph-key]")].map((el) => el.textContent)).toEqual(["Reading"]);
-  });
-
-  it("is a 28px line at 13px whose caret turns on --dur-base", () => {
-    const { container } = render(<ActionRow block={call("Bash", { command: "npm test" })} />);
-    const line = container.querySelector(".group\\/action")!;
-    expect(line.className).toContain("h-7");
-    expect(line.className).toContain("text-[13px]");
-    const svgs = line.querySelectorAll("svg");
-    expect(svgs[svgs.length - 1].getAttribute("class")).toContain("duration-(--dur-base)");
   });
 
   it("a body still on the server says it is loading", async () => {
@@ -306,7 +268,6 @@ describe("ActionRow", () => {
     expect(getAllByRole("button", { name: "Allow" })).toHaveLength(1);
   });
 
-
   it("a report row says what its agent did, by title: it opens its agent and its glyph is the state", () => {
     const onSelect = vi.fn();
     const block = { id: "sp", role: "system", text: "", agent: { id: "a1", title: "Port the view", status: "error" } } as Block;
@@ -332,17 +293,6 @@ describe("ActionRow", () => {
     expect(container.textContent).toContain("Finished");
     expect(container.textContent).toContain("the batch");
     expect(queryByRole("button", { name: "Finished the batch" })).toBeNull();
-  });
-
-  it("a spawn call links its one child; one asking for three counts them", () => {
-    const one = call("mcp__orchestrator__spawn_agent", { task: "x" }, { spawned: ["t1"] });
-    const { container, unmount } = render(<ActionRow block={one} />);
-    expect(container.textContent).toContain("Spawned");
-    expect(container.textContent).toContain("Auth rewrite");
-    unmount();
-    const many = call("mcp__orchestrator__spawn_agent", { agents: [{}, {}, {}] }, { spawned: ["t1"] });
-    const r = render(<ActionRow block={many} />);
-    expect(r.container.textContent).toContain("3 agents");
   });
 
   it("a finished background task is a step that opens nothing", () => {

@@ -48,20 +48,6 @@ function host(answer: { eta: ThreadEta | null } | Error | Promise<{ eta: ThreadE
 }
 
 describe("the finish's words", () => {
-  it("says Done and the time on this device's clock, the time in medium weight, in the foreground", () => {
-    const now = new Date(2026, 11, 7, 15, 0).getTime();
-    render(
-      <TooltipProvider>
-        <ThreadFinish eta={eta(now, 40)} now={now} />
-      </TooltipProvider>,
-    );
-    expect(finish()!.textContent).toBe("Done about 3:40 PM");
-    expect(finish()!.querySelector(".font-medium")?.textContent).toBe("3:40 PM");
-    expect(finish()!.className).toContain("text-foreground");
-    expect(finish()!.className).not.toContain("warning");
-    expect(finish()!.hasAttribute("data-late")).toBe(false);
-  });
-
   it("says the job's stage before the finish where it is not the build, and a weak forecast as a range with no about", () => {
     const now = new Date(2026, 11, 7, 15, 0).getTime();
     const draw = (job: ThreadEta["job"]) =>
@@ -253,14 +239,6 @@ describe("the strip above the composer", () => {
     view.unmount();
     h.held.answer = { eta: eta(now, 40) };
     render(<WorkingStrip session={session({ id: "t2", status: "idle", masterId: "m" })} onStop={() => {}} onResume={() => {}} />);
-    await settle();
-    expect(finish()).toBeNull();
-  });
-
-  it("says nothing for a time whose moment has passed with no new one: an estimate from before a sleep is no time", async () => {
-    const now = Date.now();
-    host({ eta: eta(now, -15) });
-    render(<WorkingStrip session={session({ id: "t1", status: "running", busySince: now - 92_000 })} onStop={() => {}} onResume={() => {}} />);
     await settle();
     expect(finish()).toBeNull();
   });

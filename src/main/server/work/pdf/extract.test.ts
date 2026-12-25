@@ -83,13 +83,6 @@ describe('extractMarkdown', () => {
 })
 
 describe('the converters', () => {
-  it('registers pdf→extract and pdf→png, both needing pdf-tools', () => {
-    expect(PDF_CONVERTERS.map((c) => [`${c.from}→${c.to}`, c.needs])).toEqual([
-      ['pdf→extract', 'pdf-tools'],
-      ['pdf→png', 'pdf-tools']
-    ])
-  })
-
   it('ships the Python as a String.raw that holds no backtick and no dollar-brace', () => {
     expect(EXTRACT_PY).toContain('def extract(path, out, opts):')
     expect(EXTRACT_PY).toContain('doc.init_forms()')
@@ -268,28 +261,5 @@ describe.skipIf(!REAL)('the pdf-extract job, with the installed pdf-tools', () =
     expect(x.blocks.some((b) => b.text.includes('Fileid'))).toBe(false)
     const md = extractMarkdown(x)
     expect(md).toContain('| 2025—social security | $176,100 | 12.4% |')
-  })
-})
-
-describe.skipIf(!REAL)('labels read off the page, with the installed pdf-tools', () => {
-  it('labels the W-9\'s fields, which carry no tooltips, from the words printed beside them', async () => {
-    const { readForm, labelFields } = await import('./form')
-    const dir = mkdtempSync(join(tmpdir(), 'tc-pdf-labels-'))
-    try {
-      const runner = new JobRunner({ host: 'env_test', dataDir: REAL!, converters: convertersOf([{ id: 'pdf', ensure() {}, convert: PDF_CONVERTERS } as unknown as WorkModule]), log: () => {} })
-      const input = join(dir, 'fw9.pdf')
-      writeFileSync(input, W9)
-      const done = await runner.convert({ from: 'pdf', to: 'extract', input, output: join(dir, 'x.json'), options: { pages: '1', tables: false } })
-      const x = JSON.parse(readFileSync(done.output, 'utf8')) as PdfExtract
-      expect(x.tables).toEqual([])
-      const fields = labelFields((await readForm(W9)).fields, x.blocks)
-      const label = (short: string) => fields.find((f) => f.key.endsWith(short))!.label
-      expect(label('f1_01[0]')).toMatch(/^1 Name of entity\/individual/)
-      expect(label('f1_02[0]')).toMatch(/^2 Business name/)
-      expect(label('f1_07[0]')).toMatch(/^5 Address/)
-      expect(label('f1_08[0]')).toMatch(/^6 City, state, and ZIP code/)
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
   })
 })

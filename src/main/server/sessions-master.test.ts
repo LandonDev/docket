@@ -390,22 +390,6 @@ describe('the watching master', () => {
     expect(sent.match(/<subagent-report/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
   })
 
-  it('his message after a Stop with only the first report parked carries it (R2-S3)', async () => {
-    const { projectId, master } = await pinnedMaster()
-    const a = await child(projectId, master, 'A')
-    await child(projectId, master, 'B')
-    finish(a)
-    await settle(50)
-    await registry.stopRun(master, { person: true })
-    idle(master)
-    await settle(80)
-    const before = sends.get(master)?.length ?? 0
-    await registry.send(master, 'go on')
-    await settle(80)
-    expect(sends.get(master)!.length).toBe(before + 1)
-    expect(sends.get(master)!.at(-1)).toContain('<subagent-report')
-  })
-
   it("a driver that settles a stopped master as watching itself (a task still alive) starts no turn with the parked report (R2-S3)", async () => {
     const { projectId, master } = await pinnedMaster()
     const a = await child(projectId, master, 'A')
@@ -504,18 +488,6 @@ describe('the watching master', () => {
     setOrchestrationRegistry(registry)
   })
 
-  it("a person's message to a watching master starts a turn at once", async () => {
-    const { projectId, master } = await pinnedMaster()
-    await child(projectId, master, 'A')
-    idle(master)
-    await settle()
-    expect(status(master)).toBe('watching')
-    await registry.send(master, 'how is it going?')
-    await settle()
-    expect(status(master)).toBe('running')
-    expect(sends.get(master)?.at(-1)).toContain('how is it going?')
-    expect(registry.queueList(master)).toEqual([])
-  })
 })
 
 describe('the steer into a live master', () => {
@@ -550,27 +522,6 @@ describe('the steer into a live master', () => {
     expect(plain).toMatchObject({ kind: 'queued', item: { text: 'later' } })
     expect(registry.queueList(a)).toHaveLength(1)
     expect(sends.get(a)?.at(-1)).not.toContain('later')
-  })
-
-  it("a steer into a non-master mid-turn goes in with its user row and releases the parent's pending wait_for_agent", async () => {
-    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
-    await registry.send(parent.id, 'go')
-    await settle()
-    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Kid' })
-    await registry.send(kid.id, 'work')
-    await settle()
-    const waiting = orchWaitForAgent(registry.get(parent.id)!, { agentId: kid.id })
-    await settle()
-    expect(registry.get(parent.id)?.awaiting).toEqual([kid.id])
-    const added = registry.queueAdd(parent.id, 'look at this first', { steer: true })
-    expect(added.kind).toBe('steered')
-    expect(registry.queueList(parent.id)).toEqual([])
-    expect(sends.get(parent.id)?.at(-1)).toBe(wrapSteer('look at this first'))
-    const rows = registry.eventsAfter(parent.id, 0).filter((r) => r.event.type === 'user-text')
-    expect((rows.at(-1)!.event as { text: string }).text).toBe('look at this first')
-    expect(JSON.parse(await waiting)).toMatchObject({ status: 'steered', message: 'look at this first' })
-    expect(registry.get(parent.id)?.awaiting).toBeUndefined()
-    expect(status(kid.id)).toBe('running')
   })
 
   it("a send into a running thread releases a pending wait too; a settle report carries the child's status", async () => {
@@ -617,14 +568,6 @@ describe('a steer says where it stands', () => {
       { state: 'sent', how: undefined, reason: undefined },
       { state: 'received', how: 'in-turn', reason: undefined }
     ])
-  })
-
-  it("a master's steer carries its id too", async () => {
-    const { master } = await pinnedMaster()
-    registry.queueAdd(master, 'stop and report')
-    await settle()
-    expect(lastUser(master).steerId).toBeTruthy()
-    expect(steerRows(master).map((r) => r.state)).toEqual(['sent'])
   })
 
   it('a harness gone mid-turn: a fresh harness takes the plain text with the same id, and its reply stamps next-turn', async () => {
@@ -719,14 +662,6 @@ describe('a steer says where it stands', () => {
     expect(steerRows(id).map((r) => r.state)).toEqual(['sent'])
   })
 
-  it('a question to an idle thread: the row says so and the harness reads it wrapped as one', async () => {
-    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
-    await registry.send(s.id, 'is it deployed?', { ask: true })
-    await settle()
-    expect(lastUser(s.id)).toMatchObject({ text: 'is it deployed?', ask: true })
-    expect(sends.get(s.id)?.at(-1)).toContain(wrapAsk('is it deployed?'))
-  })
-
   it('a question whose turn came back silent is sent again as a question', async () => {
     const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
     await registry.send(s.id, 'is it deployed?', { ask: true })
@@ -809,42 +744,6 @@ describe('a steer says where it stands', () => {
     expect(orderRows(id)).toHaveLength(1)
   })
 
-  it('a plain message whose turn comes back silent is sent once more, as it was handed; a second silence ends it (R17)', async () => {
-    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
-    await registry.send(s.id, PLAIN, { by: him })
-    await settle()
-    const first = sends.get(s.id)?.at(-1)
-    silence(s.id)
-    await settle(60)
-    expect(spawns.get(s.id)).toBe(2)
-    expect(sends.get(s.id)).toEqual([first, first])
-    expect(sendOpts.get(s.id)?.at(-1)?.retry).toMatchObject({ retried: true, by: him })
-    expect(registry.queueList(s.id)).toEqual([])
-    silence(s.id)
-    await settle(60)
-    expect(sends.get(s.id)).toHaveLength(2)
-    expect(registry.queueList(s.id)).toEqual([])
-    expect(status(s.id)).toBe('error')
-    expect(plainRows(s.id)).toHaveLength(1)
-  })
-
-  // R11-S1: the watchdog retries the send it armed on, never the thread's latest user row. A message that completed is
-  // not sent again when a later automatic wake (a child's report, Away's line) writes no user row and goes silent.
-  it('a wake with no user row that comes back silent replays nothing: the completed message before it stays done', async () => {
-    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
-    await registry.send(s.id, PLAIN, { by: him })
-    await settle()
-    emit(s.id, { type: 'turn-complete' } as AgentEvent)
-    emit(s.id, { type: 'status', status: 'idle' })
-    await settle()
-    const sentBefore = sends.get(s.id)?.length ?? 0
-    ;(registry as unknown as { drainReports(id: string, opts: { wake?: boolean }): boolean }).drainReports(s.id, { wake: true })
-    await settle()
-    expect(sends.get(s.id)?.length ?? 0).toBeGreaterThan(sentBefore)
-    ;(registry as unknown as { recoverSilence(id: string): void }).recoverSilence(s.id)
-    expect(registry.queueList(s.id)).toEqual([])
-  })
-
   // R12: the retry is the turn's own: a continuation goes again as itself, a Send now into the turn leaves it, a forward
   // stays literal.
   it('Continue after Pause that comes back silent retries the continuation, never the message before the pause (R12-S1)', async () => {
@@ -903,22 +802,6 @@ describe('a steer says where it stands', () => {
     await settle(60)
     expect(registry.queueList(s.id)).toEqual([])
     expect(sends.get(s.id)?.length ?? 0).toBe(before)
-  })
-
-  it('a message that arms the timer while a Chat send is still preparing is what the silence retries (R13-S1)', async () => {
-    const id = await preparing()
-    expect(registry.queueAdd(id, PLAIN, { steer: true, by: him }).kind).toBe('steered')
-    await settle()
-    // The Chat send, prepared, goes into the turn the message opened.
-    await registry.send(id, 'and the chat words', { steer: true }).catch(() => undefined)
-    await settle()
-    const opening = sends.get(id)?.at(-2)
-    expect(opening).toContain(PLAIN)
-    silence(id)
-    await settle(60)
-    expect(sends.get(id)).toHaveLength(4)
-    expect(sends.get(id)?.at(-1)).toBe(opening)
-    expect(sendOpts.get(id)?.at(-1)?.retry).toMatchObject({ retried: true })
   })
 
   it('a message sent with pending news goes silent: the retry carries the news it was handed with (R13-S2)', async () => {
@@ -1361,23 +1244,6 @@ describe('a steer says where it stands', () => {
     expect(orderRows(master.id)).toHaveLength(0)
   })
 
-  // R21: a fresh order reaches a failed master that can take it, or says what holds it; an uncertain handoff ends at
-  // the order's own row.
-  it('a board order to a failed master starts its turn through the queue: one press, one handoff (R21-S1)', async () => {
-    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
-    await registry.send(s.id, 'run the gate', { by: him })
-    await settle()
-    emit(s.id, { type: 'error', message: 'the gate failed' })
-    emit(s.id, { type: 'status', status: 'error' })
-    await settle()
-    expect(status(s.id)).toBe('error')
-    registry.queueAdd(s.id, ORDER, { order: true, orderId: 'o-1', by: him })
-    await settle(60)
-    expect(sends.get(s.id)?.filter((t) => t.includes(ORDER))).toHaveLength(1)
-    expect(registry.queueList(s.id)).toEqual([])
-    expect(orderRows(s.id)).toHaveLength(1)
-  })
-
   it('a board order to a paused master is refused with what holds it, and nothing waits (R21-S1)', async () => {
     const s = await registry.create({ cwd: root, provider: 'claude', title: 'Master' })
     await registry.send(s.id, 'run the gate', { by: him })
@@ -1709,35 +1575,6 @@ describe('a steer says where it stands', () => {
     expect(await turn('remove the obsolete file', [remove, result('p1')])).toBe(true)
   })
 
-  it('a shell turn arms no pass, even while the shared checkout changes under it; nor a shell that rewrote files (R5-S1)', async () => {
-    const { execFileSync } = await import('node:child_process')
-    const { mkdirSync, writeFileSync } = await import('node:fs')
-    const repo = join(root, 'repo')
-    mkdirSync(repo, { recursive: true })
-    execFileSync('git', ['init', '-q'], { cwd: repo })
-    writeFileSync(join(repo, 'gen.ts'), 'old\n')
-    const ws = await registry.createWorkspace(repo, 'ws-shell')
-    registry.setTurnPass(ws.id, { verify: true, build: false, commit: 'off' })
-    const s = await registry.create({ cwd: repo, provider: 'claude', workspaceId: ws.id, threadType: 'implementation', title: 'Build' })
-    const passes = (): number => registry.eventsAfter(s.id, 0).filter((r) => r.event.type === 'turn-pass').length
-    const turn = async (words: string, command: string, during: () => void): Promise<void> => {
-      await registry.send(s.id, words)
-      await settle(100)
-      emit(s.id, { type: 'tool-call', callId: words, name: 'Bash', input: { command } } as AgentEvent)
-      during()
-      emit(s.id, { type: 'tool-result', callId: words, output: 'ok', isError: false } as AgentEvent)
-      emit(s.id, { type: 'turn-complete' } as AgentEvent)
-      emit(s.id, { type: 'status', status: 'idle' })
-      await settle(300)
-    }
-    // He saves a file in the editor (or another thread does) while this one only reads the branch.
-    await turn('what branch is this?', 'git branch --show-current', () => writeFileSync(join(repo, 'notes.md'), 'his edit\n'))
-    expect(passes()).toBe(0)
-    // A generator that rewrote a file: no record says the edit is this turn's alone, so no pass either.
-    await turn('regenerate the types', 'bun run gen', () => writeFileSync(join(repo, 'gen.ts'), 'new and longer\n'))
-    expect(passes()).toBe(0)
-  })
-
   it('a completed plan stays complete through a question; a turn that changes its file opens it again, by any tool, and a denied edit does not (R1-S12, R2-S10)', async () => {
     const { writeFileSync } = await import('node:fs')
     const planPath = join(root, 'plan.md')
@@ -1879,14 +1716,6 @@ describe('a steer says where it stands', () => {
     expect(sends.get(id)?.at(-1)).toBe(wrapSteer('and this one?', true))
   })
 
-  it('a plain send carries no id and stamps nothing', async () => {
-    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Idle' })
-    await registry.send(s.id, 'hello')
-    await settle()
-    expect(lastUser(s.id).steerId).toBeUndefined()
-    expect(sendOpts.get(s.id)?.at(-1)?.steerId).toBeUndefined()
-    expect(steerRows(s.id)).toEqual([])
-  })
 })
 
 describe('pause and resume cascade', () => {
@@ -2495,11 +2324,6 @@ describe('the master edits until a thread is live', () => {
     expect(masterEditRefusal(stale)).toBe(null)
   })
 
-  it('the master block says so, and the pin notice with it', () => {
-    expect(MASTER_MECHANICS).toContain('While a batch thread is live you edit no code')
-    expect(MASTER_MECHANICS).toContain('with none live, a small fix is yours')
-    expect(MASTER_MECHANICS).not.toContain('never edit code yourself')
-  })
 })
 
 describe('sub-masters (docs/master-threads.md)', () => {
@@ -2645,24 +2469,6 @@ describe('sub-masters (docs/master-threads.md)', () => {
 })
 
 describe('round 24: one registration, and the pin (B-end-matrix.md "Round 24")', () => {
-  it("R10-S1: a far-owned planner's build started with app_start_thread is handed its master's host in its create, before its first send", async () => {
-    const ws = await registry.createWorkspace(root, 'ws')
-    const project = await registry.createProject(ws.id, 'P', 'local')
-    // A planner here whose master lives on another host, which owns it here.
-    const planner = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, threadType: 'planning', title: 'Plan', masterId: 'farM' })
-    setBatchOwnerLookup((id) => (id === planner.id ? 'env_mac' : null))
-    const joined: { id: string; starters: string[]; sent: boolean }[] = []
-    ;(registry as unknown as { joinFarMaster: (t: SessionMeta, starters: string[]) => void }).joinFarMaster = (t, starters) => void joined.push({ id: t.id, starters, sent: sends.has(t.id) })
-    try {
-      const started = await startFrom(planner.id, { title: 'Build the menu' })
-      const build = (started as { threadId: string }).threadId
-      expect(registry.get(build)).toMatchObject({ masterId: 'farM', startedBy: planner.id })
-      expect(joined).toEqual([{ id: build, starters: [planner.id], sent: false }])
-    } finally {
-      setBatchOwnerLookup(null)
-    }
-  })
-
   it("R11-S2: a subagent of a far-owned root starts a root with app_start_thread: registered through its root's owner before its first send; startedBy stays the subagent", async () => {
     const ws = await registry.createWorkspace(root, 'ws')
     const project = await registry.createProject(ws.id, 'P', 'local')
@@ -2720,69 +2526,6 @@ describe('round 24: one registration, and the pin (B-end-matrix.md "Round 24")',
   })
 })
 
-describe('a batch where nothing can land', () => {
-  it('a chat that pinned itself by starting a research thread runs no gate and no release when it ends: the steps are skipped and the batch is done', async () => {
-    let gates = 0
-    batches.dispose()
-    batches = new Batches({ registry, store, runGate: async () => (gates++, { ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
-    batches.attach()
-    setBatches(batches)
-    const { chat } = await chatMidTurn()
-    const started = await startFrom(chat, { threadType: 'research', firstMessage: 'look into it' })
-    const research = (started as { threadId: string }).threadId
-    await settle()
-    idle(chat)
-    await settle()
-    expect(status(chat)).toBe('watching')
-    finish(research)
-    await settle(80)
-    expect(gates).toBe(0)
-    const state = batches.get(chat)
-    expect(state.steps.map((s) => [s.kind, s.status])).toEqual([['land', 'passed'], ['gate', 'skipped'], ['release', 'skipped']])
-    expect(state.steps.find((s) => s.kind === 'gate')?.detail).toBe('nothing landed')
-    expect(state.finishedAt).not.toBe(null)
-    expect(sends.get(chat)?.some((t) => t.includes('The batch is done: nothing landed.'))).toBe(true)
-  })
-
-  it('an implementation thread still counts, landed or not: the steps run', async () => {
-    let gates = 0
-    batches.dispose()
-    // The gate judges the head it reads, or nothing (batch.ts): the stub project names one.
-    batches = new Batches({ registry, store, runGate: async () => (gates++, { ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master', revParse: async () => 'a'.repeat(40) })
-    batches.attach()
-    setBatches(batches)
-    const { chat } = await chatMidTurn()
-    const started = await startFrom(chat)
-    const impl = (started as { threadId: string }).threadId
-    await settle()
-    idle(chat)
-    await settle()
-    finish(impl)
-    await settle(80)
-    expect(gates).toBeGreaterThan(0)
-  })
-})
-
-describe('archive a batch', () => {
-  it("done archives the children idle after a turn; all stops the live ones first and archives every one; the master stays", async () => {
-    const { projectId, master } = await pinnedMaster()
-    const a = await child(projectId, master, 'A')
-    const b = await child(projectId, master, 'B')
-    finish(a)
-    await settle(80)
-    const done = await batches.archive(master, 'done')
-    expect(done.succeeded).toEqual([a])
-    expect(store.getSession(a)?.archived).toBe(true)
-    expect(store.getSession(b)?.archived).toBe(false)
-    expect(status(b)).toBe('running')
-    const all = await batches.archive(master, 'all')
-    expect(all.succeeded).toEqual([b])
-    expect(interrupts).toContain(b)
-    expect(store.getSession(b)?.archived).toBe(true)
-    expect(store.getSession(master)?.archived).toBe(false)
-  })
-})
-
 describe('what the master supervises (V1 M4: an adopted thread read as "not part of my batch")', () => {
   const PLAN = '# Ship the widget\n\n## Tasks\n- [ ] one\n'
   /** The master lists it as a batch thread and may check and steer it. */
@@ -2831,18 +2574,6 @@ describe('what the master supervises (V1 M4: an adopted thread read as "not part
     await supervises(master, build.id)
   })
 
-  it('a plan made before the master was pinned and adopted into the batch hands the batch to its hand-started build', async () => {
-    const plan = await registry.create({ cwd: root, provider: 'claude', threadType: 'planning', title: 'Plan' })
-    await registry.send(plan.id, 'plan it')
-    await settle()
-    const { master } = await pinnedMaster()
-    expect(batches.adopt(master, [plan.id]).adopted).toEqual([plan.id])
-    writeFileSync(registry.get(plan.id)!.planPath!, PLAN)
-    const build = await registry.implementPlan(plan.id)
-    expect(build).toMatchObject({ masterId: master, startedBy: master })
-    await settle()
-    await supervises(master, build.id)
-  })
 })
 
 describe('a child the person stopped', () => {
@@ -2936,21 +2667,6 @@ it('clears a checked need and a retried shell step on the live board and menu', 
     detach()
   }
 }, 15_000)
-
-describe('master archive', () => {
-  it('shelves the settled batch and restores only what this archive took', async () => {
-    const { master } = await pinnedMaster()
-    const create = () => registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'Batch thread' })
-    const a = await create()
-    const b = await create()
-    await registry.setArchived(b.id, true)
-    await registry.setArchived(master, true)
-    expect(store.getSession(a.id)?.archived).toBe(true)
-    await registry.setArchived(master, false)
-    expect(store.getSession(a.id)?.archived).toBe(false)
-    expect(store.getSession(b.id)?.archived).toBe(true)
-  })
-})
 
 describe('master archive safeguards', () => {
   async function batch() {

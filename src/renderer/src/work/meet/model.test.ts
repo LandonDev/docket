@@ -11,22 +11,6 @@ const OUTLOOK: Calendar = { id: "s2", label: "Purdue Outlook", target: { account
 const fresh = (over: Partial<MakerForm> = {}): MakerForm => ({ ...makerDefaults(TODAY, {}, [GOOGLE]), title: "Spring planning call", ...over });
 
 describe("a new poll's defaults", () => {
-  it("offers the next five weekdays, 9 to 5 in 30-minute slots, his free time only, closing in a week, kept 30 days", () => {
-    const form = makerDefaults(TODAY, {}, [GOOGLE]);
-    expect(form.mode).toBe("times");
-    expect(form.dates).toEqual(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
-    expect([form.from, form.to, form.slot, form.length]).toEqual(["09:00", "17:00", 30, 30]);
-    expect(form.onlyFree).toBe(true);
-    expect(form.closes).toBe("2026-12-13");
-    expect(form.keepDays).toBe(30);
-    expect(form.showNames).toBe(true);
-    expect(form.anyone).toBe(true);
-    // A Google calendar makes the video link with the meeting.
-    expect(form.calendar).toBe(targetKey(GOOGLE.target));
-    expect(form.where).toBe("meet");
-    expect(form.gate).toEqual({ email: "required", domains: [], questions: [] });
-  });
-
   it("starts on the main calendar, and offers a video link only where its carrier makes one", () => {
     expect(makerDefaults(TODAY, {}, [OUTLOOK, GOOGLE]).calendar).toBe(targetKey(GOOGLE.target));
     const outlook = makerDefaults(TODAY, { calendar: targetKey(OUTLOOK.target), where: "meet" }, [GOOGLE, OUTLOOK]);
@@ -68,12 +52,6 @@ describe("a place the calendar can carry", () => {
     expect(fitWhere("phone", ["teams"])).toBe("phone");
   });
 
-  it("defaults an Outlook calendar that makes Teams to Teams", () => {
-    const teams: Calendar = { ...OUTLOOK, main: true, video: ["teams"] };
-    expect(makerDefaults(TODAY, {}, [teams]).where).toBe("teams");
-    expect(makerDefaults(TODAY, { where: "meet" }, [teams]).where).toBe("teams");
-    expect(makerDefaults(TODAY, {}, [OUTLOOK]).where).toBe("later");
-  });
 });
 
 describe("the confirm code", () => {

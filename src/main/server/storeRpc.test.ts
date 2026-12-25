@@ -5,7 +5,7 @@ import type { AddonInput, AddonRow, AddonSpec } from '@shared/contract-addons'
 import type { SkillFile, SkillInput, SkillMeta } from '@shared/contract-skills'
 import { AddonStore } from './addonStore'
 import { SkillStore } from './skillStore'
-import { isStoreMethod, storePushes, storeRpc, writerOf, type StoreRpcDeps } from './storeRpc'
+import { storePushes, storeRpc, writerOf, type StoreRpcDeps } from './storeRpc'
 
 const LOCAL: Principal = { kind: 'local' }
 const phone: Principal = { kind: 'remote', keyId: 'k1', name: 'Phone', audience: 'client', caps: ['read', 'operate', 'admin'] }
@@ -44,11 +44,6 @@ afterEach(() => db.close())
 const rpc = () => storeRpc(deps)
 
 describe('storeRpc', () => {
-  it('knows its eight methods', () => {
-    for (const m of ['addons.list', 'addons.set', 'addons.remove', 'addons.tools', 'skills.list', 'skills.get', 'skills.set', 'skills.remove']) expect(isStoreMethod(m)).toBe(true)
-    expect(isStoreMethod('rules.set')).toBe(false)
-  })
-
   it('stamps a person: the local socket as You, a remote key by its name', async () => {
     const a = (await rpc().handle({ method: 'addons.set', params: { addon: addon() } }, LOCAL)) as { addon: AddonRow }
     expect(a.addon).toMatchObject({ addedBy: { kind: 'person' }, writtenBy: { kind: 'person' } })

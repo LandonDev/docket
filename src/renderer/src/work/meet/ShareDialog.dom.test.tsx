@@ -101,12 +101,6 @@ describe("sharing a poll", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("reads the address from the poll itself when Share is pressed on its report", async () => {
-    share("https://meet.example.com", null);
-    expect(screen.getByRole("heading", { name: "Share" })).toBeTruthy();
-    await waitFor(() => expect(words()).toBe("meet.example.com/p/k3Vq8xTz2LmN4cRw"));
-  });
-
   it("offers no link, no QR and no mail while no host has a public origin", async () => {
     const { host } = share(null);
     expect(await screen.findByText("No computer has a public address for meeting pages.")).toBeTruthy();

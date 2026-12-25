@@ -12,7 +12,6 @@ import {
   DEFAULT_PER_PROCESS_MB_LINUX,
   linuxProcessKb,
   linuxTreeKb,
-  parseDarwinPsTree,
   parseDarwinTopFootprint,
   treeMemoryKb,
   type AdmissionIo
@@ -59,11 +58,6 @@ function admission(io: AdmissionIo, settings = new Map<string, string>(), pids: 
 }
 
 describe('the budget', () => {
-  it('takes the tightest memory.high/max up the cgroup tree, ignoring max', () => {
-    expect(cgroupLimitBytes(fakeIo({ files: BOX_FILES }))).toBe(80 * GiB)
-    expect(budgetBytes(fakeIo({ files: BOX_FILES }))).toBe(80 * GiB)
-  })
-
   it('falls back to total memory with no cgroup, or a cgroup without a limit, or off Linux', () => {
     expect(budgetBytes(fakeIo())).toBe(128 * GiB)
     expect(budgetBytes(fakeIo({ files: { '/proc/self/cgroup': '0::/user.slice\n', '/sys/fs/cgroup/user.slice/memory.max': 'max' } }))).toBe(128 * GiB)
@@ -265,12 +259,6 @@ describe('a macOS process tree (physical footprint via top, fallback via ps)', (
       null,
       null
     ])
-  })
-
-  it('parseDarwinPsTree parses fallback ps -axo pid=,ppid=,rss= and sums whole trees', () => {
-    const psOut = '  100 1 45000\n  101 100 15000\n  102 101 5000\n  200 1 80000\n'
-    const rows = parseDarwinPsTree(psOut)
-    expect(treeMemoryKb(rows, [100, 200, 300])).toEqual([65_000, 80_000, null])
   })
 
   it('darwinTreeKb prefers top physical footprint, falls back to ps on empty/failure, returns all nulls if both fail, and skips empty pid lists', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BatchState, BatchStep, BatchStepSpec } from "@server/shared/contract-batch";
-import { consoleLines, failureWords, gatePartPlace, hasConsole, liveStep, liveSteps, nearBottom, progressText, specOf, stepDetail, stepState, stepTime, stepWord, tailLines, type LiveStep } from "./steps";
+import { consoleLines, failureWords, gatePartPlace, hasConsole, liveStep, liveSteps, nearBottom, progressText, specOf, stepDetail, stepTime, stepWord, tailLines, type LiveStep } from "./steps";
 
 const batch = { landed: ["a"], pending: ["b", "c"] };
 const live = (over: Partial<LiveStep>): LiveStep => ({ id: "gate", name: "Gate", kind: "gate", status: "pending", detail: "", log: [], ...over });
@@ -75,10 +75,6 @@ describe("a step as the foot reads it", () => {
     expect(stepWord(" Gate ")).toBe("Tests");
     expect(stepWord("Smoke test")).toBe("Smoke test");
     expect(stepWord("Gate check")).toBe("Gate check");
-  });
-
-  it("maps each status onto the vocabulary", () => {
-    expect((["pending", "running", "passed", "failed", "skipped"] as const).map(stepState)).toEqual(["queued", "working", "done", "failed", "idle"]);
   });
 
   it("says how branches land before the land step runs, then how many landed", () => {

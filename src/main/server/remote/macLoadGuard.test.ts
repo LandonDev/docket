@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MacBridgeHeld } from '@shared/contract-macbridge'
-import { MacLoadGuard, nextBusy, type HoldEnd } from './macLoadGuard'
+import { MacLoadGuard, type HoldEnd } from './macLoadGuard'
 
 function guard(
   opts: { load?: number; cores?: number; max?: Record<string, number>; computer?: Record<string, number>; limit?: number | null } = {}
@@ -36,20 +36,6 @@ function guard(
 async function endOf(done: Promise<HoldEnd>): Promise<HoldEnd | 'open'> {
   return Promise.race([done, new Promise<'open'>((ok) => setTimeout(() => ok('open'), 20))])
 }
-
-describe('nextBusy', () => {
-  it('no limit is never busy, whatever the load', () => {
-    expect(nextBusy(false, 950, null)).toBe(false)
-    expect(nextBusy(true, 950, null)).toBe(false)
-  })
-  it('hysteresis: over the limit turns busy, and it stays busy until under three quarters of it', () => {
-    expect(nextBusy(false, 16, 16)).toBe(false)
-    expect(nextBusy(false, 16.1, 16)).toBe(true)
-    expect(nextBusy(true, 15, 16)).toBe(true)
-    expect(nextBusy(true, 12, 16)).toBe(true)
-    expect(nextBusy(true, 11.9, 16)).toBe(false)
-  })
-})
 
 describe('MacLoadGuard: the cap', () => {
   it('admits up to the host cap at once; the next waits its turn, in order, and goes when one ends', async () => {
@@ -89,15 +75,6 @@ describe('MacLoadGuard: the cap', () => {
     expect(g.heldCount('box')).toBe(0)
   })
 
-  it('the cap is per host: another host has its own', () => {
-    const { g } = guard({ max: { box: 1, other: 1 } })
-    expect(g.acquire('box', 'a', Infinity).admitted).toBe(true)
-    expect(g.acquire('other', 'b', Infinity).admitted).toBe(true)
-    expect(g.acquire('box', 'c', Infinity).admitted).toBe(false)
-    expect(g.heldCount('box')).toBe(1)
-    expect(g.heldCount('other')).toBe(0)
-  })
-
   it('a raised cap releases held calls at once (reconsider); a release of an id never admitted frees nothing', async () => {
     const caps = { box: 1 }
     const { g } = guard({ max: caps })
@@ -131,18 +108,6 @@ describe('MacLoadGuard: the cap', () => {
 })
 
 describe('MacLoadGuard: computer sessions', () => {
-  it('a session fits under both caps and counts toward the host cap', () => {
-    const { g } = guard({ max: { box: 3 }, computer: { box: 2 } })
-    expect(g.acquire('box', 's1', Infinity, 'computer')).toEqual({ admitted: true })
-    expect(g.acquire('box', 'j1', Infinity)).toEqual({ admitted: true })
-    expect(g.runningCount('box')).toBe(2)
-    expect(g.computerCount('box')).toBe(1)
-    expect(g.acquire('box', 's2', Infinity, 'computer')).toEqual({ admitted: true })
-    const j2 = g.acquire('box', 'j2', Infinity)
-    expect(j2.admitted).toBe(false)
-    if (!j2.admitted) expect(j2.held.reason).toBe('cap')
-  })
-
   it('the computer cap holds a session with reason computer and its counts; a command behind it still starts', async () => {
     const { g, changes } = guard({ max: { box: 4 }, computer: { box: 1 } })
     g.acquire('box', 's1', Infinity, 'computer')

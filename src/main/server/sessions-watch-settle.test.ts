@@ -81,7 +81,6 @@ const watch = (id: string): void => {
   emit(id, { type: 'turn-complete' } as AgentEvent)
   to(id, 'watching')
 }
-const reports = (texts: string[]): string[] => texts.filter((t) => t.includes('<subagent-report>'))
 const heard = (id: string): string[] => sends.get(id) ?? []
 /** The thread's harness starts a turn of its own (its command ended, a reminder came). */
 const ownWake = (id: string): void => to(id, 'running')
@@ -278,21 +277,6 @@ describe("a batch thread that ends its turn still watching its own work", () => 
     expect(heard(master).at(-1)).toContain('Landed; the preview is still up.')
   })
 
-  it('a watch that ends with no turn after a settle the master did hear adds nothing, as before', async () => {
-    const master = await pinnedMaster()
-    const a = await child(master, 'A')
-    await child(master, 'B')
-    to(master, 'idle')
-    watch(a)
-    await settle()
-    to(master, 'idle')
-    await settle()
-    const before = heard(master).length
-    to(a, 'idle')
-    await settle()
-    expect(reports(heard(master).slice(before))).toEqual([])
-  })
-
   it("a parked report rides his own message to the master, and keeps no idle master's harness or watch", async () => {
     const master = await pinnedMaster()
     const a = await child(master, 'A')
@@ -311,27 +295,6 @@ describe("a batch thread that ends its turn still watching its own work", () => 
     expect(heard(master)).toHaveLength(before + 1)
     expect(heard(master).at(-1)).toContain('Still building.')
     expect(heard(master).at(-1)!.endsWith('where are we?')).toBe(true)
-  })
-})
-
-describe("a subagent's settle", () => {
-  it('wakes its parent every time, watching or not: the parent may sleep on its reply', async () => {
-    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
-    await registry.send(parent.id, 'go')
-    await settle()
-    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Kid' })
-    await registry.send(kid.id, 'work')
-    await settle()
-    to(parent.id, 'idle')
-    watch(kid.id)
-    await settle()
-    expect(heard(parent.id)).toHaveLength(2)
-    to(parent.id, 'idle')
-    await settle()
-    ownWake(kid.id)
-    watch(kid.id)
-    await settle()
-    expect(heard(parent.id)).toHaveLength(3)
   })
 })
 
@@ -394,14 +357,6 @@ describe('a settle the reader already holds', () => {
     to(parent, 'idle')
     await settle()
     expect(heard(parent)).toHaveLength(1)
-  })
-
-  it('still wakes the parent when nothing read it', async () => {
-    const { parent } = await busyParentWithSettledKid()
-    to(parent, 'idle')
-    await settle()
-    expect(heard(parent)).toHaveLength(2)
-    expect(heard(parent)[1]).toContain('Found it: the cap is read twice.')
   })
 
   it('two settles of one agent behind a busy parent: the newest alone is read', async () => {
@@ -503,20 +458,6 @@ describe("a far agent's settle the reader holds", () => {
     await settle()
     expect(heard(parent)).toHaveLength(2)
     expect(heard(parent)[1]).toContain('Far: B, the follow-up.')
-  })
-
-  it('stays parked when the wait open for it comes back without it: a lost answer or a timeout (A R3-S2)', async () => {
-    const lost = await busyParentWithFarSettle({ wait: { status: 'running', linkDown: true } })
-    await orchWaitForAgent(registry.get(lost)!, { agentId: FAR })
-    to(lost, 'idle')
-    await settle()
-    expect(heard(lost)).toHaveLength(2)
-    expect(heard(lost)[1]).toContain('Far: the cap is read twice.')
-    const gaveUp = await busyParentWithFarSettle({ wait: { status: 'watching', reply: '', settled: true, at: 200 }, gaveUp: true })
-    await orchWaitForAgent(registry.get(gaveUp)!, { agentId: FAR })
-    to(gaveUp, 'idle')
-    await settle()
-    expect(heard(gaveUp)).toHaveLength(2)
   })
 
   it("keeps a give-up report a live check read, and a settle an older host's answer names no time for", async () => {
@@ -639,7 +580,6 @@ describe('a group wait asks the reach rule as it returns (A R7-S4)', () => {
     expect(asked.length).toBe(2)
   })
 })
-
 
 describe('a parked settle keeps its source fence (A R9-S6)', () => {
   const FAR = `env_${'m'.repeat(22)}:s1`

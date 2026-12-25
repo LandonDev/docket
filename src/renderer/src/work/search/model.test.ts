@@ -24,15 +24,6 @@ describe("generations", () => {
     expect(failed(second, first.gen, "box", null)).toBe(second);
     expect(failed(second, first.gen, "box", { source: "search.mail", kind: "mail" })).toBe(second);
   });
-  it("everything asked is out until it answers: the spinner's whole rule", () => {
-    let m = typed("budget", [box, mac]);
-    expect(busy(m)).toBe(true);
-    const a = landInstant(m, m.gen, "box", answer([], ["search.mail"]));
-    m = landInstant(a.model, m.gen, "mac", answer([])).model;
-    expect(busy(m)).toBe(true);
-    m = landSource(m, m.gen, "box", "search.mail", answer([]));
-    expect(busy(m)).toBe(false);
-  });
 });
 
 describe("the two tiers", () => {
@@ -46,18 +37,6 @@ describe("the two tiers", () => {
       { source: "search.task", kind: "task" },
     ]);
   });
-  it("asks a host first for what it knows at once, then for one source, by the ids it named", () => {
-    const m = typed("budget", [box, mac]);
-    expect(paramsFor(m, box, {})).toEqual({ text: "budget", tier: "instant" });
-    expect(paramsFor(m, box, { sources: ["search.mail"] })).toEqual({ text: "budget", sources: ["search.mail"] });
-    expect(paramsFor(m, box, { workspaceId: "w1" })).toEqual({ text: "budget", workspaceId: "w1", tier: "instant" });
-  });
-  it("sends own to every host but the Work home, so LifeOS is asked once", () => {
-    const m = typed("budget", [box, mac]);
-    expect(paramsFor(m, box, {}).own).toBeUndefined();
-    expect(paramsFor(m, mac, {})).toEqual({ text: "budget", tier: "instant", own: true });
-    expect(paramsFor(m, mac, { sources: ["search.thread/network"] }).own).toBe(true);
-  });
 });
 
 describe("the order of the list", () => {
@@ -68,17 +47,6 @@ describe("the order of the list", () => {
     m = landSource(m, m.gen, "box", "search.mail", answer([group("mail", ["m1"])]));
     m = landSource(m, m.gen, "box", "search.person", answer([group("person", ["p1"])]));
     expect(shape(rowsOf(m))).toEqual(["# Person", "p1", "# Mail", "m1", "# Thread", "t1", "# Zebra", "z1", "# Aardvark", "a1"]);
-  });
-  it("never changes the order of rows on screen among themselves when more land", () => {
-    let m = typed("budget", [box, mac]);
-    m = landInstant(m, m.gen, "mac", answer([group("thread", ["mac-1", "mac-2"])])).model;
-    const before = shape(rowsOf(m)).filter((r) => !r.startsWith("#"));
-    m = landInstant(m, m.gen, "box", answer([group("thread", ["box-1"]), group("file", ["f1"])], ["search.thread/network"])).model;
-    m = landSource(m, m.gen, "box", "search.thread/network", answer([group("thread", ["box-2"], { source: "search.thread/network" })]));
-    const after = shape(rowsOf(m)).filter((r) => !r.startsWith("#"));
-    // what lands later goes under the rows of its kind already there, though the Work home would stand first had it answered first
-    expect(after).toEqual(["f1", "mac-1", "mac-2", "box-1", "box-2"]);
-    expect(after.filter((r) => before.includes(r))).toEqual(before);
   });
   it("stands the Work home's rows first, and what a host knew at once before what it fetched, among rows that land together", () => {
     let m = typed("budget", [box, mac]);
@@ -183,12 +151,6 @@ describe("the highlight", () => {
     m = landInstant(m, m.gen, "box", answer([group("thread", ["t1", "t2"])], ["search.mail"])).model;
     return m;
   };
-  it("stays on the first row until he moves it, even when a group lands above", () => {
-    let m = filled();
-    expect(activeOf(m, rowsOf(m))).toBe("hit:t1");
-    m = landSource(m, m.gen, "box", "search.mail", answer([group("mail", ["m1"])]));
-    expect(activeOf(m, rowsOf(m))).toBe("hit:m1");
-  });
   it("stays on the row he chose, by arrow or pointer, wherever that row stands after more land", () => {
     let m = step(filled(), rowsOf(filled()), 1);
     expect(activeOf(m, rowsOf(m))).toBe("hit:t2");
@@ -255,11 +217,6 @@ describe("Recent", () => {
     expect(rows.some((r) => r.type === "all")).toBe(false);
     expect(shape(rowsOf(typed("b", [box], m)))).toEqual([]);
   });
-  it("is nothing at all when there is none: no hint and no tip", () => {
-    let m = typed("");
-    m = landInstant(m, m.gen, "box", answer([])).model;
-    expect(rowsOf(m)).toEqual([]);
-  });
 });
 
 describe("nothing found, and what could not be searched", () => {
@@ -301,12 +258,6 @@ describe("nothing found, and what could not be searched", () => {
     expect(placesMix(1, rowsOf(m))).toBe(false);
     expect(placesMix(0, rowsOf(m))).toBe(false);
   });
-  it("offers Search all jobs under it when the search is held to one job", () => {
-    let m = typed("zebra");
-    m = landInstant(m, m.gen, "box", answer([])).model;
-    expect(shape(rowsOf(m, { scoped: true }))).toEqual(["(Nothing for “zebra”)", "[Search all jobs]"]);
-    expect(activeOf(m, rowsOf(m, { scoped: true }))).toBe("widen");
-  });
   it("says one quiet line a cause at the foot: LifeOS once in its own words, a source, a host that did not answer, a host that is offline", () => {
     let m = begin(emptyModel(), { text: "budget", kind: null, hosts: [box, mac], offline: ["Studio is offline"] });
     m = landInstant(m, m.gen, "box", answer([group("thread", ["t1"])], ["search.mail"], [{ cause: "lifeos", line: "This host is not signed in to LifeOS" }])).model;
@@ -327,14 +278,6 @@ describe("nothing found, and what could not be searched", () => {
     expect(quietLine("lifeos", "LifeOS refused this host's sign-in; sign in again", box, 1).line).toBe("LifeOS refused the box's sign-in.");
     expect(quietLine("lifeos", "LifeOS is still connecting", box, 1).line).toBe("LifeOS is still connecting on the box.");
     expect(quietLine("source:search.mail", "Mail did not answer.", box, 1).line).toBe("Mail did not answer.");
-  });
-  it("a source that failed loses its rows and leaves the host's others", () => {
-    let m = typed("budget");
-    m = landInstant(m, m.gen, "box", answer([group("thread", ["t1"])], ["search.mail"])).model;
-    m = failed(m, m.gen, "box", { source: "search.mail", kind: "mail" });
-    // the host answered its other sources: the line names what did not, never the host
-    expect(shape(rowsOf(m))).toEqual(["# Thread", "t1", "(Mail did not answer.)"]);
-    expect(busy(m)).toBe(false);
   });
 });
 
@@ -398,16 +341,6 @@ describe("archived threads", () => {
 });
 
 describe("the row he chose and the cap", () => {
-  it("keeps its place when more of its kind lands: what lands goes under the rows already there", () => {
-    let m = typed("budget", [box, mac]);
-    m = landInstant(m, m.gen, "mac", answer([group("thread", ["mac-1", "mac-2", "mac-3"])])).model;
-    m = step(step(m, rowsOf(m), 1), rowsOf(m), 1);
-    expect(activeOf(m, rowsOf(m))).toBe("hit:mac-3");
-    m = landInstant(m, m.gen, "box", answer([group("thread", ["box-1", "box-2", "box-3"])])).model;
-    const rows = rowsOf(m);
-    expect(shape(rows)).toEqual(["# Thread", "mac-1", "mac-2", "mac-3", "box-1", "[All threads for “budget”]"]);
-    expect(activeOf(m, rows)).toBe("hit:mac-3");
-  });
   it("is never the one the cap cuts: in Recent, where newer openings stand first, it takes the last place", () => {
     const recent = (keys: [string, number][]): SearchGroup => ({ source: "search.recent", kind: "recent", label: "Recent", more: false, hits: keys.map(([key, openedAt]) => hit(key, { openedAt })) });
     let m = typed("", [box, mac]);

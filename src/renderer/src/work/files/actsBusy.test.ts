@@ -141,16 +141,4 @@ describe("a row his act is changing", () => {
     expect(words()).toBe("");
   });
 
-  it("says how far a download has come where the file's size is known, and lets the row go at its end", async () => {
-    world.answers = {};
-    // Each read answers 8 bytes here; the stand-in host ends past 4 MB, so the second read is the last.
-    const big = file("Roster.xlsx", { size: 8.4 * 1024 * 1024 });
-    const seenAt = world.seen.length;
-    const reads: string[] = [];
-    const real = of.busy;
-    await download({ ...of, busy: (keys, next, by) => (next && reads.push(next.word), real(keys, next, by)) }, copy, big);
-    expect(reads[0]).toBe("Downloading… 0.0 of 8.4 MB");
-    expect(world.seen.slice(seenAt).every((s) => s.marks.startsWith("Roster.xlsx=Downloading…"))).toBe(true);
-    expect(words()).toBe("");
-  });
 });

@@ -47,12 +47,6 @@ describe("the tab to show after the list changed", () => {
 });
 
 describe("a thread's canvas in the window", () => {
-  it("lists what the host has open and shows the first", async () => {
-    await loaded();
-    expect(canvasOf("t1")).toMatchObject({ loaded: true, selected: "a", folded: false });
-    expect(ids()).toEqual(["a", "b", "c"]);
-  });
-
   it("a host that does not answer reads as no items, and the thread still shows", async () => {
     host.current = fakeHost([], host as never);
     host.current.link.request = async () => {

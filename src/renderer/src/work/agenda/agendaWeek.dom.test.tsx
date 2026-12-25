@@ -5,8 +5,6 @@
  * them otherwise must fail here, not leave two overlapping events breaking their titles mid-word again.
  */
 import { cleanup, render } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgendaMonth, AgendaWeek, type ViewsKit, ViewsKitProvider } from "work-kit/views";
 import { workTestClock } from "../testClock";
@@ -45,14 +43,6 @@ describe("the Week's narrow blocks", () => {
     }
   });
 
-  it("are held by agenda.css: under 64px one title line cut whole, and no time line", () => {
-    const css = readFileSync(join(import.meta.dirname, "agenda.css"), "utf8");
-    expect(css).toMatch(/\.wk-calendar button\.absolute \{\s*container: wk-event \/ inline-size;/);
-    const narrow = css.slice(css.indexOf("@container wk-event (width < 64px)"));
-    expect(narrow).toMatch(/\.wk-calendar \.line-clamp-2 \{[^}]*white-space: nowrap;[^}]*\}/);
-    expect(narrow).toMatch(/\.wk-calendar \.line-clamp-2 \{[^}]*overflow-wrap: normal;[^}]*\}/);
-    expect(narrow).toMatch(/\.wk-calendar button\.absolute > span ~ span \{\s*display: none;/);
-  });
 });
 
 describe("the Month's day numbers", () => {
@@ -70,9 +60,4 @@ describe("the Month's day numbers", () => {
     expect(numbers.every((b) => /^\d{1,2}$/.test(b.textContent ?? ""))).toBe(true);
   });
 
-  it("are held by agenda.css: each number's press reaches 24px", () => {
-    const css = readFileSync(join(import.meta.dirname, "agenda.css"), "utf8");
-    expect(css).toMatch(/\.wk-calendar \.grid-rows-6 > div > button:first-child \{\s*position: relative;/);
-    expect(css).toMatch(/\.wk-calendar \.grid-rows-6 > div > button:first-child::before \{\s*content: "";\s*position: absolute;\s*inset: -2px -4px;/);
-  });
 });

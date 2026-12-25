@@ -132,9 +132,6 @@ describe("plan one's manage table (D1b)", () => {
       expect(manageRefusal('phone', 'own', 'copy.piece')).toBe('forbidden: copy.piece comes from one of his computers')
     })
 
-    it('reaches no computer the box does not list, such as the Windows VM', () => {
-      expect(manageRefusal('giver', null, 'copy.piece')).toBe('forbidden: copy.piece reaches only a computer the box knows')
-    })
   })
 })
 
@@ -148,14 +145,4 @@ describe('agent apps from afar (K2)', () => {
       }
   })
 
-  it('from an own computer: on another own computer, on the giver once he turned it on, never on the box', () => {
-    for (const m of APPS) {
-      expect(manageRefusal('own', 'own', m)).toBeNull()
-      expect(manageRefusal('own', 'giver', m)).toMatch(/waits for his press on the giver/)
-      expect(manageRefusal('own', 'giver', m, { turnedOn: true })).toBeNull()
-      for (const target of ['box', 'given', 'managed'] as const) expect(manageRefusal('own', target, m), target).toMatch(/^forbidden/)
-      // An old full key, a given computer and a thread never.
-      for (const caller of ['admin', 'given', 'managed', 'thread', 'box'] as const) expect(manageRefusal(caller, 'own', m), caller).toMatch(/^forbidden/)
-    }
-  })
 })

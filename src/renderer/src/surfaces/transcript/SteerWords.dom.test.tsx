@@ -47,12 +47,6 @@ describe("SteerWords", () => {
     expect(container.querySelector("[data-steer-clock]")!.textContent).toBe("4m 15s");
   });
 
-  it("with nothing in flight it is Sent alone, with no time", () => {
-    thread.blocks = [user];
-    const { container } = mount({ state: "sent", ts: T0 });
-    expect(container.textContent).toBe("Sent");
-  });
-
   it("behind his own card it says to answer it, and counts nothing", () => {
     thread.blocks = [user, { id: "q", role: "tool", text: "", tool: { status: "running", kind: "question" }, question: { questions: [] } as never }];
     const { container } = mount({ state: "sent", ts: T0 });

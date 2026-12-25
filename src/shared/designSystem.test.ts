@@ -11,10 +11,6 @@ import {
   designSystemPointer,
   designSystemWords,
   detectDesignSystem,
-  lookSizesOf,
-  lookThemesOf,
-  sizesWords,
-  themesWords,
   type DesignSystem
 } from './designSystem'
 
@@ -83,14 +79,6 @@ describe('cleanDesignSystem', () => {
 })
 
 describe('the words a thread reads', () => {
-  it('falls back to a desktop and a phone, in light and dark', () => {
-    expect(lookSizesOf(null)).toBe(DEFAULT_LOOK_SIZES)
-    expect(lookThemesOf({ ...KOBRA, themes: [] })).toBe(DEFAULT_LOOK_THEMES)
-    expect(sizesWords(DEFAULT_LOOK_SIZES)).toBe('Desktop 1280×800 and Phone 390×844')
-    expect(themesWords(DEFAULT_LOOK_THEMES)).toBe('Light and Dark')
-    expect(themesWords([{ name: 'Dim', scheme: 'dark' }])).toBe('Dim')
-  })
-
   it("a prototype's words name the library, its docs and add-on, the preview, the sizes and the themes", () => {
     expect(designSystemWords(KOBRA)).toBe(
       'this workspace builds with Kobra on Base UI: its components and rules are written in docs/DESIGN.md and src/renderer/src/components/README.md, and the kobra add-on serves its components. Read it before you draw anything. Preview a page or a part with `bun run ui:preview`. Show each look at Desktop 1280×800 and Phone 390×844, in Light and Dark: he switches between them on the look, so each must hold at every one.'

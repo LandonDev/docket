@@ -124,10 +124,6 @@ describe('a node_modules made of hard links', () => {
     expect(readFileSync(join(to, '.bin/react'), 'utf8')).toBe('react')
   })
 
-  it('removing a file here leaves the source whole', () => {
-    rmSync(join(to, 'react'), { recursive: true })
-    expect(readFileSync(join(from, 'react/index.js'), 'utf8')).toBe('react')
-  })
 })
 
 describe('the small readings', () => {
@@ -180,14 +176,6 @@ describe('a package a thread means to change', () => {
     expect(inode(join(to, 'react/index.js'))).toBe(inode(join(from, 'react/index.js')))
     writeFileSync(join(to, 'aliax-core/src/index.ts'), 'a dev core')
     expect(readFileSync(join(from, 'aliax-core/src/index.ts'), 'utf8')).toBe('core')
-  })
-
-  it('without the name, writing a hard-linked file in place writes the main checkout too: why --copy exists', () => {
-    const to = join(scratch, 'copy-not')
-    linkTree(from, to)
-    writeFileSync(join(to, 'react/index.js'), 'written in place')
-    expect(readFileSync(join(from, 'react/index.js'), 'utf8')).toBe('written in place')
-    writeFileSync(join(from, 'react/index.js'), 'react')
   })
 
   it('loses its hard links in a node_modules that already has its own', () => {

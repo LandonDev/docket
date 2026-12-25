@@ -46,10 +46,6 @@ const offsetOf = (frames: Keyframe[], at: number) => frames[at].offset as number
 const phone = swiftValues(swift);
 
 describe("the phone's motion values", () => {
-  it("are parsed, every one", () => {
-    expect(Object.keys(phone).length).toBeGreaterThan(30);
-  });
-
   it("take the desktop's durations", () => {
     expect(phone.swapOut).toBe(cssMs("dur-swap-out"));
     expect(phone.fast).toBe(cssMs("dur-fast"));

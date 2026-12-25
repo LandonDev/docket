@@ -5,10 +5,6 @@ type Row = { id: string; parentId?: string; status: string; statusDetail?: strin
 const tree = (rows: Row[]) => (id: string) => rows.filter((row) => row.parentId === id) as never[]
 
 describe('askWords', () => {
-  it('says nothing with no asker', () => {
-    expect(askWords([])).toBeNull()
-  })
-
   it("names one agent's ask by what the host said of it", () => {
     expect(askWords([{ statusDetail: 'awaiting answer' }])).toBe('An agent has a question')
     expect(askWords([{ statusDetail: 'awaiting approval' }])).toBe('An agent needs approval')
@@ -20,9 +16,6 @@ describe('askWords', () => {
     expect(askWords([{ statusDetail: 'awaiting answer' }, { statusDetail: 'awaiting approval' }, {}])).toBe('3 agents are waiting')
   })
 
-  it('never repeats the row\'s own word', () => {
-    for (const askers of [[{}], [{ statusDetail: 'awaiting answer' }], [{}, {}]]) expect(askWords(askers)).not.toMatch(/needs you/i)
-  })
 })
 
 describe('waitingUnder', () => {

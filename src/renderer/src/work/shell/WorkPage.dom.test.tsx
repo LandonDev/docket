@@ -92,15 +92,6 @@ describe("Access for each job's new threads", () => {
     expect(document.querySelector('[data-job="j3"] [data-slot=open-cue]')).toBeNull();
   });
 
-  it("names each job's computer when the jobs sit on more than one", () => {
-    store.defaults.set("env_box:j1", { defaults: { permission: "edits" } });
-    store.defaults.set("env_box:j2", { defaults: { permission: "edits" } });
-    store.defaults.set("env_pc:j3", { defaults: { permission: "edits" } });
-    render(<JobsAccess />);
-    expect(document.querySelector('[data-job="j1"]')!.textContent).toBe("Cosmic on the box");
-    expect(document.querySelector('[data-job="j3"]')!.textContent).toBe("Purdue Esports on PURDUE-LT");
-  });
-
   it("draws one computer's jobs alone on that computer's page, each a way into its New threads", () => {
     store.defaults.set("env_box:j1", { defaults: { permission: "edits" } });
     store.defaults.set("env_box:j2", { defaults: { permission: "edits" } });

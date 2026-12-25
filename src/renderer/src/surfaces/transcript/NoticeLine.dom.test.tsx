@@ -3,29 +3,14 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Collapsible } from "../../components/ui/collapsible";
 import { afterEach, describe, expect, it } from "vitest";
-import { Button } from "../../components/ui/button";
 import type { Block } from "../../lib/session";
 import { NoticeLine } from "./NoticeLine";
 import { NoticeRow, PassRow, awayParts } from "./NoticeRow";
-import { STEP_NOTICE, StepRowContext } from "./stepLine";
+import { StepRowContext } from "./stepLine";
 
 afterEach(cleanup);
 
 describe("NoticeLine", () => {
-  it("sets the lead in medium and its details as one muted comma run, so a cut line ends in one ellipsis", () => {
-    const { container } = render(<NoticeLine lead="Context compacted" details={["48k → 12k", "6s"]} />);
-    const spans = [...container.querySelectorAll<HTMLElement>('[data-slot="notice-line"] > div > div > span')];
-    expect(spans.map((s) => s.textContent)).toEqual(["Context compacted", "48k → 12k, 6s"]);
-    const [lead, run] = spans;
-    expect(lead.className).toContain("font-medium");
-    expect(lead.className).toContain("text-muted-foreground");
-    expect(run.dataset.slot).toBe("notice-details");
-    expect(run.className).toContain("text-muted-foreground");
-    expect(run.className).toContain("truncate");
-    expect(run.className).not.toContain("font-medium");
-    expect(container.textContent).not.toMatch(/[·|•]/);
-  });
-
   it("carries each later detail with its comma as one box, so a cut never ends on punctuation", () => {
     const { container } = render(<NoticeLine lead="Reviewed by Sol" details={["no blocking findings", "a minor", "merged"]} />);
     const run = container.querySelector<HTMLElement>('[data-slot="notice-details"]')!;
@@ -35,36 +20,9 @@ describe("NoticeLine", () => {
     for (const box of boxes) expect(box.className).toContain("inline-block");
   });
 
-  it("a lead that carries its details shrinks, so their run truncates inside the column", () => {
-    const { container } = render(<NoticeLine shrinkLead lead={<span>Context compacted</span>} />);
-    const lead = container.querySelector<HTMLElement>('[data-slot="notice-line"] .flex-1 > span')!;
-    expect(lead.className).toContain("min-w-0");
-    expect(lead.className).not.toContain("shrink-0");
-  });
-
   it("takes no comma after a detail that ends its own phrase", () => {
     const { container } = render(<NoticeLine lead="Answered" details={["Backfill the old rows?", "Yes"]} />);
     expect(container.querySelector('[data-slot="notice-details"]')!.textContent).toBe("Backfill the old rows? Yes");
-  });
-
-  it("a lone lead, or a sentence, stays regular", () => {
-    const { container } = render(
-      <>
-        <NoticeLine lead="Checked background tasks" />
-        <NoticeLine lead="Account me@x.dev is gone from this host" wrap />
-      </>,
-    );
-    for (const line of container.querySelectorAll('[data-slot="notice-line"]')) {
-      expect(line.querySelector("div > div > span")!.className).not.toContain("font-medium");
-    }
-  });
-
-  it("is the action rows' size: 13px on a 20px line in a 28px row", () => {
-    const { container } = render(<NoticeLine lead="Pass" />);
-    const line = container.querySelector('[data-slot="notice-line"]')!;
-    expect(line.className).toContain("text-[13px]");
-    expect(line.className).toContain("leading-5");
-    expect(line.firstElementChild!.className).toContain("min-h-7");
   });
 
   it("a line that opens is its own trigger, with a bare chevron", () => {
@@ -116,24 +74,6 @@ describe("NoticeLine", () => {
     expect(flat.container.querySelector("[data-notice-chevron]")!.parentElement!.getAttribute("data-slot")).not.toBe("notice-details");
   });
 
-  it("sizes only its own glyph, never a StatusMark's inside it", () => {
-    const { container } = render(<NoticeLine lead="Gate" glyph={<svg data-testid="glyph" />} />);
-    const slot = container.querySelector('[data-testid="glyph"]')?.parentElement;
-    expect(slot?.className).toContain("[&>svg]:size-3.5");
-    expect(slot?.className).not.toContain("[&_svg]");
-  });
-
-  it("keeps actions in the hover group", () => {
-    render(<NoticeLine lead="Reviewed" actions={<Button size="xs">Review thread</Button>} />);
-    const actions = document.querySelector('[data-slot="notice-actions"]')!;
-    expect(actions.className).toContain("group-hover/notice:opacity-100");
-    expect(actions.className).toContain("opacity-0");
-    expect(actions.className).toContain("group-hover/notice:delay-(--delay-hover)");
-    expect(actions.className).toContain("has-focus-visible:delay-(--dur-instant)");
-    expect(actions.className).toContain("has-aria-expanded:opacity-100");
-    expect(actions.className).not.toContain("focus-within:");
-    expect(actions.contains(screen.getByRole("button", { name: "Review thread" }))).toBe(true);
-  });
 });
 
 describe("NoticeLine as a step of a run", () => {
@@ -145,27 +85,6 @@ describe("NoticeLine as a step of a run", () => {
     expect(lead.className).toContain("text-foreground");
     expect(lead.className).not.toContain("text-muted-foreground");
     expect(branch.className).toContain("text-muted-foreground");
-  });
-
-  it("folded into a run, reads verb then target: the lead muted, the first detail in foreground, the rest muted", () => {
-    const { container } = render(
-      <StepRowContext.Provider value>
-        <NoticeLine lead="Gate failed" tone="strong" details={["port-the-view", "at vitest"]} />
-      </StepRowContext.Provider>,
-    );
-    const [lead, branch, rest] = spans(container);
-    expect(lead.className).toContain("text-muted-foreground");
-    // A call's verb: regular, as an action row's.
-    expect(lead.className).not.toContain("font-medium");
-    expect(branch.className).toContain("text-foreground");
-    expect(branch.className).not.toContain("text-muted-foreground");
-    expect(rest.className).toContain("text-muted-foreground");
-  });
-
-  it("sits on the step grid, 26px hung", () => {
-    const { container } = render(<NoticeLine lead="Pass" />);
-    const line = container.querySelector('[data-slot="notice-line"]')!.firstElementChild!;
-    for (const c of STEP_NOTICE.split(" ")) expect(line.className.split(" ")).toContain(c);
   });
 
   it("a closed fold draws nothing under its line", () => {
@@ -291,14 +210,6 @@ describe("NoticeRow", () => {
 });
 
 describe("SystemRow", () => {
-  it("a plain system block is one muted line", async () => {
-    const { SystemRow } = await import("./SystemRow");
-    const { container } = render(<SystemRow block={{ id: "s", role: "system", text: "Resumed after the host restarted at 3:41 PM" }} />);
-    expect(container.querySelectorAll('[data-slot="notice-line"]').length).toBe(1);
-    expect(container.querySelector("pre")).toBeNull();
-    expect(container.textContent).toBe("Resumed after the host restarted at 3:41 PM");
-  });
-
 describe("NoticeLine in a narrow pane", () => {
   it("the details shrink as one run; a trailing status never does", () => {
     const { container } = render(

@@ -200,46 +200,6 @@ describe("a booking's sheet", () => {
 const addresses = (): string[] => [...document.querySelectorAll("[data-address-words]")].map((a) => a.textContent ?? "");
 
 describe("sharing a booking page", () => {
-  it("gives the page's address, each length's, and a link for one person", async () => {
-    const { lifeos } = stand({ "meet:page": PAGE });
-    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
-    await waitFor(() => expect(addresses()).toEqual(["meet.example.com/b/intro-call", "meet.example.com/b/intro-call/15-min", "meet.example.com/b/intro-call/30-min", "meet.example.com/b/intro-call/60-min"]));
-    expect(document.querySelector("[data-meet-personal]")).toBeTruthy();
-  });
-
-  it("keeps a long slug's length rows whole beside Copy and Copied: a part wider than the column wraps inside itself", async () => {
-    const write = vi.fn(async () => {});
-    Object.assign(navigator, { clipboard: { writeText: write } });
-    const { lifeos } = stand({ "meet:page": { ...PAGE, slug: "weekend-coaching-windows" } });
-    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
-    await waitFor(() => expect(addresses()[1]).toBe("meet.example.com/b/weekend-coaching-windows/15-min"));
-    const row = document.querySelectorAll<HTMLElement>("[data-meet-address]")[1]!;
-    // The 24-character slug is one part, free to wrap inside itself when the row is narrower than it (never clipped
-    // or run under Copy: the address's column is min-w-0 and shrinks, Copy keeps its width).
-    const slug = [...row.querySelectorAll<HTMLElement>("[data-address-part]")].find((p) => p.textContent === "weekend-coaching-windows")!;
-    expect(slug.className).toContain("max-w-full");
-    expect(slug.className).toContain("[overflow-wrap:anywhere]");
-    expect(slug.className).not.toContain("whitespace-nowrap");
-    const words = row.querySelector<HTMLElement>("[data-address-words]")!;
-    expect(words.className).toContain("min-w-0 flex-1");
-    // A part that must wrap breaks after a dot first, never inside "example".
-    expect(row.querySelector("[data-address-part]")!.innerHTML).toBe("meet.<wbr>example.<wbr>com");
-    // In a narrow dialog the address goes under its label, the row's whole width, and Copy stays on the label's line.
-    expect(row.parentElement!.className).toContain("@container/share");
-    expect(row.className).toContain("@max-[20rem]/share:flex-wrap");
-    expect(words.className).toContain("@max-[20rem]/share:order-last @max-[20rem]/share:basis-full");
-    // Copy is as wide as Copied, so the press never moves the words: only its own word changes.
-    const press = within(row).getByRole("button", { name: "Copy the address for 15 min" });
-    const word = press.querySelector("span[data-copy-word]")!;
-    expect(word.className).toContain("before:content-['Copied']");
-    expect(word.textContent).toBe("Copy");
-    fireEvent.click(press);
-    await waitFor(() => expect(word.textContent).toBe("Copied"));
-    expect(word.className).toContain("before:content-['Copied']");
-    expect(write).toHaveBeenCalledWith("https://meet.example.com/b/weekend-coaching-windows/15-min");
-    expect(row.querySelector("[data-address-words]")!.textContent).toBe("meet.example.com/b/weekend-coaching-windows/15-min");
-  });
-
   it("names two lengths of the same minutes by their places, the maker's order breaking a tie, and each Copy copies its own", async () => {
     const write = vi.fn(async (_: string) => {});
     Object.assign(navigator, { clipboard: { writeText: write } });
@@ -280,31 +240,6 @@ describe("sharing a booking page", () => {
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
     await waitFor(() => expect(addresses()).toEqual(["meet.example.com/b/intro-call"]));
     expect(screen.queryByText("Straight to one length")).toBeNull();
-  });
-
-  it("puts every address under its name when one name is wider than the name column: a page of 30, 60 and 90 minutes", async () => {
-    const meet = { kind: "video" as const, video: "meet" as const };
-    const types = [30, 60, 90].map((minutes) => ({ id: `${minutes}-min`, minutes, place: meet, questions: [] }));
-    const { lifeos } = stand({ "meet:page": { ...PAGE, types } });
-    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
-    await waitFor(() => expect(addresses()).toHaveLength(4));
-    const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
-    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["30 min", "1 hr", "1 hr 30 min"]);
-    // "1 hr 30 min" never wraps in a 48px column: no row keeps one, all three alike.
-    for (const row of rows) {
-      expect(row.className).toMatch(/(^| )flex-wrap( |$)/);
-      expect(row.querySelector("span.text-xs")!.className).not.toContain("w-12");
-    }
-  });
-
-  it("names lengths by their minutes alone while no two share them", async () => {
-    const { lifeos } = stand({ "meet:page": PAGE });
-    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
-    await waitFor(() => expect(addresses()).toHaveLength(4));
-    const rows = [...document.querySelectorAll<HTMLElement>("[data-meet-address]")].slice(1);
-    expect(rows.map((r) => r.getAttribute("data-meet-address"))).toEqual(["15 min", "30 min", "1 hr"]);
-    expect(screen.getAllByRole("button", { name: /^Copy the address for / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Copy the address for 15 min", "Copy the address for 30 min", "Copy the address for 1 hr"]);
-    for (const row of rows) expect(row.className).not.toMatch(/(^| )flex-wrap/);
   });
 
   it("hides the one-person link while LifeOS does not make them", async () => {

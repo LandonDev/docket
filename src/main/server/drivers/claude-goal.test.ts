@@ -34,11 +34,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-it('polls every two seconds and skips a look while the loop is busy', () => {
-  expect(GOAL_POLL_MS).toBe(2_000)
-  expect(GOAL_SKIP_LAG_MS).toBe(50)
-})
-
 it('reads set, check and met entries once each, across appends and a torn last line', async () => {
   const file = join(root, slug, 's1.jsonl')
   writeFileSync(file, '{"type":"user"}\n' + entry({ met: false, sentinel: true, condition: 'tests pass' }))

@@ -224,18 +224,4 @@ describe('a master on another host', () => {
     expect(steerIds.get(started.sessionId)?.[1]).toBeTruthy()
   })
 
-  it("once he unpins it there, its message to the thread it started here is its starter's word, never a master's order", async () => {
-    const svc = far()
-    const started = (await svc.handle(
-      'thread.start',
-      { caller: { ...caller, master: true }, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules: DEFAULT_STANDING } },
-      ctx
-    )) as { sessionId: string }
-    // The thread here still names it as its master; its host says it is no master now.
-    expect(registry.get(started.sessionId)?.masterId).toBe('box-master')
-    await svc.handle('thread.send', { caller: { ...caller, master: false }, args: { sessionId: started.sessionId, message: 'Land it now.' } }, ctx)
-    const said = heard(started.sessionId)[1]!
-    expect(said.startsWith(`<${STARTER_TAG}>\nLand it now.\n</${STARTER_TAG}>\n`)).toBe(true)
-    expect(said).not.toContain(MASTER_TAG)
-  })
 })

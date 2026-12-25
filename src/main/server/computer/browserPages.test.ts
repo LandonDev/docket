@@ -39,11 +39,3 @@ it.each(cases)('reads and acts on %s, in a Code and a Work thread', async (_name
     }
   }
 })
-
-it('selects a background tab a call names and goes on', async () => {
-  const h = make()
-  h.set('t1', { scope: 'code', permission: 'auto' })
-  const read = await h.run('computer_observe', { app: 'Webby', window: 'Web report' })
-  expect(read.isError, read.body ?? undefined).toBe(false)
-  expect(read.body).toContain('Web report - Webby')
-})

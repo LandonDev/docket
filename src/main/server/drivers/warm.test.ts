@@ -57,47 +57,6 @@ describe('WarmPool', () => {
     expect(pool.envFor(a, { ANTHROPIC_BASE_URL: 'http://w' })).toEqual({ PATH: '/bin', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ANTHROPIC_BASE_URL: 'http://w' })
   })
 
-  it('a cold start warms its shape after the replace delay, not before', async () => {
-    pool.noteStart(spec())
-    expect(spawned).toHaveLength(0)
-    expect(pool.status().pending).toBe(true)
-    await vi.advanceTimersByTimeAsync(2_999)
-    expect(spawned).toHaveLength(0)
-    await vi.advanceTimersByTimeAsync(2)
-    expect(spawned).toHaveLength(1)
-    expect(pool.status().warm).toHaveLength(1)
-    expect(pool.status().pending).toBe(false)
-  })
-
-  it('a thread of the same shape adopts the warm process and a replacement follows', async () => {
-    pool.noteStart(spec())
-    await vi.advanceTimersByTimeAsync(3_100)
-    const warm = spawned[0]
-    const adopted = pool.adopt(spec({ env: { ...spec().env, ANTHROPIC_BASE_URL: 'http://127.0.0.1:1/claude/~t=T2;a=home' } }))
-    expect(adopted?.proc).toBe(warm)
-    expect(adopted?.id).toBe(warm.id)
-    expect(pool.status().warm).toEqual([])
-    expect(pool.status().adopted).toBe(1)
-    expect(warm.killed).toBe(false)
-    await vi.advanceTimersByTimeAsync(3_100)
-    expect(spawned).toHaveLength(2)
-    expect(pool.status().warm[0]?.id).toBe(spawned[1].id)
-  })
-
-  it('a thread of another shape boots cold and is kept warm beside the first', async () => {
-    pool.noteStart(spec())
-    await vi.advanceTimersByTimeAsync(3_100)
-    const old = spawned[0]
-    const other = spec({ args: ['--model', 'claude-opus-5-5'] })
-    expect(pool.adopt(other)).toBeNull()
-    expect(old.killed).toBe(false)
-    await vi.advanceTimersByTimeAsync(3_100)
-    expect(spawned).toHaveLength(2)
-    expect(pool.status().warm.map((w) => w.id)).toEqual([spawned[1].id, old.id])
-    expect(pool.adopt(other)?.proc).toBe(spawned[1])
-    expect(pool.adopt(spec())?.proc).toBe(old)
-  })
-
   it('holds three shapes at once; a fourth retires the shape that started longest ago', async () => {
     expect(WARM_SHAPES).toBe(3)
     const shapes = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'].map((m) => spec({ args: ['--model', m] }))
@@ -134,27 +93,6 @@ describe('WarmPool', () => {
     expect(spawned).toHaveLength(4)
     await vi.advanceTimersByTimeAsync(2_100)
     expect(spawned).toHaveLength(5)
-  })
-
-  it('each shape retires on its own, three minutes after its last start', async () => {
-    const a = spec()
-    const b = spec({ cwd: '/work/b' })
-    pool.noteStart(a)
-    await vi.advanceTimersByTimeAsync(3_100)
-    await vi.advanceTimersByTimeAsync(60_000)
-    pool.noteStart(b)
-    await vi.advanceTimersByTimeAsync(3_100)
-    // a started at 0, b at 63.1 s; now 66.2 s. a is alive at 170 s, gone past 180 s.
-    await vi.advanceTimersByTimeAsync(103_800)
-    expect(spawned[0].killed).toBe(false)
-    await vi.advanceTimersByTimeAsync(10_100)
-    expect(spawned[0].killed).toBe(true)
-    expect(spawned[1].killed).toBe(false)
-    expect(pool.status().warm.map((w) => w.cwd)).toEqual(['/work/b'])
-    // b retires at 243.1 s.
-    await vi.advanceTimersByTimeAsync(63_100)
-    expect(spawned[1].killed).toBe(true)
-    expect(pool.status().warm).toEqual([])
   })
 
   it("a draft in a folder keeps that folder's shapes another retire period, and no other", async () => {

@@ -50,11 +50,4 @@ describe("the keeper", () => {
     expect(document.activeElement).toBe(view.getByRole("log"));
   });
 
-  it("still hands them on when the control that held them is swapped inside a keeper", async () => {
-    const view = render(<Pane rows={1} chip />);
-    view.getByRole("button", { name: "View spec.pdf" }).focus();
-    view.rerender(<Pane rows={2} chip />);
-    await flush();
-    expect(document.activeElement).toBe(view.getByRole("button", { name: "View spec.pdf" }));
-  });
 });

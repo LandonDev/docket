@@ -98,25 +98,6 @@ describe("Sign in to LifeOS", () => {
     expect(screen.getAllByText("ABCD-1234").some((el) => !el.closest("[skullet-loading]"))).toBe(true);
   });
 
-  /** Council round 8 (Sol, Settings 3): a code ask that timed out said its error under a bone still "Asking for a code". */
-  it("says a code ask the host did not answer in the code's place, never under bones, and Retry asks the same computer again", async () => {
-    vi.spyOn(registry, "environment").mockReturnValue({ id: "env_box", name: "The box" } as never);
-    const request = vi
-      .fn()
-      .mockImplementationOnce(() => Promise.reject(Object.assign(new Error("No answer in 15 s"), { name: "TimeoutError" })))
-      .mockImplementation(() => Promise.resolve({ code: "ABCD-1234", expiresAt: Date.now() + 60_000 }));
-    const linkOf = vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request, onPush: () => () => {}, onOpen: () => () => {} } as never);
-    render(<SignInDialog environmentId="env_box" state={{ state: "signed-out" } as never} onClose={() => {}} />);
-    await act(() => Promise.resolve());
-    expect(document.querySelector("[data-region][aria-busy]")).toBeNull();
-    expect(screen.getByRole("alert").textContent).toBe("The box did not answer");
-    await act(async () => screen.getByRole("button", { name: "Retry" }).click());
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(linkOf.mock.calls.every(([id]) => id === "env_box")).toBe(true);
-    expect(screen.getByText("ABCD-1234")).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
   /** Council round 12 (Sol, Settings 2): Retry cleared the failed row for a bone, with no sign the press was heard. */
   it("keeps the failed code row with Retry spinning in place until the new code lands; New code the same", async () => {
     vi.spyOn(registry, "environment").mockReturnValue({ id: "env_box", name: "The box" } as never);

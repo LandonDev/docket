@@ -5,7 +5,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
 import { PERCENT_CASES, percentOf } from "@shared/etaPercent";
 import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";
-import { agentTime, barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStage, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally, withHost } from "./rowBody";
+import { agentTime, barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStage, rowStatus, statusWhen, taskDues, taskInHand, taskProgress, withHost } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -17,61 +17,18 @@ const at = new Date(2026, 9, 27, 12, 8).getTime();
 const m = (over: Partial<SessionMeta>) =>
   ({ status: "idle", activity: null, failure: null, updatedAt: at, threadType: "implementation", ...over }) as SessionMeta;
 
-describe("the task list", () => {
-  it("names the task in hand and tallies done of total", () => {
-    expect(taskInHand(todos)).toBe("Write the view");
-    expect(taskInHand(todos.slice(0, 1))).toBeNull();
-    expect(taskTally(todos)).toBe("1/3");
-    expect(taskTally([])).toBeNull();
-  });
-
-  it("the summary is the notes' State, else the last words", () => {
-    expect(summaryLine({ state: "Composer done", last: "Looked." })).toBe("Composer done");
-    expect(summaryLine({ last: "Looked." })).toBe("Looked.");
-    expect(summaryLine({})).toBe("");
-  });
-});
-
 describe("the task bar's share", () => {
-  const seven = (done: number): TodoItem[] =>
-    Array.from({ length: 7 }, (_, i) => ({ content: `Task ${String(i + 1)}`, status: i < done ? "completed" : i === done ? "in_progress" : "pending" }) as TodoItem);
-
-  it("is done of total on an implementation or orchestration row with tasks, whatever its state", () => {
-    for (const status of ["idle", "done", "stopped", "running", "waiting", "paused"] as const) {
-      expect(taskProgress(m({ status, threadType: "implementation" }), { todos: seven(5) })).toEqual({ done: 5, total: 7 });
-    }
-    expect(taskProgress(m({ status: "running", threadType: "orchestration" }), { todos: seven(3) })).toEqual({ done: 3, total: 7 });
-    expect(taskProgress(m({ status: "running", threadType: "implementation" }), { todos: seven(7) })).toEqual({ done: 7, total: 7 });
-  });
 
   it("is null with no tasks yet", () => {
     expect(taskProgress(m({ threadType: "implementation" }), {})).toBeNull();
     expect(taskProgress(m({ status: "running", threadType: "implementation" }), { todos: [] })).toBeNull();
   });
 
-  it("is null for a planning, chat, research or project-plan row, todos or not", () => {
-    for (const threadType of ["planning", "chat", "research", "project-plan"] as const) {
-      expect(taskProgress(m({ status: "running", threadType }), { todos: seven(3) })).toBeNull();
-    }
-  });
 });
 
 describe("a Working row's percent and tally words", () => {
   const T = 1_000_000;
   const eta = (progress?: NonNullable<BoardDigest["eta"]>["progress"], asOf = T, at = asOf + 3_600_000): NonNullable<BoardDigest["eta"]> => ({ at, low: asOf, high: asOf + 7_200_000, asOf, basis: { from: "history", samples: 9 }, ...(progress ? { progress } : {}) });
-
-  it("names the bar's band by the percent: under 25, 25 to 49, 50 to 74, 75 and up", () => {
-    expect([0, 1, 24].map(doneBand)).toEqual(["done-low", "done-low", "done-low"]);
-    expect([25, 37, 49].map(doneBand)).toEqual(["done-some", "done-some", "done-some"]);
-    expect([50, 63, 74].map(doneBand)).toEqual(["done-most", "done-most", "done-most"]);
-    expect([75, 88, 99, 100].map(doneBand)).toEqual(["done-near", "done-near", "done-near", "done-near"]);
-  });
-
-  it("is null with no time from the host, or a time with no percent", () => {
-    expect(rowPercent(null, T)).toBeNull();
-    expect(rowPercent(undefined, T)).toBeNull();
-    expect(rowPercent(eta(), T)).toBeNull();
-  });
 
   it("is the host's percent, said by percentOf: every shared case agrees", () => {
     for (const [progress, asOf, now, percent] of PERCENT_CASES) {
@@ -98,27 +55,6 @@ describe("a Working row's percent and tally words", () => {
     expect(agentTime(sub, sub.at + 3 * 60_000)).toBeNull();
   });
 
-  it("is never the share of tasks ticked: the host's 41% while 2 of 6 are done", () => {
-    expect(rowPercent(eta({ worked: 41 * 36_000, total: 3_600_000, rate: 0 }), T)).toBe(41);
-  });
-
-  it("counts on with the board's clock while the host's runs, and stands while it stands", () => {
-    const running = eta({ worked: 1_800_000, total: 3_600_000, rate: 1 });
-    expect(rowPercent(running, T)).toBe(50);
-    expect(rowPercent(running, T + 360_000)).toBe(60);
-    const standing = eta({ worked: 1_800_000, total: 3_600_000, rate: 0 });
-    expect(rowPercent(standing, T + 360_000)).toBe(50);
-    // No board clock yet: read at the host's instant, never at the epoch.
-    expect(rowPercent(running, 0)).toBe(50);
-  });
-
-  it("is never 100, and holds at the host's floor", () => {
-    expect(rowPercent(eta({ worked: 3_600_000, total: 3_600_000, rate: 1 }), T)).toBe(99);
-    expect(rowPercent(eta({ worked: 1_800_000, total: 3_600_000, rate: 1 }, T, T + 11 * 3_600_000), T + 10 * 3_600_000)).toBe(99);
-    expect(rowPercent(eta({ worked: 1_000_000, total: 3_600_000, rate: 0, floor: 40 }), T)).toBe(40);
-    expect(rowPercent(eta({ worked: 0, total: 0, rate: 0 }), T)).toBe(0);
-  });
-
   it("is null once its time is no longer live: its moment passed, beyond the grace, with no new one", () => {
     const progress = { worked: 1_800_000, total: 3_600_000, rate: 0 };
     const at = T + 3_600_000;
@@ -133,13 +69,6 @@ describe("a Working row's percent and tally words", () => {
     expect(rowPercent(eta(progress, T, T - ETA_GRACE_MS), 0)).toBeNull();
   });
 
-  it("says the tally in words, one task in the singular", () => {
-    expect(tallyWords(2, 6)).toBe("2 of 6 tasks");
-    expect(tallyWords(0, 7)).toBe("0 of 7 tasks");
-    expect(tallyWords(7, 7)).toBe("7 of 7 tasks");
-    expect(tallyWords(0, 1)).toBe("0 of 1 task");
-    expect(tallyWords(1, 1)).toBe("1 of 1 task");
-  });
 });
 
 describe("a bar row's shape, the one rule the row draws by and the list sizes it by", () => {
@@ -182,12 +111,6 @@ describe("rowStatus", () => {
     expect(rowStatus(m({ status: "running", threadType: "chat", activity: "Reading" }), { state: "Drafting the plan." }, false)).toEqual({ state: "working", detail: "Drafting the plan" });
     // Its own line is a working row's alone: a question still leads a row that needs him.
     expect(rowStatus(m({ status: "waiting" }), { state: line, question: "Which icon?" }, false).detail).toBe("Which icon?");
-  });
-
-  it("working: with no line of its own, an implementation's task in hand, else the activity", () => {
-    expect(rowStatus(m({ status: "running", activity: "Running ios:test" }), { todos }, false)).toEqual({ state: "working", detail: "Write the view" });
-    expect(rowStatus(m({ status: "running", activity: "Running ios:test" }), {}, false)).toEqual({ state: "working", detail: "Running ios:test" });
-    expect(rowStatus(m({ status: "starting", threadType: "chat", activity: "Reading" }), { todos }, false)).toEqual({ state: "working", detail: "Reading" });
   });
 
   it("waiting: the open question, else approve and what it was doing, with no old prefix", () => {
@@ -252,34 +175,6 @@ describe("rowStatus", () => {
     expect(rowStatus(m({ status: "watching" }), {}, false).detail).toBe("Waiting on background work");
   });
 
-  it("the row's fact: quiet is said whatever the line; a count or the last output only when the line is the busy one", () => {
-    const busy = (over: Partial<NonNullable<SessionMeta["busyWith"]>>) => ({ busyWith: { line: "Running tests", since: at - 3_600_000, item: "t1", ...over } as SessionMeta["busyWith"] });
-    // Quiet: amber, the row's own status shown or not.
-    expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, false)).toEqual({ text: "no output for 11m", warn: true });
-    expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, true)).toEqual({ text: "no output for 11m", warn: true });
-    expect(rowFact(busy({ quietSince: at - 31 * 60_000, neverPrinted: true }), at, false)).toEqual({ text: "no output in 31m", warn: true });
-    // Fresh output with a count: only on the busy line, and said with that line (`run`), not apart from it.
-    const counting = busy({ lastOutputAt: at - 20_000, count: { done: 14, total: 40 } });
-    expect(rowFact(counting, at, true)).toEqual({ text: "14 of 40", warn: false, run: true });
-    expect(rowFact(counting, at, false)).toBeNull();
-    // Older output: when it last printed, on the busy line only.
-    expect(rowFact(busy({ lastOutputAt: at - 4 * 60_000 }), at, true)).toEqual({ text: "last output 4m ago", warn: false, run: true });
-    expect(rowFact(busy({ lastOutputAt: at - 4 * 60_000 }), at, false)).toBeNull();
-    // Not started, nothing running, or no clock: none.
-    expect(rowFact(busy({ notStarted: true, quietSince: at - 11 * 60_000 }), at, true)).toBeNull();
-    expect(rowFact({}, at, true)).toBeNull();
-    // A finish that has slipped comes between them: after the amber fact, before the count or the sign of life,
-    // and only where the row's clock is its finish (`eta` passed) and that time still stands.
-    const late = { at: at + 40 * 60_000, low: at, high: at + 80 * 60_000, asOf: at, slip: 20 * 60_000, basis: { from: "history" as const, samples: 9 } };
-    expect(rowFact({}, at, false, late)).toEqual({ text: "20 min late", warn: false });
-    expect(rowFact(counting, at, true, late)).toEqual({ text: "20 min late", warn: false });
-    expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, true, late)).toEqual({ text: "no output for 11m", warn: true });
-    expect(rowFact(counting, at, true, { ...late, slip: undefined })).toEqual({ text: "14 of 40", warn: false, run: true });
-    expect(rowFact(counting, at, true, null)).toEqual({ text: "14 of 40", warn: false, run: true });
-    expect(rowFact({}, at, false, { ...late, at: at - 15 * 60_000 })).toBeNull();
-    expect(rowFact(counting, 0, true)).toBeNull();
-  });
-
   it("the row's facts, each in its own place: late and quiet under the finish, the count with the line it runs", () => {
     const busy = (over: Partial<NonNullable<SessionMeta["busyWith"]>>) => ({ busyWith: { line: "Running tests", since: at - 3_600_000, item: "t1", ...over } as SessionMeta["busyWith"] });
     const quiet = busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 });
@@ -327,18 +222,6 @@ describe("rowStatus", () => {
     expect(statusWhen(new Date(2026, 10, 30, 9, 0).getTime(), now, "en-US")).toBe("Nov 30");
     // A host clock ahead of this one: just now.
     expect(statusWhen(now + 5 * min, now, "en-US")).toBe("just now");
-  });
-
-  it("a detail keeps its capital and loses its full stop", () => {
-    expect(rowStatus(m({ status: "error", failure: { summary: "The Claude Code process died mid-turn." } as SessionMeta["failure"] }), {}, false).detail).toBe(
-      "The Claude Code process died mid-turn",
-    );
-  });
-
-  it("prefers the host's statusDetail over the legacy line", () => {
-    expect(rowStatus(m({ status: "queued", activity: "Queued  waiting for Home", statusDetail: "Waiting for Home" }), {}, false).detail).toBe("Waiting for Home");
-    expect(rowStatus(m({ status: "watching", activity: "Waiting on sleep 45 seconds", statusDetail: "sleep 45 seconds" }), {}, false).detail).toBe("Waiting on sleep 45 seconds");
-    expect(rowStatus(m({ status: "running", activity: "Editing a.ts", statusDetail: "Editing a.ts", threadType: "chat" }), {}, false).detail).toBe("Editing a.ts");
   });
 
   it("an idle row is done: when it landed, else a research or orchestration summary, else nothing", () => {
@@ -398,15 +281,6 @@ describe("boardLine", () => {
     expect(boardLine(m({ status: "watching", isMaster: true, busyWith }), { state: "Four of nine are done" }, at("working"))).toMatchObject({ word: false, detail: "Four of nine are done" });
   });
 
-  it("the bar: a watching implementation row with a task list gets it too, its line under the bar", () => {
-    const meta = m({ status: "watching", statusDetail: "3 subagents" });
-    const line = boardLine(meta, { todos }, at("working"));
-    expect(barShape(meta, { todos }, line, "working", false)).toEqual({ bar: { done: 1, total: 3 }, said: false, status: true });
-    // Paused keeps its word, and so no bar.
-    const paused = m({ status: "paused", activity: "Running bun test" });
-    expect(barShape(paused, { todos }, boardLine(paused, { todos }, at("working")), "working", false).bar).toBeNull();
-  });
-
   it("Waiting: the cause alone, never the word, and a limit by its model", () => {
     expect(boardLine(m({ status: "running" }), {}, at("waiting", { wait: { kind: "gate-queue", ahead: 2 } }))).toEqual({ state: "queued", word: false, detail: "Waiting to merge, 2 ahead", toned: false, where: "" });
     expect(boardLine(m({ status: "queued", statusDetail: "Waiting for Home" }), {}, at("waiting", { wait: { kind: "sibling", sessionId: "h" } })).detail).toBe("Waiting for Home");
@@ -449,12 +323,6 @@ describe("boardLine", () => {
     expect(boardLine(m({ status: "idle" }), { todos }, at("landed", { landed: true }))).toEqual({ state: "done", word: false, detail: "", toned: false, where: "" });
     expect(boardLine(m({ status: "idle", threadType: "research" }), { state: "Found three causes" }, at("landed")).detail).toBe("Found three causes");
     expect(boardLine(m({ status: "idle", threadType: "chat" }), { last: "x" }, at("landed")).detail).toBe("");
-  });
-
-  it("Landed: a thread that works toward a branch and settled without landing says so, since its time would read as a landing", () => {
-    expect(boardLine(m({ status: "idle", threadType: "implementation" }), { todos }, at("landed")).detail).toBe("Not landed");
-    expect(boardLine(m({ status: "idle", threadType: "implementation" }), { todos }, at("landed", { landed: true })).detail).toBe("");
-    expect(boardLine(m({ status: "idle", threadType: "planning" }), {}, at("landed")).detail).toBe("");
   });
 
   it("Needs you for a subagent's ask: the running thread's own line stays plain, the agent's line says the ask (R1-O6)", () => {

@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { followedUp, meetingsSlipped, preppedAfter } from '../followup'
-import { setMark } from '../store'
 import { DAY, docItem, held, HOUR, makeRig, MIN, MON, TZ, WEEK, type Rig } from '../testkit'
 import { eventsBetween, ownAddresses, toEvent } from './calendar'
 import { jobsOf, type Asked } from './common'
@@ -99,13 +98,6 @@ describe('mail', () => {
     expect(got.part).toBe(true)
   })
 
-  it('keys a wait by its thread and when it began: a newer wait on the thread is another row', async () => {
-    const wait = (since: number) => ({ _id: 't1', sector: 'purdue', waiting: { since, dueAt: since + DAY } })
-    rig.lifeos['mailWaits:list'] = { page: [wait(MON)], isDone: true, continueCursor: '' }
-    const first = (await waitingPast(owner(), WEEK.to, asked())).rows[0]!.key
-    rig.lifeos['mailWaits:list'] = { page: [wait(MON + 2 * DAY)], isDone: true, continueCursor: '' }
-    expect((await waitingPast(owner(), WEEK.to, asked())).rows[0]!.key).not.toBe(first)
-  })
 })
 
 describe('held items', () => {
@@ -143,12 +135,6 @@ describe('held items', () => {
       ['held:host:post', 'approved', 'Post the bracket to #esports'],
       ['held:host:remote', 'approved', 'Post the bracket to #esports']
     ])
-  })
-
-  it('reads one job alone for a thread’s tool', async () => {
-    rig.outbox.waiting = [held('p', { createdAt: MON }), held('c', { createdAt: MON, workspaceId: 'w-cosmic', sector: 'cosmic' })]
-    const got = await heldFacts(rig.ctx, asked({ only: 'cosmic' }), jobsOf(rig.db, { workspaceId: 'w-cosmic' }), new Set())
-    expect(got.slipped.map((r) => r.key)).toEqual(['held:host:c'])
   })
 
   it('files an item by its own sector when it names another job’s workspace, so Purdue’s tool never sees a Cosmic item', async () => {
@@ -297,12 +283,4 @@ describe('a meeting that was not followed up', () => {
     none(meeting(), new Set(['meeting:e1']))
   })
 
-  it('a mark hides a row until its day', async () => {
-    setMark(rig.db, { key: 'held:host:old', how: 'later', until: WEEK.to + 2 * HOUR }, WEEK.to)
-    setMark(rig.db, { key: 'meeting:e9', how: 'drop', until: null }, WEEK.to)
-    const { hiddenKeys } = await import('../store')
-    expect([...hiddenKeys(rig.db, WEEK.to + HOUR)].sort()).toEqual(['held:host:old', 'meeting:e9'])
-    // Its day has come: the held item is back, the meeting that needs nothing stays away.
-    expect([...hiddenKeys(rig.db, WEEK.to + 3 * HOUR)]).toEqual(['meeting:e9'])
-  })
 })

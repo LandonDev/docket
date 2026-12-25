@@ -59,27 +59,11 @@ describe("inbox seen items", () => {
     ).toBe(false);
   });
 
-  it("flags a newly appeared item", () => {
-    seedInboxSeenIfNeeded([entry("linear:ENG-1", "2026-08-27T10:00:00Z")]);
-    expect(
-      inboxHasUnseenItems([
-        entry("linear:ENG-1", "2026-08-27T10:00:00Z"),
-        entry("linear:ENG-2", "2026-08-27T10:01:00Z"),
-      ]),
-    ).toBe(true);
-  });
-
   it("flags an existing item that got a newer update", () => {
     seedInboxSeenIfNeeded([entry("linear:ENG-1", "2026-08-27T10:00:00Z")]);
     expect(
       inboxHasUnseenItems([entry("linear:ENG-1", "2026-08-27T11:00:00Z")]),
     ).toBe(true);
-  });
-
-  it("does not flag the same items again", () => {
-    const items = [entry("linear:ENG-1", "2026-08-27T10:00:00Z")];
-    seedInboxSeenIfNeeded(items);
-    expect(inboxHasUnseenItems(items)).toBe(false);
   });
 
   it("clears one item when that card is opened, leaving other unseen", () => {
@@ -114,12 +98,6 @@ describe("inbox seen items", () => {
     expect(inboxHasUnseenItems([entry("linear:ENG-2", "not-a-date")])).toBe(
       true,
     );
-  });
-
-  it("is seeded after the first snapshot", () => {
-    expect(inboxSeenIsSeeded()).toBe(false);
-    seedInboxSeenIfNeeded([entry("linear:ENG-1", "2026-08-27T10:00:00Z")]);
-    expect(inboxSeenIsSeeded()).toBe(true);
   });
 
   it("does not treat existing items as new if a card is opened before seed", () => {

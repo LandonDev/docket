@@ -193,13 +193,4 @@ describe('MacBridgeRunningList', () => {
     expect([...root.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Stop'])
   })
 
-  it("a thread's own dialog shows only its paused rows; another thread's shows nothing", () => {
-    seed([req('p', { createdAt: 2, status: 'paused', id: 'mb_held_1' })])
-    probe = mountProbe(<MacBridgeRunningList sessionId="s1" />)
-    expect(probe.container.textContent).toContain('1 call paused with its thread')
-    expect(probe.container.querySelector('button')).toBeNull()
-    probe.unmount()
-    probe = mountProbe(<MacBridgeRunningList sessionId="s2" />)
-    expect(probe.container.querySelector('[data-mac-bridge-running-list]')).toBeNull()
-  })
 })

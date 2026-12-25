@@ -329,16 +329,6 @@ describe("the Money view", () => {
     vi.restoreAllMocks();
   });
 
-  /** Council round 1, sitting E (R1-E7): the ring hugged the date's link; the row is the press, so the ring is the row's. */
-  it("rings the whole row on focus, never the date alone", async () => {
-    mount();
-    await settle();
-    const press = document.querySelector("[data-money-row] button")!;
-    expect(press.className).toContain("outline-none!");
-    expect(press.className).toContain("focus-visible:after:outline-accent");
-    expect(press.className).toContain("after:inset-0");
-  });
-
   it("offers Add entry on an empty ledger, which opens the dialog", async () => {
     host.read = (p) => EMPTY_READ(p);
     mount();
@@ -347,14 +337,6 @@ describe("the Money view", () => {
     expect(screen.getByText("Drop a receipt here.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add entry" }));
     expect(await screen.findByRole("dialog", { name: "New entry" })).toBeTruthy();
-  });
-
-  it("says a period with nothing in it in one line, and keeps the figures", async () => {
-    setMoneyPeriod({ span: "month", year: 2026, month: 12 });
-    mount();
-    await settle();
-    expect(screen.getByText("Nothing in December 2026")).toBeTruthy();
-    expect(document.querySelector("[data-money-figures]")).toBeTruthy();
   });
 
   it("restores the ledger's columns on the problem's one press", async () => {

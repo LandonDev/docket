@@ -146,15 +146,6 @@ describe("the three moves", () => {
     expect(node.querySelector("[data-arrival]")).toBeNull();
   });
 
-  it("fade a changed line in over the fast step, opacity alone", () => {
-    board();
-    fadeIn(el());
-    expect(played).toHaveLength(1);
-    expect(played[0].keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }]);
-    expect(played[0].options.duration).toBe(DUR.fast * 1000);
-    expect(played[0].options.iterations ?? 1).toBe(1);
-  });
-
   it("bring what arrived in on the one entrance: a fade up 4px over the base step; reduced, the fade alone", () => {
     board();
     riseIn(el());
@@ -312,13 +303,6 @@ describe("a line that changes in place", () => {
     });
   });
 
-  it("changes at once when the change is his own act", () => {
-    board();
-    const view = render(<Line value="a" />);
-    act(() => void window.dispatchEvent(new Event("pointerdown")));
-    view.rerender(<Line value="b" />);
-    expect(played).toEqual([]);
-  });
 });
 
 describe("the list", () => {

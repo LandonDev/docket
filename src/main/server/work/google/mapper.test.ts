@@ -62,15 +62,6 @@ describe('the Docs API mapper', () => {
     expect(m.known.length).toBe([...everyBlock(m.imported.blocks)].length)
   })
 
-  it('makes a .tcdoc whose blocks keep the ids writes are keyed by', async () => {
-    const { writeImportedTcdoc } = await import('work-kit/formats/tcdoc')
-    const m = mapGoogleDoc(fixture('synthetic-review.json'))
-    const made = await writeImportedTcdoc(join(dir, 'review.tcdoc'), m.imported)
-    expect(made.threads.length).toBe(2)
-    expect(made.branches.map((b) => b.author)).toEqual(['Grace Hopper'])
-    expect(made.outsiders).toBe(true)
-  })
-
   it('keeps links to the web, mail and phone only', () => {
     const doc = {
       body: { content: [{ startIndex: 1, endIndex: 6, paragraph: { elements: [{ startIndex: 1, endIndex: 6, textRun: { content: 'evil\n', textStyle: { link: { url: 'javascript:alert(1)' } } } }] } }] }

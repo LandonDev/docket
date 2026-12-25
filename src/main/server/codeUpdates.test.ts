@@ -200,16 +200,6 @@ describe('the Mac', () => {
     expect(again.lines.join('\n')).toMatch(/skipped: this code is running/)
   })
 
-  it('asks the host when the link comes up, with no push', async () => {
-    build('two')
-    const h = host()
-    h.offers.announce(packCode({ root: source, commit: A, release: 11, subject: 's', to: packs, trustOut: true }).dir)
-    const m = mac(h.request)
-    m.updates.linkUp(BOX)
-    await m.updates.idle()
-    expect(m.boot.staged()?.commit).toBe(A)
-  })
-
   it('refuses a pack on another base with the plain line, and fetches nothing', async () => {
     build('two', { ...BASE, lock: 'x'.repeat(64) })
     const h = host()

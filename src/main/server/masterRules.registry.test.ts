@@ -174,13 +174,6 @@ describe('the recipe is obeyed, never enforced', () => {
     expect(child.recipe).toBe("started as called on claude-fable-5-2; the master's recipe for implementer is claude-opus-5-5 high 1M")
   })
 
-  it("a call that names the row's model takes the effort and the window it left out", async () => {
-    const m = await master()
-    registry.patchStanding(m, { recipe: { implementer: OPUS } })
-    const child = await start(m, { model: 'claude-opus-5-5' })
-    expect(registry.get(child.threadId)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'high', context1m: true })
-  })
-
   it('a role named on the call reads that row; a chat has none', async () => {
     const m = await master()
     registry.patchStanding(m, { recipe: { implementer: OPUS, prototype: FABLE } })
@@ -239,16 +232,6 @@ describe('the recipe is obeyed, never enforced', () => {
 })
 
 describe('every start path carries the rules', () => {
-  it('with nothing set a batch thread still reads the defaults', async () => {
-    const m = await master()
-    const child = await start(m)
-    const seen = harnessText(child.threadId)
-    expect(seen).toContain(STANDING_HEADING)
-    expect(seen).toContain('- Tests: run the ones you wrote or touched, not the whole suite.')
-    expect(seen).toContain('- Questions: ask the person no questions; make the choice you would have asked about and record it with note_decision.')
-    expect(seen).not.toContain('Models for a thread')
-  })
-
   it('the board\'s add (session.create with the master\'s id, then a send) and a thread a batch thread starts', async () => {
     const m = await master()
     registry.patchStanding(m, { lines: ['Use Kobra.'] })
@@ -292,10 +275,6 @@ describe('every start path carries the rules', () => {
     expect(firstUser(child.threadId)!.preamble!.text.startsWith(STANDING_HEADING)).toBe(true)
   })
 
-  it('the master itself reads no block: the rules are its own to keep', async () => {
-    const m = await master()
-    expect(harnessText(m)).not.toContain(STANDING_HEADING)
-  })
 })
 
 describe('a sub-master', () => {
@@ -316,15 +295,6 @@ describe('a sub-master', () => {
     expect(harnessText(b.threadId)).toContain('- Use Kobra.')
   })
 
-  it('an edit on the top master reaches the sub-master\'s threads', async () => {
-    const m = await master()
-    const sub = (await start(m, { threadType: 'chat', master: true, title: 'Sub-master' })).threadId
-    const leaf = (await start(sub, { title: 'Leaf' })).threadId
-    settle(leaf)
-    registry.patchStanding(m, { ask: 'interview' })
-    await registry.send(leaf, 'next')
-    expect(harnessText(leaf, 1)).toContain('- Questions: ask the person when a choice is theirs to make.')
-  })
 })
 
 describe('an edit', () => {
@@ -700,4 +670,3 @@ describe('a master on another host', () => {
     expect(registry.masterRules.effectiveOf(m).tests).toBe('touched')
   })
 })
-

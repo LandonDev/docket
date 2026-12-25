@@ -14,7 +14,6 @@ import {
   ComputerToolCallSchema,
   ComputerToolResultSchema,
   NOT_EXECUTED_LINE,
-  OPENED_ENDING,
   STOPPED_LINE,
   TOOL_BATCH_MAX_ACTIONS,
   TierVerdictSchema,
@@ -50,19 +49,6 @@ describe('a drag into another window', () => {
 })
 
 describe('the four tools', () => {
-  it('take the examples of the spec verbatim', () => {
-    for (const call of [
-      { app: 'TextEdit', action: 'left_click', element: 12 },
-      { app: 'TextEdit', action: 'left_click', coordinate: [500, 300], text: 'shift' },
-      { app: 'Safari', action: 'scroll', scroll_direction: 'down', scroll_amount: 3, element: 5 },
-      { app: 'TextEdit', action: 'key', text: 'Tab', repeat: 4 },
-      { app: 'Preview', action: 'zoom', region: [100, 200, 400, 350] }
-    ])
-      expect(ComputerActInputSchema.safeParse(call).success, JSON.stringify(call)).toBe(true)
-    const batch = { app: 'Mail', actions: [{ action: 'left_click', element: 31 }, { action: 'type', text: 'Lunch?' }, { action: 'key', text: 'super+Return' }] }
-    expect(ComputerBatchInputSchema.safeParse(batch).success).toBe(true)
-  })
-
   it("hold computer_act to the action's rules and cap a batch at 20", () => {
     expect(ComputerActInputSchema.safeParse({ app: 'x', action: 'left_click', element: 1, coordinate: [1, 1] }).success).toBe(false)
     expect(ComputerActInputSchema.safeParse({ action: 'screenshot' }).success).toBe(false)
@@ -191,11 +177,6 @@ describe('the result text', () => {
     expect(stepTarget({ action: 'paste', text: 'shift' })).toBe('text')
   })
 
-  it('writes a screenshot line and marks one past the image limit', () => {
-    const shot = { path: '/w/.temp-code/attachments/s/computer/0007.jpg', width: 1280, height: 800 }
-    expect(formatShotLine(1, 'observation', shot, true)).toBe('screenshot 1 (observation): /w/.temp-code/attachments/s/computer/0007.jpg (1280×800)')
-    expect(formatShotLine(5, 2, shot, false)).toBe('screenshot 5 (step 2): /w/.temp-code/attachments/s/computer/0007.jpg (1280×800) (not attached)')
-  })
 })
 
 describe('the line parsers', () => {
@@ -315,10 +296,6 @@ describe('the background routes (§24)', () => {
     for (const action of ['middle_click', 'triple_click', 'left_click_drag', 'mouse_move', 'hold_key'] as const) expect(mayRunAtAx({ action } as ComputerAction)).toBe(false)
   })
 
-  it("parses a verdict's route misses", () => {
-    expect(TierVerdictSchema.safeParse({ bundleId: 'x', classes: {}, misses: {}, viaMisses: { hit: 2, 'scroll-page': 1 }, updatedAt: 1 }).success).toBe(true)
-    expect(TierVerdictSchema.safeParse({ bundleId: 'x', classes: {}, misses: {}, viaMisses: { hit: -1 }, updatedAt: 1 }).success).toBe(false)
-  })
 })
 
 describe('computer_apps open', () => {
@@ -470,11 +447,6 @@ describe('fewer calls in the step lines (§27)', () => {
       expect(parseStepLine(line)).toMatchObject({ ...back, action: action.action })
     })
 
-  it('leaves the head of a line with no window opened as it was', () => {
-    expect(parseStepLine('key super+n · process · changed')?.opened).toBeUndefined()
-    expect(formatStepLine(ok('key', { tier: 'process' }), { action: 'key', text: 'super+n' })).not.toContain(OPENED_ENDING)
-  })
-
   it('says a stop after a step that changed nothing by its number from 1, and the plain line otherwise', () => {
     const stopped: StepResult = { index: 2, action: 'type', status: 'not-run', stopped: { afterStep: 1, reason: 'no-change' } }
     const line = formatStepLine(stopped, { action: 'type', text: 'hi' })
@@ -487,12 +459,4 @@ describe('fewer calls in the step lines (§27)', () => {
     expect(formatStepLine({ index: 2, action: 'type', status: 'not-run' }, { action: 'type', text: 'hi' })).toBe(NOT_EXECUTED_LINE)
   })
 
-  it("gives a batch step no field descriptions but action's (§27.12)", () => {
-    const step = (computerToolJsonSchema(ComputerBatchInputSchema) as { properties: { actions: { items: { properties: Record<string, { description?: string }> } } } }).properties.actions.items.properties
-    expect(step.action.description).toBeDefined()
-    for (const [k, v] of Object.entries(step)) if (k !== 'action') expect(v.description, k).toBeUndefined()
-    expect(Object.keys(step)).toEqual(expect.arrayContaining(['named', 'menu', 'element', 'coordinate']))
-    expect(ComputerBatchInputSchema.safeParse({ app: 'Mail', actions: [{ action: 'left_click', named: 'Team' }, { action: 'type', text: 'x' }] }).success).toBe(true)
-    expect(ComputerBatchInputSchema.safeParse({ app: 'Mail', actions: [{ action: 'left_click', named: 'Team', element: 3 }] }).success).toBe(false)
-  })
 })

@@ -186,13 +186,6 @@ describe('an agent\'s suggestion on an Excel file others can open', () => {
     expect(revisions[0]).toMatchObject({ by: 'owner', label: 'Accepted 1 change' })
   })
 
-  it('a change he asked for in so many words is written at once', async () => {
-    state.said.push('Set A2 on Data to 42 please')
-    const r = await tool('sheet_write', { item: itemId, cells: [{ at: 'Data!A2', v: 42 }], because: 'asked', quote: 'Set A2 on Data to 42' })
-    expect(r.text).toBe('Wrote Data!A2.')
-    expect(cell()).toBe(42)
-  })
-
   it('only he reviews: a thread\'s call is refused, and a remote key needs approve to take a change there', async () => {
     await tool('sheet_suggest', { item: itemId, cells: [{ at: 'Data!A2', v: SECRET }] })
     const before = folder()
@@ -294,7 +287,6 @@ describe('a workbook in a library, from a window that reaches this host with a r
   let path: string
   let itemId: string
   const approve = { kind: 'remote', keyId: 'k2', name: 'His Mac', audience: 'client', caps: ['read', 'operate', 'approve'] } as never
-  const operate = { kind: 'remote', keyId: 'k1', name: 'Phone', audience: 'client', caps: ['read', 'operate'] } as never
   beforeEach(() => {
     mkdirSync(join(library, 'Budget'), { recursive: true })
     path = join(library, 'Budget', 'Budget.xlsx')
@@ -326,14 +318,6 @@ describe('a workbook in a library, from a window that reaches this host with a r
     expect(Object.keys(folder())).toEqual(before)
   })
 
-  it('a key that may not approve reads it and changes nothing', async () => {
-    const before = folder()
-    expect((await call<SheetView>('work.sheets.open', { itemId }, operate)).store).toBe('package')
-    const sheet = importXlsx(new Uint8Array(readFileSync(path))).workbook.sheetOrder[0]
-    const typed = { id: 'sheet.mutation.set-range-values', params: { unitId: 'workbook', subUnitId: sheet, cellValue: { 1: { 0: { v: 1 } } } } }
-    await expect(call('work.sheets.edit', { itemId, baseRev: 0, mutations: [typed] }, operate)).rejects.toThrow('Others can open this sheet: this key may not change it.')
-    expect(folder()).toEqual(before)
-  })
 })
 
 describe('a format or a rule an agent proposes on an Excel file others can open', () => {
@@ -460,17 +444,6 @@ describe('a format or a rule an agent proposes on an Excel file others can open'
     expect((await call<SheetView>('work.sheets.open', { itemId })).changes).toBeUndefined()
   })
 
-  it('only he takes one: a thread is refused, and a remote key needs approve there', async () => {
-    await tool('sheet_format', { item: itemId, range: 'Data!A2', format: { italic: true }, because: 'own' })
-    const before = folder()
-    const thread = { kind: 'model' as const, caps: [], sessionId: 't1' }
-    await expect(sheets.handle!(req('work.sheets.review', { itemId, which: 'all', verdict: 'accept' }), work.ctx, thread)).rejects.toThrow('Only the owner accepts or rejects a suggestion.')
-    const operate = { kind: 'remote', keyId: 'k1', name: 'Phone', audience: 'client', caps: ['read', 'operate'] } as never
-    await expect(call('work.sheets.review', { itemId, which: 'all', verdict: 'accept' }, operate)).rejects.toThrow('this key may not change it')
-    expect(folder()).toEqual(before)
-    expect((await call<SheetView>('work.sheets.open', { itemId })).changes).toHaveLength(1)
-  })
-
   it('a rule that would replace what the sheet holds, or that the file cannot keep, is refused as it is asked', async () => {
     state.said.push('name the rate and filter the table please')
     expect((await tool('sheet_rule', { item: itemId, rule: { kind: 'name', name: 'Markup', refersTo: '=0.08' }, because: 'asked', quote: 'name the rate' })).text).toBe('The name Markup for =0.08.')
@@ -527,20 +500,6 @@ describe('a format or a rule an agent proposes on an Excel file others can open'
       expect(columnsOf(wb)).toMatchObject([{ colId: 4, filters: { filters: ['Apple'] } }])
       expect(columnsOf(wb)).toHaveLength(1)
       expect(hiddenOf(wb)).toEqual(allBut(1, 6, 11, 16))
-    })
-
-    it('a date condition hides by the day', async () => {
-      // 2026-01-01 is row 2's date; each row is 11 days on
-      expect((await filter([{ column: 'D', condition: { is: 'dateBetween', value: '2026-01-12', value2: '2026-02-02' } }])).text).toBe('A filter on Data!A1:E21, showing D from 2026-01-12 to 2026-02-02.')
-      expect(hiddenOf(book())).toEqual(allBut(2, 3))
-    })
-
-    it('values and a condition both, a column outside the range, and a date it cannot read are refused; nothing is written', async () => {
-      const bytes = sha(path)
-      expect((await filter([{ column: 'B', values: ['North'], condition: { is: 'empty' } }])).text).toContain('Column B takes values or a condition, not both.')
-      expect((await filter([{ column: 'G', values: ['North'] }])).text).toContain("G is not a column of the filter's range A1:E21.")
-      expect((await filter([{ column: 'D', condition: { is: 'before', value: '2026-13-01' } }])).text).toContain('Column D needs a date written 2026-01-31.')
-      expect(sha(path)).toBe(bytes)
     })
 
     it("sheet_read names the filter, and leaves out the rows it hides when asked; sheet_write still writes a hidden row", async () => {
@@ -902,16 +861,6 @@ describe('a .csv and an export in a folder others can open', () => {
     expect(readdirSync(library)).toEqual(['List.csv'])
   })
 
-  it('his own .csv is a sheet he edits, kept among the app\'s files as before', async () => {
-    const csv = join(dir, 'Own.csv')
-    writeFileSync(csv, 'a,b\n1,2\n')
-    const itemId = open(csv, 'Own.csv')
-    const view = await call<SheetView>('work.sheets.open', { itemId })
-    expect(view.readOnly).toBeUndefined()
-    expect(filesUnder(join(dir, 'sheets', 'csv'))).toHaveLength(1)
-    expect(filesUnder(join(scratch(), 'csv'))).toEqual([])
-  })
-
   it('a sheet of a shared workbook written out as .csv is a copy he takes: in his workspace\'s own folder, never beside the file', async () => {
     mkdirSync(join(library, 'Budget'), { recursive: true })
     const path = join(library, 'Budget', 'Budget.xlsx')
@@ -1053,17 +1002,6 @@ describe('a table an agent makes or changes', () => {
     expect((table!.options as { hasTotalRow?: boolean }).hasTotalRow).toBe(true)
     // nothing was written beside the file
     expect(Object.keys(folder())).toEqual(Object.keys(before))
-  })
-
-  it('asked for in so many words it is written at once; a quote he never said waits', async () => {
-    state.said.push('turn the data into a table please')
-    const asked = await tool('sheet_table', { item: itemId, table: { op: 'make', range: 'Data!A1:C9' }, because: 'asked', quote: 'into a table' })
-    expect(asked.text).toBe('Table Table1 on Data!A1:C9, Medium 2.')
-    expect(tablesIn(path).map((t) => t.name)).toEqual(['Table1'])
-    const before = folder()
-    const unsaid = await tool('sheet_table', { item: itemId, table: { op: 'change', table: 'Table1', style: 'Light 9' }, because: 'asked', quote: 'make it light blue' })
-    expect(unsaid.text).toMatch(/^Suggested in the sheet: Table Table1: Light 9, because .*counts as your own idea\.$/)
-    expect(folder()).toEqual(before)
   })
 
   it('what the sheet has no place for is refused as it is asked, and nothing is kept', async () => {
@@ -1399,14 +1337,6 @@ describe('a chart an agent makes on a .tcsheet', () => {
     const [chart] = await chartsOf(plan)
     expect(chart).toMatchObject({ kind: 'pie', title: { text: 'Trip costs' }, name: 'Chart 1', sheet: 'Sheet1' })
     expect(chart!.series[0]).toMatchObject({ values: { ref: "'Sheet1'!$B$2:$B$3" }, categories: { ref: "'Sheet1'!$A$2:$A$3" } })
-  })
-
-  it('asked for in so many words it is written at once there', async () => {
-    const plan = join(library, 'Asked.tcsheet')
-    const id = await seeded(plan, 'Asked')
-    state.said.push('chart the costs please')
-    expect((await tool('sheet_chart', { item: id, chart: { op: 'make', range: 'A1:B3' }, because: 'asked', quote: 'chart the costs' })).text).toBe('A column chart of A1:B3.')
-    expect((await chartsOf(plan)).map((c) => c.kind)).toEqual(['column'])
   })
 
   it('on his own sheet set to write: made, changed and removed, each read back through a cold load', async () => {

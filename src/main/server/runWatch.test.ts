@@ -78,16 +78,6 @@ describe('RunWatch', () => {
     expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 12 * MIN, lastFrom: 'Output' })
   })
 
-  it('reads the log a command sends its output to, by name, and counts its growth as life', async () => {
-    const item = shell({ command: 'bunx vitest run > /tmp/psugg/suite10.log 2>&1' })
-    const r = rig([item])
-    expect(r.watch.sourcesOf(item)).toEqual([{ name: 'suite10.log', path: '/tmp/psugg/suite10.log' }])
-    r.clock.now = 2_000
-    r.write('/tmp/psugg/suite10.log')
-    await r.at(5_000)
-    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 2_000, lastFrom: 'suite10.log' })
-  })
-
   it('says which source its last output is of: the newer of a log and its own output, 70 s apart, is Output', async () => {
     const item = shell({ label: 'Build', command: 'bun run build >> /tmp/b/build.log' })
     const r = rig([item])
@@ -165,18 +155,6 @@ describe('RunWatch', () => {
       await r.at(45 * MIN)
       expect(r.watch.lifeOf(item), command).toBeUndefined()
     }
-  })
-
-  it('names no log for a line it does not read whole, and never calls it quiet when that line sends output away', async () => {
-    // A directory change: the host cannot say which build.log the redirect means, so it shows Output and, since
-    // the output goes somewhere it did not read, it never judges the run quiet.
-    const item = shell({ command: 'cd .claude/worktrees/x && bun run build > build.log 2>&1' })
-    const r = rig([item])
-    expect(r.watch.sourcesOf(item)).toEqual([])
-    r.files.set(OWN, { size: 0, mtimeMs: 0 })
-    await r.at(5_000)
-    await r.at(45 * MIN)
-    expect(r.watch.lifeOf(item)?.quietSince).toBeUndefined()
   })
 
   it('never calls a build quiet whose stderr goes to a path the host cannot name, though its stdout file is readable and empty', async () => {

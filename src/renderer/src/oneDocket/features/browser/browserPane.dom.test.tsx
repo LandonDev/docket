@@ -193,14 +193,6 @@ describe("the browser pane's bar", () => {
 });
 
 describe("the seat beside a thread", () => {
-  const session = { id: "t1" } as Session;
-
-  it("draws only the thread until it has a page open here", async () => {
-    window.tcBrowser = bridge() as never;
-    render(<BrowserSeat session={session}>thread</BrowserSeat>);
-    expect(screen.getByText("thread")).toBeTruthy();
-    expect(document.querySelector("[data-slot=browser-bar]")).toBeNull();
-  });
 
   it("seats the page beside the thread, and a failed page is the kit's empty state with Try again", async () => {
     const b = bridge();

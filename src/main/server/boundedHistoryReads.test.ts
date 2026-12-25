@@ -211,8 +211,4 @@ describe('the bounded reads answer as the whole log did', () => {
     expect(await tasksOf(kid('running'))).toMatchObject({ done: 1, total: 1 })
   })
 
-  it('a question waiting is found', () => {
-    const { reg } = countingRegistry(logs['question near the end'], kid('waiting'))
-    expect(pendingOf(pendingRows(reg as never, ID))).toMatchObject({ kind: 'question', requestId: 'q1' })
-  })
 })

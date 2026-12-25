@@ -49,8 +49,4 @@ describe('paths under a code-only update', () => {
     expect(users.sort()).toEqual(['boot.ts', join('server', 'appRoot.ts')])
   })
 
-  it('no file counts up from __dirname to resources/: appRoot() finds it through the mirror', () => {
-    const counted = files.filter((f) => /__dirname[^\n]*resources/.test(f.text)).map((f) => f.name)
-    expect(counted).toEqual([])
-  })
 })

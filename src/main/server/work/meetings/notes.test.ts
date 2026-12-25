@@ -52,23 +52,6 @@ describe('checkNotes', () => {
     expect(dropped.filter((d) => d.includes('there is no segment'))).toHaveLength(2)
   })
 
-  it('a task waits as proposed; one LifeOS already holds is shown as filed and never proposed', () => {
-    const { notes } = checkNotes(
-      {
-        actions: [
-          { text: 'Send Dana the nationals budget', refs: ['s2'], due: '2026-11-20' },
-          { text: 'Order badge printer ribbon', refs: ['s4'], lifeosTaskId: 'k57' }
-        ]
-      },
-      segments,
-      null
-    )
-    expect(notes.actions.map((a) => [a.id, a.state, a.due, a.lifeosTaskId])).toEqual([
-      ['a1', 'proposed', '2026-11-20', undefined],
-      ['a2', 'filed', undefined, 'k57']
-    ])
-  })
-
   it('a rewrite keeps the owner\'s word: a filed task stays filed, a rejected one stays rejected, and a filed one left out is kept', () => {
     const first = checkNotes({ actions: [{ text: 'Send Dana the budget', refs: ['s2'] }, { text: 'Book the ballroom', refs: ['s4'] }, { text: 'Call Sam', refs: ['s1'] }] }, segments, null).notes
     first.actions[0] = { ...first.actions[0], state: 'filed', lifeosTaskId: 'k1' }

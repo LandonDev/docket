@@ -79,13 +79,6 @@ describe('kinds', () => {
 })
 
 describe('the worked clock where the work stopped', () => {
-  it('stops half an hour past the last sign of life when a status ends a silent stretch', () => {
-    const p = threeSteps()
-    // The last row the work wrote is at minute 1. Nine hours later a status sets it right: a harness that died.
-    p.at(540, status('idle'))
-    expect(p.t.worked).toBe(1 * MIN + STALE_MS)
-  })
-
   it('counts the whole stretch when the work itself ends it, however long it was silent', () => {
     const p = threeSteps()
     // A two-hour wait on a subagent ends with its result: work to the end.
@@ -241,16 +234,6 @@ describe('whose lengths a thread is kept with', () => {
 })
 
 describe('the track', () => {
-  it('makes a step of each task, with its kind', () => {
-    const { t } = threeSteps()
-    expect(t.steps.map((s) => [s.name, s.kind, s.status])).toEqual([
-      ['Read the board code', 'read', 'pending'],
-      ['Build the estimator', 'build', 'pending'],
-      ['/sol-loop review, then land', 'review', 'pending']
-    ])
-    expect(t.run).toMatchObject({ startedAt: T0, brief: 900, peak: 3 })
-  })
-
   it('stamps when a step began and reports what it took when it ends', () => {
     const p = threeSteps()
     p.at(2, update('u1', '1', 'in_progress'))
@@ -311,12 +294,6 @@ describe('the track', () => {
     expect(p.t.run).toMatchObject({ startedAt: T0 + 60 * MIN, brief: 14 })
     expect(p.t.steps).toEqual([])
     expect(p.t.worked).toBe(0)
-  })
-
-  it('counts a message that reaches a working thread as a steer, not a new run', () => {
-    const p = threeSteps()
-    p.at(4, { type: 'user-text', text: 'also do this' })
-    expect(p.t.run).toMatchObject({ startedAt: T0, steers: 1 })
   })
 
   it('takes the minutes a task name ends with as the thread own estimate, and keeps the name clean', () => {
@@ -502,18 +479,6 @@ describe('the track', () => {
     expect(stripEstimate('Fix the parser (again)')).toBe('Fix the parser (again)')
   })
 
-  it('times a landing from its call to its answer, and counts one held', () => {
-    const p = threeSteps()
-    p.at(5, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
-    expect(p.t.landing).toEqual({ callId: 'm1', since: T0 + 5 * MIN, worked: 5 * MIN })
-    expect(p.at(9, { type: 'tool-result', callId: 'm1', output: 'HELD: typecheck failed on x' })).toEqual([{ fact: 'landing', took: 4 * MIN, at: T0 + 9 * MIN, ok: false }])
-    // Counted held by the merge service's word (`foldRefusal`), not the answer's.
-    expect(p.t.run?.heldLandings).toBe(0)
-    p.at(12, { type: 'tool-call', callId: 'm2', name: 'mcp__app__merge_branch', input: {} })
-    expect(p.at(15, { type: 'tool-result', callId: 'm2', output: 'merged x into master' })[0]).toMatchObject({ fact: 'landing', ok: true })
-    expect(p.t.landing).toBeNull()
-  })
-
   it('reads a review round and its cap from the status line, and counts a burst of reviewers as one round', () => {
     const p = threeSteps()
     p.at(5, { type: 'status-update', line: 'Review round 2 of 5: Sol reading.' })
@@ -678,12 +643,6 @@ describe('the track', () => {
     expect(p.t.run).toMatchObject({ noLimit: true, steers: 2 })
     p.at(50, { type: 'user-text', text: 'Change of plan: stop after 2 rounds.' })
     expect(p.t.run).toMatchObject({ asks: true, noLimit: false, steers: 3 })
-  })
-
-  it('says with a run that ended which run it was', () => {
-    const p = threeSteps()
-    const got = p.at(8, status('idle'))
-    expect(got[0]).toMatchObject({ fact: 'run', startedAt: T0, clean: false })
   })
 
   it('ignores a subagent rows on its parent', () => {

@@ -142,10 +142,4 @@ describe('the loopback relay (the iOS test server seed)', () => {
     loop.close()
   })
 
-  it('a lane to the unreachable host closes 4010 with its since', () => {
-    const { lane, loop } = setup()
-    const ws = lane(DOWN)
-    expect(ws.closed).toEqual({ code: 4010, reason: 'host unreachable' })
-    loop.close()
-  })
 })

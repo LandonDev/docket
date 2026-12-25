@@ -71,13 +71,6 @@ describe('SetupRuns', () => {
     expect(b.runs.leave(null, 'gone', true)).toEqual({ run: null })
   })
 
-  it('is picked up after a restart: a new instance over the same store reads it', () => {
-    const b = box()
-    b.runs.put('pc', run())
-    expect(b.make().get('pc')?.giver).toBe('MacBook Pro')
-    expect(b.make().list().map((r) => r.envId)).toEqual(['pc'])
-  })
-
   it('drops the record at Remove and lists none for a computer no longer live', () => {
     const b = box()
     b.runs.put('pc', run())

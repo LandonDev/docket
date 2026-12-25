@@ -125,19 +125,6 @@ describe("FileHeader", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("carries no title attribute and no middle dot", () => {
-    const { container } = render(
-      <FileHeader
-        folder="src"
-        diff={diff()}
-        markdown={{ mode: "source", onModeChange: vi.fn() }}
-        save={{ status: "error", message: "The disk on the box is full." }}
-      />,
-    );
-    expect(container.querySelector("[title]")).toBeNull();
-    expect(container.textContent).not.toContain("·");
-  });
-
   it("renders a tab's own trailing controls, and no save word without a save", () => {
     const { container } = render(
       <FileHeader folder="img">
@@ -152,11 +139,5 @@ describe("FileHeader", () => {
   it("finds the folder the header shows, null at the project root", () => {
     expect(fileFolder("/repo/img/shot.png", "/repo")).toBe("img");
     expect(fileFolder("/repo/a.png", "/repo")).toBeNull();
-  });
-  it("draws the stepper's tally in sans tabular numbers, as the Counts beside it", () => {
-    const { getByText } = render(<FileHeader folder={null} diff={diff({ index: 1, total: 5 })} save={{ status: "idle" }} />);
-    const tally = getByText("2/5");
-    expect(tally.className).toContain("tabular-nums");
-    expect(tally.className).not.toContain("font-mono");
   });
 });

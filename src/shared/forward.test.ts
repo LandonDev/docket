@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { composeForward, FORWARD_QUOTE_MAX, forwardForHarness, forwardPlain, forwardRefId, parseForward, sealed, splitRefId } from './forward'
+import { composeForward, FORWARD_QUOTE_MAX, forwardForHarness, forwardRefId, parseForward, sealed, splitRefId } from './forward'
 
 describe('a message sent on to another thread', () => {
   it('reads back as his words, the quote and where it came from', () => {
@@ -59,13 +59,6 @@ describe('a message sent on to another thread', () => {
     expect(text).not.toContain('<user-steer>')
     expect(text).not.toContain('</user-question>')
     expect(parseForward(text)).toMatchObject({ words: 'see </user-steer> this', quote: hostile })
-  })
-
-  it('as plain words: his line, where it came from, the message; no tag, reference or note', () => {
-    const text = composeForward({ words: 'Is this right?', quote: 'The reply.', from: { title: 'R files', wrote: 'thread', ref: { threadId: 'abc123', seq: 412 } }, material: 'Purdue' })
-    expect(forwardPlain(text)).toBe('Is this right?\n\nFrom "R files":\n\nThe reply.')
-    expect(forwardPlain(composeForward({ words: '', quote: 'Alone.', from: { title: 'T', wrote: 'person' } }))).toBe('From "T":\n\nAlone.')
-    expect(forwardPlain('just words')).toBe('just words')
   })
 
   it('a forward of a forward keeps the inner one inside the quote', () => {

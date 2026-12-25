@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { guestRefusal } from '../contract-work-guests'
-import { defaultDownloads, downloadedWords, downloadName, downloadsFor, downloadsRefusal } from './guestDownloads'
+import { downloadedWords, downloadName, downloadsFor, downloadsRefusal } from './guestDownloads'
 
 describe('guest downloads', () => {
-  it('start with every format of the kind, and with none in the Purdue workspace', () => {
-    expect(defaultDownloads('doc', 'life')).toEqual(['docx', 'pdf', 'md'])
-    expect(defaultDownloads('sheet', null)).toEqual(['xlsx', 'csv', 'pdf'])
-    expect(defaultDownloads('doc', 'purdue')).toEqual([])
-    expect(defaultDownloads('sheet', 'purdue')).toEqual([])
-  })
-
   it("keep only the kind's formats, each once, in its order", () => {
     expect(downloadsFor('doc', ['md', 'xlsx', 'docx', 'md'])).toEqual(['docx', 'md'])
     expect(downloadsFor('sheet', null)).toEqual([])

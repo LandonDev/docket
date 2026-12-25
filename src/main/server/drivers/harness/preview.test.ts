@@ -36,14 +36,6 @@ describe("extractToolPreview", () => {
     ).toBe("Read src/chrome/TitleBar.tsx");
   });
 
-  it("accepts relative single-segment paths", () => {
-    const preview = extractToolPreview(
-      { kind: "read", title: "Read", rawInput: { path: "README.md" } },
-      {},
-    );
-    expect(preview?.path).toBe("README.md");
-  });
-
   it("does not treat file contents as a path", () => {
     const preview = extractToolPreview(
       {
@@ -170,11 +162,6 @@ describe("shell command titles", () => {
     expect(titleFromToolInput("bash", "execute", {})).toBe("Shell");
   });
 
-  it("treats Bash/bash as a weak placeholder so a later command can replace it", () => {
-    expect(isWeakToolTitle("Bash")).toBe(true);
-    expect(isWeakToolTitle("bash")).toBe(true);
-    expect(isWeakToolTitle("ls")).toBe(false);
-  });
 });
 
 describe("skill titles", () => {

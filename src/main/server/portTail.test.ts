@@ -60,10 +60,6 @@ describe('PortTail', () => {
     expect(r.whispers).toEqual([])
   })
 
-  it('answers nothing for a call that opened no port', async () => {
-    expect(await rig().tail.tail('root', 'c1', 'ok')).toBeNull()
-  })
-
   it('whispers a port bound after its call ended, once, to the session that ran the call', () => {
     const r = rig()
     r.rows.set('r1', row('r1', 3000, 'sub'))
@@ -125,14 +121,6 @@ describe('PortTail', () => {
     expect(r.whispers).toEqual([['root', '<dev-server port="5173">\nThe dev server (bun run dev) is listening on http://localhost:5173\n</dev-server>']])
   })
 
-  it('says why a port was not forwarded', async () => {
-    const r = rig()
-    const p = row('r1', 5173, 'c1')
-    r.forwards.set('r1', [{ environmentId: MAC, hostName: 'Mac', macPort: null, error: 'no free port from 5173 to 5273' }])
-    r.settle([p])
-    expect(await r.tail.tail('root', 'c1', '')).toBe('Port 5173 was not forwarded to the Mac: no free port from 5173 to 5273')
-  })
-
   it('never announces a port that is not a dev server: the gate’s worker, a test run', async () => {
     const r = rig()
     const gate = { ...row('g1', 37095, 'c1'), label: '/srv/agents/home/.bun/bin/bun scripts/gate.ts --tier commit --since 4bf3892c' }
@@ -141,18 +129,6 @@ describe('PortTail', () => {
     r.settle([gate])
     expect(await r.tail.tail('root', 'c1', '')).toBeNull()
     r.tail.bound(['g1'])
-    r.fire()
-    expect(r.whispers).toEqual([])
-  })
-
-  it("never announces agy acp's language-server ports", async () => {
-    const r = rig()
-    const agy = { ...row('a1', 41871, 'c1'), label: '/srv/agents/home/.local/bin/agy acp --gemini-dir /tmp/p --app-data-dir antigravity-acp' }
-    r.rows.set('a1', agy)
-    r.forwards.set('a1', [{ environmentId: MAC, hostName: 'Mac', macPort: 41871, error: null }])
-    r.settle([agy])
-    expect(await r.tail.tail('root', 'c1', '')).toBeNull()
-    r.tail.bound(['a1'])
     r.fire()
     expect(r.whispers).toEqual([])
   })

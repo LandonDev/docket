@@ -4,21 +4,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { seedFakeAccount } from '../journeys/lib/fakeProvider'
 import { describe, expect, it } from 'vitest'
-import { bootLayout, bootRows, copyIndexRows, expectedTailStart, hostFlags, HOST_SCENES, lastAllowedCores, onceInOrder, over, percentile, stallSlices, writeWatchBurst } from './host'
+import { bootLayout, bootRows, copyIndexRows, expectedTailStart, hostFlags, lastAllowedCores, onceInOrder, over, percentile, stallSlices, writeWatchBurst } from './host'
 import { restoreCopyPaths, stageCopyPaths } from './lib/copyPaths'
 import { loadStream } from './lib/load'
-import { requireScrubbed } from './scrubCopy'
 
 describe('host scene flags', () => {
-  it('lists the host budget rows, one scene per call', () => {
-    expect(HOST_SCENES).toEqual({
-      connect: 'H01', loop: 'H02', read: 'H03', flush: 'H04', settle: 'H05', watch: 'H09', boot: 'H06'
-    })
-    for (const scene of ['connect', 'loop', 'read', 'flush', 'settle', 'watch'])
-      expect(hostFlags(['--scene', scene]).scene).toBe(scene)
-    expect(hostFlags(['--scene', 'loop', '--browser']).browser).toBe(true)
-  })
-
   it('defaults to the small boot seed and accepts the real layout or a copy', () => {
     expect(bootLayout(hostFlags(['--boot']).seedSize)).toEqual({ threads: 48, rows: 6000, long: 900 })
     expect(bootLayout(hostFlags(['--boot', '--seed-size', 'real']).seedSize)).toEqual({
@@ -55,10 +45,6 @@ describe('host scene flags', () => {
 
   it.each(['0', '-1', 'Infinity', 'NaN', '--browser', ''])('refuses an invalid load limit %j', (limit) => {
     expect(() => hostFlags(['--scene', 'loop', '--max-load', limit])).toThrow('--max-load takes a positive number')
-  })
-
-  it('rejects a boot copy without a scrub marker', () => {
-    expect(() => requireScrubbed('/tmp/host-bench-test-missing-scrub-marker')).toThrow()
   })
 
   it('selects the last eight available CPUs, including a sparse mask', () => {

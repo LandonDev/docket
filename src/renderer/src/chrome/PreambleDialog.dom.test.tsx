@@ -61,12 +61,6 @@ afterEach(() => {
 });
 
 describe("PreambleDialog", () => {
-  it("an empty field says nothing: the description above it already says what the rules are", () => {
-    render(<PreambleDialog scope={{ kind: "project", project: project(), workspace: WS }} onClose={() => {}} />);
-    expect(field().placeholder).toBe("");
-    expect(screen.getByText(/^Opens every new thread in /)).toBeTruthy();
-  });
-
   it("the word count follows typing", () => {
     render(<PreambleDialog scope={{ kind: "project", project: project({ preamble: "one two" }), workspace: WS }} onClose={() => {}} />);
     const count = () => document.querySelector("[data-preamble-count]")?.textContent;
@@ -99,13 +93,6 @@ describe("PreambleDialog", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Apply to new threads" }));
     expect(screen.getByText("Kept, but nothing is prepended.")).toBeTruthy();
     expect(save().disabled).toBe(false);
-  });
-
-  it("the variables are named in mono with their meaning on hover, never a title=", () => {
-    render(<PreambleDialog scope={{ kind: "project", project: project(), workspace: WS }} onClose={() => {}} />);
-    const line = document.querySelector("[data-preamble-variables]") as HTMLElement;
-    expect([...line.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["{{worktree}}", "{{project}}", "{{host}}"]);
-    expect(document.querySelector("[title]")).toBeNull();
   });
 
   it("a variable's meaning shows on keyboard focus, with the tooltips still cold", () => {

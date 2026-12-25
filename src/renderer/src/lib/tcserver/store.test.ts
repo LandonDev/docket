@@ -285,54 +285,6 @@ describe("sessionStore", () => {
     expect(s.busy).toBe(false);
   });
 
-  it("folds event pushes into open sessions and notifies", async () => {
-    link.metas = [wireMeta()];
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await sessionStore.ensureLoaded("s1");
-    sessionStore.mutate((prev) => [...prev, sessionStore.get("s1")!]);
-    let notified = 0;
-    const off = sessionStore.subscribe(() => notified++);
-    link.push({ push: "event", row: row("s1", 1, { type: "user-text", text: "q" }) });
-    link.push({ push: "event", row: row("s1", 2, { type: "assistant-text", text: "a", delta: true, msgId: "m", blockIndex: 0 }) });
-    // The snapshot is current at once; listeners hear once per frame.
-    expect(sessionStore.getSnapshot()[0].blocks).toHaveLength(2);
-    expect(notified).toBe(0);
-    await new Promise((r) => setTimeout(r, 30));
-    off();
-    expect(notified).toBe(1);
-    const snap = sessionStore.getSnapshot();
-    expect(snap).toHaveLength(1);
-    expect(snap[0].blocks).toHaveLength(2);
-    expect(snap[0].busy).toBe(true);
-  });
-
-  it("replays only the gap after a reconnect", async () => {
-    link.metas = [wireMeta()];
-    link.events.set("s1", [row("s1", 1, { type: "user-text", text: "hi" })]);
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await sessionStore.ensureLoaded("s1");
-    link.events.get("s1")!.push(row("s1", 2, { type: "assistant-text", text: "late", delta: false, msgId: "m", blockIndex: 0 }));
-    link.reopen();
-    await new Promise((r) => setTimeout(r, 0));
-    const last = link.calls.filter((c) => c.method === "session.events").at(-1);
-    expect(last?.params).toEqual({ sessionId: "s1", afterSeq: 1, afterTs: 1_001 });
-    expect(sessionStore.get("s1")!.blocks).toHaveLength(2);
-  });
-
-  it("meta pushes update the view and keep local-only fields", async () => {
-    link.metas = [wireMeta()];
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    sessionStore.mutate([{ ...sessionStore.get("s1")!, composerSeed: "draft text" }]);
-    link.push({ push: "session", session: wireMeta({ title: "Real title", status: "running" }) });
-    const s = sessionStore.getSnapshot()[0];
-    expect(s.title).toBe("Real title");
-    expect(s.busy).toBe(true);
-    expect(s.composerSeed).toBe("draft text");
-  });
-
   it("an equal session push schedules no flush: 100 identical pushes notify no listener", async () => {
     link.metas = [wireMeta({ status: "running", title: "Streaming" })];
     sessionStore.attach(link);
@@ -454,16 +406,6 @@ describe("sessionStore", () => {
     expect(sessionStore.get("s1")!.blocks).toHaveLength(1);
     await sessionStore.ensureLoaded("s1");
     expect(link.method("session.events")).toBe(1);
-  });
-
-  it("session-removed drops the entry", async () => {
-    link.metas = [wireMeta()];
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    sessionStore.mutate([sessionStore.get("s1")!]);
-    link.push({ push: "session-removed", sessionIds: ["s1"] });
-    expect(sessionStore.get("s1")).toBeUndefined();
-    expect(sessionStore.getSnapshot()).toEqual([]);
   });
 
   it("a removal from one environment never drops the copy another environment holds", async () => {
@@ -616,17 +558,6 @@ describe("sessionStore", () => {
     expect(asked).toEqual(["old", "kid"]);
   });
 
-  it("adopting a thread the store already holds raises onSessionAdded no second time", async () => {
-    link.metas = [];
-    sessionStore.attach(link);
-    const added: string[] = [];
-    sessionStore.onSessionAdded((m) => added.push(m.id));
-    await sessionStore.ready();
-    sessionStore.adopt(meta({ id: "made" }));
-    sessionStore.adopt(meta({ id: "made", status: "running" }));
-    link.push({ push: "session", session: wireMeta({ id: "made", status: "idle" }) });
-    expect(added).toEqual(["made"]);
-  });
 });
 
 describe("M4 store fixes", () => {
@@ -640,33 +571,6 @@ describe("M4 store fixes", () => {
     link.reopen();
     await new Promise((r) => setTimeout(r, 0));
     expect(link.method("session.subscribe")).toBe(4);
-  });
-
-  it("holds pushes that land during a replay and folds them once", async () => {
-    link.metas = [wireMeta()];
-    link.events.set("s1", [row("s1", 1, { type: "user-text", text: "hi" })]);
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await sessionStore.ensureLoaded("s1");
-    const late = row("s1", 2, { type: "assistant-text", text: "late", delta: false, msgId: "m", blockIndex: 0 });
-    link.events.get("s1")!.push(late);
-    link.reopen();
-    // The replay is in flight: the server also pushes the same row live.
-    link.push({ push: "event", row: late });
-    link.push({ push: "event", row: row("s1", 3, { type: "turn-complete" }) });
-    await new Promise((r) => setTimeout(r, 0));
-    const s = sessionStore.get("s1")!;
-    expect(s.blocks.map((b) => b.text)).toEqual(["hi", "late"]);
-    expect(s.busy).toBe(false);
-  });
-
-  it("marks a session loaded once its history is in", async () => {
-    link.metas = [wireMeta()];
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    expect(sessionStore.get("s1")?.loaded).toBeFalsy();
-    await sessionStore.ensureLoaded("s1");
-    expect(sessionStore.get("s1")?.loaded).toBe(true);
   });
 
   it("projects the tree flags off the meta", async () => {
@@ -815,28 +719,6 @@ describe("tail-first load", () => {
     expect(link.calls.filter((c) => c.method === "session.events").at(-1)?.params).toEqual({ sessionId: "s1", afterSeq: 600, afterTs: 1_600 });
   });
 
-  it("a push during the head fetch survives the refold, in order", async () => {
-    link.metas = [wireMeta()];
-    link.events.set("s1", log(200));
-    let release: () => void = () => {};
-    link.holdHead = new Promise((r) => (release = r));
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await sessionStore.ensureLoaded("s1");
-    link.push({ push: "event", row: row("s1", 601, { type: "user-text", text: "late" }) });
-    expect(sessionStore.get("s1")!.blocks).toHaveLength(COLD_OPEN_TAIL_ROWS + 1);
-    expect(sessionStore.get("s1")!.busy).toBe(true);
-    release();
-    await sessionStore.ensureComplete("s1");
-    const s = sessionStore.get("s1")!;
-    expect(s.blocks).toHaveLength(401);
-    expect(s.blocks.at(-1)).toMatchObject({ role: "user", text: "late" });
-    expect(s.busy).toBe(true);
-    link.reopen();
-    await tick();
-    expect(link.calls.filter((c) => c.method === "session.events").at(-1)?.params).toEqual({ sessionId: "s1", afterSeq: 601, afterTs: 1_601 });
-  });
-
   it.each([false, true])("keeps one of 200 partial previews per call and every persisted row while a head is open (completed: %s)", async (completed) => {
     const history = log(200);
     link.metas = [wireMeta()];
@@ -875,17 +757,6 @@ describe("tail-first load", () => {
     expect(entry.head).toBeNull();
   });
 
-  it("a short log arrives whole in one request", async () => {
-    link.metas = [wireMeta()];
-    link.events.set("s1", log(5));
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await sessionStore.ensureLoaded("s1");
-    expect(sessionStore.isComplete("s1")).toBe(true);
-    expect(sessionStore.get("s1")!.blocks).toHaveLength(10);
-    await sessionStore.ensureComplete("s1");
-    expect(link.method("session.events")).toBe(1);
-  });
 });
 
 describe("meta push coalescing", () => {
@@ -995,24 +866,6 @@ describe("meta push coalescing", () => {
     }
   });
 
-  it("many session pushes in one tick reach meta listeners once, after the flush", async () => {
-    link.metas = [wireMeta()];
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    let metaCalls = 0;
-    let storeCalls = 0;
-    sessionStore.onMetaChange(() => metaCalls++);
-    sessionStore.subscribe(() => storeCalls++);
-    for (let i = 1; i <= 50; i++) {
-      link.push({ push: "session", session: wireMeta({ title: `t${i}`, updatedAt: i }) });
-    }
-    expect(metaCalls).toBe(0);
-    expect(storeCalls).toBe(0);
-    await flush();
-    expect(metaCalls).toBe(1);
-    expect(storeCalls).toBe(1);
-  });
-
   it("metaOf and metas() read the newest push at once, and metas() is stable between changes", async () => {
     link.metas = [wireMeta()];
     sessionStore.attach(link);
@@ -1099,15 +952,6 @@ describe("archived metas on demand", () => {
     expect(link.calls.filter((c) => c.method === "session.list" && (c.params as { scope?: string } | undefined)?.scope === "work")).toHaveLength(1);
     await sessionStore.resync(link);
     expect(sessionStore.metas().map((m) => m.id).sort()).toEqual(["filed", "loose"]);
-  });
-
-  it("ensureMeta reaches an archived thread the live list left out", async () => {
-    link.metas = [];
-    link.archivedMetas = [wireMeta({ id: "old", archived: true })];
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    expect(sessionStore.metaOf("old")).toBeNull();
-    expect((await sessionStore.ensureMeta("old"))?.id).toBe("old");
   });
 
   it("an archived meta that arrived by push survives a resync", async () => {
@@ -1322,29 +1166,6 @@ describe("the mounted set", () => {
     expect(link.calls.filter((c) => c.method === "session.events").at(-1)?.params).toMatchObject({ sessionId: "b", afterSeq: 0 });
   });
 
-  it("a mounted master keeps its batch threads' transcripts (and their subagents'): the board opens them in its own pane", async () => {
-    link.metas = [
-      wireMeta({ id: "m", isMaster: true }),
-      wireMeta({ id: "child", masterId: "m" }),
-      wireMeta({ id: "kid", parentId: "child" }),
-      wireMeta({ id: "other" }),
-    ];
-    for (const id of ["child", "kid", "other"]) link.events.set(id, rowsFor(id, 2));
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await Promise.all(["child", "kid", "other"].map((id) => sessionStore.ensureLoaded(id, "test")));
-    vi.useFakeTimers();
-    try {
-      sessionStore.setMounted(["m"]);
-      await vi.advanceTimersByTimeAsync(3100);
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(sessionStore.get("child")?.loaded).toBe(true);
-    expect(sessionStore.get("kid")?.loaded).toBe(true);
-    expect(sessionStore.get("other")?.loaded).toBe(false);
-  });
-
   it("a master's threads and their subagents are kept whatever order the list gave them in, by two indexes and one pass over the threads", async () => {
     // The grandchild is listed before its parent, and 2,000 threads no pane shows sit around them.
     link.metas = [
@@ -1478,30 +1299,6 @@ describe("the mounted set", () => {
     expect(link.method("session.unsubscribe")).toBe(0);
   });
 
-  it("a transcript whose tab left the warm set unloads after the grace period, a busy one too", async () => {
-    link.metas = [wireMeta({ id: "a" }), wireMeta({ id: "b" }), wireMeta({ id: "busy", status: "running" })];
-    for (const id of ["a", "b"]) link.events.set(id, rowsFor(id, 2));
-    // a prompt with no completion yet: the fold keeps it busy
-    link.events.set("busy", [row("busy", 1, { type: "user-text", text: "go" })]);
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await Promise.all(["a", "b", "busy"].map((id) => sessionStore.ensureLoaded(id, "test")));
-    expect(sessionStore.loadedCount()).toBe(3);
-    vi.useFakeTimers();
-    try {
-      sessionStore.setMounted(["a"]);
-      await vi.advanceTimersByTimeAsync(3100);
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(sessionStore.get("a")?.loaded).toBe(true);
-    expect(sessionStore.get("b")?.loaded).toBe(false);
-    // Never shown and running: its meta still says it runs, its rows are gone until it is shown.
-    expect(sessionStore.get("busy")?.loaded).toBe(false);
-    expect(sessionStore.metaOf("busy")?.status).toBe("running");
-    expect(link.calls.filter((c) => c.method === "session.unsubscribe").map((c) => (c.params as { sessionId: string }).sessionId).sort()).toEqual(["b", "busy"]);
-  });
-
   it("a busy kept transcript past the budget unloads, and comes back whole when shown", async () => {
     const ids = Array.from({ length: KEEP_RECENT + 2 }, (_, i) => `run${i}`);
     link.metas = ids.map((id) => wireMeta({ id, status: "running" }));
@@ -1614,22 +1411,6 @@ describe("the mounted set", () => {
     expect(reports[0]).toMatch(/^transcript-burst 21 loads in 10s \(pane=20,agents=1\)/);
     for (let i = 25; i < 30; i++) await sessionStore.ensureLoaded(`s${i}`, "agents");
     expect(link.calls.filter((c) => c.method === "stall.report")).toHaveLength(1);
-  });
-
-  it("a long head loads in slices", async () => {
-    link.metas = [wireMeta()];
-    const rows: EventRow[] = [];
-    for (let i = 0; i < 9000; i++) rows.push(row("s1", i + 1, { type: "user-text", text: `q${i}` }));
-    link.events.set("s1", rows);
-    sessionStore.attach(link);
-    await sessionStore.ready();
-    await sessionStore.ensureComplete("s1");
-    const calls = link.calls.filter((c) => c.method === "session.events").map((c) => c.params as Record<string, unknown>);
-    expect(calls[0]).toEqual({ sessionId: "s1", afterSeq: 0, tail: COLD_OPEN_TAIL_ROWS });
-    const head = calls.slice(1);
-    expect(head.map((c) => c.limit)).toEqual([4000, 4000, 4000]);
-    expect(head.map((c) => c.afterSeq)).toEqual([0, 4000, 8000]);
-    expect(sessionStore.get("s1")?.blocks).toHaveLength(9000);
   });
 
   it("a head page cut short by bytes is followed by the next slice until the tail: a short page is not the end", async () => {

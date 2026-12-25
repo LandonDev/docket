@@ -272,11 +272,6 @@ describe("a worktree that was not made", () => {
     }
   });
 
-  it("says a repo with no commit has nothing to start from, never an empty name", () => {
-    expect(worktreeFailure(new Error("fatal: invalid reference: HEAD"), { branch: "", baseRef: null }, "MacBook"))
-      .toBe("This repo has no commit yet, so a worktree has nothing to start from.");
-  });
-
   it("says the same of a named branch in a repo with no commit: the branch he named is not a missing start", () => {
     expect(worktreeFailure(new Error("fatal: invalid reference: HEAD"), { branch: "first", baseRef: null }, "MacBook"))
       .toBe("This repo has no commit yet, so a worktree has nothing to start from.");

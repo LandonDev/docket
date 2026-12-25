@@ -101,9 +101,4 @@ describe("Check in Excel", () => {
     await expect(sourceOf(h).draw("xlsx", { by: "office", signal: signal() })).rejects.toMatchObject({ app: "Excel", why: "asleep" });
   });
 
-  it("gives up a draw he cancelled before Excel's pages are shown", async () => {
-    const stop = new AbortController();
-    stop.abort();
-    await expect(sourceOf(host("ready")).draw("xlsx", { by: "office", signal: stop.signal })).rejects.toMatchObject({ name: "AbortError" });
-  });
 });

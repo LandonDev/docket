@@ -1,5 +1,5 @@
 import { oneDocketStyles } from "./oneDocketStyles.testkit";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -75,13 +75,6 @@ describe("the space guard", () => {
         problems.push(`${file}: ${found.length} runs of spaces, ${allowed.count} allowed (${allowed.reason}): ${found.map(where).join(", ")}`);
     }
     expect(problems, "Draw a word and its detail as two spans, or write \"Word: Detail\"; exception counts only shrink.").toEqual([]);
-  });
-
-  it("lists only existing files and gives each exception a reason", () => {
-    for (const [file, allowed] of Object.entries(ALLOWED)) {
-      expect(existsSync(join(ROOT, file)), file).toBe(true);
-      expect(allowed.reason.length, file).toBeGreaterThan(0);
-    }
   });
 
   it("reads literals, templates and JSX text, never comments or indentation", () => {

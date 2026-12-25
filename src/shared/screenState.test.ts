@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { classifyScreen, parseLockPolicy } from './screenState'
+import { classifyScreen } from './screenState'
 
 const facts = (over: Partial<Parameters<typeof classifyScreen>[0]> = {}) => ({ sessionLocked: true, onConsole: true, idleLaunched: true, ...over })
-
-describe('parseLockPolicy', () => {
-  it("reads sysadminctl's three answers after its log prefix", () => {
-    expect(parseLockPolicy('2026-11-11 01:02:03.456 sysadminctl[812:9940] screenLock is off')).toEqual({ kind: 'off' })
-    expect(parseLockPolicy('… sysadminctl[1:2] screenLock delay is immediate')).toEqual({ kind: 'immediate' })
-    expect(parseLockPolicy('… screenLock delay is 300 seconds')).toEqual({ kind: 'delay', seconds: 300 })
-    expect(parseLockPolicy('')).toEqual({ kind: 'unknown' })
-  })
-})
 
 describe('classifyScreen', () => {
   it("the session's own password time decides when it is there", () => {

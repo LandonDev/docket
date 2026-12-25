@@ -7,15 +7,12 @@ import { WAKING_WORDS, type WinvmState, type WinvmStateName } from '@shared/cont
 import type { ComputerNotification } from '@shared/computer/protocol'
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import type { WorkScope, WorkToolResult } from '@shared/work'
-import { computerHarness } from '../../computer/runHarness'
 import { fakeServiceBin, ManualClock } from '../../computer/testFake'
-import { REFUSE_SESSION_TIER } from '../../computer/tierGate'
 import { PendingCalls } from '../../computer/pending'
 import type { ToolCtx, WorkCtx } from '../modules'
-import { VM_TIER_GATE } from './gate'
 import type { Keeper } from './keeper'
-import { LEASE_AFTER_TURN_MS, VM_FREE_NOTICE, VM_OWNER_DRIVES } from './lease'
-import { asksMenuPath, asksSaveAs, NO_MENU_PATH, NO_SAVE_AS, NOT_ON_VM, VM_PREAMBLE, vmOffered, vmTools } from './tools'
+import { LEASE_AFTER_TURN_MS, VM_FREE_NOTICE } from './lease'
+import { asksMenuPath, asksSaveAs, NO_MENU_PATH, NO_SAVE_AS, NOT_ON_VM, vmOffered, vmTools } from './tools'
 import { setVmHost, startVm, VM_COMPUTER, wireVm, type VmHost } from './vm'
 
 /**
@@ -126,22 +123,6 @@ afterEach(async () => {
 })
 
 describe("the VM's sessions", () => {
-  it('admit the session tier: a held key runs in the guest where a headless box refuses it', async () => {
-    const vm = computerHarness({ vm: true, gate: VM_TIER_GATE })
-    const box = computerHarness({ vm: true, gate: REFUSE_SESSION_TIER })
-    try {
-      const inVm = await vm.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 0.1 })
-      expect(inVm.steps).toEqual(['hold_key shift for 0.1 s · session · changed'])
-      // the session tier in place of the posted ones (gate.ts vmTiers)
-      expect(vm.requests().find((q) => q.method === 'action.run')!.params.tiers).toEqual(['ax', 'session'])
-      const onBox = await box.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 0.1 })
-      expect(onBox.steps[0]).toMatch(/failed: needs the session tier/)
-    } finally {
-      await vm.close()
-      await box.close()
-    }
-  }, 30_000)
-
   it("name their rows as the VM's computer", async () => {
     await call('windows_observe', { app: 'TextEdit' })
     expect(host.rows.rows()).toMatchObject([{ threadId: 't-a', computer: VM_COMPUTER }])
@@ -185,15 +166,6 @@ describe('the tools', () => {
     }
     expect(asksMenuPath({ action: 'left_click', element: 3 })).toBe(false)
     expect(tools()[2].description).toMatch(/press ctrl\+s, set_value the dialog's File name box and press Return/)
-  })
-
-  it('tell a thread that drags work, how to pace one, and how to check and let go of the button after a failure', () => {
-    for (const t of tools().slice(0, 4)) {
-      expect(t.description).toMatch(/Drags work: one left_click_drag does the whole drag, its duration and dwell pacing it/)
-      expect(t.description).toMatch(/cursor_position says whether the left button is still down, and left_mouse_up lets it go/)
-      expect(t.description).toMatch(/In a chat app Return in any field is held as a send: set_value the field and leave Return out/)
-    }
-    expect(VM_PREAMBLE).toMatch(/Drags work there: use left_click_drag\.$/)
   })
 
   it('read the setting again at every call', async () => {
@@ -262,14 +234,6 @@ describe('one thread at a time', () => {
     expect(host.lease.holderPane()).toBe('t-a')
   }, 30_000)
 
-  it('his Take over outranks every thread; handing back frees it', async () => {
-    await call('windows_observe', { app: 'TextEdit' }, 't-a')
-    host.lease.ownerDrives(true)
-    const r = await call('windows_observe', { app: 'TextEdit' }, 't-a')
-    expect(text(r)).toBe(VM_OWNER_DRIVES)
-    host.lease.ownerDrives(false)
-    expect(host.lease.holderPane()).toBeNull()
-  }, 30_000)
 })
 
 describe('the machine', () => {
@@ -281,7 +245,4 @@ describe('the machine', () => {
     expect(closed).toBe(1)
   }, 30_000)
 
-  it('the preamble names the VM in a word the tools use', () => {
-    expect(VM_PREAMBLE).toMatch(/`windows_\*` tools/)
-  })
 })

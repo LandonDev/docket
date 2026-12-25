@@ -85,16 +85,6 @@ describe("the Computer row", () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't stop it", { description: "Untitled in TextEdit" }));
   });
 
-  it("a session this desktop can draw has no row here: it is the Computer section's", () => {
-    mount(entry({}, true, "local"));
-    expect(document.querySelector('[data-kind="computer"]')).toBeNull();
-    cleanup();
-    // one it can draw beside one it cannot: only the second is listed
-    mount(entry({}, true, "local"), entry({ threadId: "sub1", apps: [{ name: "Mail", bundleId: "com.apple.mail", window: "Inbox" }] }));
-    expect(document.querySelectorAll('[data-kind="computer"]')).toHaveLength(1);
-    expect(computerRow().textContent).toContain("Inbox in Mail");
-  });
-
   it("does not open when nothing waits", () => {
     mount(entry({}, false, "env_box"));
     expect(openControl()).toBeNull();

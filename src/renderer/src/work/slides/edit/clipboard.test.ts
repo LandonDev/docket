@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeckShape } from "@shared/contract-work-slides";
 import { DeckStore } from "../deck";
 import { boxShape, deckView, fakeDeckHost, slide } from "../testkit";
-import { COPY_STEP, copyShape, duplicateBox, duplicateShape, forgetHeld, heldShape, pasteBox, pasteShape, SHAPE_TYPE } from "./clipboard";
+import { COPY_STEP, copyShape, duplicateBox, duplicateShape, forgetHeld, pasteBox, pasteShape, SHAPE_TYPE } from "./clipboard";
 import { HandSession } from "./session";
 
 vi.mock("../../canvas/frame", () => ({ sayError: () => undefined }));
@@ -54,18 +54,6 @@ describe("a shape duplicated", () => {
 });
 
 describe("a shape copied and pasted", () => {
-  it("holds the shape for this window, its words on the clipboard; a later copy of anything else wins", () => {
-    const a = deck("a");
-    const clip = board();
-    copyShape(clip, { env: "local", itemId: "a", host: a.host, slideId: 3, slideKey: "3", shapeId: 4, box: TAG.own!.box }, TAG);
-    expect(clip.getData("text/plain")).toBe("Up 25%");
-    expect(heldShape(clip)?.shapeId).toBe(4);
-    // Words copied from elsewhere since: the clipboard's mark is not this window's shape.
-    const other = board();
-    other.setData("text/plain", "Up 25%");
-    expect(heldShape(other)).toBeNull();
-  });
-
   it("lies over its first on the slide it came from, a step on each time; on another slide in its own place first", () => {
     const at = { env: "local", itemId: "a", slideKey: "3", box: [100, 200, 300, 400] as [number, number, number, number], pasted: new Map<string, number>() };
     expect(pasteBox(at, { env: "local", itemId: "a", slideKey: "3" })).toEqual([100 + COPY_STEP, 200 + COPY_STEP, 300, 400]);

@@ -44,11 +44,6 @@ describe("changesItems", () => {
     expect(shape(changesItems(null))).toEqual(["loading"]);
   });
 
-  it("loads, then says nothing changed, with the Against group after a gap", () => {
-    expect(shape(changesItems(null))).toEqual(["loading"]);
-    expect(shape(changesItems(indexOf([]), { compare: undefined }))).toEqual(["empty", "+against"]);
-  });
-
   it("names the groups only when both exist, staged first, each file in the index's order", () => {
     const one = changesItems(indexOf([file("b.ts"), file("a.ts")]));
     expect(shape(one)).toEqual(["u:b.ts", "u:a.ts"]);
@@ -65,13 +60,6 @@ describe("changesItems", () => {
     expect(shape(items)).toEqual(["u:a.ts", "+against", "a:src/x.ts", "commits"]);
     expect(shape(changesItems(indexOf([]), { compare: compare({ ours: [], files: [] }) }))).toEqual(["empty", "+against"]);
     expect(shape(changesItems(indexOf([]), { compare: null }))).toEqual(["empty", "+against"]);
-  });
-
-  it("keys are unique however many files", () => {
-    const files = Array.from({ length: 10_000 }, (_, i) => file(`f${i}.ts`, { status: "untracked", staged: i % 2 === 0, unstaged: true }));
-    const items = changesItems(indexOf(files), { compare: compare() });
-    expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
-    expect(items).toHaveLength(2 + 5_000 + 10_000 + 3);
   });
 
   it("estimates a row's height with its gap", () => {

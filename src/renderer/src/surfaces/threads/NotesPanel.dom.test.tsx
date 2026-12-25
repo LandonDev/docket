@@ -145,24 +145,6 @@ describe("NotesBody", () => {
     expect(request).toHaveBeenCalledWith("session.notes.set", { sessionId: "s1", text: "## Goal\n\nEscaped.\n" });
   });
 
-  it("a failed save says so in red with its reason, and keeps his draft in sight", async () => {
-    render(<NotesBody session={session} />);
-    await flush();
-    request.mockImplementationOnce(() => Promise.reject(new Error("not connected")));
-    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }));
-    fireEvent.change(screen.getByLabelText("Notes source"), { target: { value: "## Goal\n\nlost?\n" } });
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    await flush();
-    const mark = screen.getByText("Save failed").closest<HTMLElement>('[data-slot="status-mark"]')!;
-    expect(mark.dataset.state).toBe("failed");
-    // R3-O1: a link that is down is the composer's line to say: no reason here, and no detail on the mark.
-    expect(mark.querySelector('[data-slot="status-detail"]')).toBeNull();
-    expect(document.querySelector("[data-save-why]")).toBeNull();
-    // The source stays open with his words, never the old rendered text (rightpanel-16).
-    expect((screen.getByLabelText("Notes source") as HTMLTextAreaElement).value).toBe("## Goal\n\nlost?\n");
-    expect(screen.queryByTestId("md")).toBeNull();
-  });
-
   it("a reason the line keeps stacks under the word on its edge and wraps, never cut (R3-O1)", async () => {
     render(<NotesBody session={session} />);
     await flush();

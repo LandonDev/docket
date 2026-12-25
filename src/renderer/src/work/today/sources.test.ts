@@ -100,15 +100,6 @@ describe("meetings", () => {
     expect(rows.map((r) => r.key)).toEqual(["event:e8", "event:e7"]);
   });
 
-  it("the press opens the event in its job, and Prepare starts a thread there", () => {
-    const w = ways();
-    const { rows } = meetingRows(EVENTS, DAY, at(23, 9, 30), w);
-    const sync = rows.find((r) => r.key === "event:e1")!;
-    sync.open();
-    expect(w.open).toHaveBeenCalledWith(JOBS[0], EVENTS[1]);
-    void sync.acts![0]!.run();
-    expect(w.prepare).toHaveBeenCalledWith(JOBS[0], EVENTS[1]);
-  });
 });
 
 describe("due", () => {
@@ -125,11 +116,6 @@ describe("due", () => {
   ];
   const ways = () => ({ workspaceOf, open: vi.fn(), done: vi.fn(async () => {}), tomorrow: vi.fn(async () => {}) });
   const shown = (rows: TodayRow[]) => merge([{ source: { id: "due", section: { id: "due", title: "Due", order: 30, empty: "" } }, answer: { rows } }])[0]!.rows;
-
-  it("keeps work-kit's Today group: pinned, or due before the next local midnight; a sector with no job is left out", () => {
-    const rows = dueRows(TASKS, at(23, 12), ways());
-    expect(rows.map((r) => r.key).sort()).toEqual(["task:t1", "task:t2", "task:t3", "task:t6", "task:t7"]);
-  });
 
   it("orders the most overdue first, then today's by time, then the pinned with no date", () => {
     expect(shown(dueRows(TASKS, at(23, 12), ways())).map((r) => r.key)).toEqual(["task:t1", "task:t6", "task:t3", "task:t7", "task:t2"]);
@@ -157,19 +143,6 @@ describe("due", () => {
     const tomorrow = [task("t8", "purdue", "Tomorrow morning", { dueAt: at(24, 9) })];
     expect(dueRows(tomorrow, at(23, 23, 59), ways())).toHaveLength(0);
     expect(dueRows(tomorrow, at(24, 0, 1), ways()).map((r) => r.key)).toEqual(["task:t8"]);
-  });
-
-  it("a row's tick, its Tomorrow and its press go to the job the task is in", async () => {
-    const w = ways();
-    const row = dueRows(TASKS, at(23, 12), w).find((r) => r.key === "task:t3")!;
-    expect(row.lead).toMatchObject({ kind: "tick", label: "Mark Order jerseys done" });
-    if (row.lead?.kind === "tick") await row.lead.run();
-    expect(w.done).toHaveBeenCalledWith(JOBS[0], TASKS[0]);
-    expect(row.acts!.map((a) => a.label)).toEqual(["Tomorrow"]);
-    await row.acts![0]!.run();
-    expect(w.tomorrow).toHaveBeenCalledWith(TASKS[0]);
-    row.open();
-    expect(w.open).toHaveBeenCalledWith(JOBS[0], TASKS[0]);
   });
 
   it("a task of a project names it on its second line, and Open project opens its page in the task's job", async () => {
@@ -253,17 +226,6 @@ describe("waiting on others", () => {
     ]);
   });
 
-  it("offers Nudge and Dismiss, each on the mail's own job, and the press opens the mail there", async () => {
-    const w = ways();
-    const row = waitingRows(WAITS, DAY.from, w).find((r) => r.key === "mail:m1")!;
-    expect(row.acts!.map((a) => a.label)).toEqual(["Nudge", "Dismiss"]);
-    await row.acts![0]!.run();
-    expect(w.nudge).toHaveBeenCalledWith(JOBS[0], WAITS[1]);
-    await row.acts![1]!.run();
-    expect(w.dismiss).toHaveBeenCalledWith(WAITS[1]);
-    row.open();
-    expect(w.open).toHaveBeenCalledWith(JOBS[0], WAITS[1]);
-  });
 });
 
 describe("waiting on you", () => {
@@ -277,12 +239,6 @@ describe("waiting on you", () => {
     expect(heldWhen(at(22, 19, 40), now)).toBe("Sun 7:40 PM");
     expect(heldWhen(at(17, 8, 5), now)).toBe("Tue 8:05 AM");
     expect(heldWhen(at(3, 14, 2), now)).toBe("Nov 3");
-  });
-
-  it("names a held row by its own workspace, where two hosts hold one for the sector under two names", () => {
-    const names: Record<string, string> = { "box:ws1": "Purdue Esports", "mac:ws9": "Purdue" };
-    const rows = heldRows([item("o1", "box", "ws1", at(23, 7)), item("o2", "mac", "ws9", at(23, 8)), item("o3", "mac", "gone", at(23, 9))], at(23, 9, 30), (i) => names[`${i.environmentId}:${i.workspaceId}`]);
-    expect(rows.map((r) => r.job)).toEqual(["Purdue Esports", "Purdue", undefined]);
   });
 
   it("lists what the rail counts, the one count (needsHim): no send under way, no mail he scheduled, an item out of date until put away", async () => {

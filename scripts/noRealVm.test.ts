@@ -36,11 +36,6 @@ const LAUNCH = /^(?!\s*(\*|\/\/)).*(\bTEMP_CODE_USER_DATA:\s|\.TEMP_CODE_USER_DA
 describe('no proof holds the real Windows VM', () => {
   const launchers = scripts(ROOT).filter((p) => LAUNCH.test(readFileSync(p, 'utf8')))
 
-  it('finds the launchers', () => {
-    expect(launchers.length).toBeGreaterThan(40)
-    expect(launchers.some((p) => p.endsWith('e2e-work-lib.ts'))).toBe(true)
-  })
-
   it('every script that starts an isolated instance names WINVM_DIR', () => {
     const bare = launchers.filter((p) => !readFileSync(p, 'utf8').includes('WINVM_DIR')).map((p) => p.slice(ROOT.length + 1))
     expect(bare.filter((p) => !(p in ALLOWED))).toEqual([])

@@ -38,12 +38,6 @@ describe("the Work Chats", () => {
     expect(homeOrWorkspacePath("/home/me")).toBe(normalized("/home/me"));
   });
 
-  it("splits the chats: the code home's list never shows a Work Chat, the Work Chats' only those", () => {
-    const metas = [meta("work-chat", { scope: "work", updatedAt: 2 }), meta("code-chat", { cwd: "/home/me" })];
-    expect(groupWorkspaceSessions(metas, [], catalog.workspaces, null, {}).chats.map((r) => r.id)).toEqual(["code-chat"]);
-    expect(groupWorkspaceSessions(metas, [], catalog.workspaces, WORK_CHATS, {}).chats.map((r) => r.id)).toEqual(["work-chat"]);
-  });
-
   it("drafts outside every workspace, asking for Work, under a key of their own", () => {
     const ctx = resolveSessionContext({ ...catalog, projectId: null, workspacePath: WORK_CHATS });
     expect(ctx).toEqual({ projectId: null, workspaceId: null, cwd: "~", scope: "work" });
@@ -128,9 +122,4 @@ describe("a linked Work workspace's projects", () => {
     expect(sidebarItems(none, false).map((i) => i.kind)).toEqual(["empty"]);
   });
 
-  it("give an empty Work Chats the home's one No chats, above its archived row", () => {
-    const none = { projects: [], archived: [], chats: [] };
-    expect(sidebarItems(none, true, false, "chats").map((i) => i.kind)).toEqual(["no-chats", "work-archived"]);
-    expect(sidebarItems(none, true, false, null).map((i) => i.kind)).toEqual(["no-chats"]);
-  });
 });

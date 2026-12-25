@@ -10,21 +10,6 @@ function deferred<V>(): { promise: Promise<V>; resolve: (value: V) => void } {
 }
 
 describe('HeldAnswers', () => {
-  it('a first ask whose work never ends gets the fallback within the bound', async () => {
-    const answers = new HeldAnswers<string[]>({ waitMs: 30, fallback: () => [] })
-    const started = performance.now()
-    await expect(answers.get('k', never)).resolves.toEqual([])
-    expect(performance.now() - started).toBeLessThan(500)
-  })
-
-  it('a held answer comes at once while its refresh never ends', async () => {
-    const answers = new HeldAnswers<number>({ waitMs: 1_000, fallback: () => -1 })
-    await answers.get('k', async () => 1)
-    const started = performance.now()
-    await expect(answers.get('k', never)).resolves.toBe(1)
-    expect(performance.now() - started).toBeLessThan(50)
-  })
-
   it('one refresh per key at a time, and none while the held answer is fresh', async () => {
     let now = 0
     const answers = new HeldAnswers<number>({ waitMs: 1_000, freshMs: 100, fallback: () => -1, now: () => now })

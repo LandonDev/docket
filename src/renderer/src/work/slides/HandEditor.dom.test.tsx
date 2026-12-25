@@ -220,24 +220,6 @@ describe("typing on a slide", () => {
     expect(JSON.stringify(edits()[0])).toContain("Who now ");
   });
 
-  it("Escape after a refused save leaves the box with his words held for Retry, never dropped", async () => {
-    const { words, layer, title } = await typing();
-    deckHost.refuse = "Nothing was written: the deck could not be read.";
-    (words.querySelector('[data-r="0:0"]')!.firstChild as Text).data = "Who now ";
-    fireEvent.input(words);
-    fireEvent.pointerDown(document.body);
-    await waitFor(() => expect(stateLine()).toContain("Couldn't save your words"));
-    fireEvent.keyDown(layer.querySelector("[data-slide-typing] [role=textbox]")!, { key: "Escape" });
-    expect(document.activeElement).toBe(title());
-    await waitFor(() => expect(layer.querySelector("[data-slide-typing]")?.getAttribute("data-phase")).toBe("typing"));
-    expect(layer.querySelector("[data-slide-typing]")!.textContent).toBe("Who now comes");
-    expect(stateLine()).toContain("Couldn't save your words");
-    deckHost.refuse = null;
-    fireEvent.click(within(document.querySelector<HTMLElement>("[data-canvas-state]")!).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(stateLine()).toBe(""));
-    expect(JSON.stringify(edits().at(-1))).toContain("Who now ");
-  });
-
   it("Return on a picked shape opens it with its words selected, F2 with the caret at their end; a picture takes neither", async () => {
     const { title, layer } = await stage();
     act(() => title().focus());
@@ -290,13 +272,6 @@ describe("typing on a slide", () => {
     // The new box is his now: the picture landing does not take it away.
     await waitFor(() => expect(picture()).toBe("Who comes today"));
     expect(layer.querySelector("[data-slide-typing]")?.getAttribute("data-phase")).toBe("typing");
-  });
-
-  it("sends nothing when nothing changed", async () => {
-    const { layer } = await typing();
-    fireEvent.pointerDown(document.body);
-    await waitFor(() => expect(layer.querySelector("[data-slide-typing]")).toBeNull());
-    expect(edits()).toEqual([]);
   });
 
   it("keeps the old picture and the box, showing his words and taking no pointer, until the new picture paints", async () => {

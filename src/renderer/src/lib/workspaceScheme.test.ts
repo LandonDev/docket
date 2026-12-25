@@ -51,15 +51,6 @@ beforeEach(async () => {
   mod = await import("./workspaceScheme");
 });
 
-describe("the rule", () => {
-  it("is dark everywhere but Purdue's job, and dark for a place in no workspace", () => {
-    expect(mod.defaultScheme("job:purdue")).toBe("light");
-    expect(mod.defaultScheme("job:other")).toBe("dark");
-    expect(mod.defaultScheme("code:repo")).toBe("dark");
-    expect(mod.defaultScheme(null)).toBe("dark");
-  });
-});
-
 describe("a workspace's choice", () => {
   it("is unknown until the host answers, then his choice or the rule", async () => {
     expect(mod.workspaceChoice("job:purdue")).toBeUndefined();

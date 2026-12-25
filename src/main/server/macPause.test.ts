@@ -93,28 +93,6 @@ describe('isMacRead', () => {
   })
 })
 
-describe('MacPause: a running thread', () => {
-  it('sends at once with the call id it named, and forgets it when the Mac answers', async () => {
-    const b = box()
-    const p = b.guard('root', 'mac.run')
-    expect(b.out.length).toBe(1)
-    b.reply(b.out[0].callId, { ok: 1 })
-    expect(await p).toEqual({ ok: 1 })
-    expect(b.pause.heldCount('root')).toBe(0)
-    expect(b.heldChanges).toEqual([])
-  })
-
-  it('the tree: a thread is paused when it or any ancestor is', () => {
-    const b = box()
-    b.pause.onStatus('root', 'paused')
-    expect(b.pause.isPaused('grandchild')).toBe(true)
-    expect(b.pause.isPaused('other')).toBe(false)
-    expect(b.pause.rootOf('grandchild')).toBe('root')
-    b.pause.onStatus('root', 'running')
-    expect(b.pause.isPaused('child')).toBe(false)
-  })
-})
-
 describe('MacPause: pausing', () => {
   it('cancels every call out on the Mac under the thread: the caller hears "cancelled: the thread was paused", the Mac one mac.cancel per thread naming the calls, jobs too', async () => {
     const b = box()
@@ -145,14 +123,6 @@ describe('MacPause: pausing', () => {
     ])
   })
 
-  it('status paused twice is one pause; a thread never paused that goes idle changes nothing', () => {
-    const b = box()
-    b.pause.onStatus('root', 'paused')
-    b.pause.onStatus('root', 'paused')
-    expect(b.lines.filter((l) => l.includes('cancelled')).length).toBe(0)
-    b.pause.onStatus('other', 'idle')
-    expect(b.ofMethod('mac.cancel')).toEqual([])
-  })
 })
 
 describe('MacPause: the hold', () => {

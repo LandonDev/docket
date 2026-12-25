@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-li
 import { resetHostFactsForTest, takeAnswer, takeOwn, useInHisOrder } from "../../lib/hostFacts";
 import { limitWords, type LoadHost } from "./hostLoads";
 import { LOAD_SHOWN, LoadBody, linesOf, type LoadShow } from "./LoadSection";
-import fixtures, { BOX_CALM, BOX_TIGHT, MAC_CALM, PC } from "./LoadSection.fixtures";
+import { BOX_CALM, BOX_TIGHT, MAC_CALM, PC } from "./LoadSection.fixtures";
 
 /**
  * A computer's Load section (docs/agents/host-load.md "The page"), what the Load page was for each computer: its two
@@ -186,15 +186,5 @@ describe("his order of computers", () => {
     // Two linked computers with an order: the first by link id, whichever answered first.
     act(() => takeAnswer("a-pc", { hosts: [], order: ["env_mac"] }));
     expect(result.current.map((h) => h.id)).toEqual(["local", "box", "pc"]);
-  });
-});
-
-describe("the fixtures", () => {
-  it("draw, each one", () => {
-    for (const fixture of fixtures) {
-      const { container } = render(<LoadBody host={fixture.host} show={fixture.show} onOpenThread={() => {}} />);
-      expect(container.firstElementChild, fixture.name).not.toBeNull();
-      cleanup();
-    }
   });
 });

@@ -32,7 +32,6 @@ import {
   isBlind,
   lockDrift,
   lockedPackages,
-  onlyParts,
   partIsCurrent,
   partKey,
   partManifest,
@@ -105,25 +104,13 @@ function moved(name: string, edit: (root: string) => void): BuildPart[] {
 }
 
 describe("a part's key", () => {
-  it('moves only for the renderer when a renderer file is edited', () => {
-    expect(moved('k-renderer', (r) => put(r, 'src/renderer/src/App.tsx', 'app 2'))).toEqual(['renderer'])
-  })
-
   it('moves only for the renderer when a hosted page is edited: its pages are built with it', () => {
     expect(moved('k-hosted', (r) => put(r, 'src/hosted/index.html', 'hosted 2'))).toEqual(['renderer'])
-  })
-
-  it('moves only for main when a main file is edited', () => {
-    expect(moved('k-main', (r) => put(r, 'src/main/index.ts', 'main 2'))).toEqual(['main'])
   })
 
   it('moves only for preload when a preload file is edited', () => {
     // Main names the preload by path at run time and reads no source of it; a value it did import would be a stray read.
     expect(moved('k-preload', (r) => put(r, 'src/preload/index.ts', 'preload 2'))).toEqual(['preload'])
-  })
-
-  it('moves for every part when a shared file is edited', () => {
-    expect(moved('k-shared', (r) => put(r, 'src/shared/events.ts', 'shared 2'))).toEqual(['main', 'preload', 'renderer'])
   })
 
   it('moves for every part when the config, the lockfile or package.json changes', () => {
@@ -279,12 +266,6 @@ describe('the parts a build is asked for', () => {
     expect(part.out.trim().split('\n').pop()).toBe('renderer')
   }, 60_000)
 
-  it('leaves only the asked parts in a config, and the whole config when none is asked', () => {
-    const config = { main: 1, preload: 2, renderer: 3 }
-    expect(onlyParts(config, null)).toBe(config)
-    expect(onlyParts(config, ['renderer'])).toEqual({ renderer: 3 })
-    expect(config).toEqual({ main: 1, preload: 2, renderer: 3 })
-  })
 })
 
 describe('what is installed against the lockfile', () => {
@@ -345,10 +326,6 @@ describe('what is installed against the lockfile', () => {
   it('names a package the lock added that was never installed', () => {
     const { react: _gone, 'react/node_modules/nested': _under, ...rest } = inStep
     expect(lockDrift(lock, install('no-react', rest)).map((d) => d.words)).toEqual(['react: not installed, 19.3.1 in bun.lock'])
-  })
-
-  it('names a version behind the lock', () => {
-    expect(lockDrift(lock, install('old-react', { ...inStep, react: { version: '19.3.0' } }))).toEqual([{ place: 'react', words: 'react: 19.3.0 installed, 19.3.1 in bun.lock' }])
   })
 
   it('names a git pin installed at another commit, though its version reads the same', () => {

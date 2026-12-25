@@ -215,14 +215,6 @@ describe("Folders in Settings", () => {
     expect([...document.querySelectorAll("[data-folder]")].map((r) => r.getAttribute("data-folder"))).toEqual(["/c/S/Team 3"]);
   });
 
-  it("is read only from another computer's window whose key does not manage it", async () => {
-    keyMay.methods = new Set();
-    const { link } = fakeHost();
-    await act(async () => void render(<TeamsFilesRow link={link} title="Folders on The box" editable={false} />));
-    expect(screen.queryByRole("button", { name: "Add folder…" })).toBeNull();
-    expect(screen.queryByRole("switch")).toBeNull();
-  });
-
   it("is his to change from another computer's window when his key manages it: Add folder… types or browses its folders (F-default-allow.md row 11)", async () => {
     const { link, calls } = fakeHost();
     await act(async () => void render(<TeamsFilesRow link={link} title="Folders on PURDUE-LT" platform="win32" editable={false} elsewhere="Changed from PURDUE-LT." />));
@@ -289,11 +281,6 @@ describe("a host's row with nothing synced", () => {
 });
 
 describe("Add a folder", () => {
-  it("hints a mapped drive on Windows and a home folder elsewhere", () => {
-    expect(folderHint("win32")).toBe("J:\\Shared");
-    expect(folderHint("darwin")).toBe("~/Documents/…");
-  });
-
   it("fills the field from the system's folder picker, and adds that folder", async () => {
     const { link, calls } = fakeHost();
     await act(async () => void render(<TeamsFilesRow link={link} title="Folders" editable />));

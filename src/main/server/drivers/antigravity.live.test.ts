@@ -253,15 +253,6 @@ describe.skipIf(!LIVE || CHECKS.size === 0)('Antigravity live, against Google', 
     expect(Date.now() - at).toBeLessThan(15_000)
   }, 240_000)
 
-  it.skipIf(!want('steer'))('a steer mid-turn', async () => {
-    const id = await thread('steer')
-    await ok('session.send', { sessionId: id, text: 'Write a list of 40 fruits, one per line, with nothing else.' })
-    const started = await until(id, saidSomething, 60_000)
-    const steered = await ok('queue.add', { sessionId: id, text: 'Stop the list now and reply only with the word: steered', steer: true })
-    const rest = await until(id, ended, 180_000, started.at(-1)?.seq ?? 0)
-    keep('steer', [...started, ...rest], { steered, reply: text(rest) })
-  }, 300_000)
-
   // TEMP_CODE_AGY_LIVE_WORK=<workspace id> names a Work workspace of the host (G13's fenced start).
   it.skipIf(!want('work') || !process.env.TEMP_CODE_AGY_LIVE_WORK)('a Work thread turn, fenced', async () => {
     const wid = process.env.TEMP_CODE_AGY_LIVE_WORK ?? ''

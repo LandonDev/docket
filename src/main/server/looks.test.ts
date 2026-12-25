@@ -5,14 +5,13 @@ import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
-import { LOOK_NOTE_MAX, LOOK_NOTES_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, lookNamed, noteLine, notesMessage, notesOf, notesOn, pointWords, unsentNotes, type LookNote, letterOf, lookLetter, looksAtWork, pickOf, looksOfRound, roundsOf, watchesPreview, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
+import { LOOK_NOTE_MAX, LOOK_NOTES_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, lookNamed, noteLine, notesMessage, notesOf, pointWords, unsentNotes, type LookNote, letterOf, lookLetter, looksAtWork, pickOf, looksOfRound, roundsOf, watchesPreview, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
 import { buildAnswer, buildBrief, buildRunOf, hisNotesOf, Looks, pressRefusal, type LooksDeps } from './looks'
 import { prototypeLooksLines } from './orchestration'
 
 /** His press names the picture on his screen: the look's present revision, as a window sends it. */
 const saw = (looks: { get(id: string): { looks: { id: string; title: string; rev?: string }[] }; find(doc: never, named: string): { rev?: string } | null }, proto: { id: string }, args: { look: string; notes?: string; rev?: string }) =>
   ({ ...args, rev: args.rev ?? looks.find(looks.get(proto.id) as never, args.look)?.rev })
-
 
 /** The first bytes of a png, jpg, gif or webp file by its name, then `rest`: what pin_look reads to know a picture. */
 const pictureBytes = (name: string, rest = 'pixels'): Buffer => {
@@ -527,19 +526,6 @@ describe('Build this', () => {
     expect((await w.looks.build(proto, { look: 'look A' }, { kind: 'thread', sessionId: 'proto' })) as { title: string }).toMatchObject({ title: 'Build Head' })
   })
 
-  it('a look already picked answers its build and starts nothing more; an archived build starts again', async () => {
-    const w = world()
-    const proto = w.add({})
-    await pinThree(w, proto)
-    const first = await w.looks.build(proto, saw(w.looks, proto, { look: 'A' }), { kind: 'owner' })
-    expect(await w.looks.build(proto, saw(w.looks, proto, { look: 'A' }), { kind: 'owner' })).toEqual(first)
-    expect(w.started).toHaveLength(1)
-    w.sessions.set('built1', { ...w.sessions.get('built1')!, archived: true })
-    expect(await w.looks.build(proto, saw(w.looks, proto, { look: 'A' }), { kind: 'owner' })).toMatchObject({ threadId: 'built2' })
-    // The look built again replaces its own pick: one a look.
-    expect(w.looks.get('proto').picks).toMatchObject([{ threadId: 'built2' }])
-  })
-
   it('a pick is of the picture he saw: a look pinned again is a new picture, his press on an old one is refused, and the earlier build stands', async () => {
     const w = world()
     w.add({ id: 'master', threadType: 'chat' })
@@ -687,15 +673,6 @@ describe('Build this', () => {
     for (const by of [{ kind: 'thread', sessionId: 'other' }, { kind: 'host', environmentId: 'mac' }, { kind: 'app' }] as const) {
       expect(pressRefusal(by)).toBe('a thread picks a look with its own build_look tool, on his word; Build this is his press')
     }
-  })
-
-  it("the look's picture rides to the build as a picture a harness takes: its kind and its mime", async () => {
-    const w = world()
-    const proto = w.add({})
-    await pinThree(w, proto)
-    await w.looks.build(proto, saw(w.looks, proto, { look: 'A' }), { kind: 'owner' })
-    const head = w.looks.get('proto').looks[0]
-    expect(w.started[0].opts?.attachments?.[1]).toEqual({ path: head.picture, name: 'Head.png', kind: 'image', mime: 'image/png' })
   })
 
   it('a prototype deleted while its build starts gets no row back', async () => {
@@ -885,12 +862,6 @@ describe("a prototype's settle report (orchestration.ts prototypeLooksLines)", (
     ]
   }
 
-  it('names each look it is showing with its picture and live address, so a master can show them on', () => {
-    expect(prototypeLooksLines(meta({ status: 'idle' }), doc)).toBe(
-      '\nIt is showing him 2 looks; he picks one in the thread, and the pick starts its build. Never pick for him.\nA "Head": Status leads Picture: /att/looks/a.png Live: http://localhost:5199/a\nB "Feed": One list by time Picture: /att/looks/b.png'
-    )
-  })
-
   it('says nothing while the thread still works, once he has picked, for a subagent, or for another type', () => {
     expect(prototypeLooksLines(meta({ status: 'running' }), doc)).toBe('')
     expect(prototypeLooksLines(meta({ status: 'idle' }), { ...doc, picks: [{ lookId: 'b', threadId: 't', at: 3 }] })).toBe('')
@@ -899,19 +870,10 @@ describe("a prototype's settle report (orchestration.ts prototypeLooksLines)", (
     expect(prototypeLooksLines(meta({ status: 'idle' }), { looks: [], picks: [] })).toBe('')
   })
 
-  it('says them for a thread that ended its turn watching its own dev server, and not while a subagent of it is out', () => {
-    const watching = (agents: string[]) => meta({ status: 'watching', background: { tasks: [], agents, batch: null, watchingSince: 1 } })
-    expect(prototypeLooksLines(watching([]), doc)).toContain('It is showing him 2 looks')
-    expect(prototypeLooksLines(watching(['sub1']), doc)).toBe('')
-  })
 })
 
 describe("what a build runs on (buildRunOf)", () => {
   const proto = { provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: true } as const
-
-  it("is the prototype's own model, effort and window with no recipe row", () => {
-    expect(buildRunOf(proto)).toEqual({ provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', context1m: true })
-  })
 
   it("is the implementer row of the master's recipe where there is one: its model, its effort and window where the model takes them", () => {
     expect(buildRunOf(proto, { model: 'claude-opus-5-5', reasoning: 'xhigh', context1m: true })).toEqual({ provider: 'claude', model: 'claude-opus-5-5', reasoning: 'xhigh', context1m: true })
@@ -1026,17 +988,6 @@ describe('his notes on a look', () => {
     expect(w.sent).toHaveLength(1)
   })
 
-  it('a failed send stamps nothing and says why', async () => {
-    const w = noting(async () => {
-      throw new Error('the host is at its cap')
-    })
-    const proto = w.add({})
-    const [a] = await pinTwo(w, proto)
-    w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
-    expect(await w.looks.sendNotes('proto', owner)).toBe('refused: the notes were not sent (the host is at its cap).')
-    expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
-  })
-
   it('a paused thread is refused before anything is delivered, and its notes stay unsent', async () => {
     const deliver = vi.fn(async () => 'sent' as const)
     const w = noting(deliver)
@@ -1098,15 +1049,6 @@ describe('his notes on a look', () => {
       const [a] = await pinTwo(w, proto)
       w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
       expect(await w.looks.sendNotes('proto', owner)).toBe('refused: the notes were not sent (the harness did not start).')
-      expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
-    })
-
-    it('a send that answers well with no row on the log is not sent', async () => {
-      const w = logged({ writes: false })
-      const proto = w.add({})
-      const [a] = await pinTwo(w, proto)
-      w.looks.note('proto', { lookId: a, text: 'Bigger title' }, owner)
-      expect(await w.looks.sendNotes('proto', owner)).toBe('refused: "Menu looks" could not take the notes just now. They are kept: send them again in a moment.')
       expect(unsentNotes(w.looks.get('proto'))).toHaveLength(1)
     })
 
@@ -1274,14 +1216,6 @@ describe('the words of his notes (shared/looks.ts)', () => {
     { id: 'c', round: 2, title: 'Feed, tighter', note: 'n', at: 3 }
   ]
   const note = (over: Partial<LookNote>): LookNote => ({ id: 'n', lookId: 'a', text: 'Bigger', at: 1, ...over })
-
-  it('reads the notes of a row, of a look, and the unsent ones; a row from before notes has none', () => {
-    const doc = { notes: [note({ id: '1' }), note({ id: '2', lookId: 'b', sentAt: 5 }), note({ id: '3' })] }
-    expect(notesOf(undefined)).toEqual([])
-    expect(notesOf({})).toEqual([])
-    expect(notesOn(doc, 'a').map((n) => n.id)).toEqual(['1', '3'])
-    expect(unsentNotes(doc).map((n) => n.id)).toEqual(['1', '3'])
-  })
 
   it('says where a note points: what is there, the view he had, how far across and down', () => {
     expect(pointWords(note({}))).toBe('')

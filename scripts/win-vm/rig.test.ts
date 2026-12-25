@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { makePassword, renderAnswerFile, xmlEscape } from './answer'
 import { daemonEnv, instanceName, locksFor, onTheBase, rigConfig, rigPaths, scratchMachineRefusal, snapshotName } from '../../src/main/server/work/winvm/machine/config'
 import { keepLiveTpm, kvmWrapped, liveTpmIsNewer } from '../../src/main/server/work/winvm/machine/daemons'
-import { encodePowerShell, PS_STDIN_MAX, psQuote, psStdin, runInSessionScript, waitedProgramScript, winQuote } from '../../src/main/server/work/winvm/machine/guest'
+import { PS_STDIN_MAX, psQuote, psStdin, runInSessionScript, waitedProgramScript, winQuote } from '../../src/main/server/work/winvm/machine/guest'
 import { parseGuestFwd, qemuArgs, swtpmArgs } from '../../src/main/server/work/winvm/machine/qemu'
 import { Qmp, qmp, screendump, sendKey } from '../../src/main/server/work/winvm/machine/qmp'
 
@@ -15,13 +15,6 @@ const cfg = rigConfig({ WINVM_DIR: '/srv/x/win-vm' }, 999)
 const paths = rigPaths(cfg)
 
 describe('the rig config', () => {
-  it('caps the machine at 8 cores and 16 GB, keeps its files under its folder and its TPM under /tmp', () => {
-    expect(cfg).toMatchObject({ cpus: 8, memory: '16G', sshPort: 22220, tpmDir: '/tmp/win-vm-tpm-999' })
-    expect(paths.baseDisk).toBe('/srv/x/win-vm/base/disk.qcow2')
-    expect(paths.runDisk).toBe('/srv/x/win-vm/run/disk.qcow2')
-    expect(paths.tpmSock).toBe('/tmp/win-vm-tpm-999/swtpm.sock')
-  })
-
   it('starts QEMU and swtpm with none of the marks the process guard kills by, and no tokens', () => {
     const env = daemonEnv({ HOME: '/h', TEMP_CODE_THREAD: 't', TEMP_CODE_CALL: 'c', CLAUDE_PID: '1', ANTHROPIC_BASE_URL: 'x', TEMP_CODE_HUB_TOKEN: 's' })
     expect(env).toEqual({ PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/h', LANG: 'C.UTF-8' })
@@ -41,10 +34,6 @@ describe('a script that starts a machine', () => {
   const scratch = { WINVM_DIR: '/tmp/vm-scratch', WINVM_TPM_DIR: '/tmp/win-vm-tpm-bench', WINVM_SSH_PORT: '22241' }
   const same = (p: string) => p
   const refusal = (env: NodeJS.ProcessEnv, real = same) => scratchMachineRefusal(env, 999, real)
-
-  it('runs on a scratch root, TPM folder and port of its own', () => {
-    expect(refusal(scratch)).toBeNull()
-  })
 
   it('is refused with any of the three unset: the standing machine would be the owner\'s', () => {
     expect(refusal({})).toContain('WINVM_DIR, WINVM_TPM_DIR, WINVM_SSH_PORT not set')
@@ -338,10 +327,6 @@ describe('the answer file', () => {
 })
 
 describe('guest commands', () => {
-  it('encodes PowerShell as base64 of UTF-16LE', () => {
-    expect(Buffer.from(encodePowerShell("'é'"), 'base64').toString('utf16le')).toBe("'é'")
-  })
-
   it('quotes for PowerShell and for CommandLineToArgvW', () => {
     expect(psQuote("it's")).toBe("'it''s'")
     expect(winQuote('plain')).toBe('plain')

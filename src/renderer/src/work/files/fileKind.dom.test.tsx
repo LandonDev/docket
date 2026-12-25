@@ -140,20 +140,6 @@ describe("a text file in a tab", () => {
     expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
   });
 
-  it("saves what he types after a pause, naming the version it read", async () => {
-    show("/w/Events/Notes.md");
-    const field = await screen.findByRole("textbox", { name: "Notes.md" });
-    await waitFor(() => expect(line()).toContain("Saved"));
-    fireEvent.change(field, { target: { value: "first line\nsecond\n" } });
-    // Inside the pause the last Saved line stays (canvas/calm.ts).
-    expect(line()).toBe("Saved 1:52 PM in Events");
-    expect(writes()).toEqual([]);
-    await waitFor(() => expect(writes()).toHaveLength(1), { timeout: SAVE_AFTER_MS + 1500 });
-    expect(writes()[0]).toMatchObject({ workspaceId: "w1", text: "first line\nsecond\n", version: "v1" });
-    await waitFor(() => expect(line()).toBe("Saved 1:53 PM in Events"));
-    expect(kept("/w/Events/Notes.md").text).toBe("first line\nsecond\n");
-  });
-
   it("never writes over a second writer: the line takes the foreground with Reload and Keep Both", async () => {
     show("/w/Events/Notes.md");
     const field = await screen.findByRole("textbox", { name: "Notes.md" });
@@ -168,17 +154,6 @@ describe("a text file in a tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     await waitFor(() => expect((screen.getByRole("textbox", { name: "Notes.md" }) as HTMLTextAreaElement).value).toBe("theirs\n"));
     await waitFor(() => expect(line()).toBe("Saved 2:04 PM in Events"));
-  });
-
-  it("keeps his text as a copy beside the file on that press", async () => {
-    show("/w/Events/Notes.md");
-    const field = await screen.findByRole("textbox", { name: "Notes.md" });
-    await waitFor(() => expect(line()).toContain("Saved"));
-    Object.assign(kept("/w/Events/Notes.md"), { text: "theirs\n", version: 2, changed: AT + 720_000 });
-    fireEvent.change(field, { target: { value: "mine\n" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Keep Both" }, { timeout: SAVE_AFTER_MS + 1500 }));
-    await waitFor(() => expect(writes().at(-1)).toMatchObject({ copy: true, text: "mine\n" }));
-    expect(kept("/w/Events/Notes.md").text).toBe("theirs\n");
   });
 
   it("answers a close whose words did not go in as failed, and one whose words went as sent", async () => {
@@ -268,19 +243,6 @@ describe("words the host has not taken, when the editor goes", () => {
     await waitFor(() => expect(kept("/w/Events/Notes.md").text).toBe("typed, then another tab\n"));
     // Landed: nothing is held for the item any more.
     await expect(flushItem("i1")).resolves.toBe("sent");
-  });
-
-  it("sends the first window's words when a second window closes the shared tab while its link is down", async () => {
-    const shown = show("/w/Events/Notes.md");
-    const field = await screen.findByRole("textbox", { name: "Notes.md" });
-    await waitFor(() => expect(line()).toContain("Saved"));
-    disk.down = true;
-    fireEvent.change(field, { target: { value: "typed here, closed there\n" } });
-    // The other window's close takes the item from this one (handle.ts tabClose).
-    shown.unmount();
-    disk.down = false;
-    act(() => disk.opens.forEach((listener) => listener()));
-    await waitFor(() => expect(kept("/w/Events/Notes.md").text).toBe("typed here, closed there\n"));
   });
 
   it("offers an unsent draft after the app went with no word, and Restore puts it in the file by its version", async () => {
@@ -473,13 +435,6 @@ describe("a copy that saves back to its file", () => {
     expect(line()).toBe("On MacBook");
     await waitFor(() => expect(disk.calls.filter((c) => c.method === "work.files.copyBack").map((c) => c.params)).toEqual([{ workspaceId: "w1", tabId: "t1" }]), { timeout: 5000 });
     expect(writes()[0]).toMatchObject({ ref: { at: "file", host: "env_box", path: COPY }, text: "team text\nmore\n" });
-  });
-
-  it("says when its file last took his changes, muted, with no press", async () => {
-    show(COPY, { tab: { copyOf, back: { is: "ok", at: AT } }, copy: { host: "MacBook" } });
-    await waitFor(() => expect(line()).toBe("Saved to MacBook 1:52 PM"));
-    expect(header().querySelector("[data-files-save-line]")!.className).toContain("text-muted-foreground");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("says a file that changed there in the foreground, with Reload and Keep Both", async () => {

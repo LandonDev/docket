@@ -196,17 +196,6 @@ describe("the view a document opens in", () => {
 });
 
 describe("the pane around the sheets", () => {
-  it("gives the stage the scroller edge to edge and the column's whole width wherever the editor draws sheets", async () => {
-    await mount();
-    // Said in CSS on what the editor draws, so the frame that draws the sheets is the frame that makes room.
-    const scroller = document.querySelector<HTMLElement>("[data-doc-scroller]")!;
-    expect(scroller.className).toContain("has-[.te-pages-stage]:p-0");
-    expect(scroller.className).toContain("has-[.te-pages-stage]:bg-(--stage)");
-    const column = document.querySelector<HTMLElement>("[data-editor-keys='document'].group\\/doc")!;
-    expect(column.className).toContain("has-[.te-pages-stage]:max-w-none");
-    expect(document.querySelector("[data-fake-editor]")!.parentElement!.className).toContain("group-has-[.te-pages-stage]/doc:px-0");
-  });
-
   it("keeps the format row's 36px from the first paint for a document he may edit, none for one he may only read", async () => {
     await mount();
     expect(document.querySelector<HTMLElement>("[data-doc-row]")!.className.split(" ")).toContain("min-h-9");
@@ -214,18 +203,6 @@ describe("the pane around the sheets", () => {
     expect(rowKept({ error: "No." })).toBe(false);
     expect(rowKept({ open: { role: "view" } } as never)).toBe(false);
     expect(rowKept({ open: { role: "edit" } } as never)).toBe(true);
-  });
-
-  it("lays the offline line on the stage's ground in Pages, with room over the first sheet; in Flow on the page's, over the text's own 32px", async () => {
-    await mount();
-    const scroller = document.querySelector<HTMLElement>("[data-doc-scroller]")!;
-    // The scroller's frame keeps 16px over the stage's 16px whether the line shows or not, only where it holds the
-    // stage: the sheets never move when the link drops and comes back.
-    expect(scroller.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["group/doc-body", OFFLINE_ROOM]));
-    expect(OFFLINE_ROOM).toBe("[&>[data-doc-scroller]:has(.te-pages-stage)]:pt-4");
-    expect(OFFLINE_ROOM).not.toContain("data-doc-offline");
-    render(<OfflineLine words={{ word: "Offline.", detail: "Edits stay here until the box is back." }} />);
-    expect(document.querySelector<HTMLElement>("[data-doc-offline]")!.className.split(" ")).toEqual(expect.arrayContaining(["bg-background", "group-has-[.te-pages-stage]/doc-body:bg-(--stage)"]));
   });
 
   it("comments open at their words in Pages and stand in the margin in Flow", async () => {

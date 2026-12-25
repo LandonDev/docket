@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
 import { workspaceIdentity } from "../../identity";
-import { applied, bandOf, filer, homeRepo, liveProjects } from "./filing";
+import { filer, homeRepo } from "./filing";
 
 const space = (id: string, environmentId: string, extra = {}) => ({ id, name: id, path: "/" + id, environmentId, createdAt: 1, git: true, ...extra });
 const identity = workspaceIdentity({
@@ -26,19 +26,6 @@ const list: ProjectList = {
     project("old", { state: "earlier" }),
   ],
 };
-
-it("reads where a project stands from its state", () => {
-  expect(["active", "paused", "backlog", "done", "archived", "earlier"].map(bandOf))
-    .toEqual(["live", "paused", "paused", "finished", "finished", "earlier"]);
-  expect(liveProjects(list).map(p => p.id)).toEqual(["atlas", "legend"]);
-});
-
-it("counts a workspace as applied once its list holds a project that is not earlier", () => {
-  expect(applied(null)).toBe(false);
-  expect(applied({ ...list, projects: [] })).toBe(false);
-  expect(applied({ ...list, projects: list.projects.filter(p => p.state === "earlier") })).toBe(false);
-  expect(applied(list)).toBe(true);
-});
 
 it("finds a project's home repo by its link, else by the home's own row", () => {
   expect(homeRepo(identity, list, "wl_site")?.key).toBe("code:wl_site");

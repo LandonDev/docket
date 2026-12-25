@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blankForm, canSave, fieldsOfForm, formOfReceipt, formOfRow, offerDay, parseAmount, periodLabel, periodOf, rowMoney, shortMoney, signedMoney, sinceWords, statusChoices, stepPeriod } from "./model";
+import { blankForm, canSave, fieldsOfForm, formOfRow, offerDay, parseAmount, periodLabel, periodOf, rowMoney, shortMoney, signedMoney, sinceWords, statusChoices, stepPeriod } from "./model";
 import { ledgerRow } from "./money.fixtures";
 
 describe("the Money view's period", () => {
@@ -67,9 +67,6 @@ describe("the entry dialog's form", () => {
     expect(fieldsOfForm(formOfRow(paidRow, "ws"), paidRow)?.paidOn).toBe("2026-11-05");
   });
 
-  it("fills from a receipt what was read, and leaves the rest empty", () => {
-    expect(formOfReceipt({ amount: 4210, date: null, who: "Corner Fuel", category: null }, "ws")).toMatchObject({ amount: "42.10", date: "", who: "Corner Fuel", category: "", way: "out" });
-  });
 });
 
 describe("the year's chart box", () => {

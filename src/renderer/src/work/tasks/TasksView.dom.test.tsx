@@ -144,45 +144,6 @@ describe("the Tasks view", () => {
     expect(dueMidLine(due(1, 15, 30), now, true)).toMatch(/^tomorrow, 3:30\sPM$/);
   });
 
-  it("keeps the lead's presses on the rows' column when narrow: Open gives way first, the task's menu holds it", () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} />);
-    const presses = document.querySelector<HTMLElement>("[data-lead-presses]")!;
-    expect(presses.className).toContain("@container/leadpresses");
-    const open = [...presses.querySelectorAll("button")].find((b) => b.textContent === "Open")!;
-    expect(open.className).toContain("@max-[22rem]/leadpresses:hidden");
-    // Start thread, Done and Snooze never give way.
-    for (const name of ["Start thread", "Done", "Snooze"]) expect([...presses.querySelectorAll("button")].find((b) => b.textContent === name)!.className).not.toContain("hidden");
-  });
-
-  it("draws a one-line row at 32px, so it sits centred among the two-line rows", () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} />);
-    const row = screen.getByRole("button", { name: "Open Send Dana the budget" }).closest<HTMLElement>("[role=listitem]")!;
-    expect(row.className).toContain("min-h-8");
-    expect(row.className).not.toContain("min-h-11");
-  });
-
-  // Council round 1 (R1-B13): the tick's press ends where the title starts, so a press on the title opens the row.
-  it("reaches the tick's press 8px a side, never into the title 8px on", () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} />);
-    const tick = screen.getByRole("checkbox", { name: "Mark Send Dana the budget done" });
-    expect(tick.className).toContain("after:-inset-x-2");
-    expect(tick.className).not.toContain("after:-inset-x-3");
-  });
-
-  it("opens the sheet of a task a person's page asks for", async () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} openTask={{ id: "t3" }} />);
-    const dialog = await screen.findByRole("dialog");
-    // The sheet reads the task from LifeOS (`tasks:get`): here its notes stand in.
-    expect(within(dialog).getByText("Ask for the east hall")).toBeTruthy();
-  });
-
-  it("starts a thread with the task as its chip, and nothing else", () => {
-    const startThread = vi.fn();
-    render(<Tasks client={fakeTasksClient(rows)} startThread={startThread} />);
-    fireEvent.click(within(document.querySelector<HTMLElement>("[data-lead-presses]")!).getByRole("button", { name: "Start thread" }));
-    expect(startThread).toHaveBeenCalledWith({ kind: "task", label: "Book the ballroom", ref: { at: "lifeos", table: "tasks", id: "t1" } });
-  });
-
   it("files a task of a LifeOS project under the project's mirror, from the lead and from its sheet", async () => {
     const startThread = vi.fn();
     const place = { id: "ws-purdue", environmentId: "box", path: "/w/Purdue" };
@@ -287,14 +248,6 @@ describe("the Tasks view", () => {
     vi.useRealTimers();
   });
 
-  it("opens a row through one button over the whole row, so keyboard focus rings the row", () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} />);
-    const open = screen.getByRole("button", { name: "Open Send Dana the budget" });
-    expect(open.hasAttribute("data-row-open")).toBe(true);
-    expect(open.closest("[role=listitem]")?.contains(screen.getByRole("checkbox", { name: "Mark Send Dana the budget done" }))).toBe(true);
-    expect(open.contains(screen.getByText("Send Dana the budget"))).toBe(false);
-  });
-
   it("a task a thread works on shows the thread's mark and Open thread in Start's place", () => {
     const opened: string[] = [];
     workOpenPort.set((id) => void opened.push(id));
@@ -371,21 +324,6 @@ describe("the Tasks view", () => {
     expect(screen.queryByRole("button", { name: "Start thread" })).toBeNull();
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     expect(startThread).not.toHaveBeenCalled();
-  });
-  it("the task's sheet, too, offers neither Start nor Open thread while the link read has not answered", async () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} useThread={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open Send Dana the budget" }));
-    const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).queryByRole("button", { name: "Start thread" })).toBeNull();
-    expect(within(sheet).queryByRole("button", { name: "Open thread" })).toBeNull();
-    expect(within(sheet).getByRole("button", { name: "Done" })).toBeTruthy();
-  });
-
-  it("leads the lead task's Open thread with its thread's mark", () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} useThread={(id) => (id === "t1" ? "th1" : null)} />);
-    const mark = document.querySelector("[data-lead-thread=working]") as HTMLElement;
-    expect(mark).toBeTruthy();
-    expect(mark.nextElementSibling?.textContent).toBe("Open thread");
   });
 
   it("names the newest open link's thread, and none once its links are done", () => {
@@ -505,11 +443,6 @@ describe("the Tasks view", () => {
     expect(startThread).toHaveBeenCalledWith({ kind: "task", label: "Book the ballroom", ref: { at: "lifeos", table: "tasks", id: "t1" } }, { cwd: "/r/site", projectId: null });
   });
 
-  it("starts each group's heading on its rows' title edge, past the tick", () => {
-    render(<Tasks client={fakeTasksClient(rows)} startThread={() => {}} />);
-    for (const h of screen.getAllByRole("heading", { level: 2 })) expect(h.className).toContain("ps-9");
-  });
-
   it("loads in the list's own shape: the lead's presses, a heading on the title edge, then rows", () => {
     const { container } = render(<Tasks client={{ ...fakeTasksClient(rows), useOpenTasks: () => undefined }} startThread={() => {}} />);
     const bones = container.querySelector("[data-tasks-bones]")!;
@@ -521,19 +454,6 @@ describe("the Tasks view", () => {
     // Nothing of the drawing is a control or a row to the keyboard or a screen reader.
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
-  });
-
-  it("brings the rows in over the bones once the open tasks are read", async () => {
-    let open: Task[] | undefined;
-    const client = () => ({ ...fakeTasksClient(rows), useOpenTasks: () => open });
-    const view = render(<Tasks client={client()} startThread={() => {}} />);
-    expect(view.container.querySelector("[skullet-loading]")).not.toBeNull();
-    open = rows;
-    view.rerender(<Tasks client={client()} startThread={() => {}} />);
-    // The content is in the commit its read is; the leaving bones go a tick later.
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Book the ballroom");
-    await waitFor(() => expect(view.container.querySelector("[skullet-loading]")).toBeNull());
-    expect(view.container.querySelector("[data-region][data-bones]")).toBeNull();
   });
 
   it("draws the sheet of a task asked for by id from the sample until LifeOS reads it, the dialog named by its title alone", async () => {
@@ -579,10 +499,6 @@ describe("the Tasks view", () => {
     expect(within(dialog).getByText(formatDue(due(0, 9, 0), Date.now()))).toBeTruthy();
   });
 
-  it("says when nothing is open", () => {
-    render(<Tasks client={fakeTasksClient([])} startThread={() => {}} />);
-    expect(screen.getByText("Nothing open")).toBeTruthy();
-  });
 });
 
 describe("Tasks coming back", () => {

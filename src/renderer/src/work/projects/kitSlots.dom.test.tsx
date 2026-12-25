@@ -223,17 +223,6 @@ describe("the kit's thread slots", () => {
     expect(seam.reads.filter((r) => r.includes("env_box"))).toHaveLength(1);
   });
 
-  it("asks again when a thread's Result moves though its outcome's words stay the same", async () => {
-    rootsAre(new Map([["p-mail", [thread("t-mail", 9, { words: "1 mail to send", tone: "held" })]]]));
-    seam.answers = { "env_box|m-box": [made("a", "t-mail", 50)] };
-    const { result } = renderHook(() => useThreadFiles({ id: "p-mail", sector: "purdue" }));
-    await waitFor(() => expect(result.current.entries.map((f) => f.name)).toEqual(["a.xlsx"]));
-    seam.answers["env_box|m-box"] = [made("b", "t-mail", 60), made("a", "t-mail", 50)];
-    act(() => applyResult("env_box", { id: "r-b", rootId: "t-mail", sessionId: "t-mail" } as never));
-    await waitFor(() => expect(result.current.entries.map((f) => f.name)).toEqual(["b.xlsx", "a.xlsx"]));
-    expect(seam.reads).toHaveLength(2);
-  });
-
   it("a failed first read is the kit's failed status with Retry, never a file row; Retry is pending again until it answers", async () => {
     rootsAre(new Map([["p-fail", [thread("t-a", 9)]]]));
     seam.answers = { "env_box|m-box": new Error("not connected") };

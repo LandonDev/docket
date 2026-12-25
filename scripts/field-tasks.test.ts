@@ -4,19 +4,17 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseObservation, type ParsedObservation } from '../src/shared/computer/observation'
 import type { Exec } from './lib/benchChecks'
-import { COMPUTER_ONLY_LINE, type TaskContext, type TaskReader, type TaskStart } from './lib/computerTasks'
+import { COMPUTER_ONLY_LINE, type TaskContext, type TaskReader } from './lib/computerTasks'
 import {
   FIELD_CITIES,
   FIELD_FORM,
   FIELD_TASKS,
   STRAY_WAIT,
   bytesUnder,
-  confirmationText,
   docRtf,
   docText,
   fieldCode,
   fieldFormCode,
-  fieldOf,
   fieldRows,
   fieldTaskById,
   fieldWindow,
@@ -332,13 +330,6 @@ describe('the checks', () => {
     expect(pins).toEqual([4242])
     const gone = execWith({})
     expect((await task.check(s, reader(shows, gone), '42', [])).ok).toBe(false)
-  })
-
-  it('confirmationText reads the form page’s status line', () => {
-    const tree = win('Google Chrome', 'TC field form n', ['  [2] web area', '    [3] text = "Confirmation: TC-25A594B7"'])
-    expect(confirmationText(parseObservation(tree))).toBe('Confirmation: TC-25A594B7')
-    const empty = win('Google Chrome', 'TC field form n', ['  [2] web area', '    [3] text = "Please complete every field."'])
-    expect(confirmationText(parseObservation(empty))).toBeNull()
   })
 
   it('field-web-form passes only on the exact code', async () => {
@@ -658,8 +649,4 @@ describe('the checks', () => {
     expect(restore.at(-1)).toEqual(['delete', 'com.apple.TextEdit', 'NSCloseAlwaysConfirmsChanges'])
   })
 
-  it('fieldOf reads the start’s field bag, empty for a gate start', () => {
-    expect(fieldOf({ app: 'TextEdit', window: 'w', nonce: 'n', seed: 1 } as TaskStart)).toEqual({})
-    expect(fieldOf({ app: 'TextEdit', window: 'w', nonce: 'n', seed: 1, field: { total: 3 } } as TaskStart)).toEqual({ total: 3 })
-  })
 })

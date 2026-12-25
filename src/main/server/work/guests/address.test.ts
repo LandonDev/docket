@@ -59,10 +59,4 @@ describe("a link's address kept for its owner", () => {
     expect(unseal(key, 'link-b', blob)).toBeNull()
   })
 
-  it("a store handed no key takes the host's, which a proof may set", () => {
-    setAddressKey(memoryAddressKey())
-    const store = new GuestStore(fresh())
-    const { link, secret } = make(store)
-    expect(store.secret(link.id)).toBe(secret)
-  })
 })

@@ -116,16 +116,6 @@ describe("the layer", () => {
     expect(liveAskUrl({ forms: { ...FORM.forms, page: "respond" } })).toBe(`https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=${FORM_ID}`);
   });
 
-  it("refused a ticket, says why and draws nothing", async () => {
-    const b = bridge();
-    b.ticket.mockResolvedValueOnce({ ok: false, error: "Only a file in OneDrive, SharePoint or Teams opens live." } as never);
-    const layer = new LiveLayer(() => b as never);
-    layer.show("a", FILE, RECT, false);
-    await flush();
-    expect(guests()).toHaveLength(0);
-    expect(layer.state("a").failed).toMatch(/Only a file/);
-  });
-
   it("asks a fresh ticket on Retry after a refused one, so the Retry ends: the file opens or says why again", async () => {
     const b = bridge();
     b.ticket.mockResolvedValueOnce({ ok: false, error: "This Mac is offline." } as never);

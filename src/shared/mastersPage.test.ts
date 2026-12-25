@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { masterRows, type HeldMaster, type MastersByHost } from './mastersMenu'
-import { anyNeeds } from './mastersRules'
 import { FINISHED_STAYS_MS, LANDED_LINE_MAX, finishedUnseen, landedLine, pageRows } from './mastersPage'
 
 const NOW = 1_800_000_000_000
@@ -54,11 +53,6 @@ describe('pageRows: which masters, in what order', () => {
     expect(rows.map((r) => r.hostId)).toEqual(['box', 'mac', 'box'])
   })
 
-  it('lists what the menu bar lists, and a finished batch besides', () => {
-    const hosts = box(brief({ id: 'w' }), brief({ id: 'n', status: 'waiting' }), brief({ id: 'idle', status: 'idle' }), finished({ id: 'f' }))
-    expect(pageRows(hosts, NOW).map((r) => r.id).sort()).toEqual([...masterRows(hosts, NOW).map((r) => r.id), 'f'].sort())
-  })
-
   it('a master at rest with nothing for him is not listed', () => {
     expect(pageRows(box(brief({ status: 'idle' }), brief({ id: 'm2', status: 'stopped' })), NOW)).toEqual([])
   })
@@ -103,12 +97,6 @@ describe('pageRows: what a row says', () => {
     expect(pageRows(box(finished({ eta })), NOW)[0]).not.toHaveProperty('eta')
     expect(pageRows(box(brief({ eta, status: 'error', failure: { summary: 'Personal hit its 5-hour limit', cap: true }, threads: running })), NOW)[0]).not.toHaveProperty('eta')
     expect(pageRows(box(brief({ eta, status: 'paused', threads: [], blocked: { id: 'c1', title: 'Lane A', why: 'interrupted' } })), NOW)[0]).not.toHaveProperty('eta')
-  })
-
-  it('with no status of its own it says its state’s word, and carries no time', () => {
-    expect(pageRows(box(brief({ line: null, lineAt: null, status: 'running' })), NOW)[0]).toMatchObject({ line: 'Working', at: null })
-    expect(pageRows(box(brief({ line: null, lineAt: null, status: 'idle', threads: running })), NOW)[0]).toMatchObject({ line: 'Working', at: null })
-    expect(pageRows(box(brief({ line: null, lineAt: null, status: 'idle', threads: [{ id: 'c1', title: 'Lane A', status: 'paused', host: 'box' }] })), NOW)[0]).toMatchObject({ line: 'Waiting on its batch', at: null })
   })
 
   it('lists every thing only he can do, in the menu’s order, each with the thread its press opens', () => {
@@ -158,12 +146,6 @@ describe('pageRows: a batch that is stuck', () => {
     expect(pageRows(box(stuck({ status: 'idle', blocked: { ...blocked, why: 'errored' } })), NOW)[0]).toMatchObject({ mark: 'failed', line: 'Blocked: Icon set errored' })
   })
 
-  it('does not call him: no need line, and the rail’s mark stays out', () => {
-    const hosts = box(stuck())
-    expect(pageRows(hosts, NOW)[0].needs).toEqual([])
-    expect(anyNeeds(hosts, NOW)).toBe(false)
-  })
-
   it('leaves once he has looked at the master, or a day after its last news: a batch he stopped himself, or one left from last month, does not sit there for good', () => {
     expect(pageRows(box(stuck({ readAt: NOW })), NOW)).toEqual([])
     expect(pageRows(box(stuck({ updatedAt: NOW - FINISHED_STAYS_MS, readAt: 0 })), NOW)).toEqual([])
@@ -185,9 +167,6 @@ describe('pageRows: a batch that is stuck', () => {
     expect(pageRows(box(brief({ status: 'waiting', blocked })), NOW)[0]).toMatchObject({ tier: 'needs', mark: 'waiting', line: 'Landing the last three lanes, then the gate' })
   })
 
-  it('a master at rest with nothing blocked is still not listed', () => {
-    expect(pageRows(box(stuck({ blocked: undefined })), NOW)).toEqual([])
-  })
 })
 
 describe('pageRows: a row’s lead', () => {
@@ -214,23 +193,11 @@ describe('pageRows: a sub-master', () => {
   const top = (over: Partial<HeldMaster> = {}) => brief({ id: 'top', title: 'Release train', ...over })
   const sub = (over: Partial<HeldMaster> = {}) => brief({ id: 'sub', title: 'Watch app', parent: 'top', ...over })
 
-  it('is no row of its own while it needs nothing', () => {
-    const rows = pageRows(box(top(), sub()), NOW)
-    expect(rows.map((r) => r.id)).toEqual(['top'])
-    expect(rows[0].subs).toEqual([])
-  })
-
   it('shows under its master, with its own needs, once it needs him', () => {
     const [row, ...rest] = pageRows(box(top(), sub({ needs: [{ id: 'n1', title: 'Pick a watch face', at: NOW }] })), NOW)
     expect(rest).toEqual([])
     expect(row).toMatchObject({ id: 'top', tier: 'needs', needs: [] })
     expect(row.subs).toEqual([{ hostId: 'box', id: 'sub', title: 'Watch app', needs: [{ key: 'item:n1', kind: 'item', title: 'Pick a watch face', open: { hostId: 'box', id: 'sub' } }] }])
-  })
-
-  it('its question is said once: as the sub-master, not also as a thread of the batch above', () => {
-    const [row] = pageRows(box(top({ threads: [{ id: 'sub', title: 'Watch app', status: 'waiting', host: 'box' }] }), sub({ status: 'waiting' })), NOW)
-    expect(row.needs).toEqual([])
-    expect(row.subs.map((s) => s.needs.map((n) => n.kind))).toEqual([['ask']])
   })
 
   it('its work lists a master that is itself at rest', () => {
@@ -346,10 +313,6 @@ describe('a step of the batch’s end that runs on after the master’s harness 
     expect(masterRows(box({ ...stopped, runningStep: undefined }), NOW)).toEqual([])
   })
 
-  it('a failed step reads as the board says it: Tests failed, while Run again still names the stored step', () => {
-    const rows = pageRows(box(brief({ failedStep: { name: 'Gate', at: NOW - MIN }, readAt: 0 })), NOW)
-    expect(rows[0].needs).toMatchObject([{ kind: 'step', title: 'Tests failed', step: 'Gate' }])
-  })
 })
 
 it('the menu mark and Masters page agree when agents await a reply under running roots', () => {

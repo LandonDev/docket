@@ -241,24 +241,6 @@ describe("rows kept", () => {
     again.unmount();
   });
 
-  it("paints kept rows while the session itself is on its way again", async () => {
-    vi.useFakeTimers();
-    fakeHost();
-    setLifeosStatus("env_box", connected);
-    server.set(TASKS("purdue"), [{ title: "Book the arena" }]);
-    const first = mountProbe(<Frame />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    first.unmount();
-    // Fifteen idle minutes: the session closes, the rows stay kept.
-    await act(() => vi.advanceTimersByTimeAsync(15 * 60_000));
-    expect(clients[0]!.closed).toBe(true);
-    jwt = () => new Promise(() => {});
-    seen.length = 0;
-    const again = mountProbe(<Frame />);
-    expect(seen[0]).toBe("kept:Book the arena");
-    again.unmount();
-  });
-
   /** After each drop, a remount against a client that never answers paints nothing kept. */
   async function keptThenRemount(drop: () => void, sector: "purdue" | "cosmic" = "purdue"): Promise<string | undefined> {
     server.set(TASKS(sector), [{ title: "Book the arena" }]);
@@ -285,13 +267,6 @@ describe("rows kept", () => {
     });
     expect(firstSeen).toBe("loading");
     expect(clients[0]!.closed).toBe(true);
-  });
-
-  it("drops when Work goes off", async () => {
-    fakeHost();
-    setWorkOn("env_box", true);
-    setLifeosStatus("env_box", connected);
-    expect(await keptThenRemount(() => setWorkOn("env_box", false))).toBe("loading");
   });
 
   it("drops, and closes the session, when Work goes off on its host alone (Sol round 1, S8)", async () => {

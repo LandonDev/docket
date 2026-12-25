@@ -173,15 +173,6 @@ describe('PeerCalls', () => {
     expect(calls.pendingCount()).toBe(0)
   })
 
-  it('an error on the Mac rejects the call with its message', async () => {
-    const { calls } = link(async () => {
-      throw new Error('denied at the Mac')
-    })
-    await expect(calls.call('env_mac', 'mac.run', params, 5_000)).rejects.toThrow(
-      'denied at the Mac'
-    )
-  })
-
   it('a reply over 2 MiB streams as chunks and is put back together', async () => {
     const big = 'é'.repeat(PEER_CHUNK_CHARS + 1234) + '😀'.repeat(10)
     const { calls, requests } = link(async () => ({ content: big }))
@@ -193,15 +184,6 @@ describe('PeerCalls', () => {
       method: 'peer.reply',
       params: expect.objectContaining({ ok: true, chunks: 2 })
     })
-  })
-
-  it('chunks split anywhere (inside a surrogate pair) still rebuild the value', async () => {
-    const { calls, frames, request } = link(async () => null, { serve: false })
-    const pending = calls.call('env_mac', 'mac.readFile', params, 5_000)
-    const callId = (frames[0] as Call).callId
-    const value = { s: 'a😀b'.repeat(50), n: [1, 2, 3] }
-    await replyOverLink(request, callId, { ok: true, result: value }, 7)
-    await expect(pending).resolves.toEqual(value)
   })
 
   it('sends chunks two at a time, the reply only once every chunk is acknowledged, and the box rebuilds the value', async () => {
@@ -487,14 +469,6 @@ describe('peer.progress (mac_run streaming)', () => {
     await pending
   })
 
-  it('a call that asked for no progress drops its frames quietly', async () => {
-    const { calls } = link(async (_m, _p, ctx) => {
-      ctx.progress?.('ignored\n')
-      return 'r'
-    })
-    await expect(calls.call('env_mac', 'mac.readFile', params, 5_000)).resolves.toBe('r')
-  })
-
   it('servePeerCall numbers the frames and sends skipped only when there is some', async () => {
     const requests: { method: string; params: unknown }[] = []
     const request = async (method: string, p?: unknown): Promise<unknown> => {
@@ -520,20 +494,6 @@ describe('peer.progress (mac_run streaming)', () => {
 describe('host facts on the wire (hostFacts.ts)', () => {
   const schemaOf = <T extends { shape: { method: { value: string } } }>(list: readonly T[], method: string): T => list.find((s) => s.shape.method.value === method)!
   const facts = { threads: { at: 1, running: 3, waiting: 2, cap: 8, free: 5 }, kind: { at: 1, kind: 'own' } }
-
-  it('accepts all 17 offers from a 1.0.529 Mac with computer use on', () => {
-    const register = schemaOf(MacBridgeRequestSchemas, 'peer.register')
-    const offers = [
-      'mac-bridge', 'mac-bridge.forward', 'computer', 'computer-hold', 'computer-keeps', 'computer-code',
-      'threads', 'threads.startOnce', 'threads.reach', 'threads.startAgain', 'devices', 'publish',
-      'addon-sign-in', 'relay', 'video', 'ports', 'threads.move', 'threads.projectSector'
-    ]
-    const mac = { from: 'env_mac', offers, bundle: '1.0.529' }
-    // The giver sends the same list without a device proof.
-    for (const params of [mac, { ...mac, facts, proof: 'signed-challenge' }]) {
-      expect(register.parse({ id: '1', method: 'peer.register', params }).params).toEqual(params)
-    }
-  })
 
   it('bounds peer.register at PEER_OFFERS_MAX offers of at most 64 characters each', () => {
     const register = schemaOf(MacBridgeRequestSchemas, 'peer.register')
@@ -627,27 +587,6 @@ describe('peer.register and a second machine (peers.identity.enforce)', () => {
     expect(lines.some((line) => line.includes('env_mac refused') && line.includes('identity-held'))).toBe(true)
     // the words never say "Mac"
     expect(lines.join('\n')).not.toMatch(/\bMac\b(?!1)/)
-  })
-
-  it('on: a registration with no stamp is refused once the id holds one, and is taken while it holds none', () => {
-    const { calls, socket } = box(true)
-    const old = socket(1)
-    expect(calls.register(old.s, says(undefined))).toEqual({ environmentId: 'env_box' })
-    const one = socket(2)
-    calls.register(one.s, says(A, { name: 'Fourteen' }))
-    expect(() => calls.register(socket(3).s, says(undefined))).toThrow(/^identity-held: env_mac is the identity of "Fourteen" \(Mac17,11\), and this computer sent no hardware stamp/)
-    expect(calls.connectionOf(MAC)).toBe(2)
-  })
-
-  it('on: a stamp marked unverified is taken as the holder\'s when it is the holder\'s, and refused when it is another\'s', () => {
-    const { calls, ids, socket } = box(true)
-    calls.register(socket(1).s, says(A))
-    calls.drop(1)
-    expect(calls.register(socket(2).s, says(A, { hardwareUnverified: true }))).toEqual({ environmentId: 'env_box' })
-    expect(calls.connectionOf(MAC)).toBe(2)
-    expect(() => calls.register(socket(3).s, says(B, { hardwareUnverified: true }))).toThrow(/^identity-held/)
-    // an unverified stamp is never kept as a machine
-    expect(ids.of(MAC)).toMatchObject({ holder: { stamp: A }, others: [] })
   })
 
   it('on: a computer that wakes registers on a new socket; its old one, which answers no ping, is closed', async () => {

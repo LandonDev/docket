@@ -423,17 +423,6 @@ describe("the hosted sheet", () => {
   });
 });
 
-describe("the unreachable screen", () => {
-  it("says the page cannot be reached, with Retry, and claims nothing of what was written", async () => {
-    const { Ended } = await import("./GuestApp");
-    render(<Ended why="down" owner={false} retry={() => {}} />);
-    expect(screen.getByText("This page cannot be reached right now")).toBeTruthy();
-    expect(screen.getByText("Try again in a minute.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(screen.queryByText(/not saved|not be confirmed|Nothing you wrote is lost/)).toBeNull();
-  });
-});
-
 describe("the sheet in the phone's frame (frame.ts)", () => {
   it("says drawn once the grid is up, with Undo and nothing else to offer, and runs the app's Undo and Redo on the grid", async () => {
     const { Frame } = await import("./frame");

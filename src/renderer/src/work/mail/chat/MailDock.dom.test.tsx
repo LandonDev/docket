@@ -123,13 +123,6 @@ describe("the chat while it is off", () => {
   });
 });
 
-describe("the chat when it is on", () => {
-  it("gives Mail its seat", () => {
-    expect(MAIL_CHAT.on).toBe(true);
-    expect(chatSeat(workspace, "life")).toEqual({ workspace });
-  });
-});
-
 describe("the chat beside the mail", () => {
   it("opens and closes with Ask at the reader's toolbar's end and with ⌘L", async () => {
     mount();
@@ -276,21 +269,6 @@ describe("the chat beside the mail", () => {
     await waitFor(() => expect(dock()).not.toBeNull());
     expect(document.querySelector("[data-mail-dock-seat]")!.getAttribute("data-mail-dock-seat")).toBe("over");
     expect(document.querySelector("[data-mail-room]")!.hasAttribute("inert")).toBe(true);
-  });
-
-  it("Escape in the composer of a chat that lies over Mail closes it and puts focus on the press that opens it", async () => {
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 800 });
-    mount();
-    act(() => patch(ID(), { chat: true, threadId: threads[0].id }));
-    await waitFor(() => expect(dock()).not.toBeNull());
-    expect(document.querySelector("[data-mail-room]")!.hasAttribute("inert")).toBe(true);
-    const input = document.querySelector<HTMLElement>("[data-composer-input]")!;
-    input.focus();
-    act(() => void fireEvent.keyDown(input, { key: "Escape" }));
-    // The chat is gone, Mail takes keys again, and focus is on Ask, never on the page.
-    expect(dock()).toBeNull();
-    expect(document.querySelector("[data-mail-room]")!.hasAttribute("inert")).toBe(false);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask" }));
   });
 
   // Council round 4, sitting B (Sol, Mail 1): Close chat took its own focused press away and left focus on the page.

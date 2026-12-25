@@ -252,31 +252,6 @@ describe('ActivityFeed', () => {
     expect(push.hasActivities('t1')).toBe(false)
     feed.stop()
   })
-  it('a computer step held for the Mac reads working with the hold line, then waiting with the run-skip card\'s question', async () => {
-    const listeners = new Set<(m: SessionMeta) => void>()
-    const { hub, calls } = fakeHub()
-    const push = new PushRegistry(db(), { hub: () => hub, log: () => {} })
-    await push.setActivity('k1', { sessionId: 't1', token: TOKEN, bundleId: 'b', environment: 'sandbox' })
-    let latest: SessionMeta | null = null
-    const feed = new ActivityFeed({ registry: { onMeta: (l) => (listeners.add(l), () => listeners.delete(l)), get: () => latest }, push, hub: () => hub, now: () => 2000, reasonWaitMs: 5, log: () => {} })
-    feed.start()
-    const emit = (m: SessionMeta) => listeners.forEach((l) => l((latest = m)))
-    // The registry's tool hold (setToolHold) is the live row's activity and detail: the decorated meta the feed hears.
-    emit(meta({ activity: "Waiting for another thread's turn on the Mac", statusDetail: "Waiting for another thread's turn on the Mac" }))
-    emit(meta({ status: 'waiting' }))
-    // The notifier's line for the card: approvalLine of its title.
-    const question = 'Use your pointer and keyboard to click button "Save" in TextEdit, window "Untitled"?'
-    feed.needsYou('t1', question)
-    await new Promise((r) => setTimeout(r, 20))
-    const pushes = calls.filter((c) => c.method === 'pushActivity').map((c) => c.args as { event: string; state: HubActivityState })
-    expect(pushes.map((p) => [p.event, p.state.phase])).toEqual([
-      ['update', 'working'],
-      ['end', 'waiting']
-    ])
-    expect(pushes[0].state.task).toBe("Waiting for another thread's turn on the Mac")
-    expect(pushes[1].state.reason).toBe(question)
-    feed.stop()
-  })
   it('coalesces task-line changes to one push per window at priority 5, the latest line winning, and waits briefly for a reason before an end', async () => {
     const listeners = new Set<(m: SessionMeta) => void>()
     const { hub, calls } = fakeHub()

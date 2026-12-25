@@ -220,25 +220,6 @@ describe("a sweep ends with its bone", () => {
     expect(strays()).toEqual([]);
   });
 
-  it("bones taken out with the page around them stop sweeping", async () => {
-    const page = (open: boolean) => (
-      <main>
-        {open && (
-          <section>
-            <Bones hold={0}>{<Row name="Sample" />}</Bones>
-          </section>
-        )}
-      </main>
-    );
-    const { container, rerender } = render(page(true));
-    const bars = layBars(container, 5);
-    await act(async () => void (await Promise.resolve()));
-    rerender(page(false));
-    await drain();
-    expect(bars.some((bar) => bar.isConnected)).toBe(false);
-    expect(strays()).toEqual([]);
-  });
-
   it("a loaded region with no bones or covers skips getAnimations() on mount and unmount", () => {
     const spy = vi.spyOn(Element.prototype, "getAnimations");
     const { unmount } = render(

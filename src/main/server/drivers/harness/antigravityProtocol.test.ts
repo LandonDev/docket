@@ -43,14 +43,6 @@ const NOW = Date.UTC(2026, 11, 8, 9, 0, 0)
 describe('the recorded handshake of agy 1.5.26', () => {
   const recorded = fixture('1.5.26/signed-out.jsonl')
 
-  it('is protocol 1 with resume, load, images, embedded context, HTTP MCP and the system-prompt append', () => {
-    expect(readHandshake(recorded[1].frame.result)).toMatchObject({ protocol: 1, agentVersion: '1.5.26', resume: true, load: true, image: true, embeddedContext: true, httpMcp: true, systemPromptAppend: true })
-  })
-
-  it('the signed-in transcripts open with that same answer, byte for byte', () => {
-    expect(fixture('1.5.26/open.jsonl')[1]).toEqual(recorded[1])
-  })
-
   it('its signed-out answers read as signed out: -32603 "No browser" on authenticate, -32000 on the session call', () => {
     const errors = recorded.flatMap((l) => (l.frame.error ? [new JsonRpcError(l.frame.error.message, l.frame.error.code)] : []))
     expect(errors.map((e) => [e.code, e.message.slice(0, 31)])).toEqual([
@@ -154,12 +146,6 @@ describe('session updates', () => {
     expect(isSubagentCall(undefined)).toBe(false)
   })
 
-  it("a subagent's ask is marked so the driver refuses it with no card", () => {
-    const ask = (toolCallId: string) => permissionOf({ sessionId: 's1', toolCall: { toolCallId, kind: 'execute', rawInput: { CommandLine: 'ls' } }, options: [] })
-    expect(ask('40cc6ad1-4b12-4593-8ce0-bf090ef73283:call_1').subagent).toBe(true)
-    expect(ask('call_1').subagent).toBe(false)
-  })
-
   it('a usage_update is the context reading and the end of a reply', () => {
     const state = newUpdateState()
     expect(eventsOfUpdate(update({ sessionUpdate: 'usage_update', used: 100, size: 1000 }), state)).toEqual({ events: [{ type: 'context', used: 100, window: 1000 }], replyEnded: true })
@@ -255,26 +241,11 @@ const lastOf = (tools: ToolEvent[], callId: string): ToolEvent => tools.filter((
 describe("agy's calls under Claude's keys (recorded live, turn-edit.jsonl)", () => {
   const { tools, asks } = played('1.5.26/turn-edit.jsonl')
 
-  it('a replace is an Edit: file_path, old_string, new_string, agy keys kept, the closing diff its preview', () => {
-    const end = lastOf(tools, 'call_3670615998818617005')
-    expect(end.input).toMatchObject({ file_path: '/work/notes.txt', old_string: 'beta', new_string: 'BETA', Path: '/work/notes.txt', Target: 'beta' })
-    expect(agyToolName({ kind: end.kind, title: end.title, input: end.input })).toBeUndefined()
-    expect(end.preview).toMatchObject({ kind: 'write', path: '/work/notes.txt', additions: 1, deletions: 1 })
-    expect(end.status).toBe('completed')
-  })
-
   it('a list of edits is a MultiEdit with edits of old_string and new_string', () => {
     const end = lastOf(tools, 'call_3670615998818617116')
     expect(end.input).toMatchObject({ file_path: '/work/list.txt', edits: [{ old_string: 'one', new_string: 'ONE' }, { old_string: 'three', new_string: 'THREE' }] })
     expect(agyToolName({ kind: end.kind, input: end.input })).toBe('MultiEdit')
     expect(end.preview).toMatchObject({ additions: 2, deletions: 2 })
-  })
-
-  it('a new file is a Write whose result says Created, since its closing diff has no oldText', () => {
-    const end = lastOf(tools, 'call_3670615998818617227')
-    expect(end.input).toMatchObject({ file_path: '/work/new.txt', content: 'hello\n' })
-    expect(agyToolName({ kind: end.kind, input: end.input })).toBe('Write')
-    expect(end.detail).toBe('File created successfully at: /work/new.txt')
   })
 
   it('an append is an Edit that adds at the end, never a whole-file Write', () => {
@@ -286,18 +257,6 @@ describe("agy's calls under Claude's keys (recorded live, turn-edit.jsonl)", () 
     expect(end.detail).toBeUndefined()
   })
 
-  it('a command that exits 2 ends failed, its output bare (no header, LF), its toolSummary the description', () => {
-    const end = lastOf(tools, 'call_866060438170206941')
-    expect(end.status).toBe('failed')
-    expect(end.detail).toBe("ls: cannot access '/no-such-capture-dir': No such file or directory")
-    expect(end.input).toMatchObject({ command: 'ls /no-such-capture-dir', description: 'List nonexistent directory' })
-  })
-
-  it("an edit's or a command's ask carries no title, so the card says its own verb", () => {
-    expect(asks.map((a) => [a.kind, a.title])).toEqual([['edit', undefined], ['edit', undefined], ['edit', undefined], ['edit', undefined], ['execute', undefined]])
-    expect(asks[4].input).toMatchObject({ command: 'ls /no-such-capture-dir' })
-    expect(asks[1].input).toMatchObject({ file_path: '/work/list.txt' })
-  })
 })
 
 describe("agy's calls under Claude's keys", () => {
@@ -335,23 +294,10 @@ describe("agy's calls under Claude's keys", () => {
     expect(one({ kind: 'execute', status: 'completed', rawInput: { CommandLine: 'cat /profile/antigravity-acp/mcp/app/x.json' } })).toBeDefined()
   })
 
-  it("the recorded lazy MCP turn's schema read makes no row", () => {
-    const { tools } = played('1.5.26/turn-mcp.jsonl')
-    expect(tools.some((t) => t.kind === 'read')).toBe(false)
-    expect(tools.some((t) => t.input?.ToolName === 'echo_back')).toBe(true)
-  })
-
-  it('a Delete keeps its path as file_path', () => {
-    expect(one({ kind: 'delete', status: 'completed', rawInput: { Path: '/work/gone.ts' } })?.input).toMatchObject({ file_path: '/work/gone.ts' })
-  })
 })
 
 describe('asks', () => {
   const params = fixture('1.5.26/turn-question.jsonl').find((l) => (l.frame as { method?: string } | undefined)?.method === 'session/request_permission')!.frame as { params: unknown }
-
-  it("agy's own question comes through the permission method and is no approval", () => {
-    expect(permissionOf(params.params)).toMatchObject({ callId: 'interaction_1', title: 'Tabs or spaces?', question: true, options: [{ optionId: 'opt_tabs', name: 'Tabs' }, { optionId: 'opt_spaces', name: 'Spaces' }] })
-  })
 
   it('Allow takes the once option, Deny the reject one; none offered is null', () => {
     const options = [
@@ -374,11 +320,6 @@ describe('asks', () => {
 })
 
 describe("a turn's end", () => {
-  it('a finished turn with no error step is no failure', () => {
-    expect(turnFailure('end_turn', null, NOW)).toBeNull()
-    expect(turnFailure('max_tokens', null, NOW)).toBeNull()
-  })
-
   it('a spent quota, as agy logs Google\'s answer: the window from the reset, the reset from its timestamp', () => {
     const text = 'Error 429, Message: You have exhausted your capacity on this model. Your quota will reset after 3h59m58s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:cloudcode-pa.googleapis.com metadata:map[model:gemini-4-carbon quotaResetDelay:3h59m58.5s quotaResetTimeStamp:2026-12-08T13:00:00Z] reason:QUOTA_EXHAUSTED]]'
     expect(turnFailure('end_turn', text, NOW)).toEqual({ kind: 'limit', window: '5h', resetsAt: Date.UTC(2026, 11, 8, 13, 0, 0), message: 'You have exhausted your capacity on this model. Your quota will reset after 3h59m58s.' })

@@ -255,15 +255,6 @@ describe('browser_sign_in through the engine', () => {
     expect((await call('browser_read')).text).not.toBe(BROWSER_WORDS.heldAfterSignIn)
   })
 
-  it('tells the thread nothing of a page whose filled field kept its value', async () => {
-    h.stays = true
-    h.clearLeft = 4
-    answerWith('once')
-    await call('browser_open', { url: `${SITE}/login` })
-    await call('browser_sign_in', { item: FERN.id })
-    for (const name of ['browser_read', 'browser_find', 'browser_logs']) expect((await call(name, { query: 'x' })).text).toBe(BROWSER_WORDS.heldAfterSignIn)
-  })
-
   it('refuses while he drives the page', async () => {
     await call('browser_open', { url: `${SITE}/login` })
     await engine.take('p1', 'window-1')

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { EtaPast } from './contract-eta'
 import { PAST_NOT_KEPT, offWords, pastFinish, pastLines, pastSentence } from './etaWords'
-import { afterWords, basisWords, clockWords, doneWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, finishClock, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, stageHover, stageWords, statusTimeClash, usualLeft, usualWords, weakRange } from './etaWords'
+import { afterWords, basisWords, doneWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, finishClock, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, stageHover, stageWords, statusTimeClash, weakRange } from './etaWords'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -10,12 +10,6 @@ const NOW = Date.UTC(2026, 11, 7, 21, 0)
 const CT = 'America/Chicago'
 
 describe('etaWords', () => {
-  it('says a time on a 12-hour clock in the zone given, never the host own', () => {
-    expect(etaWords(NOW + 40 * MIN, NOW, CT)).toBe('about 3:40 PM')
-    expect(etaWords(NOW + 40 * MIN, NOW, 'America/New_York')).toBe('about 4:40 PM')
-    expect(etaWords(NOW + 40 * MIN, NOW, 'Europe/London')).toBe('about 9:40 PM')
-  })
-
   it('says a time something is due by how far off it is: the minute, five minutes, then the hour from twelve hours off', () => {
     expect(dueClock(NOW + 43 * MIN, NOW, CT)).toBe('3:45 PM')
     expect(dueClock(NOW + 13 * MIN, NOW, CT)).toBe('3:13 PM')
@@ -106,12 +100,6 @@ describe('etaWords', () => {
     expect(dueClock(Date.UTC(2027, 10, 7, 5, 10), sat, CT)).toBe('Sun 12:10 AM')
   })
 
-  it('keeps the minutes as they are when the hour would be another day (Sol, the reading read)', () => {
-    // Read on Monday: Tuesday 11:37 PM and 11:57 PM, whose nearest hour is Wednesday's midnight.
-    expect(dueClock(Date.UTC(2026, 11, 9, 5, 37), NOW, CT)).toBe('Tue 11:37 PM')
-    expect(dueClock(Date.UTC(2026, 11, 9, 5, 57), NOW, CT)).toBe('Tue 11:57 PM')
-  })
-
   it('says why there is no finish, the name apart from what happened to it', () => {
     expect(noFinishWords({ title: 'iPad layout', more: 0, why: 'no-time' })).toBe('No finish yet: iPad layout has no estimate')
     expect(noFinishWords({ title: 'iPad layout', more: 2, why: 'no-time' })).toBe('No finish yet: iPad layout and 2 more have no estimate')
@@ -119,23 +107,6 @@ describe('etaWords', () => {
     expect(noFinishWords({ title: 'Foundation', more: 0, why: 'missing' })).toBe('No finish yet: no thread is called Foundation')
     expect(noFinishWords({ title: 'Foundation', more: 1, why: 'missing' })).toBe('No finish yet: no thread is called Foundation or 1 more')
     expect(noFinishParts({ title: 'Tests', more: 0, why: 'failed' })).toEqual({ lead: 'No finish yet: ', title: 'Tests', tail: ' failed' })
-  })
-
-  it('says one instant in the same words in a column and in a line (the design council, round 6)', () => {
-    // Opus's table: read at 11:50 PM on December 7 in Chicago. The column said "Tue 12 AM", "Tue 2 AM", "Tue 2 AM"
-    // and "Wed 11 AM" against a head of "about 12:20 AM tomorrow", "about 1:40 AM tomorrow" and so on.
-    const late = Date.UTC(2026, 11, 8, 5, 50)
-    const table: [number, string][] = [
-      [Date.UTC(2026, 11, 8, 6, 20), 'Tue 12:20 AM'],
-      [Date.UTC(2026, 11, 8, 7, 40), 'Tue 1:40 AM'],
-      [Date.UTC(2026, 11, 8, 8, 25), 'Tue 2:25 AM'],
-      [Date.UTC(2026, 11, 9, 17, 10), 'Wed 11 AM']
-    ]
-    for (const [at, column] of table) {
-      expect(dueClock(at, late, CT)).toBe(column)
-      expect(`Done ${etaWords(at, late, CT)}`).toBe(`Done about ${column}`)
-    }
-    expect(table.map(([at]) => etaWords(at, late, CT)).join(' ')).not.toMatch(/tomorrow/)
   })
 
   it('says how far a finish has slipped, in a line and as a row fact, and nothing when it has not', () => {
@@ -151,21 +122,6 @@ describe('etaWords', () => {
     expect(lateFact(slipped)).toBe('1 hr 15 min late')
     expect(lateFact({})).toBe('')
     expect(lateFact(null)).toBe('')
-  })
-
-  it('takes a time whose moment passed two minutes ago as no time at all', () => {
-    // Sol: a 9:15 estimate that outlives a sleep until 9:30 was said as "Done about 9:30 AM".
-    expect(etaLive({ at: NOW - 15 * MIN }, NOW)).toBe(false)
-    expect(etaLive({ at: NOW - 2 * MIN }, NOW)).toBe(false)
-    expect(etaLive({ at: NOW - MIN }, NOW)).toBe(true)
-    expect(etaLive({ at: NOW + MIN }, NOW)).toBe(true)
-    expect(etaLive(null, NOW)).toBe(false)
-  })
-
-  it('says late first in a hover', () => {
-    const eta = { at: NOW + 30 * MIN, low: NOW + 20 * MIN, high: NOW + 75 * MIN, asOf: NOW, basis: { from: 'measured' as const, samples: 12 } }
-    expect(etaHover(eta, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 12 runs.')
-    expect(etaHover({ ...eta, slip: 20 * MIN }, NOW, CT)).toBe('20 min later than planned. Likely 3:20 to 4:15 PM. From its last 12 runs.')
   })
 
   it('says a job stage as one fact, and nothing while it builds or for a stage it does not know', () => {
@@ -208,21 +164,6 @@ describe('etaWords', () => {
     expect(etaHover({ ...eta, job: { now: 'review', by: 'master', round: 1, between: true } }, NOW, CT)).toBe('In review by its master, round 1. Likely 3:20 to 4:15 PM. From its last 12 runs.')
     expect(etaHover({ ...eta, slip: 20 * MIN, job: { now: 'fixes', round: 1, weak: true } }, NOW, CT)).toBe('Fixing after review round 1. 20 min later than planned. From its last 12 runs.')
     expect(etaHover({ ...eta, job: { now: 'build' } }, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 12 runs.')
-  })
-
-  it('rounds to five minutes when more than half an hour off, to the minute when nearer', () => {
-    expect(etaWords(NOW + 43 * MIN, NOW, CT)).toBe('about 3:45 PM')
-    expect(etaWords(NOW + 13 * MIN, NOW, CT)).toBe('about 3:13 PM')
-  })
-
-  it('names another day one way, day first: the weekday, then the date', () => {
-    expect(etaWords(NOW + 18 * HOUR + 15 * MIN, NOW, CT)).toBe('about Tue 9 AM')
-    expect(etaWords(NOW + 42 * HOUR + 15 * MIN, NOW, CT)).toBe('about Wed 9 AM')
-    expect(etaWords(NOW + 9 * 24 * HOUR, NOW, CT)).toBe('about Dec 16, 3 PM')
-    // 11:30 PM Central is the same day there, the next day in UTC.
-    expect(clockWords(NOW + 8.5 * HOUR, NOW, CT)).toBe('11:30 PM')
-    expect(clockWords(NOW + 9.5 * HOUR, NOW, CT)).toBe('Tue 12:30 AM')
-    expect(clockWords(NOW + 9 * 24 * HOUR + 7 * MIN, NOW, CT)).toBe('Dec 16, 3:07 PM')
   })
 
   it('never says a time long past, and says one that has just passed as it was (the design council, round 7)', () => {
@@ -355,13 +296,6 @@ describe('etaWords', () => {
     expect(faults).toEqual([])
   })
 
-  it('says a late time with how late and the new time', () => {
-    // One number, one wording, the board's own: the new time, then how much later than planned it is.
-    expect(etaLine({ at: NOW + 10 * MIN, slip: 20 * MIN }, NOW, CT)).toBe('about 3:10 PM, 20 min later than planned')
-    expect(etaLine({ at: NOW + 60 * MIN, slip: 75 * MIN }, NOW, CT)).toBe('about 4:00 PM, 1 hr 15 min later than planned')
-    expect(etaLine({ at: NOW + 10 * MIN }, NOW, CT)).toBe('about 3:10 PM')
-  })
-
   it('says a length in minutes, then hours', () => {
     expect(durationWords(20_000)).toBe('1 min')
     expect(durationWords(8 * MIN)).toBe('8 min')
@@ -412,13 +346,6 @@ describe('etaWords', () => {
     expect(etaMoveWords({ ...move, cause: { kind: 'eclipse' } }, NOW, CT)).toBe('Now about 4:10 PM: work was added')
   })
 
-  it('says how long a kind of thing usually takes, and never a time in the past once it has run over', () => {
-    const usual = { median: 8 * MIN, low: 4 * MIN, high: 16 * MIN, samples: 12 }
-    expect(usualWords(usual)).toBe('usually 8 min')
-    expect(usualLeft(usual, 3 * MIN)).toBe(5 * MIN)
-    expect(usualLeft(usual, 10 * MIN)).toBe(3 * MIN)
-    expect(usualLeft(usual, 40 * MIN)).toBe(8 * MIN)
-  })
 })
 
 describe('statusTimeClash', () => {
@@ -542,11 +469,6 @@ describe("a finished thread's times, said afterwards", () => {
     ])
   })
 
-  it('rounds a time as it was said then: one more than twelve hours off was said to the hour', () => {
-    const far: EtaPast = { kept: true, first: { at: SAID, eta: SAID + 14 * HOUR }, moves: [], finish: SAID + 15 * HOUR }
-    expect(pastLines(far, SAID + 16 * HOUR, CT)[0]).toEqual({ when: '1:10 AM', text: 'First said about 3 PM' })
-  })
-
   it('says early and on time as plainly as late', () => {
     const early: EtaPast = { kept: true, first: { at: SAID, eta: at(2, 10) }, moves: [], finish: at(1, 58) }
     expect(pastLines(early, at(9, 0), CT).at(-1)!.text).toBe('Finished 12 min sooner than first said')
@@ -577,11 +499,6 @@ describe("a finished thread's times, said afterwards", () => {
   it('counts the moves a history left out, after the first time said', () => {
     expect(pastLines({ ...moved, more: 3 }, at(9, 0), CT).slice(0, 3).map((l) => l.text)).toEqual(['First said about 2:10 AM', '3 more moves', 'Moved to about 3:00 AM: a check failed before merge'])
     expect(pastLines({ ...moved, more: 1 }, at(9, 0), CT)[1]).toEqual({ when: '', text: '1 more move' })
-  })
-
-  it('is one sentence for a reader with no hover, and one line where the finish stood', () => {
-    expect(pastSentence(moved, at(9, 0), CT)).toBe('Expected 2:10 AM at first; finished 3:34 AM, 1 hr 25 min later')
-    expect(pastFinish(moved, at(9, 0), CT)).toBe('Finished 3:34 AM, 1 hr 25 min later than first said')
   })
 
   it('says nothing it does not know: no list with no time said or none kept, the end alone where that is known', () => {

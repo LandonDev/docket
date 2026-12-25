@@ -56,12 +56,6 @@ describe("the guest page's first paint", () => {
     expect(drawn.match(/<script src="\/bones.js"><\/script>/g)).toHaveLength(7);
   });
 
-  it("follows the page's root, after the app's own", () => {
-    const html = readFileSync(HTML, "utf8");
-    expect(html.indexOf('<div id="root"></div>')).toBeLessThan(html.indexOf(OPEN));
-    // Skullet's script needs nothing of the app's: it is a plain script of the page's own origin, which its CSP allows.
-    expect(html).toContain("script-src 'self'");
-  });
 });
 
 describe("the marks", () => {

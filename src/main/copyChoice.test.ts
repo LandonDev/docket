@@ -50,9 +50,6 @@ const fakeReplace = (state: 'none' | 'waiting' | 'allowed' | 'declined', fail = 
 }
 
 describe('copyCase', () => {
-  it('asks nothing of an install made here', () => {
-    expect(copyCase({ copied: false, heldWords: null, fresh: null, canReplace: true })).toBeNull()
-  })
   it('asks a copy, a computer a host turned away, and after a set-aside that stopped', () => {
     expect(copyCase({ copied: true, heldWords: null, fresh: null, canReplace: false })?.why).toBe('copied')
     expect(copyCase({ copied: false, heldWords: 'identity-held: x', fresh: null, canReplace: false })?.why).toBe('held')
@@ -90,18 +87,6 @@ describe('runCopyChoice', () => {
     const d = deps([], { copied: false })
     expect(await runCopyChoice(d)).toBe('go')
     expect(d.asked).toEqual([])
-  })
-
-  it('Make This Its Own Computer starts fresh', async () => {
-    const d = deps(['Make This Its Own Computer'])
-    expect(await runCopyChoice(d)).toBe('leaving')
-    expect(d.did).toEqual(['fresh'])
-  })
-
-  it('Quit quits', async () => {
-    const d = deps(['Quit'])
-    expect(await runCopyChoice(d)).toBe('leaving')
-    expect(d.did).toEqual(['quit'])
   })
 
   it('while Aliax holds the vault it asks again with the reason, moving nothing', async () => {

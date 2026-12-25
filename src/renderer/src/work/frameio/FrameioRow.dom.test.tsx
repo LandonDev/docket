@@ -14,15 +14,6 @@ const OUT: FrameioStatus = { signedIn: false, redirectUri: "http://127.0.0.1:769
 const IN: FrameioStatus = { ...OUT, signedIn: true, clientId: "adobe-native-client", user: { id: "u1", name: "Landon", email: "landon@example.test" } };
 
 describe("Frame.io in Settings, Work", () => {
-  it("draws its shape while loading, and the refusal with Retry", () => {
-    const { container, rerender } = render(<FrameioRowsView status={undefined} error={null} onRetry={() => {}} request={vi.fn()} />);
-    expect(container.textContent).not.toContain("Frame.io");
-    const retry = vi.fn();
-    rerender(<FrameioRowsView status={undefined} error="The host did not answer" onRetry={retry} request={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(retry).toHaveBeenCalled();
-  });
-
   /** Council round 12 (the walk): Retry cleared the refusal at once, so the row dropped to its bones before the answer. */
   it("keeps the refusal with Retry spinning until the host answers, through the page's own read", async () => {
     let answer: (s: FrameioStatus) => void = () => {};

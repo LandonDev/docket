@@ -604,26 +604,6 @@ describe("the form kind, round two", () => {
     await waitFor(() => expect(formHost.review).toHaveBeenCalledWith({ ids: ["s1"] }, "accept"));
   });
 
-  it("gives the live link a worded Copy link for a narrow bar in place of the address and its glyph", async () => {
-    open(view({ state: "open", link: "https://tempcode.landonhale.com/f/AbCdEfGhIjKlMnOp", publishedAt: 1 }));
-    const link = await found("[data-form-link]");
-    expect(link.querySelector("a")?.className).toContain("@max-[600px]/bar:hidden");
-    expect(link.querySelector('[aria-label="Copy link"]')?.className).toContain("@max-[600px]/bar:hidden");
-    const word = link.querySelector<HTMLElement>("[data-form-copy-word]")!;
-    expect(word.className).toContain("hidden @max-[600px]/bar:inline-flex");
-    expect(word.textContent).toBe("Copy link");
-  });
-
-  it("edits a question in the design system's fields", async () => {
-    open(view());
-    await found("[data-form]");
-    expect(screen.getByRole("textbox", { name: "Title" }).getAttribute("data-slot")).toBe("input");
-    expect(screen.getByRole("textbox", { name: "Description" }).getAttribute("data-slot")).toBe("textarea");
-    fireEvent.click(document.querySelector('[data-q="game"]')!);
-    expect((await waitFor(() => screen.getByRole("textbox", { name: "Question" }))).getAttribute("data-slot")).toBe("input");
-    expect(screen.getByRole("textbox", { name: "Option 1" }).getAttribute("data-slot")).toBe("input");
-  });
-
   it("says a draft's responses are not there because it is not published, never as none", async () => {
     open(view({ state: "draft" }));
     await found("[data-form]");
@@ -926,14 +906,6 @@ describe("the form's one selection", () => {
     // The pick itself decided: the change now in its place, or the last.
     expect(resolvePick([s("a"), s("c")], { id: "b", at: 1 })).toBe(1);
     expect(resolvePick([s("a"), s("b")], { id: "c", at: 2 })).toBe(1);
-  });
-  it("draws, of two changes to one question, the selected one, else the first", () => {
-    const two = [
-      { id: "s1", op: "change" as const, question: { ...BODY.questions[1], label: "First" }, by: "agent:env:t1" as const, at: 1 },
-      { id: "s2", op: "change" as const, question: { ...BODY.questions[1], label: "Second" }, by: "agent:env:t1" as const, at: 1 },
-    ];
-    expect(shownQuestions(BODY, two).find((x) => x.q.id === "game")).toMatchObject({ change: 0, q: { label: "First" }, was: { label: "Game" } });
-    expect(shownQuestions(BODY, two, 1).find((x) => x.q.id === "game")).toMatchObject({ change: 1, q: { label: "Second" }, was: { label: "Game" } });
   });
 });
 

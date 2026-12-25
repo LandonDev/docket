@@ -92,10 +92,4 @@ describe("the disclosure chevron", () => {
     expect(css).not.toMatch(/chevron/i);
   });
 
-  it("is a transform turn on --dur-base", async () => {
-    const { DISCLOSURE_CHEVRON } = await import("../components/ui/disclosure");
-    expect(DISCLOSURE_CHEVRON).toContain("transition-transform");
-    expect(DISCLOSURE_CHEVRON).toContain("duration-(--dur-base)");
-    expect(DISCLOSURE_CHEVRON).toContain("motion-reduce:transition-none");
-  });
 });

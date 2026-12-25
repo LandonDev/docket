@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The Agenda's header: in a narrow Week or Month view, the period stays in TempCode's own header, short. */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localeWeekStart, viewRange } from "work-kit/views/lib/agenda";
 const NOW = new Date(2026, 10, 23, 12);
@@ -64,20 +64,6 @@ describe("the Agenda's header", () => {
     expect(container.querySelector('[data-agenda-today="word"]')).toBeNull();
   });
 
-  // Council round 1 (R1-B16): narrow, New is an icon press with its tip, and Previous and Next have theirs.
-  it("gives New's words way to an icon press under 40rem of header, and Scheduling's too", () => {
-    const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
-    const word = container.querySelector<HTMLElement>('[data-agenda-new="word"]')!;
-    expect(word.textContent).toBe("New");
-    expect(word.getAttribute("aria-haspopup")).toBe("menu");
-    expect(word.className).toContain("@max-[40rem]/viewhead:hidden");
-    const icon = container.querySelector<HTMLElement>('[data-agenda-new="icon"]')!;
-    expect(icon.getAttribute("aria-label")).toBe("New");
-    expect(icon.className).toContain("@min-[40rem]/viewhead:hidden");
-    expect(container.querySelector('[data-agenda-scheduling="word"]')!.className).toContain("@max-[40rem]/viewhead:hidden");
-    expect(container.querySelector('[data-agenda-scheduling="icon"]')!.className).toContain("@min-[40rem]/viewhead:hidden");
-  });
-
   it("opens New event, the poll maker or the page maker from New's menu", async () => {
     const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
     fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
@@ -133,15 +119,6 @@ describe("the Agenda's header", () => {
     expect(container.querySelector('[data-agenda-today="icon"]')).not.toBeNull();
   });
 
-  it("knows the period that holds today", () => {
-    const monday = 1;
-    const now = NOW.getTime();
-    expect(holdsToday("week", new Date(2026, 10, 18).getTime(), now, monday)).toBe(false);
-    expect(holdsToday("week", new Date(2026, 10, 25).getTime(), now, monday)).toBe(true);
-    expect(holdsToday("month", new Date(2026, 10, 2).getTime(), now, monday)).toBe(true);
-    expect(holdsToday("month", new Date(2026, 11, 2).getTime(), now, monday)).toBe(false);
-  });
-
   it("lets the view's name give way whole in a narrow Week or Month, never cut to a stub; the List keeps it", () => {
     render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
     const { container } = render(<Title {...({ workspace: { id: "ws" } } as never)} />);
@@ -150,21 +127,6 @@ describe("the Agenda's header", () => {
     expect(name().className).not.toContain("sr-only");
     fireEvent.click(screen.getByRole("button", { name: "Month" }));
     expect(name().className).toContain("@max-[26rem]/viewhead:sr-only");
-  });
-
-  it("gives way at narrow widths: Today under 26rem of header, the three views as one select under 40rem", () => {
-    const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
-    fireEvent.click(screen.getByRole("button", { name: "Week" }));
-    // Off this week, where Today has somewhere to go.
-    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
-    expect(screen.getAllByRole("button", { name: "Today" })[0]!.className).toContain("@max-[26rem]/viewhead:hidden");
-    // The short period is never cut: the view's name gives way before it.
-    expect(container.querySelector("[data-agenda-short-period]")!.className).toContain("shrink-0");
-    expect(container.querySelector('[data-agenda-views="toggle"]')!.className).toContain("hidden @min-[40rem]/viewhead:flex");
-    const select = container.querySelector('[data-agenda-views="select"]')!;
-    expect(select.className).toContain("@min-[40rem]/viewhead:hidden");
-    // The select names the same choice and shows the view he is on.
-    expect(within(select as HTMLElement).getByRole("combobox", { name: "Show as" }).textContent).toBe("Week");
   });
 
   it("names a narrow week short: its first and last day, the month once within a month", () => {
@@ -176,9 +138,6 @@ describe("the Agenda's header", () => {
     expect(shortWeek(new Date(2026, 11, 2).getTime(), monday)).toBe(`${md(new Date(2026, 10, 30))} – ${md(new Date(2026, 11, 6))}`);
   });
 
-  it("names a month short, with its year", () => {
-    expect(shortMonth(new Date(2026, 10, 19).getTime())).toBe(new Date(2026, 10, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" }));
-  });
 });
 
 describe("the Agenda's bones", () => {

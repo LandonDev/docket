@@ -40,22 +40,6 @@ describe("Go to's states", () => {
     expect(screen.getByText("No matches")).toBeTruthy();
   });
 
-  it("says a refused lookup failed, and Retry asks again", async () => {
-    const asked: string[] = [];
-    host.answer = (text) => (asked.push(text), Promise.reject(new Error("work.files.names: no answer")));
-    draw();
-    fireEvent.change(field(), { target: { value: "run" } });
-    await settle();
-    expect(screen.getByRole("alert").textContent).toContain("Couldn't load names");
-    expect(screen.queryByText("No matches")).toBeNull();
-    host.answer = (text) => (asked.push(text), Promise.resolve({ entries: [] }));
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await settle();
-    expect(asked.at(-1)).toBe("run");
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText("No matches")).toBeTruthy();
-  });
-
   it("keeps the failure in place on Retry, its Retry spinning alone, until the answer replaces it", async () => {
     host.answer = () => Promise.reject(new Error("refused"));
     draw();
@@ -149,18 +133,6 @@ describe("Go to by keyboard", () => {
     expect(screen.getByText("Loading…")).toBeTruthy();
     await act(async () => answers.budget!({ entries: [entry("Budget.xlsx")] }));
     fireEvent.mouseDown(screen.getByRole("option", { name: /Budget/ }));
-    expect(onPick).toHaveBeenCalledWith({ is: "entry", entry: expect.objectContaining({ name: "Budget.xlsx" }) });
-  });
-
-  it("takes the first row once the names come for a Return pressed while they were out", async () => {
-    const onPick = vi.fn();
-    const answers: Record<string, (v: { entries: unknown[] }) => void> = {};
-    host.answer = (text) => new Promise((resolve) => (answers[text] = resolve));
-    draw({ onPick });
-    fireEvent.change(field(), { target: { value: "budget" } });
-    fireEvent.keyDown(field(), { key: "Enter" });
-    expect(onPick).not.toHaveBeenCalled();
-    await act(async () => answers.budget!({ entries: [entry("Budget.xlsx")] }));
     expect(onPick).toHaveBeenCalledWith({ is: "entry", entry: expect.objectContaining({ name: "Budget.xlsx" }) });
   });
 

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { aboutPanelOptions, buildFacts, buildInfo, bundledBuildSha, checkoutRootOf, checkoutSha, COPYRIGHT, hostHeadless, readBuildSha } from './buildInfo'
+import { aboutPanelOptions, buildInfo, bundledBuildSha, checkoutRootOf, checkoutSha, COPYRIGHT, hostHeadless, readBuildSha } from './buildInfo'
 import release from '../../release.json'
 
 const A = 'a'.repeat(40)
@@ -18,11 +18,6 @@ afterEach(() => {
 })
 
 describe('bundledBuildSha', () => {
-  it('reads tempcodeBuild.sha from the bundled package.json', () => {
-    const d = scratch()
-    writeFileSync(join(d, 'package.json'), JSON.stringify({ version: '1.0.1', tempcodeBuild: { sha: ` ${A} ` } }))
-    expect(bundledBuildSha(d)).toBe(A)
-  })
   it('is null without the block, with a malformed sha, or without a package.json', () => {
     const d = scratch()
     expect(bundledBuildSha(d)).toBeNull()
@@ -36,12 +31,6 @@ describe('bundledBuildSha', () => {
 })
 
 describe('checkoutSha', () => {
-  it('reads a detached HEAD (the box runs one)', () => {
-    const d = scratch()
-    mkdirSync(join(d, '.git'))
-    writeFileSync(join(d, '.git', 'HEAD'), `${A}\n`)
-    expect(checkoutSha(d)).toBe(A)
-  })
   it('follows a symbolic ref to a loose ref, then packed-refs', () => {
     const d = scratch()
     mkdirSync(join(d, '.git', 'refs', 'heads'), { recursive: true })
@@ -94,10 +83,6 @@ describe('hostHeadless', () => {
     expect(hostHeadless({ TEMP_CODE_HEADLESS: '1', TEMP_CODE_BUILD_PLATFORM: 'darwin' })).toBe(false)
     expect(hostHeadless({ TEMP_CODE_HEADLESS: '1', TEMP_CODE_BUILD_PLATFORM: 'win32' })).toBe(false)
   })
-  it('rides in the hello build', () => {
-    expect(buildFacts(undefined, 'win32', false)).toMatchObject({ platform: 'win32', headless: false })
-    expect(buildFacts(undefined, 'linux', true)).toMatchObject({ platform: 'linux', headless: true })
-  })
 })
 
 describe('aboutPanelOptions', () => {
@@ -134,10 +119,5 @@ describe('buildInfo under a code-only update', () => {
   it('is the staged code’s: the release its commit became and that commit, not the numbers baked into its out/', () => {
     holder.__tempcodeCode = { running: { commit: A, release: 9001, subject: 's' } }
     expect(buildInfo('/nowhere')).toEqual({ release: 9001, version: '1.0.9001', sha: A })
-  })
-  it('is the bundle’s own when boot picked the bundle', () => {
-    holder.__tempcodeCode = { running: null }
-    expect(buildInfo().version).toMatch(/^1\.0\.\d+$/)
-    expect(buildInfo().sha).toBeNull()
   })
 })

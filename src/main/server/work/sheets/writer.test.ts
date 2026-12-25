@@ -11,7 +11,7 @@ import { ruleModel, place } from './asks'
 import { readRules } from './patch/rules'
 import { readTables } from './patch/tables'
 import { readText, readZip } from './patch/zip'
-import { readCsv, rulesOf, tablesOf, writeCsv, writeXlsx, writeXlsxWhole } from './writer'
+import { readCsv, rulesOf, writeCsv, writeXlsx, writeXlsxWhole } from './writer'
 
 const scratch = mkdtempSync(join(tmpdir(), 'sheets-writer-'))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
@@ -219,12 +219,6 @@ describe('the tables of a sheet made here, in its export', () => {
     wb.resources = [...(wb.resources ?? []), { name: 'SHEET_TABLE_PLUGIN', data: JSON.stringify({ [id]: { tables: [table], tableFilteredOutRows: [] } }) }]
     return wb
   }
-
-  it('reads each sheet\'s tables from the snapshot by its tab\'s name in the file', () => {
-    const wb = withTable()
-    expect(tablesOf(wb, () => 'Q1 Budget')).toMatchObject([{ kind: 'tables', sheet: 'Q1 Budget', tables: [{ id: 't1', name: 'Costs' }] }])
-    expect(tablesOf(blankWorkbook('workbook', 'Empty'), () => 'Sheet1')).toEqual([])
-  })
 
   it('writes them as real table parts: the table reader and the importer find the table again', () => {
     const { bytes, left } = writeXlsxWhole(withTable())

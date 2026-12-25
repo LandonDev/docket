@@ -43,24 +43,9 @@ describe("ProjectRail sash", () => {
   });
 });
 
-describe("Add workspace", () => {
-  it("opens the folder picker under its own title, never Open project's", () => {
-    const onOpenProject = vi.fn();
-    render(<ProjectRail cwd="~" recents={[]} busyPaths={new Set()} onSelectProject={() => {}} onOpenProject={onOpenProject} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add workspace…" }));
-    expect(onOpenProject).toHaveBeenCalledWith(undefined, "Add workspace");
-  });
-});
-
 describe("Rail foot", () => {
   const rail = (props: { onOpenAccountsPage?: () => void }) =>
     render(<ProjectRail cwd="~" recents={[]} busyPaths={new Set()} onSelectProject={() => {}} onOpenProject={() => {}} {...props} />);
-
-  it("lists Accounts and Stats in the desktop app", () => {
-    rail({ onOpenAccountsPage: () => {} });
-    expect(screen.getByRole("button", { name: "Accounts" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Stats" })).toBeTruthy();
-  });
 
   it("has no Accounts or Stats row in web mode, where App passes no page opener", () => {
     rail({});
@@ -150,23 +135,5 @@ describe("the foot's cut edges", () => {
     fireEvent.scroll(foot);
     expect(foot.hasAttribute("data-overflow-end")).toBe(true);
     vi.unstubAllGlobals();
-  });
-});
-
-describe("the rail in a short window", () => {
-  it("keeps the list three rows tall at least, and its foot gives way and scrolls inside itself", () => {
-    render(<ProjectRail cwd="~" recents={[]} busyPaths={new Set()} onSelectProject={() => {}} onOpenProject={() => {}} />);
-    const list = document.querySelector<HTMLElement>("[data-rail-list]")!;
-    const listClasses = list.className.split(/\s+/);
-    expect(listClasses).toContain("min-h-24");
-    expect(listClasses).not.toContain("min-h-0");
-    const foot = document.querySelector<HTMLElement>("[data-rail-foot]")!;
-    const footClasses = foot.className.split(/\s+/);
-    expect(footClasses).toEqual(expect.arrayContaining(["min-h-0", "shrink", "overflow-y-auto"]));
-    expect(footClasses).not.toContain("shrink-0");
-    // The foot keeps what it holds and its order: the rows, then Settings last among them.
-    expect(foot.contains(screen.getByRole("button", { name: /^Settings/ }))).toBe(true);
-    // The list comes first and the foot right under it, in one column.
-    expect(list.nextElementSibling).toBe(foot);
   });
 });

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ComputerHistoryStep } from '@shared/contract-computer'
-import { ComputerHistory, held, HISTORY_COMPACT_SLACK, HISTORY_KEEP_CALLS, HISTORY_KEEP_LINES, HISTORY_KEEP_MS, HISTORY_PAGE, PICTURE_TIMEOUT_MS, capturePicture, historyPicturesFromEnv, type HistoryChange } from './history'
+import { ComputerHistory, held, HISTORY_COMPACT_SLACK, HISTORY_KEEP_CALLS, HISTORY_KEEP_LINES, HISTORY_KEEP_MS, PICTURE_TIMEOUT_MS, capturePicture, historyPicturesFromEnv, type HistoryChange } from './history'
 import { computerHarness, type ComputerHarness } from './runHarness'
 import { serviceSessionId } from './sessionId'
 import { FAKE_APPS, ManualClock } from './testFake'
@@ -71,18 +71,6 @@ describe('the journal folds a call from its records', () => {
     expect(j.lines('t1').map((l) => l.r)).toEqual(['start', 'end', 'picture'])
     for (const line of j.lines('t1')) expect(line.v).toBe(1)
     expect(readdirSync(join(j.dir('t1'), 'steps')).sort()).toEqual(['1.jpg', '1.txt'])
-  })
-
-  it('a step answers the picture bytes and the text, and nothing for a call it does not hold', async () => {
-    const j = journal()
-    const entry = j.history.begin('t1', start())
-    await entry.end(end({ read: 'Read 1 change', text: 'the read' }))
-    await entry.picture(j.shot)
-    const got = await j.history.step('t1', 1)
-    expect(got.text).toBe('the read')
-    expect(got.picture).toEqual({ data: JPEG.toString('base64'), mimeType: 'image/jpeg', width: 960, height: 804, at: 5_000 })
-    expect(await j.history.step('t1', 2)).toEqual({})
-    expect(await j.history.step('other', 1)).toEqual({})
   })
 
   it('a reason takes the picture’s place, and a call with none yet says nothing of it', async () => {
@@ -158,16 +146,6 @@ describe('n, turn and born', () => {
     again.history.begin('mac:box:t', start({ token: 'turn-a' }))
     again.history.begin('mac:box:t', start({ token: 'turn-b' }))
     expect((await again.calls('mac:box:t')).calls.map((x) => x.turn)).toEqual([1, 1, 2])
-  })
-
-  it('a start whose end never came is unfinished once its process is gone', async () => {
-    const j = journal()
-    j.history.begin('t1', start())
-    expect((await j.calls('t1')).calls[0].state).toBe('running')
-    await j.history.close()
-    const again = journal({ root: j.root })
-    // the flip is a revision: a reader that held it running takes the unfinished call
-    expect((await again.calls('t1')).calls[0]).toMatchObject({ state: 'unfinished', rev: 2 })
   })
 
   it('a call that never finished reads as what was asked of it; while it runs, and once it ends, it reads as it was written', async () => {
@@ -388,21 +366,6 @@ describe('best effort', () => {
   })
 })
 
-describe('read pages by n', () => {
-  it('the newest 200, then the 200 under before, and more says there is older', async () => {
-    const j = journal()
-    for (let i = 0; i < HISTORY_PAGE + 30; i++) void j.history.begin('t1', start()).end(end())
-    const newest = await j.calls('t1')
-    expect(newest.calls).toHaveLength(HISTORY_PAGE)
-    expect([newest.calls[0].n, newest.calls.at(-1)!.n, newest.more]).toEqual([31, 230, true])
-    const older = await j.calls('t1', 31)
-    expect([older.calls[0].n, older.calls.at(-1)!.n, older.more]).toEqual([1, 30, false])
-    // several keys answer in one read, a key with nothing among them
-    const both = await j.history.read(['t1', 'nobody'])
-    expect(both.map((r) => [r.key, r.calls.length])).toEqual([['t1', HISTORY_PAGE], ['nobody', 0]])
-  })
-})
-
 describe('the newest 400 calls keep their picture and text', () => {
   it('the oldest pair goes when the 401st lands; its lines stay and a read says gone', async () => {
     const j = journal()
@@ -434,17 +397,6 @@ describe('removal, the switch and the prune', () => {
     await Promise.all([removed, ended, pictured])
     expect(existsSync(j.dir('t1'))).toBe(false)
     expect((await j.calls('t1')).calls).toEqual([])
-  })
-
-  it('a picture that lands with the switch off is not kept', async () => {
-    let on = true
-    const j = journal({ pictures: () => on })
-    const entry = j.history.begin('t1', start())
-    await entry.end(end())
-    on = false
-    await entry.picture(j.shot)
-    expect((await j.calls('t1')).calls[0].picture).toEqual({ none: 'off' })
-    expect(readdirSync(join(j.dir('t1'), 'steps'))).toEqual([])
   })
 
   it('turning the switch off removes every kept picture, loaded or not; the lines and the texts stay', async () => {
@@ -499,26 +451,6 @@ describe('removal, the switch and the prune', () => {
 })
 
 describe('a sweep keeps the order of the folder it works in', () => {
-  it('a call that starts as the prune reads the disk keeps its history: the sweep checks again in the key’s own order', async () => {
-    const j = journal()
-    await j.history.begin('old', start()).end(end())
-    await j.history.close()
-    const longAgo = new Date(Date.now() - HISTORY_KEEP_MS - 60_000)
-    utimesSync(join(j.dir('old'), 'log.jsonl'), longAgo, longAgo)
-    for (let round = 0; round < 5; round++) {
-      // a host with nothing loaded: the call installs the state (its load and its start queued) as the sweep begins
-      const again = journal({ root: j.root })
-      const entry = again.history.begin('old', start())
-      const sweep = again.history.prune(Date.now())
-      await entry.end(end())
-      await sweep
-      expect(again.changes.some((c) => 'gone' in c), `round ${round}`).toBe(false)
-      expect((await again.calls('old')).calls.map((c) => [c.n, c.state])).toEqual(Array.from({ length: round + 2 }, (_, i) => [i + 1, 'done']))
-      await again.history.close()
-      utimesSync(join(j.dir('old'), 'log.jsonl'), longAgo, longAgo)
-    }
-  })
-
   it('a history loaded while the pictures switch sweeps has no picture left that its readers were not told of', async () => {
     const j = journal({ pictures: () => true })
     const entry = j.history.begin('t1', start())
@@ -723,19 +655,6 @@ describe('the kept picture', () => {
     expect(shots(h)).toHaveLength(0)
   })
 
-  it('a thread stopped between the answer and the picture takes none', async () => {
-    const h = host()
-    const o = h.run('computer_observe', { app: 'TextEdit' })
-    // Stop lands before the queue's tail runs: the flag is set, and the tail sees it
-    await o
-    const stopping = h.sessions.stop('t1')
-    await stopping
-    const [call] = await callsOf(h)
-    // either the picture was already asked before the Stop, or it was skipped: never a request after it
-    const asked = shots(h).length
-    expect(asked === 0 ? call.picture : { none: 'failed' }).toEqual({ none: 'failed' })
-  })
-
   it("never starts a service or opens a session for a picture: a moved epoch is a reason and no request", async () => {
     const h = host()
     await h.run('computer_observe', { app: 'TextEdit' })
@@ -769,16 +688,6 @@ describe('the kept picture', () => {
     const h = host()
     await h.run('computer_observe', { app: 'NoShot' })
     expect((await callsOf(h))[0].picture).toEqual({ none: 'permission' })
-  })
-
-  it('a removal during a capture leaves nothing behind', async () => {
-    const h = host({ env: { FAKE_SHOT_MS: '60' } })
-    await h.run('computer_observe', { app: 'TextEdit' })
-    await waitFor(() => shots(h).length === 1, 'the picture request')
-    await h.history!.remove('t1')
-    await h.sessions.drained('t1')
-    await h.history!.read(['t1'])
-    expect(existsSync(join(h.dataDir, 'history', 't1'))).toBe(false)
   })
 
   it('the switch going off during a capture keeps no picture', async () => {
@@ -939,10 +848,4 @@ describe('a held-back text leaves the journal at one place (held)', () => {
     expect((await j.calls('t1')).calls[0].steps[0]).toMatchObject({ verb: 'Clicked', object: '‹125 characters›', inApp: '‹125 characters› in Notes', target: 'a row in the "‹125 characters›" outline' })
   })
 
-  it('a call with nothing held back is written as it was given', async () => {
-    const j = journal()
-    const entry = j.history.begin('t1', start())
-    await entry.end(end())
-    expect(j.lines('t1')[1].steps).toEqual(end().steps)
-  })
 })

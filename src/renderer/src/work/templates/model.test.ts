@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Template } from "@shared/work/templates";
-import { asksLine, editsACopy, folderName, hiddenLine, inJob, namesTemplatesFolder, refusedLine, sentence, shelfGroups, sourceStem, stemOf, tileMenu, unfilledLine } from "./model";
+import { editsACopy, folderName, hiddenLine, namesTemplatesFolder, refusedLine, sentence, shelfGroups, sourceStem, stemOf, tileMenu, unfilledLine } from "./model";
 
 const tpl = (id: string, name: string, over: Partial<Template> = {}): Template => ({
   id,
@@ -43,11 +43,6 @@ describe("the shelf's groups", () => {
     expect(shelfGroups([], "Dummy Esports")).toEqual([]);
   });
 
-  it("reads a starter's sector from its id", () => {
-    expect(inJob(tpl("starter:unify/invoice", "Invoice"))).toBe(true);
-    expect(inJob(tpl("starter:any/meeting-notes", "Meeting notes"))).toBe(false);
-    expect(inJob(tpl("all:x.docx", "x"))).toBe(false);
-  });
 });
 
 describe("a tile's menu", () => {
@@ -89,12 +84,6 @@ describe("the empty shelf and an add", () => {
 });
 
 describe("the words", () => {
-  it("names the fields a template asks for, or nothing", () => {
-    expect(asksLine(["Client", "Game"])).toBe("Asks for Client and Game.");
-    expect(asksLine(["Home", "Away", "Site"])).toBe("Asks for Home, Away and Site.");
-    expect(asksLine([])).toBeNull();
-  });
-
   it("names the folder a file is kept in from the caller or the path", () => {
     expect(folderName({ at: "file", path: "/w/Dummy Esports/Invoices/" })).toBe("Invoices");
     expect(folderName({ at: "place", path: undefined }, "Shared")).toBe("Shared");

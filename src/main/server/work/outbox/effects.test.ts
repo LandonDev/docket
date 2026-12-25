@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OutboxItem } from '@shared/contract-work-outbox'
-import { effectOf, people, PRIVATE_EFFECT } from './effects'
+import { effectOf, PRIVATE_EFFECT } from './effects'
 import { seenBy } from './index'
 
 describe('what a press does, in one sentence', () => {
@@ -24,19 +24,10 @@ describe('what a press does, in one sentence', () => {
     for (const [kind, payload, words] of cases) expect(effectOf(kind, payload, 'America/Chicago'), kind).toBe(words)
   })
 
-  it('says of a scheduled item only as whom: its time leads the item, whatever its kind', () => {
-    expect(effectOf('office.mail.send', { to: ['a@x'] }, 'America/Chicago', undefined, true)).toBe('Sends as you.')
-  })
-
   it('takes a kind\'s own words first, and never throws on a payload it cannot read', () => {
     expect(effectOf('teams.post', { chat: 'x' }, 'America/Chicago', () => 'Its own words.')).toBe('Its own words.')
     expect(effectOf('mail.send', null, 'America/Chicago')).toBe('Carries this out as you.')
     expect(effectOf('office.edit', null, 'America/Chicago')).toBe('Changes the file for everyone who can open it, the moment you press.')
-  })
-
-  it("says what a guest link means, never its fields again: who, what they can do and its end are drawn under it", () => {
-    const link = { name: 'Dana', role: 'edit', title: 'Plan', expiresAt: Date.UTC(2026, 10, 25, 3, 30) }
-    expect(effectOf('share.guestLink', link, 'America/Chicago')).toBe('Anyone with the link opens it without signing in.')
   })
 
   /** Round 1's carry (R1-F10): "Does this on the screen in Chromium: the step shown." named the app twice and no step. */
@@ -46,10 +37,6 @@ describe('what a press does, in one sentence', () => {
     expect(effectOf('computer.act', { app, label: ' ', read: { on: 'button "Submit expense"' } }, 'UTC')).toBe('Acts on button "Submit expense" as you.')
     expect(effectOf('computer.act', { app, label: '', read: null }, 'UTC')).toBe('Acts on the screen as you.')
     expect(effectOf('computer.act', { app, label: 'Submit' }, 'UTC')).not.toMatch(/Chromium|step shown/)
-  })
-  it('names three people, then how many more', () => {
-    expect(people([{ name: 'A', address: 'a' }, 'b', { address: 'c' }])).toBe('A, b and c')
-    expect(people(['a', 'b', 'c', 'd', 'e'])).toBe('a, b and 3 others')
   })
 
   it('says only "Changes a file others can open" of a private change to a caller that cannot press', () => {

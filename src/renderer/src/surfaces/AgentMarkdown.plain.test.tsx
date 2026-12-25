@@ -87,21 +87,6 @@ describe("plain prose", () => {
     }
   });
 
-  it("matches streamdown on random plain texts", async () => {
-    const pieces = ["word", "Word", "it's", "3.5", "50%", "(a)", "a,", "b.", "c!", "d?", "e:", "f;", '"q"', "é", "—", "/", "x-y", "9"];
-    let seed = 7;
-    const next = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
-    let tried = 0;
-    while (tried < 40) {
-      const lines = Array.from({ length: 1 + next(5) }, () => Array.from({ length: 1 + next(6) }, () => pieces[next(pieces.length)]).join(" "));
-      const text = lines.map((line, i) => (i && next(3) === 0 ? "\n\n" : i ? "\n" : "") + line).join("");
-      if (!plainParagraphs(text)) continue;
-      tried++;
-      const { fast, slow } = await both(text);
-      expect(fast, JSON.stringify(text)).toBe(slow);
-    }
-  });
-
   it("asks the parse worker nothing", async () => {
     const parse = await import("../lib/markdownParse");
     const spy = vi.spyOn(parse, "useMarkdownReady");

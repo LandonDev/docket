@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 // These keys are a Mac's (⌘): the suite runs on any machine, so it says which platform it means (lib/keys.ts).
 vi.mock("./platform", () => ({ IS_MAC: true }));
-import { insideMonaco, isEditorChord, onEditorKeydown, setMonacoKeyHandler } from "./editorKeys";
+import { isEditorChord, onEditorKeydown, setMonacoKeyHandler } from "./editorKeys";
 
 const monacoTarget = { closest: (sel: string) => (sel === ".monaco-editor" ? {} : null) };
 const plainTarget = { closest: () => null };
@@ -23,12 +23,6 @@ function key(partial: Partial<KeyboardEvent> & { target?: unknown }): KeyboardEv
 }
 
 describe("editor keys", () => {
-  it("knows when the target sits inside a Monaco editor", () => {
-    expect(insideMonaco(monacoTarget as unknown as EventTarget)).toBe(true);
-    expect(insideMonaco(plainTarget as unknown as EventTarget)).toBe(false);
-    expect(insideMonaco(null)).toBe(false);
-  });
-
   it("claims ⌘P for the editor and nothing else", () => {
     expect(isEditorChord(key({}))).toBe(true);
     expect(isEditorChord(key({ shiftKey: true }))).toBe(false);

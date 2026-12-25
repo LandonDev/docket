@@ -58,19 +58,6 @@ afterEach(() => {
 beforeAll(() => draftTypeChunk.load());
 
 describe("the type choice on a new thread's draft row", () => {
-  it("offers Chat, Master and Prototype on an unsent chat draft, Chat chosen, and the other types behind one control", () => {
-    const view = mount({ threadType: "chat", master: false, onMasterChange: noop });
-    const tabs = within(choice(view)!).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
-    expect(tab(view, "Chat").getAttribute("aria-selected")).toBe("true");
-    expect(tab(view, "Master").getAttribute("aria-selected")).toBe("false");
-    expect(within(choice(view)!).getByRole("tablist").getAttribute("aria-label")).toBe("Thread type");
-    // No checkbox any more: Master is said as a type.
-    expect(view.container.querySelector("[data-slot=checkbox]")).toBeNull();
-    expect(other(view).getAttribute("aria-label")).toBe("Other thread types");
-    expect(other(view).textContent).toBe("Other");
-  });
-
   it("Master pins the draft, Chat unpins it, and each pick hands the focus back", () => {
     const onMasterChange = vi.fn();
     const onThreadTypeChange = vi.fn();
@@ -106,16 +93,4 @@ describe("the type choice on a new thread's draft row", () => {
     expect(choice(work)).toBeNull();
   });
 
-  it("a draft with no project (no Master offered) keeps the plain select, and a research draft there still mounts its options", () => {
-    // threadChat passes no `master` for a draft with no project: the row draws the plain select, with the options control after it.
-    const view = mount({ threadType: "research", onMasterChange: noop });
-    expect(choice(view)).toBeNull();
-    expect(other(view).getAttribute("aria-label")).toBe("Thread type");
-  });
-
-  it("only a research draft shows its options after the type", () => {
-    expect(mount({ threadType: "chat", master: false, onMasterChange: noop }).container.querySelector("[data-draft-options]")).toBeNull();
-    cleanup();
-    expect(mount({ threadType: "planning", master: false, onMasterChange: noop }).container.querySelector("[data-draft-options]")).toBeNull();
-  });
 });

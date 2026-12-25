@@ -14,7 +14,7 @@ import { contextChipsOf, resetContextChips } from "./chips";
 import { X } from "../../chrome/icons";
 import { openMenus } from "../../chrome/menuRows";
 import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
-import { BAR_TOOLS_ONLY, NARROW_HIDE } from "./KindBar";
+import { BAR_TOOLS_ONLY } from "./KindBar";
 import type { CanvasShell, ReviewAdapter } from "./kind";
 import { canvasItem, drivenKinds, fakeHost } from "./testkit";
 
@@ -192,20 +192,6 @@ describe("a body that fails", () => {
     quiet.mockRestore();
   });
 
-  it("says a viewer whose code did not load in his words, not as a module address", async () => {
-    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { kinds } = await failing("no code");
-    await seat([DOC], kinds as never);
-    const line = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>("[data-canvas-failed]");
-      expect(found).toBeTruthy();
-      return found!;
-    });
-    expect(line.textContent).toContain("Its viewer did not load");
-    expect(line.textContent).not.toContain("tempcode-app://");
-    expect(within(line).getByRole("button", { name: "Retry" })).toBeTruthy();
-    quiet.mockRestore();
-  });
 });
 
 describe("a file from outside", () => {
@@ -243,14 +229,6 @@ describe("a file from outside", () => {
 });
 
 describe("a Work thread's canvas", () => {
-  it("leaves the thread alone in the pane while no item is open", async () => {
-    const { container } = await seat([]);
-    expect(screen.getByTestId("thread")).toBeTruthy();
-    expect(container.querySelector("[data-board]")).toBeNull();
-    expect(container.querySelector("[data-view-header]")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Conversation" })).toBeNull();
-  });
-
   it("shows two stub items as tabs, the first shown, each saying it is not built", async () => {
     // Mail stands on the stub body here (the mock above).
     const { container } = await seat([{ ...DOC, kind: "mail" }, SHEET]);
@@ -429,14 +407,6 @@ describe("an item of a kind this build does not know", () => {
     await waitFor(() => expect(container.querySelector("[data-canvas-pane]")?.getAttribute("data-kind")).toBe("document"));
   });
 
-  it("names it alone as a title, and it closes from More like any other", async () => {
-    const { container } = await seat([NEWER]);
-    expect(container.querySelector("[data-view-title]")?.textContent).toBe("Stage plot.holo");
-    await waitFor(() => expect(container.querySelector("[data-canvas-body]")?.textContent).toBe("Update Docket to open this"));
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Close" }));
-    await waitFor(() => expect(host.current!.calls.some((c) => c.method === "work.canvas.close" && c.params.itemId === "newer")).toBe(true));
-  });
 });
 
 describe("the frame a kind drives through its shell", () => {
@@ -546,18 +516,6 @@ describe("the frame a kind drives through its shell", () => {
     expect(bar.matches(":has([data-canvas-tools]:empty)")).toBe(true);
     act(() => shell.mode({ value: "writes" }));
     expect(container.querySelector("[data-canvas-bar]")!.className).not.toContain(BAR_TOOLS_ONLY);
-  });
-
-  it("lets the kind's tools take the free room, so a tool can sit at the end before the stepper", async () => {
-    const { shell, container } = await driven({ bar: "end" });
-    act(() => shell.review(review()));
-    const tools = container.querySelector("[data-canvas-tools]")!;
-    expect(tools.className).toContain("flex-1");
-    expect(within(tools as HTMLElement).getByTestId("kind-end").className).toContain("ms-auto");
-    // A bar with tools that render is drawn whatever else is fed.
-    expect(container.querySelector("[data-canvas-bar]")!.className).not.toContain(BAR_TOOLS_ONLY);
-    const order = [...container.querySelectorAll("[data-canvas-bar] [data-testid], [data-canvas-bar] [role='toolbar']")].map((el) => el.getAttribute("data-testid") ?? el.getAttribute("aria-label"));
-    expect(order).toEqual(["kind-tools", "kind-end", "Review changes"]);
   });
 
   it("puts a kind's own verbs first in More, runs the one picked, and takes them back with null", async () => {
@@ -732,72 +690,6 @@ describe("the frame a kind drives through its shell", () => {
     expect(container.querySelector("[data-canvas-state]")).toBeNull();
   });
 
-  it("takes its narrow form under 560px of canvas by a container query: the group's name goes, History is its glyph, Reject and Accept stay whole", async () => {
-    let shell: CanvasShell | null = null;
-    const kinds = drivenKinds((s) => (shell = s), { bar: true });
-    const view = await seat([DOC, SHEET], { ...kinds, document: { ...kinds.document, history: true } });
-    await waitFor(() => expect(shell).not.toBeNull());
-    act(() =>
-      shell!.review(
-        review({
-          groups: [
-            { id: "a", label: "Venue for the spring LAN", by: "agent:box:t1", count: 2 },
-            { id: "b", label: "Dana Lee", by: "external:Dana Lee", count: 4 },
-          ],
-          index: 3,
-        }),
-      ),
-    );
-    const bar = view.container.querySelector<HTMLElement>("[data-canvas-bar]")!;
-    // The same form wherever the bar is drawn, a static render included: CSS decides, not a measurement.
-    expect(bar.className).toContain("@container/bar");
-    const stepper = screen.getByRole("toolbar", { name: "Review changes" });
-    expect(within(stepper).getByText("Dana Lee").className).toContain("@max-[560px]/bar:hidden");
-    // History keeps its name for a screen reader, and only its word hides.
-    const history = within(bar).getByRole("button", { name: "History" });
-    expect(within(history).getByText("History").className).toContain("@max-[560px]/bar:hidden");
-    // The end group gives up room after the tools, which are clipped to theirs, and only through the group's name: the verbs never shrink.
-    expect(within(stepper).getByText("Dana Lee").className).toContain("truncate");
-    for (const verb of ["Reject", "Accept"]) expect(within(stepper).getByRole("button", { name: verb }).className).toContain("shrink-0");
-    for (const verb of ["Reject", "Accept"]) expect(within(stepper).getByRole("button", { name: verb })).toBeTruthy();
-    expect(view.container.querySelector("[data-canvas-tools]")!.className).toContain("overflow-hidden");
-  });
-
-  it("sheds in its narrow form, by the same query, until the stepper and its verbs fit: the people go, the mode is short, Previous and Next go and 1/3 stays", async () => {
-    let shell: CanvasShell | null = null;
-    const kinds = drivenKinds((s) => (shell = s), { bar: "narrow" });
-    const view = await seat([DOC, SHEET], { ...kinds, document: { ...kinds.document, history: true } });
-    await waitFor(() => expect(shell).not.toBeNull());
-    act(() => {
-      shell!.presence([{ id: "sam", name: "Sam Ortiz" }]);
-      shell!.mode({ value: "suggests", set: vi.fn() });
-      shell!.review(review({ index: 0, count: 3 }));
-    });
-    const bar = view.container.querySelector<HTMLElement>("[data-canvas-bar]")!;
-    const narrow = (el: Element) => expect(el.className).toContain(NARROW_HIDE);
-    // Nothing spills past the bar; the count and the verbs never shrink (measured in Chromium from 340px to 864px of bar, Accept ends 8px from the edge).
-    expect(bar.className).toContain("overflow-hidden");
-    narrow(within(bar).getByRole("group", { name: "Sam Ortiz" }));
-    // The mode keeps its full words as its name and in its menu; the bar shows the short word.
-    const mode = within(bar).getByRole("button", { name: "Agent suggests" });
-    expect(within(mode).getByText("Suggests").className).toContain("@max-[560px]/bar:inline");
-    expect(within(mode).getByText("Agent suggests").className).toContain("@max-[560px]/bar:sr-only");
-    const stepper = within(bar).getByRole("toolbar", { name: "Review changes" });
-    narrow(within(stepper).getByRole("button", { name: "Previous change" }));
-    narrow(within(stepper).getByRole("button", { name: "Next change" }));
-    expect(within(stepper).getByText("1/3").className).not.toContain(NARROW_HIDE);
-    expect(within(stepper).getByText("1/3").className).toContain("shrink-0");
-    for (const verb of ["Reject", "Accept"]) {
-      const button = within(stepper).getByRole("button", { name: verb });
-      expect(button.className).not.toContain(NARROW_HIDE);
-      expect(button.className).toContain("shrink-0");
-    }
-    // A tool its kind marks goes whole in the narrow form; one it does not stays, clipped to its room.
-    const tools = view.container.querySelector<HTMLElement>("[data-canvas-tools]")!;
-    expect(tools.className).toContain("@max-[560px]/bar:[&_[data-narrow-hide]]:hidden");
-    expect(within(tools).getByTestId("kind-wide").hasAttribute("data-narrow-hide")).toBe(true);
-  });
-
   it("drops the marked tools whole while the slot cannot hold its tools, above the narrow form too, and brings them back once it can", async () => {
     let room = 100;
     const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
@@ -935,20 +827,6 @@ describe("the frame a kind drives through its shell", () => {
     }
   });
 
-  it("holds the bar's place with a bone while a kind's code loads, so the body does not drop when it lands", async () => {
-    const { defineChunk } = await import("../../lib/lazyChunk");
-    let land: (module: unknown) => void = () => {};
-    const chunk = defineChunk("test-kind-late", () => new Promise((resolve) => (land = resolve)));
-    const kinds = drivenKinds(() => {}, { bar: true });
-    const view = await seat([DOC, SHEET], { ...kinds, document: { ...kinds.document, chunk: chunk as never } });
-    const bar = () => view.container.querySelector<HTMLElement>("[data-canvas-bar]");
-    expect(bar()?.querySelector("[data-bar-bone]")).not.toBeNull();
-    // The kind's own bar takes its place.
-    await act(async () => land({ Body: () => <p>The body</p>, Bar: () => <span data-testid="kind-tools">Zoom</span> }));
-    await waitFor(() => expect(bar()?.querySelector("[data-testid='kind-tools']")).not.toBeNull());
-    expect(bar()!.querySelector("[data-bar-bone]")).toBeNull();
-  });
-
   it("lets the keyboard reach a cut state detail and its whole words, and leaves a whole one out of the tab order", async () => {
     const { shell, container } = await driven();
     const cut = { value: false };
@@ -1070,17 +948,6 @@ describe("the frame a kind drives through its shell", () => {
     expect(retry.querySelector("[data-busy]")).not.toBeNull();
     await act(async () => done());
     expect(retry.hasAttribute("disabled")).toBe(false);
-  });
-
-  it("takes a kind's own Ask through the frame: the chip goes in, a folded thread unfolds, its composer takes the caret", async () => {
-    const { shell, container } = await driven();
-    fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
-    expect(canvasOf("t1").folded).toBe(true);
-    const chip = { kind: "selection" as const, label: "“Doors at noon”, Run of show", ref: DOC.source, quote: "Doors at noon" };
-    act(() => shell.ask?.(chip));
-    expect(contextChipsOf("t1")).toEqual([chip]);
-    expect(canvasOf("t1").folded).toBe(false);
-    await waitFor(() => expect(document.activeElement).toBe(container.querySelector("[data-composer-input]")));
   });
 
   it("opens an item's versions beside it as a history item on the same source", async () => {

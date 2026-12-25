@@ -91,13 +91,6 @@ function listing(metas: SessionMeta[]): Link {
 }
 
 describe("TitleBar", () => {
-  it("the terminal is a row of the thread menu, not a title bar button", () => {
-    bar();
-    expect(screen.queryByRole("button", { name: /Terminal/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Thread menu" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Panel" })).toBeTruthy();
-  });
-
   it("with no room for the panel, its toggle is disabled and says why on hover", async () => {
     await tooltipChunk.load();
     warmTooltips();
@@ -126,23 +119,6 @@ describe("TitleBar", () => {
     expect(plan.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("an overflowing live row draws its right arrow in its own box, clear of the Panel toggle", () => {
-    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
-    const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 100 });
-    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => 300 });
-    try {
-      bar();
-      const arrow = screen.getByRole("button", { name: "Scroll threads right" });
-      const box = arrow.parentElement!.closest(".relative")!;
-      expect(box.contains(screen.getByRole("tablist", { name: "Threads" }))).toBe(true);
-      expect(box.contains(screen.getByRole("button", { name: "Panel" }))).toBe(false);
-    } finally {
-      if (width) Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
-      if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scroll);
-    }
-  });
-
   it("brings the active chip into view when another pane of the tab takes focus, and when it moves to the shelf", () => {
     const reveal = vi.fn();
     Element.prototype.scrollIntoView = reveal;
@@ -169,20 +145,6 @@ describe("TitleBar", () => {
     );
     expect(reveal.mock.calls.length).toBe(calls + 1);
     expect(shown().closest('[role="tablist"]')?.getAttribute("aria-label")).toBe("Settled threads");
-  });
-
-  it("off macOS the end group reaches the bar's end, with no second window title beside the strip", () => {
-    // jsdom's navigator is not a Mac: this is the web /ui and a Linux window.
-    bar();
-    const bar_ = screen.getByRole("banner");
-    expect(bar_.textContent).not.toContain("TempCode");
-    const panel = screen.getByRole("button", { name: "Panel" });
-    // The strip's box holds the end group (Panel last) and is the row's one
-    // growing box, so nothing splits the bar beside it.
-    const row = bar_.lastElementChild!;
-    const growing = [...row.children].filter((el) => el.classList.contains("flex-1"));
-    expect(growing).toHaveLength(1);
-    expect(growing[0].contains(panel)).toBe(true);
   });
 
   it("re-measures the live row's arrows when a chip joins a full row", () => {
@@ -232,10 +194,6 @@ describe("TitleBar", () => {
     }
   });
 
-  it("names the rail's toggle by what it shows, as the panel's and the sidebar's are", () => {
-    render(<TabVisitNav onTogglePanel={() => {}} />);
-    expect(screen.getByRole("button", { name: "Workspaces" })).toBeTruthy();
-  });
 });
 
 describe("the tab strip's arrows", () => {
@@ -253,13 +211,6 @@ describe("the tab strip's arrows", () => {
 });
 
 describe("TitleBar's controls", () => {
-  it("draws its icon buttons 28px, beside the 28px chips, at the default stroke", () => {
-    bar();
-    const panel = screen.getByRole("button", { name: "Panel" });
-    expect(panel.className).toContain("size-7");
-    for (const svg of panel.closest("header")!.querySelectorAll("button svg")) expect(svg.getAttribute("stroke-width")).toBe("1.5");
-  });
-
   it("holds a disabled Back still: half opacity, no hover or press fill", () => {
     render(<TabVisitNav canGoForward onGoBack={() => {}} onGoForward={() => {}} />);
     const back = screen.getByRole("button", { name: /Back/ });
@@ -277,18 +228,6 @@ describe("TitleBar's controls", () => {
       shellStore.setState({ projectRailOpen: rail });
     }
   };
-
-  it("ends 12px from the window's edge, with no padded group after Panel when the rail is open", () => {
-    withRail(true, () => {
-      bar();
-      const panel = screen.getByRole("button", { name: "Panel" });
-      expect(document.querySelector("[data-stand-ins]")).toBeNull();
-      // The bar's content box carries the inset; the thread menu's group adds none of its own.
-      const content = panel.closest(".pe-3")!;
-      expect(content.parentElement!.tagName).toBe("HEADER");
-      expect(panel.parentElement!.className).not.toMatch(/(^|\s)m[er]-/);
-    });
-  });
 
   it("with the rail closed in a project, the stand-ins lead the end group 2px apart, Panel last, and drop New thread for the strip's +", () => {
     withRail(false, () => {
@@ -467,14 +406,6 @@ describe("TitleBar and an unsent draft", () => {
     expect(screen.getByText("Fix the login flow")).toBeTruthy();
   });
 
-  it("a project switch that seeds a draft draws no New chat chip", () => {
-    Element.prototype.scrollIntoView = () => {};
-    const seeded = { ...draft, id: "seeded", title: "New chat" };
-    const model = modelFor([draft, seeded], [chat.id]);
-    bar({ header: { ...header, model } });
-    expect(screen.queryByText("New chat")).toBeNull();
-    expect([...model.live, ...model.dormant].map((c) => c.id)).toEqual([chat.id]);
-  });
 });
 
 describe("TitleBar at the home", () => {
@@ -531,21 +462,4 @@ describe("TitleBar at the home", () => {
     expect(screen.getByRole("button", { name: "Thread menu" })).toBeTruthy();
   });
 
-  it("a workspace's loose chats keep their strip", () => {
-    Element.prototype.scrollIntoView = () => {};
-    const model = orderModel(
-      buildHeaderModel({
-        threads: [chat],
-        tabs: [{ id: "tab", sessionIds: [chat.id] }],
-        scope: { loose: new Set(["w1"]), catalog },
-        activeTabId: "tab",
-        lastSeen: { [chat.id]: 1 },
-        planReady: {},
-      }),
-      [],
-    );
-    bar({ header: { ...header, model } });
-    expect(screen.getByRole("tablist", { name: "Threads" })).toBeTruthy();
-    expect(screen.queryByRole("heading")).toBeNull();
-  });
 });

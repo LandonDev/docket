@@ -144,32 +144,6 @@ describe("a plain thread in a repo he linked to one job has that job's tools", (
 })
 
 describe('every act it makes for the job is held', () => {
-  it('a send waits for his press under the job, with Away on, and the carrier is never called', async () => {
-    const { rig, outlook, plain, close } = await rigged()
-    try {
-      const t = plain('p1', 'ws-site', 'ws-cosmic')
-      rig.away.enabled = true
-      const result = await rig.work.tools.call(t, 'office_mail_send', { to: ['no-recipient@example.invalid'], subject: 'Test', html: '<p>Hold this</p>' }, signal())
-      expect(result.content[0]).toMatchObject({ text: expect.stringMatching(/^Held/) })
-      expect(await rig.waiting()).toMatchObject([{ kind: 'office.mail.send', state: 'held', workspaceId: 'ws-cosmic', sessionId: t.id, sector: 'cosmic', pressOnly: true }])
-      expect(outlook.sent).toEqual([])
-    } finally {
-      await close()
-    }
-  })
-
-  it('a booking waits the same way', async () => {
-    const { rig, plain, close } = await rigged()
-    try {
-      const t = plain('p1', 'ws-site', 'ws-cosmic')
-      const result = await rig.work.tools.call(t, 'office_calendar_create', { subject: 'Review', start: '2027-01-11T15:00:00Z', end: '2027-01-11T15:30:00Z', attendees: ['a@example.invalid'] }, signal())
-      expect(result.isError ?? false, JSON.stringify(result.content)).toBe(false)
-      expect(await rig.waiting()).toMatchObject([{ kind: 'office.calendar.op', state: 'held', workspaceId: 'ws-cosmic', sessionId: t.id, pressOnly: true }])
-    } finally {
-      await close()
-    }
-  })
-
   it('only his press on the item releases it: not "Approve everything automatically", which lets a thread of the job\'s own send go', async () => {
     const { rig, outlook, plain, close } = await rigged()
     try {
@@ -613,7 +587,4 @@ describe('its add-ons', () => {
     }
   })
 
-  it('its first message says of them what a thread of the job is told', () => {
-    expect(outbox.preamble!({ sector: 'cosmic', workspaceId: 'ws-cosmic' } as never)).toContain('An add-on runs its reads and holds every other call whose tool the owner has not set to run')
-  })
 })

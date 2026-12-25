@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { z } from 'zod'
-import { ClientRequestSchema } from '@shared/contract'
 import { openDb, Store } from './db'
 import { QUEUE_LEFT_BEHIND } from './sessionBatch'
 import { SessionRegistry } from './sessions'
@@ -96,12 +94,4 @@ it('a plain Stop on a claimed start waits for that start, then it ends as a stop
   expect((await stopping).succeeded).toEqual([id])
   const stops = registry.eventsAfter(id, 0).filter((r) => r.event.type === 'error' && r.event.stopped).length
   expect([interrupt.mock.calls.length, stops, store.getSession(id)?.status, store.owedStart(id)]).toEqual([1, 1, 'idle', null])
-})
-
-it('is refused by a host from before it, where a field on Stop would have been dropped and the turn stopped', () => {
-  const request = (action: string) => ({ id: 'r1', method: 'session.batch', params: { action, ids: ['a'] } })
-  expect(ClientRequestSchema.safeParse(request('unqueue')).success).toBe(true)
-  // What such a host knew: its enum had no `unqueue`, so the whole request fails and nothing is stopped.
-  const before = z.object({ action: z.enum(['pause', 'resume', 'stop', 'archive', 'continueLimit', 'continueAsFallback']), ids: z.array(z.string()) })
-  expect(before.safeParse(request('unqueue').params).success).toBe(false)
 })

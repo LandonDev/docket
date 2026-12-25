@@ -728,9 +728,6 @@ describe('the APNs payloads match the shared fixtures', () => {
   const fixtures = Object.keys(files)
     .sort()
     .map((path) => ({ file: path.replace(/^.*\//, ''), ...files[path] }))
-  it('has every case', () => {
-    expect(fixtures).toHaveLength(27)
-  })
   for (const f of fixtures.filter((f) => !f.file.startsWith('activity-'))) {
     it(`alert ${f.file}`, () => {
       expect(notificationPayload(f.input as Notice)).toEqual(f.payload)

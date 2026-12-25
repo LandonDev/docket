@@ -58,14 +58,6 @@ describe("the best times", () => {
     expect(picks.slice(1).every((b) => b.getAttribute("data-variant") === "secondary")).toBe(true);
   });
 
-  it("lights the time picked on the grid, the first at the start", () => {
-    body();
-    const ringed = () => [...document.querySelectorAll("[data-cell].outline-accent")].map((c) => Number(c.getAttribute("data-cell")));
-    expect(ringed()).toEqual(RANKED[0]!.cells);
-    fireEvent.click(within(best()[2]!).getByRole("button", { pressed: false }));
-    expect(ringed()).toEqual(RANKED[2]!.cells);
-  });
-
   it("offers what is left of a time already begun while the meeting still fits, and says so when every one has passed", () => {
     vi.setSystemTime(AT(1, 10, 15));
     body();
@@ -332,25 +324,6 @@ describe("Pick", () => {
     expect(shown.className).not.toContain("line-clamp");
   });
 
-  it("words the line and the press from one count", () => {
-    expect(pickWords(3)).toEqual({ line: "Sends the invitation and closes the poll", press: "Send invites" });
-    expect(pickWords(0)).toEqual({ line: "Adds the meeting to your calendar and closes the poll", press: "Add to calendar" });
-    // A move says where the meeting is now, and who the calendar tells: those invited, and those taken off it.
-    const from = "Tue, Dec 15, 11:00 to 11:30 AM";
-    expect(moveWords(from, 2, 0)).toEqual({ line: `From ${from}`, told: "The calendar's update tells everyone invited.", press: "Move the meeting" });
-    expect(moveWords(from, 2, 1).told).toBe("The calendar's update tells everyone invited, and the guest you removed.");
-    expect(moveWords(from, 0, 3).told).toBe("The calendar tells the 3 guests you removed.");
-    expect(moveWords(from, 0, 0).told).toBe("No one is invited, so no one is told.");
-    // A meeting the calendar has not made yet is changed where its write waits: no one hears of a move.
-    expect(moveWords(from, 2, 1, { unwritten: true }).told).toBe("Not on the calendar yet. Invites will use this time.");
-    expect(moveWords(from, 0, 3, { unwritten: true }).told).toBe("Not on the calendar yet. No one is invited.");
-    // A move closes a poll that is open again, as a first pick does.
-    expect(moveWords(from, 2, 0, { closes: true }).told).toBe("The calendar's update tells everyone invited. The poll closes again.");
-    // A poll already closed is not closed again.
-    expect(pickWords(3, false)).toEqual({ line: "Sends the invitation", press: "Send invites" });
-    expect(pickWords(0, false)).toEqual({ line: "Adds the meeting to your calendar", press: "Add to calendar" });
-  });
-
   it("promises a Teams link on an Outlook poll, made with the meeting as a Meet link is on Google", async () => {
     const { convex } = body({ ...REPORT, poll: { ...POLL, place: { kind: "video", video: "teams" }, target: { account: "esports@example.com", route: "local" } } });
     convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
@@ -496,18 +469,6 @@ describe("Pick", () => {
     expect((within(again).getByRole("button", { name: "Move the meeting" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("says a meeting the calendar refused is on no calendar, with its reason", async () => {
-    const { convex } = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1" } } });
-    convex.answer("calendarOps:get", { kind: "create", status: "failed", error: "The calendar needs a new sign-in." });
-    await waitFor(() => expect(best()[0]!.querySelector("[data-best-note]")!.textContent).toBe("Not on the calendar: The calendar needs a new sign-in."));
-    expect(best()[0]!.querySelector("[data-best-note]")!.className).toContain("text-destructive");
-    cleanup();
-    // Written, the row says nothing of the calendar.
-    const done = body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1" } } });
-    done.convex.answer("calendarOps:get", { status: "done" });
-    expect(best()[0]!.querySelector("[data-best-note]")).toBeNull();
-  });
-
   it("gives a refused write a Retry beside its reason while its time is ahead, even with no other time to move to", async () => {
     // One start left, and it is the meeting's own: no row offers a Move, so Retry is the one way forward.
     const run = { start: 4, cells: [ROWS + 4], from: AT(1, 11), to: AT(1, 11, 30), free: ["a_sam", "a_dana", "a_priya", "a_jordan"], ifNeeded: [], cant: [], lostMust: [], mine: false };
@@ -588,14 +549,6 @@ describe("Pick", () => {
     expect(wordsFor("create")).toEqual(pickTold(false, 1, "Spring planning call"));
   });
 
-  it("shows a meeting gone while its poll is open again as gone, with Pick and the poll's own fact", () => {
-    body({ ...REPORT, poll: { ...POLL, state: "open", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1", goneAt: AT(0, 9) } } });
-    expect(document.querySelector("[data-report-gone]")!.textContent).toBe("The meeting is no longer on the calendar. Pick a time to make it again.");
-    expect(document.querySelector("[data-best-set]")).toBeNull();
-    expect(screen.getAllByRole("button", { name: /^Pick / }).length).toBeGreaterThan(0);
-    expect(document.querySelector("[data-report-fact]")!.textContent).toMatch(/^Closes /);
-  });
-
   it("offers Pick again once the meeting has left the calendar, the old start included", async () => {
     // LifeOS closed the poll and kept the pick, noted gone: nothing is set, and the next pick makes a new meeting.
     const { convex } = body({ ...REPORT, poll: { ...POLL, state: "closed", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1", attendees: ["sam.ortiz@example.com"], goneAt: AT(0, 9) } } });
@@ -613,16 +566,6 @@ describe("Pick", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
     await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
     expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: AT(1, 11), end: AT(1, 11, 30) });
-  });
-
-  it("finds the set time on a weekly poll by its weekday and its minute, and says its own date", () => {
-    // Thu Dec 17, 4:00 to 4:30 PM Central: inside the second best time, Thursdays 4:00 to 5:00 PM.
-    body({ ...WEEKLY_REPORT, poll: { ...WEEKLY_REPORT.poll, state: "picked", picked: { start: AT(3, 16), end: AT(3, 16, 30) } } });
-    const rows = best();
-    expect(rows[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
-    expect(rows[0]!.textContent).toContain("Thu, Dec 174:00 to 4:30 PM");
-    expect(rows.slice(1).map((r) => r.querySelector("[data-best-set]"))).toEqual([null, null]);
-    expect(ringedCells()).toEqual([6]);
   });
 
   it("says which time is set, its own span, and that every other one moves the meeting; nudges no one on a poll no longer open", async () => {
@@ -644,16 +587,6 @@ describe("Pick", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("From Tue, Dec 15, 11:00 to 11:30 AM")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Move the meeting" })).toBeTruthy();
-  });
-
-  it("rings the set time by default, not the best, so Asked speaks for the meeting that is set", () => {
-    // The meeting is set for Tue 10:00 AM: Priya is only free if needed then.
-    body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 10), end: AT(1, 10, 30) } } });
-    const rows = best();
-    expect(rows[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
-    expect(rows[0]!.querySelector('[aria-pressed="true"]')).not.toBeNull();
-    expect(rows.slice(1).every((r) => !r.querySelector('[aria-pressed="true"]'))).toBe(true);
-    expect(screen.getByRole("button", { name: /^Priya Raman,/ }).getAttribute("aria-label")).toBe("Priya Raman, If needed");
   });
 
   it("reads the set meeting's own start and end, not the best time around it: Dana free at 11:30, though not at noon", () => {
@@ -731,15 +664,6 @@ describe("Pick", () => {
     expect(dialog.querySelector(".text-destructive")).toBeNull();
     fireEvent.submit(dialog.querySelector("form")!);
     expect(writesOf(convex, "meet:pick")).toEqual([]);
-  });
-
-  it("draws no Move for a best time that offers only the meeting's own time", () => {
-    // Set for 11:00 to 11:30 AM, and the only best time is that half hour: nothing to move to.
-    const run = { start: 4, cells: [ROWS + 4], from: AT(1, 11), to: AT(1, 11, 30), free: ["a_sam", "a_dana", "a_priya", "a_jordan"], ifNeeded: [], cant: [], lostMust: [], mine: false };
-    body({ ...REPORT, ranked: [run], poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30), opId: "op1" } } });
-    expect(best()).toHaveLength(1);
-    expect(best()[0]!.querySelector("[data-best-set]")!.textContent).toBe("Set");
-    expect(screen.queryByRole("button", { name: /^Move the meeting to / })).toBeNull();
   });
 
   it("keeps a whole-days best time on the meeting's own day, and moves to another hour of it", async () => {

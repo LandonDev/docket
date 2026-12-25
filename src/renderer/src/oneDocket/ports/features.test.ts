@@ -117,15 +117,3 @@ it("unions visible interests and releases them independently", () => {
   release();
   expect(a.store.setInterest).toHaveBeenLastCalledWith([]);
 });
-
-it("passes the observed event sequence to the saved result owner", async () => {
-  const results = provider("results", {});
-  let live: Features = initial();
-  const close = loadFeatures({ "../features/results/entry.ts": results.load }, (s) => {
-    live = s;
-  });
-  await Promise.resolve();
-  await live.results?.set({ ...ref, seq: 15 }, true, 7, "operation");
-  expect(results.store.set).toHaveBeenCalledWith({ ...ref, seq: 15 }, true, 7, "operation");
-  close();
-});

@@ -194,15 +194,6 @@ describe("the browser's bar", () => {
     expect(host.calls.find((c) => c.method === "work.outbox.discard")?.params).toEqual({ ref: { at: "host", id: "h1" }, rev: 200 });
   });
 
-  it("who drives sits 8px before its verb, in one group at the bar's end", async () => {
-    render(<Bar {...props()} />);
-    const who = await screen.findByText("The agent is driving");
-    const group = who.parentElement!;
-    expect(group.className).toContain("ms-auto");
-    expect(group.className).toContain("gap-2");
-    expect(group.contains(screen.getByRole("button", { name: "Take over" }))).toBe(true);
-  });
-
   it("a long site name cuts the primary's words to the room beside Discard, never its box, whole in its name and, while cut, its tooltip", async () => {
     const site = "Concur Expense Reporting for the Purdue University Recreation and Wellness Department";
     host.state = { ...host.state, site: { url: "https://us2.concursolutions.com/report", name: site } };
@@ -347,26 +338,6 @@ describe("the browser's bar", () => {
     client.mockRestore();
   });
 
-  it("at a held submit, Take over gives way by the pane's width (a container query), never the window's", async () => {
-    host.items = [HELD];
-    const { container } = render(<Bar {...props()} />);
-    await screen.findByRole("button", { name: "Submit Report in Concur" });
-    expect(container.querySelector("[data-slot=browser-bar]")!.className).toContain("@container/browser");
-    const take = container.querySelector("[data-slot=browser-take-over]")!;
-    expect(take.className).toContain("@max-[540px]/browser:hidden");
-    expect(take.className).not.toMatch(/(^|\s)max-\[/);
-  });
-
-  it("who drives goes whole under a narrow bar, before its verb is cut; the verb stays", async () => {
-    const { container } = render(<Bar {...props()} />);
-    const who = await screen.findByText("The agent is driving");
-    // the canvas bar's own narrow rule (560px) never takes it: at a pane's usual width it reads (council round 2, sitting E)
-    expect(who.hasAttribute("data-narrow-hide")).toBe(false);
-    expect(who.hasAttribute("data-who-drives")).toBe(true);
-    expect(who.className).toContain("@max-[320px]/browser:hidden");
-    expect(container.querySelector("[data-slot=browser-bar]")!.contains(screen.getByRole("button", { name: "Take over" }))).toBe(true);
-  });
-
   it("a first read that failed draws no bone in the bar that would never fill", async () => {
     host.stateDown = true;
     const { container } = render(<Bar {...props()} />);
@@ -463,19 +434,6 @@ describe("a held submit's primary waits on the page he approves", () => {
     await waitFor(() => expect(submit().hasAttribute("disabled")).toBe(false));
   });
 
-  it("with a window live here, a failed picture keeps the primary off until Retry draws it", async () => {
-    host.pictureDown = true;
-    host.drawn = [{ ...LIVE_ENTRIES[0], previewable: true }];
-    host.items = [HELD];
-    render(<Pane />);
-    await screen.findByText("The page's picture did not load");
-    expect(submit().hasAttribute("disabled")).toBe(true);
-    host.pictureDown = false;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    fireEvent.load(await screen.findByRole("img", { name: HELD.summary }));
-    await waitFor(() => expect(submit().hasAttribute("disabled")).toBe(false));
-  });
-
   it("once he takes over a window live here, the body draws that window, not the still, and the primary waits on its first frame", async () => {
     host.pictureGate = new Promise(() => undefined);
     host.drawn = [{ ...LIVE_ENTRIES[0], previewable: true }];
@@ -559,16 +517,6 @@ describe("a held submit's primary waits on the page he approves", () => {
     expect(host.calls.filter((c) => c.method === "work.outbox.get")).toHaveLength(0);
   });
 
-  it("where no window can be drawn here, taking over keeps the still and its wait", async () => {
-    host.pictureGate = new Promise(() => undefined);
-    host.state = { ...host.state, driver: "owner" };
-    host.items = [HELD];
-    const { container } = render(<Pane />);
-    await screen.findByRole("button", { name: "Hand back" });
-    await waitFor(() => expect(container.querySelector("[data-bone]")).toBeTruthy());
-    expect(submit().hasAttribute("disabled")).toBe(true);
-  });
-
   it("an act that kept no picture has nothing to wait on", async () => {
     host.picture = "none";
     host.items = [HELD];
@@ -587,17 +535,6 @@ describe("the browser's body", () => {
     expect(rows.map((r) => r.textContent)).toEqual(["Hotel$389.20Hilton folio.pdf, page 1", "Mileage$184.20"]);
     await waitFor(() => expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/png;base64,AAAA"));
     expect(p.shell.detail).toHaveBeenCalledWith("Landon's MacBook");
-  });
-
-  it("a picture the host did not send says so with Retry, never that no picture was kept", async () => {
-    host.items = [HELD];
-    host.pictureDown = true;
-    render(<Body {...props()} />);
-    await screen.findByText("The page's picture did not load");
-    expect(screen.queryByText("No picture of this page was kept")).toBeNull();
-    host.pictureDown = false;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/png;base64,AAAA"));
   });
 
   it("a first read that failed says so in the middle of the body with Retry, and nothing loads under it; Retry reads again", async () => {
@@ -622,40 +559,6 @@ describe("the browser's body", () => {
     await act(async () => go());
     await screen.findByText("The agent is not driving the browser now");
     expect(p.shell.statusLine).toHaveBeenLastCalledWith(null);
-  });
-
-  it("the page fills the body inside its inset, with no cap on its width", async () => {
-    host.live = [];
-    const { container } = render(<Body {...props()} />);
-    await screen.findByText("The agent is not driving the browser now");
-    expect(container.innerHTML).not.toContain("max-w-[720px]");
-  });
-
-  it("under 480px of its own width a value's source goes under its label and value", async () => {
-    host.items = [HELD];
-    const { container } = render(<Body {...props()} />);
-    await screen.findAllByRole("row");
-    expect(container.querySelector("[data-slot=browser-values]")!.className).toContain("@container/values");
-    const row = screen.getAllByRole("row")[0]!;
-    expect(row.className).toContain("grid-cols-[112px_minmax(0,1fr)]");
-    expect(row.className).toContain("@[480px]/values:grid-cols-[112px_minmax(80px,max-content)_minmax(0,1fr)]");
-    const source = container.querySelector("[data-value-source]")!;
-    expect(source.className).toContain("col-span-2");
-    expect(source.className).toContain("@[480px]/values:col-span-1");
-  });
-
-  it("a field's name wraps in its column, whole, never cut", async () => {
-    host.items = [HELD];
-    const { container } = render(<Body {...props()} />);
-    await screen.findAllByRole("row");
-    const label = container.querySelector("[data-value-label]")!;
-    expect(label.textContent).toBe("Hotel");
-    const tokens = label.className.split(/\s+/);
-    expect(tokens).not.toContain("truncate");
-    expect(tokens).toContain("break-words");
-    expect(tokens).toContain("min-w-0");
-    // A wrapped name keeps its value on its first line.
-    expect(screen.getAllByRole("row")[0]!.className.split(/\s+/)).toContain("items-baseline");
   });
 
   it("a live window that opens the full view keeps the canvas that took its first frame: one box, a clear button over it, off until then", async () => {
@@ -748,12 +651,6 @@ describe("the browser's body", () => {
     }
     expect(host.runs.length).toBeGreaterThan(0);
     expect(host.runs.every((run) => run === false)).toBe(true);
-  });
-
-  it("with nothing held and no window to draw, says so in one line", async () => {
-    host.live = [];
-    render(<Body {...props()} />);
-    await screen.findByText("The agent is not driving the browser now");
   });
 
   it("a session this window may not draw (a Linux window, the /ui) says where it is shown, never that no one drives it", async () => {

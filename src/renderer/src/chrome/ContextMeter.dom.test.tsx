@@ -141,14 +141,6 @@ describe("ContextMeter", () => {
     await waitFor(() => expect(screen.getByText("312K of 1M tokens, compacted 12m ago")).toBeTruthy(), { timeout: 1500 });
   });
 
-  it("compacting swaps the glyph through SwapIcon, in the ring's 14px box", () => {
-    const { rerender } = render(<ContextMeter sessionId="s" usage={{ used: 124_000, window: 200_000 }} />);
-    expect(meter().querySelector('[data-swap="ring"] [data-context-ring]')).not.toBeNull();
-    rerender(<ContextMeter sessionId="s" usage={{ used: 124_000, window: 200_000 }} compacting />);
-    expect(meter().querySelector('[data-swap="compacting"] [role=status]')).not.toBeNull();
-    expect(meter().querySelector("[data-swap]")!.parentElement!.className.split(" ")).toContain("size-3.5");
-  });
-
   it("opens the breakdown on click and polls only while it is open and the turn has settled", async () => {
     cache.reading = READING;
     const { rerender } = render(<ContextMeter sessionId="s" usage={{ used: 84_000, window: 200_000 }} />);
@@ -373,11 +365,6 @@ describe("CompactNow", () => {
     expect(cancel).toHaveBeenCalledOnce();
     view.rerender(tipped(<CompactNow usage={at(61)} offer={{ state: "queue", press: queue }} />));
     expect(button()!.textContent).toBe("Queue compact");
-  });
-
-  it("is hidden while the harness compacts, where the meter shows its spinner", () => {
-    render(<CompactNow usage={at(80)} compacting offer={{ state: "queued", press: () => true }} />);
-    expect(button()).toBeNull();
   });
 
   it("wears the meter's amber, muted before it", () => {

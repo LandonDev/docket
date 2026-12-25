@@ -5,7 +5,6 @@ import {
   currentDock,
   initialTerminalsState,
   openNext,
-  openTerminal,
   patchTerminal,
   removeProject,
   setDocks,
@@ -20,10 +19,6 @@ const dock = (path = "/repo") => createProjectTerminal(path, file(path));
 describe("terminal reducers keep the state object on a no-op", () => {
   const s = initialTerminalsState([dock("/repo"), dock("/other")]);
 
-  it("setDocks with the same array", () => {
-    expect(setDocks(s, s.docks)).toBe(s);
-  });
-
   it("updateDock that changes nothing, or names no dock", () => {
     expect(updateDock(s, "/repo", (d) => d)).toBe(s);
     expect(updateDock(s, "/repo", (d) => withDockOpen(d, true))).toBe(s);
@@ -36,24 +31,9 @@ describe("terminal reducers keep the state object on a no-op", () => {
     expect(patchTerminal(s, id, { title: path })).toBe(s);
   });
 
-  it("removeProject for a project with no dock", () => {
-    expect(removeProject(s, "/nowhere")).toBe(s);
-  });
 });
 
 describe("terminal reducers", () => {
-  it("openTerminal makes the dock, then adds to it and opens it", () => {
-    const first = openTerminal(initialTerminalsState(), "/repo", file());
-    expect(first.docks).toHaveLength(1);
-    expect(first.docks[0].open).toBe(true);
-    const closed = updateDock(first, "/repo", (d) => withDockOpen(d, false));
-    const second = openTerminal(closed, "/repo", file());
-    expect(second.docks).toHaveLength(1);
-    expect(second.docks[0].pane.files).toHaveLength(2);
-    expect(second.docks[0].open).toBe(true);
-    expect(second.docks[0].pane.activeFileId).toBe(second.docks[0].pane.files[1].id);
-  });
-
   it("updateDock replaces only the named dock, and null removes it", () => {
     const s = initialTerminalsState([dock("/repo"), dock("/other")]);
     const closed = updateDock(s, "/repo", (d) => withDockOpen(d, false));

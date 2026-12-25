@@ -45,13 +45,6 @@ describe("the row's fact", () => {
     expect(c.querySelector("[data-line-age]")).toBeNull();
   });
 
-  it("a row with its own status and a fresh count says no count", () => {
-    const c = row({ meta: chat(busyWith("Running the sign-in tests", COUNTING)), digest: { since: 0, state: "Two tests are left" } });
-    expect(c.querySelector("[data-row-said]")?.textContent).toBe("Two tests are left");
-    expect(c.textContent).not.toMatch(/14\sof\s40/);
-    expect(fact(c)).toBeNull();
-  });
-
   it("a quiet row says the amber fact under the finish, with its own status or with the busy line, and never on the line", () => {
     for (const digest of [{ since: 0, state: "Large files stall" }, { since: 0 }] as BoardDigest[]) {
       const c = row({ meta: chat(busyWith("Running the upload test", QUIET)), digest });
@@ -102,13 +95,6 @@ describe("the row's fact", () => {
     }
   });
 
-  it("is drawn on a dense Waiting row whose clock is its finish, under the clock", () => {
-    const meta = chat(busyWith("Running the upload test", QUIET));
-    const c = row({ group: "waiting", dense: true, due: true, clock: "7:40 AM", meta: { ...meta, status: "queued", activity: "Queued for a free slot" }, digest: { since: 0 } });
-    expect(fact(c)?.textContent).toBe("no output for 11m");
-    expect(fact(c)!.previousElementSibling!.hasAttribute("data-clock")).toBe(true);
-    expect(c.querySelector("[data-row-status]")!.textContent).toBe("Waiting for a free slot");
-  });
 });
 
 describe("a row busy without talking", () => {

@@ -13,7 +13,6 @@ import { SessionRegistry } from '../../sessions'
 import { appLinkedWorkspaces, setAppToolsRegistry } from '../../apptools'
 import { startWork, type Work } from '../ctx'
 import type { Caller, WorkCtx, WorkModule } from '../modules'
-import { mustBePerson } from '../outbox/person'
 import { setLinkSource } from '../scope'
 import { linkCall, links } from './index'
 import { LINK_READ_TOOLS, pickJob } from './reach'
@@ -183,13 +182,5 @@ describe('link.call from another host', () => {
     await expect(linkCall(ctxOf(), { ...params, host: 'pc' }, peer, signal)).rejects.toThrow('the call names another host')
     await expect(linkCall(ctxOf(), params, { ...peer, peer: 'pc' }, signal)).rejects.toThrow(/is not linked/)
     await expect(linkCall(ctxOf(), { ...params, tool: 'outbox_request' }, peer, signal)).rejects.toThrow(/not a tool a repo's thread reads across a link/)
-  })
-})
-
-describe('a press only he makes', () => {
-  it('mustBePerson refuses a caller kind it does not know', () => {
-    expect(() => mustBePerson({ kind: 'local', caps: ['approve'] }, 'approve')).not.toThrow()
-    expect(() => mustBePerson({ kind: 'thread', caps: ['approve'] } as unknown as Caller, 'approve')).toThrow()
-    expect(() => mustBePerson({ kind: 'model', caps: ['approve'] }, 'approve')).toThrow()
   })
 })

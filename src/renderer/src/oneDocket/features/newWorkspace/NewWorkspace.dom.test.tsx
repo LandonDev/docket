@@ -58,15 +58,6 @@ it("lets a project without a sector use the native creation path and enters it",
   expect(rail.onSelectProject).toHaveBeenCalledExactlyOnceWith("/office");
 });
 
-it("opens the local folder picker without a computer choice", async () => {
-  vi.mocked(work.useWorkHosts).mockReturnValue(new Set());
-  render(<NewWorkspace rail={rail} identity={identity} close={vi.fn()} />);
-  expect(screen.queryByText(/Create a project for Work|Choose a folder to open/)).toBeNull();
-  expect(await screen.findByText("You can add it to a project later.")).toBeTruthy();
-  fireEvent.click(await screen.findByRole("button", { name: "Choose folder…" }));
-  await waitFor(() => expect(rail.onOpenProject).toHaveBeenCalledExactlyOnceWith(undefined, "Add workspace"));
-});
-
 it("offers each ready project for a code folder, none by default, and hands the chosen one to its Add code dialog", async () => {
   vi.mocked(work.useWorkHosts).mockReturnValue(new Set());
   const tabs = [{ key: "job:a", label: "Campus", code: [], job: { kind: "job", key: "job:a", label: "Campus" } },

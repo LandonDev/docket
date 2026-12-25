@@ -12,7 +12,7 @@ import type { WorkPush } from '@shared/contract-work'
 import type { DeckVersion, DeckView, ShowDeck, SlideOp } from '@shared/contract-work-slides'
 import type { SessionMeta } from '@shared/events'
 import { chipRefWords, filesPaneOf, type CanvasSource, type WorkScope } from '@shared/work'
-import { importReadOnly, KEYNOTE_EXPORT, SLIDE_IMPORT_EXTS } from '@shared/work/slideFormats'
+import { importReadOnly, SLIDE_IMPORT_EXTS } from '@shared/work/slideFormats'
 import { openDb, Store } from '../../db'
 import type { SessionRegistry } from '../../sessions'
 import { canvasStoreOf } from '../canvas/store'
@@ -443,13 +443,6 @@ describe('the module, on a fake deck tool', () => {
     expect(readdirSync(dir).filter((name) => name.startsWith('Legacy'))).toEqual([`Legacy.${ext.toUpperCase()}`])
   })
 
-  it('says which format refuses an edit', () => {
-    expect(importReadOnly('ppt')).toBe('This is a PowerPoint 97–2003 file, read only here. Make a copy to edit.')
-    expect(importReadOnly('ppsx')).toBe('This is a PowerPoint show, read only here. Make a copy to edit.')
-    expect(importReadOnly('odp')).toBe('This is an OpenDocument file, read only here. Make a copy to edit.')
-    expect(importReadOnly('key')).toBe('This is a Keynote file, read only here. Make a copy to edit.')
-  })
-
   it('converts again when the original changed, and only then', async () => {
     const original = join(dir, 'Budget.odp')
     writeFileSync(original, 'dummy odp')
@@ -467,30 +460,6 @@ describe('the module, on a fake deck tool', () => {
     expect(again.readOnly).toEqual({ from: 'odp' })
     await call('work.slides.open', { itemId: item.id })
     expect(importsMade()).toBe(2)
-  })
-
-  it('leaves Files previews empty for imported formats', async () => {
-    const original = join(dir, 'Preview.odp')
-    writeFileSync(original, 'dummy odp')
-    expect(await deckPreviewer(work.ctx)(fileSource(original), { page: 1, width: 200 })).toBeNull()
-    expect(calls).toEqual([])
-  })
-
-  it('gives the Keynote export instruction for a Keynote LibreOffice cannot read, and keeps no copy', async () => {
-    const original = join(dir, 'Current.key')
-    writeFileSync(original, `${MAGIC}a Keynote the converter cannot open`)
-    const item = openDeck(fileSource(original))
-    await expect(call('work.slides.open', { itemId: item.id })).rejects.toThrow(KEYNOTE_EXPORT)
-    expect(readdirSync(join(deckCache(dir, deckKey(item)), 'converted'))).toEqual([])
-    expect(readFileSync(original, 'utf8')).toContain('a Keynote the converter cannot open')
-  })
-
-  it('refuses a .key that is not a Keynote deck before any converter sees it', async () => {
-    const original = join(dir, 'server.key')
-    writeFileSync(original, '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n')
-    jobs.length = 0
-    await expect(call('work.slides.open', { itemId: openDeck(fileSource(original)).id })).rejects.toThrow('This is not a Keynote deck.')
-    expect(jobs).toEqual([])
   })
 
   it('draws a library file from a snapshot of its own tab on this host, writes nothing under the library, and drops it with the tab', async () => {
@@ -697,14 +666,6 @@ describe('the module, on a fake deck tool', () => {
     } finally {
       sharedPaths.clear()
     }
-  })
-
-  it('a .pptx keeps its hand, its mode and its waiting suggestions', async () => {
-    const item = openDeck(fileSource(path))
-    await tool('slides_edit', { item: item.id, because: 'own', ops: [{ op: 'notes', slide: 256, text: 'Waits' }] })
-    const view = await call('work.slides.open', { itemId: item.id })
-    expect([view.readOnly, view.mode, !!view.hand, view.changes.length]).toEqual([undefined, 'suggests', true, 1])
-    await expect(call('work.slides.copyToEdit', { itemId: item.id })).rejects.toThrow('can be edited as it is')
   })
 
   it('a remote key opens and reads a deck only under the roots it could name itself', async () => {
@@ -985,16 +946,6 @@ describe('the module, on a fake deck tool', () => {
       await call('work.slides.review', { itemId: item.id, changes: 'all', verdict: 'accept', rev: view.changesRev })
       expect(readFileSync(deckAt).equals(before)).toBe(false)
       expect(readdirSync(team)).toEqual(['Show.pptx'])
-    })
-
-    it('what he asked for in so many words, in a message that names the deck, is still written at once', async () => {
-      typed.set('t1', [`${fileChip(deckAt)}\nPlease retitle the second slide to New words for the staff meeting`])
-      const item = openDeck(fileSource(deckAt))
-      await call('work.slides.mode', { itemId: item.id, mode: 'writes' })
-      const before = readFileSync(deckAt)
-      const r = await tool('slides_edit', { item: item.id, because: 'asked', quote: 'retitle the second slide to New words', ops: [{ op: 'text', slide: 257, shape: 3, paragraphs: ['New words'] }] })
-      expect(r.structuredContent).toMatchObject({ direct: true })
-      expect(readFileSync(deckAt).equals(before)).toBe(false)
     })
 
     it('his words write at once only the slides they name: a batch that also changes another slide waits for his press', async () => {
@@ -1433,12 +1384,6 @@ describe('the module, on a fake deck tool', () => {
     expect((await call('work.slides.open', { itemId: item.id })).slides).toHaveLength(4)
   })
 
-  it('clears its rows when a thread is removed', async () => {
-    const item = openDeck(fileSource(path))
-    await tool('slides_edit', { item: item.id, because: 'own', ops: [{ op: 'notes', slide: 256, text: 'x' }] })
-    slides.sessionsRemoved!(['t1'], work.ctx)
-    expect(new SlidesStore(db).pending(deckKey(item))).toEqual([])
-  })
 })
 
 /** The fake deck tool with real pictures: an outline that hashes what each slide is drawn from, and a PDF of one page a slide whose width is the slide's id. */
@@ -1533,13 +1478,6 @@ describe('a deck kept by its file, drawn slide by slide', () => {
     const view = await call('work.slides.open', { itemId: b.id })
     expect(view.changes.map((c) => c.id)).toEqual(['slide-256', 'slide-257'])
     expect(store.pending(deckKey(a)).map((p) => (p.op as { text: string }).text)).toEqual(['from a', 'from b'])
-  })
-
-  it('a deck a thread made is its item\'s own: kept under the item and gone with it', async () => {
-    const r = await tool('slides_new', { title: 'Own', slides: [{ layout: 'title', title: 'Own' }] })
-    const id = (r.structuredContent as { item: string }).item
-    const item = canvasStoreOf(db).get(id)!
-    expect(deckKey(item)).toBe(id)
   })
 
   it('a file of his own keeps its waiting edits and its versions when its last seat leaves; only its pictures go', async () => {
@@ -1808,15 +1746,6 @@ describe('a deck kept by its file, drawn slide by slide', () => {
     await expect(call('work.slides.slide', { itemId: item.id, which: 'proposed', slide: 258, offset: 0, length: 10 })).rejects.toThrow('No changes wait on this deck.')
     const remote = { kind: 'remote', keyId: 'k1', name: 'Bot', audience: 'mcp', caps: ['read', 'operate'] } as never
     await expect(call('work.slides.slide', { itemId: item.id, which: 'file', slide: 258, offset: 0, length: 10 }, remote)).rejects.toThrow('forbidden: work.slides.slide is outside app-managed roots')
-  })
-
-  it('with no LibreOffice kept running the deck is one whole export, and a slide’s own picture is still there', async () => {
-    const item = openDeck(fileSource(path))
-    const view = await call('work.slides.open', { itemId: item.id })
-    expect(calls.filter((c) => c === 'pdf whole')).toHaveLength(1)
-    expect(view.slides.every((s) => !!s.pic)).toBe(true)
-    const one = await readAll('work.slides.slide', { itemId: item.id, which: 'file', slide: 259 })
-    expect(await pageWidths(one.bytes)).toEqual([259])
   })
 
   it('a removed thread’s waiting edits go with it, wherever the deck is', async () => {

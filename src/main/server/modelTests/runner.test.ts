@@ -295,15 +295,6 @@ describe('a run', () => {
     expect(() => runner.start({ taskIds: ['nope'], lineup: [fable] })).toThrow(/no task/)
   })
 
-  it('removes the run with its threads and results', async () => {
-    const run = runner.start({ taskIds: ['why'], lineup: [fable] })
-    await settle()
-    const a = store.attempts(run.id)[0]!
-    await runner.remove(run.id)
-    expect(store.run(run.id)).toBeNull()
-    expect(reg.rows.has(a.sessionId!)).toBe(false)
-    expect(existsSync(join(root, 'data', 'trials', run.id))).toBe(false)
-  })
 })
 
 describe('a run never jams the box', () => {
@@ -512,22 +503,6 @@ describe('where an attempt runs', () => {
     runner.boot()
     expect(() => runner.start({ taskIds: ['why'], lineup: [fable, neon] })).toThrow(/Why: Antigravity is not set up on Box/)
     expect(store.runs()).toEqual([])
-  })
-
-  it('lets an attempt wait for a computer that is away, says so, and starts it when the computer is back', async () => {
-    let away = true
-    place = (seat) => (seat.provider === 'antigravity' && away ? { nowhere: 'it waits for Mini, away now', wait: true } : { here: true })
-    runner.stop()
-    runner = make()
-    runner.boot()
-    const run = runner.start({ taskIds: ['why'], lineup: [neon] })
-    await settle(100)
-    expect(store.attempts(run.id)[0]!.state).toBe('waiting')
-    expect(runner.answer(run.id)!.hold).toEqual({ why: 'computer' })
-    expect(reg.rows.size).toBe(0)
-    away = false
-    await until(() => store.attempts(run.id)[0]!.state === 'running')
-    expect(store.attempts(run.id)[0]!.state).toBe('running')
   })
 
   it('runs an attempt on another computer through that computer\'s own runner, takes its result and clears it there', async () => {

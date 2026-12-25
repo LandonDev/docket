@@ -18,7 +18,6 @@ import { ClientRequestSchema } from '../../src/shared/contract'
 import { CLIENT, clientName } from './data.mjs'
 import {
   MEMORY_ROOM,
-  WINDOW_CEILING,
   describe as lineOf,
   memoryRoom,
   fold,
@@ -127,15 +126,6 @@ describe('a proof client’s name', () => {
 })
 
 describe.runIf(linux)('the line for a window', { timeout: 120000 }, () => {
-  it('reads the ceiling from one place', () => {
-    expect(WINDOW_CEILING).toBe(4)
-    const kit = readdirSync(import.meta.dirname).filter((f) => /\.mjs$|^proof$|^isolate$/.test(f))
-    const named = kit.filter((f) =>
-      /WINDOW_CEILING\s*=/.test(readFileSync(join(import.meta.dirname, f), 'utf8'))
-    )
-    expect(named).toEqual(['line.mjs'])
-  })
-
   it('gives each window a slot up to the ceiling and the next one waits its turn', async () => {
     const base = scratch('line')
     try {

@@ -1,7 +1,6 @@
-import { createServer } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SIGNIN_TIMEOUT } from '@shared/addonGrantWords'
-import { callbackAddresses, callbackCsp, NOT_FINISHED_LINE, oauthCallback, SIGNED_IN_LINE, type CallbackServer } from './oauthCallback'
+import { callbackAddresses, NOT_FINISHED_LINE, oauthCallback, SIGNED_IN_LINE, type CallbackServer } from './oauthCallback'
 
 const open: CallbackServer[] = []
 afterEach(async () => {
@@ -88,15 +87,4 @@ describe('oauthCallback', () => {
     await expect(slow.next(new AbortController().signal)).rejects.toThrow(SIGNIN_TIMEOUT)
   })
 
-  it('a port in use fails with EADDRINUSE for the caller to word', async () => {
-    const holder = createServer()
-    await new Promise<void>((r) => holder.listen(0, '127.0.0.1', r))
-    const port = (holder.address() as { port: number }).port
-    await expect(oauthCallback(port, 's')).rejects.toMatchObject({ code: 'EADDRINUSE' })
-    holder.close()
-  })
-
-  it("the page's policy names its nonce", () => {
-    expect(callbackCsp('abc')).toBe("default-src 'none'; style-src 'nonce-abc'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-  })
 })

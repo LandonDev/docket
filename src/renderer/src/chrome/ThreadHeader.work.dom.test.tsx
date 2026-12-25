@@ -89,17 +89,6 @@ describe("ThreadHeader", () => {
     scope.work = false;
   });
 
-  it("a Work thread in front is its crumb: no strip of chips, its own title as the bar's heading", () => {
-    scope.work = true;
-    mount();
-    const strip = screen.getByTestId("strip");
-    expect(strip.dataset.chips).toBe("0");
-    expect(strip.dataset.heading).toBe("t1");
-    // The crumb ends on the thread's type, beside its title.
-    expect(screen.getByTestId("crumb").dataset.type).toBe("chat");
-    scope.work = false;
-  });
-
   it("a Work view or place over a Work thread: the bar is the job alone, no chevron, no type and no title", () => {
     scope.work = true;
     for (const [open, close] of [

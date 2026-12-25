@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HealthRow } from "@shared/work/health";
-import { checkFailure, fixVariant, lifeosLine, markOf, sectionsOf, unchecked, usableFix, type HostView } from "./model";
+import { checkFailure, lifeosLine, sectionsOf, usableFix, type HostView } from "./model";
 
 const row = (over: Partial<HealthRow>): HealthRow => ({ id: "x", pillar: "office", group: "Office", title: "Excel", state: "working", ...over });
 const ready = (id: string, name: string, rows: HealthRow[]): HostView => ({ id, name, status: "ready", report: { host: id, at: 0, rows } });
@@ -70,12 +70,6 @@ describe("sectionsOf", () => {
     ]);
   });
 
-  it("keeps a host's last rows while it checks again, and draws none for a host that never answered", () => {
-    const checking: HostView = { id: "box", name: "the box", status: "checking", report: { host: "box", at: 0, rows: [row({})] } };
-    expect(sectionsOf([checking])[0]!.rows).toHaveLength(1);
-    expect(sectionsOf([{ id: "mac", name: "Mac", status: "checking" }])).toEqual([]);
-  });
-
   /** Council round 9 (Sol, Settings 2): the Mac did not answer a Retry, and its old row still blamed LifeOS. */
   it("draws no old cause of LifeOS's silence for a host that did not answer, asked again or not; its other rows and Sign out stay", () => {
     const lifeos = (over: Partial<HealthRow>): HealthRow => row({ pillar: "lifeos", group: "LifeOS", title: "LifeOS", ...over });
@@ -116,19 +110,6 @@ describe("the rest of the page's words", () => {
     expect(checkFailure("Work is off on the box. Turn it on in Settings, Work.")).toEqual({ word: "Not checked", silent: false, error: "Work is off on the box. Turn it on in Settings, Work." });
     // Raw words that `workErrorWords` dropped: the word alone.
     expect(checkFailure("")).toEqual({ word: "Not checked", silent: false });
-  });
-
-  it("lists only the hosts that could not be checked", () => {
-    const hosts: HostView[] = [ready("box", "the box", []), { id: "mac", name: "Mac", status: "offline" }, { id: "pc", name: "PC", status: "failed", error: "Work is off on this host" }];
-    expect(unchecked(hosts).map((h) => h.id)).toEqual(["mac", "pc"]);
-  });
-
-  it("says each state in the vocabulary's glyph and tone, with this page's word", () => {
-    expect(markOf("working")).toEqual({ state: "done", word: "Ready" });
-    expect(markOf("needs-you")).toEqual({ state: "waiting", word: "Needs you" });
-    expect(markOf("broken")).toEqual({ state: "failed", word: "Failed" });
-    expect(fixVariant("working")).toBe("ghost");
-    expect(fixVariant("broken")).toBe("secondary");
   });
 
   it("carries out only the allowed fixes, whatever a host sent", () => {

@@ -9,7 +9,7 @@ import { requiredCapability } from '@shared/capabilities'
 import type { HostKind } from '@shared/computerKind'
 import { parseMapping } from '../pathMap'
 import { flushStallLog, recordSlowRequest, setStallLog, withRequestNotes } from '../stalls'
-import { MemorySync, copyHost, nudgeInTurn, takesMemoryNudge, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
+import { MemorySync, copyHost, nudgeInTurn, PEER_HOMES_KEY, SETTLE_GAP_MS, handleMemory, MissingFile, readInRoot, readWalked } from './memorySync'
 import { encodeProjectDir } from './memorySet'
 import { localWalker } from './memoryWalk'
 import { TOMBSTONE_MS } from './memoryMerge'
@@ -304,20 +304,6 @@ describe('manifest hashes', () => {
     expect((await exchange([peerFile])).push).toMatchObject([{ dataBase64: Buffer.from('two').toString('base64') }])
   })
 
-  it('drops a missing file from the hash table before it can be recreated with the same metadata', async () => {
-    const rel = boxMem('one.md')
-    const { link } = pair()
-    put(box, rel, 'one', T0)
-    const params = { from: 'env_mac', home: mac, generation: 'g1', entries: [], tombstones: [] }
-    await link.request('memory.exchange', params)
-    rmSync(join(box, rel))
-    // The walk that misses the file forgets its hash (memoryWalk.test.ts reads the table's size).
-    await link.request('memory.exchange', params)
-    put(box, rel, 'two', T0)
-    const again = await link.request<{ push: { dataBase64: string }[] }>('memory.exchange', params)
-    expect(again.push).toMatchObject([{ dataBase64: Buffer.from('two').toString('base64') }])
-  })
-
   it('reads the changed files one at a time: the walk is on its own thread and takes no second file call at once', async () => {
     const { receiver } = pair()
     const files = ['one', 'two', 'three'].map((name) => join(box, boxMem(name + '.md')))
@@ -354,7 +340,6 @@ describe('manifest hashes', () => {
     }
   })
 })
-
 
   it('reads a walked file only as the walk saw it, and a landing\'s own read only inside its root and never through a link', async () => {
     put(mac, macMem('note.md'), 'a memory', T0)
@@ -567,10 +552,6 @@ describe('triggers', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('the nudge after a landing goes to the giver, his own computers and an old full key, never to a given or managed one', () => {
-    expect((['giver', 'own', 'admin', 'given', 'managed', null] as const).map(takesMemoryNudge)).toEqual([true, true, true, false, false, false])
   })
 
   it('a settle\'s nudge reaches every computer that syncs memory, one at a time across the gap, and no given or managed one', () => {

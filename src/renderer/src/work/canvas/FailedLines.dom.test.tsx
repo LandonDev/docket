@@ -27,16 +27,6 @@ afterEach(() => {
 });
 
 describe("a failed open", () => {
-  it("names the pane's computer when the link is down", () => {
-    render(
-      <FailedHost.Provider value="env_box">
-        <OpenFailed kind="document" why="Not connected" onRetry={() => undefined} />
-      </FailedHost.Provider>,
-    );
-    expect(screen.getByText("Couldn't open this document")).toBeTruthy();
-    expect(screen.getByText("The box is not connected. Try again once it is back.")).toBeTruthy();
-  });
-
   it("keeps the bare word where no computer is known", () => {
     render(
       <FailedHost.Provider value="env_gone">

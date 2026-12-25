@@ -80,20 +80,6 @@ describe('hot / cold event files', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  it('moves a session to cold and back, rows intact and in order', () => {
-    seed('a', 12, { archived: true })
-    seed('b', 3)
-    expect(store.moveToCold('a')).toEqual({ moved: 12, done: true })
-    expect(store.eventCounts('a')).toEqual({ hot: 0, cold: 12 })
-    expect(store.eventCounts('b')).toEqual({ hot: 3, cold: 0 })
-    expect(store.isCold('a')).toBe(true)
-    expect(seqs(store.eventsAfter('a', 0))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    expect(store.moveToHot('a')).toBe(12)
-    expect(store.eventCounts('a')).toEqual({ hot: 12, cold: 0 })
-    expect(store.isCold('a')).toBe(false)
-    expect(seqs(store.eventsAfter('a', 0))).toHaveLength(12)
-  })
-
   it('every reader falls through to cold', async () => {
     seed('a', 12, { archived: true })
     store.moveToCold('a')

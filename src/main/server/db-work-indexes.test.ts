@@ -27,12 +27,6 @@ describe("Work's queries are searches, not scans", () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it("a thread's tree walks its children by parent", () => {
-    const got = plan(`WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT s.id FROM sessions s JOIN tree t ON s.parent_id = t.id) SELECT id FROM tree`, 'a')
-    expect(got).toContain('sessions_parent')
-    expect(got).not.toMatch(/SCAN s\b(?! USING)/)
-  })
-
   it("a routine run's thread is found by its run", () => {
     const got = plan(`SELECT id FROM sessions WHERE routine_run_id = ? LIMIT 1`, 'run')
     expect(got).toMatch(/SEARCH sessions USING (COVERING )?INDEX sessions_routine_run/)

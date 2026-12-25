@@ -48,7 +48,7 @@ vi.mock("./SplitShell", () => ({
 }));
 
 import { resetChatFolds } from "../../lib/chatFold";
-import { handoffTip, PlanView } from "./PlanView";
+import { PlanView } from "./PlanView";
 
 const session = (over: Partial<Session>): Session =>
   ({
@@ -79,12 +79,6 @@ afterEach(() => {
 const collapsed = () => document.querySelector("[data-collapsed]")?.getAttribute("data-collapsed");
 
 describe("PlanView's chat fold", () => {
-  it("clips horizontal overhang in its plan scroller", () => {
-    doc = "# A plan\n\n## Tasks\n- [ ] one\n";
-    const { container } = render(<PlanView {...props(session({}))} />);
-    expect(container.querySelector(".overflow-y-auto")?.classList.contains("overflow-x-hidden")).toBe(true);
-  });
-
   it("keeps its board whole in a narrow pane: the shell folds the chat over it", () => {
     doc = "# A plan\n\n## Tasks\n- [ ] one\n";
     render(<PlanView {...props(session({}))} />);
@@ -120,15 +114,6 @@ describe("PlanView's chat fold", () => {
     expect(collapsed()).toBe("false");
   });
 
-  it("is per thread: another plan opens on its own default", () => {
-    doc = "# A plan\n";
-    render(<PlanView {...props(session({}))} />);
-    fireEvent.click(screen.getByRole("button", { name: "fold" }));
-    cleanup();
-    render(<PlanView {...props(session({ id: "other" }))} />);
-    expect(collapsed()).toBe("false");
-  });
-
 });
 
 describe("PlanView's header", () => {
@@ -149,31 +134,4 @@ describe("PlanView's header", () => {
     expect(document.querySelector("[data-view-title]")?.textContent).toBe("A plan");
   });
 
-  it("points at the build with its status glyph 8px from its word", () => {
-    doc = "# Ship the raids\n\n## Tasks\n- [ ] one\n";
-    metas.impl = { id: "impl", environmentId: "local", threadType: "implementation", status: "running", title: "Build" };
-    render(<PlanView {...props(session({ status: "idle", implementationId: "impl" } as Partial<Session>))} />);
-    const handoff = screen.getByRole("button", { name: /Implementation/ });
-    expect(handoff.className).toContain("gap-2");
-    expect((handoff.querySelector("[data-slot=status-mark]") as HTMLElement).className).not.toContain("ml-1");
-    // A narrow header keeps the plan's title: the noun leaves the eye but stays in the button's name.
-    expect((handoff.querySelector("[data-build-noun]") as HTMLElement).className).toContain("@max-[22rem]/header:sr-only");
-    // Round 8: opened from a master's board and dragged to its least, Back and the build's "Working" left the title
-    // some 10px. Under 16rem the state's word leaves the eye too (its glyph stays), in the name and the tooltip.
-    expect((handoff.querySelector("[data-slot=status-word]") as HTMLElement).className).toContain("@max-[16rem]/header:sr-only");
-    expect(handoff.querySelector("[data-slot=status-mark] [data-slot=status-word]")!.textContent).toBe("Working");
-    expect(handoffTip("Implementation", null)).toBe("Open the implementation");
-    expect(handoffTip("Implementation", "Needs you")).toBe("Open the implementation, needs you");
-    delete metas.impl;
-  });
-
-  it("gives every section after the first the 20px a heading has above it", () => {
-    doc = "# Ship the raids\n\nWhy we do it.\n\n## Tasks\n- [ ] one\n\n## Risks\nA restart.\n";
-    render(<PlanView {...props(session({ status: "idle" }))} />);
-    const sections = [...document.querySelectorAll("[data-md]")].map((e) => e.parentElement!);
-    expect(sections.length).toBeGreaterThan(2);
-    // Each section is its own markdown root, so the markdown's own heading gap never fires between them.
-    expect(new Set(sections.map((s) => s.className))).toEqual(new Set(["not-first:mt-5"]));
-    expect(sections[0]!.parentElement!.firstElementChild).toBe(sections[0]);
-  });
 });

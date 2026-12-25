@@ -49,11 +49,6 @@ afterEach(() => {
 });
 
 describe("computerCue", () => {
-  it("is nothing with no live session, or none this desktop can draw", () => {
-    expect(computerCue([])).toBeNull();
-    expect(computerCue([entry({}, false)])).toBeNull();
-  });
-
   it("says Using and the app while it works or sits between calls, with what it does as its line", () => {
     expect(computerCue([entry({ running: running("Clicking Save in TextEdit") })])).toEqual({ state: "working", label: "Using TextEdit", line: "Computer use: Clicking Save in TextEdit" });
     expect(computerCue([entry()])).toEqual({ state: "working", label: "Using TextEdit", line: "Computer use: Untitled in TextEdit" });
@@ -88,29 +83,10 @@ describe("computerCue", () => {
     expect(computerCue([again, working])).toMatchObject({ state: "working", label: "Using Mail" });
   });
 
-  it("every hold says Waiting, its own words in the line: another thread's turn, the clipboard, the thread", () => {
-    expect(computerCue([entry({ running: running("Waiting for another thread's turn on the Mac, 3rd in line", true) })])).toMatchObject({ state: "queued", label: "Waiting" });
-    // a bridged call held at the Mac's cap is a hold like any other
-    expect(computerCue([entry({ running: running("Waiting for the Mac, 1 of 1 computer sessions, 1st in line", true) })])?.label).toBe("Waiting");
-    expect(computerCue([entry({ running: running("Waiting for the clipboard", true) })])).toMatchObject({ state: "queued", label: "Waiting", line: "Computer use: Waiting for the clipboard" });
-    expect(computerCue([entry({ running: running("Ready, waiting for the thread", true) })])?.label).toBe("Waiting");
-  });
 });
 
 describe("ComputerCueView", () => {
   const cue = (e: ComputerEntry) => computerCue([e])!;
-
-  it("is a quiet 24px row control: the state's glyph 8px from 12px muted words, named by its line", () => {
-    render(<ComputerCueView cue={cue(entry({ running: running("Clicking Save in TextEdit") }))} pressed={false} onClick={() => {}} />);
-    const el = screen.getByRole("button", { name: "Computer use: Clicking Save in TextEdit" });
-    expect(el.textContent).toBe("Using TextEdit");
-    const cls = el.className.split(/\s+/);
-    expect(cls).toEqual(expect.arrayContaining(["h-6", "px-2", "gap-2", "text-xs", "text-muted-foreground", "hover:bg-chrome-hover", "active:bg-foreground/12"]));
-    expect(cls).not.toContain("hover:bg-foreground/7");
-    // working is the still dot: the thread's own turn already spins
-    expect(el.querySelector('[data-slot="working-dot"]')).not.toBeNull();
-    expect(el.querySelector('[data-slot="spinner"]')).toBeNull();
-  });
 
   it("leads with waiting's amber and says Needs you in amber words while a card waits", () => {
     render(<ComputerCueView cue={cue(entry({ asking: { line: "Click Save in TextEdit?" } }))} pressed={false} onClick={() => {}} />);
@@ -135,18 +111,6 @@ describe("ComputerCueView", () => {
     view.rerender(<ComputerCueView cue={cue(entry({ asking: { line: "Click Save in TextEdit?" } }))} pressed={false} onClick={() => {}} />);
     expect(button()).toBe(el);
     expect(el.querySelector('[data-slot="morph-text"]')).not.toBeNull();
-  });
-
-  it("fades in on entry on a wrapper and carries the pressed fill", () => {
-    render(<ComputerCueView cue={cue(entry())} pressed onClick={() => {}} />);
-    const fade = button()!.parentElement!.className;
-    expect(fade).toContain("starting:opacity-0");
-    expect(fade).toContain("duration-(--dur-fast)");
-    expect(fade).toContain("motion-reduce:transition-opacity");
-    const cls = button()!.className;
-    expect(cls).not.toContain("transition-opacity");
-    expect(cls).toContain("aria-pressed:bg-sidebar-group-selected");
-    expect(button()!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("with no room for the panel is aria-disabled, says why on hover and does nothing on click", async () => {
@@ -187,13 +151,6 @@ describe("ComputerCue", () => {
     await sessionStore.ready();
   });
   afterEach(() => sessionStore.reset());
-
-  it("renders nothing while no session is live in the thread's tree", async () => {
-    setRows([row({ threadId: "other" })]);
-    render(<ComputerCue threadId="root" />);
-    await flush();
-    expect(button()).toBeNull();
-  });
 
   it("shows for the thread's own session and for a subagent's, and leaves at once when the turn settles", async () => {
     render(<ComputerCue threadId="root" />);

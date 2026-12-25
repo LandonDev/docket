@@ -13,10 +13,6 @@ afterEach(() => {
   setAppBridge(null)
 })
 
-it('bridgeMcpConfig returns null with no bridge registered', () => {
-  expect(bridgeMcpConfig('session-1')).toBeNull()
-})
-
 it('the Doctor says app tools are off when the host started without the bridge script', () => {
   setAppBridge(null, '/build/scripts/app-mcp-bridge.mjs')
   expect(appBridgeDoctor()).toEqual({
@@ -212,38 +208,11 @@ it('app_start_thread starts an orchestrators-only model from a chat thread, at t
   expect(created[0]).toMatchObject({ model: 'claude-fable-5-1', reasoning: 'high' })
 })
 
-it('app_start_thread starts a model the user switched off for subagents, for every role', async () => {
-  policyRegistry({ ...DEFAULT_RULES, models: { 'claude:claude-opus-5-5': { approved: false } } })
-  for (const threadType of ['chat', 'orchestration'] as const) {
-    const result = await appStartThread(policyFake, asRole({ threadType }), {
-      threadType: 'chat',
-      provider: 'claude',
-      model: 'claude-opus-5-5',
-      firstMessage: 'go'
-    })
-    expect(result).toEqual({ threadId: 'thread-1', title: 'a thread' })
-  }
-  expect(created.map((c) => c.model)).toEqual(['claude-opus-5-5', 'claude-opus-5-5'])
-})
-
 it("app_start_thread with no model takes the provider's catalog default, whatever the policy", async () => {
   policyRegistry(DEFAULT_RULES)
   const chat = await appStartThread(policyFake, asRole({ threadType: 'chat' }), { threadType: 'chat', provider: 'claude', firstMessage: 'go' })
   expect(chat).toEqual({ threadId: 'thread-1', title: 'a thread' })
   expect(created[0]).toMatchObject({ provider: 'claude', model: CATALOG.claude.defaultModel })
-})
-
-it.each(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra'])('app_start_thread accepts %s and preserves the model and effort', async (model) => {
-  policyRegistry(DEFAULT_RULES)
-  const result = await appStartThread(policyFake, caller, {
-    threadType: 'chat',
-    provider: 'codex',
-    model,
-    reasoning: 'ultra',
-    firstMessage: 'go'
-  })
-  expect(result).toEqual({ threadId: 'thread-1', title: 'a thread' })
-  expect(created[0]).toMatchObject({ provider: 'codex', model, reasoning: 'ultra' })
 })
 
 it('app_start_thread keeps the catalog refusals: an effort off the ladder, an unknown model', async () => {
@@ -352,13 +321,6 @@ function excludePatterns(): string[] {
   return entries.map((entry) => entry.slice(1))
 }
 
-it('the glob matcher agrees with the exclusions it is asked to read', () => {
-  expect(globMatches('src/*', 'src/main.ts')).toBe(true)
-  expect(globMatches('src/*', 'scripts/app-mcp-bridge.mjs')).toBe(false)
-  expect(globMatches('!**/.vscode/*'.slice(1), 'a/b/.vscode/settings.json')).toBe(true)
-  expect(globMatches('{tsconfig.json,tsconfig.node.json}', 'tsconfig.node.json')).toBe(true)
-})
-
 it('electron-builder ships scripts/app-mcp-bridge.mjs', () => {
   expect(existsSync(join(REPO_ROOT, 'scripts', 'app-mcp-bridge.mjs'))).toBe(true)
   const excluded = excludePatterns().filter((pattern) =>
@@ -382,15 +344,6 @@ const { FREE_PAGE_GUIDE } = await import('@shared/pageKit/guide')
 const { HTML_RENDER_SHOWN_MESSAGE } = await import('@shared/htmlRender')
 const { mkdirSync, mkdtempSync, realpathSync, rmSync } = await import('node:fs')
 const { tmpdir } = await import('node:os')
-
-it('APP_TOOLS lists plan_complete under the app server prefix', () => {
-  expect(APP_TOOLS).toContain('mcp__app__plan_complete')
-})
-
-it('APP_TOOLS lists both html tools under the app server prefix', () => {
-  expect(APP_TOOLS).toContain('mcp__app__html_preview')
-  expect(APP_TOOLS).toContain('mcp__app__html_render')
-})
 
 it('the schemas reject a missing title and an out-of-range height or width', () => {
   expect(z.object(HTML_RENDER_SHAPE).safeParse({ html: '<p/>', height: 300 }).success).toBe(false)

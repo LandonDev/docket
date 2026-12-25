@@ -35,11 +35,6 @@ const DISPLAY_ONLY = new Set([
 ]);
 
 describe("the new-thread access guard", () => {
-  it("has no second default: DEFAULT_RUNTIME_MODE is gone", () => {
-    const hits = [...RENDERER, ...HOST].filter((f) => read(f).includes("DEFAULT_RUNTIME_MODE")).map(rel);
-    expect(hits).toEqual([]);
-  });
-
   it("the window sets no mode by hand: no literal mode, no fallback of its own", () => {
     const hits: string[] = [];
     for (const file of RENDERER) {

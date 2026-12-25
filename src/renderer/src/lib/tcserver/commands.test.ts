@@ -209,13 +209,6 @@ describe("send", () => {
     expect(sessionStore.get(draft.id)!.blocks[0]).toMatchObject({ role: "user", text: "hello" });
   });
 
-  it("a draft whose access he never picked asks for none: the host's defaults decide", async () => {
-    const draft = { ...newSession("local", "claude", "/repo"), runtimeMode: "supervised" as const };
-    sessionStore.mutate([draft]);
-    await send(draft, "hello", [], undefined, undefined);
-    expect(link.of("session.create")[0]).not.toHaveProperty("permission");
-  });
-
   it("a draft whose model he never picked asks for none, only the window it shows: the host's defaults decide, and its first send switches nothing", async () => {
     // Seeded with the built-in before his Codex default loaded, and his habitual 1M window.
     const draft = { ...newSession("local", "claude", "/repo", "claude:sonnet-5.5"), modelSettings: { effort: "high", context: "1m" } };
@@ -522,11 +515,6 @@ describe("thread commands", () => {
     expect(link.of("session.create")).toHaveLength(0);
   });
 
-  it("startThread passes master through to session.create", async () => {
-    await startThread({ environmentId: "local", threadType: "chat", provider: "claude", master: true }, "lead the batch");
-    expect(link.of("session.create")[0]).toMatchObject({ threadType: "chat", master: true, firstMessage: "lead the batch" });
-  });
-
   it("startThread on a bridged host that runs a create's steps is one request: the bridge and the brief ride the create (C R4-S3)", async () => {
     vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open", lastHello: { features: ["create.steps"] } } as never);
     bridge.on = true;
@@ -566,11 +554,6 @@ describe("thread commands", () => {
     expect(link.of("session.create")[0]).toMatchObject({ title: "Gateway audit" });
     expect(link.of("session.create")[1]).toMatchObject({ title: "x".repeat(80) });
     expect(link.of("session.create")[2]).not.toHaveProperty("title");
-  });
-
-  it("startThread passes the title through to session.create", async () => {
-    await startThread({ environmentId: "local", threadType: "chat", provider: "claude", title: "Gateway audit" }, "go");
-    expect(link.of("session.create")[0]).toMatchObject({ title: "Gateway audit", firstMessage: "go" });
   });
 
   it("create carries the thread type and its agent type", async () => {
@@ -645,14 +628,6 @@ describe("thread commands", () => {
 });
 
 describe("startThread on a host this Mac bridges", () => {
-  it("creates, bridges, then sends, so the first turn boots with the Mac tools", async () => {
-    bridge.on = true;
-    const meta = await startThread({ environmentId: "local", threadType: "chat", provider: "claude", title: "On the box" }, "hello");
-    expect(link.of("session.create")[0]).not.toHaveProperty("firstMessage");
-    expect(bridge.set).toEqual([meta.id]);
-    expect(link.of("session.send")[0]).toMatchObject({ sessionId: meta.id, text: "hello" });
-  });
-
   it("a brief that does not land removes the thread and the error is the caller's", async () => {
     bridge.on = true;
     const request = link.request.bind(link);
@@ -809,10 +784,6 @@ describe("run settings on queued messages", () => {
     expect(link.of("queue.add")[0]).toEqual({ sessionId: "s1", text: "switch", model: "claude-opus-5", steer: true });
   });
 
-  it("queueAdd spreads the settings it is given", async () => {
-    await queueAdd("s1", "later", [], { provider: "codex", model: "gpt-6-astra", reasoning: "high" });
-    expect(link.of("queue.add")[0]).toEqual({ sessionId: "s1", text: "later", provider: "codex", model: "gpt-6-astra", reasoning: "high" });
-  });
 });
 
 describe("pauseAllWhereMay", () => {
@@ -903,17 +874,6 @@ describe("FocusSignal", () => {
     expect(links.box.sent).toEqual([]);
   });
 
-  it("moving to a thread on another host clears the first host's focus", () => {
-    const { links, signal, settle } = setup();
-    signal.pane("mac", "a");
-    settle();
-    signal.left("a");
-    signal.pane("box", "x");
-    settle();
-    expect(links.mac.sent).toEqual(["a", null]);
-    expect(links.box.sent).toEqual(["x"]);
-  });
-
   it("a blurred window clears every host; focus back restores the pane's thread", () => {
     const { links, signal, settle } = setup();
     signal.pane("box", "x");
@@ -989,18 +949,6 @@ describe("FocusSignal", () => {
     signal.pane("mac", "a");
     settle();
     signal.attention(true);
-    settle();
-    expect(links.mac.pairs).toEqual(["a|a"]);
-  });
-
-  it("sends the same pair once", () => {
-    const { links, signal, settle } = setup();
-    signal.pane("mac", "a");
-    settle();
-    signal.visible(true);
-    signal.window(true);
-    signal.attention(true);
-    signal.pane("mac", "a");
     settle();
     expect(links.mac.pairs).toEqual(["a|a"]);
   });

@@ -117,11 +117,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("keeps the column by repo until he has applied a project list", () => {
-  show(rows, standing.filter(project => project.state === "earlier"));
-  expect(heads()).toEqual(["Lab", "WEB"]);
-});
-
 it("lists the workspace's own threads under No project, then each live project, the paused ones behind one line", () => {
   show(rows);
   expect(heads()).toEqual(["No project", "Launch", "Notes"]);

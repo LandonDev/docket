@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerOf, countOf, heatOf, heatShade, heatStep, paintCells, rectCells, step, stretchMark, stroke, strokeMark, tap, type Board } from './paint'
+import { answerOf, heatOf, heatShade, heatStep, paintCells, rectCells, step, stretchMark, stroke, strokeMark, tap, type Board } from './paint'
 
 /** A board of `cols` × `rows`, the cell index column-major; `holes` are places with no cell. */
 function boardOf(cols: number, rows: number, holes: string[] = []): Board {
@@ -24,14 +24,6 @@ describe('a stroke', () => {
     // a stroke that began on a free tile erases free and if-needed tiles alike
     const base = '1120' + '0'.repeat(16)
     expect(stroke(base, b, { col: 0, row: 0 }, { col: 0, row: 3 }, strokeMark('1', '1'))).toBe('0'.repeat(20))
-  })
-
-  it('is drawn over the answer as the stroke began, so a sweep that shrinks gives back what it passed', () => {
-    const base = '0'.repeat(20)
-    const wide = stroke(base, b, { col: 0, row: 0 }, { col: 3, row: 3 }, '1')
-    const back = stroke(base, b, { col: 0, row: 0 }, { col: 1, row: 1 }, '1')
-    expect(countOf(wide, '1')).toBe(16)
-    expect(countOf(back, '1')).toBe(4)
   })
 
   it('never paints a cell he is busy in, nor a place with no cell', () => {

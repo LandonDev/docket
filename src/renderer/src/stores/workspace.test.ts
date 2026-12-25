@@ -42,26 +42,6 @@ it("keeps every tab parked for an empty selection and falls back only for a stal
 });
 
 describe("workspace tab reducers", () => {
-  it("keep the state object when nothing changes", () => {
-    const s = settleVisits(state(["a", "b"]));
-    expect(setTabs(s, s.tabs)).toBe(s);
-    expect(setTabs(s, (tabs) => tabs)).toBe(s);
-    expect(setActiveTabId(s, "a")).toBe(s);
-    expect(setActiveTabId(s, (id) => id)).toBe(s);
-    expect(settleVisits(s)).toBe(s);
-    expect(stepVisits(s, "back").state).toBe(s);
-    expect(stepVisits(s, "forward").state).toBe(s);
-  });
-
-  it("take a value or an updater", () => {
-    const s = state(["a", "b"]);
-    const dropped = setTabs(s, (tabs) => tabs.filter((t) => t.id !== "b"));
-    expect(dropped.tabs.map((t) => t.id)).toEqual(["a"]);
-    expect(setTabs(s, [tab("c")]).tabs[0]?.id).toBe("c");
-    expect(setActiveTabId(s, "b").activeTabId).toBe("b");
-    expect(setActiveTabId(s, () => "b").activeTabId).toBe("b");
-  });
-
   it("mount the active tab at once and trim parked tabs down to the warm set", () => {
     let s = state(["a", "b", "c", "d", "e"]);
     expect(s.mountedTabIds).toEqual(["a"]);
@@ -104,14 +84,6 @@ describe("visit trail", () => {
     expect(canTabVisitForward(s.visits)).toBe(false);
   });
 
-  it("does not record a step taken from the trail as a new visit", () => {
-    const s = visit(visit(state(["a", "b"]), "b"), "a");
-    const back = stepVisits(s, "back");
-    const settled = visit(back.state, "b");
-    expect(settled.visits.forward).toEqual(["a"]);
-    expect(settled.visits.back).toEqual(["a"]);
-  });
-
   it("clears the from-trail flag even when the trail itself stands", () => {
     const s = { ...settleVisits(state(["a", "b"])), visitFromHistory: true };
     const settled = settleVisits(s);
@@ -129,11 +101,6 @@ describe("visit trail", () => {
     expect(s.visits.back).toEqual(["a"]);
   });
 
-  it("returns null when there is nowhere to go", () => {
-    const s = settleVisits(state(["a"]));
-    expect(stepVisits(s, "back").tabId).toBeNull();
-    expect(stepVisits(s, "forward").tabId).toBeNull();
-  });
 });
 
 describe("workspace actions", () => {

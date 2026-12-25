@@ -50,12 +50,4 @@ describe('host error kinds', () => {
       'File › Save is disabled while TextEdit is in the background; needs TextEdit in front for a moment: the Mac is asleep'
     )
   })
-  it('a front step refused for a locked screen blames the screen, not the setting (§26.17)', () => {
-    expect(sessionRefusedLine('screen-locked', 'Aside', { tier: 'front' })).toBe("needs Aside in front for a moment: the Mac's screen is locked")
-  })
-  it("a paste that waited out the person's copies too long says to try again", () => {
-    expect(hostErrorLine('clipboard_recent')).toBe(
-      'the person copied something just now and a paste would swap their clipboard; try again in a minute'
-    )
-  })
 })

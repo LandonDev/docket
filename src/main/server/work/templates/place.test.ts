@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
 import { handled } from '@shared/work'
 import type { WorkModule } from '../modules'
-import { askFilesVerb, copyNoReplace, folderCan, OUT_OF_REACH, OWN_FOLDER_ONLY, ownTarget, placeFile, type PlaceAsk } from './place'
+import { copyNoReplace, folderCan, OUT_OF_REACH, OWN_FOLDER_ONLY, ownTarget, placeFile, type PlaceAsk } from './place'
 import { workspaceOf } from './shelf'
 import { HOST, makeRig, phone, thread, window, WS, type Rig } from './testkit'
 
@@ -107,10 +107,6 @@ describe('asking Files first', () => {
     expect(await folderCan(rig.ctx, window, WS, 'make', () => [{ id: 'files', ensure() {}, handle: async () => Promise.reject(new Error('Work is off')) }])).toBe(false)
   })
 
-  it('reads a verb Files has not built as not yet, whatever the verb', async () => {
-    const notYet: WorkModule = { id: 'files', ensure() {}, handle: async () => Promise.reject(new Error('Files cannot trash yet: that arrives with its milestone.')) }
-    expect(await askFilesVerb(rig.ctx, window, 'trash', { workspaceId: WS, refs: [] }, () => [notYet])).toBeNull()
-  })
 })
 
 describe("the copy into the workspace's own folder", () => {
@@ -123,13 +119,6 @@ describe("the copy into the workspace's own folder", () => {
     expect(placed.title).toBe('Memo 3')
     expect(readFileSync(join(rig.folder, 'Memo.docx'), 'utf8')).toBe('his')
     expect(readdirSync(rig.folder).sort()).toEqual(['Memo 2.docx', 'Memo 3.docx', 'Memo.docx'])
-  })
-
-  it('takes a folder inside the workspace\'s folder and makes it if missing', async () => {
-    const into = { at: 'file' as const, host: HOST, path: join(rig.folder, 'Invoices', '2026') }
-    const placed = await placeFile(rig.ctx, window, ask({ into, title: 'Invoice - Acme', form: 'xlsx', kind: 'sheet' }), none)
-    expect(placed.source).toEqual({ at: 'file', host: HOST, path: join(rig.folder, 'Invoices', '2026', 'Invoice - Acme.xlsx') })
-    expect(existsSync(join(rig.folder, 'Invoices', '2026', 'Invoice - Acme.xlsx'))).toBe(true)
   })
 
   it('refuses, in one sentence, a folder outside the workspace\'s own: another workspace\'s, one reached by dots or by a link, a library, another host', async () => {

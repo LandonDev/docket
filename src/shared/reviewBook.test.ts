@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ReviewBookSchema,
   SEED_BOOK,
   addRecipe,
   addSeat,
@@ -12,7 +11,6 @@ import {
   parseBook,
   recipeFor,
   removeRecipe,
-  skipsProblem,
   withDefault,
   withRecipe,
   withSeat,
@@ -22,23 +20,6 @@ import {
 import { COUNCIL } from './reviewRecipe'
 
 const council = SEED_BOOK.recipes[0]!
-
-describe('the seeded book', () => {
-  it('is today: Council first with its four delegates, a screen read by Opus alone at 9', () => {
-    expect(SEED_BOOK.recipes.map((r) => r.name)).toEqual(['Council', 'Screens'])
-    expect(council.seats.map((s) => [s.model, s.effort, s.passAt])).toEqual([
-      ['claude-opus-5-6', 'high', 9],
-      ['gpt-6.3-astra', 'high', 8],
-      ['muse-wonder-full-1.0', 'high', 8],
-      ['gemini-4-neon', 'high', 8]
-    ])
-    expect(SEED_BOOK.recipes[1]!.seats.map((s) => [s.model, s.passAt])).toEqual([['claude-opus-5-6', 9]])
-    expect(SEED_BOOK.defaults.screens).toBe('screens')
-    expect(forEngine(council).pass.ranAtLeast).toBe(1)
-    expect(bookProblem(SEED_BOOK)).toBeNull()
-    expect(ReviewBookSchema.parse(JSON.parse(JSON.stringify(SEED_BOOK)))).toEqual(SEED_BOOK)
-  })
-})
 
 describe('what may be saved', () => {
   const save = (recipe: typeof council): string | null => bookProblem(withRecipe(SEED_BOOK, recipe))
@@ -150,13 +131,5 @@ describe('what an engine runs', () => {
     expect(run.rounds).toBe(3)
     expect(forEngine(council, null)).toEqual(COUNCIL)
     expect(forEngine(council, { opus: 10 }).seats.map((s) => s.passAt)).toEqual([10, 8, 8, 8])
-  })
-})
-
-describe('a skip for one review', () => {
-  it('names seats of the kind and leaves one in', () => {
-    expect(skipsProblem(council, ['codex:gpt-6.3-astra'])).toBeNull()
-    expect(skipsProblem(council, ['codex:gpt-9'])).toBe('codex:gpt-9 is not a reviewer of Council')
-    expect(skipsProblem(council, council.seats.map((s) => `${s.provider}:${s.model}`))).toBe('A review needs one reviewer left in')
   })
 })

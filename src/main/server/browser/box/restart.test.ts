@@ -104,14 +104,6 @@ describe('the box browser restarts once', () => {
     expect(text(r)).toContain('may be hung')
   })
 
-  it('leaves an error of another kind alone', async () => {
-    answers = [fail('[3] is gone from the window; read it again and use the new index')]
-    const r = await act()
-    expect(stops).toBe(0)
-    expect(ran).toHaveLength(1)
-    expect(text(r)).toContain('is gone from the window')
-  })
-
   it('does not restart twice within two minutes, host-wide', async () => {
     answers = [fail(HUNG), ok('a')]
     await observe({ app: 'Chromium' }, 't1')

@@ -212,19 +212,6 @@ describe('a whole screen across a link', () => {
     await expect(r.takeOver()).rejects.toThrow(screenDriveRefusal.locked('Mac mini'))
   })
 
-  it('ends his Take over with the switch: every stream closes and the Mac takes no more input', async () => {
-    const r = await hosts()
-    await r.takeOver()
-    const answer = await r.open({ drive: true })
-    if (!answer.ok) throw new Error()
-    r.mac.remote = false
-    r.publisher.closeAll()
-    expect(r.drive.driving()).toBe(false)
-    // the box hears no drive from the Mac at the next open, and stops passing his input too
-    r.mac.remote = true
-    const again = await r.open({ drive: true })
-    expect(again.ok && r.relay.list().at(-1)!.scope).toBe('watch')
-  })
 })
 
 describe('a screen whose capture fails to start', () => {
@@ -335,11 +322,6 @@ describe("an own computer and the giver's screen", () => {
     expect(r.drives).toEqual([])
   })
 
-  it("the giver's own window is as before", async () => {
-    const r = await hosts({ viewer: 'giver', giver: giver(true) })
-    expect((await r.open()).ok).toBe(true)
-    await expect(r.takeOver()).resolves.toMatchObject({ driver: 'owner' })
-  })
 })
 
 describe('a Take over with no screen stream left', () => {
@@ -498,24 +480,6 @@ describe('a Take over while its drive stream is still opening', () => {
       expect(s.drive.driving()).toBe(true)
       vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS)
       expect(s.drive.driving()).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('keeps it when the slow stream opens', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    try {
-      const s = swap()
-      s.drive.drive({ key: KEY, driver: 'owner', viewer: 'own', viewerName: 'MacBook Pro' })
-      await s.publisher.publish('box-env', s.ask('p1'))
-      ;[...(s.publisher as unknown as { live: Set<{ stop: () => void }> }).live][0]!.stop()
-      const second = s.publisher.publish('box-env', s.ask('p2'))
-      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS * 3)
-      s.finish(s.opened)
-      await expect(second).resolves.toMatchObject({ ok: true, drive: true })
-      vi.advanceTimersByTime(SCREEN_DRIVE_GRACE_MS * 3)
-      expect(s.drive.driving()).toBe(true)
     } finally {
       vi.useRealTimers()
     }

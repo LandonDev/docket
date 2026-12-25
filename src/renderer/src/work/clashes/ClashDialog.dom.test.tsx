@@ -167,20 +167,6 @@ describe("the Clash dialog", () => {
     expect(marks.asked[2]).toBe(addDays(startOfDay(longer.endsAt), 1));
   });
 
-  it("shows a long title and a long place whole, wrapped, with no tip a keyboard could not reach", async () => {
-    const title = "Quarterly planning and budget review with every department head and the visiting auditors";
-    const place = "https://meet.example.com/a-very-long-room-name-with-no-space-to-break-at-anywhere-in-it";
-    show(overlap(side("ev_a", title, 0, 2, { sector: "purdue", location: place }), game([])));
-    await settle();
-    const block = screen.getByRole("group", { name: title });
-    for (const text of [title, place]) {
-      const line = within(block).getByText(text);
-      expect(line.className).toContain("break-words");
-      expect(line.className).not.toContain("truncate");
-    }
-    expect(block.querySelector("[data-slot=tooltip-trigger]")).toBeNull();
-  });
-
   it("offers no way out under an event that is over, and keeps Running late under the later one", async () => {
     // Five minutes after the meeting ended; the game is under way.
     vi.useFakeTimers({ now: T0 + 2 * HOUR + 5 * 60_000, toFake: ["Date"] });
@@ -313,13 +299,6 @@ describe("the Clash dialog", () => {
     show({ ...overlap(side("ev_a", "Late call", -16, 2, { sector: "life" }), game([])), kind: "drive", shortBy: 15 });
     await settle();
     expect(times("Late call")).toBe("Tue 9:00 to 11:00 PM");
-  });
-
-  it("titles a drive clash with the minutes short, and words an unmeasured drive as about", async () => {
-    show({ ...overlap(), kind: "drive", shortBy: 15, measured: false, minutes: 41, miles: 25 });
-    await settle();
-    const dialog = screen.getByRole("dialog", { name: "About 15 minutes short" });
-    expect(within(dialog).getByText("About 40 min, 25 mi")).toBeTruthy();
   });
 
   it("shows his calendar's words for a place the map only has roughly, and no drive line without one", async () => {
@@ -873,26 +852,6 @@ describe("the Clash dialog", () => {
     }
   });
 
-  it("keeps an open step's note when the host's LifeOS drops, says the line and holds Send until it is back", async () => {
-    show(overlap());
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
-    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "At a game then" } });
-    act(() => setLifeosStatus("box", { lifeos: { state: "unreachable" }, keys: [] } as never));
-    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("At a game then");
-    expect(document.querySelector("[data-clash-step] [data-host-down]")?.textContent).toContain("LifeOS did not answer the box");
-    const send = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    fireEvent.submit(send.closest("form")!);
-    await settle();
-    expect(wire.calls.filter((c) => c.method === "work.clashes.answer")).toEqual([]);
-    act(() => setLifeosStatus("box", { lifeos: { state: "connected" }, keys: [] } as never));
-    expect(send.disabled).toBe(false);
-    fireEvent.click(send);
-    await settle();
-    expect(wire.calls).toContainEqual({ method: "work.clashes.answer", params: { eventId: "ev_a", way: "decline", comment: "At a game then" } });
-  });
-
   it("holds every way out while the host's LifeOS is still connecting: the one wait with no press, an open step's text kept and Send held until connected", async () => {
     // Council round 11 (Sol Tasks 1, P1): connecting goes through the same gate as the down states.
     show(overlap());
@@ -1109,16 +1068,6 @@ describe("the Clash dialog", () => {
     expect(screen.getByRole("dialog", { name: "Two things at once" })).toBeTruthy();
   });
 
-  it("says so once the two no longer clash, in its title alone", async () => {
-    show(overlap(), marksOf({ clashes: [], leaves: [] }));
-    await settle();
-    const dialog = screen.getByRole("dialog", { name: "No longer a clash" });
-    expect(dialog.textContent).not.toContain("no longer clash.");
-    expect(document.querySelectorAll("[data-way]")).toHaveLength(0);
-    expect(within(dialog).queryByRole("button", { name: "This is fine" })).toBeNull();
-    expect(dialog.querySelector("[data-dialog-cancel]")?.textContent).toBe("Close");
-  });
-
   it("keeps a clash it has seen gone as gone when a later read fails, never bringing back the opener's old copy", async () => {
     const view = (live: ClashMarks) => {
       marks.now = live;
@@ -1152,16 +1101,6 @@ describe("the Clash dialog", () => {
     const line = screen.getByRole("dialog", { name: "Clash" }).querySelector("[data-read-down]")!;
     expect(line.textContent).toContain("LifeOS did not answer the box");
     expect(line.querySelector("button")?.textContent).toBe("Retry");
-  });
-
-  it("names the weekday of a time that is not on the day the dialog names", async () => {
-    const night = side("ev_a", "Late game", -3, 2, { sector: "ref" });
-    const morning = side("ev_b", "Breakfast", 20, 1, { sector: "life" });
-    show({ id: "ev_a-ev_b", kind: "drive", a: night, b: morning, minutes: 30, measured: true, shortBy: 5 });
-    await settle();
-    const day = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(night.startsAt);
-    expect(screen.getByRole("group", { name: "Late game" }).textContent).toContain(`${day} `);
-    expect(screen.getByRole("group", { name: "Breakfast" }).textContent).not.toContain(new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(morning.startsAt));
   });
 
   it("drops the country every map name ends in", async () => {

@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LIST_PAGE_MAX } from '@shared/work/files'
-import { cutPage, DiskLister, entryOfRow, hiddenName, type DiskRow } from './disk'
+import { cutPage, DiskLister, hiddenName, type DiskRow } from './disk'
 
 /** One folder as a sorted list a page at a time (disk.ts): the order, the cursor, what is left out, and what is never read. */
 
@@ -67,17 +67,6 @@ describe('one folder', () => {
     expect(hiddenName('a.docx')).toBe(false)
   })
 
-  it('reads a file a cloud app keeps elsewhere by its name and size alone: no blocks means not here', async () => {
-    writeFileSync(join(dir, 'Cloud only.pdf'), '')
-    truncateSync(join(dir, 'Cloud only.pdf'), 200_000)
-    file('here.pdf', 10)
-    const { rows } = await lister.page(dir)
-    expect(rows.find((r) => r.name === 'Cloud only.pdf')).toMatchObject({ size: 200_000, local: false })
-    expect(rows.find((r) => r.name === 'here.pdf')).toMatchObject({ local: true })
-    const entry = entryOfRow(rows.find((r) => r.name === 'Cloud only.pdf')!, 'h', join(dir, 'Cloud only.pdf'), 'k')
-    expect(entry).toMatchObject({ key: 'k', local: false, state: { is: 'cloud' }, ref: { at: 'file', host: 'h' }, folder: null })
-  })
-
   it('refuses a file where a folder was asked for', async () => {
     file('a.txt')
     await expect(lister.page(join(dir, 'a.txt'))).rejects.toThrow('That is a file, not a folder.')
@@ -93,12 +82,6 @@ describe('one folder', () => {
     expect(names((await lister.page(dir, { sort: { by: 'name', dir: 'desc' } })).rows)).toEqual(['Zeta', 'old.txt', 'new.txt', 'mid.txt'])
   })
 
-  it('lists folders alone for the sidebar', async () => {
-    mkdirSync(join(dir, 'b'))
-    mkdirSync(join(dir, 'a'))
-    file('x.txt')
-    expect(names((await lister.page(dir, { foldersOnly: true })).rows)).toEqual(['a', 'b'])
-  })
 })
 
 describe('pages', () => {

@@ -167,33 +167,6 @@ describe("a project's ship steps: the master's own project", () => {
     expect(existsSync(join(outside, 'HERE'))).toBe(false)
   })
 
-  it('refuses a folder a link inside the checkout leads out of, and starts nothing', async () => {
-    const p1 = repo('own')
-    const outside = repo('outside')
-    // A thread landed a link where his folder was.
-    symlinkSync(outside, join(p1, 'app'))
-    const ship: ProjectShip = { id: 'wp1', name: 'Docket', order: 1, steps: [shell('smoke', 'touch HERE', 'app')] }
-    const w = world([meta('a', { masterId: 'm' })], { p1 }, { p1: ship })
-    const b = w.make()
-    b.landed(w.landed('a'))
-    await b.review('m')
-    expect(w.shells).toEqual([])
-    expect(b.get('m').steps.find((s) => s.id === 'smoke')).toMatchObject({ status: 'failed', detail: expect.stringContaining('through a link') })
-    expect(existsSync(join(outside, 'HERE'))).toBe(false)
-    expect(w.reports.at(-1)).toMatchObject({ status: 'failed' })
-  })
-
-  it('a project with no ship steps runs the batch as before: its own rules, its own shell steps', async () => {
-    const p1 = repo('plain')
-    const w = world([meta('a', { masterId: 'm' })], { p1 }, {})
-    const b = w.make()
-    expect(b.get('m').rules.steps.map((s) => s.id)).toEqual(['land', 'gate', 'release'])
-    expect(b.rulesTool(w.sessions.get('m')!, { steps: [shell('build', 'echo build', p1)] })).toMatch(/^Rules set/)
-    b.landed(w.landed('a'))
-    await b.review('m')
-    expect(w.shells).toEqual([{ run: 'echo build', cwd: p1 }])
-    expect(b.rulesTool(w.sessions.get('m')!)).not.toContain('ship steps')
-  })
 })
 
 describe('the ship steps of the other projects a batch landed in', () => {

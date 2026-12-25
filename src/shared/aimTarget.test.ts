@@ -21,17 +21,8 @@ describe('proposeTargets', () => {
     expect(ids(context({ focused: { environmentId: 'box', sessionId: 'late' }, reportTo: { environmentId: 'box', sessionId: 'master' } }))).toEqual(['late', 'master', 'tide', 'ferries', 'old', 'new-thread', 'new-chat'])
   })
 
-  it('leads with his last pick for this source', () => {
-    const list = proposeTargets(context({ focused: { environmentId: 'box', sessionId: 'late' }, remembered: { environmentId: 'box', sessionId: 'old' } }))
-    expect(list[0]).toMatchObject({ kind: 'thread', sessionId: 'old', why: 'last' })
-  })
-
   it('puts the thread that made the thing ahead of the open one', () => {
     expect(ids(context({ made: { environmentId: 'box', sessionId: 'ferries' }, focused: { environmentId: 'box', sessionId: 'late' } })).slice(0, 2)).toEqual(['ferries', 'late'])
-  })
-
-  it("falls to the workspace's most recent master with no thread open and none saved", () => {
-    expect(proposeTargets(context())[0]).toMatchObject({ kind: 'thread', sessionId: 'master', why: 'master' })
   })
 
   it('lists no thread twice and keeps recents to its workspace', () => {

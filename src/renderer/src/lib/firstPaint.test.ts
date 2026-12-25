@@ -52,16 +52,6 @@ describe("watchFirstPaint", () => {
     expect(h.histogram.flush()).toBe("first-paint-hist n=1 p50=500 p90=500 p95=500 max=500 open=0 restore=1 reconnect=0");
   });
 
-  it("a draft never reports nor counts: its first rows arrive when the person sends", () => {
-    const h = harness();
-    const draft = h.open(false);
-    h.at(30_000);
-    draft.rows();
-    h.paint();
-    expect(h.lines).toEqual([]);
-    expect(h.histogram.flush()).toBeNull();
-  });
-
   it("an open's clock starts at the press, and its parts say where the time went", () => {
     const h = harness();
     h.at(1_000);

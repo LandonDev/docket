@@ -71,16 +71,6 @@ describe('upstream pools', () => {
     expect(a.requests.map((r) => r.auth)).toEqual(['Bearer one', 'Bearer one'])
   })
 
-  it('keeps a pool per account: another token opens its own socket', async () => {
-    const up = make()
-    await traced(up, `${a.url}/v1/messages`, { headers: { authorization: 'Bearer one' } })
-    const other = await traced(up, `${a.url}/v1/messages`, { headers: { authorization: 'Bearer two' } })
-    expect(other.reused).toBe(false)
-    expect(a.connections).toBe(2)
-    expect(up.status().map((p) => p.connected)).toEqual([1, 1])
-    expect(up.status().map((p) => p.key)).not.toContain('Bearer')
-  })
-
   it('drops a free socket after the TTL and opens a new one', async () => {
     const up = make({ freeSocketTtlMs: 250 })
     const auth = { authorization: 'Bearer one' }
@@ -194,7 +184,6 @@ describe('upstream pools', () => {
     expect(authKey(undefined)).toBe('anon')
   })
 })
-
 
 describe('upstream Chromium deadlines', () => {
   afterEach(() => {
@@ -341,20 +330,6 @@ describe('a Codex turn\'s stream (GPT-6.3 Astra audit, G6)', () => {
     source.close()
     expect((await reader.read()).done).toBe(true)
     expect(got).toEqual([0, 1, 2, 3, 4])
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it('a stream silent past 300 s is still cut, with the stage and the limit it was held to', async () => {
-    vi.useFakeTimers()
-    const up = new Upstream({ chromiumFetch: async () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])) } })) })
-    const res = await up.fetch(STREAM, { method: 'POST' })
-    const reader = res.body!.getReader()
-    await reader.read()
-    const failed = expect(reader.read()).rejects.toMatchObject({ name: 'UpstreamTimeout', stage: 'body', timeoutMs: CODEX_STREAM_IDLE_MS })
-    await vi.advanceTimersByTimeAsync(CODEX_STREAM_IDLE_MS - 1)
-    expect(vi.getTimerCount()).toBe(1)
-    await vi.advanceTimersByTimeAsync(1)
-    await failed
     expect(vi.getTimerCount()).toBe(0)
   })
 

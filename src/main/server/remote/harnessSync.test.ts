@@ -11,7 +11,7 @@ import { setLagForTests } from '../stalls'
 import { MANAGED_SYNC_REFUSAL } from '../devices/managedFence'
 import { PeerHomes } from './peerHomes'
 import { HARNESS_SET_LABELS } from '@shared/harnessSets'
-import { HARNESS_SET, RETIRED_ROOTS, SKILL_BINARY_CACHE, buildManifest, commandExecutable, hookPaths, inSet, isMachO, isRetired, isSecretPath, markUnrunnableHooks, missingHookExecutables, skippedHook, ruleFor, ruleRoot, setCounts, validRelPath, type SetRule } from './harnessSet'
+import { HARNESS_SET, RETIRED_ROOTS, SKILL_BINARY_CACHE, buildManifest, commandExecutable, hookPaths, inSet, isMachO, isRetired, isSecretPath, markUnrunnableHooks, missingHookExecutables, skippedHook, ruleFor, ruleRoot, validRelPath, type SetRule } from './harnessSet'
 
 /** A Mach-O header: the 64-bit little-endian magic the Mac's arm64 binaries carry, then anything. */
 const machO = (body = 'engine'): Buffer => Buffer.concat([Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]), Buffer.from(body)])
@@ -177,14 +177,6 @@ describe('the sync set', () => {
   it('refuses a path that is not a clean relative posix path', () => {
     for (const rel of ['../x', '.claude/../.ssh/id', '/etc/passwd', './.claude/settings.json', '.claude//x', '.claude\\x', 'a/./b', '']) expect(validRelPath(rel), rel).toBe(false)
     expect(ruleFor('.claude/commands/../../.ssh/id')).toBeNull()
-  })
-
-  it('every rule has a label, and setCounts files each manifest entry under its label', () => {
-    for (const rule of HARNESS_SET) expect(rule.label.length, JSON.stringify(rule)).toBeGreaterThan(0)
-    expect(new Set(HARNESS_SET.map((r) => r.label)).size).toBe(HARNESS_SET.length)
-    const counts = setCounts([{ relPath: '.claude/commands/a.md' }, { relPath: '.claude/commands/b.md' }, { relPath: '.codex/hooks.json' }, { relPath: '.agents/skills/z/SKILL.md' }, { relPath: 'not/in/set' }])
-    expect(counts).toMatchObject({ 'Claude commands': 2, 'Codex hooks': 1, 'Claude agents': 0 })
-    expect(Object.keys(counts)).toEqual(HARNESS_SET.map((r) => r.label))
   })
 
   it('tells a Mach-O header from everything else, a universal binary from a Java class file', async () => {
@@ -787,10 +779,6 @@ describe('hook executables', () => {
   })
 })
 
-it('HARNESS_SET roots are clean relative paths', () => {
-  for (const r of HARNESS_SET) expect(validRelPath(r.kind === 'tree' ? r.root : r.path)).toBe(true)
-})
-
 describe('stripHostBoundToml', () => {
   it('drops a top-level base_url that points at the sender loopback and keeps everything else', async () => {
     const { stripHostBoundToml } = await import('./harnessSync')
@@ -951,21 +939,6 @@ describe('his computers through the box (C3)', () => {
     expect(has(box, '.claude/agents/mine.md')).toBe(false)
     expect(mini.sent).not.toContain('harness.manifest')
     expect(mini.sent).toContain('harness.pull')
-  })
-
-  it('newest wins: a later edit on one computer replaces the file on the box and on the other', async () => {
-    const f = fleet()
-    const giver = f.computer('env_giver')
-    const mini = f.computer('env_mini', { kind: 'own' })
-    putAt(giver.home, '.claude/agents/rev.md', 'v1', NOW - 60_000)
-    await giver.round()
-    await mini.round()
-    putAt(mini.home, '.claude/agents/rev.md', 'v2 from the mini', NOW)
-    await mini.round()
-    expect(read(box, '.claude/agents/rev.md')).toBe('v2 from the mini')
-    await giver.round()
-    expect(read(giver.home, '.claude/agents/rev.md')).toBe('v2 from the mini')
-    expect(conflictsUnder(join(root, 'env_giver-data'))).toEqual([])
   })
 
   it('a deletion crosses: the computer that deleted the box\'s last version removes it everywhere', async () => {

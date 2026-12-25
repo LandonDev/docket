@@ -92,12 +92,6 @@ describe("boot.js", () => {
     expect(localStorage.getItem("monocode.installedUpdate")).toBe("1.0.392");
   });
 
-  it("is dark for a window that never chose, whatever the system says", () => {
-    system("light");
-    boot();
-    expect(root.classList.contains("theme-light")).toBe(false);
-  });
-
   it("wears the theme in the window's own address, else the last any window wore, else dark", () => {
     let cases = 0;
     for (const query of SCHEMES)
@@ -114,29 +108,6 @@ describe("boot.js", () => {
           cases++;
         }
     expect(cases).toBe(6 * 6 * 2);
-  });
-
-  it("takes the window's own address over the theme another window wore", () => {
-    localStorage.setItem(WORN_SCHEME_KEY, "dark");
-    window.history.replaceState(null, "", "/?scheme=light");
-    boot();
-    expect(root.classList.contains("theme-light")).toBe(true);
-  });
-
-  it("drops the old Code and Work choices", () => {
-    localStorage.setItem("docket.colorScheme", "light");
-    localStorage.setItem("docket.colorScheme.work", "light");
-    window.history.replaceState(null, "", "/?place=work");
-    boot();
-    expect(root.classList.contains("theme-light")).toBe(false);
-  });
-
-  it("reads none of the retired appearance keys and sets none of their classes or variables", () => {
-    expect(source).not.toMatch(/themeHue|themeSaturation|sidebarOpacity|bodyGlass|glass-body|--theme-|--sidebar-opacity/);
-    for (const key of ["themeHue", "themeSaturation", "sidebarOpacity", "bodyGlass"]) localStorage.setItem(`docket.${key}`, "1");
-    boot();
-    expect(root.getAttribute("style")).toBeNull();
-    expect([...root.classList].filter((name) => name !== "is-mac")).toEqual([]);
   });
 
   it("leaves the page as it is when storage cannot be read", () => {

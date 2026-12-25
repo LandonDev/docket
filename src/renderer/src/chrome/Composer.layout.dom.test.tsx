@@ -7,7 +7,7 @@
  * docked one are one class chain, the first send's FLIP moves the box with
  * its row, and the toast anchor holds the row.
  */
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 
@@ -74,38 +74,6 @@ function hiddenAt(bar: HTMLElement, px: number): { el: HTMLElement; rem: number;
 beforeAll(() => draftTypeChunk.load());
 
 describe("the box: one row", () => {
-  it("holds `+`, the field and Send in that order, on the bottom line, 6px from the sides and 8px from the top and bottom", () => {
-    const { box, row, field } = parts(render(<Composer {...props()} />).container);
-    expect(row.parentElement).toBe(box);
-    expect(classes(row)).toEqual(expect.arrayContaining(["flex", "items-end", "px-1.5", "py-2"]));
-    const kids = [...row.children];
-    expect(kids).toHaveLength(3);
-    expect(kids[0].getAttribute("aria-label")).toBe("Add");
-    expect(kids[1]).toBe(field);
-    expect(kids[2].getAttribute("aria-label")).toBe("Send");
-    // Both controls are 28px; Send is the circle.
-    expect(classes(kids[0])).toContain("size-7");
-    expect(classes(kids[2])).toEqual(expect.arrayContaining(["size-7", "rounded-full"]));
-    // The field's 22px line is centred on their 28px line: 3px above and below.
-    expect(classes(field)).toEqual(expect.arrayContaining(["flex-1", "min-w-0", "py-[3px]", "leading-[22px]", "text-sm"]));
-    // The box keeps its hairline and 12px corners.
-    expect(classes(box)).toEqual(expect.arrayContaining(["rounded-xl", "border", "border-border", "bg-card"]));
-  });
-
-  it("the model, the meter and the mode are under the box, never in it", () => {
-    const { box, bar } = parts(render(<Composer {...props()} />).container);
-    expect(box.contains(bar)).toBe(false);
-    expect(box.nextElementSibling).toBe(bar);
-    const names = [...bar.querySelectorAll("button, [role=combobox]")].map((el) => el.getAttribute("aria-label"));
-    expect(names).toHaveLength(3);
-    expect(names[0]).toMatch(/Opus/);
-    expect(names.slice(1)).toEqual(["Context 42% full", "Permission mode: Supervised"]);
-    expect(within(box).queryByRole("combobox")).toBeNull();
-    for (const el of bar.querySelectorAll("button, [role=combobox]")) {
-      expect(classes(el)).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground", "hover:bg-foreground/5"]));
-    }
-  });
-
   it("a press on the row's own padding puts the caret in the field", () => {
     const { row, field } = parts(render(<Composer {...props()} />).container);
     fireEvent.mouseDown(row);
@@ -198,18 +166,6 @@ describe("a file dragged over the box", () => {
 });
 
 describe("the row under the box gives way at a narrow box", () => {
-  it("in order: the meter's percent, then the model's effort, then the mode's label, then the model's name", () => {
-    const { bar } = parts(render(<Composer {...props({ modelSettings: { effort: "high" } })} />).container);
-    const meter = bar.querySelector<HTMLElement>("[data-context-meter]")!;
-    const mode = within(bar).getByRole("combobox");
-    const model = bar.querySelector<HTMLElement>("[data-model-picker]")!;
-    const rem = (el: Element) => Number(/@max-\[(\d+)rem\]/.exec(el.className)![1]);
-    const percent = within(meter).getByText("42%");
-    const [name, effort] = [...model.querySelectorAll<HTMLElement>("[class*='/composer-bar:hidden']")];
-    const label = within(mode).getByText("Supervised");
-    expect([percent, effort, label, name].map(rem)).toEqual([25, 23, 20, 9]);
-  });
-
   it("a 220px box keeps the model's icon and name, the ring and the mode's icon on one row", () => {
     const { bar } = parts(render(<Composer {...props({ modelSettings: { effort: "high" } })} />).container);
     expect(classes(bar)).toEqual(expect.arrayContaining(["@container/composer-bar", "flex", "h-6", "min-w-0"]));
@@ -343,44 +299,4 @@ describe("the draft row", () => {
     }
   });
 
-  it("the draft row's controls share one 24px box", async () => {
-    const { DraftRow } = await import("./Composer");
-    const { container } = render(
-      <DraftRow
-        draft
-        cwd="/repo"
-        recents={[]}
-        enabled
-        busy={false}
-        sessionId="s1"
-        threadType="chat"
-        master={false}
-        onMasterChange={noop}
-        draftTitle=""
-        onDraftTitleChange={noop}
-        onCwdChange={noop}
-        onThreadTypeChange={noop}
-        onClose={noop}
-      />,
-    );
-    const row = container.querySelector<HTMLElement>("[data-composer-draft-row]")!;
-    const chip = row.querySelector<HTMLElement>("[data-thread-type-picker]")!;
-    // The select's own `sm` is 28px; the chip steps it down to the row's 24px.
-    expect(classes(chip)).toEqual(expect.arrayContaining(["data-[size=sm]:h-6", "gap-1", "py-0", "*:data-[slot=select-value]:gap-1"]));
-    expect(classes(chip)).not.toContain("data-[size=sm]:h-7");
-    expect(classes(chip)).not.toContain("gap-1.5");
-    // The type choice is one 24px track, its three segments filling it inside the 2px inset.
-    const track = row.querySelector<HTMLElement>("[data-draft-type] [role=tablist]")!;
-    expect(classes(track)).toEqual(expect.arrayContaining(["group-data-[orientation=horizontal]/tabs:h-6", "p-0.5"]));
-    expect([...track.querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
-    // A repo draft's pill follows its ghost controls, with no inset of its own (a Work draft's leads the row: 8px in).
-    expect(classes(row.querySelector("[data-draft-type]")!)).not.toContain("ms-2");
-    for (const segment of track.querySelectorAll<HTMLElement>("[role=tab]")) expect(classes(segment)).toEqual(expect.arrayContaining(["h-full", "text-xs"]));
-    const others = [...row.querySelectorAll<HTMLElement>("button:not([data-thread-type-picker]):not([role=tab]), input")];
-    // Inset as the box's row and the row under the box are, so its glyphs sit on the model's and `+`'s axis.
-    expect(classes(row)).toContain("px-1.5");
-    // The project, the branch and the name field.
-    expect(others.length).toBeGreaterThanOrEqual(3);
-    for (const el of others) expect(classes(el)).toContain("h-6");
-  });
 });

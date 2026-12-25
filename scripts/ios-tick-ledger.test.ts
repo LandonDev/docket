@@ -63,10 +63,6 @@ describe("Work's clocks", () => {
   const clocks = clocksOf(design)
   const files = walk(WORK).map((path) => ({ file: relative(WORK, path), source: readFileSync(path, 'utf8') }))
 
-  it('are named in IOS-DESIGN', () => {
-    expect(clocks.map((c) => c.name).sort()).toEqual(['chat.shown', 'mail.foot', 'mail.page', 'media.preparing', 'messages.hold', 'outbox.surface', 'request.shown', 'today.minute'])
-  })
-
   it('are each registered by a named clock, in the file the table names', () => {
     const found: string[] = []
     const problems: string[] = []

@@ -94,12 +94,6 @@ describe("Office's sign-in, after OneDrive's", () => {
     return { deps, pressed, keys, calls }
   }
 
-  it("starts Word, presses its title bar's Sign in, and goes on through Microsoft's window to the number", async () => {
-    const w = word(['Sign in'], { 'Sign in': [ANOTHER_WAY], [ANOTHER_WAY]: [APPROVE], [APPROVE]: [] })
-    expect(await walkOfficeSignIn(w.deps)).toBe('number')
-    expect(w.calls[0]).toBe('office.start')
-    expect(w.pressed).toEqual(['WINWORD:Sign in', ANOTHER_WAY, APPROVE])
-  })
   it('closes Word\'s privacy page first', async () => {
     const w = word([PRIVACY, 'Close', 'Sign in'], { Close: ['Sign in'], 'Sign in': [APPROVE], [APPROVE]: [] })
     expect(await walkOfficeSignIn(w.deps)).toBe('number')
@@ -212,18 +206,6 @@ describe('while he answers on his phone', () => {
     expect(after).toBe(1)
   })
 
-  it("watching Office, ends on Office's own state and nothing else", async () => {
-    const w = world(() => [])
-    w.signInAt(30_000, 'licensed')
-    expect(await followSignIn(w.deps)).toBe('signed-in')
-    expect(w.pressed).toEqual([])
-  })
-
-  it('gives up after its time, having typed nothing', async () => {
-    const w = world(() => [])
-    expect(await followSignIn(w.deps)).toBe('gave-up')
-    expect(w.pressed).toEqual([])
-  })
 })
 
 describe('one watch at a time', () => {

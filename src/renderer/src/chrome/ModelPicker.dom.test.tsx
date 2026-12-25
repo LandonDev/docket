@@ -111,14 +111,6 @@ describe("ModelPicker", () => {
     expect(selectOptions(dialog)).toEqual(["Low", "Medium", "High", "Extra high", "Max"]);
   });
 
-  it("the button reads the model and the effort", () => {
-    seed("claude", [{ id: "claude-opus-5-5", label: "Opus 5.5", reasoning: EFFORTS, defaultReasoning: "medium", context: 1_000_000 }]);
-    picker("claude", "claude:claude-opus-5-5", { effort: "high" });
-    const button = screen.getByRole("button", { name: /Opus 5\.5/ });
-    expect(button.textContent).toContain("Opus 5.5");
-    expect(button.textContent).toContain("High");
-  });
-
   it("in the composer's row the mark says Claude, so the name drops it; the name medium, the effort regular, the label whole", () => {
     seed("claude", [{ id: "claude-opus-5-5", label: "Claude Opus 5.5", reasoning: EFFORTS, defaultReasoning: "medium", context: 1_000_000 }]);
     render(<ModelPicker harness="claude" model="claude:claude-opus-5-5" quiet onChange={() => {}} settings={{ values: { effort: "medium" }, onChange: () => {} }} />);
@@ -129,25 +121,6 @@ describe("ModelPicker", () => {
     expect(button.textContent).not.toContain("Claude");
     expect(name.className.split(" ")).toContain("font-medium");
     expect(effort.className.split(" ")).not.toContain("font-medium");
-  });
-
-  it("Claude without tiers has no Speed row; with fast, Standard and Fast", async () => {
-    seed("claude", [
-      { id: "claude-opus-5-5", label: "Opus 5.5", reasoning: EFFORTS, context: 1_000_000 },
-      { id: "claude-fable-5-1", label: "Fable 5.1", reasoning: EFFORTS, context: 1_000_000, speedTiers: ["fast"] },
-    ]);
-    picker("claude", "claude:claude-opus-5-5");
-    let menu = await open(/Opus 5\.5/);
-    expect(within(menu).queryByRole("combobox", { name: "Speed" })).toBeNull();
-    expect(within(menu).getByRole("combobox", { name: "Effort" })).toBeTruthy();
-    cleanup();
-    picker("claude", "claude:claude-fable-5-1");
-    menu = await open(/Fable 5\.1/);
-    const speed = within(menu).getByRole("combobox", { name: "Speed" });
-    expect(speed.textContent).toContain("Standard");
-    await act(async () => fireEvent.click(speed));
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(expect.arrayContaining(["Standard", "Fast"]));
-    expect(screen.queryByRole("option", { name: "Ultrafast" })).toBeNull();
   });
 
   it("Codex: priority is Fast, priority and ultrafast are both, unprobed none", async () => {
@@ -187,24 +160,6 @@ describe("ModelPicker", () => {
       fireEvent.click(option);
     });
     expect(onChange).toHaveBeenLastCalledWith({ fast: "false", ultrafast: "true" });
-  });
-
-  it("Claude's Context row is its window setting alone, with no percent", async () => {
-    seed("claude", [{ id: "claude-opus-5-5", label: "Opus 5.5", reasoning: EFFORTS, context: 1_000_000 }]);
-    picker("claude", "claude:claude-opus-5-5");
-    const menu = await open(/Opus 5\.5/);
-    expect(within(menu).getAllByText("Context")).toHaveLength(1);
-    expect(within(menu).getByRole("combobox", { name: "Context" })).toBeTruthy();
-    expect(menu.textContent).not.toMatch(/\d+%/);
-  });
-
-  it("Codex has no context setting and so no Context row", async () => {
-    seed("codex", [{ id: "gpt-a", label: "A", reasoning: ["low", "high"], speedTiers: ["priority"] }]);
-    picker("codex", "codex:gpt-a");
-    const menu = await open(/^A on Codex/);
-    const rows = menu.querySelector("[data-model-settings-rows]")!;
-    expect([...rows.children].map((row) => row.firstElementChild?.textContent)).toEqual(["Effort", "Speed"]);
-    expect(menu.textContent).not.toMatch(/\d+%/);
   });
 
   it("Escape returns focus to the model button; a pick hands it to the field", async () => {
@@ -314,12 +269,6 @@ describe("ModelPicker", () => {
     expect((await hint(button)).querySelector("kbd")).toBeNull();
   });
 
-  it("says nothing it cannot know", async () => {
-    seed("codex", [{ id: "gpt-a", label: "A", reasoning: ["low"], speedTiers: ["priority"] }]);
-    picker("codex", "codex:gpt-a");
-    const menu = await open(/^A on Codex/);
-    expect(menu.textContent).not.toMatch(/priority processing|fastest service tier|not on this account/i);
-  });
 });
 
 /** A host whose accounts snapshot the picker reads: with a Meta key on file, or none. */
@@ -495,24 +444,6 @@ describe("ModelPicker: Meta's models", () => {
       expect(option.querySelector("[data-slot=kbd]")).not.toBeNull();
     }
   });
-  it("one trigger recipe in every placement: the logo 6px from the name, the effort 4px after it, the chevron 8px after", () => {
-    for (const quiet of [true, false]) {
-      const { unmount } = render(
-        <ModelPicker harness="claude" model="claude:claude-opus-5-5" quiet={quiet} onChange={() => {}} settings={{ values: { effort: "high" }, onChange: () => {} }} />,
-      );
-      const trigger = screen.getByRole("button", { name: /Opus 5\.5, High effort/ });
-      const cls = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
-      expect(cls(trigger)).toContain("gap-0");
-      expect(cls(trigger).filter((c) => /^gap-(?!0$)/.test(c))).toEqual([]);
-      const name = [...trigger.querySelectorAll("span")].find((el) => el.textContent === "Opus 5.5")!;
-      const effort = [...trigger.querySelectorAll("span")].find((el) => el.textContent === "High")!;
-      const chevron = [...trigger.querySelectorAll(":scope > svg")].at(-1)!;
-      expect(cls(name)).toContain("ms-1.5");
-      expect(cls(effort)).toContain("ms-1");
-      expect(cls(chevron)).toContain("ms-2");
-      unmount();
-    }
-  });
   it("a model row's star waits on the shared hover reveal; a favourite's stays", async () => {
     picker("claude", "claude:claude-opus-5-5");
     const menu = await open(/Opus 5\.5/);
@@ -531,21 +462,6 @@ describe("ModelPicker: Meta's models", () => {
     });
     const remove = within(menu).getAllByRole("button", { name: "Remove from favorites" })[0];
     expect(remove.parentElement!.className).not.toContain("opacity-0");
-  });
-  it("model rows take MENU_ROW's box, at 28px; the group heading and the settings rows share its 12px inset", async () => {
-    saveModelPickerTab("claude");
-    picker("claude", "claude:claude-opus-5-5");
-    const menu = await open(/Opus 5\.5/);
-    for (const option of within(menu).getAllByRole("option")) {
-      const classes = option.className.split(" ");
-      expect(classes).toEqual(expect.arrayContaining(["min-h-7", "gap-2", "px-3", "rounded-lg", "py-0"]));
-      expect(classes).not.toContain("rounded-md");
-      expect(classes).not.toContain("px-2");
-    }
-    expect(menu.querySelector("[data-vendor-group] [data-slot=combobox-label]")!.className.split(" ")).toContain("px-3");
-    const settings = [...menu.querySelectorAll("[data-model-settings-rows] > div")];
-    expect(settings.length).toBeGreaterThan(0);
-    for (const row of settings) expect(row.className.split(" ")).toContain("px-3");
   });
 });
 

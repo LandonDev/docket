@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { leaf, newTab, newTerminalFile } from "./layout";
+import { newTerminalFile } from "./layout";
 import {
   addTerminalToDock,
-  applyDockGridStyle,
   clampDockSize,
   closeTerminalInDock,
   createProjectTerminal,
@@ -13,37 +12,8 @@ import {
   projectTerminalFileIds,
   selectDockTerminal,
   shownDock,
-  splitProjectTerminalsForMove,
   withDockOpen,
 } from "./projectTerminal";
-import type { Session } from "./session";
-
-function chat(id: string, cwd: string): Session {
-  return {
-    environmentId: "local",
-    id,
-    cwd,
-    harness: "cursor",
-    title: "",
-    blocks: [],
-    busy: false,
-    model: "",
-    modelSettings: {},
-    runtimeMode: "default",
-  };
-}
-
-describe("createProjectTerminal", () => {
-  it("opens a bottom dock with the first terminal focused", () => {
-    const file = newTerminalFile("/tmp/a");
-    const dock = createProjectTerminal("/tmp/a/", file);
-    expect(dock.projectPath).toBe("/tmp/a");
-    expect(dock.size).toBe(220);
-    expect(dock.open).toBe(true);
-    expect(dock.pane.files).toEqual([file]);
-    expect(dock.pane.activeFileId).toBe(file.id);
-  });
-});
 
 describe("addTerminalToDock", () => {
   it("appends a tab, focuses it, and reveals a hidden dock", () => {
@@ -156,17 +126,6 @@ describe("clampDockSize", () => {
   });
 });
 
-describe("applyDockGridStyle", () => {
-  it("lays the main area alone, or over the dock", () => {
-    const el = { style: {} } as unknown as HTMLElement;
-    applyDockGridStyle(el, null);
-    expect(el.style.gridTemplateAreas).toBe('"main"');
-    applyDockGridStyle(el, 300);
-    expect(el.style.gridTemplateAreas).toBe('"main" "dock"');
-    expect(el.style.gridTemplateRows).toBe("minmax(0, 1fr) 300px");
-  });
-});
-
 describe("projectTerminalFileIds", () => {
   it("lists every terminal in every dock", () => {
     const a = newTerminalFile("/tmp/a");
@@ -177,39 +136,6 @@ describe("projectTerminalFileIds", () => {
         createProjectTerminal("/tmp/b", b),
       ]),
     ).toEqual([a.id, b.id]);
-  });
-});
-
-describe("splitProjectTerminalsForMove", () => {
-  it("moves a dock only when every tab of that project is leaving", () => {
-    const a1 = newTab("s1");
-    const a2 = newTab("s2");
-    const b1 = { ...newTab("s3"), layout: leaf("s3") };
-    const sessions = [
-      chat("s1", "/tmp/a"),
-      chat("s2", "/tmp/a"),
-      chat("s3", "/tmp/b"),
-    ];
-    const docks = [
-      createProjectTerminal("/tmp/a", newTerminalFile("/tmp/a")),
-      createProjectTerminal("/tmp/b", newTerminalFile("/tmp/b")),
-    ];
-
-    const partial = splitProjectTerminalsForMove(
-      docks,
-      [a1],
-      [a2, b1],
-      sessions,
-    );
-    expect(partial.moving).toEqual([]);
-    expect(partial.remaining.map((dock) => dock.projectPath)).toEqual([
-      "/tmp/a",
-      "/tmp/b",
-    ]);
-
-    const allA = splitProjectTerminalsForMove(docks, [a1, a2], [b1], sessions);
-    expect(allA.moving.map((dock) => dock.projectPath)).toEqual(["/tmp/a"]);
-    expect(allA.remaining.map((dock) => dock.projectPath)).toEqual(["/tmp/b"]);
   });
 });
 

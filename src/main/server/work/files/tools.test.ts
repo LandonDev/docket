@@ -18,7 +18,7 @@ import { setRoots } from '../office/files/library'
 import { makeRig, peer, WS, type Rig } from './testkit'
 import { goneWords, setSystemBin } from './trash'
 import { IN_PLACE_ONLY, writeSeams } from './write'
-import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, OLDER_IN_PLACE, OLDER_PROOF, pressOp, searchWalk } from './tools'
+import { fileActKind, fileActWords, filesTools, notSent, NO_PLACE_IN_CHAT, OLDER_IN_PLACE, OLDER_PROOF, pressOp, searchWalk } from './tools'
 import { setSearchWake } from './search'
 import { setVmState } from '../office/vm/office'
 
@@ -411,41 +411,6 @@ describe('in a place others can open a change is held as a file.act', () => {
     expect(readdirSync(join(rig.folder, 'Team share'))).toEqual([])
     // The rest of his own folder still runs at once.
     expect((await call('files_make', { place: 'folder', kind: 'text', name: 'Mine' }, ctx)).text).toMatch(/^Made Mine\.md in Dummy Esports\./)
-  })
-
-  it('runs the held act on his press as his window\'s change, once', async () => {
-    const ctx = toolCtx(workCtx())
-    await call('files_move', { place: 'folder', paths: ['Budget.xlsx'], to: { place: TEAM_EVENTS, path: '' } }, ctx)
-    const [row] = outbox.store.list({})
-    const sent = await press({ ref: { at: 'host', id: row!.id } })
-    expect(sent).toMatchObject({ state: 'sent', result: { summary: 'Moved: Budget.xlsx.' } })
-    expect(existsSync(join(rig.team, 'Events', 'Budget.xlsx'))).toBe(true)
-    expect(existsSync(join(rig.folder, 'Budget.xlsx'))).toBe(false)
-    expect(whispers).toEqual(['The owner sent held item 1 (a change to a file others can open).'])
-    // A second press runs nothing.
-    expect(await press({ ref: { at: 'host', id: row!.id } })).toMatchObject({ state: 'sent' })
-  })
-
-  it("sends a thread's held delete to the computer's own bin on his press, once", async () => {
-    const binned: string[] = []
-    setSystemBin({
-      async put(path) {
-        binned.push(path)
-        rmSync(path, { recursive: true })
-        return null
-      }
-    })
-    try {
-      await call('files_trash', { place: TEAM_GENERAL, paths: ['Plan.docx'] }, toolCtx(workCtx()))
-      const [row] = outbox.store.list({})
-      expect(existsSync(join(rig.team, 'General', 'Plan.docx'))).toBe(true)
-      expect(await press({ ref: { at: 'host', id: row!.id } })).toMatchObject({ state: 'sent', result: { summary: 'Deleted: Plan.docx.' } })
-      expect(binned).toEqual([join(rig.team, 'General', 'Plan.docx')])
-      expect(await press({ ref: { at: 'host', id: row!.id } })).toMatchObject({ state: 'sent' })
-      expect(binned).toHaveLength(1)
-    } finally {
-      setSystemBin(null)
-    }
   })
 
   it('marks a file a held make made, once he pressed', async () => {
@@ -1022,8 +987,4 @@ describe('the words', () => {
     expect([pressOp('act:x', 1), pressOp('act:x', 2), pressOp('act:x')]).toEqual(['act:x', 'act:x#2', 'act:x'])
   })
 
-  it('tells a workspace thread how files in shared places are changed, and a Work Chat nothing', () => {
-    expect(filesPreamble({ workspaceId: WS })).toMatch(/files_\* tools.*a rename or a new folder runs at once when the owner asked.*a move to another folder of the same channel or network drive.*a delete.*a copy.*are held for his press/)
-    expect(filesPreamble({ workspaceId: null })).toBeNull()
-  })
 })

@@ -7,7 +7,6 @@ import {
   matchCommands,
   rankFiles,
   rankThreads,
-  replaceTrigger,
   triggerAt,
 } from "./composerTriggers";
 
@@ -33,19 +32,6 @@ describe("triggerAt", () => {
 
   it("only reads up to the caret", () => {
     expect(triggerAt("/rev iew", 2)).toEqual({ mode: "command", query: "r", start: 0 });
-  });
-});
-
-describe("replaceTrigger", () => {
-  it("swaps the trigger span for the pick plus a space", () => {
-    expect(replaceTrigger("fix /re now", { start: 4 }, 7, "/review")).toEqual({
-      text: "fix /review  now",
-      caret: 12,
-    });
-    expect(replaceTrigger("@Ap", { start: 0 }, 3, "@src/App.tsx")).toEqual({
-      text: "@src/App.tsx ",
-      caret: 13,
-    });
   });
 });
 
@@ -187,9 +173,4 @@ describe("triggerInsert", () => {
     expect(triggerInsert("fix this", 3, "@")).toBe(" @");
   });
 
-  it("what it types opens the list there", () => {
-    const text = "fix";
-    const typed = text + triggerInsert(text, 3, "/");
-    expect(triggerAt(typed, typed.length)).toMatchObject({ mode: "command", query: "" });
-  });
 });

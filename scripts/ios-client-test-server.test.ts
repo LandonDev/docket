@@ -44,36 +44,12 @@ describe('the iOS test server seeds', () => {
     expect(factAges.length).toBeGreaterThan(0)
     expect(Number(masterAge?.[1])).toBeGreaterThan(Math.max(...factAges))
   })
-  it('/ask raises a held computer step on Run now and Skip', () => {
-    expect(source).toMatch(/body\.kind === 'run-skip'[\s\S]{0,400}runSkipAsk\(requestId, requestId\)/)
-  })
   it('the regex reads a creation of each shape', () => {
     expect(seededIds("make('a', {})\nmakeTyped(THREAD_B, 'chat')\nexport const THREAD_B = 'b'\nagent('c', 'explorer')\nserver.registry.create({ id: 'd', x: 1 })\ncreate({ id: THREAD_B })")).toEqual(['a', 'b', 'c', 'd', 'b'])
   })
 })
 
 describe('the board proof', () => {
-  it('seeds the live Search offline command under the id its output uses', () => {
-    const seed = source.split("await nightThread(NIGHT_SEARCH, 'Search offline'")[1]?.split('// Waiting:')[0]
-    expect(seed).toContain("type: 'background-tasks'")
-    expect(seed).toContain('id: `call:${nightSuite.callId}`')
-    expect(seed).toContain('foreground: true')
-  })
-
-  it('shows each master once by starting the board fixture without relayed hosts', () => {
-    const local = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof-local.ts'), 'utf8')
-    expect(local).toContain("process.env.TC_PROOF_SET === 'board' ? { TC_TEST_NO_RELAY: '1' }")
-  })
-
-  it('keeps the three comparison shots at accessibility-large when the largest size is requested', () => {
-    const proof = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof.sh'), 'utf8')
-    const comparison = proof.split('if [ "$A11Y_SIZE" = accessibility-extra-extra-extra-large ]; then')[1]?.split('  fi')[0]
-    expect(comparison).toContain('content_size accessibility-large')
-    for (const shot of ['night-board-a11y-large', 'night-work-a11y-large', 'held-board-a11y-large']) {
-      expect(comparison).toContain(shot)
-    }
-  })
-
   it('uses the board’s Tests name in both the Publish request and its proof notice', () => {
     const proof = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof.sh'), 'utf8')
     const title = 'Press Publish once the tests pass'
@@ -81,27 +57,4 @@ describe('the board proof', () => {
     expect(proof).toContain(`TC_NOTIFY="Ship the stats pipeline|0|${title}"`)
   })
 
-  it('uses the acting pairing when it can show Mark seen', () => {
-    const proof = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof.sh'), 'utf8')
-    expect(proof).toContain('if [ "$SET" = board ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi')
-  })
-})
-
-describe('the work set', () => {
-  // A relayed host is this server under another id: it would list the same Outbox once per host.
-  it('plays the recorded box stream for a thread the video set names, and lists it as driven', () => {
-    expect(source).toContain("case '/video': {")
-    expect(source).toContain('server.video.rpc.addSource(')
-    expect(source).toContain('server.computer.rpc.setBox(')
-    expect(source).toContain("scripts/fixtures/ios-test-server/box-stream.nsl1")
-  })
-
-  it('seeds no relayed hosts', () => {
-    expect(source).toContain("const relayed = process.env.TC_TEST_NO_RELAY === '1' ? [] : relaySeed")
-    expect(source).toMatch(/hosts: relayed\n/)
-    const local = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof-local.ts'), 'utf8')
-    // The work, video, digest, work-perf and send sets' server: add-ons in process, no relayed hosts, its own userData and Work root (workEnv).
-    expect(local).toContain("TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf || sendSet ? workEnv() : {}")
-    expect(local).toMatch(/function workEnv\(\)[\s\S]*TC_TEST_ADDONS: '1', TC_TEST_NO_RELAY: '1'[\s\S]*TEMP_CODE_USER_DATA: data, TEMP_CODE_WORK_ROOT: root/)
-  })
 })

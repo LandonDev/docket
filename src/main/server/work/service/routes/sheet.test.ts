@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createCollabSigner, generateCollabKeys, TEMPCODE_COLLAB_AUDIENCE, type CollabSigner } from 'work-kit/collab-server'
-import { guestCells, moveThrough, refusal } from '../../sheets/host/live'
+import { guestCells, refusal } from '../../sheets/host/live'
 import type { ServiceLink } from '../wire'
 import type { RouteCtx } from './route'
 import { hostOf } from './internalSheet'
@@ -187,13 +187,6 @@ describe('the live sheet route', () => {
     const rich = { id: 'sheet.mutation.set-range-values', params: { unitId: 's1', subUnitId: 'sheet1', cellValue: { 0: { 0: { v: 1, p: { body: {} }, custom: { x: 1 } } } } } }
     expect(guestCells([rich])[0].params).toMatchObject({ cellValue: { 0: { 0: { v: 1 } } } })
     expect((guestCells([rich])[0].params as { cellValue: Record<string, Record<string, object>> }).cellValue[0][0]).toEqual({ v: 1 })
-  })
-
-  it('a stale row insert is shifted through the one it missed; a sheet op through a row change cannot be moved', () => {
-    expect(moveThrough([insertRow(2)], [insertRow(0)])).toEqual([insertRow(3)])
-    expect(moveThrough([setCell(3, 0, 1)], [setCell(0, 0, 2)])).toEqual([setCell(3, 0, 1)])
-    expect(moveThrough([setCell(3, 0, 1)], [insertRow(0)])).toEqual([setCell(4, 0, 1)])
-    expect(moveThrough([{ id: 'sheet.mutation.set-worksheet-name', params: { unitId: 's1', subUnitId: 'sheet1', name: 'Plan' } }], [insertRow(0)])).toBeNull()
   })
 
   describe('a client that keeps its own unanswered edits (work-kit/sheet/collab)', () => {

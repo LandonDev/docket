@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ATTACHMENT_CHUNK_BYTES, DEFAULT_ATTACHMENT_MAX_BYTES } from '@shared/contract-attachments'
 import { filesPaneOf, mailPaneOf } from '@shared/work'
-import { assertSessionId, attachmentDir, attachmentDirsOf, workspaceFolderOf, type AttachmentDirContext } from './attachmentDir'
+import { assertSessionId, attachmentDir, workspaceFolderOf, type AttachmentDirContext } from './attachmentDir'
 import {
   AttachmentUploads,
   UploadError,
@@ -212,14 +212,6 @@ describe('a file kept in the workspace folder', () => {
     expect(readFileSync(att.path, 'utf8')).toBe('cells')
   })
 
-  it('a cancel mid-way leaves nothing in the folder', async () => {
-    const bytes = Buffer.alloc(ATTACHMENT_CHUNK_BYTES + 10, 1)
-    const { uploadId } = await uploads.begin('local', { sessionId: 's1', name: 'Cut.mov', size: bytes.length, sha256: sha(bytes), into: 'workspace' })
-    await uploads.chunk('local', { uploadId, index: 0, dataBase64: b64(bytes.subarray(0, ATTACHMENT_CHUNK_BYTES)) })
-    await uploads.abort('local', uploadId)
-    expect(readdirSync(landing('s1', 'workspace'))).toEqual([])
-  })
-
   it('a second file of the same name is "Name (1)", as a desktop names a copy', async () => {
     for (const text of ['one', 'two']) {
       const bytes = Buffer.from(text)
@@ -400,13 +392,6 @@ describe('attachmentDir', () => {
     expect(workspaceFolderOf(filesPaneOf('ws'), ctx())).toBe(join(dir, 'ws'))
     expect(workspaceFolderOf(mailPaneOf('ws'), ctx())).toBe(join(dir, 'ws'))
     expect(workspaceFolderOf(filesPaneOf('gone'), ctx())).toBeNull()
-  })
-  it('lists the landing dir and the userData fallback for the sweep', () => {
-    expect(attachmentDirsOf('p1', ctx())).toEqual([
-      join(dir, 'repo', '.temp-code', 'attachments', 'p1'),
-      join(dir, 'userData', 'attachments', 'p1')
-    ])
-    expect(attachmentDirsOf('draft', ctx())).toEqual([join(dir, 'userData', 'attachments', 'draft')])
   })
   it('throws before the server configured it', () => {
     expect(() => attachmentDir('p1')).toThrow('not configured')

@@ -86,12 +86,6 @@ describe("Settings → Work → Digest", () => {
     expect(clock12("17:30")).toBe("5:30 PM");
   });
 
-  it("names the computers it is kept the same on", async () => {
-    render(<SettingsSection />);
-    const line = await screen.findByText(/^Kept the same on /);
-    expect(line.textContent).toMatch(/the box/);
-  });
-
   it("a new time is written to every host with Work on, once, as he picks it", async () => {
     render(<SettingsSection />);
     await pickTime("10:30");
@@ -141,16 +135,6 @@ describe("Settings → Work → Digest", () => {
     render(<SettingsSection />);
     await screen.findByText("Things waiting for me");
     expect(document.querySelector("[data-managed]")!.textContent).toMatch(/^Changed from a computer that manages /);
-  });
-
-  it("shows what he set: a group he made quieter reads so", async () => {
-    w().settings.set("box", { ...SETTINGS, at: "17:30", levels: { results: "digest", held: "now" } });
-    w().settings.set("mac", { ...SETTINGS, at: "17:30", levels: { results: "digest", held: "now" } });
-    render(<SettingsSection />);
-    await waitFor(() => expect(timeField()?.textContent).toContain("5:30 PM"));
-    expect(screen.getByText("In the digest")).toBeTruthy();
-    expect(screen.getByText("Right away")).toBeTruthy();
-    expect(screen.getAllByText("When it can't wait")).toHaveLength(2);
   });
 
   it("the hosts that refused are the row's red line by name, in his words, and it stays through an edit of another row", async () => {

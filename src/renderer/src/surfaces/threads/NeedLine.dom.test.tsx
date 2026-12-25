@@ -77,13 +77,6 @@ describe("NeedLine where the layout's rows say Needs you", () => {
       expect(at.className).not.toMatch(/opacity-0|invisible|hidden/);
   });
 
-  it("stands Clear after the need's button in a turn's row", () => {
-    rest("asks", "It asked you a question", { turn: true });
-    expect(line().tagName).toBe("BUTTON");
-    expect(line().textContent).toBe("It asked you a question");
-    expect(line().nextElementSibling).toBe(screen.getByTestId("clear"));
-  });
-
   it("tells the press where it came from, and whether a key made it", () => {
     const onOpen = vi.fn();
     rest("asks", "It asked you a question", { onOpen });

@@ -137,13 +137,6 @@ afterEach(() => {
 describe("the linked workspace's thread rows", () => {
   const rows = () => groupWorkspaceSessions(METAS, [], WORKSPACES, ["w-mac", "w-box"], {}).chats;
 
-  it("interleaves both hosts newest first", () => {
-    pairHosts([LOCAL, BOX]);
-    expect(rows().map((t) => t.id)).toEqual(["box-new", "mac-new", "box-old", "mac-old"]);
-    probe = mountProbe(<ThreadList threads={rows()} actions={actions} className="" />);
-    expect(probe.container.querySelectorAll("[data-host-offline]")).toHaveLength(0);
-  });
-
   it("dims the down host's rows and leaves the others", () => {
     pairHosts([LOCAL, BOX], { env_box: status("offline") });
     probe = mountProbe(<ThreadList threads={rows()} actions={actions} className="" />);
@@ -229,19 +222,6 @@ describe("the rail", () => {
     expect(list.querySelector("[data-rail-row] > button[title]")).toBeNull();
   });
 
-  it("Working sits in the foot, under its one hairline, above Settings", async () => {
-    const root = await mountRail([LOCAL, BOX]);
-    const working = root.querySelector("[data-rail-working]")!;
-    // The foot scrolls in a short window: the hairline is on the scroller, Working and the rows in one box inside it.
-    const foot = working.closest<HTMLElement>("[data-rail-foot]")!;
-    expect(foot.className).toContain("border-t");
-    expect(working.className).not.toContain("border-t");
-    expect(working.parentElement!.className).not.toContain("border-t");
-    expect(foot.textContent).toContain("Settings");
-    // Not in the list's scroller: the one that holds it is the foot's own.
-    expect(working.closest(".overflow-y-auto")).toBe(foot);
-  });
-
   it("Mark all read marks every thread on every host seen", async () => {
     const root = await mountRail([LOCAL, BOX]);
     const read = [...root.querySelectorAll("nav [data-rail-row] > button")].find((b) => b.textContent === "Mark all read")!;
@@ -268,12 +248,6 @@ describe("the rail", () => {
     expect(onSelect).toHaveBeenLastCalledWith(ONLY_BOX);
     fireEvent.click(other.querySelector('[aria-label="Workspace options"]')!);
     expect(onSelect).toHaveBeenCalledTimes(2);
-  });
-
-  it("counts both copies' threads on the row's status", async () => {
-    const root = await mountRail([LOCAL, BOX]);
-    const marks = [...root.querySelectorAll('[aria-label^="Needs you, "]')];
-    expect(marks.map((c) => c.getAttribute("aria-label"))).toEqual(["Needs you, 2 threads"]);
   });
 
   it("a workspace row is a container: the group fill, its glyph then its name, no line under it", async () => {

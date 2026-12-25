@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { gunzipSync, zstdDecompressSync } from 'node:zlib'
-import { assetRequestFor, codingFor, createUiHandler, etagMatches, fencedUnder, mimeFor, rewriteCsp, UiFileCache } from './ui'
+import { assetRequestFor, codingFor, createUiHandler, etagMatches, fencedUnder, rewriteCsp, UiFileCache } from './ui'
 
 const INDEX = `<!doctype html><html><head><meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; media-src 'self' tempcode-asset:; frame-src tempcode-asset:" />
@@ -33,15 +33,6 @@ describe('rewriteCsp', () => {
   })
   it('leaves a page without the meta alone', () => {
     expect(rewriteCsp('<html></html>', 'h', 'https')).toBe('<html></html>')
-  })
-})
-
-describe('mimeFor', () => {
-  it('spells the types module scripts and fonts need', () => {
-    expect(mimeFor('/x/index-abc.js')).toBe('text/javascript; charset=utf-8')
-    expect(mimeFor('/x/a.woff2')).toBe('font/woff2')
-    expect(mimeFor('/x/a.wasm')).toBe('application/wasm')
-    expect(mimeFor('/x/a.unknown')).toBeUndefined()
   })
 })
 

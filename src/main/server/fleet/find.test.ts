@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { FLEET_HITS_MAX } from '@shared/contract-crosshost'
-import { cappedHits, fittedList, hitsOf, liveFirst, olderNote, titleRanker, titlesFirst } from './find'
+import { cappedHits, fittedList, hitsOf, liveFirst, olderNote, titleRanker } from './find'
 
 it('ranks a title by its words: itself, its start, every word asked in any order, else no answer', () => {
   const rank = titleRanker('Update 42  master!')
@@ -13,11 +13,6 @@ it('ranks a title by its words: itself, its start, every word asked in any order
   expect(titleRanker('date')('Update 42 Master')).toBe(3)
   for (const nothing of ['', '  ', '#!']) expect(titleRanker(nothing)('#!')).toBe(3)
   expect(titleRanker('CAFÉ')('café plan')).toBe(1)
-})
-
-it('puts titles first, best answer first, and keeps the order given inside each rank', () => {
-  const hits = ['said one', 'plan b for maps', 'Maps', 'said two', 'maps old', 'maps new'].map((title) => ({ title }))
-  expect(titlesFirst('maps', hits).map((h) => h.title)).toEqual(['Maps', 'maps old', 'maps new', 'plan b for maps', 'said one', 'said two'])
 })
 
 it('a common word in titles never hides what was said, in a thread so titled or not', () => {

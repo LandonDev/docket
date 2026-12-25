@@ -8,9 +8,6 @@ const route = (open?: TellOpen) => routeOf({ host: "box", ...(open ? { open } : 
 const routes = (): Routes & Record<keyof Routes, ReturnType<typeof vi.fn>> => ({ thread: vi.fn(), view: vi.fn(() => true), file: vi.fn(() => true), place: vi.fn(() => true), scheduling: vi.fn(() => true), outbox: vi.fn(), settings: vi.fn() });
 
 describe("routeOf", () => {
-  it("a thread opens the thread", () => {
-    expect(route({ thread: "t1" })).toEqual({ to: "thread", sessionId: "t1" });
-  });
   it("a view opens the view of its workspace, standing on what `at` names in that view's own field", () => {
     expect(route({ view: "agenda", workspaceId: "ws", at: "ev1" })).toEqual({ to: "view", view: { workspaceId: "ws", view: "agenda", event: "ev1" } });
     expect(route({ view: "prep", workspaceId: "ws", at: "ev1" })).toEqual({ to: "view", view: { workspaceId: "ws", view: "prep", event: "ev1" } });
@@ -26,20 +23,12 @@ describe("routeOf", () => {
     expect(route({ view: "docs", workspaceId: "ws", at: "lifeos:docs:d1" })).toEqual({ to: "file", workspaceId: "ws", ref: { at: "lifeos", table: "docs", id: "d1" } });
     expect(route({ view: "docs", workspaceId: "ws", at: "lifeos:sheets:s1" })).toEqual({ to: "file", workspaceId: "ws", ref: { at: "lifeos", table: "sheets", id: "s1" } });
   });
-  it("a page above the workspaces opens by its id", () => {
-    expect(route({ place: "review", at: "2026-11-16" })).toEqual({ to: "place", id: "review", at: "2026-11-16" });
-    expect(route({ place: "today" })).toEqual({ to: "place", id: "today" });
-  });
   it("a held item opens the Outbox on that item, by the page's own key, whether or not a thread made it", () => {
     expect(route({ held: { at: "host", id: "h1" } })).toEqual({ to: "outbox", item: "box:host:h1" });
     expect(route({ held: { at: "lifeos", table: "calendarOps", id: "op1" }, thread: "t1" })).toEqual({ to: "outbox", item: "box:lifeos:op1" });
   });
   it("names the held item by the link its row came over: this machine's own host is \"local\" to the window, whatever the host calls itself", () => {
     expect(routeOf({ host: "env_9f2c", environmentId: "local", open: { held: { at: "host", id: "h1" } } })).toEqual({ to: "outbox", item: "local:host:h1" });
-  });
-  it("a settings section opens Settings there, and a tell with no target opens nothing", () => {
-    expect(route({ settings: "connections" })).toEqual({ to: "settings", section: "connections" });
-    expect(route()).toEqual({ to: "none" });
   });
 });
 

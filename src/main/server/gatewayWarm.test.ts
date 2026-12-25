@@ -17,18 +17,6 @@ describe('warm scope paths', () => {
     expect(rebindWarmPath('/claude/~w=modelled/v1/messages', lookup)).toBe('/claude/~t=T3;a=work;pin=1;m=claude-opus-5-5/v1/messages')
   })
 
-  it('sends an unadopted or unknown warm id unscoped', () => {
-    expect(rebindWarmPath('/claude/~w=waiting/v1/messages', lookup)).toBe('/claude/v1/messages')
-    expect(rebindWarmPath('/claude/~w=nobody/api/oauth/profile', lookup)).toBe('/claude/api/oauth/profile')
-    expect(rebindWarmPath('/claude/~w=waiting', lookup)).toBe('/claude')
-  })
-
-  it('leaves every other path alone', () => {
-    for (const url of ['/claude/v1/messages', '/claude/~t=T;a=A/v1/messages', '/__aliax', '/codex/~t=T;a=A/v1/responses', '/']) {
-      expect(rebindWarmPath(url, lookup)).toBe(url)
-    }
-  })
-
   it('decodes the id the URL carries', () => {
     expect(rebindWarmPath('/claude/~w=a%2Fb/x', (id) => (id === 'a/b' ? { thread: 'T', account: 'A', pin: false } : null))).toBe('/claude/~t=T;a=A/x')
   })

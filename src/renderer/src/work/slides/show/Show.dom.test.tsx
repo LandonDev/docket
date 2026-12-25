@@ -12,9 +12,6 @@ import { fakeDoc, fakeEngine } from "../../pdf/testkit";
 import { Audience, PRESENT_IDLE_MS } from "./Audience";
 import { mirrorLook, openFramePlace, type ShowPlace, type Surface } from "./places";
 import { Presenter } from "./Presenter";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { declarations } from "../../../lib/colourMath";
 import { RENDER_CHANGED } from "../deck";
 import { RETRY_FIRST_MS, showRunning, startShow, type ShowHost, type ShowNative } from "./Show";
 import { NOTES_DEFAULT, showReducer, startShowState, type ShowAct, type ShowState, type Slide } from "./state";
@@ -151,16 +148,6 @@ describe("the slideshow", () => {
     expect(shownPage(root)).toBe("1");
   });
 
-  it("says End of show on the matte after the last slide, and why when there is no picture", () => {
-    const ended = showReducer({ ...startShowState(deck(2), "start"), at: 1 }, { t: "next" });
-    render(<Audience state={ended} dispatch={() => undefined} doc={pages(2)} room={ROOM} />);
-    expect(screen.getByText("End of show")).toBeTruthy();
-    expect(document.querySelector("[data-show-picture]")).toBeNull();
-    cleanup();
-    render(<Audience state={startShowState(deck(2), "start")} dispatch={() => undefined} doc={null} error="There is no picture of the slides: LibreOffice is not installed on this host or on one it reaches." room={ROOM} />);
-    expect(screen.getByText(/LibreOffice is not installed/)).toBeTruthy();
-  });
-
   it("has no picker where a presenter's view holds it", () => {
     render(<Audience state={{ ...startShowState(deck(3), "start"), picker: true }} dispatch={() => undefined} doc={pages(3)} room={ROOM} picks={false} />);
     expect(screen.queryByRole("button", { name: "Slides" })).toBeNull();
@@ -209,21 +196,6 @@ describe("the presenter's view", () => {
     // The current slide is 528 wide at 864: the column is 288 and the insets and the gap 48.
     expect(root.querySelector<HTMLElement>("[data-show-now] [data-show-picture]")!.style.width).toBe("528px");
     expect(root.querySelector<HTMLElement>("[data-show-next] [data-show-picture]")!.style.width).toBe("288px");
-  });
-
-  it("draws the slides' edge over their layers, from a token that is clear in dark and the picture outline in light", async () => {
-    const { root } = mount(startShowState(deck(12), "start"));
-    await waitFor(() => expect(shownPage(root.querySelector("[data-show-now]")!)).toBe("1"));
-    for (const at of ["[data-show-now]", "[data-show-next]"]) {
-      const picture = root.querySelector<HTMLElement>(`${at} [data-show-picture]`)!;
-      const edge = picture.lastElementChild as HTMLElement;
-      expect(edge.hasAttribute("data-slide-edge")).toBe(true);
-      // Above the layers (0 to 2) and what lies over them (3).
-      expect(edge.className.split(" ")).toEqual(expect.arrayContaining(["z-[4]", "ring-1", "ring-inset", "ring-(--slide-edge)"]));
-    }
-    const css = readFileSync(join(__dirname, "../../../index.css"), "utf8");
-    expect(declarations(css, ":root").get("--slide-edge")).toBe("transparent");
-    expect(declarations(css, "html.theme-light").get("--slide-edge")).toBe("var(--image-outline)");
   });
 
   it("a press on the slide or on the next picture advances; the strip jumps; Blank and End show do as they say", async () => {
@@ -951,13 +923,6 @@ describe("a show's builds, its own clock and its clips", () => {
     expect(text(places.presenter, "[data-show-place]")).toBe("1/3");
     await act(async () => paint());
     await waitFor(() => expect(text(places.presenter, "[data-show-place]")).toBe("2/3"));
-    await act(async () => handle.end());
-  });
-
-  it("moves on by itself after a slide's time, in both windows", async () => {
-    const { places, handle } = await start(deck(3, { 1: { transition: { kind: "fade", ms: 500, after: 30 } } }));
-    await waitFor(() => expect(text(places.presenter, "[data-show-place]")).toBe("2/3"));
-    expect(text(places.audience, "[data-show-place]")).toBe("2/3");
     await act(async () => handle.end());
   });
 

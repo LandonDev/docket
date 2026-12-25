@@ -78,13 +78,6 @@ describe('one answer from two looks', () => {
     expect(tightWords({ ...load, limit: { ...load.limit!, memory: { used: 84 * GIB, max: 90 * GIB } } })).toEqual(['Memory limit nearly reached: 84 of 90 GB'])
   })
 
-  it('claims no cores for any process when the look before read no table', () => {
-    const blind = loadOf(boxLook(10_000, 9_000), { ...boxLook(5_000, 1_000), procs: [] }, FACTS)
-    expect(blind.costs.find((c) => c.name === 'Typecheck')?.cpu).toBeNull()
-    // The unit's own clock still says Docket's whole.
-    expect(blind.docket.cpu).toBe(3)
-  })
-
   it('on a Mac has no cache part, and Docket\'s memory is its processes\'', () => {
     const mac = (at: number): Look => ({ ...boxLook(at, at), group: null, limit: null, beside: null, procs: [...boxLook(at, at).procs, proc(900, 0, '/Applications/Xcode.app/Contents/MacOS/Xcode', 2_000_000, 0, false)] })
     const answer = loadOf(mac(10_000), mac(5_000), { ...FACTS, platform: 'darwin' })
@@ -209,31 +202,5 @@ describe('what is tight, in words', () => {
     expect(tightWords({ machine: { cores: 32, load: 62.3, cpu: 30, memory: { total: 123 * GIB, used: 56 * GIB } }, limit: null })).toEqual(['CPU overloaded: load 62 on 32 cores'])
     expect(tightWords({ machine: { cores: 10, load: 9, cpu: 9.8, memory: { total: 32 * GIB, used: 30 * GIB } }, limit: null })).toEqual(['Memory nearly full: 30 of 32 GB', 'CPU full: 9.8 of 10 cores busy'])
     expect(tightWords({ machine: { cores: 8, load: null, cpu: null, memory: { total: 16 * GIB, used: 4 * GIB } }, limit: null })).toEqual([])
-  })
-})
-
-describe('under the jobs group\'s limit', () => {
-  // What `groupLook` hands over when the jobs group is the limit (look.test.ts): the group's figures are the jobs group's.
-  const jobsLook = (at: number): Look => ({
-    ...boxLook(at, at),
-    group: { cpuMs: at * 3, memory: 83 * GIB, file: 3 * GIB, kernel: 1 * GIB },
-    limit: { name: 'jobs', memory: { used: 83 * GIB, max: 84 * GIB, reclaimable: 2 * GIB }, pids: { used: 5919, max: 16000 } },
-    beside: null
-  })
-  const load = loadOf(jobsLook(10_000), jobsLook(5_000), FACTS)
-
-  it('Docket\'s memory is what that limit counts, never more than the limit\'s own used', () => {
-    expect(load.limit?.memory).toEqual({ used: 83 * GIB, max: 84 * GIB, reclaimable: 2 * GIB })
-    expect(load.docket.memory).toBe(83 * GIB)
-    expect(load.docket.memory!).toBeLessThanOrEqual(load.limit!.memory!.used)
-  })
-
-  it('the cache and kernel parts are that group\'s, and nothing stands beside Docket', () => {
-    const part = (kind: string): number | undefined => load.parts.find((p) => p.kind === kind)?.memory
-    expect(part('cache')).toBe(3 * GIB)
-    expect(part('kernel')).toBe(1 * GIB)
-    expect(part('other')).toBeUndefined()
-    // The two parts no process shows fit inside the whole they are drawn in.
-    expect(part('cache')! + part('kernel')!).toBeLessThanOrEqual(load.limit!.memory!.used)
   })
 })

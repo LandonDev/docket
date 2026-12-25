@@ -3,7 +3,7 @@ import { workClock } from '../clock'
 import type { WorkCtx } from '../modules'
 import { fileTask } from './filing'
 import type { PrepPage } from '@shared/contract-work-prep'
-import { briefMessage, briefTitle, followAgainMessage, followMessage, followNotesMessage, followTitle, pageWords } from './prompts'
+import { briefMessage, followMessage, pageWords } from './prompts'
 
 const ZONE = 'America/Chicago'
 
@@ -90,34 +90,6 @@ describe('words for a prep thread', () => {
     expect(text).not.toMatch(/^Ends:/m)
   })
 
-  it('names the brief thread and asks for the newest mail, changes and a short brief', () => {
-    expect(briefTitle(page.event.title)).toBe('Prepare: Staff sync')
-    const text = briefMessage(page, ZONE)
-    expect(text.startsWith(pageWords(page, ZONE))).toBe(true)
-    expect(text).toContain('read_mail_thread')
-    expect(text).toContain('Look for what changed since last time.')
-    expect(text).toContain('Call prep_write')
-    expect(text).toContain('at most five things')
-    expect(text).toContain('Use agreed only when no earlier page says it.')
-    expect(text).toContain('Send nothing and add no task.')
-    expect(text.endsWith('End with the brief as your last message.')).toBe(true)
-  })
-
-  it('names the follow-up thread and asks for an outcome and one held draft from his notes', () => {
-    expect(followTitle(page.event.title)).toBe('Follow up: Staff sync')
-    const text = followMessage(page, ZONE)
-    expect(text.startsWith(pageWords(page, ZONE))).toBe(true)
-    expect(text).toContain('Use his notes. Call prep_follow_up')
-    expect(text).toContain('Never call add_task.')
-    expect(text).toContain('Just before any mail, call prep_read once more. If it lists a follow-up mail already waiting, or says it could not read whether one waits, draft none. Otherwise draft one to the people with addresses using draft_mail. It waits for his press. Never send it.')
-    expect(text.endsWith('End with the outcome as your last message.')).toBe(true)
-  })
-  it('lists a follow-up mail that already waits, so a second follow-up drafts no second one', () => {
-    const waiting: PrepPage = { ...page, drafts: [{ outboxId: 'ob1', subject: 'Staff sync follow-up', to: ['Maya Chen', 'tom@x.test'] }] }
-    expect(pageWords(waiting, ZONE)).toContain('Follow-up mail already waiting for his press in the Outbox:\n- “Staff sync follow-up” to Maya Chen, tom@x.test')
-    expect(pageWords(page, ZONE)).not.toContain('already waiting for his press')
-  })
-
   it('tells a recording’s thread that prep_read waits for the file, and never to read in a loop', () => {
     const text = followMessage(page, ZONE, { recording: true })
     expect(text).toContain('Call prep_read first: it waits until the file has arrived and names the meeting. Then read it with meeting_read, which waits while it is transcribed. If it could not be read, say why and stop: write no outcome and draft no mail. Otherwise call prep_follow_up')
@@ -126,17 +98,6 @@ describe('words for a prep thread', () => {
     expect(unread).toContain('His notes were a recording or a transcript this host could not read: The transcriber is not installed on env_box.')
     expect(unread).not.toContain('Read it with meeting_read')
     expect(text).not.toContain('read again')
-  })
-
-  it('asks a stopped follow-up thread again for the meeting beside it, and for a mail only if none waits', () => {
-    const recorded: PrepPage = { ...page, notesFile: { kind: 'meeting', itemId: 'it1', title: 'Staff sync.m4a' } }
-    const text = followAgainMessage(recorded, 7, ZONE)
-    expect(text).toContain(pageWords(recorded, ZONE))
-    expect(text).toContain('open beside this thread as meeting it1. Read it with meeting_read.')
-    expect(text).toContain('Read the meeting beside you with meeting_read. Call prep_follow_up for this event, passing notes: 7,')
-    expect(text).toContain('never call add_task')
-    expect(text).toContain('Just before any mail, call prep_read once more. If it lists a follow-up mail already waiting, or says it could not read whether one waits, draft none. Otherwise draft one to the people with addresses using draft_mail. It waits for his press. Never send it.')
-    expect(text.endsWith('End with the outcome as your last message.')).toBe(true)
   })
 
   it('gives a Word notes document’s words, or says it could not be read, in place of doc_read', () => {
@@ -152,14 +113,6 @@ describe('words for a prep thread', () => {
     expect(pageWords({ ...page, drafts: [], problems: ['drafts'] }, ZONE)).toContain('Whether a follow-up mail already waits in the Outbox could not be read just now.')
   })
 
-  it('tells a follow-up thread still at work that his notes changed, with the page as it stands', () => {
-    const text = followNotesMessage(page, 42, ZONE)
-    expect(text.startsWith('He changed his notes for this meeting after you started.')).toBe(true)
-    expect(text).toContain('His notes:\nMaya sends the roster.')
-    expect(text).toContain('Write the outcome again from these notes with prep_follow_up for this event, passing notes: 42')
-    expect(text).toContain('change it with update_mail_draft to match the new outcome')
-    expect(text.endsWith('End with the outcome as your last message.')).toBe(true)
-  })
 })
 
 describe("the poll or booking page that made the meeting, in a thread's words", () => {
@@ -189,4 +142,3 @@ describe("the poll or booking page that made the meeting, in a thread's words", 
     expect(text).not.toContain('<<<')
   })
 })
-

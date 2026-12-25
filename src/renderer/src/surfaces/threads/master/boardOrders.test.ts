@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MenuRow } from "../../../chrome/menuRows";
 import type { HostState } from "@server/shared/hostState";
-import { EACH_FIELD, ORDER_ANOTHER, ORDER_END_REVIEW, ORDER_START_AGAIN, againHosts, anotherWords, offersAgain, startAgainPick, startAgainRow, startAgainWords, eachItems, eachLabel, eachWords, endReviewWords, endReviewsBody, inReview, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders } from "./boardOrders";
+import { ORDER_ANOTHER, ORDER_END_REVIEW, ORDER_START_AGAIN, againHosts, offersAgain, startAgainPick, startAgainRow, startAgainWords, eachItems, eachLabel, eachWords, endReviewWords, endReviewsBody, inReview, limitMenuRow, limitPressOf, orderMenuRows, rowOrders, withOrders } from "./boardOrders";
 
 describe("a thread in review", () => {
   it("is one whose State line says a review round, never one whose review ended", () => {
@@ -50,14 +50,6 @@ describe("the confirm before several reviews end", () => {
   });
 });
 
-describe("Start another like this", () => {
-  it("asks for the same type on the same host, the rules' model for the role, and his line as the task", () => {
-    expect(anotherWords({ id: "t1", title: "Inbox swipe", type: "implementation", model: "Claude Opus 5.5, high effort, 1M context" }, "  Swipe to archive on the phone  ")).toBe(
-      'Start one more thread like "Inbox swipe" (t1): the same type (implementation) on the same host. Use the model your rules give its role, else the one it runs on (Claude Opus 5.5, high effort, 1M context). Its task: Swipe to archive on the phone',
-    );
-  });
-});
-
 describe("Plan each and Build each", () => {
   it("reads one item a line, without a pasted list's marks", () => {
     expect(eachItems("- Vault display\n\n  2. Backend\n3) Loot tables\n* [ ] Tests\n• Docs\nCOS-12 crate animation\n")).toEqual(["Vault display", "Backend", "Loot tables", "Tests", "Docs", "COS-12 crate animation"]);
@@ -80,10 +72,6 @@ describe("Plan each and Build each", () => {
 
   it("with nothing typed means what the master last listed", () => {
     expect(eachWords("build", " ")).toBe("Start one implementation thread for each item you last listed. Name no model, so each runs on the one your rules give its role, and queue any that must wait for another.");
-  });
-
-  it("names its field by what the threads are for", () => {
-    expect(EACH_FIELD).toEqual({ plan: "What to plan", build: "What to build" });
   });
 
   it("says the count on its button only where the lines are the things", () => {

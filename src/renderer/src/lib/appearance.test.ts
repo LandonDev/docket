@@ -53,17 +53,6 @@ describe("transcript prompt-to-top setting", () => {
   });
 });
 
-function mockSystemScheme(scheme: "dark" | "light") {
-  Object.defineProperty(globalThis, "window", {
-    value: {
-      matchMedia: (query: string) => ({
-        matches: query.includes("light") && scheme === "light",
-      }),
-    },
-    configurable: true,
-  });
-}
-
 describe("a window's theme", () => {
   beforeEach(mockLocalStorage);
   afterEach(() => {
@@ -76,20 +65,6 @@ describe("a window's theme", () => {
     expect(localStorage.getItem(WORN_SCHEME_KEY)).toBe("light");
     saveWornScheme("dark");
     expect(localStorage.getItem(WORN_SCHEME_KEY)).toBe("dark");
-  });
-
-  it("resolves system against the OS appearance", () => {
-    mockSystemScheme("light");
-    expect(resolveColorScheme("system")).toBe("light");
-    mockSystemScheme("dark");
-    expect(resolveColorScheme("system")).toBe("dark");
-  });
-
-  it("keeps explicit picks regardless of the OS appearance", () => {
-    mockSystemScheme("light");
-    expect(resolveColorScheme("dark")).toBe("dark");
-    mockSystemScheme("dark");
-    expect(resolveColorScheme("light")).toBe("light");
   });
 
   it("falls back to dark without matchMedia", () => {

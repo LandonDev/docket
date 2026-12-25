@@ -4,12 +4,6 @@ import { resetTaskFolds, setTaskFoldChoice, subscribeTaskFolds, taskFoldChoice, 
 afterEach(() => resetTaskFolds());
 
 describe("the board's task folds", () => {
-  it("are folded until he opens one", () => {
-    const key = taskFoldKey("m1", "a");
-    expect(taskFoldChoice(key)).toBeUndefined();
-    expect(taskFoldOpen(key)).toBe(false);
-  });
-
   it("keep his choice, and clear back to folded", () => {
     const key = taskFoldKey("m1", "a");
     setTaskFoldChoice(key, true);

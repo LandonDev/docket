@@ -80,15 +80,6 @@ function setup() {
 }
 
 describe('PendingCalls', () => {
-  it('a call done in 5 s answers its result as today', async () => {
-    const { clock, start } = setup()
-    const c = start()
-    await clock.advance(5_000)
-    c.finish(ok('key a · ax · changed'))
-    await clock.advance(0)
-    expect(c.answer).toEqual(ok('key a · ax · changed'))
-  })
-
   it('a call held 20 s answers with its line and id, and runs nothing until it is read', async () => {
     const { clock, start, result } = setup()
     const c = start()

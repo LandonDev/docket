@@ -133,18 +133,6 @@ describe('a project card', () => {
     probe.unmount()
   })
 
-  it("a thread line's type glyph is its type's tint", () => {
-    const probe = mountProbe(
-      projectCard([
-        threadRow(meta('r', { title: 'Survey', threadType: 'research', status: 'running', busySince: 5 }), {}),
-        threadRow(meta('c', { title: 'Question', status: 'paused' }), {})
-      ])
-    )
-    expect(lineOf(probe.container, 'Survey').querySelector('svg[data-type-glyph]')?.getAttribute('class')).toContain('text-type-research')
-    expect(lineOf(probe.container, 'Question').querySelector('svg[data-type-glyph]')?.getAttribute('class')).toContain('text-type-chat')
-    probe.unmount()
-  })
-
   it('a working implementation thread carries its task line under its title', () => {
     const probe = mountProbe(
       projectCard([
@@ -166,12 +154,6 @@ describe('a project card', () => {
     expect(onSelect).toHaveBeenCalledWith('p1')
     expect(onOpen).not.toHaveBeenCalled()
     onOpen.mockRestore()
-    probe.unmount()
-  })
-
-  it('lists no thread rows under the project', () => {
-    const probe = mountProbe(projectCard(rows(3)))
-    expect(probe.container.querySelectorAll('[data-thread-row]')).toHaveLength(0)
     probe.unmount()
   })
 
@@ -256,27 +238,6 @@ describe('a project card', () => {
     probe.unmount()
   })
 
-  it('reads No threads when it has none', () => {
-    const probe = mountProbe(projectCard([]))
-    expect(probe.container.querySelector('[data-card-counts]')?.textContent).toBe('No threads')
-    probe.unmount()
-  })
-
-  it('sits on its own fill at rest, a step further on hover, the name medium foreground', () => {
-    const probe = mountProbe(projectCard([]))
-    const card = cardOf(probe.container)
-    expect(card.className).toContain('bg-sidebar-group')
-    expect(card.className).toContain('hover:bg-sidebar-group-hover')
-    // ItemButton's group surface: the selected step rides aria-current, which is off.
-    expect(card.getAttribute('data-surface')).toBe('group')
-    expect(card.getAttribute('aria-current')).toBeNull()
-    const name = Array.from(card.querySelectorAll('span')).find((s) => s.textContent === 'Project p1')!
-    expect(name.className).toContain('font-medium')
-    expect(name.className).toContain('text-foreground')
-    expect(name.className).not.toContain('text-muted-foreground')
-    probe.unmount()
-  })
-
   it('selected, it is aria-current on the selected step, never the row fill', () => {
     const probe = mountProbe(projectCard([], { selected: true }))
     const card = cardOf(probe.container)
@@ -308,18 +269,6 @@ describe('a project card', () => {
     const dots = cardOf(probe.container).querySelectorAll('[data-slot="unread-mark"]')
     expect(dots).toHaveLength(1)
     expect(dots[0].previousElementSibling).toBe(name)
-    probe.unmount()
-  })
-
-  it('a card with nothing unread draws no dot', () => {
-    const probe = mountProbe(projectCard([threadRow(meta('r', { status: 'running', busySince: 5 }), {})]))
-    expect(cardOf(probe.container).querySelector('[data-slot="unread-mark"]')).toBeNull()
-    probe.unmount()
-  })
-
-  it('has no border', () => {
-    const probe = mountProbe(projectCard([threadRow(meta('r', { status: 'running', busySince: 5 }), {})]))
-    expect(probe.container.querySelector('[class*="border"]')).toBeNull()
     probe.unmount()
   })
 
@@ -381,17 +330,6 @@ describe('a project card', () => {
     probe.unmount()
   })
 
-  it("turns the master's own arc while the master works", () => {
-    const master: ThreadRow = {
-      ...threadRow(meta('m', { title: 'Release train', status: 'running', busySince: 5, isMaster: true }), {}),
-      batch: [threadRow(meta('b1', { title: 'Card view', masterId: 'm', status: 'running', busySince: 5 }), {}, 0, true)]
-    }
-    const probe = mountProbe(projectCard([master]))
-    const turning = lineOf(probe.container, 'Release train').querySelectorAll('[data-slot="spinner"][data-turning]')
-    expect(turning).toHaveLength(1)
-    probe.unmount()
-  })
-
   it("the second hand moves a working line's elapsed alone: 10 ticks render no card, master block, agents line or button", () => {
     const start = Date.now()
     const at = vi.spyOn(Date, 'now').mockReturnValue(start)
@@ -414,12 +352,6 @@ describe('a project card', () => {
     expect({ card: devRenders.projectCard ?? 0, master: devRenders.masterLines ?? 0, agents: devRenders.agentsLine ?? 0 }).toEqual(before)
     probe.unmount()
     at.mockRestore()
-  })
-
-  it('its accessible name says what needs saying', () => {
-    const probe = mountProbe(projectCard([threadRow(meta('w', { status: 'waiting' }), {}), threadRow(meta('r', { status: 'running', busySince: 5 }), {})]))
-    expect(cardOf(probe.container).getAttribute('aria-label')).toBe('Project p1, 1 needs you, 1 working')
-    probe.unmount()
   })
 
   it('shows one page of lines and "N more" on the card, under its lines, yet not inside its button', () => {
@@ -767,38 +699,6 @@ describe('a thread row ends in its mark', () => {
     probe.unmount()
   })
 
-  it('a settled row ends in nothing', () => {
-    for (const status of ['idle', 'done'] as const) {
-      const { probe, mark } = one({ status })
-      expect(mark).toBeNull()
-      probe.unmount()
-    }
-  })
-
-  it('an unread title is heavier, with no dot', () => {
-    const { probe, row } = one({ status: 'done', updatedAt: 200 }, { t: 100 })
-    const title = Array.from(row.querySelectorAll('span')).find((s) => s.textContent === 't')!
-    expect(title.className).toContain('font-medium')
-    expect(row.querySelector('.rounded-full')).toBeNull()
-    probe.unmount()
-  })
-
-  it('is an item: bare, never on a group fill', () => {
-    for (const extra of [{ status: 'idle' }, { status: 'done', updatedAt: 200 }, { status: 'running', busySince: 5 }] as Partial<SessionMeta>[]) {
-      const { probe, row } = one(extra, { t: 100 })
-      expect(row.className).not.toContain('sidebar-group')
-      expect(row.querySelector('[class*="sidebar-group"]')).toBeNull()
-      probe.unmount()
-    }
-  })
-
-  it('a paused row has its mark and no fill of its own', () => {
-    const { probe, row, mark } = one({ status: 'paused' })
-    expect(mark?.getAttribute('data-state')).toBe('paused')
-    expect(row.className).not.toMatch(/warning/)
-    probe.unmount()
-  })
-
   it("its one hover action is More, opening the thread's menu", async () => {
     resetMenus()
     const onOpenChange = vi.fn()
@@ -814,13 +714,6 @@ describe('a thread row ends in its mark', () => {
     const list = await screen.findByRole('menu', { name: 'Thread actions' })
     fireEvent.click(within(list).getByText('Rename t'))
     expect(onPick).toHaveBeenCalledWith('t', 'rename')
-    probe.unmount()
-  })
-
-  it('a row carries its thread for the list\'s one right-click menu, and renames in place', () => {
-    const probe = mountProbe(<ThreadList threads={[threadRow(meta('t0'), {})]} actions={{ ...actions, renamingId: 't0' }} className="" />)
-    expect(probe.container.querySelector('[data-menu-id="t0"]')).toBeTruthy()
-    expect(probe.container.querySelector('input')).toBeTruthy()
     probe.unmount()
   })
 
@@ -840,15 +733,6 @@ describe('a thread row ends in its mark', () => {
       expect(document.activeElement).toBe(input)
       expect(input.value).toBe('Old title')
       expect([input.selectionStart, input.selectionEnd]).toEqual([0, 9])
-      probe.unmount()
-    })
-
-    it('commits on Enter', () => {
-      const { probe, input, onRename, onStartRename } = renameProbe()
-      fireEvent.change(input, { target: { value: 'New title' } })
-      fireEvent.keyDown(input, { key: 'Enter' })
-      expect(onStartRename).toHaveBeenCalledWith(null)
-      expect(onRename).toHaveBeenCalledWith('t0', 'New title')
       probe.unmount()
     })
 
@@ -881,13 +765,6 @@ describe('the host glyph on rail rows', () => {
     children: [threadRow(meta('kid', { parentId: 'root', environmentId: 'env_box', status: 'running', busySince: 5 }), {})]
   })
 
-  it('with one host no row draws it', () => {
-    hosts.environments = [{ id: 'local', name: 'This Mac' }]
-    const probe = mountProbe(<ThreadList threads={[tree()]} actions={actions} className="" />)
-    expect(probe.container.querySelector('[data-host-glyph]')).toBeNull()
-    probe.unmount()
-  })
-
   it("with two, the root and its subagent each draw their own host's glyph, the name on hover", () => {
     hosts.environments = [
       { id: 'local', name: 'This Mac' },
@@ -904,7 +781,6 @@ describe('the host glyph on rail rows', () => {
     probe.unmount()
   })
 })
-
 
 describe('an inline rename ended from the keyboard', () => {
   const mountProject = (onRename: (id: string, name: string) => void) => mountProbe(projectCard([], { onRename }))

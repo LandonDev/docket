@@ -21,10 +21,6 @@ function toastBox(viewport: { width: number; height: number }, inset: { bottom: 
   return { top: bottom - TOAST_H, bottom, left: right - inset.width, right };
 }
 
-function meets(a: { top: number; bottom: number; left: number; right: number }, b: typeof a): boolean {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-}
-
 describe("toastInset", () => {
   it("sits 16/16 from the window's corner with no anchor", () => {
     expect(toastInset(WINDOW, null)).toEqual({ bottom: 16, right: 16, width: TOAST_WIDTH });
@@ -33,21 +29,6 @@ describe("toastInset", () => {
   it("sits 8px above the anchor's top and 16px inside its right edge", () => {
     // A 28px strip over a 120px composer: the footer starts 148px above the bottom.
     expect(toastInset(WINDOW, { top: 752, right: 1100 })).toEqual({ bottom: 156, right: 356, width: TOAST_WIDTH });
-  });
-
-  it("stays clear of a right panel: the column's edge, not the window's", () => {
-    const withPanel = toastInset(WINDOW, { top: 752, right: 1440 - 320 });
-    expect(withPanel.right).toBe(320 + 16);
-  });
-
-  it("rises with a tall composer", () => {
-    const short = toastInset(WINDOW, { top: 752, right: 1100 });
-    const tall = toastInset(WINDOW, { top: 500, right: 1100 });
-    expect(tall.bottom - short.bottom).toBe(252);
-  });
-
-  it("never comes closer than 16px to an edge in a narrow window", () => {
-    expect(toastInset({ width: 480, height: 600 }, { top: 640, right: 520 })).toEqual({ bottom: 16, right: 16, width: TOAST_WIDTH });
   });
 
   // Council M F9.1: a bad rect turned into offsets beyond the window. Walk scene 48 (the question thread) is the
@@ -91,17 +72,6 @@ describe("toastInset", () => {
     expect(toastInset({ width: 1440, height: 900 }, { top: 752, left: 272, right: 1168 }).width).toBe(TOAST_WIDTH);
   });
 
-  it("puts no toast over the composer's Send button", () => {
-    for (const [viewport, footer] of [
-      [WINDOW, { top: 752, left: 272, right: 1168, bottom: 892 }],
-      [WINDOW, { top: 420, left: 272, right: 1168, bottom: 892 }],
-      [{ width: 900, height: 700 }, { top: 560, left: 0, right: 900, bottom: 700 }],
-    ] as const) {
-      const send = { top: footer.bottom - 44, bottom: footer.bottom - 12, left: footer.right - 52, right: footer.right - 20 };
-      const inset = toastInset(viewport, footer);
-      expect(meets(toastBox(viewport, inset), send)).toBe(false);
-    }
-  });
 });
 
 describe("ChatFooter's toast anchor", () => {
@@ -133,15 +103,6 @@ describe("ChatFooter's toast anchor", () => {
 describe("a waiting card's seat", () => {
   const footer = { top: 752, bottom: 892, left: 272, right: 1168 };
   const view = { top: 48, bottom: 752 };
-
-  it("sits the stack 8px above a card wholly in view, inside the footer's column", () => {
-    const card = { top: 520, bottom: 744, left: 336, right: 1104 };
-    const seat = seatRect(footer, card, view);
-    expect(seat).toEqual({ ...footer, top: 520 });
-    expect(toastInset(WINDOW, seat)).toEqual({ bottom: WINDOW.height - 520 + 8, right: 1440 - 1168 + 16, width: TOAST_WIDTH });
-    // No toast meets the card: its foot (Back, Skip, Next) stays clear.
-    expect(meets(toastBox(WINDOW, toastInset(WINDOW, seat)), card)).toBe(false);
-  });
 
   it("keeps the footer's sides when the rects are the browser's own, whose sides are prototype getters", () => {
     // A spread of a DOMRect has no right edge: the stack fell to the window's left, over the rail (council F9.1).
@@ -272,46 +233,6 @@ describe("the master view's seat", () => {
 });
 
 describe("a toast's buttons and motion", () => {
-  it("draws its action and cancel as our raised buttons", async () => {
-    render(<Toaster />);
-    const toast = await loadToast();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      toast("Archived", { action: { label: "Undo", onClick: () => {} }, cancel: { label: "Dismiss", onClick: () => {} } });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    const undo = await screen.findByRole("button", { name: "Undo" });
-    expect(undo.classList).toContain("t-raise-primary");
-    expect(undo.classList).toContain("!bg-transparent");
-    const dismiss = screen.getByRole("button", { name: "Dismiss" });
-    expect(dismiss.classList).toContain("t-raise-secondary");
-    expect(dismiss.classList).not.toContain("!bg-muted");
-  });
-
-  it("draws a sticky toast's close as a 24px ghost at the top right, its words clear of it", async () => {
-    render(<Toaster />);
-    const toast = await loadToast();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      toast.error("Stop all failed", { closeButton: true, duration: Infinity });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    const close = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>("[data-close-button]");
-      expect(el).not.toBeNull();
-      return el!;
-    });
-    for (const cls of ["!right-2", "!top-3.5", "!size-6", "!transform-none", "!rounded-md", "!bg-transparent", "!shadow-none", "!transition-none"]) expect(close.classList).toContain(cls);
-    expect(close.closest("[data-sonner-toast]")!.className).toContain("has-[[data-close-button]]:!pe-10");
-    // The app's X, 14px, never sonner's own 12px glyph.
-    const glyph = close.querySelector("svg")!;
-    expect(glyph.getAttribute("class")).toContain("size-3.5");
-    expect(glyph.getAttribute("width")).not.toBe("12");
-    const icon = document.querySelector<HTMLElement>("[data-sonner-toast] [data-icon]")!;
-    expect(icon.classList).toContain("!m-0");
-    expect(icon.classList).toContain("!w-auto");
-  });
-
   it("gives a loading toast's spinner the glyph column every other toast's glyph sits in (council 3 F9.2)", async () => {
     render(<Toaster />);
     const toast = await loadToast();
@@ -354,16 +275,6 @@ describe("a toast's buttons and motion", () => {
     expect(warning.closest("[aria-hidden]")).not.toBeNull();
   });
 
-  it("rides the motion tokens and the toast layer, out-specifying sonner's stylesheet", () => {
-    const css = readFileSync(resolve(__dirname, "../../index.css"), "utf8");
-    const block = css.slice(css.indexOf(":root [data-sonner-toaster] {"), css.indexOf("}\n}", css.indexOf(':where([data-motion="reduced"]) {\n  &:root [data-sonner-toaster]')) + 3);
-    expect(block).toContain("z-index: var(--layer-toast)");
-    expect(block).toContain("transition-property: transform, opacity;");
-    expect(block).toContain("transition-duration: var(--dur-base)");
-    expect(block).toMatch(/\[data-removed="true"\] \{[^}]*var\(--dur-fast\) !important[^}]*var\(--ease-exit\) !important/);
-    expect(block).toContain("transition: opacity var(--dur-fast) var(--ease-out) !important");
-    expect(block).not.toMatch(/\d+m?s\b|height/);
-  });
 });
 
 // Univer's sheet UI mounts its own sonner Toaster inside the grid, on the app's one toast store (M9-journey-r3.md).

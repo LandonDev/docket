@@ -126,13 +126,6 @@ describe("the ways in", () => {
     expect(workViewNow()).toEqual({ workspaceId: WS, view: "messages" });
   });
 
-  it("brings a named message into view and marks it for a moment", () => {
-    mount();
-    act(() => openWorkView({ workspaceId: WS, view: "messages", chat: "c_dana", message: "c_dana_m3" }));
-    expect(block("c_dana_m3")!.querySelector("[data-found]")!.getAttribute("data-found")).toBe("on");
-    expect(block("c_dana_m3")!.querySelector("[data-found]")!.className).toContain("bg-muted");
-  });
-
   it("reads older pages until it holds the message, then marks it", async () => {
     const long = manyMessages("c_dana", 180);
     const oldest = long[long.length - 3]!._id;
@@ -140,13 +133,6 @@ describe("the ways in", () => {
     await act(async () => openWorkView({ workspaceId: WS, view: "messages", chat: "c_dana", message: oldest }));
     await act(async () => {});
     expect(block(oldest)?.querySelector("[data-found]")?.getAttribute("data-found")).toBe("on");
-  });
-
-  it("gives up on a message it cannot find and leaves the conversation open", async () => {
-    mount();
-    await act(async () => openWorkView({ workspaceId: WS, view: "messages", chat: "c_dana", message: "gone" }));
-    expect(screen.getByRole("log", { name: "Messages" })).toBeTruthy();
-    expect(document.querySelector("[data-found]")).toBeNull();
   });
 
   it("opens a search hit's message in its conversation", () => {

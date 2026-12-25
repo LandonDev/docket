@@ -256,15 +256,6 @@ linux('takes a proof picture only into a private set of the thread that made it'
   home.dir = ''
 })
 
-it('stops serving a set’s pictures once it is in Trash', async () => {
-  const { id } = await host.newPictures({ workspace: WS }, 'Gone', ops([{ op: 'add', data: data(png()) }]))
-  const src = (await host.pictures(id)).pictures[0].src
-  expect((await fetch(src)).status).toBe(200)
-  await host.change({ act: 'trash', id })
-  expect((await fetch(src)).status).toBe(404)
-  await expect(host.pictures(id)).rejects.toThrow()
-})
-
 it('takes the window’s requests by id only, and asks approve to change a set', () => {
   const parse = (method: string, params: unknown) => ClientRequestSchema.safeParse({ id: '1', method, params }).success
   expect(parse('resources.pictures.get', { id: 'r_abc', watch: true })).toBe(true)

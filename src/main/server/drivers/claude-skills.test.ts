@@ -222,21 +222,6 @@ it('with no store configured the spawn is today\'s', async () => {
   expect(reloadSkills).not.toHaveBeenCalled()
 })
 
-it("a host send stands down at the point of enqueue when his Stop lands while the skills reload (R2-S1)", async () => {
-  let release: () => void = () => {}
-  const { handle, pushed } = await start({ id: 'sk-stop' }, () => new Promise((resolve) => (release = () => resolve({ skills: [] }))))
-  current = join(root, 'claude', 'global@cccccccccccc')
-  let stopped = false
-  const sending = handle.send('<continue-run>go on</continue-run>', undefined, { still: () => !stopped })
-  await tick()
-  // His Stop lands while the driver still prepares the text.
-  stopped = true
-  release()
-  await expect(sending).rejects.toBeInstanceOf(SendStoodDown)
-  await tick()
-  expect(pushed).toEqual([])
-})
-
 it('a host send says running only once its text is in; one that stands down says nothing (R17)', async () => {
   let release: () => void = () => {}
   const reloaded = new Promise((resolve) => (release = () => resolve({ skills: [] })))

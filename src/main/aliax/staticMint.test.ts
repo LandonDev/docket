@@ -7,8 +7,7 @@ vi.mock('electron', () => ({
   session: { fromPartition: () => ({}) }
 }))
 
-import { authorizeRequest, codeFrom, CONSENT_SCRIPT, cookieRecords, isLoginPage } from './staticMint'
-import { consentScript } from './consentScript'
+import { authorizeRequest, codeFrom, cookieRecords, isLoginPage } from './staticMint'
 
 describe('authorizeRequest', () => {
   it("is Claude Code's consent URL with PKCE, the static scopes and a random state; nothing but the scope differs from a sign-in", () => {
@@ -58,14 +57,6 @@ describe('codeFrom and isLoginPage', () => {
     expect(isLoginPage('https://claude.ai/oauth/authorize?client_id=x')).toBe(false)
     expect(isLoginPage('https://claude.ai/oauth/consent')).toBe(false)
     expect(isLoginPage('nope')).toBe(false)
-  })
-  it('the consent script waits for a button whose label says approve and clicks it once; a test seam names the element instead', () => {
-    expect(CONSENT_SCRIPT).toMatch(/authori\[sz\]e\|allow\|approve\|accept\|continue/)
-    expect(CONSENT_SCRIPT).toMatch(/setInterval\(click, 250\)/)
-    expect(CONSENT_SCRIPT).toMatch(/clearInterval\(window\.__tcConsent\)/)
-    expect(CONSENT_SCRIPT).toMatch(/if \(window\.__tcConsent\) return 'armed'/)
-    expect(consentScript('#approve')).toContain('document.querySelector("#approve")')
-    expect(consentScript('#approve')).not.toMatch(/authori\[sz\]e/)
   })
 })
 

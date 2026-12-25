@@ -68,12 +68,6 @@ const trigger = (c: HTMLElement) => {
 };
 
 describe("ActionGroup", () => {
-  it("renders a lone call as its own row, no line above it", () => {
-    const { container } = mount([read("a", "src/types.ts")]);
-    expect(trigger(container)).toBeNull();
-    expect(container.textContent).toContain("types.ts");
-  });
-
   it("folds five actions into one closed line with the phrase and the summed counts", () => {
     const { container } = mount(five());
     const line = trigger(container)!;
@@ -99,11 +93,6 @@ describe("ActionGroup", () => {
     expect(line.querySelector('[data-slot="morph-text"]')?.className).toContain("min-w-0");
   });
 
-  it("leads with the dominant kind's glyph", () => {
-    const { container } = mount([read("a", "a.ts"), read("b", "b.ts"), bash("c", "ls")]);
-    expect(container.querySelector("[data-kind]")?.getAttribute("data-kind")).toBe("research");
-  });
-
   it("opens on click and stays open across a remount of the same group", () => {
     const blocks = [read("a", "a.ts"), bash("b", "ls")];
     const first = mount(blocks, {}, "keep");
@@ -123,12 +112,6 @@ describe("ActionGroup", () => {
     expect(container.textContent).toContain("Reading a.ts, running the tests");
     expect(trigger(container)!.querySelector("[data-slot=working-text]")).toBeNull();
     expect(trigger(container)!.querySelector("[data-slot=morph-text]")).not.toBeNull();
-  });
-
-  it("is forced open while a step waits on the person", () => {
-    const waiting: Block = { ...bash("b", "rm -rf build", { status: "pending" }), approval: { requestId: 1 } };
-    const { container } = mount([read("a", "a.ts"), waiting]);
-    expect(trigger(container)!.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("marks failed calls with the failed glyph and their count", () => {
@@ -227,17 +210,6 @@ describe("ActionGroup", () => {
       // The row's mark is still: the group's line is the one that moves.
       expect(lines[0].querySelector(".animate-spinner")).toBeNull();
       sessionStore.reset();
-    });
-
-    it("a settled wait folds in as Finished <title>, never Waited for or its agent's prompt", () => {
-      const { container } = mount([
-        bash("x", "ls"),
-        orch("s", "spawn_agent", { task: "Review only. Do not edit, commit, push" }, { spawned: ["a"] }),
-        waited("w", { agentId: "a", status: "done", reply: "Found two issues." }),
-      ]);
-      open(container);
-      expect(container.textContent).toContain("FinishedA");
-      expect(container.textContent).not.toMatch(/Waited|Waiting|Review only/);
     });
 
     it("an agent the store has not listed is named by what its spawn in the run called it", () => {

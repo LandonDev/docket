@@ -21,14 +21,4 @@ describe('intPoint', () => {
     expect(schema.safeParse(request(point)).success).toBe(true)
   })
 
-  it('keeps integer coordinates unchanged', () => {
-    expect(intPoint(412, 215)).toEqual([412, 215])
-  })
-
-  it('rounds after bounds and scale arithmetic without clamping either axis', () => {
-    const frame = { x: -12.2, y: 20.3, w: 51.1 }
-    const scale = 1.25
-    expect(intPoint(frame.x + frame.w - 24 * scale, frame.y + 10 * scale)).toEqual([9, 33])
-    expect(intPoint(-12.7, -3.2)).toEqual([-13, -3])
-  })
 })

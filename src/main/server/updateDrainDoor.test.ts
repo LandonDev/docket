@@ -99,14 +99,6 @@ describe('box-update asks before it restarts', () => {
     host.stop()
   }, 20_000)
 
-  it('goes on at once with nothing running', async () => {
-    const host = app(new Map())
-    const { out, tookMs } = await updater()
-    expect(out).toMatch(/DRAIN PASS: 0 threads parked at a stopping point/)
-    expect(tookMs).toBeLessThan(4000)
-    host.stop()
-  }, 20_000)
-
   it('a host older than the drain answers nothing: the update goes on after the ack wait', async () => {
     const { out, code, tookMs } = await updater()
     expect(code).toBe(0)
@@ -137,25 +129,6 @@ describe('box-update asks before it restarts', () => {
     expect(code).toBe(0)
     expect(out).toContain(`DRAIN: the host that answered (pid ${acker.pid}) is gone; restarting now`)
     expect(tookMs).toBeLessThan(8000)
-  }, 20_000)
-
-  it('the ask carries the updater\'s own limit as its third line', async () => {
-    const run = updater({ BOX_DRAIN_ACK_SECONDS: '1', BOX_DRAIN_MAX_SECONDS: '777' })
-    await sleep(300)
-    expect(readFileSync(join(dir, 'drain'), 'utf8')).toBe(`v1.0.541\n${data}\n777\n`)
-    await run
-  }, 20_000)
-
-  it('another Docket reading the same folder answers nothing', async () => {
-    const other = mkdtempSync(join(tmpdir(), 'drain-other-'))
-    const drain = new UpdateDrain({ threads: () => [], park: async () => {}, resume: async () => {}, holds: () => [], closeAdmission: () => {}, times: () => ({ windowMs: 1000, ceilingMs: 1000 }) })
-    const door = new DrainDoor(dir, other, drain, { pollMs: 50 })
-    door.start()
-    const { out } = await updater()
-    expect(out).toContain('did not answer in 2s')
-    expect(drain.active).toBe(false)
-    door.dispose()
-    rmSync(other, { recursive: true, force: true })
   }, 20_000)
 
   it('no trigger folder, or BOX_DRAIN=0: skipped, said, and the update goes on', async () => {

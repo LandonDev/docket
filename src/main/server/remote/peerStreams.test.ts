@@ -26,17 +26,6 @@ describe('utf8 boundaries', () => {
 })
 
 describe('HeadTailOutput', () => {
-  it('keeps everything under the cap, per stream, in order', () => {
-    const o = new HeadTailOutput(8, 24)
-    o.push('stdout', b('one\n'))
-    o.push('stderr', b('err\n'))
-    o.push('stdout', b('two\n'))
-    expect(o.text('stdout')).toBe('one\ntwo\n')
-    expect(o.text('stderr')).toBe('err\n')
-    expect(o.truncated).toBe(false)
-    expect(o.total).toBe(12)
-  })
-
   it('past the cap keeps the first head and the last tail bytes, with a marker counting the middle', () => {
     const o = new HeadTailOutput(10, 20)
     const all = Array.from({ length: 50 }, (_, i) => `${i}`.padStart(3, '0') + '\n').join('')

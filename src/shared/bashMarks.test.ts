@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { CALL_MARK, NICE_LEVEL, NICE_PRELUDE, THREAD_MARK, unwrapBashCommand } from './bashMarks'
 
 describe('bash marks', () => {
-  it('strips the guard export ahead of a command, quoted ids included', () => {
-    expect(unwrapBashCommand(`export ${THREAD_MARK}='s1' ${CALL_MARK}='toolu_1'; bun test`)).toBe('bun test')
-    expect(unwrapBashCommand(`export ${THREAD_MARK}='it'\\''s' ${CALL_MARK}='c'; echo 'hi'; cd x`)).toBe("echo 'hi'; cd x")
-  })
-
   it('strips the priority prelude after the marks, and only there', () => {
     expect(unwrapBashCommand(`export ${THREAD_MARK}='s1' ${CALL_MARK}='c'; ${NICE_PRELUDE}bun test`)).toBe('bun test')
     expect(unwrapBashCommand(`export ${THREAD_MARK}='s1' ${CALL_MARK}='c' TEMP_CODE_INSTANCE='i'; ${NICE_PRELUDE}echo 'hi'; cd x`)).toBe("echo 'hi'; cd x")

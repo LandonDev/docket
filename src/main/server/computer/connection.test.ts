@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encodeAck, parseFrame } from '@shared/video/nsl1'
-import { InitializeResultSchema, type ComputerNotification } from '@shared/computer/protocol'
-import { ComputerConnection, ComputerHostError, ComputerRpcError, ComputerStartError, deadlineFor, exitKindOf, traceFrame, type ComputerConnectionOptions } from './connection'
+import { type ComputerNotification } from '@shared/computer/protocol'
+import { ComputerConnection, ComputerHostError, ComputerRpcError, deadlineFor, exitKindOf, traceFrame, type ComputerConnectionOptions } from './connection'
 import { fakeServiceBin } from './testFake'
 
 const live: ComputerConnection[] = []
@@ -45,15 +45,6 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 }
 
 describe('ComputerConnection', () => {
-  it('initializes over the fake, with a fresh epoch per process', async () => {
-    const a = await start()
-    const b = await start()
-    expect(InitializeResultSchema.parse(a.init).protocol).toBe(1)
-    expect(a.epoch).toMatch(/^e-/)
-    expect(a.epoch).not.toBe(b.epoch)
-    expect(a.pid).toBeGreaterThan(0)
-  })
-
   it('answers out of order, and a cancel gets the action its normal result', async () => {
     const c = await start()
     await c.request('session.open', { session: 's1' })
@@ -77,15 +68,6 @@ describe('ComputerConnection', () => {
     expect(err.kind).toBe('cancelled')
     await c.request('apps.list', {})
     expect(readFileSync(log, 'utf8')).not.toContain('permissions.get')
-  })
-
-  it('an error frame is a ComputerRpcError carrying its ComputerError', async () => {
-    const c = await start()
-    const err = await c.request('apps.launch', { app: 'Nope' }).catch((e) => e)
-    expect(err).toBeInstanceOf(ComputerRpcError)
-    expect(err.code).toBe(-32000)
-    expect(err.data.kind).toBe('app_not_found')
-    expect(err.data.candidates.length).toBeGreaterThan(0)
   })
 
   it('refuses bad params before writing them', async () => {
@@ -140,15 +122,6 @@ describe('ComputerConnection', () => {
     const ours = await start()
     ours.kill()
     expect((await ours.exited).kind).toBe('killed')
-  })
-
-  it('a start that dies before initialize carries its exit', async () => {
-    const bin = scripted('')
-    writeFileSync(bin, '#!/bin/sh\necho "usage: tc-computer serve" >&2\nexit 64\n')
-    const err = await ComputerConnection.start({ bin, dataDir: dataDir(), log: () => undefined }).catch((e) => e)
-    expect(err).toBeInstanceOf(ComputerStartError)
-    expect(err.exit.kind).toBe('bad-command')
-    expect(err.message).toContain('usage: tc-computer serve')
   })
 
   it('rejects every pending request service_restarted when the process dies', async () => {

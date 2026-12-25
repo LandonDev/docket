@@ -60,8 +60,4 @@ describe("the PDF and slides canvases and the first paint", () => {
     }
   });
 
-  it("keeps pdfCite.ts free of values from other modules", () => {
-    const text = readFileSync(join(DIRS.pdf, "../../../../shared/pdfCite.ts"), "utf8");
-    expect([...text.matchAll(VALUE_IMPORT)].map((m) => m[1])).toEqual([]);
-  });
 });

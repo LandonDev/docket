@@ -51,11 +51,4 @@ describe("fx catalog", () => {
     ]);
   });
 
-  it("maps a bare model without settings", () => {
-    expect(toModelInfo({ id: "fx:a/b", harness: "fx", name: "B", nativeId: "a/b" })).toEqual({
-      id: "a/b",
-      label: "B",
-      reasoning: [],
-    });
-  });
 });

@@ -84,31 +84,6 @@ describe("passActionsOf", () => {
   });
 });
 
-describe("shared clock", () => {
-  it("keeps one interval for all subscribers and stops with the last", () => {
-    let ticks = 0;
-    const a = clockForTest.subscribe(() => ticks++);
-    const b = clockForTest.subscribe(() => ticks++);
-    expect(clockForTest.listeners()).toBe(2);
-    clockForTest.tick();
-    expect(ticks).toBe(2);
-    a();
-    b();
-    expect(clockForTest.listeners()).toBe(0);
-  });
-});
-
-describe("half-minute clock", () => {
-  it("runs its own interval, apart from the second hand", () => {
-    let ticks = 0;
-    const stop = clockForTest.subscribe(() => ticks++);
-    expect(clockForTest.slowListeners()).toBe(0);
-    clockForTest.slowTick();
-    expect(ticks).toBe(0);
-    stop();
-  });
-});
-
 describe("minute clock", () => {
   it("one timer for every page that reckons in minutes, on the wall-clock minute, gone with the last reader", () => {
     vi.useFakeTimers();

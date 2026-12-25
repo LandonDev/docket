@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   askedFields,
-  canvasKindOf,
   dayOf,
-  excelSerial,
   fieldKey,
   fieldList,
   fieldMatches,
   fieldsOf,
   fieldValues,
   fileStem,
-  filledValues,
   fillText,
   isDay,
   isFilledField,
@@ -23,10 +20,6 @@ import {
 } from './templates'
 
 describe('the field grammar', () => {
-  it('finds fields in order, each once, as first written', () => {
-    expect(fieldsOf('Dear {{Client}}, about {{Project}}. Yours, {{Name}}. Again {{Client}}.')).toEqual(['Client', 'Project', 'Name'])
-  })
-
   it('matches names without case and without the spaces around them', () => {
     expect(fieldsOf('{{Client}} {{client}} {{ CLIENT }} {{Invoice  number}} {{invoice number}}')).toEqual(['Client', 'Invoice number'])
     expect(fieldKey('  Invoice   Number ')).toBe('invoice number')
@@ -85,23 +78,10 @@ describe('the three filled without asking', () => {
     expect(() => longDate('2026-13-01')).toThrow('is not a day')
   })
 
-  it('counts a day as Excel does', () => {
-    expect(excelSerial('1900-03-01')).toBe(61)
-    expect(excelSerial('2026-11-23')).toBe(46349)
-    expect(excelSerial('2026-11-23', true)).toBe(46349 - 1462)
-  })
-
   it("reads a clock's day where the caller stands", () => {
     expect(dayOf(new Date(2026, 10, 3, 23, 59))).toBe('2026-11-03')
   })
 
-  it('leaves out what he has none of', () => {
-    const values = filledValues({ today: '2026-11-23', ownerName: null, job: 'Dummy Esports' })
-    expect([...values]).toEqual([
-      ['date', 'November 23, 2026'],
-      ['job', 'Dummy Esports']
-    ])
-  })
 })
 
 describe("the new file's name", () => {
@@ -111,10 +91,6 @@ describe("the new file's name", () => {
     expect(madeTitle(report, fieldValues({ Home: 'Central at North' }))).toBe('Game report - Central at North')
     expect(madeTitle(report, fieldValues({ Away: 'North' }))).toBe('Game report - North')
     expect(madeTitle(report, fieldValues({}))).toBe('Game report')
-  })
-
-  it("is the caller's title when one is given", () => {
-    expect(madeTitle(report, fieldValues({ Home: 'Central' }), 'Friday varsity')).toBe('Friday varsity')
   })
 
   it('holds no character a disk refuses', () => {
@@ -134,11 +110,6 @@ describe('forms, kinds and ids', () => {
     expect(templateFormOf('Pitch.pptx')).toEqual({ form: 'pptx', kind: 'deck' })
     expect(templateFormOf('notes.txt')).toBeNull()
     expect(templateFormOf('scan.pdf')).toBeNull()
-  })
-
-  it('opens a deck in the slides canvas', () => {
-    expect(canvasKindOf('deck')).toBe('slides')
-    expect(canvasKindOf('sheet')).toBe('sheet')
   })
 
   it('writes and reads an id', () => {

@@ -78,34 +78,6 @@ describe("the shelf", () => {
     expect(document.querySelector("[aria-busy]")).toBeNull();
   });
 
-  it("draws a tile at rest as a Files tile with no picture, never as loading bones: the kind's glyph large on the stage, no bars", () => {
-    render(<Shelf groups={groups} layout="page" making={null} onPress={() => {}} />);
-    for (const plate of document.querySelectorAll<HTMLElement>("[data-plate]")) {
-      expect(plate.className.split(" ")).toEqual(expect.arrayContaining(["bg-(--stage)", "place-items-center"]));
-      expect(plate.children).toHaveLength(1);
-      expect(plate.firstElementChild!.hasAttribute("data-kind-glyph")).toBe(true);
-      expect(plate.firstElementChild!.getAttribute("class")!.split(" ")).toContain("size-10");
-    }
-    // The name's line says the kind no second time.
-    expect(document.querySelector("[data-tile-name]")!.parentElement!.querySelector("[data-kind-glyph]")).toBeNull();
-  });
-
-  it("presses through the shared Button laid over the whole tile, its ring inside the tile's edge", () => {
-    render(<Shelf groups={groups} layout="page" making={null} onPress={() => {}} />);
-    const press = document.querySelector<HTMLElement>('[data-tile="job:Crew memo.docx"] [data-tile-open]')!;
-    expect(press.tagName).toBe("BUTTON");
-    expect(press.getAttribute("data-slot")).toBe("button");
-    for (const cls of ["absolute", "inset-0", "rounded-[inherit]", "p-0"]) expect(press.className.split(" ")).toContain(cls);
-  });
-
-  it("sets the kind's glyph on the plate, on the page and in the dialog", () => {
-    const { rerender } = render(<Shelf groups={groups} layout="page" making={null} onPress={() => {}} />);
-    const glyph = () => document.querySelector('[data-tile="job:Crew memo.docx"] [data-plate] [data-kind-glyph]');
-    expect(glyph()).not.toBeNull();
-    rerender(<Shelf groups={groups} layout="dialog" making={null} onPress={() => {}} />);
-    expect(glyph()).not.toBeNull();
-  });
-
   it("gives a cut name its whole as the press's tip, and none to a name that fits", async () => {
     await act(async () => {
       await tooltipChunk.load();
@@ -124,13 +96,6 @@ describe("the shelf", () => {
       spy.mockRestore();
       vi.restoreAllMocks();
     }
-  });
-
-  it("lays the dialog's grid in three columns, two under 640px, and the page's by 148px tiles", () => {
-    const { container, rerender } = render(<Shelf groups={groups} layout="dialog" making={null} onPress={() => {}} />);
-    expect(container.querySelector("section > div")!.className).toContain("grid-cols-3 gap-x-3 gap-y-4 max-sm:grid-cols-2");
-    rerender(<Shelf groups={groups} layout="page" making={null} onPress={() => {}} />);
-    expect(container.querySelector("section > div")!.className).toContain("grid-cols-[repeat(auto-fill,minmax(148px,1fr))]");
   });
 
   it("is one tab stop, and the arrows walk the tiles across both groups", () => {
@@ -185,22 +150,6 @@ describe("the shelf", () => {
     expect(tile().querySelector("[data-tile-open]")!.getAttribute("aria-busy")).toBe("true");
     rerender(<Shelf groups={groups} layout="page" making={null} onPress={() => {}} />);
     expect(tile().querySelector('[data-slot="spinner"]')).toBeNull();
-  });
-
-  it("has no menu in the dialog", () => {
-    render(<Shelf groups={groups} layout="dialog" making={null} onPress={() => {}} />);
-    expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();
-  });
-
-  it("opens a starter's menu from a right-click: New from this, Edit a copy, Hide", async () => {
-    const onMenu = vi.fn();
-    render(<Shelf groups={groups} layout="page" making={null} onPress={() => {}} menuFor={menuRows} onMenu={onMenu} />);
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Game report" }));
-    const items = await screen.findAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["New from this", "Edit a copy", "Hide"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
-    expect(onMenu.mock.calls[0]![0]).toBe("remove");
-    expect(onMenu.mock.calls[0]![1].id).toBe("starter:ref/game-report");
   });
 
   it("opens the same menu from a tile's ⋯, with his own rows for his own", async () => {

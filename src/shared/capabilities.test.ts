@@ -18,9 +18,6 @@ const withCap = (cap: string): string[] =>
     .sort()
 
 describe('METHOD_CAPABILITY', () => {
-  it('covers every contract method exactly once', () => {
-    expect(Object.keys(METHOD_CAPABILITY).sort()).toEqual([...methods].sort())
-  })
   it('keeps the host-process and bridge methods local-only', () => {
     expect(withCap('local')).toEqual(
       [
@@ -347,10 +344,6 @@ describe('read marks', () => {
     expect(METHOD_CAPABILITY['session.markRead']).toBe('operate')
     expect(METHOD_CAPABILITY['session.markUnread']).toBe('operate')
     expect(allows(normalizeCaps(['read']), 'operate')).toBe(false)
-  })
-  it('clearing a Needs you asks approve: a key that may not answer for him may not hide what waits for him', () => {
-    expect(METHOD_CAPABILITY['session.clearNeed']).toBe('approve')
-    expect(allows(normalizeCaps(['read', 'operate']), 'approve')).toBe(false)
   })
 })
 

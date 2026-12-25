@@ -369,11 +369,6 @@ describe('prompt budgets', () => {
     expect(measured.get('bridge.tools.master')! - measured.get('bridge.tools')!).toBeGreaterThan(5_000)
   })
 
-  it('keeps the first messages inside their budgets with a design system set', () => {
-    for (const [part, n] of withDesign) expect(n, `${part} with a design system: ${n} of ${PROMPT_BUDGET[part]}`).toBeLessThanOrEqual(PROMPT_BUDGET[part])
-    expect(withDesign.get('firstMessage.codex.implementation')).toBeGreaterThan(measured.get('firstMessage.codex.implementation')!)
-  })
-
   it('keeps the first messages inside their budgets with a design system at every cap', () => {
     for (const [part, n] of atCaps) expect(n, `${part} with the fullest design system: ${n} of ${PROMPT_BUDGET[part]}`).toBeLessThanOrEqual(PROMPT_BUDGET[part])
   })

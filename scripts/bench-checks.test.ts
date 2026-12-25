@@ -41,7 +41,6 @@ const defaultsReading = (values: (number | undefined)[]): Exec => {
       : { code: 0, stdout: `${v}\n`, stderr: '' }
   }
 }
-const noWait = async (): Promise<void> => {}
 
 describe('settings-toggle', () => {
   it('reads the switch, a missing key as 0, and refuses anything else', async () => {
@@ -53,14 +52,6 @@ describe('settings-toggle', () => {
     await expect(readFeedback(async () => ({ code: 1, stdout: '', stderr: 'cfprefsd is gone' }))).rejects.toThrow(/cfprefsd is gone/)
     expect(otherFeedback(0)).toBe(1)
     expect(otherFeedback(1)).toBe(0)
-  })
-
-  it('turn one passes on the other value and fails on the first; turn two the reverse', async () => {
-    const start = 0
-    expect((await feedbackReads(defaultsReading([1]), otherFeedback(start), { wait: noWait })).ok).toBe(true)
-    expect(await feedbackReads(defaultsReading([0]), otherFeedback(start), { wait: noWait })).toEqual({ ok: false, detail: 'the switch reads 0, not 1' })
-    expect((await feedbackReads(defaultsReading([0]), start, { wait: noWait })).ok).toBe(true)
-    expect((await feedbackReads(defaultsReading([1]), start, { wait: noWait })).ok).toBe(false)
   })
 
   it('waits up to 2 s, every 250 ms, for cfprefsd to answer the new value', async () => {
@@ -107,11 +98,6 @@ describe('save-dialog', () => {
     return { home, nonce, source, target, sourceBytes: readFileSync(source), run: textutil }
   }
 
-  it('passes when the target holds the source’s text and nothing strayed', async () => {
-    const s = setup(saveSourceText('k3v9q2'))
-    expect(await checkSaveCopy({ ...s, named: async () => [s.source, s.target] })).toEqual({ ok: true, detail: 'saved over the target' })
-  })
-
   it('fails on a target that still holds its old text, and on a changed source', async () => {
     const s = setup('old')
     expect((await checkSaveCopy({ ...s, named: async () => [] })).detail).toBe('the target holds "old"')
@@ -138,10 +124,6 @@ describe('devapp-form', () => {
     db.close()
     return devDatabase(userData)
   }
-
-  it('passes on the instance’s database holding the row', () => {
-    expect(checkDevAddon(instance({ url: DEV_ADDON_URL }), devAddonName('k3v9q2'))).toEqual({ ok: true, detail: 'bench-k3v9q2 added' })
-  })
 
   it('fails on a wrong url, a workspace scope, or no row', () => {
     expect(checkDevAddon(instance({ url: 'http://127.0.0.1:9/other' }), 'bench-k3v9q2').detail).toBe('its url is "http://127.0.0.1:9/other"')

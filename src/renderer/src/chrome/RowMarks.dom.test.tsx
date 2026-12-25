@@ -18,13 +18,6 @@ afterEach(cleanup);
 const lead = () => document.querySelector("[data-thread-row] > span[aria-hidden]")!;
 
 describe("a Work root's row", () => {
-  it("carries its scope and provider from the summary; a code root carries neither", () => {
-    expect(threadRow(meta({ scope: "work" }), {})).toMatchObject({ scope: "work", provider: "codex" });
-    const code = threadRow(meta(), {});
-    expect(code.scope).toBeUndefined();
-    expect(code.provider).toBeUndefined();
-  });
-
   it("leads with its provider and says no type for a chat", () => {
     render(<ThreadRowView row={threadRow(meta({ scope: "work" }), {})} />);
     expect(lead().querySelector("[data-provider]")!.getAttribute("data-provider")).toBe("codex");

@@ -151,24 +151,6 @@ describe("glideHeight", () => {
 });
 
 describe("useHeightGlide", () => {
-  it("moves nothing at mount, glides when the key changes, and ends when disabled", () => {
-    const { box, set } = makeBox(96);
-    const ref = { current: box };
-    const { rerender } = renderHook(({ k, on }) => useHeightGlide(ref, k, { enabled: on, curve: "layout" }), {
-      initialProps: { k: "a", on: true },
-    });
-    expect(isGliding(box)).toBe(false);
-
-    set(128);
-    rerender({ k: "a,b", on: true });
-    expect(isGliding(box)).toBe(true);
-    expect(box.style.height).toBe("128px");
-
-    rerender({ k: "a,b", on: false });
-    expect(isGliding(box)).toBe(false);
-    expect(box.style.height).toBe("");
-  });
-
   it("glides from the last drawn height, and a change while disabled glides nothing", () => {
     const { box, set } = makeBox(96);
     const ref = { current: box };

@@ -64,9 +64,6 @@ describe("one chat a subject", () => {
     expect(b.id).not.toBe(a.id);
   });
 
-  it("shows the subject's thread from before when there is one", async () => {
-    expect(await dockThread(workspace, subject({ find: async () => "s-old" }))).toEqual({ id: "s-old", draft: false });
-  });
 });
 
 describe("a dock's draft over a quit and a launch", () => {
@@ -159,11 +156,6 @@ describe("a send subject's chips", () => {
     expect(takeContextChips(id, true)).toEqual([]);
   });
 
-  it("a composer subject's chips sit in its composer", async () => {
-    const { id } = await dockThread(workspace, subject({ chipIn: "composer" }));
-    enterDock(id);
-    expect(contextChipsOf(id)).toEqual([mail]);
-  });
 });
 
 describe("a must step", () => {

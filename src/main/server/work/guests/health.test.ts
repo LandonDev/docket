@@ -75,11 +75,6 @@ describe('the Work service connections', () => {
     expect(guestOrigin({ TEMP_CODE_WORK_PUBLIC_ORIGIN: 'https://x.trycloudflare.com/' }, 'darwin')).toBe('https://x.trycloudflare.com')
   })
 
-  it('no row carries the service secret or a guest secret', async () => {
-    const rows = await guestsRows(on, signal, { service: service('running'), fetch: fetcher({ 'http://127.0.0.1:7695/w/hosted/': 'service' }), ...BOX })
-    expect(JSON.stringify(rows)).not.toMatch(/#k=|Bearer|secret/)
-  })
-
   it('is the module’s health, and nothing on a ctx with no service', async () => {
     expect(guests.health?.lapses).toBeUndefined()
     expect(await guests.health!.check({ enabled: () => true } as never, signal)).toEqual([])

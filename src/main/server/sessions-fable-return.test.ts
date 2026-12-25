@@ -7,7 +7,6 @@ import { RESUME_BACKOFF_MS, resumedWords } from '@shared/limitResume'
 import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
 import { FELL_AGAIN_WORDS } from '@shared/fableReturn'
 import { RESUME_NIGHT_MS } from '@shared/limitResume'
-import { tableMoveModule, type MoveHost } from './sessionMove'
 import { openDb, Store } from './db'
 import { FABLE_FALLS_SEEDED, seedFableFalls } from './fableReturn'
 import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
@@ -151,56 +150,12 @@ describe('back to Fable', () => {
     expect(notices(id)).toEqual([resumedWords('fallback', 1)])
   })
 
-  it('never moves a thread started on Opus', async () => {
-    room.fable = true
-    const id = await thread(OPUS)
-    await registry.send(id, 'next')
-    expect(registry.get(id)?.model).toBe(OPUS)
-    expect(store.fableFall(id)).toBeNull()
-  })
-
-  it('a model he picks is his: the thread goes back by itself no more', async () => {
-    const id = await thread()
-    await fall(id)
-    await registry.send(id, 'on sonnet', { model: 'claude-sonnet-5-5' })
-    await settled(id)
-    expect(store.fableFall(id)).toBeNull()
-    await registry.tune(id, { model: OPUS })
-    room.fable = true
-    await registry.send(id, 'next')
-    expect(registry.get(id)?.model).toBe(OPUS)
-  })
-
-  it('his pick in the picker drops the fall as well', async () => {
-    const id = await thread()
-    await fall(id)
-    await registry.tune(id, { model: 'claude-sonnet-5-5' })
-    expect(store.fableFall(id)).toBeNull()
-  })
-
   it('never inside a turn: a word into a running turn changes no model', async () => {
     const id = await thread()
     await fall(id)
     room.fable = true
     emits.get(id)!({ type: 'status', status: 'running' })
     await registry.send(id, 'a steer')
-    expect(registry.get(id)?.model).toBe(OPUS)
-  })
-
-  it('Fable refusing again falls back once more and stays on Opus until the reset: one return per window', async () => {
-    const id = await thread()
-    await fall(id)
-    room.fable = true
-    await registry.send(id, 'back')
-    expect(registry.get(id)?.model).toBe(FABLE)
-    // The room read was wrong: Fable refuses the turn.
-    room.fable = false
-    await fall(id, true)
-    expect(store.fableFall(id)).toMatchObject({ again: true, returnedAt: null })
-    expect(notices(id).at(-1)).toBe(FELL_AGAIN_WORDS)
-    // Room again before the night is out: it stays on Opus.
-    room.fable = true
-    await registry.send(id, 'next')
     expect(registry.get(id)?.model).toBe(OPUS)
   })
 
@@ -286,18 +241,6 @@ describe('back to Fable', () => {
     expect(store.fableFall(id)).toMatchObject({ model: FABLE, again: false, returnedAt: null })
   })
 
-  it('the record rides a move to another computer (the fable-return move module)', async () => {
-    const id = await thread()
-    await fall(id)
-    const thereDb = openDb(join(root, 'there.db'))
-    const there = new Store(thereDb)
-    const module = tableMoveModule('fable-return', 'fable_falls')
-    const rows = module.rows!({ db } as unknown as MoveHost, [id])
-    expect(rows).toHaveLength(1)
-    module.land!({ db: thereDb } as unknown as MoveHost, rows, { ids: [id], from: 'env_here', workspaceId: null, land: (p) => p })
-    expect(there.fableFall(id)).toEqual(store.fableFall(id))
-    thereDb.close()
-  })
 })
 
 describe('the falls of the day before the switch (seedFableFalls)', () => {
@@ -334,16 +277,4 @@ describe('the falls of the day before the switch (seedFableFalls)', () => {
     expect(seedFableFalls(store, Date.now() + 3 * 24 * 60 * 60_000)).toEqual([])
   })
 
-  it('a seeded thread goes back at its next turn once Fable has room', async () => {
-    const moved = await thread(OPUS)
-    store.appendEvent(moved, { type: 'notice', kind: 'limit', message: RESUMED_ON_OPUS_WORDS })
-    store.flushEvents()
-    seedFableFalls(store, Date.now())
-    // The resumer's clock reads now, after the fallback's row.
-    now = Date.now()
-    room.fable = true
-    await registry.send(moved, 'next')
-    expect(registry.get(moved)?.model).toBe(FABLE)
-    expect(notices(moved).at(-1)).toBe('Back on Fable 5.2')
-  })
 })

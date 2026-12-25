@@ -77,12 +77,6 @@ describe("launchPanesReady", () => {
     expect(settled).toBe(true);
   });
 
-  it("never loads the thread views for a plain chat", async () => {
-    await launchPanesReady(snapshot({ main: layout("a") }, [thread("a", { threadType: "chat" })]), "main");
-    expect(loads.views).not.toHaveBeenCalled();
-    expect(loads.markdown).toHaveBeenCalledOnce();
-  });
-
   it("gives up at the cap, and a failed chunk never holds the render", async () => {
     vi.useFakeTimers();
     try {

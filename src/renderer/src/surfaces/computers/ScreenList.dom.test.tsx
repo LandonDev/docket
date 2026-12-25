@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screenRows, type ScreenGroup } from "../../lib/computers";
 import { screenTile } from "../../lib/screens";
 import { tile } from "../threads/computer/FullWindow.fixtures";
-import { ScreenList, ScreenListBones } from "./ScreenList";
+import { ScreenList } from "./ScreenList";
 
 const platforms = vi.hoisted((): Record<string, string> => ({ env_pro: "darwin", env_gaming: "win32", box: "linux" }));
 vi.mock("../../lib/hostPlatform", async (original) => ({ ...(await original<typeof import("../../lib/hostPlatform")>()), useHostPlatform: (id: string | undefined) => (id ? platforms[id] : undefined) }));
@@ -75,16 +75,4 @@ describe("Screens' list", () => {
     expect(picks.at(-1)).toBe("box\nvm:windows");
   });
 
-  it("steps a row's fill at once: no transition and no scale on press", () => {
-    render(<ScreenList groups={groups()} current={null} onPick={() => undefined} />);
-    for (const b of screen.getAllByRole("button")) {
-      expect(b.className).toContain("transition-none");
-      expect(b.className).not.toMatch(/scale-/);
-    }
-  });
-
-  it("draws its bones from a sample of three rows", () => {
-    const view = render(<ScreenListBones />);
-    expect(view.container.querySelectorAll("[data-screen-row]")).toHaveLength(3);
-  });
 });

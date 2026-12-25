@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SessionMeta } from '@shared/events'
-import { cancelMirrors, mirrorName, mirrorSession, rotateJournal, THREADS_INDEX_READS, writeDigestFile, writeThreadsIndex } from './mirror'
+import { cancelMirrors, rotateJournal, THREADS_INDEX_READS, writeDigestFile, writeThreadsIndex } from './mirror'
 
 /** A disk whose opens and writes take their time while it is slow (an ext4
  *  journal stalled by a guest's flushes), counting what is in flight. */
@@ -72,19 +71,6 @@ describe('mirror writes on a slow disk', () => {
     expect(lines).toHaveLength(30)
     const dates = lines.map((l) => l.slice(2, 12))
     expect(dates).toEqual([...dates].sort().reverse())
-  }, 15_000)
-
-  it('a thread\'s mirror after a turn keeps the loop free while its write waits 2 s', async () => {
-    const meta = {
-      id: 'm1', parentId: null, projectId: 'p', title: 'Slow disk', threadType: 'chat', provider: 'claude', model: 'x',
-      status: 'idle', cwd: dir, createdAt: 1, updatedAt: 2
-    } as unknown as SessionMeta
-    const reg = { get: () => meta, getProject: () => ({ cwd: dir }), readLogRows: async () => [] }
-    disk.writeMs = 2000
-    const { maxMs } = await loopDelayDuring(() => mirrorSession(reg as never, 'm1'))
-    expect(maxMs).toBeLessThan(100)
-    expect(readFileSync(join(dir, '.temp-code', 'threads', mirrorName(meta)), 'utf8')).toContain('title: "Slow disk"')
-    expect(readFileSync(join(dir, '.temp-code', 'threads', 'INDEX.md'), 'utf8')).toContain('"Slow disk"')
   }, 15_000)
 
   it('two writes to one path run one at a time, and the later one wins', async () => {

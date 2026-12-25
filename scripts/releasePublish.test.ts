@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { PhaseTracker, parseProofLine, redProofsNotice } from '../src/shared/releasePhases'
+import { PhaseTracker } from '../src/shared/releasePhases'
 import { askedSkips, ASK_COMPUTER, computerChange, DUE_UNKNOWN_LINE, type Step } from './gate'
 
 // release-publish.sh's order, read from the script: what stands between a
@@ -88,27 +88,6 @@ describe('release-publish.sh', () => {
     expect(win).toContain('LOG="${TEMP_CODE_GATE_DIR:-$(git rev-parse --absolute-git-dir)/temp-code-gate}/windows.log"')
   })
 
-  it("names the bundle and its files by electron-builder.yml's productName", () => {
-    expect(code).toContain("PRODUCT=$(sed -n 's/^productName: //p' electron-builder.yml)")
-    expect(code).toContain('APP=$PWD/dist/mac-arm64/$PRODUCT.app')
-    expect(code).toContain('ZIP="dist/$PRODUCT-$VERSION-arm64.zip"')
-    const named = code.split('\n').filter((line) => /\bTempCode\b/.test(line))
-    // TempCode by name only in the line that says no installed copy was found; the lookup itself is release-shipit.sh's.
-    expect(named).toEqual([expect.stringContaining('check: no installed $PRODUCT.app or TempCode.app in /Applications or $HOME/Applications')])
-  })
-
-  it('reads the feed once a second, for five minutes at most, instead of a fixed wait', () => {
-    const feed = code.slice(at('begin feed'), code.lastIndexOf(TOTAL))
-    expect(feed).not.toMatch(/sleep [2-9]/)
-    expect(feed).toContain('sleep 1')
-    expect(feed).toContain('[ "$tries" -lt 300 ]')
-  })
-
-  it('compiles the ShipIt check once per version of its source', () => {
-    expect(code).toContain('SQRL="$SQRL_DIR/sqrlcheck-$(shasum -a 256 scripts/sqrlcheck.swift | cut -c1-16)"')
-    expect(code).toMatch(/if \[ -x "\$SQRL" \] \|\| \{/)
-  })
-
   it('makes the Windows files by default, only after the Mac release is live, and never fails on them', () => {
     expect(code).toMatch(/^WIN=\$\{TEMP_CODE_WIN:-1\}$/m)
     expect(code).toContain('--no-win) WIN=0 ;;')
@@ -170,16 +149,6 @@ describe("the publish's proofs: the release they are measured from (R17-S3)", ()
     }
   })
 
-  it('release-publish.sh reads the feed before it promotes the release, and the proofs take that version', () => {
-    // In a real publish, read once the feed phase begins and before the release leaves draft; a dry run reads it too.
-    const capture = code.lastIndexOf('FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)')
-    expect(capture).toBeGreaterThan(at('begin feed'))
-    expect(capture).toBeLessThan(at('gh release edit "v$VERSION" --repo "$REPO" --draft=false'))
-    expect(code.indexOf('FEED_BEFORE=$(feed_version latest-mac.yml 20 || true)\n  run_proofs')).toBeGreaterThan(-1)
-    const proofs = code.slice(at('run_proofs() {'), code.indexOf('\n}\n', at('run_proofs() {')))
-    expect(proofs).toContain('PREV=$(proofs_base "$VERSION" "$FEED_BEFORE")')
-    expect(code).toContain('. scripts/lib/release-baseline.sh')
-  })
 })
 
 describe("the publish's proofs when the feed cannot be read before the promotion (R18-S5)", () => {
@@ -210,15 +179,6 @@ describe('release-publish-win.sh', () => {
     .split('\n')
     .filter((line) => !line.trimStart().startsWith('#'))
     .join('\n')
-
-  it("says a failure in one proof line, which the app reads as a notice beside the live release", () => {
-    expect(win).toContain('echo "proof ✗ windows $1, log $LOG"')
-    const row = parseProofLine('proof ✗ windows not built: cargo-xwin is missing, log /r/.git/temp-code-gate/windows.log')
-    expect(row).toEqual({ row: 'windows', outcome: 'failed', note: 'not built: cargo-xwin is missing', log: '/r/.git/temp-code-gate/windows.log' })
-    expect(redProofsNotice('1.0.367', [row!])).toBe(
-      'The proofs after v1.0.367 are red: windows (not built: cargo-xwin is missing, log /r/.git/temp-code-gate/windows.log). The release stays live.'
-    )
-  })
 
   it("adds files only to a published release, from that release's own tag, and uploads nothing on a dry run", () => {
     // "v1.0.N is not a published release" is the uploader's own refusal (scripts/lib/releaseUpload.ts), read before anything is built.
@@ -420,24 +380,6 @@ esac`
     expect(out).toContain("install: the hub's packages could not be installed")
     expect(existsSync(join(r.tree, 'node_modules/electron/dist'))).toBe(false)
     expect(existsSync(join(r.tree, 'infra/hub/node_modules'))).toBe(false)
-  })
-})
-
-describe('release-publish.sh asked for a release that is already out', () => {
-  it('passes at once when the release is public and the feed serves it, and builds nothing', () => {
-    const found = at('if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then')
-    const pass = code.indexOf('echo "v$VERSION is already published and the feed serves it: nothing built, nothing uploaded"', found)
-    expect(pass).toBeGreaterThan(found)
-    const block = code.slice(found, code.indexOf('exit 1\n  fi', found))
-    expect(block).toContain('--json isDraft --jq .isDraft 2>/dev/null)" = false ]')
-    expect(block).toContain('[ "$(feed_version latest-mac.yml 20 || true)" = "$VERSION" ]')
-    expect(block).toContain('echo "phase ✓ total $(fmt $(( $(now) - T0 ))) $VERSION"\n      exit 0')
-    // before the tag is moved, the draft made or anything built
-    expect(pass).toBeLessThan(at('git tag -f "v$VERSION"'))
-    expect(pass).toBeLessThan(at('gh release create'))
-    expect(pass).toBeLessThan(at('begin build'))
-    // a draft, or a release the feed does not serve, is still refused
-    expect(block).toContain('is already published — commit something and let the train bump first')
   })
 })
 

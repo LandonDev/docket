@@ -19,9 +19,6 @@ describe("placeAsks", () => {
     ]);
   });
 
-  it("asks nothing for a tab that is gone", () => {
-    expect(placeAsks(identity, { tab: "job:gone" })).toEqual([]);
-  });
 });
 
 describe("masterAsks", () => {

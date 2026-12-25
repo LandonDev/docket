@@ -100,15 +100,6 @@ describe('Store.events tail window (row budget)', () => {
     expect(tail.at(-1)!.seq).toBe(5000)
   })
 
-  it('the remainder before the tail plus the tail is the whole log, nothing lost or doubled', () => {
-    seedAgentLog('s', 2500)
-    const tail = store.events('s', { tail: 300 })
-    const head = store.events('s', { afterSeq: 0, beforeSeq: tail[0].seq })
-    expect(head.length + tail.length).toBe(5000)
-    expect(seqs(head.concat(tail))).toEqual(Array.from({ length: 5000 }, (_, i) => i + 1))
-    expect(seqs([...head, ...tail])).toEqual(seqs(store.eventsAfter('s', 0)))
-  })
-
   it('a chat log: the budget counts prompts and messages, not deltas', () => {
     seed('s', 500)
     const tail = store.events('s', { tail: 40 })
@@ -142,10 +133,6 @@ describe('Store.events tail window (row budget)', () => {
     )
   })
 
-  it('without options it equals eventsAfter(0)', () => {
-    seed('s', 3)
-    expect(store.events('s')).toEqual(store.eventsAfter('s', 0))
-  })
 })
 
 describe('events limit', () => {

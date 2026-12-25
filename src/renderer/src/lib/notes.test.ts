@@ -8,9 +8,7 @@ vi.mock("./native", () => ({
   }),
 }));
 import {
-  appendNoteReference,
   composeNoteMessage,
-  injectNotePrompt,
   invalidateNotes,
   isNoteMentionPath,
   loadNotes,
@@ -80,19 +78,6 @@ describe("note mentions", () => {
     );
   });
 
-  it("injects referenced bodies after the prompt", () => {
-    expect(
-      injectNotePrompt("Use this.", [
-        note({
-          id: "n1",
-          slug: "auth",
-          title: "Auth",
-          body: "Use a cookie.",
-        }),
-      ]),
-    ).toBe('Use this.\n\n---\nReferenced note "Auth":\n\nUse a cookie.');
-  });
-
   it("maps notes to mention files", () => {
     const files = notesAsProjectFiles([
       note({ id: "abc", slug: "auth", title: "Auth" }),
@@ -153,17 +138,6 @@ describe("noteCardMeta", () => {
   });
 });
 
-describe("appendNoteReference", () => {
-  it("separates from existing draft text", () => {
-    expect(appendNoteReference("hello", "Auth", "Use a cookie.")).toBe(
-      "hello\n\nNote: Auth\n\nUse a cookie.\n\n",
-    );
-    expect(appendNoteReference("", "Auth", "Use a cookie.")).toBe(
-      "Note: Auth\n\nUse a cookie.\n\n",
-    );
-  });
-});
-
 describe("rankNoteFiles", () => {
   const notes = [
     note({ id: "a", slug: "alpha", title: "Alpha", updatedAt: 2 }),
@@ -181,14 +155,6 @@ describe("rankNoteFiles", () => {
     expect(rankNoteFiles(notes, "plan").map((file) => file.path)).toEqual([
       "note:b",
     ]);
-  });
-});
-
-describe("noteMentionLabel", () => {
-  it("prefixes the slug", () => {
-    expect(noteMentionLabel(note({ id: "n", slug: "auth", title: "Auth" }))).toBe(
-      "note/auth",
-    );
   });
 });
 

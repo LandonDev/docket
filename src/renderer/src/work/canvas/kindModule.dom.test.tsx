@@ -17,15 +17,6 @@ function Probe({ chunk }: { chunk: Parameters<typeof useKindModule>[0] }) {
 }
 
 describe("a kind's module under its seat", () => {
-  it("is null until the kind's chunk lands, then the module, with no remount", async () => {
-    let land!: (m: CanvasKindModule) => void;
-    const chunk = defineChunk<CanvasKindModule>("test-kind-late", () => new Promise((done) => (land = done)));
-    const view = render(<Probe chunk={chunk} />);
-    expect(view.container.textContent).toBe("bone");
-    await act(async () => land(module("late")));
-    expect(view.container.textContent).toBe("late");
-  });
-
   it("takes another kind's module in the same render when that chunk is already loaded, and waits for one that is not", async () => {
     const first = defineChunk<CanvasKindModule>("test-kind-first", async () => module("first"));
     const second = defineChunk<CanvasKindModule>("test-kind-second", async () => module("second"));

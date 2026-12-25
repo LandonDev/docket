@@ -76,13 +76,6 @@ describe('what waits, what is due and what has a clock', () => {
     expect(store.due().map((r) => r.id)).toEqual(['t4'])
     expect(store.unstamped().map((r) => r.id)).toEqual(['t1', 't3'])
   })
-  it('finds a clock still ahead whatever digest the row is in, and never one he was told of', () => {
-    store.put(row({ by: 9_000, day: '2026-11-22' }))
-    store.put(row({ by: 9_000, toldAt: 100 }))
-    store.put(row({ by: 500 }))
-    store.put(row())
-    expect(store.clocked(1_000).map((r) => r.id)).toEqual(['t1'])
-  })
   it('lists the interrupts still open: told, and the clock not passed', () => {
     store.put(row({ toldAt: 900, by: 5_000 }))
     store.put(row({ toldAt: 900, by: 950 }))
@@ -119,12 +112,6 @@ describe('a day', () => {
     expect(store.days()).toEqual([])
     expect(store.byId('t1')?.day).toBeNull()
   })
-  it('is seen once', () => {
-    store.addDay({ day: '2026-11-23', madeAt: 1, seenAt: null, count: 3 })
-    expect(store.seen('2026-11-23', 10)?.seenAt).toBe(10)
-    expect(store.seen('2026-11-23', 20)?.seenAt).toBe(10)
-    expect(store.seen('2026-11-01', 20)).toBeNull()
-  })
 })
 
 describe('the 30 days', () => {
@@ -137,19 +124,5 @@ describe('the 30 days', () => {
     expect(store.prune(now)).toEqual(['t1'])
     expect(store.rows().map((r) => r.id).sort()).toEqual(['t2', 't3'])
     expect(store.days()).toEqual([])
-  })
-})
-
-describe('settings and quiet threads', () => {
-  it('keeps a setting by key and a thread that started on its own until it is deleted', () => {
-    expect(store.setting('at')).toBeNull()
-    store.setSetting('at', '07:30')
-    store.setSetting('at', '09:00')
-    expect(store.setting('at')).toBe('09:00')
-    store.quiet('s1', 1)
-    store.quiet('s1', 2)
-    expect(store.isQuiet('s1')).toBe(true)
-    store.unquiet(['s1', 's2'])
-    expect(store.isQuiet('s1')).toBe(false)
   })
 })

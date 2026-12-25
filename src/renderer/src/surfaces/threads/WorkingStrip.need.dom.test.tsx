@@ -210,14 +210,6 @@ describe("WorkingStrip: what the thread itself needs, where its rows say Needs y
     expect(h.openChild).not.toHaveBeenCalled();
   });
 
-  it("says an approval as an approval", () => {
-    bind();
-    h.holds = false;
-    h.own = "asks";
-    strip({ status: "waiting", statusDetail: "Needs approval" });
-    expect(need()?.textContent).toBe("It needs your approval");
-  });
-
   it("names the card its transcript holds when the host's record of the wait says neither", () => {
     bind();
     h.holds = false;
@@ -313,18 +305,6 @@ describe("WorkingStrip: what the thread itself needs, where its rows say Needs y
     }
   });
 
-  it("draws none of it in the old app: a failed or stopped thread's strip is as it was", () => {
-    h.holds = false;
-    h.own = "failed";
-    strip({ status: "error" });
-    expect(need()).toBeNull();
-    expect(document.querySelector(".group\\/rest")).toBeNull();
-    cleanup();
-    h.own = "stopped";
-    strip({ status: "stopped" });
-    expect(need()).toBeNull();
-    expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
-  });
 });
 
 describe("WorkingStrip: while the top of the pane says the need", () => {

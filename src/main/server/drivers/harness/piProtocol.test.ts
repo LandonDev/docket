@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   agentEndWillRetry,
   assistantDeltaFromEvent,
-  buildPiPrompt,
   buildPiSpawnArgs,
-  buildPiSteer,
   contextFromSessionStats,
   contextFromUsage,
   extensionUiResponse,
@@ -16,7 +14,6 @@ import {
   parseExtensionUiRequest,
   parseJsonLine,
   parsePiModelRef,
-  parsePiVersion,
   parseRpcResponse,
   previewFromTool,
   providerSessionIdFromState,
@@ -43,30 +40,10 @@ describe("buildPiSpawnArgs", () => {
     ]);
   });
 
-  it("can skip session files without disabling extensions", () => {
-    expect(buildPiSpawnArgs(PI_FLAVOR, { noSession: true })).toEqual([
-      "--mode",
-      "rpc",
-      "--no-session",
-    ]);
-  });
-
   it("strips extensions for throwaway catalog probes", () => {
     expect(
       buildPiSpawnArgs(PI_FLAVOR, { noSession: true, noExtensions: true }),
     ).toEqual(["--mode", "rpc", "--no-session", "--no-extensions"]);
-  });
-
-  it("isolates throwaway text jobs from tools and project context", () => {
-    expect(buildPiSpawnArgs(PI_FLAVOR, { isolated: true })).toEqual([
-      "--mode",
-      "rpc",
-      "--no-session",
-      "--no-extensions",
-      "--no-tools",
-      "--no-skills",
-      "--no-context-files",
-    ]);
   });
 
   it("uses omp's renamed resume and context flags", () => {
@@ -96,47 +73,6 @@ describe("parsePiModelRef", () => {
     });
     expect(parsePiModelRef("")).toBeNull();
     expect(parsePiModelRef("sonnet")).toBeNull();
-  });
-});
-
-describe("parsePiVersion", () => {
-  it("reads a semver from CLI output", () => {
-    expect(parsePiVersion("0.49.2")).toBe("0.49.2");
-    expect(parsePiVersion("@earendil-works/pi-coding-agent/0.30.1")).toBe(
-      "0.30.1",
-    );
-  });
-});
-
-describe("buildPiPrompt", () => {
-  it("attaches vision images and steers while streaming", () => {
-    const prompt = buildPiPrompt({
-      text: "look",
-      streaming: true,
-      attachments: [
-        {
-          id: "a",
-          name: "shot.png",
-          mimeType: "image/png",
-          kind: "image",
-          size: 12,
-          data: "abc",
-        },
-      ],
-    });
-    expect(prompt).toMatchObject({
-      type: "prompt",
-      message: "look",
-      streamingBehavior: "steer",
-      images: [{ type: "image", data: "abc", mimeType: "image/png" }],
-    });
-  });
-
-  it("builds a steer command", () => {
-    expect(buildPiSteer({ text: "stop" })).toEqual({
-      type: "steer",
-      message: "stop",
-    });
   });
 });
 

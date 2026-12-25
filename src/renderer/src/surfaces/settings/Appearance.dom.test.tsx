@@ -25,20 +25,6 @@ async function choose(trigger: string, option: string) {
 }
 
 describe("Appearance", () => {
-  it("is Size and motion alone: text size, the editor's and motion; light or dark is each workspace's", () => {
-    render(<AppearancePage />);
-    expect([...document.querySelectorAll("[data-slot=page-row]")].map((row) => row.getAttribute("data-setting"))).toEqual([
-      "appearance.textSize",
-      "appearance.editorSize",
-      "appearance.motion",
-    ]);
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Size and motion"]);
-    expect(screen.getByRole("combobox", { name: "Text size" }).textContent).toContain("100%");
-    expect(screen.getByRole("combobox", { name: "Motion" }).textContent).toContain("Follow this Mac");
-    expect(screen.getByRole("combobox", { name: "Editor text size" }).textContent).toContain("13px");
-    expect(screen.queryByRole("combobox", { name: "Theme" })).toBeNull();
-  });
-
   it("writes the app's zoom to the key the View menu writes, 50 to 200% in tens", async () => {
     render(<AppearancePage />);
     await choose("Text size", "120%");

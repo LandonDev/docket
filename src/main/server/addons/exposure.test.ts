@@ -4,11 +4,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { z } from 'zod'
 import type { AddonSpec, AddonTool } from '@shared/contract-addons'
 import type { SessionMeta } from '@shared/events'
 import { AddonStore } from '../addonStore'
-import { AddonExposure, deferredTool, inputSchemaOf, type McpServerLike } from './exposure'
+import { AddonExposure, deferredTool, type McpServerLike } from './exposure'
 
 const spec: AddonSpec = { transport: 'stdio', command: 'x', args: [], env: [], auth: 'none' }
 const person = { kind: 'person' as const }
@@ -206,7 +205,4 @@ describe('AddonExposure', () => {
     await until(() => aborted)
   })
 
-  it('inputSchemaOf gives a schema without a type one', () => {
-    expect(z.toJSONSchema(inputSchemaOf({ properties: { a: { type: 'string' } } }))).toMatchObject({ type: 'object', properties: { a: { type: 'string' } } })
-  })
 })

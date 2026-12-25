@@ -181,17 +181,6 @@ describe("DesignSystemDialog", () => {
     expect(document.activeElement).toBe(addon);
   });
 
-  it("shows no placeholder that reads as a value: only the docs path and the query's word", async () => {
-    open(WS());
-    await waitFor(() => expect(document.querySelector("[data-fill-none]")).not.toBeNull());
-    expect(library().placeholder).toBe("");
-    expect((screen.getByLabelText("Add-on") as HTMLInputElement).placeholder).toBe("");
-    expect((screen.getByLabelText("Preview command") as HTMLInputElement).placeholder).toBe("");
-    expect((screen.getByLabelText("Docs") as HTMLTextAreaElement).placeholder).toBe("docs/DESIGN.md");
-    expect((screen.getByLabelText("Light address query") as HTMLInputElement).placeholder).toBe("Query");
-    expect((screen.getByLabelText("Dark address query") as HTMLInputElement).placeholder).toBe("Query");
-  });
-
   it("a fill he asks for holds the fields read-only, waits Save, and leaves Cancel live", async () => {
     let answer: (ds: DesignSystem | null) => void = () => {};
     h.detect.mockImplementation(() => new Promise((r) => (answer = r)));

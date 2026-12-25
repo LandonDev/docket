@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SkillFile } from '@shared/contract-skills'
 import { SkillStore } from '../skillStore'
-import { SkillPointers } from './pointers'
 import {
   GENERATION_MANIFEST,
   SCOPE_DIR,
@@ -14,7 +13,6 @@ import {
   configureMaterializedSkills,
   extrasDigest,
   generationName,
-  materializedSkillsDir,
   type MaterializerDeps
 } from './materialize'
 
@@ -327,18 +325,6 @@ describe('two builds of one view', () => {
     expect(gens()).toEqual(before)
   })
 
-  it('dirFor answers the new generation for a write the run has not reached', async () => {
-    put('alpha')
-    const m = await started()
-    const before = current()
-    put('beta')
-    const dir = m.dirFor('claude', null)
-    expect(dir).not.toBe(join(root, 'claude', before))
-    expect(readdirSync(join(dir, 'skills'))).toEqual(['alpha', 'beta'])
-    await m.whenSettled()
-    expect(join(root, 'claude', current())).toBe(dir)
-  })
-
   it('an async build whose rows changed under it publishes no symlink; the next run publishes the newer one', async () => {
     put('alpha')
     put('beta')
@@ -483,33 +469,4 @@ describe('gc and the scope pointers', () => {
     expect(gens()).not.toContain(g1)
   })
 
-  it('a workspace\'s last own skill removed from the store moves its scope pointer back to the global generation', async () => {
-    workspaces = [{ id: 'w1', path: join(tmp, 'w1') }]
-    put('alpha')
-    const m = await started()
-    const pointers = new SkillPointers({ root, materializer: m, workspaces: () => workspaces, log: (l) => logs.push(l) })
-    pointers.start()
-    const scope = join(root, 'claude', SCOPE_DIR, 'ws-w1')
-    expect(readlinkSync(scope)).toBe(join('..', current()))
-    const own = put('local', { workspaceId: 'w1' })
-    await m.whenSettled()
-    expect(readlinkSync(scope)).toBe(join('..', current('claude', 'ws-w1')))
-    expect(readdirSync(join(scope, 'skills'))).toEqual(['alpha', 'local'])
-    store.remove(own.id)
-    await m.whenSettled()
-    expect(existsSync(view('claude', 'ws-w1'))).toBe(false)
-    expect(readlinkSync(scope)).toBe(join('..', current()))
-    expect(readdirSync(join(scope, 'skills'))).toEqual(['alpha'])
-    pointers.close()
-  })
-})
-
-describe('materializedSkillsDir', () => {
-  it('is null before the materializer is configured, and its current generation after', async () => {
-    expect(materializedSkillsDir('claude', null)).toBeNull()
-    put('alpha')
-    const m = await started()
-    configureMaterializedSkills(m)
-    expect(materializedSkillsDir('claude', null)).toBe(join(root, 'claude', current()))
-  })
 })

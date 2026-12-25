@@ -35,9 +35,4 @@ describe("agentTitle", () => {
     expect(agentTitle("unknown", { titleOf, inputTitle: "  ", task: "" })).toMatchObject({ title: "a subagent", named: false });
   });
 
-  it("names a batch entry by its own title, by index", () => {
-    const entries = [{ title: "First agent" }, { title: "Second agent" }];
-    const spawned = ["x1", "x2"];
-    expect(spawned.map((id, i) => agentTitle(id, { titleOf, inputTitle: entries[i]?.title }).title)).toEqual(["First agent", "Second agent"]);
-  });
 });

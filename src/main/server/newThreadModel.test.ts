@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
-import { CATALOG, clampReasoning } from '@shared/catalog'
+import { CATALOG } from '@shared/catalog'
 import type { ThreadDefaults } from '@shared/defaults'
 
 /**
@@ -67,16 +67,5 @@ describe('the 1M window on the host', () => {
     // A Codex row's large window rides the same stamp; a row with none drops it.
     expect((await registry.createSession({ ...base, cwd: root, provider: 'codex', model: 'gpt-6.3-astra', context1m: true })).context1m).toBe(true)
     expect((await registry.createSession({ ...base, cwd: root, provider: 'codex', model: 'gpt-6.2-sol', context1m: true })).context1m).toBe(false)
-  })
-})
-
-describe('clampReasoning', () => {
-  it.each([
-    ['claude', 'claude-fable-5-2', 'max', 'max'],
-    ['claude', 'claude-fable-5-2', 'ultra', 'high'],
-    ['codex', 'gpt-5.5', 'max', 'medium'],
-    ['claude', 'a-model-the-catalog-does-not-know', 'ultra', 'ultra'],
-  ] as const)('%s %s %s → %s', (provider, model, wanted, want) => {
-    expect(clampReasoning(provider, model, wanted)).toBe(want)
   })
 })

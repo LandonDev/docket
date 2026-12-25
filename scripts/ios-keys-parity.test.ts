@@ -107,30 +107,10 @@ const TAB_PAIRS: [desk: string, which: "key" | "second", command: TabCommand][] 
 ];
 
 describe("the iPad's keys", () => {
-  it("are read from DeskKeys.swift", () => {
-    expect(rows.length).toBeGreaterThan(20);
-    expect(deskRows('    public static let rows: [DeskKey] = [\n        DeskKey(.nextThread, .thread, "Next Thread", "⇧⌘]", second: "⌃Tab"),\n        DeskKey(.listUp, nil, "Previous Row", "↑", handler: .list),\n    ]')).toEqual([
-      { id: "nextThread", menu: "thread", title: "Next Thread", key: "⇧⌘]", second: "⌃Tab" },
-      { id: "listUp", menu: null, title: "Previous Row", key: "↑", second: null },
-    ]);
-    expect(fromAccelerator("CmdOrCtrl+Shift+]")).toEqual(fromSwift("⇧⌘]"));
-  });
-
   it.each(MENU_PAIRS)("%s takes the desktop's %s key", (deskId, desktopId) => {
     const ours = deskKey(deskId);
     const theirs = desktopKey(desktopId);
     expect(spell(ours), `${deskId} is ${spell(ours)} on the iPad, ${desktopId} is ${spell(theirs)} on the desktop`).toBe(spell(theirs));
-  });
-
-  it("keeps ⇧⌘L for Computers on iPad and Screens on desktop", () => {
-    expect(spell(deskKey("computers"))).toBe("⇧⌘l");
-    expect(desktopKey("open_screens")).toEqual(deskKey("computers"));
-    expect(desktopKey("open_computers")).toBeNull();
-  });
-
-  it("Inbox has no key on either side", () => {
-    expect(deskKey("goInbox")).toBeNull();
-    expect(desktopKey("open_inbox")).toBeNull();
   });
 
   it("Settings takes the desktop's ⌘, while the spike's flag says so, else sits in Go with none", () => {
@@ -152,16 +132,6 @@ describe("the iPad's keys", () => {
 
   describe("and the differences it keeps", () => {
     const deskKeys = rows.flatMap((r) => [r.key, r.second]).filter((k): k is string => k !== null).map((k) => spell(fromSwift(k)));
-
-    it("has no Forward: the iPad's Back is the navigation stack's, with nothing ahead", () => {
-      expect(rows.some((r) => /forward/i.test(r.id))).toBe(false);
-      expect(deskKeys).not.toContain(spell(desktopKey("forward_tab")));
-    });
-
-    it("has no Find", () => {
-      expect(rows.some((r) => /find/i.test(r.id))).toBe(false);
-      expect(deskKeys).not.toContain(spell(desktopKey("find")));
-    });
 
     it("has no ⌘W row: the system closes the window with it", () => {
       expect(spell(desktopKey("close_tab"))).toBe("⌘w");

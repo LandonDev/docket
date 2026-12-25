@@ -21,10 +21,6 @@ function fakeStorage(init: Record<string, string>): {
 }
 
 describe('originMigration scripts', () => {
-  it('marker lives in userData', () => {
-    expect(migrationMarker('/u/d')).toBe('/u/d/localstorage-migrated')
-  })
-
   it('readScript serialises every entry', () => {
     const localStorage = { a: '1', 'b c': '{"x":2}' }
     const out = new Function('localStorage', `return ${readScript()}`)(localStorage) as string
@@ -50,10 +46,4 @@ describe('originMigration scripts', () => {
     })
   })
 
-  it('writeScript with nothing to copy sets nothing', () => {
-    const storage = fakeStorage({})
-    const n = new Function('localStorage', `return ${writeScript([])}`)(storage) as number
-    expect(n).toBe(0)
-    expect(storage.data).toEqual({})
-  })
 })

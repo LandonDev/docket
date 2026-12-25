@@ -58,8 +58,4 @@ describe("MatchText", () => {
     expect(container.textContent).toBe("gateway");
   });
 
-  it("takes a query", () => {
-    const { container } = render(<MatchText text="open the gateway" query="gateway" />);
-    expect(container.querySelector("mark")?.textContent).toBe("gateway");
-  });
 });

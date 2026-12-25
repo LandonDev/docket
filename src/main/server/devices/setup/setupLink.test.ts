@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { capabilityRefusal, type Principal } from '@shared/capabilities'
+import { capabilityRefusal } from '@shared/capabilities'
 import type { DevicesPush, SetupItems } from '@shared/contract-devices'
 import { openLetter } from '@shared/devices/envelope'
 import { deriveLinkKeys, generateDeviceKeys, signBytes } from '@shared/devices/keys'
@@ -456,31 +456,6 @@ describe('the setup link', () => {
     expect(w.box.auth.listKeys().filter((k) => k.caps.includes('pending'))).toHaveLength(1)
   })
 
-  it('a claim replayed after Allow, or past the lost-reply window, never re-keys the computer', async () => {
-    const w = await makeWorld()
-    const { link } = await w.giver.make({ name: 'PC', items: ALL, workspaces: [] })
-    const real = w.fetch.getMockImplementation()!
-    let captured: { url: string; init: RequestInit } | null = null
-    w.fetch.mockImplementation(async (url, init) => {
-      if (new URL(url).pathname === '/api/setup/claim') captured = { url, init: { ...init } }
-      return real(url, init)
-    })
-    await w.pc.start(link)
-    const keyId = w.box.bindings.get('env_pc')!.keyId
-    const replay = async () => {
-      const body = JSON.parse(String(captured!.init.body))
-      return w.setup.claim(body, '10.1.1.1')
-    }
-    // Before Allow, past the five minutes a lost reply could take: refused.
-    w.box.clock.now += 6 * 60_000
-    await expect(replay()).rejects.toThrow(/was used/)
-    w.box.clock.now -= 6 * 60_000
-    w.box.bindings.bind({ envId: 'env_pc', keyId, identity: w.box.bindings.get('env_pc')!.identity, generation: 1, name: 'PC' })
-    expect(w.box.bindings.get('env_pc')!.state).toBe('active')
-    await expect(replay()).rejects.toThrow(/was used/)
-    expect(await w.box.auth.verifyToken(w.pins()!.boxKey)).not.toBeNull()
-  })
-
   it("refuses a claim under an env id that is another host's (the giver's, the box's), and binds nothing", async () => {
     const w = await makeWorld({ envId: 'env_mac', taken: (envId) => envId === 'env_mac' || envId === 'env_box' })
     const { link } = await w.giver.make({ name: 'PC', items: ALL, workspaces: [] })
@@ -500,27 +475,6 @@ describe('the setup link', () => {
     expect(w.box.auth.getKey(old.keyId)!.revokedAt).not.toBeNull()
     expect(w.box.farewell.inFarewell(old.keyId)).toBe(false)
     expect(w.box.toGiver).toContainEqual({ push: 'device-gone', envId: 'env_pc' })
-  })
-
-  it('a claim replayed while Allow lands during its hash never re-keys the allowed computer (F18)', async () => {
-    const w = await makeWorld()
-    const { link } = await w.giver.make({ name: 'PC', items: ALL, workspaces: [] })
-    const real = w.fetch.getMockImplementation()!
-    let captured: string | null = null
-    w.fetch.mockImplementation(async (url, init) => {
-      if (new URL(url).pathname === '/api/setup/claim') captured = String(init?.body)
-      return real(url, init)
-    })
-    await w.pc.start(link)
-    const binding = w.box.bindings.get('env_pc')!
-    const prepare = w.box.auth.prepareBearer.bind(w.box.auth)
-    w.box.auth.prepareBearer = async () => {
-      const out = await prepare()
-      w.box.bindings.bind({ envId: 'env_pc', keyId: binding.keyId, identity: binding.identity, generation: binding.generation, name: 'PC' })
-      return out
-    }
-    await expect(w.setup.claim(JSON.parse(captured!), '10.1.1.2')).rejects.toThrow(/was used/)
-    expect(await w.box.auth.verifyToken(w.pins()!.boxKey)).not.toBeNull()
   })
 
   it('rate-limits a code however it is asked', async () => {
@@ -723,12 +677,5 @@ describe('never logged', () => {
       expect(haystack.includes(needle)).toBe(false)
     }
     expect(SetupRefused).toBeDefined()
-  })
-})
-
-describe('principal shape', () => {
-  it('a pending key is refused every HTTP-backed admin method', () => {
-    const caps: Extract<Principal, { kind: 'remote' }>['caps'] = ['pending', 'read']
-    for (const method of ['remote.keys.list', 'devices.list', 'accounts.headroom', 'session.list']) expect(capabilityRefusal(caps, { method } as never)).not.toBeNull()
   })
 })

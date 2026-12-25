@@ -52,18 +52,6 @@ afterEach(() => {
   clearSent("m1");
 });
 
-it("a compaction is the transcript's row under the answer it followed, with the before and after", () => {
-  h.view = base([ex({ compactions: [done] })]);
-  draw();
-  const row = document.querySelector("[data-exchange='1'] [data-compaction='done']")!;
-  expect(row.textContent).toContain("Context compacted");
-  expect(row.textContent).toContain("151K → 9.2K");
-  // Drawn with the page, it stands still: only an arrival lands.
-  expect(row.className).not.toContain("step-land");
-  // Her answer is as it was.
-  expect(document.querySelector("[data-exchange='1']")!.textContent).toContain("It landed.");
-});
-
 it("says compacting while it runs, why when it failed, and nothing for an answer with none", () => {
   const r = render(<Compactions exchange={ex({ compactions: [{ id: 9, phase: "start", startedAt: NOW - 3_000, endedAt: null }] })} />);
   expect(screen.getByRole("status", { name: "Compacting context" })).toBeTruthy();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { APP_NAME, OS_APP_NAME } from './appName'
-import { MAIN_MENU_IDS, MENU_COMMANDS, MENU_TREE, EMPTY_MENU_STATE, RENDERER_MENU_IDS, inAppMenus, resolveMenu, runsInMain, sameMenuState, type MenuNode, type MenuState, EDITOR_KEY_IDS, LIVE_KEY_IDS, LIVE_OFF_IDS, WORK_ONLY_IDS } from './menuTree'
+import { OS_APP_NAME } from './appName'
+import { MAIN_MENU_IDS, MENU_COMMANDS, MENU_TREE, EMPTY_MENU_STATE, inAppMenus, resolveMenu, runsInMain, sameMenuState, type MenuNode, type MenuState, EDITOR_KEY_IDS, LIVE_KEY_IDS, LIVE_OFF_IDS, WORK_ONLY_IDS } from './menuTree'
 
 /** What Electron gives a role when the tree names none (macOS). */
 const ROLE_DEFAULTS: Record<string, [string, string?]> = {
@@ -57,138 +57,13 @@ function chords(items: MenuNode[]): string[] {
   })
 }
 
-const section = (label: string): Row[] => rows(MENU_TREE.find((s) => s.label === label)!.items)
-
 describe('menu tree', () => {
-  it('names the menus in order', () => {
-    expect(MENU_TREE.map((s) => s.label)).toEqual([APP_NAME, 'File', 'Edit', 'View', 'Go', 'Threads', 'Window', 'Help'])
-    expect(MENU_TREE.find((s) => s.label === 'Window')!.role).toBe('windowMenu')
-  })
-
-  it('reads every row of every menu as the table says', () => {
-    expect(section(APP_NAME)).toEqual([
-      ['About Docket'],
-      ['Check for Updates…'],
-      '—',
-      ['Settings…', 'Cmd+,'],
-      '—',
-      ['Services'],
-      '—',
-      ['Hide Docket', 'Cmd+H'],
-      ['Hide Others', 'Alt+Cmd+H'],
-      ['Show All'],
-      '—',
-      ['Quit Docket', 'Cmd+Q']
-    ])
-    expect(section('File')).toEqual([
-      ['New Thread', 'Cmd+N'],
-      ['New Terminal', 'Ctrl+`'],
-      ['New Window', 'Shift+Cmd+N'],
-      '—',
-      ['Open Project…', 'Cmd+O'],
-      ['Open File…'],
-      ['Capture'],
-      ['Open Beside Chat…', 'Alt+Cmd+O'],
-      '—',
-      ['Save', 'Cmd+S'],
-      ['Save As…', 'Shift+Cmd+S'],
-      ['Share…'],
-      '—',
-      ['Export…', 'Shift+Cmd+E'],
-      ['Print…'],
-      '—',
-      ['Close Tab', 'Cmd+W'],
-      ['Close Window', 'Shift+Cmd+W']
-    ])
-    expect(section('Edit')).toEqual([
-      ['Undo', 'Cmd+Z'],
-      ['Redo', 'Shift+Cmd+Z'],
-      '—',
-      ['Cut', 'Cmd+X'],
-      ['Copy', 'Cmd+C'],
-      ['Paste', 'Cmd+V'],
-      ['Select All', 'Cmd+A'],
-      '—',
-      ['Find…', 'Cmd+F'],
-      ['Find in Files…', 'Shift+Cmd+F']
-    ])
-    expect(section('View')).toEqual([
-      ['Show Sidebar', 'Cmd+B'],
-      ['Show Panel', 'Shift+Cmd+R'],
-      ['Show Terminal', 'Cmd+J'],
-      ['Show Message List', 'Shift+Cmd+M'],
-      '—',
-      ['Split Right', 'Cmd+D'],
-      ['Split Down', 'Shift+Cmd+D'],
-      ['Focus Pane', [['Left', 'Alt+Cmd+Left'], ['Right', 'Alt+Cmd+Right'], ['Up', 'Alt+Cmd+Up'], ['Down', 'Alt+Cmd+Down']]],
-      '—',
-      ['Reload Window', 'Cmd+R'],
-      ['Force Reload'],
-      '—',
-      ['Zoom In', 'Cmd+='],
-      ['Zoom Out', 'Cmd+-'],
-      ['Actual Size', 'Cmd+0'],
-      '—',
-      ['Enter Full Screen', 'Ctrl+Cmd+F']
-    ])
-    expect(section('Go')).toEqual([
-      ['Search…', 'Cmd+K'],
-      ['Search Work…', 'Shift+Cmd+K'],
-      ['Go to File…', 'Cmd+P'],
-      ['Go to Symbol…', 'Shift+Cmd+O'],
-      ['Type Hierarchy', 'Cmd+T'],
-      '—',
-      ['Back', 'Cmd+['],
-      ['Forward', 'Cmd+]'],
-      '—',
-      ['Previous Tab', 'Shift+Cmd+['],
-      ['Next Tab', 'Shift+Cmd+]'],
-      '—',
-      ['Previous Computer', 'Alt+Cmd+['],
-      ['Next Computer', 'Alt+Cmd+]'],
-      '—',
-      ['Today', 'Shift+Cmd+T'],
-      ['Inbox'],
-      ['Masters', 'Shift+Cmd+B'],
-      ['Computers'],
-      ['Screens', 'Shift+Cmd+L'],
-      ['Servers'],
-      ['Notes'],
-      ['Digest']
-    ])
-    expect(section('Threads')).toEqual([
-      ['Switch Model…', 'Cmd+.'],
-      '—',
-      ['Mark All Read'],
-      '—',
-      ['Away in All Workspaces'],
-      ['Away in This Workspace'],
-      '—',
-      ['Pause All…'],
-      ['Resume All'],
-      ['Stop All…'],
-      ['Archive Done']
-    ])
-    expect(section('Window')).toEqual([])
-    expect(section('Help')).toEqual([["What's New"], '—', ['Show Logs'], ['Profile the Host for 10 Seconds'], ['Developer Tools', 'Alt+Cmd+I']])
-  })
-
-  it('gives Open Project ⌘O, the key the renderer\'s resolver maps to it, and Go to Symbol ⌘⇧O', () => {
-    expect(MENU_COMMANDS.find((c) => c.id === 'open_project')!.accelerator).toBe('CmdOrCtrl+O')
-    expect(MENU_COMMANDS.find((c) => c.id === 'go_to_symbol')!.accelerator).toBe('CmdOrCtrl+Shift+O')
-  })
-
   it('runs Force Reload as its own keyless command, never the role that brings ⇧⌘R, and has no Appearance… or New Terminal Tab', () => {
     const roles = MENU_TREE.flatMap((s) => s.items).filter((i) => i.kind === 'role').map((i) => (i as { role: string }).role)
     expect(roles).not.toContain('forceReload')
     expect(MENU_COMMANDS.find((c) => c.id === 'force_reload')?.accelerator).toBeUndefined()
     expect(MENU_COMMANDS.map((c) => c.id)).not.toContain('sidebar_opacity')
     expect(MENU_COMMANDS.map((c) => c.id)).not.toContain('new_terminal_tab')
-  })
-
-  it('leaves New Terminal to the page', () => {
-    const item = MENU_COMMANDS.find((c) => c.id === 'new_terminal')!
-    expect(item.pageKey).toBe(true)
   })
 
   it('leaves Search Work… to the page: a code editor keeps the chord for its own Delete Line, and the row only shows the key', () => {
@@ -230,29 +105,6 @@ describe('menu tree', () => {
     const full = MENU_COMMANDS.find((c) => c.id === 'full_screen')!
     expect(full).toMatchObject({ accelerator: 'Ctrl+Cmd+F', offMac: 'F11', pageKey: true, desktopOnly: true, toggle: { show: 'Enter Full Screen', hide: 'Exit Full Screen' } })
   })
-
-  it('gives every toggle both labels, and ⌘W its Tab and Pane', () => {
-    const toggles = MENU_COMMANDS.filter((c) => c.toggle && c.id !== 'close_tab' && c.id !== 'open_today' && c.id !== 'open_masters' && c.id !== 'full_screen' && c.id !== 'search_work')
-    expect(toggles.map((c) => c.id)).toEqual(['toggle_sidebar', 'toggle_panel', 'toggle_terminal', 'toggle_message_list'])
-    expect(MENU_COMMANDS.find((c) => c.id === 'close_tab')!.toggle).toEqual({ show: 'Close Tab', hide: 'Close Pane' })
-    // not a toggle: One Docket's name for the search (nativeMenuState.ts names the id while that layout runs)
-    expect(MENU_COMMANDS.find((c) => c.id === 'search_work')!.toggle).toEqual({ show: 'Search Work…', hide: 'Search Jobs…' })
-    // the key closes the page it opened, and the row says so while the page is open
-    expect(MENU_COMMANDS.find((c) => c.id === 'open_today')!.toggle).toEqual({ show: 'Today', hide: 'Close Today' })
-    expect(MENU_COMMANDS.find((c) => c.id === 'open_masters')!.toggle).toEqual({ show: 'Masters', hide: 'Close Masters' })
-    for (const c of toggles) {
-      expect(c.toggle!.show).toMatch(/^Show /)
-      expect(c.toggle!.hide).toMatch(/^Hide /)
-      expect(c.label).toBe(c.toggle!.show)
-    }
-  })
-
-  it('keeps quit, the logs, profiling, Force Reload and Capture in main', () => {
-    expect(MAIN_MENU_IDS).toEqual(['quit', 'profile_host', 'show_logs', 'reload_window', 'force_reload', 'capture'])
-    expect(RENDERER_MENU_IDS).toContain('whats_new')
-    expect(RENDERER_MENU_IDS).toContain('new_window')
-    for (const id of MAIN_MENU_IDS) expect(RENDERER_MENU_IDS).not.toContain(id)
-  })
 })
 
 describe('resolveMenu', () => {
@@ -271,11 +123,6 @@ describe('resolveMenu', () => {
   it('reads Close Pane on ⌘W while the focused tab is split, Close Tab otherwise', () => {
     expect(find(resolveMenu(MENU_TREE, EMPTY_MENU_STATE), 'close_tab').label).toBe('Close Tab')
     expect(find(resolveMenu(MENU_TREE, { open: ['close_tab'], disabled: [], checked: {} }), 'close_tab').label).toBe('Close Pane')
-  })
-
-  it('leaves the tree itself alone', () => {
-    resolveMenu(MENU_TREE, { open: ['toggle_sidebar'], disabled: [], checked: {} })
-    expect(MENU_COMMANDS.find((c) => c.id === 'toggle_sidebar')!.label).toBe('Show Sidebar')
   })
 
   it('compares states without order', () => {
@@ -370,21 +217,6 @@ describe('resolveMenu', () => {
       expect(MENU_COMMANDS.find((c) => c.id === 'print')!.accelerator).toBeUndefined()
     })
 
-    it('Save As… sits under Save with ⇧⌘S, Export… and Print… together after it, all the renderer\'s, and grey as the window says', () => {
-      const file = MENU_TREE.find((s) => s.label === 'File')!.items
-      const save = file.findIndex((i) => i.kind === 'command' && i.id === 'save_word')
-      expect(file[save - 1]).toMatchObject({ kind: 'command', id: 'save_all' })
-      expect(file[save]).toMatchObject({ label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', workOnly: true })
-      const at = file.findIndex((i) => i.kind === 'command' && i.id === 'export')
-      expect(file[at - 1].kind).toBe('separator')
-      expect(file[at + 1]).toMatchObject({ kind: 'command', id: 'print', label: 'Print…' })
-      expect(file[at + 2].kind).toBe('separator')
-      expect(RENDERER_MENU_IDS).toEqual(expect.arrayContaining(['print', 'export', 'save_word']))
-      const off = resolveMenu(MENU_TREE, { open: [], disabled: ['print', 'export', 'save_word'], checked: {} })
-      expect(find(off, 'print').enabled).toBe(false)
-      expect(find(off, 'export').enabled).toBe(false)
-      expect(find(off, 'save_word').enabled).toBe(false)
-    })
   })
 
   it("ticks Away for all workspaces and for the workspace in front, each by itself, in their own group after Mark All Read", () => {

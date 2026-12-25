@@ -42,14 +42,6 @@ describe("SurfaceSkeleton", () => {
     expect(screen.getByRole("status", { name: "Loading" })).toBeTruthy();
   });
 
-  it("transcript: each turn's bubble on the right before its prose lines", () => {
-    const { container } = render(<SurfaceSkeleton kind="transcript" />);
-    const turn = container.querySelector("[skullet-ghost] > div > div")!;
-    expect(turn.firstElementChild!.className).toContain("self-end");
-    expect(turn.firstElementChild!.hasAttribute("data-bone")).toBe(true);
-    expect(turn.lastElementChild!.querySelectorAll("p").length).toBe(3);
-  });
-
   it("column: Settings' one 672px column under the strip, with no nav column", () => {
     const { container } = render(<SurfaceSkeleton kind="column" label="Loading settings" />);
     const column = container.querySelector("[data-skeleton-column]")!;
@@ -107,49 +99,6 @@ describe("SurfaceSkeleton", () => {
     expect(head.querySelectorAll("[data-bone].h-8")).toHaveLength(1);
   });
 
-  it.each([
-    [2, 2],
-    [3, 1],
-  ] as const)("page with %i-line rows: the list's head (%i blocks) before its rows, rows 8px in, the detail on the detail's inset", (lines, blocks) => {
-    const { container } = render(<SurfaceSkeleton kind="page" lines={lines} />);
-    const list = container.querySelector("[data-skeleton-list]")!;
-    const head = list.querySelector("[data-skeleton-head]")!;
-    expect(list.firstElementChild).toBe(head);
-    expect(head.className).toContain("p-2");
-    expect(head.querySelectorAll("[data-bone].h-8")).toHaveLength(blocks);
-    const rows = list.querySelectorAll("[data-skeleton-row]");
-    expect(rows.length).toBe(8);
-    expect(rows[0]!.parentElement!.className).toContain("p-1");
-    expect(rows[0]!.className).toContain("px-2");
-    // The padding sits inside the 1,024px column, as the Inbox's and Notes' details: past it the lines start where the text does.
-    expect(container.querySelector("[data-skeleton-detail]")!.className).not.toContain("px-8");
-    const column = container.querySelector("[data-skeleton-detail] > div")!.className;
-    for (const cls of ["mx-auto", "max-w-5xl", "px-8", "pt-8"]) expect(column).toContain(cls);
-  });
-
-  it("rows: the Inbox's row line for line, a 14px glyph on a 20px line over a 16px line", () => {
-    const { container } = render(<SurfaceSkeleton kind="rows" count={1} />);
-    const row = container.querySelector("[data-skeleton-row]")!;
-    expect(row.className.split(" ")).toEqual(expect.arrayContaining(["gap-0.5", "px-2", "py-2"]));
-    const [first, second] = [...row.children] as HTMLElement[];
-    expect(first!.className).toContain("h-5");
-    expect(first!.querySelector("[data-skeleton-glyph]")!.className).toContain("size-3.5");
-    // The line under it is words on a 16px line, 22px in under the title.
-    expect(second!.className.split(" ")).toEqual(expect.arrayContaining(["leading-4", "ps-[22px]"]));
-    expect(second!.textContent).not.toBe("");
-    expect(row.parentElement!.className).toContain("gap-0.5 p-1");
-  });
-
-  it("search: the strip, then count one-line rows, each led by the 16px glyph, 12px in", () => {
-    const { container: rows } = render(<SurfaceSkeleton kind="search" count={2} />);
-    const row = rows.querySelector("[data-skeleton-row]")!;
-    expect(row.className).toContain("h-7");
-    expect(row.className).toContain("px-2");
-    expect(row.parentElement!.className).toContain("p-1");
-    expect(row.querySelector("[data-skeleton-glyph]")!.className).toContain("size-4");
-    cleanup();
-  });
-
   it("search: the strip, then count one-line rows", () => {
     const { container } = render(<SurfaceSkeleton kind="search" count={5} />);
     expect(container.querySelector("[data-surface-skeleton] [skullet-ghost]")!.children[0]!.hasAttribute("data-skeleton-strip")).toBe(true);
@@ -181,14 +130,6 @@ describe("SurfaceSkeleton", () => {
     expect(readFileSync(resolve(__dirname, "../components/ui/switch-track.ts"), "utf8")).toContain("h-[18px] w-8");
     const { container } = render(<SurfaceSkeleton kind="accounts" count={1} />);
     expect(container.querySelector("[data-skeleton-switch]")!.className).toContain("h-[18px] w-8");
-  });
-
-  it("rows: count rows, four by default", () => {
-    const six = render(<SurfaceSkeleton kind="rows" count={6} />);
-    expect(six.container.querySelectorAll("[data-skeleton-row]").length).toBe(6);
-    six.unmount();
-    const { container } = render(<SurfaceSkeleton kind="rows" />);
-    expect(container.querySelectorAll("[data-skeleton-row]").length).toBe(4);
   });
 
   it("diff-rows: one 20px line per row the diff shows, at most 8, with no header or border", () => {

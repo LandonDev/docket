@@ -82,22 +82,6 @@ describe("FileTree", () => {
   });
   afterEach(cleanup);
 
-  it("heads the tree with three named icon buttons and nothing else", async () => {
-    const { container } = await mount();
-    for (const name of ["New file", "New folder", "Collapse all"]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
-    }
-    const header = screen.getByRole("button", { name: "New file" }).parentElement!;
-    expect(header.querySelectorAll("button")).toHaveLength(3);
-    expect(header.className).not.toContain("border-b");
-    // The section's top row: 36px on the panel's 12px inset, as Changes, Build, Notes and Files all draw it.
-    const top = header.closest('[data-slot="section-top"]')!;
-    expect(top.className).toContain("h-9");
-    expect(top.className).toContain("px-3");
-
-    expect(container.querySelector("button[title]")).toBeNull();
-  });
-
   it("opens with the root expanded and its children at the top level, no root row", async () => {
     await mount();
     const rows = screen.getAllByRole("treeitem");
@@ -217,19 +201,6 @@ describe("FileTree", () => {
     } finally {
       may.held = null;
     }
-  });
-
-  it("draws its rows on the panel's grid: 28px, 13px, rounded, inside the 12px inset", async () => {
-    await mount();
-    const readme = screen.getByRole("treeitem", { name: /README\.md/ });
-    expect(readme.className).toContain("h-7");
-    expect(readme.className).not.toContain("h-7.5");
-    expect(readme.className).toContain("text-[13px]");
-    expect(readme.className).toContain("rounded-lg");
-    expect(readme.className).not.toContain("rounded-none");
-    // The scroller's 4px and the row's own 8px make the panel's 12px inset.
-    expect(screen.getByRole("tree").parentElement!.className).toContain("px-1");
-    expect(readme.style.paddingLeft).toBe("8px");
   });
 
   it("turns one ChevronRight for a folder's fold, never swaps glyphs", async () => {

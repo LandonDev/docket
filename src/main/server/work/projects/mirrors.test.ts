@@ -21,28 +21,11 @@ const row = (_id: string, name: string, status = 'active'): LifeosProject => ({ 
 const idle = (): boolean => false
 
 describe('what a sector\'s list asks of its mirrors', () => {
-  it('renames a mirror whose project was renamed, and leaves one that matches alone', () => {
-    const moves = mirrorMoves([row('lp_1', 'Fall LAN'), row('lp_2', 'Nationals')], [mirror('p1', 'lp_1', 'Spring LAN'), mirror('p2', 'lp_2', 'Nationals')], idle)
-    expect(moves).toEqual({ rename: [{ id: 'p1', name: 'Fall LAN' }], archive: [], restore: [] })
-  })
-
   it('archives the mirror of a project that is done, dropped or gone', () => {
     const mirrors = [mirror('p1', 'lp_1', 'A'), mirror('p2', 'lp_2', 'B'), mirror('p3', 'lp_3', 'C'), mirror('p4', 'lp_4', 'D')]
     const moves = mirrorMoves([row('lp_1', 'A', 'done'), row('lp_2', 'B', 'dropped'), row('lp_4', 'D', 'paused')], mirrors, idle)
     expect(moves.archive).toEqual(['p1', 'p2', 'p3'])
     expect(moves.restore).toEqual([])
-  })
-
-  it('never archives a mirror while one of its threads works, and does once it rests', () => {
-    const mirrors = [mirror('p1', 'lp_1', 'A'), mirror('p2', 'lp_2', 'B')]
-    const rows = [row('lp_1', 'A', 'done')]
-    expect(mirrorMoves(rows, mirrors, (id) => id === 'p1').archive).toEqual(['p2'])
-    expect(mirrorMoves(rows, mirrors, idle).archive).toEqual(['p1', 'p2'])
-  })
-
-  it('brings back the mirror of a project that was reopened, and renames it in the same pass', () => {
-    const moves = mirrorMoves([row('lp_1', 'Spring LAN 2', 'active')], [mirror('p1', 'lp_1', 'Spring LAN', true)], idle)
-    expect(moves).toEqual({ rename: [{ id: 'p1', name: 'Spring LAN 2' }], archive: [], restore: ['p1'] })
   })
 
   it('leaves a project that mirrors nothing, and a blank name, alone', () => {

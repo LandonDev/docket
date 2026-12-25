@@ -60,10 +60,6 @@ describe("what a task's code thread is told", () => {
   const task = { _id: "k1", title: "Fix the bracket page" };
   const ref = { at: "lifeos", table: "tasks", id: "k1" };
 
-  it("is the task's own chip in a workspace linked to its sector, which reads LifeOS itself", () => {
-    expect(codeThreadChip(task, "Seeds are wrong", true)).toEqual({ kind: "task", label: task.title, ref });
-  });
-
   it("carries the title and notes as text in any other, still naming the task so the host links it", () => {
     expect(codeThreadChip(task, "  Seeds are wrong \n", false)).toEqual({ kind: "task", label: task.title, ref, quote: "Seeds are wrong" });
     expect(codeThreadChip(task, undefined, false)).toEqual({ kind: "task", label: task.title, ref });

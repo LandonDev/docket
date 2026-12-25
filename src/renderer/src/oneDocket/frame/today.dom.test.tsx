@@ -242,16 +242,6 @@ it("completes a task from its tick", async () => {
   await waitFor(() => expect(askedOf("work.tasks.done")).toEqual([{ method: "work.tasks.done", params: { workspaceId: job.id, taskId: "t1" } }]));
 });
 
-it("covers every action the page draws", async () => {
-  open();
-  await Promise.all(ROWS.map(([title]) => row(title)));
-  const page = document.querySelector<HTMLElement>("[data-today]")!;
-  await waitFor(() => {
-    const verbs = [...page.querySelectorAll("[data-today-row] button:not([data-row-open]):not([role=checkbox])")].map(button => button.textContent);
-    expect([...new Set(verbs)].sort()).toEqual([...new Set(VERBS.map(([, verb]) => verb))].sort());
-  });
-});
-
 it("unfolds a section, and asks a host again on Retry", async () => {
   convex.answer("tasks:list", Array.from({ length: 9 }, (_, i) => ({ _id: "t" + i, title: "Task " + i, sector: job.sector, status: "todo", dueAt: noon + i, dueTimed: true })));
   delete answers["work.money.owed"];

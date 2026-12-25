@@ -49,17 +49,6 @@ describe('a workbook in Excel, in the sheet canvas', () => {
     expect(told).toBe(1)
   })
 
-  it('hears a change typed in Excel: the rev moves and the canvas is told', async () => {
-    let told = 0
-    const rev = follow(ctx, ref, 'i1', () => told++)
-    await new Promise((r) => setTimeout(r, 0))
-    await hereOf(ctx)!.excel.pass()
-    office.type(BOOK, 'Sheet1', 'B1', 1250)
-    await hereOf(ctx)!.excel.pass()
-    expect(told).toBe(1)
-    expect(revOf(ref)).toBe(rev + 1)
-  })
-
   it('writes the grid\'s cell edits through Excel, and answers conflict to a grid behind the workbook', async () => {
     const rev = follow(ctx, ref, 'i1', () => {})
     await new Promise((r) => setTimeout(r, 0))

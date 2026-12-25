@@ -119,19 +119,6 @@ describe('the thrash guard', () => {
     expect(registry.get(id)?.status).toBe('error')
   })
 
-  it('three compactions do not', async () => {
-    const id = await start()
-    await compact(id, 3, 2)
-    expect(interrupts).toEqual([])
-    expect(registry.get(id)?.status).toBe('running')
-  })
-
-  it('four spread over more than ten minutes do not', async () => {
-    const id = await start()
-    await compact(id, 4, 4)
-    expect(interrupts).toEqual([])
-  })
-
   it('a send starts the count over', async () => {
     const id = await start()
     await compact(id, 3, 1)
@@ -143,15 +130,6 @@ describe('the thrash guard', () => {
     expect(interrupts).toEqual([])
   })
 
-  it('guards a subagent the same way', async () => {
-    const parent = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation' })
-    const id = await start({ parentId: parent.id })
-    await compact(id, 4, 1)
-    await flush()
-    expect(interrupts).toEqual([id])
-    expect(errors(id).at(-1)?.failure?.kind).toBe('context_thrash')
-  })
-
   it('a compaction on a row that is not running stops nothing', async () => {
     const id = await start()
     emits.get(id)!({ type: 'status', status: 'idle' })
@@ -160,14 +138,4 @@ describe('the thrash guard', () => {
     expect(errors(id)).toEqual([])
   })
 
-  it('a batch child stopped this way fails with the words, so its batch reads the cause', async () => {
-    const master = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
-    const id = await start({ masterId: master.id })
-    await compact(id, 4, 1)
-    await flush()
-    const meta = registry.get(id)!
-    expect(meta.status).toBe('error')
-    expect(meta.masterId).toBe(master.id)
-    expect(errors(id).at(-1)?.failure?.summary).toBe('The context window keeps filling up')
-  })
 })

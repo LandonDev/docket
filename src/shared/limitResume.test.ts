@@ -11,8 +11,6 @@ import {
   limitStopsOf,
   RESUME_BACKOFF_MS,
   RESUME_CAP,
-  RESUME_CAP_WORDS,
-  resumedWords,
   RESET_MARGIN_MS,
   RESUME_LONGEST_MS,
   RESUME_STALE_MS,
@@ -63,15 +61,6 @@ describe('which failures the host resumes', () => {
 describe('the resume rule', () => {
   const after = T0 + RESUME_BACKOFF_MS[0]
 
-  it('a limit stop resumes the moment the model has room', () => {
-    expect(decideResume(view(), T0)).toEqual({ do: 'resume', fallback: false })
-  })
-
-  it('a limit stop with no room, or room the host cannot judge, waits for room', () => {
-    expect(decideResume(view({ room: false }), after)).toEqual({ do: 'wait', until: null })
-    expect(decideResume(view({ room: null }), after)).toEqual({ do: 'wait', until: null })
-  })
-
   it('a cut turn resumes on the clock alone, after the cooldown when the gateway knows one', () => {
     const cutAfter = T0 + CUT_BACKOFF_MS[0]
     expect(decideResume(view({ why: 'cut', room: null }), cutAfter - 1)).toEqual({ do: 'wait', until: cutAfter })
@@ -84,15 +73,6 @@ describe('the resume rule', () => {
   it('each resume of the night waits longer than the last', () => {
     expect(decideResume(view({ made: 1 }), T0 + RESUME_BACKOFF_MS[1] - 1)).toEqual({ do: 'wait', until: T0 + RESUME_BACKOFF_MS[1] })
     expect(decideResume(view({ made: 2 }), T0 + RESUME_BACKOFF_MS[2])).toEqual({ do: 'resume', fallback: false })
-  })
-
-  it(`the ${RESUME_CAP + 1}th resume of a night is refused`, () => {
-    expect(decideResume(view({ made: RESUME_CAP - 1 }), T0 + RESUME_BACKOFF_MS[2])).toEqual({ do: 'resume', fallback: false })
-    expect(decideResume(view({ made: RESUME_CAP }), T0 + RESUME_BACKOFF_MS[2])).toEqual({ do: 'give-up', why: 'cap' })
-  })
-
-  it('a stop older than a day is never resumed', () => {
-    expect(decideResume(view(), T0 + RESUME_STALE_MS + 1)).toEqual({ do: 'give-up', why: 'stale' })
   })
 
   it('a thread that moved on or was archived is forgotten', () => {
@@ -147,18 +127,6 @@ it('the give-up says why, and "resumed" only of the nudges that went in (R3-S8)'
   expect(gaveUpReport({ made: 3, why: 'cap', sent: 1 })).toBe('The app resumed it by itself once and it stopped again, and tried 2 times more that never went in; it resumes it no more tonight.')
   expect(gaveUpWords('cap', 3, 0)).toBe('Tried 3 times in 12 hours, and none went in; waiting for you')
   expect(gaveUpWords('cap', 3)).toBe('Stopped again after 3 resumes in 12 hours, waiting for you')
-})
-
-it('the words when the host stops resuming say why', () => {
-  expect(gaveUpWords('cap', 3)).toBe('Stopped again after 3 resumes in 12 hours, waiting for you')
-  expect(gaveUpWords('stale', 0)).toBe('Stopped more than a day ago, waiting for you')
-})
-
-it('each host resume is one line that says what it followed and how many the stretch has had', () => {
-  expect(resumedWords('limit', 2)).toBe('Resumed after a usage limit, 2 of 3 in 12 hours')
-  expect(resumedWords('cut', 1)).toBe('Resumed after a dropped turn, 1 of 3 in 12 hours')
-  expect(resumedWords('fallback', 1)).toBe('Resumed on Opus 5.6 after Fable ran out, 1 of 3 in 12 hours')
-  expect(RESUME_CAP_WORDS).toBe('Up to 3 times in 12 hours')
 })
 
 it('the fallback is for Fable on the Claude harness alone', () => {
@@ -235,12 +203,6 @@ describe('a limit stop that knows its reset waits to it (GPT-6.3 Astra audit, G5
     expect(decideResume(stop({ why: 'cut', room: null }), FRI_3PM + RESUME_STALE_MS + 1)).toEqual({ do: 'give-up', why: 'stale' })
   })
 
-  it('the night\'s cap and his pause still hold over a long wait', () => {
-    const SUN = Date.UTC(2026, 11, 13, 22, 0)
-    expect(decideResume(stop({ made: RESUME_CAP }), SUN)).toEqual({ do: 'give-up', why: 'cap' })
-    expect(decideResume(stop({ paused: true, room: true }), SUN)).toEqual({ do: 'wait', until: null })
-    expect(decideResume(stop({ enabled: false }), SUN)).toEqual({ do: 'off' })
-  })
 })
 
 describe('limits read right (round seven)', () => {

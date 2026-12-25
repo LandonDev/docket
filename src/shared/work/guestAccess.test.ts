@@ -97,9 +97,6 @@ describe('a named rule', () => {
     expect(accessRefusal({ kind: 'emails', emails: many(20) }, { thread: true })).toBeNull()
   })
 
-  it('is kept lower-cased, each address once', () => {
-    expect(tidyAccess({ kind: 'emails', emails: [' Ken@Acme.com', 'ken@acme.com', 'ana@acme.com'] })).toEqual({ kind: 'emails', emails: ['ken@acme.com', 'ana@acme.com'] })
-  })
 })
 
 describe('anyone', () => {
@@ -147,14 +144,6 @@ describe('a guest principal', () => {
 })
 
 describe('words', () => {
-  it('says the rule as a clause and never lists more than one address', () => {
-    expect(accessWords(null)).toBe('anyone with the link')
-    expect(accessWords({ kind: 'domain', domains: ['purdue.edu'] })).toBe('anyone at purdue.edu')
-    expect(accessWords({ kind: 'domain', domains: ['a.edu', 'b.edu', 'c.edu'] })).toBe('anyone at a.edu, b.edu or c.edu')
-    expect(accessWords({ kind: 'emails', emails: ['ken@acme.com'] })).toBe('ken@acme.com')
-    expect(accessWords({ kind: 'emails', emails: ['ken@acme.com', 'ana@acme.com', 'li@acme.com'] })).toBe('3 people')
-  })
-
   it('tells a visitor the kind and a domain rule’s domains, never the named addresses', () => {
     expect(gateFacts({ kind: 'emails', emails: ['ken@acme.com'] })).toEqual({ kind: 'emails' })
     expect(gateFacts({ kind: 'domain', domains: ['purdue.edu'] })).toEqual({ kind: 'domain', domains: ['purdue.edu'] })

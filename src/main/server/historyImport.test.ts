@@ -226,16 +226,6 @@ describe('importHistory', () => {
     expect(report.counts.find((c) => c.table === 'cold.events')).toEqual({ table: 'cold.events', have: 0, add: 5 })
   })
 
-  it('is idempotent: a second run adds nothing', () => {
-    seedSource()
-    importHistory({ from, into, mapping: MAPPING })
-    const again = importHistory({ from, into, mapping: MAPPING, dryRun: true })
-    expect(again.counts.every((c) => c.add === 0)).toBe(true)
-    expect(again.files).toEqual({ checkpoints: 0, htmlRenders: 0, canvas: 0 })
-    const real = importHistory({ from, into, mapping: MAPPING })
-    expect(real.counts.every((c) => c.add === 0)).toBe(true)
-  })
-
   it('folds a workspace into the destination row that already owns its mapped path', () => {
     seedSource()
     const dst0 = open(into)

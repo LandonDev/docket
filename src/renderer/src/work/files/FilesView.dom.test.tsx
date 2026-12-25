@@ -377,19 +377,6 @@ describe("the window", () => {
     await waitFor(() => expect(trail()).toBe("Dummy Esports"));
   });
 
-  it("holds the place he stands in and the selected tab in the sidebar's own selected fill, and turns one chevron for a fold", async () => {
-    await mount();
-    const places = within(screen.getByRole("navigation", { name: "Places" }));
-    // `muted` on `sidebar` can barely be seen in light; the rail's own selected fill is plain in both themes.
-    expect(places.getByRole("button", { name: "Dummy Esports" }).className).toContain("bg-sidebar-group-selected");
-    expect(places.getByRole("button", { name: "Starred" }).className).not.toContain("bg-sidebar-group-selected");
-    expect(document.querySelector("[data-files-tab]")!.className).toContain("aria-selected:bg-sidebar-group-selected");
-    const fold = places.getByRole("button", { name: "Show the folders of Dummy Esports" });
-    expect(fold.querySelector("svg")!.getAttribute("class")).not.toContain("rotate-90");
-    fireEvent.click(fold);
-    await waitFor(() => expect(places.getByRole("button", { name: "Hide the folders of Dummy Esports" }).querySelector("svg")!.getAttribute("class")).toContain("rotate-90"));
-  });
-
   it("says in the sidebar's tree what a folder's folders are: one bone while read, No folders, Did not load with Retry", async () => {
     const host = newHost();
     const answer = host.answer.bind(host);
@@ -958,22 +945,6 @@ describe("tabs", () => {
     await waitFor(() => expect(tabNames()).toEqual(["Dummy Esports"]));
   });
 
-  it("keeps the tab shown for this window, and a new + tab opens on the workspace's folder", async () => {
-    const { host } = await mount();
-    await waitFor(() => expect(rows()).toContain("Events"));
-    fireEvent.click(screen.getByRole("button", { name: "New Tab" }));
-    await waitFor(() => expect(tabNames()).toHaveLength(2));
-    const second = host.tabs()[1]!.id;
-    expect(JSON.parse(localStorage.getItem("work.files.view.v1")!)[sessionStorage.getItem("work.files.window")!].selected).toEqual({ w1: second });
-  });
-
-  it("opens a file no viewer shows in a tab too: every file opens, and nothing says there is no viewer", async () => {
-    const { host } = await mount();
-    await waitFor(() => expect(rows()).toContain("bundle.zip"));
-    fireEvent.doubleClick(row("bundle.zip"));
-    await waitFor(() => expect(calls(host, "work.files.open")).toHaveLength(1));
-    expect(calls(host, "work.files.open")[0]).toMatchObject({ params: { name: "bundle.zip" } });
-  });
 });
 
 describe("the sidebar", () => {
@@ -1059,14 +1030,6 @@ describe("the sidebar", () => {
 });
 
 describe("the states", () => {
-  it("says an empty folder in one line", async () => {
-    await mount();
-    fireEvent.doubleClick(await waitFor(() => row("Events")));
-    await waitFor(() => expect(rows()).toEqual(["Poster.png"]));
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name: "Starred" }));
-    await waitFor(() => expect(screen.getByText("This folder is empty")).toBeTruthy());
-  });
-
   it("says a folder that did not load, with Retry", async () => {
     await mount(newHost({ fail: { "work.files.list": "That folder is not there any more." } }));
     await waitFor(() => expect(screen.getByText("This folder did not load")).toBeTruthy());

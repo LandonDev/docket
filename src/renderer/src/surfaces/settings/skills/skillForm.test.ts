@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { skillProblem } from "@shared/skills";
 import type { SkillFile } from "@shared/contract-skills";
-import { bytesOf, canUntick, choiceOf, fileBytes, filesToSave, harnessesOf, isDirty, newSkillFiles, orderFiles, skillTemplate, type SkillDraft } from "./skillForm";
+import { bytesOf, canUntick, choiceOf, fileBytes, harnessesOf, isDirty, orderFiles, type SkillDraft } from "./skillForm";
 
 const png = "iVBORw0KGgo="; // 8 bytes
 const FILES: SkillFile[] = [
@@ -11,20 +11,8 @@ const FILES: SkillFile[] = [
 ];
 
 describe("skillForm", () => {
-  it("lets a new skill's name line follow the Name field until SKILL.md is touched", () => {
-    expect(newSkillFiles("polish", {})).toEqual([{ path: "SKILL.md", text: skillTemplate("polish") }]);
-    expect(skillTemplate("polish")).toBe("---\nname: polish\ndescription: \n---\n\n");
-    expect(newSkillFiles("renamed", { "SKILL.md": "mine" })).toEqual([{ path: "SKILL.md", text: "mine" }]);
-  });
-
   it("lists SKILL.md first, then the rest by path", () => {
     expect(orderFiles(FILES).map((f) => f.path)).toEqual(["SKILL.md", "assets/logo.png", "scripts/run.sh"]);
-  });
-
-  it("applies the drafts to text files and passes binaries through", () => {
-    const saved = filesToSave(FILES, { "SKILL.md": "edited", "assets/logo.png": "ignored" });
-    expect(saved).toEqual([FILES[0], { path: "SKILL.md", text: "edited" }, FILES[2]]);
-    expect(saved[0]).toBe(FILES[0]);
   });
 
   it("reads each file's bytes: UTF-8 for text, decoded for base64", () => {

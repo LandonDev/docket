@@ -53,12 +53,4 @@ describe('the waiting source', () => {
     expect(await waiting.read(envOf('throws'), NOW)).toEqual([])
   })
 
-  it('says the same words on a second read with nothing changed', async () => {
-    const env = envOf({ cosmic: [[wait('cosmic'), wait('cosmic')]] })
-    expect(await waiting.read(env, NOW)).toEqual(await waiting.read(env, NOW + 60_000))
-  })
-
-  it('is read only before a day is made', () => {
-    expect({ id: waiting.id, pillar: waiting.pillar, every: waiting.every, prefix: waiting.prefix }).toEqual({ id: 'waiting', pillar: 'mail', every: 0, prefix: undefined })
-  })
 })

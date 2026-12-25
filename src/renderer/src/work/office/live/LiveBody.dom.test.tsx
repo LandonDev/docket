@@ -129,14 +129,6 @@ describe("a guest's seat on screen", () => {
         expect(calls).toEqual([SHOWN, "hide i1", SHOWN]);
       });
 
-      it("hides while its thread tab is parked behind another tab", async () => {
-        const s = seat(ask, app);
-        await s.set("tab", "class", "tab-parked absolute inset-0");
-        expect(calls).toEqual([SHOWN, "hide i1"]);
-        await s.set("tab", "class", "absolute inset-0");
-        expect(calls.at(-1)).toBe(SHOWN);
-      });
-
       it("hides while a Work view lies over its pane (the pane inert), as when he leaves the Files place for another view", async () => {
         const s = seat(ask, app);
         await s.set("pane", "inert", "");

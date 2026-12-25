@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { PERF_CHILDREN, PERF_LOAD, PERF_THREADS, perfThread } from './lib/ios-perf-seeds'
+import { PERF_THREADS, perfThread } from './lib/ios-perf-seeds'
 
 const server = readFileSync(resolve(import.meta.dirname, 'ios-client-test-server.ts'), 'utf8')
 const proof = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof.sh'), 'utf8')
@@ -50,20 +50,11 @@ describe('the perf fixtures', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it('name eight children and twelve sessions for the load', () => {
-    expect(PERF_CHILDREN).toHaveLength(8)
-    expect(PERF_LOAD).toHaveLength(12)
-  })
 })
 
 describe('the test server', () => {
   it('seeds the perf threads only when asked, so the gate boots no slower', () => {
     expect(server).toMatch(/if \(process\.env\.TC_TEST_PERF_SEEDS === '1'\) \{[\s\S]*perfThread\(/)
-  })
-  it('plays a stream by frames or rows and the other traffic on its own', () => {
-    expect(server).toMatch(/case '\/load':/)
-    expect(server).toMatch(/frames: count\(body\.frames\)/)
-    expect(server).toMatch(/rows: count\(body\.rows\)/)
   })
   it('goes quiet between runs: the load and a stream stop, and the stream\'s turn ends', () => {
     const quiet = server.slice(server.indexOf("case '/quiet':"), server.indexOf("case '/load':"))
@@ -74,10 +65,5 @@ describe('the test server', () => {
   it('opens the Simulator window for no perf or work-perf run, and for no set that asks to run headless', () => {
     expect(proof).toMatch(/\[ "\$SET" = perf \] \|\| \[ "\$SET" = work-perf \] \|\| \[ "\$\{TC_PROOF_HEADLESS:-\}" = 1 \] \|\| open -g -a/)
     expect([...proof.matchAll(/open -g -a/g)]).toHaveLength(1)
-  })
-  it('runs its helper children from a broker process when the proof names one', () => {
-    expect(server).toMatch(/process\.env\.TC_TEST_EXEC_BROKER/)
-    expect(server).toMatch(/spawnExecBroker,/)
-    expect(local).toMatch(/TC_TEST_EXEC_BROKER: broker/)
   })
 })

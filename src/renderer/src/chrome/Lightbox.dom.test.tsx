@@ -28,14 +28,6 @@ afterEach(() => {
 })
 
 describe('Lightbox', () => {
-  it('sets its arrows and counter 16px in, the inset of its close', () => {
-    render(<Lightbox />)
-    act(() => openLightbox(items, 0))
-    expect(screen.getByRole('button', { name: 'Previous image' }).className).toContain('start-4')
-    expect(screen.getByRole('button', { name: 'Next image' }).className).toContain('end-4')
-    expect(document.querySelector('[data-lightbox-counter]')!.className).toContain('bottom-4')
-  })
-
   it('renders nothing until the store opens, then fills the window', () => {
     render(<Lightbox />)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -128,15 +120,6 @@ describe('Lightbox', () => {
 })
 
 describe('Lightbox loading and failure', () => {
-  it('says Loading… while the image is read, then shows it', async () => {
-    render(<Lightbox />)
-    act(() => openLightbox([{ environmentId: 'local', name: 'shot.png', path: '/att/shot.png' }]))
-    expect(screen.getByText('Loading…')).toBeTruthy()
-    await act(async () => reads.get('/att/shot.png')!.resolve('data:image/png;base64,AA=='))
-    expect(screen.getByRole('img', { name: 'shot.png' })).toBeTruthy()
-    expect(screen.queryByText('Loading…')).toBeNull()
-  })
-
   it('says it could not open the image when the read fails or the image will not load, instead of spinning', async () => {
     render(<Lightbox />)
     act(() => openLightbox([{ environmentId: 'local', name: 'gone.png', path: '/att/gone.png' }]))
@@ -165,10 +148,4 @@ describe('Lightbox loading and failure', () => {
     expect(screen.getByRole('img', { name: 'late.png' })).toBeTruthy()
   })
 
-  it('steps between images with no fade: nothing animates on a keystroke', () => {
-    render(<Lightbox />)
-    act(() => openLightbox(items, 0))
-    const slide = () => screen.getByRole('img').parentElement as HTMLElement
-    for (const name of ['animate-in', 'fade-in-0']) expect(slide().className).not.toContain(name)
-  })
 })

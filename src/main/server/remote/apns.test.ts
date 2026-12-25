@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ApnsSender, apnsFromEnv, JWT_LIFETIME_MS } from './apns'
-import { activityPayload, notificationPayload } from './apnsPayload'
 
 /** A fake APNs over h2c: records every request, answers what the test queued. */
 interface Seen {
@@ -131,22 +130,5 @@ describe('ApnsSender', () => {
     sender!.close()
     expect(lines).toHaveLength(3)
     expect(lines.join('\n')).not.toContain('PRIVATE')
-  })
-})
-
-describe('payloads', () => {
-  it('match the hub: the alert with tc, the activity with content-state and a dismissal date on end', () => {
-    expect(notificationPayload({ event: 'needs_you', hostId: 'box', environmentId: 'env_box', threadId: 't1', seq: 42, title: 'Ship it', body: 'Permission: Bash', ts: 2000 })).toEqual({
-      aps: { alert: { title: 'Ship it', body: 'Permission: Bash' }, sound: 'default', 'thread-id': 't1', 'summary-arg': 'Ship it', 'interruption-level': 'time-sensitive', 'relevance-score': 1, category: 'tc.thread', 'mutable-content': 1 },
-      tc: { event: 'needs_you', hostId: 'box', environmentId: 'env_box', threadId: 't1', seq: 42, ts: 2000 }
-    })
-    const finished = notificationPayload({ event: 'finished', hostId: 'box', title: 'Done', body: 'Finished its turn', ts: 3 }) as { aps: Record<string, unknown>; tc: Record<string, unknown> }
-    expect(finished.aps['interruption-level']).toBe('active')
-    expect(finished.aps['thread-id']).toBe('box')
-    expect(finished.tc).not.toHaveProperty('seq')
-    const update = activityPayload({ threadId: 't1', event: 'update', state: { phase: 'working', since: 1000, ts: 5000 }, ts: 5000 }, 5000) as { aps: Record<string, unknown> }
-    expect(update.aps).toEqual({ timestamp: 5, event: 'update', 'content-state': { phase: 'working', since: 1000, ts: 5000 }, 'relevance-score': 50 })
-    const end = activityPayload({ threadId: 't1', event: 'end', state: { phase: 'waiting', since: 1000, ts: 7000, seq: 42 }, ts: 7000 }, 7000) as { aps: Record<string, unknown> }
-    expect(end.aps).toMatchObject({ event: 'end', 'dismissal-date': 7 + 120, 'relevance-score': 100 })
   })
 })

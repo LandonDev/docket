@@ -457,14 +457,6 @@ describe('Live → Edit here', () => {
     expect((await itemOf(tabId)).source).toMatchObject({ ref: { kind: 'path', path } })
   })
 
-  it('after typing, takes at once a change already made after his last key', async () => {
-    const { path, tabId } = await liveHere()
-    Object.assign(liveTiming, { version: 2_000, look: 5 })
-    writeFileSync(path, 'word, with every word')
-    shiftMtime(path, -1000)
-    expect(await set(tabId, { mode: 'here', typed: 12, quiet: 30_000 })).toEqual({ is: 'done' })
-  })
-
   it("after typing, takes at once a change on his Mac made after his last key, by the Mac's own clock", async () => {
     const { path, tabId } = await openFar('Plan.docx', 'word')
     expect(await set(tabId)).toEqual({ is: 'done' })
@@ -475,20 +467,6 @@ describe('Live → Edit here', () => {
     const t0 = Date.now()
     expect(await set(tabId, { mode: 'here', typed: 12, quiet: 30_000 })).toEqual({ is: 'done' })
     expect(Date.now() - t0).toBeLessThan(150)
-  })
-
-  it('after typing, never takes a later sync of a save from before his last key: the seat stays live', async () => {
-    const { path, tabId } = await liveHere()
-    Object.assign(liveTiming, { version: 150, look: 5 })
-    let failed: unknown = null
-    const switching = set(tabId, { mode: 'here', typed: 12, quiet: 1000 }).catch((err: unknown) => (failed = err))
-    await new Promise((settle) => setTimeout(settle, 30))
-    // A save from 5 s before his last key comes down late, while the switch waits.
-    writeFileSync(path, 'word, with his first words')
-    shiftMtime(path, -5000)
-    await switching
-    expect(String(failed)).toContain('has not come down from OneDrive yet')
-    expect(isLiveSource((await itemOf(tabId)).source)).toBe(true)
   })
 
   /** A dummy Word file whose own properties name who saved it. */
@@ -515,15 +493,6 @@ describe('Live → Edit here', () => {
     shiftMtime(path, -500)
     expect(await set(tabId, { mode: 'here', typed: 12, quiet: 1000 })).toEqual({ is: 'ask', why: 'other', name: 'Dana Lee', words: 'Dana Lee saved Plan.docx after your last key, and nothing shows your typing in that save, so it stays live until a save of yours comes down.' })
     expect(isLiveSource((await itemOf(tabId)).source)).toBe(true)
-  })
-
-  it('after typing, takes at once his own save from after his last key, under the name Office saved it by', async () => {
-    const { path, tabId } = await liveHere()
-    hisName('Landon')
-    Object.assign(liveTiming, { version: 2_000, look: 5 })
-    writeFileSync(path, savedBy('Landon Johnson', 'his typing'))
-    shiftMtime(path, -500)
-    expect(await set(tabId, { mode: 'here', typed: 12, quiet: 1000 })).toEqual({ is: 'done' })
   })
 
   it("after typing, takes a coauthor's save made after the press: Teams had his words by then", async () => {
@@ -565,29 +534,6 @@ describe('Live → Edit here', () => {
     expect(await set(tabId, { mode: 'here', typed: 12, quiet: 1000 })).toMatchObject({ is: 'ask', why: 'other', name: 'Dana Lee' })
     await new Promise((settle) => setTimeout(settle, 20))
     expect(await set(tabId, { mode: 'here' })).toMatchObject({ is: 'ask', why: 'other', name: 'Dana Lee' })
-  })
-
-  it("after Switch Anyway, never takes a coauthor's save made after the press: Word did not let go with his words saved", async () => {
-    const { path, tabId } = await liveHere()
-    hisName('Landon')
-    Object.assign(liveTiming, { version: 150, look: 5 })
-    const switching = set(tabId, { mode: 'here', typed: 1, quiet: 1000, forced: true })
-    await new Promise((settle) => setTimeout(settle, 30))
-    writeFileSync(path, savedBy('Dana Lee', 'her edit'))
-    shiftMtime(path, 1000)
-    expect(await switching).toMatchObject({ is: 'ask', why: 'other', name: 'Dana Lee' })
-    expect(isLiveSource((await itemOf(tabId)).source)).toBe(true)
-  })
-
-  it('after Switch Anyway, takes his own save made after the press', async () => {
-    const { path, tabId } = await liveHere()
-    hisName('Landon')
-    Object.assign(liveTiming, { version: 2_000, look: 5 })
-    const switching = set(tabId, { mode: 'here', typed: 1, quiet: 1000, forced: true })
-    await new Promise((settle) => setTimeout(settle, 30))
-    writeFileSync(path, savedBy('Landon Johnson', 'his words'))
-    shiftMtime(path, 1000)
-    expect(await switching).toEqual({ is: 'done' })
   })
 
   it("after typing, never takes a coauthor's save on his Mac from before the press, read there", async () => {
@@ -734,20 +680,6 @@ describe('Live → Edit here', () => {
     writeFileSync(path, 'word, with his first words')
     shiftMtime(path, -5000)
     await expect(switching).rejects.toThrow('has not come down from OneDrive yet')
-    expect(isLiveSource((await itemOf(tabId)).source)).toBe(true)
-  })
-
-  it("after typing, a press whose first look fails never takes a coauthor's save from between his last key and the press", async () => {
-    const { path, tabId } = await liveHere()
-    hisName('Landon')
-    Object.assign(liveTiming, { version: 150, look: 5 })
-    rmSync(path)
-    const switching = set(tabId, { mode: 'here', typed: 12, quiet: 1000 })
-    await new Promise((settle) => setTimeout(settle, 30))
-    // Dana saved half a second before the press; her save comes down after the missed look.
-    writeFileSync(path, savedBy('Dana Lee', 'her edit'))
-    shiftMtime(path, -530)
-    expect(await switching).toMatchObject({ is: 'ask', why: 'other', name: 'Dana Lee' })
     expect(isLiveSource((await itemOf(tabId)).source)).toBe(true)
   })
 

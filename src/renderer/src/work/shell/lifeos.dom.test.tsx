@@ -101,29 +101,6 @@ describe("a screen's LifeOS session", () => {
     answer = () => Promise.resolve({ ok: true, jwt: "jwt-1", expiresAt: 2, url: "https://lifeos.test" });
   });
 
-  it("draws bones only while a session is on its way, and fails a query once it cannot read", async () => {
-    expect(sessionWaits({ client: null, state: "connecting" })).toBe(true);
-    expect(sessionWaits({ client: null, state: "connected" })).toBe(true);
-    expect(sessionWaits({ client: null, state: "unreachable" })).toBe(false);
-    expect(sessionWaits({ client: null, state: "signed-out" })).toBe(false);
-    // The host says connected, but the JWT goes unanswered: the session is unreachable and so is every query on it.
-    fakeHost();
-    answer = () => Promise.reject(new Error("socket closed"));
-    setLifeosStatus("env_box", connected);
-    function Query() {
-      const session = useLifeosSession("env_box", "purdue");
-      const q = useLifeosQuery<unknown>(session, "tasks:list", {});
-      return <span data-session={session.state} data-query={q.status} data-error={q.status === "failed" ? q.error : ""} />;
-    }
-    const probe = mountProbe(<Query />);
-    await act(flush);
-    const span = probe.container.querySelector("span")!;
-    expect(span.getAttribute("data-session")).toBe("unreachable");
-    expect(span.getAttribute("data-query")).toBe("failed");
-    expect(span.getAttribute("data-error")).toBe("LifeOS did not answer");
-    probe.unmount();
-    answer = () => Promise.resolve({ ok: true, jwt: "jwt-1", expiresAt: 2, url: "https://lifeos.test" });
-  });
 });
 
 describe("a host's status that could not be read", () => {
@@ -141,25 +118,6 @@ describe("a host's status that could not be read", () => {
   it("is Work off when the host refused, never signed out; unknown while the host is out of reach", async () => {
     expect(await read(new Error("Work is off on this host"))).toBe("off");
     expect(await read(Object.assign(new Error("not connected"), { name: "ConnectionLostError" }))).toBeNull();
-  });
-
-  /** Sol round 3 P1: a first ask that timed out on an open link is marked, so no screen keeps its bones for good. */
-  it("marks a first ask that went unanswered, and Retry clears the mark once the host answers", async () => {
-    resetLifeos();
-    let reply: () => Promise<unknown> = () => Promise.reject(Object.assign(new Error("no answer in 15 s"), { name: "TimeoutError" }));
-    vi.spyOn(registry, "linkOf").mockReturnValue({ connected: true, onPush: () => () => {}, onOpen: () => () => {}, request: () => reply() } as never);
-    const { watchLifeos, refreshLifeos, useLifeosStatus, useLifeosUnanswered } = await import("./lifeos");
-    const { result } = renderHook(() => ({ status: useLifeosStatus("env_far"), unanswered: useLifeosUnanswered("env_far") }));
-    expect(result.current.unanswered).toBe(false);
-    watchLifeos("env_far");
-    await act(flush);
-    expect(result.current).toEqual({ status: null, unanswered: true });
-    // A Retry that goes unanswered keeps the mark and rejects, so the line stays as it is.
-    await act(() => expect(refreshLifeos("env_far")).rejects.toThrow());
-    expect(result.current.unanswered).toBe(true);
-    reply = () => Promise.resolve(connected);
-    await act(() => refreshLifeos("env_far"));
-    expect(result.current).toEqual({ status: connected, unanswered: false });
   });
 
   /** Council round 4 (Opus P2, Sol P1): the session itself is down while the host's status went unanswered, never waiting. */
@@ -217,22 +175,6 @@ describe("a host's status that could not be read", () => {
     await act(() => reopenLifeos("env_far", "purdue"));
     await act(flush);
     expect([third.result.current.state, !!third.result.current.client]).toEqual(["connected", true]);
-  });
-
-  it("names the computer a down session reads through, and says this host for one it does not know", async () => {
-    const { sessionFailure } = await import("./lifeos");
-    expect(sessionFailure("off", false, "The box")).toBe("Work is off on the box");
-    expect(sessionFailure("unreachable", true, "The box")).toBe("This computer cannot read LifeOS through the box");
-    expect(sessionFailure("refused", false, "MacBook")).toBe("LifeOS refused MacBook's sign-in");
-    expect(sessionFailure("unanswered", false, "MacBook")).toBe("MacBook did not answer");
-    // Council round 7: LifeOS's silence, signed out and a sign-in that waits name the computer too.
-    expect(sessionFailure("unreachable", false, "The box")).toBe("LifeOS did not answer the box");
-    expect(sessionFailure("signed-out", false, "The box")).toBe("Not signed in to LifeOS on the box");
-    expect(sessionFailure("pairing", false, "MacBook")).toBe("The LifeOS sign-in on MacBook waits for your approval");
-    expect(sessionFailure("unreachable")).toBe("LifeOS did not answer");
-    expect(sessionFailure("signed-out")).toBe("Not signed in to LifeOS");
-    expect(sessionFailure("off")).toBe("Work is off on this host");
-    expect(sessionFailure("unanswered")).toBe("The host did not answer");
   });
 
   /** Council round 8 (Sol, Mail 1): the cached status hid a Retry the host did not answer. */

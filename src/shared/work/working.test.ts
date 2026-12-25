@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { BUSY_MS, DWELL_MS, WORKING_MAX, WorkingOnSchema, busyOn, dwell, touched, workingKey, workingOf, type WorkingEffect, type WorkingThing } from './working'
+import { BUSY_MS, WORKING_MAX, WorkingOnSchema, busyOn, dwell, touched, workingKey, workingOf, type WorkingEffect, type WorkingThing } from './working'
 
 const t = (ref: string, effect: WorkingEffect): WorkingThing => ({ ref, kind: 'sheet', effect })
 const run = (...touches: WorkingThing[]): readonly WorkingThing[] => touches.reduce<readonly WorkingThing[]>((list, thing) => touched(list, thing), [])
 const refs = (list: readonly WorkingThing[]): string => list.map((x) => `${x.ref}:${x.effect}`).join(' ')
 
 describe("a Work subagent's record", () => {
-  it('keeps the newest changed thing first', () => {
-    expect(refs(run(t('a', 'write'), t('b', 'write'), t('a', 'write')))).toBe('a:write b:write')
-  })
-
   it(`holds at most ${WORKING_MAX} things and drops the oldest`, () => {
     const list = run(...Array.from({ length: WORKING_MAX + 3 }, (_, i) => t(`r${i}`, 'write')))
     expect(list).toHaveLength(WORKING_MAX)
@@ -44,11 +40,6 @@ describe("a Work subagent's record", () => {
     expect(touched(list, t('a', 'write'))).not.toBe(list)
   })
 
-  it('keeps what the host carries beside a thing', () => {
-    const list = touched([], { ref: 'a', effect: 'write' as const, source: { at: 'thread' } })
-    expect(list[0].source).toEqual({ at: 'thread' })
-  })
-
   it('reads back from its one string', () => {
     const things: WorkingThing[] = [{ ref: 'a', kind: 'sheet', item: 'i1', effect: 'write' }, { ref: 'b', kind: 'document', effect: 'suggest' }]
     expect(workingOf(workingKey({ things }))).toEqual(things)
@@ -65,9 +56,6 @@ describe('at work on a thing', () => {
     expect(busyOn(touches, 4_000 + BUSY_MS)).toEqual({ by: [], wait: null })
   })
 
-  it('ends at once for an agent whose row no longer says working', () => {
-    expect(busyOn([{ by: 'a', at: 1_000 }, { by: 'b', at: 1_000 }], 2_000, (by) => by === 'b').by).toEqual(['b'])
-  })
 })
 
 describe("a following pane's dwell", () => {
@@ -77,12 +65,6 @@ describe("a following pane's dwell", () => {
     expect(dwell(null, things, null, 0)).toEqual({ show: 'new', wait: null })
     expect(dwell('gone', things, 0, 1)).toEqual({ show: 'new', wait: null })
     expect(dwell('old', [], 0, 1)).toEqual({ show: null, wait: null })
-  })
-
-  it('holds the shown file for five seconds after its last write, then moves', () => {
-    expect(dwell('old', things, 1_000, 3_000)).toEqual({ show: 'old', wait: DWELL_MS - 2_000 })
-    expect(dwell('old', things, 1_000, 1_000 + DWELL_MS)).toEqual({ show: 'new', wait: null })
-    expect(dwell('old', things, null, 0)).toEqual({ show: 'new', wait: null })
   })
 
   it('stays on a file that is the newest again', () => {

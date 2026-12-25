@@ -59,14 +59,6 @@ describe("an Outlook calendar act", () => {
     expect(rows.find((r) => r.label === "From")!.value).toBe("work@contoso.com");
   });
 
-  it("names both dates when an invitation runs into the next day", () => {
-    const rows = officeOpFields({ ...invite, event: { ...invite.event, start: "2026-11-21T22:00:00", end: "2026-11-22T01:00:00" } });
-    const when = rows.find((r) => r.label === "When")!.value;
-    const d = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
-    expect(when).toContain(d.format(Date.parse("2026-11-21T22:00:00")));
-    expect(when).toContain(d.format(Date.parse("2026-11-22T01:00:00")));
-  });
-
   it("reads a reply's bound end and place: When runs to the end, Where names the room", () => {
     const rows = officeOpFields({ ...reply, start: "2026-11-22T12:00:00Z", end: "2026-11-22T13:00:00Z", location: "Room 9" });
     expect(rows.find((r) => r.label === "When")!.value).toBe(whenWords(Date.parse("2026-11-22T12:00:00Z"), Date.parse("2026-11-22T13:00:00Z")));

@@ -1,20 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { COMPUTER_KINDS, KIND_RULES, MAY_ACT, TARGETS, VERBS, actingKind, columnOf, hostKind, kindWords, kindsOf, laneRefusedTo, mayAct, mayOpenLane, type Caller, type Verb } from './computerKind'
+import { KIND_RULES, TARGETS, VERBS, actingKind, columnOf, hostKind, kindsOf, laneRefusedTo, mayAct, mayOpenLane, type Caller, type Verb } from './computerKind'
 
 describe('computerKind', () => {
-  it('names every kind in every rule', () => {
-    expect(Object.keys(KIND_RULES).sort()).toEqual([...COMPUTER_KINDS].sort())
-    for (const kind of COMPUTER_KINDS) expect(Object.keys(KIND_RULES[kind]).sort()).toEqual(['harness', 'placed', 'sync', 'watched'])
-  })
-
   it('gives a managed computer nothing and a given one only what follows', () => {
     expect(KIND_RULES.managed).toEqual({ sync: 'off', harness: false, placed: false, watched: false })
     expect(KIND_RULES.given.sync).toBe('follow')
     expect(KIND_RULES.own.harness).toBe(true)
-  })
-
-  it('has a cell for every column and target in every row', () => {
-    for (const verb of VERBS) for (const column of ['giver', 'own'] as const) expect(Object.keys(MAY_ACT[verb][column]).sort()).toEqual([...TARGETS].sort())
   })
 
   it('fails on a verb with no row', () => {
@@ -92,12 +83,6 @@ describe('computerKind', () => {
   it("keeps each host's kind by id, and leaves out a host with none", () => {
     const managed = { by: 'Purdue', sector: 'purdue' }
     expect(kindsOf([{ environmentId: 'a', kind: 'managed', managed }, { environmentId: 'b', kind: 'admin' }, { environmentId: 'c' }])).toEqual({ a: { kind: 'managed', managed }, b: { kind: 'admin' } })
-  })
-
-  it('words each kind', () => {
-    expect(kindWords('managed', { by: 'Purdue', sector: 'purdue' })).toBe('Managed by Purdue')
-    expect(kindWords('admin')).toBe('Holds a full key')
-    expect(kindWords('given')).toBe('Given')
   })
 
   it("opens a window's lanes to the computers its kind may reach, and none for a given or managed window (C4)", () => {

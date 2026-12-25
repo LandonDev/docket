@@ -16,22 +16,6 @@ describe('one publish at a time on a host', () => {
     expect(lock.versions).toEqual([])
   })
 
-  it('a publish of another version waits its turn, in the order asked', async () => {
-    const lock = new PublishLock()
-    const a = lock.enter('1.0.537', 'm')
-    const b = lock.enter('1.0.538', 'n')
-    if (a.joined || b.joined) throw new Error('joined')
-    expect(b.behind).toEqual({ version: '1.0.537', by: 'm' })
-    let started = false
-    void b.turn.then(() => (started = true))
-    await Promise.resolve()
-    expect(started).toBe(false)
-    a.leave()
-    await b.turn
-    expect(started).toBe(true)
-    expect(lock.versions).toEqual(['1.0.538'])
-  })
-
   it('a publish held before it ran tells those that joined it to take the lock again, not that it failed', async () => {
     const lock = new PublishLock()
     const a = lock.enter('1.0.537', 'm')

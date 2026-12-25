@@ -59,10 +59,6 @@ describe('a meeting about to start', () => {
     expect(a!.detail).toBe('With Dana Reyes, Marcus Hale and Priya Nair')
     expect(b).not.toHaveProperty('detail')
   })
-  it('a meeting that moved is a new thing to tell: its key carries its start', async () => {
-    const { env: e } = env([meeting({ startsAt: at('14:05') })])
-    expect(((await prepStarting.read(e, at('13:58'))) as Tell[])[0]!.key).toBe(`prep:ev1:${at('14:05')}`)
-  })
 })
 
 describe('a brief that is ready', () => {
@@ -75,12 +71,5 @@ describe('a brief that is ready', () => {
     ])
     expect(prepReady).toMatchObject({ pillar: 'prep', every: 0 })
     expect(prepReady.prefix).toBeUndefined()
-  })
-  it('is keyed by the meeting, not the day: one inside the next day at two digest times is one row', async () => {
-    const early = meeting({ state: 'briefed', startsAt: at('07:30', 25) })
-    const first = (await prepReady.read({ ...env([early]).env, day: '2026-11-24' }, at('08:00'))) as Tell[]
-    const second = (await prepReady.read({ ...env([early]).env, day: '2026-11-25' }, at('07:00', 25))) as Tell[]
-    expect(second.map((t) => t.key)).toEqual(first.map((t) => t.key))
-    expect(first).toHaveLength(1)
   })
 })

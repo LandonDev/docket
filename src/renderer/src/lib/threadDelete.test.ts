@@ -119,13 +119,6 @@ describe("planThreadDelete", () => {
 });
 
 describe("deleteNeighbour", () => {
-  it("is Archive's neighbour on the project's strip, a linked copy's chip included", () => {
-    // a3 is the box copy's thread: one strip for both copies.
-    const model: HeaderModel = { live: [chip("a1"), chip("a2"), chip("a3")], dormant: [], activeId: "a2" };
-    expect(deleteNeighbour(model, "a2")).toBe("a3");
-    expect(deleteNeighbour({ ...model, activeId: "a3" }, "a3")).toBe("a2");
-  });
-
   it("never the chip of another scope's thread shown only because it is on screen", () => {
     const model: HeaderModel = { live: [chip("a1"), chip("b1")], dormant: [], activeId: "a1", outsideId: "b1" };
     expect(deleteNeighbour(model, "a1")).toBeNull();

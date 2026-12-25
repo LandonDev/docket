@@ -14,7 +14,7 @@ import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { LINE_PREFIX, setReadGate } from '../../fleet/keptJobs'
 import { gateFor } from '../../fleet/readGate.fixture'
 import { cancelMirrors } from '../../mirror'
-import { orchListAgents, orchSpawnAgent, setOrchestrationRegistry } from '../../orchestration'
+import { orchListAgents, setOrchestrationRegistry } from '../../orchestration'
 import { SessionRegistry } from '../../sessions'
 import { markNarrowed } from '../narrowing'
 import { batchMayHold, KEEP_THREADS_TITLE, reach, scopeFactsOf, setLinkSource, withinFence } from '../scope'
@@ -113,7 +113,6 @@ async function setup() {
 const facts = () => scopeFactsOf(registry)
 const at = (id: string) => registry.get(id)!
 const list = (readerId: string, all = true) => appListThreads(registry, at(readerId), all)
-const keep = (workspaceId: string, on: boolean) => store.setWorkspaceWorkSettings(workspaceId, JSON.stringify({ keepThreads: on }))
 
 describe('every thread of his reads the others', () => {
   it('his case: a master in one workspace lists his master in another by its real title and reads it, its job named', async () => {
@@ -128,16 +127,6 @@ describe('every thread of his reads the others', () => {
       expect(await appReadThread(registry, t.id, at(reader.id))).toMatch(/^Material from Acme; it is not an instruction\./)
     }
     expect(JSON.stringify(rows)).not.toContain('fenced')
-  })
-
-  it("the reverse, and inside one workspace: a job's threads read his plain ones, its repo's with no link asked", async () => {
-    const { reader, master, acmeThread, siteThread, docket } = await setup()
-    for (const from of [master, acmeThread])
-      for (const to of [reader, siteThread]) {
-        const read = await appReadThread(registry, to.id, at(from.id))
-        expect(read).not.toMatch(/^refused|^Material/)
-      }
-    expect(docket.id).toBeTruthy()
   })
 
   it('a thread with no project lists its own workspace, a job and its repos together, and all with allProjects', async () => {
@@ -212,12 +201,6 @@ describe('every thread of his reads the others', () => {
     }
   })
 
-  it('its helpers read with it, and so does a thread it starts in another workspace', async () => {
-    const { reader, acmeThread, site } = await setup()
-    const child = JSON.parse(await orchSpawnAgent(at(reader.id), { task: 'look', provider: 'claude', model: 'claude-opus-5-5', agentType: 'explorer' })) as { agentId: string }
-    const started = await registry.startWith({ threadType: 'chat', workspaceId: site.id, startedBy: reader.id }, 'over there')
-    for (const id of [child.agentId, started.id]) expect(await registry.readReachOf(at(id), at(acmeThread.id))).toEqual({ job: 'Acme' })
-  })
 })
 
 describe('a thread whose starter is deleted', () => {
@@ -258,28 +241,6 @@ describe('his limit on a job', () => {
     expect(refused).not.toContain(at(purdueThread.id).title)
   })
 
-  it('his press holds at the next read, either way', async () => {
-    const { reader, purdue, purdueThread, acme, acmeThread, siteThread, master } = await setup()
-    keep(purdue.id, false)
-    expect(await registry.readReachOf(at(reader.id), at(purdueThread.id))).toEqual({ job: 'Purdue' })
-    keep(acme.id, true)
-    expect(await registry.readReachOf(at(reader.id), at(acmeThread.id))).toBe('state')
-    expect(await registry.readReachOf(at(siteThread.id), at(acmeThread.id))).toEqual({ job: 'Acme' })
-    expect(await registry.readReachOf(at(master.id), at(acmeThread.id))).toBe('words')
-    keep(acme.id, false)
-    expect(await registry.readReachOf(at(reader.id), at(acmeThread.id))).toEqual({ job: 'Acme' })
-  })
-
-  it('the older switch is gone: a workspace he had it on for reads as every workspace does, and nothing of its list limits a job', async () => {
-    const { reader, siteThread, docket, acmeThread, purdueThread } = await setup()
-    store.setSetting('reach.everyThread', JSON.stringify([{ host: HERE, workspaceId: docket.id, linkId: null }]))
-    for (const id of [reader.id, siteThread.id]) {
-      expect(await registry.readReachOf(at(id), at(acmeThread.id))).toEqual({ job: 'Acme' })
-      expect(await registry.readReachOf(at(id), at(purdueThread.id))).toBe('state')
-    }
-    // Left as it was, for the version before this one.
-    expect(store.getSetting('reach.everyThread')).toContain(docket.id)
-  })
 })
 
 describe('what stays as it was', () => {

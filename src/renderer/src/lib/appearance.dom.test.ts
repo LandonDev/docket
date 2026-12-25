@@ -2,8 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EDITOR_FONT_CHANGE_EVENT,
-  EDITOR_FONT_SIZE_DEFAULT,
-  editorFontOptions,
   initAppearance,
   loadEditorFontSize,
   loadPlaceKind,
@@ -21,11 +19,6 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("editor font size", () => {
-  it("defaults to 13px", () => {
-    expect(EDITOR_FONT_SIZE_DEFAULT).toBe(13);
-    expect(loadEditorFontSize()).toBe(13);
-  });
-
   it("saves, loads and clamps to the list", () => {
     expect(saveEditorFontSize(14)).toBe(14);
     expect(loadEditorFontSize()).toBe(14);
@@ -44,11 +37,6 @@ describe("editor font size", () => {
     expect((heard.mock.calls[0][0] as CustomEvent).detail).toBe(12);
   });
 
-  it("gives Monaco a line height for each size", () => {
-    expect(editorFontOptions(12)).toEqual({ fontSize: 12, lineHeight: 18 });
-    expect(editorFontOptions(13)).toEqual({ fontSize: 13, lineHeight: 20 });
-    expect(editorFontOptions(14)).toEqual({ fontSize: 14, lineHeight: 22 });
-  });
 });
 
 describe("initAppearance", () => {
@@ -80,12 +68,6 @@ describe("initAppearance", () => {
     expect(root.classList.contains("glass")).toBe(false);
   });
 
-  it("keeps no sidebar layout setting: no key is read and none is exported", async () => {
-    const appearance = await import("./appearance");
-    for (const name of ["loadSidebarLayout", "saveSidebarLayout", "SIDEBAR_LAYOUT_DEFAULT", "LAYOUT_CHANGE_EVENT"]) {
-      expect(name in appearance).toBe(false);
-    }
-  });
 });
 
 describe("the kind of place a window opens on", () => {

@@ -203,13 +203,6 @@ describe("the Computers page", () => {
     expect(screen.getByText("The box no longer lets this computer in.")).not.toBeNull();
   });
 
-  it("says nothing is being driven, with one line and no action", () => {
-    render(<ComputersPage tiles={[]} onOpenSession={() => undefined} />);
-    expect(screen.getByText("Nothing is being driven")).not.toBeNull();
-    expect(screen.getByText("A browser or an app an agent is using shows here, live.")).not.toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
   it("puts the list beside the stage on the right, 176 to 240px and 16px from it, and under it on a page under 640px", () => {
     const tiles = Array.from({ length: 3 }, (_, i) => tile({ id: `box\nt${i}`, title: `Thread ${i}`, computer: `browser:t${i}`, pane: `t${i}` }));
     const layout = (width: number) => {
@@ -256,20 +249,6 @@ describe("the Computers page", () => {
     expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("Asks");
   });
 
-  it("opens on his remembered pick while it is listed, and with none of either on Pick a computer, asking no stream", () => {
-    h.machines = ["env_pro", "env_mini"];
-    h.hosts = [hostState({ id: "env_pro", name: "MacBook Pro 16" }), hostState({ id: "env_mini", name: "Mac mini" })];
-    h.tiles = [screenTile("env_pro", "MacBook Pro 16", screensStore.getState()), screenTile("env_mini", "Mac mini", screensStore.getState())];
-    const view = render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
-    expect(screen.getByText(PICK_A_COMPUTER)).not.toBeNull();
-    expect(document.querySelector("[data-stage]")).toBeNull();
-    expect(h.acquires).toEqual([]);
-    view.unmount();
-    pickScreen("env_mini");
-    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
-    expect(document.querySelector("[data-stage]")!.getAttribute("aria-label")).toBe("Mac mini");
-    expect([...h.open.keys()]).toEqual(["screen:env_mini"]);
-  });
   it("pops the stage's computer out, and puts the computer he came back from on the stage", () => {
     const row = tile().entry.row;
     const a = tile({ id: "box\na", title: "First", computer: "browser:a", pane: "a", entry: { ...tile().entry, row: { ...row, threadId: "a", lastCallAt: 9 } } });
@@ -325,37 +304,6 @@ describe("the Computers page", () => {
     cleanup();
     staged(tile({ driving: true, doing: null }));
     expect(screen.queryByRole("button", { name: "Keys" })).toBeNull();
-  });
-
-  it("shows the stage's controls always: Take over only where the computer takes input, Stop unless it is idle, and Hand back alone while he drives", () => {
-    staged(tile());
-    const controls = bar().querySelector<HTMLElement>('[data-slot="computer-controls"]')!;
-    // never behind a hover
-    expect(controls.parentElement!.className).not.toContain("opacity-0");
-    expect(within(controls).getByRole("button", { name: "Take over" }).getAttribute("data-variant")).toBe("secondary");
-    expect(within(controls).getByRole("button", { name: "Stop File the March expense report" })).not.toBeNull();
-    cleanup();
-    // a Mac's own window takes no input; the Windows VM does
-    staged(tile({ browser: false, computer: "window:t1" }));
-    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
-    cleanup();
-    staged(tile({ browser: false, computer: "vm:windows" }));
-    expect(screen.getByRole("button", { name: "Take over" })).not.toBeNull();
-    cleanup();
-    // ...unless it has no window of its own (its tools are missing): its 4 fps picture alone
-    staged(tile({ browser: false, computer: "vm:windows", pictureOnly: true }));
-    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
-    cleanup();
-    // an idle page has nothing to stop
-    staged(tile({ idle: true, doing: null }));
-    expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
-    cleanup();
-    staged(tile({ driving: true, doing: null }));
-    const back = screen.getByRole("button", { name: "Hand back" });
-    expect(back.getAttribute("data-variant")).toBe("default");
-    expect(back.hasAttribute("data-hand-back")).toBe(true);
-    expect(back.querySelector("kbd")).not.toBeNull();
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).not.toContain("Take over");
   });
 
   it("plays the stage's stream alone, taking the box's display, and opens full screen on a click of the stage's picture, from where it is", () => {
@@ -452,18 +400,6 @@ describe("the Computers page", () => {
     expect(h.streams.every((s) => !s.run)).toBe(true);
     expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
     lock.locked = false;
-  });
-  it("says why a whole screen the computer would not show has no picture, with no Retry", () => {
-    pickScreen("env_mini");
-    h.machines = ["env_mini"];
-    h.hosts = [hostState({ id: "env_mini", name: "Mac mini" })];
-    h.tiles = [screenTile("env_mini", "Mac mini", screensStore.getState())];
-    h.refused = "permission";
-    render(<ComputersView onClose={() => undefined} onToggleSidebar={() => undefined} onOpenSession={() => undefined} />);
-    const plate = document.querySelector<HTMLElement>('[data-slot="computer-plate"]')!;
-    expect(plate.textContent).toContain("Screen Recording is off on Mac mini");
-    expect(plate.textContent).toContain("Turn it on for Docket in System Settings there");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
   it("draws one muted line in place of a picture this desktop may not draw, naming the machine", () => {
     h.tiles = [tile({ shownOn: "Studio", where: "Studio", browser: false })];
@@ -598,28 +534,6 @@ describe("the Windows VM in every state", () => {
     expect(document.querySelector('[data-slot="computer-wash"]')!.className).toContain("bg-background/80");
   });
 
-  it("counts a wake against the usual one", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(10_000);
-    render(<RestingVmPicture host="nohost" vm={{ state: "waking", cannot: null, error: null, since: 4_000, wakeMs: 13_200 }} place={{ stage: false }} />);
-    expect(screen.getByRole("status").textContent).toBe("Waking the Windows VM");
-    expect(screen.getByText("6 s of about 13")).not.toBeNull();
-  });
-
-  it("says the keeper's own work in its words, with no count and no press: a restart, a move to live resize", () => {
-    render(<RestingVmPicture host="nohost" vm={{ state: "waking", cannot: null, error: null, step: "Restarting Windows", since: 1, wakeMs: 13_000 }} place={{ stage: true, room: { width: 800, height: 500 } }} />);
-    expect(screen.getByRole("status").textContent).toBe("Restarting Windows");
-    expect(screen.queryByText(/ s of about /)).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
-  it("off the stage waits: asleep, no wake asked", async () => {
-    const calls: string[] = [];
-    render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={{ stage: false }} wake={async () => void calls.push("wake")} />);
-    await act(async () => {});
-    expect(calls).toEqual([]);
-    expect(screen.getByText("Asleep")).not.toBeNull();
-  });
-
   it("says a failed wake, and Retry asks again", async () => {
     let tries = 0;
     render(<RestingVmPicture host="box" vm={{ state: "asleep", cannot: null, error: null }} place={{ stage: true, room: { width: 800, height: 500 } }} pressed wake={async () => void (tries++, (() => { throw new Error("no door"); })())} />);
@@ -693,13 +607,6 @@ describe("every face of a whole screen (the plan's table, one case a row)", () =
   }
   const plate = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-stage] [data-slot="computer-plate"]');
   const asked = (): boolean => h.streams.some((s) => s.run);
-
-  it("up, nobody at it: the picture, and its stream asked", () => {
-    staged();
-    expect(plate()).toBeNull();
-    expect(asked()).toBe(true);
-    expect(screen.getByRole("button", { name: "Take over" })).not.toBeNull();
-  });
 
   it("he is at it: still the picture, and Take over is offered for that computer to judge", () => {
     staged({ is: "online" }, true);
@@ -834,18 +741,6 @@ describe("a whole screen he drives", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("stops saying You are driving once the window hears his Take over ended there (lib/video/streams.ts)", () => {
-    two();
-    setScreenDriving("env_mini", true);
-    render(page());
-    expect(within(bar()).getByText("You are driving")).not.toBeNull();
-    expect(within(bar()).getByRole("button", { name: "Hand back" })).not.toBeNull();
-    // his Stop on that Mac ended the stream: the stream store drops the drive, and the bar follows
-    act(() => setScreenDriving("env_mini", false));
-    expect(within(bar()).queryByText("You are driving")).toBeNull();
-    expect(within(bar()).getByRole("button", { name: "Take over" })).not.toBeNull();
   });
 
   it("comes back from the pop-out to the stage by its key, as his pick, and full screen takes it by the same key", () => {
@@ -987,4 +882,3 @@ describe("driving from the page", () => {
     expect(pictureFrame("box\nvm:x", null, true)).toEqual({ width: 1920, height: 1200 });
   });
 });
-

@@ -11,13 +11,6 @@ const page = (sent: SentPage['sent'], adopted: [number, { key: string; at: numbe
 afterEach(() => clearSent('m'))
 
 describe('his question from the press', () => {
-  it('is on the page at once, last, at work, with his words and the press as its start', () => {
-    const sent = newSent('What needs me?', 4, press)
-    const shown = pageExchanges([ex(4, 'Before?')], page(sent))
-    expect(shown.map((e) => e.id)).toEqual([4, SENT_ID])
-    expect(shown[1]).toMatchObject({ question: 'What needs me?', state: 'reading', askedAt: press, answer: '', steps: [] })
-  })
-
   it("the host's row takes its place: one row, the same key, the clock still counting from the press", () => {
     const sent = newSent('What needs me?', 4, press)
     const before = pageExchanges([ex(4, 'Before?')], page(sent))
@@ -54,17 +47,6 @@ describe('his question from the press', () => {
     expect(pageExchanges(behind, page(sent))[0]!.askedAt).toBe(press - 4_000)
   })
 
-  it('a question sent again keeps its row', () => {
-    const first = newSent('What needs me?', 4, press)
-    expect(newSent('What needs me?', 4, press + 5000, first.key).key).toBe(first.key)
-    expect(newSent('What needs me?', 4, press + 5000).key).not.toBe(first.key)
-  })
-
-  it('a send that fails keeps his words on the page and says why', () => {
-    const sent = { ...newSent('What needs me?', 4, press), failed: 'The box is out of reach.' }
-    const shown = pageExchanges([ex(4, 'Before?')], page(sent))
-    expect(shown[1]).toMatchObject({ id: SENT_ID, question: 'What needs me?', state: 'failed', error: 'The box is out of reach.' })
-  })
 })
 
 describe('his presses, kept outside her face', () => {

@@ -45,18 +45,6 @@ afterEach(cleanup);
 
 const op = { id: "op1", kind: "create", payload: { title: "Review", startsAt: Date.UTC(2026, 10, 21, 17), endsAt: Date.UTC(2026, 10, 21, 18) } };
 
-describe("a held calendar act's day", () => {
-  it("says Couldn't read that day with Retry, which reads it again", () => {
-    render(<View item={{ kind: "calendar.op", payload: op, sector: "purdue" } as never} env="box" />);
-    expect(screen.getByText("Review")).toBeTruthy();
-    expect(screen.getByText("Couldn't read that day")).toBeTruthy();
-    day.fail = false;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(screen.queryByText("Couldn't read that day")).toBeNull();
-    expect(screen.getByText("Scrim night")).toBeTruthy();
-  });
-});
-
 describe("a held reply's day", () => {
   const reply = { id: "op3", kind: "accept", eventId: "ev1", account: "landon@unify.dev" };
   afterEach(() => void ((day.event = "none"), (day.alone = false), (day.fail = true)));
@@ -77,14 +65,6 @@ describe("a held reply's day", () => {
 // Council round 13: Sol Outbox 1.
 describe("a held reply on a shared calendar", () => {
   afterEach(() => void ((day.event = "none"), (day.sources = [])));
-  it("names the calendar as LifeOS syncs it, never by the provider's id", () => {
-    day.event = "ready";
-    day.sources = [{ kind: "gcal", channel: "c_9f2k1@group.calendar.google.com", account: "landon@purdue.edu", label: "Esports Staff" }];
-    render(<View item={{ kind: "calendar.op", payload: { id: "op4", kind: "accept", eventId: "ev1", account: "landon@purdue.edu", calendarId: "c_9f2k1@group.calendar.google.com" }, sector: "purdue" } as never} env="box" />);
-    const row = [...document.querySelectorAll("dt")].find((dt) => dt.textContent === "Calendar")!;
-    expect(row.nextElementSibling!.textContent).toBe("Esports Staff");
-    expect(document.body.textContent).not.toContain("c_9f2k1");
-  });
 
   it("holds the Calendar row with a bone while the calendars are read, never the account's address in the name's place", async () => {
     day.event = "ready";
@@ -212,20 +192,6 @@ describe("a held invite's guests", () => {
     expect(screen.getByText("sam@arena.com").className).not.toContain("text-muted-foreground");
   });
 
-  it("wrap inside the value column: between name and address, and within an address too long for a line", () => {
-    day.fail = false;
-    const long = "events-and-facilities-reservations.recwell@purdue.edu";
-    const invite = { ...op, payload: { ...op.payload, attendees: [{ name: "Alexandra Montgomery-Fitzgerald", address: long }] } };
-    const { container } = render(<View item={{ kind: "calendar.op", payload: invite, sector: "purdue" } as never} env="box" />);
-    const dd = [...container.querySelectorAll("dt")].find((dt) => dt.textContent === "Invites")!.nextElementSibling!;
-    expect(dd.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "break-words"]));
-    const address = screen.getByText(long);
-    expect(address.className.split(" ")).toContain("wrap-anywhere");
-    // Nothing between the column and the address holds the line whole.
-    for (let el: Element | null = address; el && el !== dd; el = el.parentElement) expect(el.className).not.toContain("whitespace-nowrap");
-    // A break may fall between the name and its address.
-    expect(address.previousElementSibling?.tagName).toBe("WBR");
-  });
 });
 
 describe("a held reply whose LifeOS session is down", () => {

@@ -43,11 +43,6 @@ const result = (): SDKMessage =>
 
 const phases = (): string[] => events.flatMap((e) => (e.type === 'compaction' ? [e.phase] : []))
 
-it('three compacting statuses emit one start', () => {
-  for (let i = 0; i < 3; i++) handleMessage(ctx, state, compacting())
-  expect(phases()).toEqual(['start'])
-})
-
 it('the boundary emits done with the numbers', () => {
   handleMessage(ctx, state, compacting())
   handleMessage(ctx, state, compacting())

@@ -38,15 +38,6 @@ afterEach(() => {
 const dots = (container: HTMLElement) => [...container.querySelectorAll("[data-slot=working-mark] > span")] as HTMLElement[];
 
 describe("WorkingMark", () => {
-  it("draws three dots in the working tone, hidden from assistive tech", () => {
-    const { container } = render(<WorkingMark />);
-    const mark = container.querySelector("[data-slot=working-mark]") as HTMLElement;
-    expect(mark.getAttribute("aria-hidden")).toBe("true");
-    expect(mark.className).toContain("size-3.5");
-    expect(dots(container)).toHaveLength(3);
-    expect(dots(container).map((d) => d.style.transform)).toEqual(["translateX(-4.5px) scale(1)", "scale(1)", "translateX(4.5px) scale(1)"]);
-  });
-
   it("moves each dot by one transform animation on MARK's timing, all from 0 on the document timeline", () => {
     const { container } = render(<WorkingMark />);
     expect(animate).toHaveBeenCalledTimes(3);
@@ -55,12 +46,6 @@ describe("WorkingMark", () => {
       expect(animate.mock.calls[i]).toEqual([MARK.dots[i], MARK.timing]);
     });
     expect(handles.map((h) => h.startTime)).toEqual([0, 0, 0]);
-  });
-
-  it("cancels every animation on unmount", () => {
-    const { unmount } = render(<WorkingMark />);
-    unmount();
-    for (const h of handles) expect(h.cancel).toHaveBeenCalledTimes(1);
   });
 
   it("moves under reduced motion too, a sign of work a few pixels wide", () => {

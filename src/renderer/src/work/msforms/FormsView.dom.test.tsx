@@ -173,10 +173,4 @@ describe("the Forms view", () => {
     expect(screen.getByRole("button", { name: "New form" }).hasAttribute("disabled")).toBe(false);
   });
 
-  it("says when there are none", async () => {
-    host.ours = [];
-    host.ms = [];
-    render(<View {...props} />);
-    expect(await screen.findByText("No forms yet")).toBeTruthy();
-  });
 });

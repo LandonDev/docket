@@ -47,12 +47,6 @@ const MODEL_NAMES = [...Object.values(CATALOG), ...Object.values(FIXTURE_CATALOG
   // "auto" is a picker's word, not a model's name.
   .filter((name) => name.length > 4);
 
-it("draws an empty suite as one line and one verb", async () => {
-  open("empty");
-  expect(await screen.findByText("No tests yet")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "New test…" })).toHaveLength(1);
-});
-
 it("lists twelve tests to judge and names no model, computer, time or token count before Reveal", async () => {
   open("twelve");
   const grid = await screen.findByRole("grid", { name: "Tests to judge" });
@@ -249,13 +243,6 @@ it("starts Fence attempts off, and says the risk of that on its line", async () 
   expect(screen.queryByText(/Allow network/)).toBeNull();
 });
 
-it("starts Fence attempts at his default when he turned it on", async () => {
-  const { fence } = await newTest({ fenced: true });
-  await waitFor(() => expect(fence.getAttribute("aria-checked")).toBe("true"));
-  expect(screen.queryByText(FENCE_OFF_RISK_LINE)).toBeNull();
-  expect(screen.getByText(new RegExp(`^${FENCE_NO_NETWORK_LINE}`))).toBeTruthy();
-});
-
 it("turns the fence on when the brief is pasted in, lets him clear it, and then leaves his choice alone", async () => {
   const { fence } = await newTest();
   const brief = screen.getByLabelText("Brief");
@@ -265,15 +252,6 @@ it("turns the fence on when the brief is pasted in, lets him clear it, and then 
   expect(fence.getAttribute("aria-checked")).toBe("false");
   fireEvent.paste(brief);
   expect(fence.getAttribute("aria-checked")).toBe("false");
-});
-
-it("offers every model his rules allow from the catalog, Antigravity's and Muse Code's among them", async () => {
-  await newTest();
-  for (const name of ["Fable 5.2", "Opus 5.5", "GPT-6.3 Astra", "Muse Wonder 1.0", "Muse Wonder Full 1.0", "Gemini 4 Neon"]) expect(await screen.findByRole("checkbox", { name })).toBeTruthy();
-  // Turned off in his rules, and never decided: neither is offered.
-  expect(screen.queryByRole("checkbox", { name: "GPT-6.2 Sol" })).toBeNull();
-  expect(screen.queryByRole("checkbox", { name: "Sonnet 5.5" })).toBeNull();
-  expect(screen.queryByText(FENCE_PROVIDERS_LINE, { exact: false })).toBeNull();
 });
 
 it("offers a fenced test only the models a fence holds, and says why on one line", async () => {

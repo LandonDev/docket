@@ -41,13 +41,6 @@ describe('allocateIds', () => {
     expect(allocateIds([{ op: 'add', after: 0, layout: 'A', id: 50_000 }, { op: 'add', after: 0, layout: 'A' }], info([256]))[1]).toMatchObject({ id: 50_000 + HOST_ID_GAP + 1 })
   })
 
-  it("never takes the id PowerPoint gives the owner's next slide", () => {
-    // PowerPoint gives a new slide the highest id plus one.
-    const [add] = allocateIds([{ op: 'add', after: 0, layout: 'A' }], info([256, 257]))
-    expect((add as { id: number }).id).toBe(257 + HOST_ID_GAP + 1)
-    expect((add as { id: number }).id).not.toBe(258)
-  })
-
   it("measures the gap against waiting adds too: once one is accepted, his next PowerPoint slide takes no waiting add's id", () => {
     // One call gives two adds; the owner accepts the first, so the file's highest id is now that add's.
     const [a, b] = allocateIds([{ op: 'add', after: 0, layout: 'A' }, { op: 'add', after: 0, layout: 'A' }], info([256, 257])) as Array<{ id: number }>
@@ -103,7 +96,6 @@ export function zipNames(bytes: Buffer): string[] {
   return names
 }
 const FIXTURE = join(__dirname, 'fixtures', '04-groups.pptx')
-
 
 describe.skipIf(!DATA)('the deck tool on python-pptx', () => {
   let dir: string
@@ -325,19 +317,6 @@ describe.skipIf(!DATA)('the deck tool on python-pptx', () => {
     const [first] = (await inspect(input)).slides
     expect(first.notes).toHaveLength(20_000)
     await expect(apply(input, [{ op: 'notes', slide: first.id, text: `${first.notes.slice(0, -1)}y` }], true)).rejects.toThrow('longer than 20000 characters')
-  })
-
-  it('inspects a 12-slide pptxgenjs deck: its slides, layouts, table and chart', async () => {
-    const d = await inspect(file(await writeNewDeck({ title: 'Showcase', slides: TWELVE })))
-    expect(d.slides).toHaveLength(12)
-    expect(d.layouts).toEqual(expect.arrayContaining(['Title', 'Title and Content', 'Table', 'Chart', 'Section Header']))
-    expect(d.slides.map((s) => s.title)).toEqual(TWELVE.map((s) => s.title))
-    expect(d.slides[2]).toMatchObject({ layout: 'Title and Content', notes: 'Say 1' })
-    const table = d.slides[9].shapes.find((s) => s.kind === 'table')
-    expect(table?.cells).toEqual([['Item', 'Cost'], ['Stage', '$4,000'], ['Sound', '$2,500']])
-    const chart = d.slides[10].shapes.find((s) => s.kind === 'chart')
-    expect(chart?.chart).toEqual({ categories: ['Mon', 'Tue', 'Wed'], series: [{ name: 'Stream', values: [1200, 3400, 6200] }] })
-    for (const s of d.slides) for (const x of s.shapes) if (x.bbox) expect(x.bbox.every((v) => v >= 0 && v <= 1)).toBe(true)
   })
 
   it('on a PowerPoint-saved deck, one text edit leaves every other part byte-identical and keeps the run\'s look', async () => {

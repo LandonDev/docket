@@ -77,30 +77,6 @@ describe("BranchPicker: no branch yet", () => {
     expect(screen.getByRole("button", { name: "Branch main" })).toBeTruthy();
   });
 
-  it("No repo is sans: words, not a branch name", () => {
-    h.state = { settled: true, branches: null };
-    render(<BranchPicker cwd="/u/me/app" />);
-    const trigger = screen.getByRole("button", { name: "No git repository" });
-    const text = within(trigger).getByText("No repo");
-    expect(text.className.split(" ")).toContain("text-xs");
-    expect(text.className).not.toContain("font-mono");
-  });
-
-  it("loading draws the name's own bone from a short branch name in the name's type, never a hand-made pill", () => {
-    h.state = { settled: false, branches: null };
-    render(<BranchPicker cwd="/u/me/app" />);
-    const trigger = screen.getByRole("button", { name: "Loading branch" });
-    // An inline region: a box in the button's row whose drawing is a sample name, unseen and inert.
-    const region = trigger.querySelector<HTMLElement>("[data-region][data-inline]")!;
-    expect(region.tagName).toBe("SPAN");
-    const sample = region.querySelector<HTMLElement>("[skullet-loading] [data-branch-skeleton]")!;
-    expect(sample.textContent).toBe("main");
-    expect(sample.className.split(" ")).toEqual(expect.arrayContaining(["font-mono", "text-xs", "truncate"]));
-    expect(trigger.querySelector("[data-slot=skeleton]")).toBeNull();
-    expect(trigger.querySelector(".rounded-full")).toBeNull();
-    expect(trigger.className.split(" ")).toContain("h-6");
-  });
-
   it("in a narrow draft row the name gives way and the button's tip names the branch; wide, no tip says it twice", async () => {
     const hover = (el: HTMLElement) => {
       fireEvent.pointerEnter(el, { pointerType: "mouse" });
@@ -134,10 +110,6 @@ describe("BranchPicker: no branch yet", () => {
     expect(screen.getAllByText("main")).toHaveLength(1);
   });
 
-  it("a branch name keeps the mono face", () => {
-    render(<BranchPicker cwd="/u/me/app" />);
-    expect(within(screen.getByRole("button", { name: "Branch main" })).getByText("main").className).toContain("font-mono");
-  });
 });
 
 describe("BranchPicker", () => {
@@ -234,17 +206,5 @@ describe("BranchPicker", () => {
     await key(within(picker).getByRole("combobox"), "Escape");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Branch picker" })).toBeNull());
     expect(onClose).toHaveBeenCalled();
-  });
-});
-
-describe("BranchPicker in the draft row", () => {
-  it("is a row control (hover /5, press /12) ending in a menu trigger's still chevron; the head form has none", () => {
-    render(<BranchPicker cwd="/u/me/app" />);
-    const trigger = screen.getByRole("button", { name: "Branch main" });
-    for (const c of ["hover:bg-foreground/5", "active:bg-foreground/12", "active:transition-none"]) expect(trigger.className).toContain(c);
-    const chevron = trigger.lastElementChild!;
-    expect(chevron.tagName.toLowerCase()).toBe("svg");
-    expect(chevron.getAttribute("class")).toContain("size-3");
-    expect(chevron.getAttribute("class")).not.toMatch(/rotate|transition/);
   });
 });

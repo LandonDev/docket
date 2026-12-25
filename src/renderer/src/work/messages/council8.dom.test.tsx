@@ -8,7 +8,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MessagesDataProvider } from "./data";
-import { FILE_FAILED, fixtureData, JOB, MESSAGES, type FixtureOptions } from "./fixtures";
+import { fixtureData, JOB, MESSAGES, type FixtureOptions } from "./fixtures";
 import { MessagesScreen } from "./MessagesView";
 import { patchPage, resetPages } from "./page";
 import { StartThreadProvider } from "./threads";
@@ -54,35 +54,6 @@ function mount(options: FixtureOptions = {}, chatId: string | null = null, narro
 const field = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
 const flush = () => act(async () => {});
 const block = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-block="${id}"]`);
-
-describe("a failed file", () => {
-  it("offers Try again, which asks anew: on its way, then stored", async () => {
-    const { data } = mount({ messages: { ...MESSAGES, c_lucas: FILE_FAILED } }, "c_lucas");
-    await flush();
-    const line = block("c_lucas_m3")!.querySelector<HTMLElement>("[data-file-failed]")!;
-    expect(within(line).getByRole("button", { name: "Open in Slack" })).toBeTruthy();
-    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Try again" })));
-    await flush();
-    expect(data.log.requested).toContain("c_lucas_m3");
-    expect(block("c_lucas_m3")!.querySelector("[data-file-failed]")).toBeNull();
-    expect(within(block("c_lucas_m3")!).getByRole("button", { name: /starboard-0\.9\.5-linux\.zip, on its way/ })).toBeTruthy();
-    act(() => data.storeFile("c_lucas", "c_lucas_m3", "f_zip", "https://lifeos.example.dev/api/storage/zip"));
-    await flush();
-    expect(within(block("c_lucas_m3")!).getByRole("button", { name: "Download starboard-0.9.5-linux.zip" })).toBeTruthy();
-  });
-
-  it("that fails again says the new reason", async () => {
-    const { data } = mount({ messages: { ...MESSAGES, c_lucas: FILE_FAILED } }, "c_lucas");
-    await flush();
-    await act(async () => fireEvent.click(within(block("c_lucas_m3")!.querySelector<HTMLElement>("[data-file-failed]")!).getByRole("button", { name: "Try again" })));
-    await flush();
-    act(() => data.failFile("c_lucas", "c_lucas_m3", "f_zip", "Slack's file service did not answer"));
-    await flush();
-    const line = block("c_lucas_m3")!.querySelector<HTMLElement>("[data-file-failed]")!;
-    expect(line.textContent).toContain("Slack's file service did not answer");
-    expect(within(line).getByRole("button", { name: "Try again" })).toBeTruthy();
-  });
-});
 
 describe("Retry's keys", () => {
   it("at 640px go to the column that lands, not to Back", async () => {

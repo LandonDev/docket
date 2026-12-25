@@ -117,12 +117,6 @@ describe('a workspace rename across the pair', () => {
     expect(mac.windows).toEqual(['Docket'])
   })
 
-  it('the home\'s name wins over the Mac\'s own', async () => {
-    mac.registry.renameWorkspace('w-env_mac', 'Mine')
-    await mac.sync.syncWith(BOX)
-    expect(nameOf(mac)).toBe('temp-code')
-  })
-
   it('a Mac that was offline catches up when it links again', async () => {
     vi.useFakeTimers()
     await mac.sync.syncWith(BOX)

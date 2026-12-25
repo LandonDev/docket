@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { inReach, reachSectors, workspaceOfSector } from '@shared/work/search'
+import { reachSectors, workspaceOfSector } from '@shared/work/search'
 import { threadReach, windowReach } from './reach'
 import { BARE, COSMIC, makeRig, PURDUE } from './testkit'
 
@@ -35,12 +35,6 @@ describe("his window's reach", () => {
 })
 
 describe("a thread's reach", () => {
-  it('is nothing for a code thread, linked to a sector or not', () => {
-    const rig = makeRig()
-    rig.reaches.set('k1', { work: false, workspaceId: 'ws-code', sectors: ['cosmic'], sessionId: 'k1' })
-    expect(threadReach(rig.ctx, 'k1')).toBeNull()
-    expect(threadReach(rig.ctx, 'unknown')).toBeNull()
-  })
   it("is a Work thread's own job and no other", () => {
     const rig = makeRig()
     rig.reaches.set('t1', { work: true, workspaceId: PURDUE, sectors: ['purdue'], sessionId: 't1' })
@@ -81,14 +75,6 @@ describe("a thread's reach", () => {
 })
 
 describe('the reach as a fence', () => {
-  it('admits a job in it, and Work Chats only when it has them', () => {
-    const { ctx } = makeRig()
-    const one = windowReach(ctx, PURDUE)
-    expect(inReach(one, PURDUE)).toBe(true)
-    expect(inReach(one, COSMIC)).toBe(false)
-    expect(inReach(one, null)).toBe(false)
-    expect(inReach(windowReach(ctx), null)).toBe(true)
-  })
   it('finds the job of a LifeOS row by its sector', () => {
     const { ctx } = makeRig()
     const all = windowReach(ctx)

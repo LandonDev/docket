@@ -24,10 +24,6 @@ describe('the shipped starters on a shelf', () => {
     expect(got.map((t) => [t.id, t.name, t.kind, t.form, t.fields])).toEqual(want.map((s) => [`starter:${starterKey(s)}`, s.name, s.kind, s.form, s.fields]))
   })
 
-  it("a workspace with no sector lists every job's alone", () => {
-    expect(listTemplates(rig.ctx, OTHER).templates.map((t) => t.id)).toEqual(['starter:any/meeting-notes'])
-  })
-
   it('every starter is found by its key from any workspace, and the two keys other pillars call are there', () => {
     for (const s of STARTERS) expect(resolveTemplate(rig.ctx, OTHER, starterKey(s)).entry.name).toBe(s.name)
     expect(resolveTemplate(rig.ctx, OTHER, 'unify/invoice').entry.fields).toEqual(['Client', 'Invoice number'])

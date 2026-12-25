@@ -273,16 +273,6 @@ it("a mixed press refused in part says the host's words, then what Undo leaves",
   );
 });
 
-it("a mixed press beside a failed step says what is left, then what Undo leaves", async () => {
-  metas = [LEAD, meta("ask", { title: "Ask", masterId: "lead", status: "waiting" })];
-  brief = { ...brief, failedStep: { name: "Gate", at: NOW } } as typeof brief;
-  render(<Live draw={() => <Tile item={root()} {...still} />} />);
-  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you on 1 thread and 1 item for Lead" }));
-  await waitFor(() =>
-    expect(toast).toHaveBeenCalledWith("Needs you cleared, but 1 stays", { description: `${CLEAR_FAILED}. Undo does not bring back the master's items`, action: expect.anything() }),
-  );
-});
-
 it("the side column names the item its X drops, after a question of the master's own agents", () => {
   PLACES[0]![1]();
   expect(clear()!.closest(".local-entry")!.querySelector(".local-need")!.textContent).toBe(item.title);

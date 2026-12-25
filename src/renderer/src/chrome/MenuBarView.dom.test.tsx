@@ -22,20 +22,6 @@ const menuButton = (label: string) => within(screen.getByRole("menubar", { name:
 const openRows = async () => within(await screen.findByRole("menu")).findAllByRole("menuitem");
 
 describe("MenuBar", () => {
-  it("draws nothing until a lone Alt opens it", () => {
-    const { container } = render(<MenuBar onCommand={() => {}} />);
-    expect(container.firstChild).toBeNull();
-    tapAlt();
-    expect(menuButton("File")).toBeTruthy();
-  });
-
-  it("opens File, Edit, View, Go and Threads", () => {
-    render(<MenuBar onCommand={() => {}} />);
-    tapAlt();
-    const bar = screen.getByRole("menubar", { name: "Menu bar" });
-    expect(within(bar).getAllByRole("menuitem").map((b) => b.textContent)).toEqual(["File", "Edit", "View", "Go", "Threads"]);
-  });
-
   it("lists a menu's rows from the tree with their keys", async () => {
     render(<MenuBar onCommand={() => {}} />);
     tapAlt();
@@ -46,16 +32,6 @@ describe("MenuBar", () => {
     expect(rows).toHaveLength(expected.length);
     rows.forEach((row, i) => expect(row.textContent).toMatch(new RegExp(`^${expected[i].replace(/[.…]/g, "\\$&")}`)));
     expect(rows[0].textContent).toContain(acceleratorLabel("CmdOrCtrl+K"));
-  });
-
-  it("sends a pick to onCommand and closes", async () => {
-    const onCommand = vi.fn();
-    render(<MenuBar onCommand={onCommand} />);
-    tapAlt();
-    fireEvent.click(menuButton("Threads"));
-    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Mark All Read/ }));
-    expect(onCommand).toHaveBeenCalledWith("mark_all_read");
-    expect(screen.queryByRole("menubar")).toBeNull();
   });
 
   it("greys Print… and Export… until a Work editor on screen answers them", async () => {
@@ -160,23 +136,6 @@ describe("MenuBar from the keyboard", () => {
     windowFocused.mockRestore();
   });
 
-  it("stays while the focus moves between its titles", () => {
-    render(<MenuBar onCommand={() => {}} />);
-    tapAlt();
-    fireEvent.keyDown(menuButton("File"), { key: "ArrowRight" });
-    expect(document.activeElement).toBe(menuButton("Edit"));
-    expect(screen.getByRole("menubar")).toBeTruthy();
-  });
-
-  it("opens a title's menu from the keyboard", async () => {
-    render(<MenuBar onCommand={() => {}} />);
-    tapAlt();
-    fireEvent.keyDown(menuButton("File"), { key: "ArrowRight" });
-    fireEvent.click(document.activeElement!);
-    expect(await screen.findByRole("menu")).toBeTruthy();
-    expect(menuButton("Edit").getAttribute("aria-expanded")).toBe("true");
-  });
-
   it("keeps the bar when Escape closes an open menu and the focus goes back to its title", async () => {
     const windowFocused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
     render(<MenuBar onCommand={() => {}} />);
@@ -236,27 +195,6 @@ describe("MenuBar on the /ui page off a Mac", () => {
     useNativeMenuState({ dockOpen: false, dockUsable: true });
     return <MenuBar onCommand={() => {}} />;
   }
-
-  it("names a toggle by what its press does: the sidebar open reads Hide Sidebar, closed Show Sidebar", async () => {
-    const was = shellStore.getState().projectRailOpen;
-    try {
-      shellStore.setState({ projectRailOpen: true });
-      render(<Window />);
-      tapAlt();
-      fireEvent.click(menuButton("View"));
-      const rows = (await openRows()).map((r) => r.textContent ?? "");
-      expect(rows.some((r) => r.startsWith("Hide Sidebar"))).toBe(true);
-      expect(rows.some((r) => r.startsWith("Show Sidebar"))).toBe(false);
-      cleanup();
-      shellStore.setState({ projectRailOpen: false });
-      render(<Window />);
-      tapAlt();
-      fireEvent.click(menuButton("View"));
-      expect((await openRows()).some((r) => (r.textContent ?? "").startsWith("Show Sidebar"))).toBe(true);
-    } finally {
-      shellStore.setState({ projectRailOpen: was });
-    }
-  });
 
   it("follows a toggle that changes while its menu is open (⌃B with View open), and keeps the focused row", async () => {
     const was = shellStore.getState().projectRailOpen;

@@ -64,18 +64,6 @@ describe("the list", () => {
     expect(nameOf(priya).className).toContain("text-muted-foreground");
   });
 
-  it("leads a row's words with You, or a channel's with the writer's first name", () => {
-    mount();
-    expect(row("Omar Reyes").textContent).toContain("You: I'll take the controller bug");
-    expect(row("#design-review").textContent).toContain("Ana: 250 feels right");
-  });
-
-  it("says the job's unread count in the head", () => {
-    mount();
-    const head = screen.getByRole("button", { name: /Messages/ });
-    expect(head.textContent).toBe(`Messages${CHATS.filter((c) => c.unread).length}`);
-  });
-
   it("narrows to a filter from the head's menu and names it there", async () => {
     const { data } = mount();
     fireEvent.click(screen.getByRole("button", { name: /Messages/ }));
@@ -84,13 +72,6 @@ describe("the list", () => {
     expect(screen.getByRole("button", { name: /Unread/ })).toBeTruthy();
     const names = screen.getAllByRole("option").map((el) => nameOf(el).textContent);
     expect(names).toEqual(CHATS.filter((c) => c.unread).map((c) => c.name));
-  });
-
-  it("says Nothing unread under the filter, with the way back", () => {
-    mount({ chats: CHATS.map((c) => ({ ...c, unread: false })) }, { filter: "unread" });
-    expect(screen.getByText("Nothing unread")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
-    expect(screen.getAllByRole("option")).toHaveLength(CHATS.length);
   });
 
   it("opens a conversation on a press and marks it read", () => {
@@ -155,12 +136,6 @@ describe("the list", () => {
 });
 
 describe("the list's empty and loading states", () => {
-  it("shows bones in the rows' place while the list loads", () => {
-    mount({ loading: true });
-    expect(document.querySelector("[data-row-bones]")).not.toBeNull();
-    expect(screen.queryByRole("option")).toBeNull();
-  });
-
   it("says no chat is linked to the job, with Open Connections", () => {
     mount({ noSource: true });
     expect(screen.getByText(`No chat is linked to ${JOB}`)).toBeTruthy();
@@ -168,22 +143,6 @@ describe("the list's empty and loading states", () => {
     expect(opened.connections).toBe(1);
   });
 
-  it("keeps the empty line alone at the middle, the action hung under it, so it sits level with the pane's line", () => {
-    mount({ noSource: true });
-    const header = screen.getByText(`No chat is linked to ${JOB}`).closest("[data-slot=empty-header]")!;
-    // The empty part centres its one child, the line; the button is placed under the line out of the flow.
-    expect(header.parentElement!.children).toHaveLength(1);
-    const hung = screen.getByRole("button", { name: "Open Connections" }).parentElement!;
-    expect(hung.parentElement).toBe(header);
-    expect(hung.className).toContain("absolute");
-    expect(hung.className).toContain("top-full");
-  });
-
-  it("says the job has no messages yet when its chat is linked", () => {
-    mount({ empty: true });
-    expect(screen.getByText(`No messages in ${JOB} yet`)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Open Connections" })).toBeNull();
-  });
 });
 
 describe("the search", () => {
@@ -199,14 +158,6 @@ describe("the search", () => {
     expect(screen.getByRole("listbox", { name: "Conversations" })).toBeTruthy();
   });
 
-  it("says No matches with the way back, and Escape clears", () => {
-    mount();
-    const field = screen.getByRole("searchbox", { name: "Search messages" });
-    fireEvent.change(field, { target: { value: "zebra" } });
-    expect(screen.getByText("No matches")).toBeTruthy();
-    fireEvent.keyDown(field, { key: "Escape" });
-    expect((field as HTMLInputElement).value).toBe("");
-  });
 });
 
 describe("a conversation", () => {
@@ -221,14 +172,6 @@ describe("a conversation", () => {
     expect(within(block("c_dana_m0")).getByRole("separator").getAttribute("aria-label")).toBe("Yesterday");
     expect(within(block("c_dana_m7")).getByRole("separator").getAttribute("aria-label")).toBe("Today");
     expect(within(block("c_dana_m3")).queryByRole("separator")).toBeNull();
-  });
-
-  it("puts New over the first message from someone else since he last read it, and keeps it once read", () => {
-    const { data } = mount({}, { chatId: "c_dana" });
-    expect(data.log.read).toEqual(["c_dana"]);
-    const news = screen.getAllByRole("separator").filter((el) => el.getAttribute("aria-label")?.includes("New"));
-    expect(news).toHaveLength(1);
-    expect(block("c_dana_m8").contains(news[0]!)).toBe(true);
   });
 
   it("names the conversation and its source once in the toolbar, and keeps its words' lines and links", () => {

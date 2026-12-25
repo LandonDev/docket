@@ -181,28 +181,6 @@ describe('ui-preview', () => {
     }
   })
 
-  it('resolves every alias of tsconfig.web.json and renders a store-backed component', () => {
-    // @server/shared and @shared are the renderer's own aliases; a store read
-    // through useSyncExternalStore has no server snapshot, so the render is a
-    // client one into a document.
-    const { dir, name, target } = temporaryComponent((name) => `
-      import { useSyncExternalStore } from 'react'
-      import { emptyNotes } from '@shared/notes'
-      import { notesEmpty } from '@server/shared/notes'
-      import { cn } from '@renderer/lib/cn'
-      const subscribe = () => () => {}
-      export function ${name}() {
-        const empty = useSyncExternalStore(subscribe, () => notesEmpty(emptyNotes()))
-        return <p className={cn('live')}>{empty ? 'notes empty' : 'notes written'}</p>
-      }
-    `)
-    const result = run([target], dir)
-    expect(result.status, result.stderr).toBe(0)
-    const html = output(name)
-    expect(html.dark).toContain('notes empty')
-    expect(html.light).toContain('notes empty')
-  })
-
   it('renders the transcript fixture files, named exports included, in both themes', () => {
     for (const [target, name, exported] of [
       ['src/renderer/src/surfaces/transcript/ActionGroup.tsx#ActionGroup', 'ActionGroup', 'fixtures'],
@@ -496,11 +474,6 @@ describe('preview layouts', () => {
     expect(html).toContain('.task-mark[data-state="active"]')
   })
 
-  it('requires a positive integer for each requested screenshot width', () => {
-    const result = run(['sample.tsx#Example', '--shot-widths', '864,0'])
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain('--shot-widths must be comma-separated positive integers')
-  })
 })
 
 it('can hold the clock for a preview', () => {

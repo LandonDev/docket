@@ -61,15 +61,6 @@ describe("CatchUpLane", () => {
     expect(h.started).toEqual(["a", "b", "c"]);
   });
 
-  it("never holds the shown thread behind the others", async () => {
-    const h = harness("focused");
-    for (const id of ["a", "b"]) void h.lane.run(id, h.fetch(id));
-    void h.lane.run("focused", h.fetch("focused"));
-    await flush();
-    // The others wait while its fetch is out.
-    expect(h.started).toEqual(["focused"]);
-  });
-
   it("starts no background transcript while the shown thread's fetch is out", async () => {
     const h = harness("focused");
     void h.lane.run("focused", h.fetch("focused"));

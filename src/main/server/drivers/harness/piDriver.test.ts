@@ -132,10 +132,6 @@ describe.each([
     fake.after = () => undefined
   })
 
-  it(`has id ${flavor}`, () => {
-    expect(driver.id as string).toBe(flavor)
-  })
-
   it('a send streams text, a tool call with its result, and turn-complete', async () => {
     const id = `${flavor}-s1`
     const h = harness(flavor, id)

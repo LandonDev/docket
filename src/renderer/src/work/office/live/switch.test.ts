@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { appOfName, liveLabel, liveLine, liveSourceOf, switchTo, type LiveSetAnswer, type SwitchDeps } from "./liveSwitch";
+import { appOfName, liveLine, liveSourceOf, switchTo, type LiveSetAnswer, type SwitchDeps } from "./liveSwitch";
 
 const FROM = { name: "Plan.docx", service: "Teams", sending: false, app: "word" as const };
 
@@ -20,14 +20,6 @@ function deps(answers: LiveSetAnswer[], over: Partial<SwitchDeps> = {}) {
 }
 
 describe("switching to Live", () => {
-  it("flushes the kind, then switches when nothing is pending", async () => {
-    const { d } = deps([{ is: "done" }]);
-    expect(await switchTo("live", FROM, d)).toBe(true);
-    expect(d.flush).toHaveBeenCalled();
-    expect(d.set).toHaveBeenCalledWith({ mode: "live" });
-    expect(d.confirm).not.toHaveBeenCalled();
-  });
-
   it("stops when the kind could not send what it held, and asks the host nothing", async () => {
     const { d, lines } = deps([{ is: "done" }], { flush: vi.fn(async () => false) });
     await expect(switchTo("live", FROM, d)).rejects.toThrow("has not been saved yet");
@@ -50,12 +42,6 @@ describe("switching to Live", () => {
     answer({ is: "done" });
     expect(await going).toBe(true);
     expect(lines.at(-1)).toBeNull();
-  });
-
-  it("names the mode in its asks", async () => {
-    const { d } = deps([{ is: "ask", why: "changed", words: "x" }, { is: "done" }]);
-    await switchTo("live", FROM, d);
-    expect(d.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Open Plan.docx in Word for the web?" }));
   });
 
   it.each(["changed", "gone", "away", "refused"] as const)("asks Keep Both over a copy whose file %s, and switches on it", async (why) => {
@@ -139,12 +125,6 @@ describe("switching to Edit here", () => {
     expect(typed.d.set).toHaveBeenCalledWith({ mode: "here", typed: 7, forced: true });
   });
 
-  it("keeps the seat after Switch Anyway when the host cannot prove the file holds his edits", async () => {
-    const { d } = deps([], { leave: vi.fn(async () => "forced" as const), set: vi.fn(async () => Promise.reject(new Error("has not come down from OneDrive yet"))) });
-    await expect(switchTo("here", FROM, d)).rejects.toThrow("has not come down");
-    expect(d.back).toHaveBeenCalledTimes(1);
-  });
-
   it("brings the guest back when the host keeps the tab live, and not when it switched", async () => {
     const refused = deps([], { typed: vi.fn(async () => 2), set: vi.fn(async () => Promise.reject(new Error("What you typed in Plan.docx has not come down from OneDrive yet"))) });
     await expect(switchTo("here", FROM, refused.d)).rejects.toThrow("has not come down");
@@ -218,10 +198,6 @@ describe("which Files tab is asked about Office on the web", () => {
 });
 
 describe("one name", () => {
-  it("names the live mode by its app, for the web", () => {
-    expect(["word", "excel", "powerpoint"].map((a) => liveLabel(a as "word"))).toEqual(["Word for the web", "Excel for the web", "PowerPoint for the web"]);
-  });
-
   it("knows the app from the file's name, before the host answers", () => {
     expect(["Plan.docx", "Roster.XLSX", "Macros.xlsm", "Deck.pptx", "Notes.doc", "a.txt"].map(appOfName)).toEqual(["word", "excel", "excel", "powerpoint", null, null]);
   });

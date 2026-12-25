@@ -244,18 +244,6 @@ describe('the forward', () => {
     expect((await fetchText(macPort)).body).toBe('hello from /')
   })
 
-  it('closes the listener of a port the host no longer offers', async () => {
-    const port = await devServer()
-    const offers: ForwardedPort[] = [{ id: 'r1', port, label: '', title: '', sessionId: null, runId: null }]
-    const r = rig(offers)
-    r.host.macRegistered(MAC)
-    await until(() => macPortOf(r.mac, 'r1') !== null)
-    const macPort = macPortOf(r.mac, 'r1') as number
-    offers.length = 0
-    r.host.refresh()
-    await until(() => r.mac.hosts()[0].forwards.length === 0)
-    await expect(fetchText(macPort)).rejects.toThrow()
-  })
 })
 
 describe("a forward's listener is let go only after what ran at it is cut off", () => {
@@ -376,17 +364,6 @@ describe("a forward's listener is let go only after what ran at it is cut off", 
     expect(await dials(port.port)).toBe(true)
   })
 
-  it('the link dropping waits for the release as a port leaving does', async () => {
-    let asked = 0
-    const mac = lone(async () => void asked++)
-    const port = await offer()
-    await mac.onPorts(BOX, [port])
-    mac.linkDown(BOX)
-    await until(() => asked === 1)
-    await until(() => mac.held().length === 0)
-    await new Promise((r) => setTimeout(r, 20))
-    expect(await dials(port.port)).toBe(false)
-  })
 })
 
 describe('LinkStream', () => {

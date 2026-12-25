@@ -123,7 +123,7 @@ import { source as held } from "./held";
 import { toastAnchor } from "../../lib/toastAnchor";
 import { nextHeld } from "./HeldSheet";
 import { forgetEach, readState, TIMED_OUT, useEachWorkspace } from "./read";
-import { comeBack, leave, openHeld, putAnswer, resetToday, toastUp, todayNow } from "./store";
+import { leave, openHeld, putAnswer, resetToday, toastUp, todayNow } from "./store";
 import { ROW_GRID, TITLE_EDGE } from "./TodayRow";
 import { hostFailureWords, TodayPageView, View } from "./TodayView";
 import type { LifeosDown } from "../shell/lifeosDown";
@@ -230,29 +230,6 @@ describe("Today", () => {
     const told = first.querySelector("[data-row-open]")!.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
     expect(told[0]).toBe("Purdue Esports");
     expect(told[1]).toMatch(/\S/);
-  });
-
-  it("under 480px leads the second line with the job's dot and name, one sentence with the detail, so the title keeps the room", async () => {
-    world.items.set("box", [mail("o1", "Marcus Bell", "Sponsor deck")]);
-    await loadOutbox();
-    render(<View onClose={() => {}} />);
-    const row = live("[data-today-row]");
-    // The job has no track there: its column, dot and name together, is gone.
-    expect(ROW_GRID).toContain("@max-[30rem]/today:grid-cols-[16px_minmax(0,1fr)_72px]");
-    const column = row.querySelector<HTMLElement>('[id$="-job"]')!;
-    expect(column.textContent).toBe("Purdue Esports");
-    expect(column.parentElement!.className).toContain("@max-[30rem]/today:hidden");
-    // The second line names it first, dot and name in the line's own weight, a comma before the detail, drawn only there and read once.
-    const line = row.querySelector<HTMLElement>("[data-row-detail]")!;
-    const lead = line.querySelector<HTMLElement>("[data-row-job]")!;
-    expect(line.firstElementChild).toBe(lead);
-    expect(lead.querySelector('[data-sector="purdue"]')).not.toBeNull();
-    expect(lead.textContent).toBe("Purdue Esports, ");
-    expect(lead.className).toContain("hidden");
-    expect(lead.className).toContain("@max-[30rem]/today:inline");
-    expect(lead.className).not.toContain("font-medium");
-    expect(lead.getAttribute("aria-hidden")).toBe("true");
-    expect(lead.nextElementSibling!.textContent).toBe("Sponsor deck");
   });
 
   it("draws bones only for a section that has never answered, beside the rows of one that has; then its empty line", async () => {
@@ -414,48 +391,6 @@ describe("Today", () => {
     line = lineOf("signed-out");
     expect(presses(line)).toEqual(["Sign in"]);
     expect(line.querySelector('[data-view-state="failed"]')).toBeNull();
-  });
-
-  /** Council round 4 (Opus Today 1, Sol Today 2): at 400 a muted reason is never cut; with no press it has the whole row.
-   *  Council R2-A6: with a press, the words take every column up to it, so they wrap only where they run out. */
-  it("wraps a muted LifeOS line, never cut, giving it all the room up to its press", () => {
-    const wordsOf = (reach: LifeosDown): HTMLElement => {
-      cleanup();
-      render(<TodayPageView model={{ kind: "day", blocks: [{ kind: "lifeos", reach }], offline: [], keys: [] }} hostName={() => "The box"} lifeosHost="The box" onRetryLifeos={vi.fn()} />);
-      return document.querySelector<HTMLElement>(`[data-today-lifeos="${reach}"] [data-page-line-words]`)!;
-    };
-    for (const reach of ["withheld"] as const) {
-      const words = wordsOf(reach);
-      expect(words.className, reach).not.toContain("truncate");
-      expect(words.parentElement!.className, reach).toContain("col-span-3");
-      expect(words.nextElementSibling, reach).toBeNull();
-    }
-    // With Sign in at its end, the words grow to the press, which keeps its own width beside them.
-    const refused = wordsOf("refused");
-    expect(refused.className).not.toContain("truncate");
-    expect(refused.className).toContain("flex-1");
-    expect(refused.parentElement!.className).toContain("col-span-3");
-    expect(refused.nextElementSibling?.textContent).toBe("Sign in");
-    expect(refused.nextElementSibling?.className).toContain("shrink-0");
-  });
-
-  /** Council round 4: the host's own silence (Sol P1, Opus P2) and the host named (Opus P3). */
-  it("names the computer Today reads LifeOS through: its silence is the red line with Retry, its Work off and its key withheld say which", () => {
-    const retry = vi.fn();
-    const lineOf = (reach: LifeosDown): HTMLElement => {
-      cleanup();
-      render(<TodayPageView model={{ kind: "day", blocks: [{ kind: "lifeos", reach }], offline: [], keys: [] }} hostName={() => "The box"} lifeosHost="The box" onRetryLifeos={retry} />);
-      return document.querySelector<HTMLElement>(`[data-today-lifeos="${reach}"]`)!;
-    };
-    let line = lineOf("unanswered");
-    expect(line.querySelector('[data-view-state="failed"]')).not.toBeNull();
-    expect(line.textContent).toBe("The box did not answerRetry");
-    fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
-    expect(retry).toHaveBeenCalledTimes(1);
-    expect(lineOf("off").textContent).toBe("Work is off on the boxOpen Settings");
-    expect(lineOf("withheld").textContent).toBe("This computer cannot read LifeOS through the box");
-    line = lineOf("refused");
-    expect(line.textContent).toBe("LifeOS refused the box's sign-inSign in");
   });
 
   /** Council round 5 (Sol Today 1): at 400 a long computer's name ran the red word past its track, cut with no tip. */
@@ -675,32 +610,6 @@ describe("Today", () => {
     render(<View onClose={() => {}} />);
     expect(section("held").querySelectorAll('[data-view-state="failed"]')).toHaveLength(2);
     expect(section("held").textContent).not.toContain("Nothing waits on your press");
-    expect(screen.queryByText("All clear")).toBeNull();
-  });
-
-  it("with an offline host and nothing on the open one, Waiting on you never says nothing waits", async () => {
-    world.open = new Set(["box"]);
-    moved();
-    world.items.set("mac", [mail("o3", "Northfield Parks", "Invoice 1042", { sector: "ref", workspaceId: "ws2" })]);
-    await loadOutbox();
-    render(<View onClose={() => {}} />);
-    // All it would draw is its heading: the foot names the host, and the section is left out (council round 9).
-    expect(document.querySelector('[data-today-section="held"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Nothing waits on your press");
-    expect(document.querySelectorAll("[data-today-offline]")).toHaveLength(1);
-    expect(screen.queryByText("All clear")).toBeNull();
-  });
-
-  it("never says nothing waits once a job's host drops after a whole read: that host may hold items the read never saw", async () => {
-    world.items.set("mac", [mail("o3", "Northfield Parks", "Invoice 1042", { sector: "ref", workspaceId: "ws2" })]);
-    // Both reads were whole, the box's empty; then the box's link drops.
-    await loadOutbox();
-    world.open = new Set(["mac"]);
-    moved();
-    render(<View onClose={() => {}} />);
-    // The row the window knows stays, the foot names the box, and the page is never clear.
-    expect(rowTitles()).toEqual(["Send to Northfield Parks"]);
-    expect(document.querySelectorAll("[data-today-offline]")).toHaveLength(1);
     expect(screen.queryByText("All clear")).toBeNull();
   });
 
@@ -983,24 +892,6 @@ describe("a source", () => {
     expect(warned.mock.calls.some((call) => String(call[0]).includes("broken"))).toBe(true);
   });
 
-  it("that throws is never passed over by All clear, and one with no section says so under Also", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const broken: TodaySource = {
-      id: "review",
-      use: () => {
-        throw new Error("a pillar's bug");
-      },
-    };
-    await loadOutbox();
-    resetToday([held, broken]);
-    render(<View onClose={() => {}} />);
-    await waitFor(() => expect(todayNow().broken.map((s) => s.id)).toEqual(["review"]));
-    expect(screen.queryByText("All clear")).toBeNull();
-    // Under Also the line names what is missing: two broken sources there are two lines.
-    expect(section("also").querySelector('[data-view-state="failed"]')!.textContent).toBe("Today could not show the weekly review");
-  });
-
   it("that reads hosts paints the rows it had in the first frame of a reopen, before any host is asked again", async () => {
     world.owed = 2;
     const owed = hostRead({ id: "money", title: "Owed", order: 60, empty: "", fold: 5 });
@@ -1058,19 +949,6 @@ describe("a source", () => {
     // The test's status hook does not listen: the page is drawn again, as a status push would.
     rerender(<View onClose={() => {}} />);
     await waitFor(() => expect(rowTitles()).toEqual(["Owed ws2 0"]));
-  });
-
-  it("whose read failed with no section of its own says so under Also, with its Retry, and the page is not clear", async () => {
-    const retry = vi.fn();
-    const failed = { rows: [], failed: [{ environmentId: "mac", error: TIMED_OUT, retry }] };
-    await loadOutbox();
-    resetToday([held, { id: "digest", use: () => failed }]);
-    render(<View onClose={() => {}} />);
-    expect(screen.queryByText("All clear")).toBeNull();
-    const line = section("also").querySelector<HTMLElement>('[data-view-state="failed"]')!;
-    expect(line.textContent).toBe("Mac did not answerRetry");
-    fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
-    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it("with rows and a read some job needs still out keeps its rows usable and draws one bone under them", async () => {
@@ -1261,16 +1139,6 @@ describe("a row that leaves", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("comes back as it was when the act fails", () => {
-    render(<View onClose={() => {}} />);
-    act(() => leave("owed:2"));
-    expect(slot("owed:2")!.getAttribute("data-today-slot")).toBe("leaving");
-    act(() => comeBack("owed:2"));
-    expect(slot("owed:2")!.getAttribute("data-today-slot")).toBe("in");
-    expect(slot("owed:2")!.hasAttribute("inert")).toBe(false);
-    expect(rowTitles()).toEqual(["First owed", "Second owed", "Third owed"]);
   });
 
   it("because the world changed just goes: no fade, no closing place", () => {

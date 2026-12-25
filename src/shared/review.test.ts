@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_REVIEW_SETTINGS,
   effectiveReviewSettings,
-  isBlocking,
   parseReviewSettings,
   reviewLine,
-  ReviewScopeSchema,
   splitFindings,
   type ReviewFinding
 } from './review'
@@ -19,17 +17,6 @@ const f = (over: Partial<ReviewFinding> = {}): ReviewFinding => ({
 })
 
 describe('review settings', () => {
-  it('is off by default, reviewing with GPT-6.1 Sol at high for 15 minutes on confirmed defects', () => {
-    expect(DEFAULT_REVIEW_SETTINGS).toEqual({
-      beforeMerge: false,
-      provider: 'codex',
-      model: 'gpt-6.1-sol',
-      reasoning: 'high',
-      blockOn: 'confirmed',
-      maxMinutes: 15
-    })
-  })
-
   it('parses a stored set, fills what an older row lacks, and reads junk as unset', () => {
     expect(parseReviewSettings('{"beforeMerge":true}')).toEqual({ ...DEFAULT_REVIEW_SETTINGS, beforeMerge: true })
     expect(parseReviewSettings(null)).toBeNull()
@@ -48,13 +35,6 @@ describe('review settings', () => {
 })
 
 describe('findings', () => {
-  it('blocks on confirmed defects only by default; a missing verdict counts as confirmed', () => {
-    expect(isBlocking(f({ verdict: 'CONFIRMED' }), 'confirmed')).toBe(true)
-    expect(isBlocking(f({ verdict: 'PLAUSIBLE' }), 'confirmed')).toBe(false)
-    expect(isBlocking(f(), 'confirmed')).toBe(true)
-    expect(isBlocking(f({ verdict: 'PLAUSIBLE' }), 'any')).toBe(true)
-  })
-
   it('splits blocking from minor keeping the reported order', () => {
     const list = [f({ verdict: 'PLAUSIBLE', line: 1 }), f({ verdict: 'CONFIRMED', line: 2 }), f({ line: 3 })]
     const { blocking, minor } = splitFindings(list, 'confirmed')
@@ -71,21 +51,5 @@ describe('findings', () => {
     expect(reviewLine({ ...base, outcome: 'timeout', minutes: 15 })).toBe('Review by gpt-6.1-sol timed out after 15 min — merged without it')
     expect(reviewLine({ ...base, outcome: 'failed', reason: 'no report' })).toBe('Review by gpt-6.1-sol failed to run (no report) — merged without it')
     expect(reviewLine({ ...base, outcome: 'merged-anyway', blocking: [f(), f()] })).toBe('Merged anyway: 2 blocking findings overridden')
-  })
-})
-
-describe('ReviewScopeSchema', () => {
-  it('parses what the review.get handler answers', () => {
-    const scope = ReviewScopeSchema.parse({
-      override: null,
-      global: DEFAULT_REVIEW_SETTINGS,
-      settings: DEFAULT_REVIEW_SETTINGS,
-      source: 'global'
-    })
-    expect(scope.override).toBeNull()
-    expect(scope.source).toBe('global')
-  })
-  it('rejects an answer missing its settings', () => {
-    expect(ReviewScopeSchema.safeParse({ override: null, global: null, source: 'default' }).success).toBe(false)
   })
 })

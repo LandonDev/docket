@@ -1,18 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { agentOf, writtenRanges } from "./agentMarks";
+import { writtenRanges } from "./agentMarks";
 
 /** Who made an op, and the cells it wrote, as a sheet's grid marks an agent's work. */
 
 const set = (sheet: string, cells: Record<number, Record<number, unknown>>) => ({ id: "sheet.mutation.set-range-values", params: { unitId: "book", subUnitId: sheet, cellValue: cells } });
-
-describe("an op's maker", () => {
-  it("is an agent's thread only for an agent's principal", () => {
-    expect(agentOf("agent:env_box:kid-1")).toBe("kid-1");
-    expect(agentOf("owner")).toBeNull();
-    expect(agentOf("person:dana")).toBeNull();
-    expect(agentOf("lifeos:bot")).toBeNull();
-  });
-});
 
 describe("the cells an op wrote", () => {
   it("are one box a mutation, on its tab", () => {

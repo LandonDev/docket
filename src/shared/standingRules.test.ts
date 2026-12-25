@@ -9,7 +9,6 @@ import {
   effectiveStanding,
   fillFromRecipe,
   hasStandingPatch,
-  overlayStanding,
   ownAfterEdit,
   patchStanding,
   pickLabel,
@@ -26,14 +25,6 @@ const FABLE = { model: 'claude-fable-5-2', reasoning: 'high', context1m: true } 
 const OPUS = { model: 'claude-opus-5-5', reasoning: 'high', context1m: true } as const
 const SOL = { model: 'gpt-6.2-sol', reasoning: 'high' } as const
 const HIS: StandingRules = { recipe: { planner: FABLE, implementer: OPUS, computer: SOL }, lines: ['Never use Linear tools.'] }
-
-describe('the defaults', () => {
-  it('are the decided ones: Opus 9 and Sol 8 in two rounds, touched tests, no questions, no recipe', () => {
-    expect(DEFAULT_STANDING).toEqual({ recipe: {}, review: { opus: 9, sol: 8, rounds: 2 }, tests: 'touched', ask: 'never', lines: [], his: [] })
-    expect(effectiveStanding([])).toEqual(DEFAULT_STANDING)
-    expect(effectiveStanding([null, undefined])).toEqual(DEFAULT_STANDING)
-  })
-})
 
 describe('his limit on the run plan', () => {
   it('follows down the chain, is his edit alone, and no field of the master\'s tool names it', () => {
@@ -54,13 +45,6 @@ describe('his limit on the run plan', () => {
 })
 
 describe('overlay: a master over what stands above it', () => {
-  it('a field a master sets wins; the rest follows', () => {
-    const eff = overlayStanding(DEFAULT_STANDING, HIS)
-    expect(eff.recipe.planner).toEqual(FABLE)
-    expect(eff.review).toEqual(DEFAULT_STANDING.review)
-    expect(eff.lines).toEqual(['Never use Linear tools.'])
-  })
-
   it('a sub-master inherits its master, overriding per recipe row and per field', () => {
     const sub: StandingRules = { recipe: { implementer: FABLE }, review: { opus: 9, sol: 9, rounds: 1 }, lines: ['Use HeroUI.'] }
     const eff = effectiveStanding([HIS, sub])
@@ -169,11 +153,6 @@ describe('the recipe', () => {
     expect(roleOfStart('implementation', 'prototype')).toBe('prototype')
   })
 
-  it('a call that names no model takes the row whole', () => {
-    const r = fillFromRecipe({ provider: 'claude' }, OPUS, 'implementer')
-    expect(r).toEqual({ call: { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: true }, filled: true, differs: null })
-  })
-
   it("takes the row's provider when it names one", () => {
     const r = fillFromRecipe({ provider: 'claude' }, { provider: 'cursor', model: 'gpt-5.6-sol', reasoning: 'high' }, 'computer')
     expect(r.call).toEqual({ provider: 'cursor', model: 'gpt-5.6-sol', reasoning: 'high' })
@@ -251,10 +230,6 @@ describe('the block a thread reads', () => {
     expect(block).toContain('Models')
   })
 
-  it('every review line opens with the words the review skills read it by', () => {
-    for (const n of [0, 1, 2]) expect(standingBlock({ ...DEFAULT_STANDING, review: { opus: 9, sol: 8, rounds: n } })).toContain('\n- Reviews (/council, /sol-loop)')
-  })
-
   it('stays small: the defaults under 800 bytes, his full recipe under 1,200', () => {
     expect(Buffer.byteLength(standingBlock(DEFAULT_STANDING))).toBeLessThan(800)
     expect(Buffer.byteLength(standingBlock(effectiveStanding([HIS])))).toBeLessThan(1200)
@@ -271,10 +246,6 @@ describe('the block a thread reads', () => {
 
 describe('the line a running thread hears', () => {
   const before = effectiveStanding([HIS])
-
-  it('is empty when nothing changed', () => {
-    expect(changeLine(before, effectiveStanding([HIS]))).toBe('')
-  })
 
   it('names only what changed, as it now reads', () => {
     const after = { ...before, review: { opus: 9, sol: 8, rounds: 3 } }

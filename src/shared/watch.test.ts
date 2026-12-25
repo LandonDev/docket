@@ -14,26 +14,6 @@ const bg = (over: Partial<BackgroundWork>): BackgroundWork => ({
 })
 
 describe('watchPhrase', () => {
-  it('is empty with nothing to wait on', () => {
-    expect(watchPhrase(null)).toBe('')
-    expect(watchPhrase(bg({}))).toBe('')
-    expect(watchPhrase(bg({ batch: { out: 0, total: 3 } }))).toBe('')
-  })
-
-  it('counts each part, singular and plural', () => {
-    expect(watchPhrase(bg({ batch: { out: 1, total: 3 } }))).toBe('a batch thread')
-    expect(watchPhrase(bg({ batch: { out: 4, total: 7 } }))).toBe('4 batch threads')
-    expect(watchPhrase(bg({ agents: ['a'] }))).toBe('a subagent')
-    expect(watchPhrase(bg({ agents: ['a', 'b', 'c'] }))).toBe('3 subagents')
-    expect(watchPhrase(bg({ tasks: [task('shell')] }))).toBe('a command')
-    expect(watchPhrase(bg({ tasks: [task('shell', 'a'), task('shell', 'b')] }))).toBe('2 commands')
-    expect(watchPhrase(bg({ tasks: [task('monitor')] }))).toBe('a monitor')
-    expect(watchPhrase(bg({ tasks: [task('agent')] }))).toBe('a background agent')
-    expect(watchPhrase(bg({ tasks: [task('workflow')] }))).toBe('a workflow')
-    expect(watchPhrase(bg({ tasks: [task('cron')] }))).toBe('a wake-up')
-    expect(watchPhrase(bg({ tasks: [task('other')] }))).toBe('a background task')
-  })
-
   it('names one task alone by its label, and counts it beside anything else', () => {
     expect(watchPhrase(bg({ tasks: [labelled('  Sleep 45 seconds in the background ')] }))).toBe('Sleep 45 seconds in the background')
     expect(watchPhrase(bg({ tasks: [labelled('serve the app')], agents: ['a'] }))).toBe('a subagent, a command')

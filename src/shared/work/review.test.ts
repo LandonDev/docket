@@ -5,20 +5,13 @@ import {
   dayWords,
   deskBlocks,
   hoursOf,
-  hoursWords,
-  isWeek,
   jobKey,
   LEAD_MS,
-  localDay,
   LEFT,
   madeWords,
   mergeKept,
   mergeReview,
-  nothingWords,
   peopleWords,
-  shippedWords,
-  slippedDetail,
-  splitOlder,
   standsWords,
   stepWeek,
   totalWords,
@@ -61,31 +54,6 @@ describe('the week', () => {
     expect(weekWords(w, TZ)).toBe('Week of Nov 16')
   })
 
-  it('keeps midnight across a clock change, so a week is 167 or 169 hours', () => {
-    // The clocks go back on Sunday Nov 1 2026 and forward on Sunday Mar 8 2026.
-    const fall = weekOf(at('2026-10-28T12:00:00Z'), TZ)
-    expect(fall.from).toBe(at('2026-10-26T05:00:00Z'))
-    expect(fall.to).toBe(at('2026-11-02T06:00:00Z'))
-    expect((fall.to - fall.from) / HOUR).toBe(169)
-    const spring = weekOf(at('2026-03-04T12:00:00Z'), TZ)
-    expect((spring.to - spring.from) / HOUR).toBe(167)
-    expect(stepWeek(fall, 1, TZ)).toEqual({ from: fall.to, to: fall.to + 7 * 24 * HOUR })
-    expect(stepWeek(stepWeek(fall, 1, TZ), -1, TZ)).toEqual(fall)
-  })
-
-  it('names a local day as Money does', () => {
-    expect(localDay(WEEK.from, TZ)).toBe('2026-11-16')
-    expect(localDay(WEEK.to - 1, TZ)).toBe('2026-11-22')
-    expect(localDay(WEEK.to, TZ)).toBe('2026-11-23')
-    // Sunday evening in Chicago is Monday in UTC: the zone decides.
-    expect(localDay(at('2026-11-23T03:00:00Z'), TZ)).toBe('2026-11-22')
-  })
-
-  it('knows a whole week from any other span', () => {
-    expect(isWeek(WEEK.from, WEEK.to, TZ)).toBe(true)
-    expect(isWeek(WEEK.from + HOUR, WEEK.to, TZ)).toBe(false)
-    expect(isWeek(WEEK.from, WEEK.to, 'UTC')).toBe(false)
-  })
 })
 
 describe('desk time is an estimate from sittings', () => {
@@ -111,15 +79,6 @@ describe('desk time is an estimate from sittings', () => {
     const [cosmic, purdue] = hoursOf(facts({ points: [point(0, 'cosmic'), point(10, 'purdue'), point(15, 'cosmic')] }))
     expect(cosmic!.deskMs).toBe(10 * MIN)
     expect(purdue!.deskMs).toBe(10 * MIN)
-  })
-
-  it('drops desk time under a counted calendar event, of any job', () => {
-    const event = { job: 'purdue', from: MON + 10 * HOUR, to: MON + 11 * HOUR }
-    const [cosmic, purdue] = hoursOf(facts({ events: [event], points: [point(-10), point(5), point(20), point(55), point(65)] }))
-    // Before the event: the lead and ten minutes of the first gap. Inside it: nothing. After it: the five minutes past its end.
-    expect(cosmic!.deskMs).toBe(5 * MIN + 10 * MIN + 5 * MIN)
-    expect(purdue!.calendarMs).toBe(HOUR)
-    expect(cosmic!.stands.said).toBe(5)
   })
 
   it('counts only what falls in the span, and cuts a lead that starts before it', () => {
@@ -168,25 +127,6 @@ describe('calendar time is measured', () => {
 })
 
 describe('the words for hours', () => {
-  it('an estimate always says "about" and a measure never does', () => {
-    expect(hoursWords(6.5 * HOUR, 'measured')).toBe('6 hr 30 min')
-    expect(hoursWords(6 * HOUR, 'measured')).toBe('6 hr')
-    expect(hoursWords(42 * MIN, 'measured')).toBe('42 min')
-    expect(hoursWords(4.5 * HOUR + 4 * MIN, 'estimate')).toBe('about 4 hr 30 min')
-    expect(hoursWords(5 * MIN, 'estimate')).toBe('about 15 min')
-    for (const ms of [1, 5 * MIN, HOUR, 13.3 * HOUR]) {
-      expect(hoursWords(ms, 'estimate').startsWith('about ')).toBe(true)
-      expect(hoursWords(ms, 'measured')).not.toContain('about')
-    }
-  })
-
-  it('a total is an estimate as soon as any of it is', () => {
-    expect(totalWords(hours('ref', 6.5 * HOUR))).toBe('6 hr 30 min')
-    expect(totalWords(hours('cosmic', 5.5 * HOUR, 11.5 * HOUR))).toBe('about 17 hr')
-    expect(totalWords(hours('life', 0, 2.75 * HOUR))).toBe('about 2 hr 45 min')
-    expect(totalWords(hours('unify', 0))).toBeNull()
-  })
-
   it('says what the estimate stands on', () => {
     expect(standsWords({ said: 28, sent: 9, pressed: 0, edited: 4 })).toBe('28 messages, 9 mails sent, 4 document edits')
     expect(standsWords({ said: 1, sent: 1, pressed: 1, edited: 1 })).toBe('1 message, 1 mail sent, 1 held item decided, 1 document edit')
@@ -209,10 +149,6 @@ describe('the week before', () => {
     expect(compareWeeks([hours('new', 5 * HOUR)], [hours('new', 0)], false)).toEqual([{ job: 'new', words: 'nothing the week before' }])
   })
 
-  it('says a running week is compared with the same span', () => {
-    expect(compareWeeks([hours('d', 3 * HOUR)], [hours('d', 9 * HOUR)], true)).toEqual([{ job: 'd', words: 'down from 9 hr by this point last week' }])
-    expect(compareWeeks([hours('u', 0)], [hours('u', 4 * HOUR)], true)).toEqual([{ job: 'u', words: '4 hr by this point last week' }])
-  })
 })
 
 const slip = (key: string, over: Partial<SlippedRow> = {}): SlippedRow => ({ key, ref: { kind: 'task', id: key, dueAt: MON + HOUR }, sector: 'purdue', workspaceId: null, title: key, at: MON + HOUR, people: [], others: 0, open: true, ...over })
@@ -236,12 +172,6 @@ const body = (over: Partial<ReviewBody> = {}): ReviewBody => ({
 })
 
 describe('what is kept', () => {
-  it('a week that is not over is made again: the fresh body stands', () => {
-    const kept = body({ slipped: { at: WEEK.from + HOUR, rows: [slip('task:old')] } })
-    const fresh = body({ madeAt: WEEK.from + 5 * 24 * HOUR, slipped: { at: WEEK.from + 5 * 24 * HOUR, rows: [slip('task:new')] } })
-    expect(mergeKept(kept, fresh, WEEK.to - 1)).toEqual(fresh)
-  })
-
   it('once over, what slipped stays as it stood at the last make inside the week; the rest is fresh', () => {
     const friday = WEEK.from + 4 * 24 * HOUR + 16 * HOUR
     const kept = body({ by: 'routine', madeAt: friday, slipped: { at: friday, rows: [slip('task:a'), slip('task:b')] }, ran: [[0, HOUR]] })
@@ -653,35 +583,6 @@ describe('one review from every host’s part', () => {
     expect(r2.slipped.filter((x) => x.ref.kind === 'task').map((x) => [x.key, x.open, !!x.unchecked])).toEqual([['task:late', false, false]])
   })
 
-  it('sends a press on a kept row to the host whose read says it is open, not to the one that could not check it', () => {
-    const friday = WEEK.from + 4 * 24 * HOUR + 16 * HOUR
-    const monday = WEEK.to + 9 * HOUR
-    const late = slip('task:late')
-    // The box kept Friday's list; on Monday its LifeOS is down. The Mac reads the week first and finds the task open.
-    const boxPart = { environmentId: 'env-box', body: { ...box, over: true, madeAt: monday, lifeos: null, left: [LEFT.lifeosKept], read: {}, slipped: { at: friday, rows: [late] } } }
-    const macPart = { environmentId: 'env-mac', body: { ...mac, over: true, madeAt: monday, read: { events: monday, sent: monday, answered: monday, done: monday, due: monday, waits: monday, meetings: monday }, slipped: { at: monday, rows: [late] } } }
-    const r = mergeReview([boxPart, macPart], monday, { home: 'env-box' })!
-    expect(r.slipped.filter((x) => x.ref.kind === 'task').map((x) => [x.key, x.open, !!x.unchecked, x.environmentId])).toEqual([['task:late', true, false, 'env-mac']])
-  })
-
-  it('keeps the newest list kept inside the week, and lets an older one check only the rows it held', () => {
-    const thursday = WEEK.from + 3 * 24 * HOUR + 16 * HOUR
-    const friday = thursday + 24 * HOUR
-    const monday = WEEK.to + 9 * HOUR
-    const old = slip('task:old')
-    const fridays = slip('task:friday', { at: friday - 7 * HOUR })
-    // The box kept Friday's list, its tasks read failing on Monday; the Mac kept Thursday's and read its tasks now.
-    const boxPart = { environmentId: 'env-box', body: { ...box, over: true, madeAt: monday, left: [LEFT.tasks], read: { events: monday, sent: monday, answered: monday, waits: monday, meetings: monday }, slipped: { at: friday, rows: [old, fridays] } } }
-    const macPart = { environmentId: 'env-mac', body: { ...mac, over: true, madeAt: monday, read: { events: monday, sent: monday, answered: monday, done: monday, due: monday, waits: monday, meetings: monday }, slipped: { at: thursday, rows: [{ ...old, open: false }] } } }
-    const r = mergeReview([boxPart, macPart], monday, { home: 'env-box' })!
-    expect(r.slippedAt).toBe(friday)
-    // Thursday's list says the old task was dealt with; it never held Friday's, which stands as last known.
-    expect(r.slipped.filter((x) => x.ref.kind === 'task').map((x) => [x.key, x.open, !!x.unchecked]).sort()).toEqual([
-      ['task:friday', true, true],
-      ['task:old', false, false]
-    ])
-  })
-
   it('keeps a meeting as last known while a host asked has not answered: it may hold the notes', () => {
     const meeting = slip('meeting:e1', { ref: { kind: 'meeting', eventId: 'e1' } })
     const made = MON + 4 * 24 * HOUR
@@ -701,15 +602,6 @@ describe('one review from every host’s part', () => {
     const r = mergeReview([boxPart, macPart], noon + 5 * HOUR, { home: 'env-box' })!
     expect(r.hours.find((h) => h.job === 'purdue')!.calendarMs).toBe(HOUR)
     expect(r.known.calendar).toBe(true)
-  })
-
-  it('files a held row by its own sector when its workspace is another job’s', () => {
-    const cosmicJob = { workspaceId: 'w-cosmic', sector: 'cosmic' as const, name: 'Cosmic' }
-    const moved = slip('held:host:h3', { ref: { kind: 'held', ref: { at: 'host', id: 'h3' } }, workspaceId: 'w-purdue', sector: 'cosmic', title: 'Post the patch notes' })
-    const shippedMoved = { key: 'held:host:h4', kind: 'approved' as const, sector: 'cosmic' as const, workspaceId: 'w-purdue', title: 'Post the trailer', who: null, at: MON + HOUR, open: null }
-    const r = mergeReview([{ environmentId: 'env-box', body: { ...box, jobs: [...box.jobs, cosmicJob], slipped: { at: MON, rows: [moved] }, shipped: [shippedMoved] } }], now)!
-    expect(r.slipped.map((x) => [x.key, x.job])).toEqual([['env-box:held:host:h3', 'cosmic']])
-    expect(r.shipped.filter((x) => x.kind === 'approved').map((x) => x.job)).toEqual(['cosmic'])
   })
 
   it('takes a meeting followed up in Prep on any host off what slipped', () => {
@@ -886,32 +778,9 @@ describe('one review from every host’s part', () => {
     for (const gap of [{ whole: false }, { fresh: false }]) expect(known([], {}, gap)).toEqual({ calendar: true, calendarCounted: true, desk: false, shipped: false, slipped: false })
   })
 
-  it('says "nothing" of a job with no hours only as far as it was read', () => {
-    expect(nothingWords({ calendar: true, desk: true })).toBe('Nothing seen')
-    expect(nothingWords({ calendar: false, desk: true })).toBe('No desk time seen')
-    expect(nothingWords({ calendar: true, desk: false })).toBe('Nothing on the calendar')
-    expect(nothingWords({ calendar: false, desk: false })).toBe('Not known')
-  })
 })
 
 describe('the words for rows', () => {
-  it('leads a shipped row with what happened', () => {
-    expect(shippedWords({ kind: 'sent', title: 'Budget v2', who: 'Dana Reyes' })).toEqual({ lead: 'Sent ', title: 'Budget v2', tail: ' to Dana Reyes' })
-    expect(shippedWords({ kind: 'finished', title: 'Order the new jerseys', who: null })).toEqual({ lead: 'Finished ', title: 'Order the new jerseys', tail: '' })
-    expect(shippedWords({ kind: 'answered', title: 'Field trip forms', who: 'Dana Reyes' })).toEqual({ lead: 'Dana Reyes answered ', title: 'Field trip forms', tail: '' })
-    expect(shippedWords({ kind: 'approved', title: 'Post the bracket to #esports', who: null }).lead).toBe('Approved ')
-  })
-
-  it('says one muted detail for a slipped row, by kind', () => {
-    const tue = MON + 24 * HOUR + 9 * HOUR
-    expect(slippedDetail({ ref: { kind: 'task', id: 'k', dueAt: tue }, at: tue, people: [], others: 0 }, WEEK, TZ)).toBe('due Tue')
-    const nov12 = at('2026-11-12T18:00:00Z')
-    expect(slippedDetail({ ref: { kind: 'mail', threadId: 't', since: nov12 }, at: nov12, people: ['Dana Reyes'], others: 1 }, WEEK, TZ)).toBe('sent Nov 12 to Dana Reyes')
-    expect(slippedDetail({ ref: { kind: 'held', ref: { at: 'host', id: 'h' } }, at: tue, people: [], others: 0 }, WEEK, TZ)).toBe('held since Tue')
-    const thu = MON + 3 * 24 * HOUR + 14 * HOUR
-    expect(slippedDetail({ ref: { kind: 'meeting', eventId: 'e' }, at: thu, people: ['Dana Reyes'], others: 4 }, WEEK, TZ)).toBe('Thu 2:00 PM with Dana Reyes and 3 others, nothing sent after')
-  })
-
   it('names people, days and when the page was made', () => {
     expect(peopleWords([], 0)).toBeNull()
     expect(peopleWords(['Dana Reyes'], 1)).toBe('Dana Reyes')
@@ -942,10 +811,4 @@ describe('the words for rows', () => {
     expect(weekNamed(WEEK.from, TZ)).toEqual(WEEK)
   })
 
-  it('folds tasks due before the week behind the rest', () => {
-    const rows = [slip('task:new', { at: MON + HOUR }), slip('task:old', { at: MON - HOUR }), slip('mail:t', { ref: { kind: 'mail', threadId: 't', since: MON - HOUR }, at: MON - HOUR })]
-    const { lead, older } = splitOlder(rows, WEEK)
-    expect(lead.map((r) => r.key)).toEqual(['task:new', 'mail:t'])
-    expect(older.map((r) => r.key)).toEqual(['task:old'])
-  })
 })

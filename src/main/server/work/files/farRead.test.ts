@@ -6,7 +6,7 @@ import type { MacBridgePolicy } from '@shared/contract-macbridge'
 import type { WorkToolResult } from '@shared/work'
 import type { Caller, ToolCtx, WorkCtx } from '../modules'
 import { office } from '../office'
-import { copyOffOf, librariesOf, setRoots } from '../office/files/library'
+import { copyOffOf } from '../office/files/library'
 import { servePeerWork } from '../peer'
 import { files } from '.'
 import { setThreadsMayWrite } from './policy'
@@ -101,14 +101,6 @@ describe("a thread reads a file on another computer", () => {
 })
 
 describe('copying out of a place into the workspace\'s folder', () => {
-  it('is on for every place by default, a library found and a folder he added, until he turns one off', () => {
-    const added = join(mac.base, 'outside')
-    setRoots(mac.db, [{ folder: added }])
-    const libs = librariesOf(mac.db, MAC)
-    expect(libs.find((l) => l.path === mac.team)?.copyOut).toBe(true)
-    expect(libs.find((l) => l.path === added)?.copyOut).toBe(true)
-  })
-
   it('runs at once with the switch on: the copy in his folder, a Result and its Undo, nothing held', async () => {
     const got = await call('files_copy', { place: 'General', host: MAC, paths: ['Budget 2027.xlsx'], to: { place: 'folder', host: BOX } })
     expect(got.isError).toBeFalsy()

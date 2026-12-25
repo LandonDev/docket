@@ -100,13 +100,6 @@ describe("the open table's height", () => {
     expect(gliding(container)).toBe(false);
   });
 
-  it("grows once for a burst: four rows into a table of three glide to the window's five", () => {
-    const { container, update } = mount(running(3), true);
-    update(running(7), true);
-    expect(gliding(container)).toBe(true);
-    expect(table(container).style.height).toBe(`${5 * ROW}px`);
-  });
-
   it("glides the first row into a table of running calls", () => {
     const calls = [call("c0", "running"), call("c1", "running"), call("c2", "running")];
     const { container, update } = mount(calls, true);

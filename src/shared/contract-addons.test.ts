@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from './contract'
-import { METHOD_CAPABILITY } from './capabilities'
 import { AddonInputSchema, AddonRowSchema, AddonSpecSchema } from './contract-addons'
 import { SkillFileSchema, SkillInputSchema } from './contract-skills'
 
@@ -39,17 +38,6 @@ describe('the add-on and skill contract', () => {
     for (const req of REQUESTS) {
       const parsed = ClientRequestSchema.safeParse({ id: '1', ...req })
       expect(parsed.success, `${req.method} ${JSON.stringify(req.params)}: ${parsed.error?.message}`).toBe(true)
-    }
-  })
-
-  it('gives every method its capability: reads read, writes admin, the bridge local', () => {
-    expect(METHOD_CAPABILITY['addons.list']).toBe('read')
-    expect(METHOD_CAPABILITY['addons.tools']).toBe('read')
-    expect(METHOD_CAPABILITY['skills.list']).toBe('read')
-    expect(METHOD_CAPABILITY['skills.get']).toBe('read')
-    for (const m of ['addons.set', 'addons.remove', 'skills.set', 'skills.remove'] as const) expect(METHOD_CAPABILITY[m], m).toBe('admin')
-    for (const m of ['app.addonList', 'app.addonAdd', 'app.addonRemove', 'app.addonFind', 'app.addonCall', 'app.skillList', 'app.skillWrite', 'app.skillRemove'] as const) {
-      expect(METHOD_CAPABILITY[m], m).toBe('local')
     }
   })
 

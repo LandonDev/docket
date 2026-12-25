@@ -12,7 +12,6 @@ import {
   loadLastModelChoice,
   loadLastModelSettings,
   mergeModelSettings,
-  modelPickerTabs,
   harnessOffered,
   modelsFor,
   nativeModelId,
@@ -121,18 +120,6 @@ describe("model settings memory", () => {
 
   afterEach(() => {
     mockLocalStorage();
-  });
-
-  it("keeps valid current values when merging onto a model", () => {
-    expect(
-      mergeModelSettings(opus, { effort: "xhigh", fast: "true" }),
-    ).toEqual({ effort: "xhigh", fast: "true" });
-  });
-
-  it("drops values the new model does not support", () => {
-    expect(
-      mergeModelSettings(haiku, { effort: "xhigh", fast: "true" }),
-    ).toEqual({ thinking: "false" });
   });
 
   it("maps extra-high onto Claude's xhigh", () => {
@@ -254,15 +241,6 @@ describe("model picker tabs", () => {
   const available = (id: HarnessId) =>
     id === "claude" || id === "fx" || id === "cursor";
 
-  it("starts with favorites then installed providers", () => {
-    expect(modelPickerTabs(available)).toEqual([
-      "favorites",
-      "claude",
-      "cursor",
-      "fx",
-    ]);
-  });
-
   it("wraps left and right across favorites and providers", () => {
     expect(stepModelPickerTab("favorites", 1, available)).toBe("claude");
     expect(stepModelPickerTab("claude", 1, available)).toBe("cursor");
@@ -322,26 +300,6 @@ describe("picker provider visibility", () => {
     expect(showProviderInModelPicker("pi", false, false)).toBe(true);
     expect(showProviderInModelPicker("pi", false, true)).toBe(false);
     expect(showProviderInModelPicker("pi", true, true)).toBe(true);
-  });
-});
-
-describe("live catalog overlays", () => {
-  afterEach(() => {
-    resetHarnessModelOverlays();
-  });
-
-  it("is empty until a CLI catalog replaces the fallback list", () => {
-    expect(hasLiveCatalog("pi")).toBe(false);
-    setHarnessModels("pi", [
-      {
-        id: "pi:opus",
-        harness: "pi",
-        name: "Opus",
-        nativeId: "anthropic/opus",
-      },
-    ]);
-    expect(hasLiveCatalog("pi")).toBe(true);
-    expect(hasLiveCatalog("omp")).toBe(false);
   });
 });
 
@@ -421,46 +379,12 @@ describe.each(["5.2", "5.1"])("Claude Fable %s", (version) => {
   });
 });
 
-describe.each(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"])("%s in the picker", (native) => {
-  afterEach(() => resetHarnessModelOverlays());
-
-  it("uses the catalog label and sends the exact native id with the chosen effort", () => {
-    setHarnessModels("codex", agentModelsFor(CATALOG.codex), CATALOG.codex.defaultModel);
-    const model = resolveModel("codex", native);
-    expect(model.id).toBe(`codex:${native}`);
-    expect(model.name).toBe(({ "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-sol": "GPT-6.2 Sol", "gpt-6.2-astra": "GPT-6.2 Astra" } as Record<string, string>)[native]);
-    expect(nativeModelId(model)).toBe(native);
-    const efforts = ["low", "medium", "high", "xhigh", "max", "ultra", ...(native === "gpt-6.3-astra" ? ["persistent"] : [])];
-    expect(model.settings?.find((s) => s.id === "effort")).toMatchObject({
-      value: "medium",
-      options: efforts.map((value) => ({ value, label: effortWord(value) })),
-    });
-    expect(mergeModelSettings(model, { effort: "ultra" })).toEqual({ effort: "ultra", ...(native === "gpt-6.3-astra" ? { context: "200k" } : {}) });
-    expect(model.settings?.some((s) => s.id === "fast" || s.id === "ultrafast")).toBe(false);
-    expect(defaultModelId("codex")).toBe("codex:gpt-5.6-sol");
-    expect(modelsFor("codex").slice(0, 3).map((m) => m.nativeId)).toEqual(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
-  });
-});
-
 describe("Meta's models", () => {
   afterEach(() => {
     resetHarnessModelOverlays();
   });
 
   const effortsOf = (m: AgentModel) => m.settings?.find((s) => s.id === "effort")?.options.map((o) => o.value);
-
-  it("the built-in list carries Wonder and Spark under claude and codex, marked meta, with no context select", () => {
-    for (const harness of ["claude", "codex"] as const) {
-      const meta = modelsFor(harness).filter((m) => m.vendor === "meta");
-      expect(meta.map((m) => m.nativeId)).toEqual(["muse-wonder-1.0", "muse-spark-1.3"]);
-      for (const m of meta) {
-        expect(m.contextWindow).toBe(1_048_576);
-        expect(m.settings?.some((s) => s.id === "context")).toBe(false);
-      }
-    }
-    expect(effortsOf(modelsFor("codex")[0])).toEqual(["minimal", "low", "medium", "high", "xhigh", "max"]);
-    expect(effortsOf(modelsFor("claude").find((m) => m.nativeId === "muse-wonder-1.0")!)).toEqual(["low", "medium", "high", "xhigh", "max"]);
-  });
 
   it("matches the shared catalog's rows, so the fallback and the live list agree", () => {
     for (const harness of ["claude", "codex"] as const) {

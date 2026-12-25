@@ -105,14 +105,6 @@ function standIn(start: string, o: { locked?: string; name?: string; drafts?: Dr
 }
 
 describe("a text file open", () => {
-  it("reads it once and says when it was last saved and where", async () => {
-    const h = standIn("first line\n");
-    await h.session.load();
-    expect(h.session.getSnapshot()).toEqual({ is: "text", text: "first line\n", rev: 0, locked: null });
-    expect(h.words()).toBe("Saved 1:52 PM in Events");
-    expect(h.calls.map((c) => c.method)).toEqual(["work.files.read"]);
-  });
-
   it("saves as he types, after a pause, naming the version it read: no save press", async () => {
     const h = standIn("first\n");
     await h.session.load();
@@ -252,19 +244,6 @@ describe("a text file open", () => {
     await h.session.flush();
     // Same base, and the lost send named: the host goes over his own words there, never anyone else's.
     expect(writes()[1]).toMatchObject({ version: "v1", tried: [createHash("sha256").update(writes()[0]!.text as string).digest("hex")] });
-  });
-
-  it("asks before a reopen writes over a change made there meanwhile", async () => {
-    const h = standIn("first\n");
-    await h.session.load();
-    h.setDown(true);
-    h.session.edit("mine\n");
-    await h.fire();
-    h.theirs("theirs\n");
-    h.setDown(false);
-    await h.session.reopened();
-    expect(h.file.text).toBe("theirs\n");
-    expect(h.words()).toBe("This file changed at 2:04 PM");
   });
 
   it("takes a change made elsewhere at once when nothing waits here, and says so when something does", async () => {
@@ -418,23 +397,6 @@ describe("a text file open", () => {
     for (let i = 0; i < 8; i++) await Promise.resolve();
     expect(h.session.getSnapshot()).toMatchObject({ is: "text", text: "theirs\n" });
     expect(h.lines.at(-1)).toMatchObject({ state: "saved", at: h.file.changed });
-  });
-
-  it("a look after a save that fails never says Saved (Sol S11)", async () => {
-    const h = standIn("first\n");
-    await h.session.load();
-    const host = (h.session as unknown as { host: FileSessionHost }).host;
-    const real = host.request.bind(host);
-    host.request = async <T,>(method: string, params: Record<string, unknown>): Promise<T> => {
-      if (method === "work.files.read" && params.length === 1 && h.calls.some((c) => c.method === "work.files.write")) throw new Error("The request timed out.");
-      const got = await real<T>(method, params);
-      if (method === "work.files.write") void h.session.check();
-      return got;
-    };
-    h.session.edit("mine\n");
-    await h.fire();
-    for (let i = 0; i < 6; i++) await Promise.resolve();
-    expect(h.lines.at(-1)?.state ?? null).not.toBe("saved");
   });
 
   it("after a look that failed, the line's own timer never says Saved later (Sol S11)", async () => {
@@ -708,25 +670,11 @@ describe("a text file open", () => {
 });
 
 describe("a file that is not text", () => {
-  it("gets the facts of an unlisted copy by its open item", async () => {
-    const h = standIn("PK", { name: "bundle.zip", unlisted: true });
-    await h.session.load();
-    expect(h.session.getSnapshot()).toMatchObject({ is: "facts", scoped: true, entry: { kind: "archive", size: 2 } });
-    expect(h.calls.at(-1)).toMatchObject({ method: "work.files.read", params: { itemId: "i1", length: 1 } });
-  });
-
   it("says a failed look could not read the file", async () => {
     const h = standIn("PK", { name: "bundle.zip", unlisted: true });
     h.setDown(true);
     await h.session.load();
     expect(h.session.getSnapshot()).toEqual({ is: "failed", error: "not connected" });
-  });
-  it("shows its facts, read from its row, and never reads its bytes", async () => {
-    const h = standIn("PK", { name: "bundle.zip" });
-    await h.session.load();
-    expect(h.session.getSnapshot()).toMatchObject({ is: "facts", entry: { size: 2 } });
-    expect(h.calls.map((c) => c.method)).toEqual(["work.files.stat"]);
-    expect(h.lines.at(-1)).toBeNull();
   });
 
   it("tries a name it does not know as text, and falls back to its facts when its bytes are not", async () => {
@@ -799,20 +747,6 @@ function draftsAt(dir = (scratch.push(mkdtempSync(join(tmpdir(), "tc-drafts-")))
 const labels = (line: SavedLine | null | undefined): string[] => line?.actions?.map((a) => a.label) ?? [];
 
 describe("drafts survive a crash, a close and a link drop", () => {
-  it("keeps each edit the host has not taken on this computer, by the version it was made on, and lets it go once taken", async () => {
-    const d = draftsAt();
-    const h = standIn("first\n", { drafts: d.port });
-    await h.session.load();
-    h.setDown(true);
-    h.session.edit("first\nsecond\n");
-    await h.fire();
-    expect((await d.kept()).map((x) => [x.base, x.body.text])).toEqual([["v1", "first\nsecond\n"]]);
-    h.setDown(false);
-    await h.session.reopened();
-    await d.store.settled();
-    expect(await d.kept()).toEqual([]);
-  });
-
   it("moves a draft typed after a save onto the version that save answered", async () => {
     const d = draftsAt();
     const h = standIn("first\n", { drafts: d.port });

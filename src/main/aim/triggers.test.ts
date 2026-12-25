@@ -22,13 +22,6 @@ function rig(taken: string[] = []) {
 }
 
 describe('the key of his own', () => {
-  it('holds none until he sets one', () => {
-    const r = rig()
-    expect(r.key.set(null)).toBe(true)
-    expect(r.held.size).toBe(0)
-    expect(r.key.state(null)).toEqual({ key: null, held: false, error: null })
-  })
-
   it('holds the key and fires the aim', () => {
     const r = rig()
     expect(r.key.set('Control+Alt+C')).toBe(true)

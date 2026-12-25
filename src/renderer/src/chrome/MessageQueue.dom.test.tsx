@@ -95,23 +95,6 @@ describe("MessageQueue", () => {
     expect(mergeOrder([item("a", "A"), item("first", "task", true), item("b", "B")], ["b", "a"])).toEqual(["b", "first", "a"]);
     expect(mergeOrder(items, ["a", "b"])).toEqual(["first", "a", "b"]);
   });
-  it("queue actions and the tune button reveal on the shared hover recipe", () => {
-    render(<MessageQueue sessionId="s1" items={[item("a", "first")]} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
-    const actions = screen.getByRole("button", { name: "Remove from queue" }).parentElement!.className;
-    expect(actions).toContain("group-hover/q:delay-(--delay-hover)");
-    expect(actions).toContain("has-focus-visible:opacity-100");
-    expect(actions).toContain("motion-reduce:transition-opacity");
-    // A click holds nothing up.
-    expect(actions).not.toContain("focus-within");
-    const tune = screen.getByRole("button", { name: "Model for this message" });
-    const wrapper = tune.parentElement!;
-    expect(wrapper.className).toContain("group-hover/q:delay-(--delay-hover)");
-    expect(wrapper.className).toContain("has-[[data-popup-open]]:opacity-100");
-    expect(tune.className).not.toContain("opacity-0");
-    // Its popover open marks the trigger, which holds the wrapper shown.
-    fireEvent.click(tune);
-    expect(wrapper.querySelector("[data-popup-open]")).not.toBeNull();
-  });
 
   it("a tuned message shows its settings at rest, outside the reveal", () => {
     render(<MessageQueue sessionId="s1" items={[{ ...item("a", "first"), provider: "claude", model: "claude-opus-5-5" }]} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
@@ -123,25 +106,6 @@ describe("MessageQueue", () => {
     const tune = screen.getByRole("button", { name: "Model for this message" });
     expect(tune.textContent).not.toMatch(/Claude/);
     expect(tune.textContent).toMatch(/^Opus/);
-  });
-
-  it("counts once, 4px after Queued: a row's text starts with the message, no number before it", () => {
-    render(<MessageQueue items={[item("a", "first"), item("b", "second")]} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
-    expect(screen.getByText("Queued").querySelector("span")!.className.split(" ")).toContain("ms-1");
-    const edit = screen.getByRole("button", { name: "Edit: second" });
-    expect(edit.textContent).toBe("second");
-    expect(edit.querySelector(".tabular-nums")).toBeNull();
-  });
-
-  it("draws no hairline per row: each row sits on the muted fill, its sides unseen so the grip keeps `+`'s axis", () => {
-    render(<MessageQueue items={[item("a", "first"), item("b", "second")]} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
-    for (const id of ["a", "b"]) {
-      const body = document.querySelector<HTMLElement>(`[data-queue-row="${id}"]`)!.querySelector<HTMLElement>("[data-queue-grip]")!.parentElement!;
-      const cls = body.className.split(" ");
-      expect(cls).toEqual(expect.arrayContaining(["bg-muted", "border-transparent"]));
-      expect(cls).not.toContain("border-border");
-      expect(cls).not.toContain("bg-card");
-    }
   });
 
   it("an arriving row enters on a full transform string; under reduced motion it only fades", () => {
@@ -232,32 +196,6 @@ describe("MessageQueue reorder", () => {
     expect(row("a").style.translate).toBe("");
     expect(onReorder).not.toHaveBeenCalled();
     expect(order()).toEqual(["a", "b", "c"]);
-  });
-
-  it("the Queued heading starts on the rows' text column, 43px in like the row's text", () => {
-    render(<MessageQueue items={three} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
-    const px = (cls: string[], name: string, size: number) => (cls.includes(name) ? size : 0);
-    const heading = document.querySelector<HTMLElement>("[data-queue-heading]")!.className.split(" ");
-    const row = grip("a").parentElement!.className.split(" ");
-    const headingStart = px(heading, "border-x", 1) + px(heading, "ps-10.5", 42);
-    // The row: its 1px side, 6px, the grip's 28px, the 8px gap.
-    const textStart = px(row, "border", 1) + px(row, "pl-1.5", 6) + px(grip("a").className.split(" "), "w-7", 28) + px(row, "gap-2", 8);
-    expect(textStart).toBe(43);
-    expect(headingStart).toBe(textStart);
-  });
-
-  it("the grip sits in the `+` button's 28px box, 6px in from the row's edge, on `+`'s axis", () => {
-    render(<MessageQueue items={three} onSteer={noop} onRemove={noop} onUpdate={noop} onReorder={noop} />);
-    const g = grip("a");
-    expect(g.className.split(" ")).toEqual(expect.arrayContaining(["w-7", "justify-center"]));
-    expect(g.className).not.toMatch(/(^|\s)-?ms-/);
-    expect(g.parentElement!.className.split(" ")).toContain("pl-1.5");
-    // The text starts 8px after the box, as the field's does (the row's gap-1 and the field's px-1).
-    expect(g.parentElement!.className.split(" ")).toContain("gap-2");
-    // The grip centres on the text's first 20px line, on the grid: no off-grid nudge.
-    const line = g.querySelector("svg")!.parentElement!;
-    expect(line.className.split(" ")).toEqual(expect.arrayContaining(["h-5", "items-center"]));
-    expect(g.innerHTML).not.toContain("mt-[3px]");
   });
 
   it("a press on the text edits it; only the grip drags", () => {

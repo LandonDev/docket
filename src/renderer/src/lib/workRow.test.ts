@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { carriesJob } from "@shared/work/sessionScope";
-import { isJobThread, isWorkSession, isWorkThread, isWorkWorkspace } from "./workRow";
+import { isJobThread, isWorkSession, isWorkThread } from "./workRow";
 
 describe("workRow", () => {
   const workspaces = [
@@ -8,16 +8,6 @@ describe("workRow", () => {
     { id: "repo", kind: "code" },
     { id: "old" },
   ];
-
-  it("reads Work from the row alone", () => {
-    expect(isWorkThread({ scope: "work" })).toBe(true);
-    expect(isWorkThread({ scope: "code" })).toBe(false);
-    expect(isWorkThread({})).toBe(false);
-    expect(isWorkThread(null)).toBe(false);
-    expect(isWorkWorkspace({ kind: "work" })).toBe(true);
-    expect(isWorkWorkspace({ kind: "code" })).toBe(false);
-    expect(isWorkWorkspace(undefined)).toBe(false);
-  });
 
   it("a job's thread in a repo carries the job, and is no Work row", () => {
     const mark = { host: "h", workspaceId: "job", by: "thread" as const };

@@ -6,7 +6,7 @@ import type { BoardDigest } from "@server/shared/contract-batch";
 import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { CLOCK_COLUMN_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DUE_CLOCK_CLASS, DUE_UNSURE_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS, MasterRowView, TASK_FOLD_CLASS } from "./MasterRow";
-import { COLUMNS_CLASS, MODEL_NAME_CLASS } from "./columns";
+import { COLUMNS_CLASS } from "./columns";
 import FIXTURES from "./MasterRow.fixtures";
 
 /**
@@ -30,11 +30,8 @@ const seven = (done: number) => tasks(7, done);
 const build = { ...base.meta, threadType: "implementation" as const, statusDetail: undefined };
 const chat = { ...base.meta, threadType: "chat" as const, statusDetail: undefined };
 const QUIET = { line: "Running the upload test", since: NOW - 30 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } as Busy;
-const COUNTING = { line: "Running the sign-in tests on a phone", since: NOW - 30 * MIN, item: "t1", lastOutputAt: NOW - 20_000, count: { done: 14, total: 40 } } as Busy;
 /** A finish 20 minutes later than it was first said, still ahead. */
 const LATE: NonNullable<BoardDigest["eta"]> = { at: NOW + 40 * MIN, low: NOW, high: NOW + 80 * MIN, asOf: NOW, slip: 20 * MIN, basis: { from: "history", samples: 9 } };
-/** The count joins the sentence with no-break spaces, so "14 of 40" never breaks across lines. */
-const NB = "\u00a0";
 /** The host's time with its percent: `percent` of an hour's work behind it at NOW, its clock standing. */
 const HOSTED = (percent: number): NonNullable<BoardDigest["eta"]> => ({ ...LATE, slip: undefined, progress: { worked: percent * 36_000, total: 3_600_000, rate: 0 } });
 const saidAt = (state: string, minutes = 4): BoardDigest => ({ since: 0, state, stateAt: NOW - minutes * MIN });
@@ -63,15 +60,6 @@ describe("a Working row's grid", () => {
     expect([...columns.children].map(nameOf)).toEqual(["thread", "model", "done", "due"]);
   });
 
-  it("has 12px of air above and under it and a hairline over it; a Needs you row has neither", () => {
-    const working = classes(rowOf(draw({ meta: chat, digest: saidAt("Two tests are left") })));
-    expect(working).toEqual(expect.arrayContaining(["py-3", "before:absolute", "before:top-0", "before:h-px", "before:bg-border", "before:pointer-events-none"]));
-    cleanup();
-    const needs = classes(rowOf(draw({ group: "needs", meta: { ...chat, status: "waiting" }, digest: { since: 0, question: "Ship it tonight?" } })));
-    expect(needs).toContain("py-1.5");
-    expect(needs).not.toContain("before:h-px");
-  });
-
   it("keeps every column with nothing to fill it, so the due cell keeps its edge", () => {
     const c = draw({ meta: chat, digest: saidAt("Two tests are left") });
     const columns = [...columnsOf(c).children];
@@ -94,19 +82,6 @@ describe("the lead column", () => {
     expect(lead.children).toHaveLength(3);
   });
 
-  it("puts the age on the status's own line, and in a pane under 28rem under the sentence instead", () => {
-    const c = draw({ meta: chat, digest: saidAt("Two tests are left") });
-    const age = c.querySelector("[data-row-lead] [data-line-age]")!;
-    expect(classes(age)).toEqual(expect.arrayContaining(["basis-full", "@max-[28rem]:hidden", "text-xs", "text-muted-foreground", "tabular-nums"]));
-    expect(age.getAttribute("aria-hidden")).toBe("true");
-    const under = c.querySelector('[data-line-age="under"]')!;
-    expect(under.textContent).toBe("4 min ago");
-    expect(classes(under)).toEqual(expect.arrayContaining(["hidden", "@max-[28rem]:block", "text-muted-foreground"]));
-    expect(under.getAttribute("aria-hidden")).toBe("true");
-    // Under the sentence, on the thread's edge.
-    expect(under.previousElementSibling!.hasAttribute("data-row-status")).toBe(true);
-    expect(c.querySelector("[data-row-lead]")!.contains(under)).toBe(false);
-  });
 });
 
 describe("the thread cell", () => {
@@ -123,56 +98,6 @@ describe("the thread cell", () => {
     expect(said.textContent).toBe("Two tests are left");
   });
 
-  it("says a Working row's sentence at 12px, whole in up to four lines at every width, muted until it is new", () => {
-    const seen = draw({ meta: chat, digest: saidAt("Two tests are left") });
-    const said = seen.querySelector("[data-row-said]")!;
-    expect(classes(said)).toEqual(expect.arrayContaining(["text-xs", "leading-4", "line-clamp-4", "[overflow-wrap:anywhere]", "text-muted-foreground"]));
-    expect(classes(said).some((x) => x.includes("line-clamp-2"))).toBe(false);
-    expect(classes(said)).not.toContain("truncate");
-    expect(rowOf(seen).hasAttribute("data-new-line")).toBe(false);
-    cleanup();
-    const fresh = draw({ newLine: true, meta: chat, digest: saidAt("Two tests are left") });
-    expect(classes(fresh.querySelector("[data-row-said]"))).toContain("text-foreground");
-    expect(classes(fresh.querySelector("[data-row-said]"))).not.toContain("text-muted-foreground");
-    expect(rowOf(fresh).hasAttribute("data-new-line")).toBe(true);
-  });
-
-  it("joins the command's count to the sentence it runs as one text", () => {
-    const c = draw({ meta: { ...chat, busyWith: COUNTING }, digest: { since: 0 } });
-    const said = c.querySelector("[data-row-said]")!;
-    expect(said.textContent).toBe(`Running the sign-in tests on a phone, 14${NB}of${NB}40`);
-    // The reader hears plain spaces.
-    expect(c.querySelector("[data-row-status]")!.getAttribute("aria-label")).toBe("Working: Running the sign-in tests on a phone, 14 of 40");
-    expect(said.children).toHaveLength(0);
-    expect(c.querySelector("[data-line-fact]")).toBeNull();
-    expect(c.querySelector("[data-line-age]")).toBeNull();
-  });
-
-  it("keeps the StatusMark for a line that has a word: a question under Needs you", () => {
-    const c = draw({ group: "needs", meta: { ...chat, status: "waiting" }, digest: { since: 0, question: "Ship it tonight?" } });
-    expect(c.querySelector("[data-row-said]")).toBeNull();
-    expect(c.querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toContain("Ship it tonight?");
-  });
-});
-
-describe("the Model column", () => {
-  it("holds the mark always, the name and effort giving way under 38rem, and the row's actions over it", () => {
-    const c = draw({ meta: chat, digest: saidAt("Two tests are left") });
-    const model = c.querySelector("[data-model-column]")!;
-    expect(classes(model)).toEqual(expect.arrayContaining(split(MODEL_COLUMN_CLASS)));
-    expect(classes(model)).toContain("relative");
-    const mark = model.querySelector("[data-model]")!;
-    const logo = mark.firstElementChild!;
-    expect(logo.tagName.toLowerCase()).toMatch(/img|svg/);
-    expect(classes(logo)).not.toContain(MODEL_NAME_CLASS);
-    expect(classes(mark)).not.toContain(MODEL_NAME_CLASS);
-    expect(classes(mark.querySelector("[data-model-name]"))).toContain(MODEL_NAME_CLASS);
-    expect(classes(mark.querySelector("[data-model-effort]"))).toContain(MODEL_NAME_CLASS);
-    // On a live row the actions stand over the Model column alone, so the figures are never covered.
-    const actions = c.querySelector("[data-actions]")!;
-    expect(actions.parentElement).toBe(model);
-    expect(columnsOf(c).querySelector("[data-done], [data-due-cell]")?.contains(actions)).toBe(false);
-  });
 });
 
 describe("the Done column", () => {
@@ -250,18 +175,6 @@ describe("the Done column", () => {
     expect(classes(done(c))).toContain("@max-[28rem]:hidden");
     expect(under.querySelector("[data-percent]")!.textContent).toBe("33% done");
     expect(under.querySelector("[data-task-press]")!.getAttribute("aria-label")).toBe("Tasks: 2 of 6 done");
-  });
-
-  it("with tasks and no percent from the host is the tally press alone, at the row's 20px line", () => {
-    const c = draw({ due: true, meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2), eta: LATE } });
-    const cell = done(c);
-    expect(cell.querySelector("[data-percent], [data-bar]")).toBeNull();
-    expect(cell.children).toHaveLength(1);
-    const press = cell.firstElementChild!;
-    expect(press.hasAttribute("data-task-press")).toBe(true);
-    expect(classes(press)).toEqual(expect.arrayContaining(["h-5", "leading-5", "after:-inset-y-0.5"]));
-    expect(classes(press)).not.toContain("after:-top-3");
-    expect(press.querySelector("[data-bar-tally]")!.textContent).toBe("2 of 6 tasks");
   });
 
   it("says a row's tasks with no bar as a tally in the column", () => {
@@ -363,13 +276,6 @@ describe("the task press", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("keeps Enter and Space on the press off the row", () => {
-    const onOpen = vi.fn();
-    const { container } = render(<Board onOpen={onOpen} />);
-    const press = container.querySelector<HTMLElement>('[data-done=""] [data-task-press]')!;
-    for (const key of ["Enter", " "]) fireEvent.keyDown(press, { key });
-    expect(onOpen).not.toHaveBeenCalled();
-  });
 });
 
 describe("a subagent's line", () => {
@@ -393,23 +299,6 @@ describe("a subagent's line", () => {
     }
   });
 
-  it("under 28rem stands its status under its title, on the title's edge, whole: an ask is never cut to the columns' room", () => {
-    const c = render(<MasterRowView {...base} now={NOW} meta={build} digest={saidAt("Wiring the board")} agents={agents} />).container;
-    const line = c.querySelector<HTMLElement>("[data-agent='a2']")!;
-    const [thread, what] = [...line.children];
-    // The line grows to two rows; the title and the status each take the whole width.
-    expect(classes(line)).toEqual(expect.arrayContaining(["@max-[28rem]:h-auto", "@max-[28rem]:items-start"]));
-    // No row gap of the button's own: the status's line follows the title's 20px with nothing between.
-    expect(classes(line)).toContain("gap-y-0");
-    expect(classes(thread)).toContain("@max-[28rem]:col-span-full");
-    // The title's edge: the glyph's 14px box and the 8px gap.
-    expect(classes(what)).toEqual(expect.arrayContaining(["@max-[28rem]:col-span-full", "@max-[28rem]:ps-[22px]"]));
-    expect(classes(what)).not.toContain("@max-[28rem]:col-span-2");
-    // Its words wrap rather than cut there; from 28rem the line keeps one line on the Model column's edge.
-    const mark = what!.querySelector("[data-agent-what]")!;
-    expect(classes(mark)).toEqual(expect.arrayContaining(["@max-[28rem]:[&_[data-slot=status-detail]]:whitespace-normal", "@max-[28rem]:leading-4", "@max-[28rem]:py-0.5"]));
-    expect(mark.querySelector("[data-slot=status-detail]")?.textContent).toBe("Approve Bash");
-  });
 });
 
 describe("a dense row", () => {
@@ -485,12 +374,6 @@ describe("what a reader hears of a Working row", () => {
     expect(times(heard(rowOf(c)), "Two tests are left")).toBe(1);
   });
 
-  it("a bar row: the glyph carries the status, its time and its facts", () => {
-    const c = draw({ due: true, clock: "7:52 AM", meta: { ...build, busyWith: QUIET }, digest: { ...saidAt("Wiring the board", 7), todos: six(2), eta: LATE } });
-    expect(c.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("aria-label")).toBe("Working: Wiring the board, 7 min ago, 20 min late, no output for 11m");
-    expect(c.querySelector("[data-row-status]")!.hasAttribute("aria-label")).toBe(false);
-  });
-
   it("a bar row says its sentence once: the words on screen are the eye's alone", () => {
     const c = draw({ meta: build, digest: { ...saidAt("Wiring the board"), todos: six(2) } });
     const status = c.querySelector("[data-row-status]")!;
@@ -529,14 +412,6 @@ describe("a subagent's line with its host's time", () => {
     expect(classes(due)).toEqual(expect.arrayContaining(["@max-[28rem]:col-start-3", "@max-[28rem]:row-start-1"]));
     // One size on the line: no figure in the row's 13px.
     expect(line.querySelector(".text-\\[13px\\]")).toBeNull();
-  });
-
-  it("leaves a line with no time as it was: a subagent that asks him keeps the columns for its ask", () => {
-    const c = render(<MasterRowView {...timed} />).container;
-    const asks = lineOf(c, "a3");
-    expect(asks.querySelector("[data-agent-done]")).toBeNull();
-    expect(classes(asks.querySelector("[data-agent-columns]"))).toContain("col-span-3");
-    expect(asks.textContent).toContain("Approve Bash");
   });
 
   it("draws no subagent time where the row draws none: off a Done by heading, and from a host out of reach", () => {

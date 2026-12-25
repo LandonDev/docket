@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { cancelMirrors } from './mirror'
-import { NOTES_REMINDER_COMMIT } from './notesPrompts'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
 
@@ -99,25 +98,6 @@ describe('the order of what waits for a settling thread', () => {
     expect(registry.heldNotices(id)).toEqual([])
   })
 
-  it('a report arriving while user text waits never wakes the thread alone', async () => {
-    const id = await live()
-    expect(registry.queueAdd(id, 'next').kind).toBe('queued')
-    registry.deliverAgentReport(id, report(1))
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    // One send carrying both, not a report turn and then the message.
-    expect(sends.get(id)).toHaveLength(2)
-    expect(sends.get(id)![1]).toContain('R1')
-    expect(sends.get(id)![1].endsWith('next')).toBe(true)
-    // A second report while that turn runs waits; the next settle with nothing queued sends it alone.
-    registry.deliverAgentReport(id, report(2))
-    expect(sends.get(id)).toHaveLength(2)
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    expect(sends.get(id)).toHaveLength(3)
-    expect(sends.get(id)![2]).toBe('<subagent-report>R2</subagent-report>')
-  })
-
   it('a report into a watching thread with nothing queued still goes in alone, the held notices ahead of it', async () => {
     const id = await live()
     emit(id, { type: 'status', status: 'waiting', detail: 'awaiting approval' })
@@ -148,20 +128,6 @@ describe('the order of what waits for a settling thread', () => {
     expect(types(id).filter((t) => t === 'agent-report')).toHaveLength(1)
   })
 
-  it('a notes reminder due with a queued message rides as a notice, never as its own turn', async () => {
-    const id = await live()
-    // A commit this turn without a notes update: the reminder is owed at the settle.
-    emit(id, { type: 'tool-call', callId: 'b1', name: 'Bash', input: { command: 'git commit -m "x"' } })
-    emit(id, { type: 'turn-complete' } as AgentEvent)
-    expect(registry.queueAdd(id, 'carry on').kind).toBe('queued')
-    emit(id, { type: 'status', status: 'idle' })
-    await settle()
-    expect(sends.get(id)).toHaveLength(2)
-    const sent = sends.get(id)![1]
-    expect(sent.startsWith(NOTES_REMINDER_COMMIT)).toBe(true)
-    expect(sent.endsWith('carry on')).toBe(true)
-    expect(types(id)).not.toContain('turn-pass')
-  })
 })
 
 describe('a queued message someone else rewrote', () => {

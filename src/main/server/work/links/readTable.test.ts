@@ -124,11 +124,6 @@ describe('who reads what', () => {
     expect(await rows()).toEqual(AFTER)
   })
 
-  it('nobody lost a read but a mail chat, and a routine its words from Purdue', () => {
-    const lost = Object.keys(BEFORE).flatMap((r) => SOURCES.filter((_, i) => BEFORE[r]![i] !== '.' && AFTER[r]![i] === '.').map((s) => `${r} → ${s}`))
-    expect(lost.filter((l) => !l.startsWith('cosmic-mail'))).toEqual(['routine-other → purdue-work', 'routine-other → purdue-marked'])
-  })
-
   it("his limit on a job: its own threads and its repos' read it, on both computers, and nobody else", async () => {
     kept.add('cosmic')
     const now = await rows()

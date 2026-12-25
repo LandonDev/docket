@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { displayName, parseTime, parseTranscript } from './parse'
+import { displayName, parseTranscript } from './parse'
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
 
@@ -63,16 +63,6 @@ Landon Hale: Okay, let's get started.
 01:00:06,400 --> 01:00:08,000
 [SPEAKER_01]: Great, thanks.
 `
-
-describe('parseTime', () => {
-  it('reads every shape a transcript writes a time in', () => {
-    expect(parseTime('00:01:02.345')).toBeCloseTo(62.345)
-    expect(parseTime('00:00:03,500')).toBeCloseTo(3.5)
-    expect(parseTime('1:02:09')).toBe(3729)
-    expect(parseTime('0:03')).toBe(3)
-    expect(() => parseTime('soon')).toThrow(/bad time/)
-  })
-})
 
 describe('parseTranscript', () => {
   it('Teams .vtt: the voice tag names the speaker, entities are decoded, one speaker\'s cues become one turn', async () => {

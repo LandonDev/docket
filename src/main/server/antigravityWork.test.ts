@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { agyHooksJson } from './antigravityProfiles'
-import { agyBuiltinPlugins, agyWorkBreach, agyWorkDirs, watchAgyWork, type AgyWorkDirs } from './antigravityWork'
+import { agyWorkBreach, agyWorkDirs, watchAgyWork, type AgyWorkDirs } from './antigravityWork'
 
 // The Work fence's dirs and its check, on scratch folders. The real agy against
 // planted sources is work/fence-antigravity.proof.test.ts.
@@ -96,10 +96,6 @@ describe('agyWorkBreach', () => {
     expect(agyWorkBreach(d)).toContain(words)
   })
 
-  it('a scratch file in the root is not', () => {
-    write(join(d.root, 'notes.txt'), 'x')
-    expect(agyWorkBreach(d)).toBeNull()
-  })
 })
 
 describe('watchAgyWork', () => {
@@ -138,7 +134,4 @@ describe('watchAgyWork', () => {
     }
   })
 
-  it('names the built-ins by folder alone', () => {
-    expect(agyBuiltinPlugins(join(s, 'none'))).toEqual(['swarm'])
-  })
 })

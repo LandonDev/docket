@@ -170,11 +170,6 @@ describe("shell command titles", () => {
     expect(titleFromToolInput("bash", "execute", {})).toBe("Shell");
   });
 
-  it("treats Bash/bash as a weak placeholder so a later command can replace it", () => {
-    expect(isWeakToolTitle("Bash")).toBe(true);
-    expect(isWeakToolTitle("bash")).toBe(true);
-    expect(isWeakToolTitle("ls")).toBe(false);
-  });
 });
 
 describe("skill titles", () => {

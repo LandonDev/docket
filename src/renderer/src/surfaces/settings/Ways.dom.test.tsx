@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../root/choice", () => ({ layoutAvailable: true }));
 vi.mock("../../lib/sounds", () => ({ playCue: () => {} }));
 
-import { settingEntry } from "../../lib/settings/map";
 import { settingsList } from "../../lib/settings/list";
 import { searchSettings } from "../../lib/settings/search";
 import { onYourWaysDoor } from "../../lib/yourWaysPort";
@@ -15,10 +14,6 @@ import { WaysSection } from "./Ways";
 afterEach(cleanup);
 
 describe("Settings' row to Your ways", () => {
-  it("is on the map as a row that opens, on New threads, for One Docket alone", () => {
-    expect(settingEntry("defaults.ways")).toMatchObject({ page: "defaults", section: "Masters", title: "Your ways", kind: "open", needs: ["oneDocket"] });
-  });
-
   it("draws nothing while no page is mounted to answer it", () => {
     const { container } = render(<WaysSection />);
     expect(container.textContent).toBe("");

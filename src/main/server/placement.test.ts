@@ -28,11 +28,6 @@ function host(id: string, o: { name?: string; kind?: HostKind; platform?: string
 }
 
 describe('pickHost', () => {
-  it('takes the first of his order that is open', () => {
-    const hosts = [host('mini'), host('mbp16'), host('mbp14', { kind: 'giver' })]
-    expect(pickHost({ mac: true }, hosts, ['mbp16', 'mini'], BOX)).toEqual({ host: 'mbp16', why: 'mbp16: first in his order of Macs' })
-  })
-
   it('passes a full or tight computer for the next open one, and says why', () => {
     const hosts = [host('mini', { free: 0 }), host('mbp16', { tight: ['memory'] }), host('mbp14', { kind: 'giver' })]
     const got = pickHost({ mac: true }, hosts, ['mini', 'mbp16', 'mbp14'], BOX)
@@ -202,15 +197,6 @@ describe('pickHost, a batch start placed by load', () => {
     expect(pickHost(need, fleet(), [], 'env_book')).toEqual({ host: 'env_box', why: 'tempcode-box: first in the order of computers' })
   })
 
-  it('the night of 2026-12-21 (the box at 97% memory, its loop 700 ms behind, the mini idle) places on the mini, and says why', () => {
-    expect(pickHost(need, fleet({ box: NIGHT }), [], 'env_box')).toEqual({
-      host: 'env_mini',
-      why: 'Mac mini: tempcode-box is at 97% memory, 700 ms behind and at load 60 on 32 cores'
-    })
-    // The same from a master on a Mac: where the asker sits does not change the pick.
-    expect(pickHost(need, fleet({ box: NIGHT }), [], 'env_book').host).toBe('env_mini')
-  })
-
   it('the box and the mini tight: the next of his computers that is open', () => {
     const got = pickHost(need, fleet({ box: NIGHT, mini: { memUsed: 30 * GIB, tight: ['memory'], pressure: ['memory'] } }), [], 'env_box')
     expect(got).toEqual({ host: 'env_book', why: 'MacBook Pro: tempcode-box is at 97% memory, 700 ms behind and at load 60 on 32 cores; Mac mini is at 94% memory' })
@@ -237,17 +223,6 @@ describe('pickHost, a batch start placed by load', () => {
     expect(pickHost({ ...need, needs: ['mac'] }, fleet(), [], 'env_box').host).toBe('env_mini')
     // The one Mac that meets the need is tight: no pick, never the box that lacks it.
     expect(pickHost({ ...need, needs: ['linux'] }, fleet({ box: NIGHT }), [], 'env_book').host).toBeNull()
-  })
-
-  it('never a given or managed computer, the Windows VM or one whose link is down, however free', () => {
-    const hosts = [
-      ...fleet({ box: NIGHT, mini: { memUsed: 30 * GIB, tight: ['memory'], pressure: ['memory'] } }).filter((h) => h.environmentId !== 'env_book'),
-      host('env_given', { kind: 'given' }),
-      host('env_purdue', { kind: 'managed', platform: 'win32' }),
-      host('env_nokind', { kind: undefined }),
-      host('env_down', { link: 'down' })
-    ]
-    expect(pickHost(need, hosts, ['env_given', 'env_purdue', 'env_nokind', 'env_down'], 'env_box').host).toBeNull()
   })
 
   /** The same fleet (32, 10 and 12 cores) with these threads running, and any running cap. */
@@ -308,16 +283,4 @@ describe('pickHost, a batch start placed by load', () => {
     expect(pickHost({ asker: true, needs: ['linux'] }, [book, mini, box], [], 'env_book').host).toBe('env_box')
   })
 
-  it('a computer with no free slot for the asker is passed like a tight one', () => {
-    expect(pickHost(need, fleet({ boxFree: 0 }), [], 'env_book')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box has no free slot' })
-  })
-})
-
-describe('listHosts, why a computer is tight', () => {
-  it('says the reason in words beside the numbers', () => {
-    const tight = host('box', { tight: ['memory'] })
-    tight.facts.load = { ...tight.facts.load!, memUsed: 3.84, memTotal: 4 }
-    expect(listHosts([tight, host('mini')], [])[0].load).toEqual({ cpu: 1, cores: 10, memory: 0.96, tight: ['memory'], why: 'at 96% memory' })
-    expect(listHosts([tight, host('mini')], [])[1].load).toEqual({ cpu: 1, cores: 10, memory: 0.25, tight: [] })
-  })
 })

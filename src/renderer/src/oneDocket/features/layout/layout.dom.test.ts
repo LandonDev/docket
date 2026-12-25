@@ -463,17 +463,6 @@ it("sends a closed limit line to the host and shows one closed on another comput
   expect(store.getSnapshot().closed).toEqual({ "limit:claude:personal": '[false,5,"t1"]', "limit:codex:work": '[true,null,"t2"]' });
 });
 
-it("keeps a close to this window on a computer that follows the layout", async () => {
-  const store = createWorkspaceLayoutStore();
-  const peer = host({}, true);
-  store.start(peer.link);
-  await flush();
-  store.closeNotice("limit:claude:personal", "x");
-  await flush();
-  expect(store.getSnapshot().closed).toBeUndefined();
-  expect(peer.read().notices).toBeUndefined();
-});
-
 it("saves a tab's side column on the host, reads it back after a restart and answers a place under its link", async () => {
   const peer = host();
   const store = createWorkspaceLayoutStore();

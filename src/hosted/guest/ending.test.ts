@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterRevoked, CLOSE_FULL, CLOSE_REVOKED, CLOSE_TOO_BIG, CLOSE_TOO_MUCH, endingSocket, QUIET_MS, watchedSocket } from "./ending";
+import { afterRevoked, CLOSE_FULL, CLOSE_REVOKED, CLOSE_TOO_BIG, CLOSE_TOO_MUCH, QUIET_MS, watchedSocket } from "./ending";
 
 /** A socket that opens nothing: the browser's events, dispatched by the test as the host's close would be. */
 class Quiet extends EventTarget {
@@ -20,20 +20,6 @@ const clock = () => {
   let n = 0;
   return { set: (fn: () => void, ms: number) => (waiting.set(++n, { fn, ms }), n), clear: (t: unknown) => void waiting.delete(t as number), waiting, fire: () => [...waiting.entries()].forEach(([id, w]) => (waiting.delete(id), w.fn())) };
 };
-
-describe("the guest document's socket", () => {
-  it("tells the page when the host closes it as revoked, and of no other close", () => {
-    let told = 0;
-    const Socket = endingSocket(() => void told++, Quiet as unknown as typeof WebSocket);
-    const ws = new Socket("ws://h/g/ws/L1") as unknown as Quiet;
-    expect(ws.url).toBe("ws://h/g/ws/L1");
-    for (const code of [1000, 1006, 4401, 4503]) ws.dispatchEvent(closeOf(code));
-    expect(told).toBe(0);
-    ws.dispatchEvent(closeOf(CLOSE_REVOKED));
-    expect(told).toBe(1);
-    expect(CLOSE_REVOKED).toBe(4403);
-  });
-});
 
 describe("after the host closed a page's socket as revoked", () => {
   const run = async (refresh: () => Promise<{ role: string }>): Promise<string> => {

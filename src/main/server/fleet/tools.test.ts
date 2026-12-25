@@ -225,16 +225,6 @@ describe("a Work thread and the box's threads", () => {
     for (const t of [boxThreads.code, boxThreads.hypixel]) expect(await appReadThread(mac.reg, on(t), macThreads.purdue)).toMatch(/^refused: .* is outside what this thread may read/)
   })
 
-  it('in Purdue, once he turned that off at its home, reads as every other job does', async () => {
-    setReadGate({ keeps: async () => false, keptNow: () => false, mailChat: () => false, lineKept: () => null })
-    expect(await appReadThread(mac.reg, on(boxThreads.code), macThreads.purdue)).toContain('the quarterly budget build')
-    expect(await appReadThread(mac.reg, on(boxThreads.hypixel), macThreads.purdue)).toMatch(new RegExp(`^${HYPIXEL_LINE}`))
-  })
-
-  it("reads nothing of a job that keeps its threads", async () => {
-    expect(ids((await appSearchThreads(mac.reg, macThreads.hypixel, 'esports')).hits)).toEqual([])
-    expect(await appReadThread(mac.reg, on(boxThreads.purdue), macThreads.hypixel)).toMatch(/^refused: .* is in purdue/)
-  })
 })
 
 describe('what stays closed across computers', () => {

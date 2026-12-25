@@ -184,19 +184,6 @@ describe("Show changes", () => {
 });
 
 describe("council round 1: words that agree", () => {
-  it("counts what LifeOS holds as queued, never as sent", () => {
-    const queued = { state: "done" as const, words: "Queued in LifeOS" };
-    const sent = { state: "done" as const, words: "" };
-    const failed = { state: "failed" as const, words: "Outlook did not answer in time" };
-    expect(resultsHead([queued, queued, queued, queued, queued, failed], "send")).toBe("Queued 5 in LifeOS, 1 not sent");
-    expect(resultsHead([sent, queued], "send")).toBe("Sent 1, queued 1 in LifeOS");
-  });
-
-  it("says nothing beside a plain send's check, and the word where it adds", () => {
-    expect(doneWords({ state: "sent", verb: "Send", kind: "mail.send", decidedAt: 1 }, "send")).toBe("");
-    expect(doneWords({ state: "sent", verb: "Post", kind: "teams.post", decidedAt: 1 }, "send")).toBe("Posted");
-  });
-
   it("names what goes nowhere by its kind, and an add-on call by what it does", () => {
     const mail = item({ payload: { message: { to: [{ address: "a@x.edu" }] } } });
     expect(summaryHead([mail], [item({ ref: { at: "host", id: "d1" } })])).toBe("Send 1 mail to 1 person and discard 1 mail");

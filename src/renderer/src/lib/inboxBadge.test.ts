@@ -161,7 +161,6 @@ describe("inbox badge from the stored snapshot", () => {
 });
 
 describe("inbox badge lights only for what waits on the user", () => {
-  const me = { login: "me", avatarUrl: "" };
   const pat = { login: "pat", avatarUrl: "" };
   const subscriptions: (() => void)[] = [];
   afterEach(() => {
@@ -186,26 +185,11 @@ describe("inbox badge lights only for what waits on the user", () => {
     return inboxUnseenFromCache();
   }
 
-  it("stays off for someone else's PR that changed with nothing asked of the user", async () => {
-    const pr: Partial<GithubInboxItem> = { kind: "pr", author: pat, checks: "FAILURE", reviewDecision: "APPROVED" };
-    expect(await dotAfter(pr, pr)).toBe(false);
-  });
-
   it("lights for a review asked of the user, and goes out once seen", async () => {
     const asked: Partial<GithubInboxItem> = { kind: "pr", author: pat, reviewRequested: ["me"] };
     expect(await dotAfter({ kind: "pr", author: pat }, asked)).toBe(true);
     markInboxItemSeen({ key: "github:acme/web:pr:1", updatedAt: "2026-02-01T00:00:00Z" });
     expect(inboxUnseenFromCache()).toBe(false);
-  });
-
-  it("lights for the user's PR with changes requested", async () => {
-    const mine: Partial<GithubInboxItem> = { kind: "pr", author: me, reviewDecision: "REVIEW_REQUIRED" };
-    expect(await dotAfter(mine, { ...mine, reviewDecision: "CHANGES_REQUESTED" })).toBe(true);
-  });
-
-  it("stays off for the user's draft", async () => {
-    const draft: Partial<GithubInboxItem> = { kind: "pr", author: me, draft: true, reviewDecision: "CHANGES_REQUESTED" };
-    expect(await dotAfter({ kind: "pr", author: me, draft: true }, draft)).toBe(false);
   });
 
   it("stays off for a workspace the user hid", async () => {

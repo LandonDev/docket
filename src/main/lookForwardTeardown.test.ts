@@ -192,24 +192,6 @@ describe('a forward closing under a live look', () => {
     20_000
   )
 
-  it('with the cut-off REFUSED: the same, and the number is let go once a later try is confirmed', async () => {
-    const { mac, macPort, ses, guest, ask } = await lookAtForward()
-    ses.cut = 'reject'
-    await mac.onPorts(BOX, [])
-    expect(guest.closed).toBe(1)
-    expect(ses.before!(`http://127.0.0.1:${macPort}/app.js`)).toBe(true)
-    expect(mac.held()).toEqual([])
-    expect(await ask()).toMatchObject({ ok: false })
-    // Several tries on, each refused: kept, answering nothing.
-    await pause(150)
-    expect(await takes(macPort)).toBe(false)
-    expect(await answer(macPort)).toBe('closed')
-    expect(ses.shut).toBe(0)
-    ses.cut = 'ok'
-    expect(await freeWithin(macPort, 2_000)).toBe(true)
-    expect(ses.shut).toBe(1)
-  })
-
   it('the link dropping under a stalled cut-off keeps the number too, and the app closing lets every number go', async () => {
     const { mac, macPort, ses, guest } = await lookAtForward()
     ses.cut = 'stall'

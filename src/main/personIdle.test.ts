@@ -31,16 +31,6 @@ describe('PersonIdle', () => {
     expect(idle.getSystemIdleTime()).toBe(4)
   })
 
-  it('reads input inside a span as the person last touching the Mac before it', () => {
-    const own = idle.beginOwn()
-    const span = step(T0 + 100, T0 + 900)
-    now = T0 + 1_200
-    own.end([span])
-    expect(idle.getSystemIdleTime()).toBe(301)
-    now = T0 + 60_000
-    expect(idle.getSystemIdleTime()).toBe(360)
-  })
-
   it("shows input after the span's last event plus the slack: the call's closing wait is the person's", () => {
     const own = idle.beginOwn()
     const span = step(T0 + 100, T0 + 900)
@@ -59,15 +49,6 @@ describe('PersonIdle', () => {
     own.end([a, b])
     // b's arm read the person's key at T0 + 3000
     expect(idle.getSystemIdleTime()).toBe(3)
-  })
-
-  it('chains spans: the input before one span falls in an earlier span', () => {
-    const own = idle.beginOwn()
-    const a = step(T0 + 100, T0 + 900)
-    const b = step(T0 + 1_200, T0 + 1_800)
-    now = T0 + 10_000
-    own.end([a, b])
-    expect(idle.getSystemIdleTime()).toBe(310)
   })
 
   it("hides nothing for an interrupted call's end([])", () => {

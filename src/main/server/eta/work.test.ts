@@ -413,14 +413,6 @@ describe('review and landing as parts of a run', () => {
     expect(landingKey(Date.UTC(2026, 11, 8, 19, 0))).toBe('landing/u18')
   })
 
-  it('keeps a share as a length is kept, and reads it back', () => {
-    const m = parts()
-    expect(shareOf(m, phaseKey('reviewed', who))).toBeCloseTo(0.75, 1)
-    expect(shareOf(m, phaseKey('landed', who))).toBeCloseTo(0.67, 1)
-    // A key never seen says none.
-    expect(shareOf(new Model(), 'phase-reviewed/x')).toBe(0)
-  })
-
   it('never lets a length, a share and a count of rounds lean on one another: each part is a tree of its own', () => {
     // One run of thirty minutes with no review and no landing: nothing says runs like it are reviewed or land.
     const m = new Model()

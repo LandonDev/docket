@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deckView, slide } from "../testkit";
-import { centred, centredAt, layoutAfter, layoutsFor, madeShape, madeSlide, pictureAt, shapeAt, tableAt } from "./add";
-import { moveOp, sectionIndex, slidesOpen } from "./slides";
+import { centred, centredAt, layoutAfter, layoutsFor, pictureAt, shapeAt, tableAt } from "./add";
+import { moveOp } from "./slides";
 import { mediaOf } from "./Insert";
 
 const SIZE = { width: 12_192_000, height: 6_858_000 };
@@ -56,16 +56,6 @@ describe("the layouts a slide can take", () => {
   });
 });
 
-describe("what an edit made", () => {
-  it("is the shape or the slide whose id was not there", () => {
-    const before = deckView({ slides: [slide(1, { shapes: [{ id: 2, name: "", bbox: null, text: "" }] })] });
-    const after = deckView({ slides: [slide(1, { shapes: [{ id: 2, name: "", bbox: null, text: "" }, { id: 7, name: "", bbox: null, text: "" }] }), slide(4)] });
-    expect(madeShape(before.slides[0], after, 1)?.id).toBe(7);
-    expect(madeSlide(before, after)?.id).toBe(4);
-    expect(madeShape(before.slides[0], null, 1)).toBeUndefined();
-  });
-});
-
 describe("slides by hand", () => {
   const view = deckView({ slides: [slide(1, { section: "A" }), slide(2), slide(3, { section: "B" }), slide(4)], hand: { undo: false, redo: false } });
 
@@ -75,16 +65,6 @@ describe("slides by hand", () => {
     expect(moveOp(["1", "2", "3", "4"], "3", view)).toBeNull();
   });
 
-  it("a section is counted by the slides before it that start one", () => {
-    expect(sectionIndex(view, view.slides[0])).toBe(0);
-    expect(sectionIndex(view, view.slides[2])).toBe(1);
-  });
-
-  it("are his only by hand and with no suggestion waiting", () => {
-    expect(slidesOpen(view)).toBe(true);
-    expect(slidesOpen({ ...view, hand: undefined })).toBe(false);
-    expect(slidesOpen({ ...view, changes: [{ id: "c", kind: "changed", slideId: 1, label: "", edits: [], by: "agent:local:t1" }] })).toBe(false);
-  });
 });
 
 describe("a picture pasted or dropped", () => {

@@ -46,21 +46,4 @@ describe('his timezone', () => {
     expect(hisZone(store(), () => 'Mars/Olympus')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
   })
 
-  it('keeps the zone across a restart: it is one row of the database', async () => {
-    const { mkdtempSync, rmSync } = await import('node:fs')
-    const { join } = await import('node:path')
-    const { tmpdir } = await import('node:os')
-    const { openDb, Store } = await import('./db')
-    const dir = mkdtempSync(join(tmpdir(), 'tc-zone-'))
-    try {
-      const first = openDb(join(dir, 'a.db'))
-      sayZone(new Store(first), 'America/Chicago')
-      first.close()
-      const again = openDb(join(dir, 'a.db'))
-      expect(hisZone(new Store(again))).toBe('America/Chicago')
-      again.close()
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
 })

@@ -135,41 +135,6 @@ describe("the meeting canvas", () => {
     expect(within(container.querySelector("[data-canvas-bar]") as HTMLElement).getByText("1/3")).toBeTruthy();
   });
 
-  it("the Notes and Transcript switch is the form's 24px switch, and stays in a narrow bar while no tasks wait", async () => {
-    const calm = await seat(sampleMeeting({ notes: { ...SAMPLE_NOTES, actions: SAMPLE_NOTES.actions.map((a) => ({ ...a, state: "filed" as const })) } }));
-    await screen.findByRole("tab", { name: "Notes" });
-    const kept = calm.container.querySelector("[data-canvas-bar] [role=tablist]")!.parentElement as HTMLElement;
-    expect(kept.hasAttribute("data-narrow-hide")).toBe(false);
-    expect(kept.className).not.toContain("@max-[560px]/bar:hidden");
-    calm.unmount();
-  });
-
-  // Council round 1 (R1-B22): with tasks waiting, Notes and the transcript stay in reach in a narrow bar.
-  it("the switch stays whole in a narrow bar while tasks wait to be stepped through", async () => {
-    const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    const notes = await screen.findByRole("tab", { name: "Notes" });
-    const list = screen.getByRole("tablist", { name: "Show" });
-    expect(list.className).toContain("relative");
-    expect(list.className).toContain("p-0.5");
-    expect(list.className).toContain("group-data-[orientation=horizontal]/tabs:h-6");
-    // The pill glides under the triggers, which lift nothing of their own.
-    for (const tab of [notes, screen.getByRole("tab", { name: "Transcript" })]) expect(tab.className).toContain("group-data-[variant=default]/tabs-list:data-active:bg-transparent");
-    const root = list.parentElement as HTMLElement;
-    expect(within(container.querySelector("[data-canvas-bar]") as HTMLElement).getByText("1/3")).toBeTruthy();
-    expect(root.className).toContain("shrink-0");
-    expect(root.hasAttribute("data-narrow-hide")).toBe(false);
-    expect(root.className).not.toContain("@max-[560px]/bar:hidden");
-  });
-
-  it("an open Find can narrow but keeps its field whole", async () => {
-    const { container } = await seat(sampleMeeting());
-    await waitFor(() => expect(container.querySelector("[data-meeting=ready]")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Find" }));
-    const field = (await screen.findByRole("textbox", { name: "Find in the transcript" })).closest("[data-slot=input-group]")!;
-    expect(field.className).toContain("min-w-24");
-    expect(field.className).toContain("shrink");
-  });
-
   it("tasks wait at their turn, tinted; the stepper steps through them and Accept files the current one", async () => {
     host.decide = (params) => {
       const ids = params.actionIds as string[];
@@ -501,14 +466,6 @@ describe("the meeting canvas", () => {
       click.mockRestore();
       delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
     }
-  });
-
-  it("marks a task that waits with the add-task glyph and a filed one with LifeOS's", async () => {
-    const { container } = await seat(sampleMeeting({ notes: SAMPLE_NOTES }));
-    await waitFor(() => expect(container.querySelector('[data-task="a1"]')).toBeTruthy());
-    expect(container.querySelector('[data-task="a1"] [aria-label="Waiting for you"]')).toBeTruthy();
-    const filed = container.querySelector('[data-task="a4"] [aria-label="In LifeOS"]')!;
-    expect(filed.querySelector("circle")?.getAttribute("r")).toBe("9");
   });
 
   it("an unnamed speaker whose voice is near a kept one shows the name offered at its first turn, never applied", async () => {

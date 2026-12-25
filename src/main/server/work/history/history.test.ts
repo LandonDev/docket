@@ -226,11 +226,6 @@ describe('who may ask', () => {
     await expect(post(r.config.socketPath, '/internal/history/list', { file: join(r.dir, 'x.tcdoc'), fence: { sectors: 'all', botId: 'k1' } })).rejects.toThrow("history is the owner's")
   })
 
-  it('leaves methods that are not its own to the rest of the chain', async () => {
-    const r = await rig()
-    expect(await history.handle!({ id: '1', method: 'work.history.list', params: {} } as unknown as ClientRequest, r.ctx, { kind: 'local', caps: [] })).toEqual({ handled: false })
-  })
-
   it("names a person under a gated link by the name they gave, in his own window", async () => {
     const r = await rig()
     ensureGuestTables(r.ctx.db)

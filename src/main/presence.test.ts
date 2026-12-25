@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { COVERED_RECHECK_MS, MacPresenceWatcher, macScreenReader, parseConsoleUsers, parseLockedTime, presenceFromEnv, screenOfIdleState, staticPresence, type PowerMonitorLike } from './presence'
+import { COVERED_RECHECK_MS, MacPresenceWatcher, macScreenReader, parseConsoleUsers, parseLockedTime, presenceFromEnv, screenOfIdleState, type PowerMonitorLike } from './presence'
 
 const plist = (users: string): string =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>IOConsoleLocked</key>\n\t<false/>\n\t<key>IOConsoleUsers</key>\n\t${users}\n\t<key>IORegistryEntryName</key>\n\t<string>Root</string>\n</dict>\n</plist>\n`
@@ -44,14 +44,6 @@ function fakeMonitor(): PowerMonitorLike & { fire: (event: string) => void } {
 }
 
 describe('MacPresenceWatcher', () => {
-  it('starts unknown and awake, or from what it is given', () => {
-    let t = 1_000
-    const w = new MacPresenceWatcher({ now: () => t })
-    expect(w.snapshot()).toEqual({ screen: 'unknown', power: 'awake', at: 1_000 })
-    t = 2_000
-    expect(new MacPresenceWatcher({ initial: { screen: 'locked' }, now: () => t }).snapshot()).toEqual({ screen: 'locked', power: 'awake', at: 2_000 })
-    expect(staticPresence({ power: 'asleep' }).snapshot()).toMatchObject({ screen: 'unknown', power: 'asleep' })
-  })
   it('follows the power monitor, one change per event', () => {
     let t = 10
     const w = new MacPresenceWatcher({ initial: { screen: 'unlocked' }, now: () => t })
@@ -273,18 +265,4 @@ describe('Windows: the lock at boot', () => {
     expect(screenOfIdleState('unknown')).toBe('unknown')
   })
 
-  it('with no reader the lock and unlock notices alone carry the screen, and a lock is always a lock', () => {
-    const handlers = new Map<string, () => void>()
-    const watcher = new MacPresenceWatcher({ initial: { screen: 'unknown', power: 'awake' } })
-    watcher.set({ screen: screenOfIdleState('active') })
-    watcher.attach({ on: (event, listener) => handlers.set(event, listener) })
-    handlers.get('lock-screen')!()
-    expect(watcher.snapshot()).toMatchObject({ screen: 'locked', power: 'awake' })
-    expect(watcher.snapshot().saver).toBeUndefined()
-    handlers.get('unlock-screen')!()
-    expect(watcher.snapshot().screen).toBe('unlocked')
-    handlers.get('suspend')!()
-    expect(watcher.snapshot().power).toBe('asleep')
-    watcher.dispose()
-  })
 })

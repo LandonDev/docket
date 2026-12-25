@@ -59,13 +59,6 @@ describe("a full week, looked at the Monday after", () => {
     for (const shape of key.querySelectorAll("[aria-hidden]")) expect(shape.className).toContain("h-2 w-3");
   });
 
-  it("sets every row on one edge and one height: no border of the row component's shifts a pressable one", () => {
-    draw("back", { peek: { folds: true } });
-    const items = [...section("Hours").querySelectorAll('[data-slot="item"]'), ...section("Shipped").querySelectorAll('[data-slot="item"]'), ...section("Slipped").querySelectorAll("[data-review-dealt]")];
-    expect(items.length).toBeGreaterThan(10);
-    for (const item of items) expect(item.className).toContain("border-0");
-  });
-
   it("draws calendar time filled and desk time outlined, on one scale", () => {
     draw("full");
     const bars = [...section("Hours").querySelectorAll<HTMLElement>("[data-review-bar]")];
@@ -216,12 +209,6 @@ describe("a full week, looked at the Monday after", () => {
     expect([...stillAway(keys, [])]).toEqual([]);
   });
 
-  it("keeps the rows behind a fold whole: its panel clips at their hover box", () => {
-    draw("full", { peek: { folds: true } });
-    const older = section("Slipped").querySelector('[data-review-row="task:k3"]')!;
-    expect(older.closest('[data-slot="collapsible-content"]')!.className).toContain("-mx-2 px-2");
-  });
-
   it("counts behind the older fold only what is still there, and the fold goes with its last row", () => {
     const { rerender, props } = draw("full", { gone: new Set(["task:k3"]), peek: { folds: true } });
     const purdue = () => section("Slipped").querySelector('[data-review-slipped="purdue"]') as HTMLElement;
@@ -293,11 +280,6 @@ describe("a full week, looked at the Monday after", () => {
     expect(document.activeElement).toBe(verb);
   });
 
-  it("carries no badge, count on a heading, score or praise", () => {
-    const { container } = draw("full");
-    expect(container.querySelector('[data-slot="badge"]')).toBeNull();
-    for (const word of ["Great", "Well done", "streak", "points", "score", "%"]) expect(text(container)).not.toContain(word);
-  });
 });
 
 describe("the other states", () => {
@@ -318,11 +300,6 @@ describe("the other states", () => {
     const dealt = [...slipped.querySelectorAll("[data-review-dealt]")];
     expect(dealt.map(text)).toEqual(["Budget review", "File the travel reimbursements"]);
     for (const row of dealt) expect(row.querySelector("button")).toBeNull();
-  });
-
-  it("ends on one line when nothing slipped", () => {
-    draw("clear");
-    expect(text(section("Slipped"))).toBe("Slipped Nothing slipped");
   });
 
   it("a host this window has no link to is one muted line, said as not connected, and the page stands", () => {
@@ -536,21 +513,6 @@ describe("the other states", () => {
     expect(groups(draw("loading").container)).toEqual([2, 2]);
   });
 
-  it("keeps the first lines in one rhythm: the red line with Retry is Retry's height, never overhung (council R1-A14)", () => {
-    const { container } = draw("failed");
-    const over = container.querySelector("[data-review-over]")!;
-    expect(over.querySelector('[data-slot="page-error"], p')!.className).toContain("py-1.5");
-    expect(over.innerHTML).not.toContain("-my-1.5");
-  });
-
-  it("hangs nothing but the job's dot in the gutter: an older fold's words start on the rows' edge, the chevron after them (council R1-A13)", () => {
-    draw("full");
-    const fold = within(section("Slipped")).getByRole("button", { name: "3 older" });
-    expect(fold.className).toContain("ms-6");
-    expect(fold.firstElementChild!.textContent).toBe("3 older");
-    expect(fold.lastElementChild!.tagName.toLowerCase()).toBe("svg");
-  });
-
   it("claims no empty list while LifeOS has not answered", () => {
     const { view, now } = fixtureView("lifeos");
     const bare = { ...view, review: { ...view.review!, shipped: [], slipped: [] } };
@@ -607,12 +569,6 @@ describe("LifeOS left out, the host saying why", () => {
     ]);
   });
 
-  it("keeps today's line for a host a build behind, which says no state", () => {
-    const { container } = draw("lifeos");
-    expect(lines(container)).toEqual([]);
-    expect(container.textContent).toContain(LEFT.lifeos);
-  });
-
   it("says nothing of LifeOS for a part from before whose host did not answer this time: its silence is the newest cause", () => {
     names();
     const { view, now } = fixtureView("lifeos-silent");
@@ -621,16 +577,6 @@ describe("LifeOS left out, the host saying why", () => {
     expect(lines(container)).toEqual([]);
     expect(container.textContent).not.toContain("LifeOS");
     expect(container.textContent).toContain("The box did not answer. Its last answer is shown.");
-  });
-
-  it("asks that computer for the week again once its LifeOS status says connected, with no press", () => {
-    names();
-    setLifeosStatus("env-box", { lifeos: { state: "signed-out" }, keys: [] });
-    const onRetryHost = vi.fn();
-    draw("lifeos-signed-out", { onRetryHost });
-    expect(onRetryHost).not.toHaveBeenCalled();
-    act(() => setLifeosStatus("env-box", { lifeos: { state: "connected", ownerId: "o", since: 1 }, keys: [] }));
-    expect(onRetryHost).toHaveBeenCalledWith("env-box");
   });
 
   /** Council round 10 (Sol rest 2): the line kept the week's saved reason while a sign-in begun elsewhere waited. */

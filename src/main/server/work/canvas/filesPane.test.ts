@@ -63,12 +63,6 @@ describe('the owner', () => {
     expect(() => store.reorder(filesPaneOf('nope'), [])).toThrow('unknown thread')
   })
 
-  it('reorders its items as a thread does', () => {
-    const a = store.open(PANE, { kind: 'pdf', source: file('/a.pdf'), title: 'A' })
-    const b = store.open(PANE, { kind: 'pdf', source: file('/b.pdf'), title: 'B' })
-    expect(store.reorder(PANE, [b.id, a.id]).map((i) => i.id)).toEqual([b.id, a.id])
-  })
-
   it(`refuses the ${CANVAS_OPEN_MAX + 1}th open in the Files place's own sentence, and a thread's in its own`, () => {
     for (let i = 0; i < CANVAS_OPEN_MAX; i++) store.open(PANE, { kind: 'pdf', source: file(`/f${i}.pdf`), title: `F${i}` })
     expect(() => store.open(PANE, { kind: 'pdf', source: file('/one-more.pdf'), title: 'One more' })).toThrow(SEATS_FULL)

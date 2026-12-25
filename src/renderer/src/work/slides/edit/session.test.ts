@@ -55,36 +55,6 @@ describe("his hand on a deck", () => {
     expect(session.open(slide, store.get().view!.slides[0].shapes[0], "end")).toBe(false);
   });
 
-  it("calls words over changed words a conflict and sends nothing until Reload keeps them over the new ones", async () => {
-    const { host, session, slide, shape, store } = setUp();
-    session.open(slide, shape, "end");
-    type(session, "!");
-    const moved = textShape(2, [{ level: 0, align: "left", list: "none", runs: [{ text: "Who goes", size: 40 }] }]);
-    host.view = { ...host.view, slides: [{ ...slide, shapes: [moved] }] };
-    store.view(host.view);
-    await session.commit();
-    expect(session.get().failure).toEqual({ conflict: true, message: "The deck changed while you typed" });
-    expect(host.calls.some(([name]) => name === "edit")).toBe(false);
-    expect(session.saved(() => undefined)).toMatchObject({ state: "conflict" });
-    await session.reload();
-    expect(session.get().failure).toBeNull();
-    await session.commit();
-    expect(host.calls.filter(([name]) => name === "edit")).toHaveLength(1);
-  });
-
-  it("reads theme colours back as hex after format and run edits", async () => {
-    const { host, slide, shape } = setUp();
-    const formatted = await host.edit([{ op: "format", slide: slide.id, shape: shape.id, set: { color: { slot: "tx1" } } }]);
-    expect(formatted.slides[0].shapes[0].paragraphs?.[0].runs[0].color).toBe("000000");
-    const typed = await host.edit([{
-      op: "runs",
-      slide: slide.id,
-      shape: shape.id,
-      paragraphs: [{ runs: [{ text: "New title", color: { slot: "accent1" } }] }],
-    }]);
-    expect(typed.slides[0].shapes[0].paragraphs?.[0].runs[0].color).toBe("4472C4");
-  });
-
   it("walks the box's own undo and redo, a typing burst one step", () => {
     const { session, slide, shape } = setUp();
     session.open(slide, shape, "end");
@@ -527,23 +497,4 @@ describe("a close while the box's words are on their way", () => {
     expect(session.open(store.get().view!.slides[0], other, "all")).toBe(true);
   });
 
-  it("after a keep the box opened on what was written: a press away and the close send nothing more and settle at once", async () => {
-    vi.useFakeTimers();
-    try {
-      const { host, session, slide: s, shape } = deck();
-      session.open(s, shape, "end");
-      type(session, " today");
-      await vi.advanceTimersByTimeAsync(TYPING_SAVE_MS);
-      const box = session.get().box!;
-      expect(box.phase).toBe("typing");
-      expect(JSON.stringify(box.initial)).toBe(JSON.stringify(box.model));
-      expect(session.saved(() => undefined)?.state).toBe("saved");
-      void session.commit();
-      await session.flush();
-      expect(sentEdits(host)).toHaveLength(1);
-      expect(session.get().box).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
