@@ -157,6 +157,8 @@ it('the sessions list and the lookups by project, workspace and parent', async (
   // One side of `archived`: sessions_list gives the rows already in created_at order.
   expect(await planOf((s) => s.listSessions({ archived: false }), /FROM sessions/)).toEqual(seek(['sessions USING INDEX sessions_list (archived=?)']))
   expect(await planOf((s) => s.sessionsOfProject('p1'), /project_id = \?/)).toEqual(seek(['sessions USING INDEX sessions_project (project_id=?)']))
+  // Never sessions_parent: every root of every project is under its one null key.
+  expect(await planOf((s) => s.rootsOfProject('p1'), /project_id = \?/)).toEqual(seek(['sessions USING INDEX sessions_project (project_id=?)']))
   expect(await planOf((s) => s.sessionsOfWorkspace('w1'), /workspace_id = \?/)).toEqual(seek(['sessions USING INDEX sessions_workspace (workspace_id=?)']))
   // The sort is of one parent's children.
   expect(await planOf((s) => s.childrenOf('a'), /parent_id = \?/)).toEqual({ seeks: ['sessions USING INDEX sessions_parent (parent_id=?)'], scans: [], sorts: true })

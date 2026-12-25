@@ -3465,7 +3465,7 @@ export class SessionRegistry {
     const meta = this.store.getSession(sessionId)
     if (!meta) return ''
     const project = repo.projectId ? this.store.getProject(repo.projectId) : null
-    return [this.repoFilesOf(meta, repo), ...(project ? [this.repoRulesOf(meta, repo), this.contextOf(meta, project, this.store.sessionsOfProject(project.id), true)] : [])].filter(Boolean).join('\n\n')
+    return [this.repoFilesOf(meta, repo), ...(project ? [this.repoRulesOf(meta, repo), this.contextOf(meta, project, this.store.rootsOfProject(project.id), true)] : [])].filter(Boolean).join('\n\n')
   }
 
   /** The repo's CLAUDE.md or AGENTS.md by path. A job that keeps its own rules (Purdue) is given none of a repo's tier, here as at its start. */
@@ -7214,7 +7214,7 @@ export class SessionRegistry {
             meta,
             project,
             // The batch block above speaks for the master and the batch's threads: the list holds neither.
-            this.store.sessionsOfProject(meta.projectId).filter((s) => !masterId || (s.id !== masterId && (s.parentId || s.masterId !== masterId)))
+            this.store.rootsOfProject(meta.projectId).filter((s) => !masterId || (s.id !== masterId && s.masterId !== masterId))
           )
           out = `${ctx}\n\n${out}`
         }

@@ -83,7 +83,7 @@ beforeEach(() => {
   store.insertProject({ id: 'p1', workspaceId: 'ws1', name: 'acme', mode: 'local', branch: null, cwd: root, archived: false, createdAt: 1 })
   plans = new ProjectPlans(store, {
     getProject: (id) => (id === 'p1' ? { id, cwd: root } : null),
-    sessionsOfProject: (id) => [...sessions.values()].filter((s) => s.projectId === id),
+    rootsOfProject: (id) => [...sessions.values()].filter((s) => s.projectId === id && !s.parentId),
     getSession: (id) => sessions.get(id) ?? null
   })
 })

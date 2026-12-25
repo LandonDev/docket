@@ -252,7 +252,7 @@ others' entries.
 ```
 
 Index only — titles, states, paths — never contents; the model reads what
-it needs. Built server-side in `send()` from `sessionsOfProject()` + the
+it needs. Built server-side in `send()` from `rootsOfProject()` + the
 mirror slugs, so it costs one directory listing.
 
 **Preamble refresh for long-lived threads:** the block ships once, so the

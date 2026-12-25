@@ -3063,6 +3063,15 @@ export class Store {
     return rows.map(this.withRepos)
   }
 
+  /** `sessionsOfProject` without the subagents, which can be most of a project's rows, in the same row order: where two
+   *  threads share an `updated_at`, that order decides which a reader's sort puts first. */
+  rootsOfProject(projectId: string): SessionMeta[] {
+    const rows = this
+      .stmt(`SELECT * FROM sessions WHERE project_id = ? AND parent_id IS NULL AND sister_of IS NULL AND ${VISIBLE}`)
+      .all(projectId) as unknown as SessionRowRaw[]
+    return rows.map(this.withRepos)
+  }
+
   /** One-off chats hung directly off a workspace (no project). */
   sessionsOfWorkspace(workspaceId: string): SessionMeta[] {
     const rows = this

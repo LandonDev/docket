@@ -996,7 +996,7 @@ export async function startServer(
   // The project plan's pin, ticks and milestone links (projectPlan.ts).
   const projectPlans = new ProjectPlans(store, {
     getProject: (id) => registry.getProject(id),
-    sessionsOfProject: (id) => store.sessionsOfProject(id),
+    rootsOfProject: (id) => store.rootsOfProject(id),
     getSession: (id) => registry.get(id)
   })
   setProjectPlans(projectPlans)
