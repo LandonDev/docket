@@ -1,7 +1,7 @@
 /**
  * The build in parts (docs/agents/releases.md). `electron-vite build`
- * makes main, preload and the renderer one after another, every time, and a
- * proof of one changed renderer file waited for all three. Here each part
+ * makes main, preload and the renderer every time, and a proof of one
+ * changed renderer file waited for all three. Here each part
  * has a key: a hash of every file of the tree the part can read, of the
  * packages installed, and of the environment the build reads. A part whose
  * key is the one its files under `out/` were built from is kept; one that

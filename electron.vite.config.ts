@@ -1,14 +1,15 @@
 import { dirname, resolve } from 'path'
 import { lifeosAddress, withLifeosConnect } from './src/shared/pagePolicy'
-import { spawn } from 'child_process'
+import { spawn, type ChildProcess } from 'child_process'
 import { mkdirSync, writeFileSync } from 'fs'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
-import type { InlineConfig, Plugin } from 'vite'
+import type { InlineConfig, Plugin, PluginOption } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { directIconImports } from './scripts/lib/iconImports'
 import { buildTcComputer } from './scripts/lib/tcComputerBuild'
-import { BUILD_HEAP_ENV, buildHeapHold } from './scripts/lib/buildHeap'
+import { BUILD_HEAP_ENV, BUILD_ONE_ENV, buildHold, buildOne } from './scripts/lib/buildHeap'
+import { keptCompiler } from './scripts/lib/compilerCache'
 import { buildAppshotHelper } from './scripts/lib/appshotBuild'
 import { buildHead, bundleMapText, moduleName, onlyParts, partSources, partsAsked, writeCodeBase } from './scripts/lib/buildParts'
 import { asciiOutput } from './scripts/lib/asciiOutput'
@@ -30,6 +31,15 @@ const reactCompiler = [
   'babel-plugin-react-compiler',
   { target: '19', compilationMode: 'infer', panicThreshold: 'none' }
 ]
+
+/** React, with the compiler's work on each file kept between builds (scripts/lib/compilerCache.ts). */
+function reactCompiled(): PluginOption[] {
+  const babel = { plugins: [reactCompiler] }
+  return keptCompiler(react({ babel }), babel, resolve('.'))
+}
+
+/** The parts this process builds: a whole build's child has one, build:changed names some, and null is all. */
+const parts = ((one) => (one ? [one] : partsAsked(process.env)))(buildOne())
 
 /** Compiles the Appshots native helper into resources/ (scripts/lib/appshotBuild.ts). */
 function appshotHelper(): Plugin {
@@ -176,7 +186,7 @@ export function hostedBuildConfig(outDir: string = resolve('out/hosted')): Inlin
         '@shared': resolve('src/shared')
       }
     },
-    plugins: [directIconImports(), react({ babel: { plugins: [reactCompiler] } }), tailwindcss(), partSources('renderer')],
+    plugins: [directIconImports(), reactCompiled(), tailwindcss(), partSources('renderer')],
     build: {
       outDir,
       emptyOutDir: true,
@@ -190,21 +200,15 @@ export function hostedBuildConfig(outDir: string = resolve('out/hosted')): Inlin
 /** Builds the hosted pages into out/hosted in a process of their own (Vite's
  *  CLI on scripts/hosted.vite.config.ts): with the renderer in one process they
  *  ran past node's heap. */
-function buildHosted(outDir?: string): Promise<void> {
-  // A build of main or preload alone (scripts/build-changed.ts) leaves the renderer's pages as they are.
-  if (!(partsAsked(process.env) ?? ['renderer']).includes('renderer')) return Promise.resolve()
+function buildHosted(outDir?: string): ChildProcess {
   const args = [resolve('node_modules/vite/bin/vite.js'), 'build', '--config', resolve('scripts/hosted.vite.config.ts')]
-  return new Promise<void>((done, fail) => {
-    const child = spawn(process.execPath, args, { stdio: 'inherit', env: { ...process.env, TEMP_CODE_HOSTED_OUT: outDir ?? '' } })
-    child.on('error', fail)
-    child.on('exit', (code, signal) => (code === 0 ? done() : fail(new Error(`the hosted pages' build failed (${signal ?? `exit ${code}`})`))))
-  })
+  return spawn(process.execPath, args, { stdio: 'inherit', env: { ...process.env, TEMP_CODE_HOSTED_OUT: outDir ?? '', [BUILD_ONE_ENV]: '' } })
 }
 
-/** The hosted pages, once the renderer's bundle is written. Under the build
- *  heap's rerun the small parent builds them after the rerun has exited
- *  (`buildHeapHold` below): the renderer's process still holds its 5.6 GB
- *  of RSS at closeBundle, and the two together came to 7.9 of the 8 GiB a
+/** The hosted pages, once the renderer's bundle is written, for a build in one
+ *  process (bun's). The parent of a build starts them itself when the
+ *  renderer's process has exited (`buildHold` below): it still holds its
+ *  memory at closeBundle, and the two together came to 7.9 of the 8 GiB a
  *  tool call may hold (docs/box.md "The memory cap"). */
 export function hostedPages(outDir?: string): Plugin {
   return {
@@ -212,14 +216,19 @@ export function hostedPages(outDir?: string): Plugin {
     apply: 'build',
     closeBundle() {
       if (process.env[BUILD_HEAP_ENV]) return
-      return buildHosted(outDir)
+      const child = buildHosted(outDir)
+      return new Promise<void>((done, fail) => {
+        child.on('error', fail)
+        child.on('exit', (code, signal) => (code === 0 ? done() : fail(new Error(`the hosted pages' build failed (${signal ?? `exit ${code}`})`))))
+      })
     }
   }
 }
 
-/** A build under node's default heap runs again with room for the renderer (scripts/lib/buildHeap.ts). */
-/** A build of some parts alone (TEMP_CODE_BUILD_PARTS, scripts/build-changed.ts) leaves the others out of the config. */
-export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
+/** The process a caller starts runs one of these for each part, in turn, and builds nothing itself (scripts/lib/buildHeap.ts).
+ *  Each of them, and a build of some parts alone (TEMP_CODE_BUILD_PARTS, scripts/build-changed.ts), leaves the other
+ *  parts out of the config. */
+export default buildHold(parts, () => buildHosted()) ?? defineConfig(onlyParts({
   main: {
     plugins: [externalizeDepsPlugin({ exclude: ['aliax-core', '@muse-code/sdk', 'work-kit'] }), appshotHelper(), tcComputer(), codeBaseStamp(), serversService(), asciiOutput(), partSources('main')],
     resolve: {
@@ -309,7 +318,7 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
     build: { ...RENDERER_BUILD, rollupOptions: { input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html'), aim: resolve('src/renderer/aim.html') } } },
     plugins: [
       directIconImports(),
-      react({ babel: { plugins: [reactCompiler] } }),
+      reactCompiled(),
       tailwindcss(),
       bundleMap(),
       hostedPages(),
@@ -322,4 +331,4 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
       { name: 'lifeos-connect', apply: 'serve' as const, transformIndexHtml: (html: string) => withLifeosConnect(html, lifeosAddress(process.env).url) }
     ]
   }
-}, partsAsked(process.env)))
+}, parts))
