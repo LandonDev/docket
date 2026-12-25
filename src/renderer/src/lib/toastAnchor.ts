@@ -71,7 +71,8 @@ export function seatedSession(): string | null {
 
 /** The newest waiting card in the anchor's own pane (the column the footer closes), if any. */
 export function toastSeatOver(anchor: HTMLElement): HTMLElement | null {
-  const pane = anchor.parentElement;
+  // A view that lies its transcript over its board, down to this footer, is one pane (SplitShell `onePane`).
+  const pane = anchor.closest("[data-board-foot]")?.closest("[data-one-pane]") ?? anchor.parentElement;
   for (let i = seats.length - 1; i >= 0; i--) {
     if (pane?.contains(seats[i]) && !seats[i].closest(PARKED)) return seats[i];
   }

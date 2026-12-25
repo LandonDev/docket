@@ -1,4 +1,5 @@
 import { keepPlace, keptPlace } from "../../../work/shell/place";
+import { useCallback, useSyncExternalStore } from "react";
 import type { SideFaceId } from "./faces";
 
 /**
@@ -27,6 +28,32 @@ export function faceOf(workspaceId: string, masterId: string): MasterFace {
 
 export function keepFace(workspaceId: string, masterId: string, face: MasterFace): void {
   keepPlace(workspaceId, key(masterId), face);
+}
+
+/**
+ * What his one pane shows while a file stands beside the page, by master: kept apart from the face he left, which it
+ * never touches, and in memory alone. It starts on Transcript, holds the tab he picks for as long as a file stands
+ * there (a trip into a thread and back included), and goes with the last one.
+ */
+export const BESIDE_FACE: MasterFace = { open: true, face: "transcript" };
+const picks = new Map<string, MasterFace>();
+const hearers = new Set<() => void>();
+
+export function keepBesidePick(masterId: string, pick: MasterFace | null): void {
+  if (pick) picks.set(masterId, pick);
+  else if (!picks.delete(masterId)) return;
+  for (const hear of hearers) hear();
+}
+
+const subscribePicks = (hear: () => void): (() => void) => {
+  hearers.add(hear);
+  return () => void hearers.delete(hear);
+};
+
+/** The tab he picked beside a file, or null while he has picked none. */
+export function useBesidePick(masterId: string): MasterFace | null {
+  const read = useCallback(() => picks.get(masterId) ?? null, [masterId]);
+  return useSyncExternalStore(subscribePicks, read, read);
 }
 
 /**

@@ -45,6 +45,7 @@ vi.mock("../../lib/connection", async (original) => {
 import { CanvasSeat } from "./CanvasSeat";
 import { applyCanvasPush, canvasOf, resetCanvasStore } from "./store";
 import { setOpening } from "./fileDrop";
+import { useItemBeside } from "../../lib/threads/itemBeside";
 
 const session = { id: "t1", environmentId: "local" };
 const DOC = canvasItem("doc", { title: "Run of show" });
@@ -74,6 +75,48 @@ async function seat(items: CanvasItem[], kinds?: Parameters<typeof CanvasSeat>[0
   await act(async () => {});
   return view;
 }
+
+describe("what stands beside the thread", () => {
+  const mounts = vi.fn();
+  function Reads() {
+    useEffect(() => mounts(), []);
+    return <p data-testid="beside">{String(useItemBeside())}</p>;
+  }
+  const beside = () => screen.getByTestId("beside").textContent;
+  const open = async (items: CanvasItem[]) => {
+    mounts.mockClear();
+    host.current = fakeHost(items, host as never);
+    const view = render(<CanvasSeat session={session}><Reads /></CanvasSeat>);
+    await waitFor(() => expect(canvasOf("t1").loaded).toBe(true));
+    await act(async () => {});
+    return view;
+  };
+
+  it("tells the thread an item is beside it from the first one to the last, and mounts it once", async () => {
+    await open([]);
+    expect(beside()).toBe("false");
+    act(() => applyCanvasPush({ sessionId: "t1", items: [DOC], opened: "doc" }));
+    expect(beside()).toBe("true");
+    act(() => applyCanvasPush({ sessionId: "t1", items: [DOC, SHEET], opened: "sheet" }));
+    act(() => applyCanvasPush({ sessionId: "t1", items: [SHEET] }));
+    expect(beside()).toBe("true");
+    act(() => applyCanvasPush({ sessionId: "t1", items: [] }));
+    expect(beside()).toBe("false");
+    expect(mounts).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not count an item the thread lies over, in a pane too narrow for both", async () => {
+    const real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 500, 760);
+    try {
+      await open([DOC]);
+      expect(canvasOf("t1").items).toHaveLength(1);
+      expect(beside()).toBe("false");
+    } finally {
+      Element.prototype.getBoundingClientRect = real;
+    }
+  });
+});
 
 describe("a body that fails", () => {
   /** The document kind with a body that throws while `fail` says so, or whose code never arrives. */

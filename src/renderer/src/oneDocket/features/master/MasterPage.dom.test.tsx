@@ -6,28 +6,31 @@
  * Transcript tab's sign while the master works or watches, and from his own
  * press; the wash where the transcript lives when he sends with it out of view; the face he left kept per master and
  * window (faceMemory.ts); bones while a face's code loads; narrow, the board's tab named Board whether its log shows
- * or not, for every master.
+ * or not, for every master; one pane at any width while a file stands beside the page, on Transcript, with the
+ * master's field one element throughout.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { lazy } from "react";
+import { lazy, useEffect, type ReactNode } from "react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newSession } from "../../../lib/session";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { useSplit } from "../../../surfaces/threads/SplitShell";
+import { ItemBeside } from "../../../lib/threads/itemBeside";
+import { focusComposer } from "../../../lib/shownSubagent";
 import { resetWorkLog, setWorkLogShown } from "../../../lib/threads/workLog";
-import { faceOf, keepFace, NO_FACE } from "./faceMemory";
+import { faceOf, keepBesidePick, keepFace, NO_FACE } from "./faceMemory";
 import { bindMasterPage, bindRunPlan, bindSideFace, type SideFace } from "./faces";
 import { MasterPage } from "./MasterPage";
 import { PaneVisibilityContext } from "../../../hooks/paneVisibility";
 import { requestTranscriptJump, takeTranscriptJump } from "../../../lib/transcriptJump";
 import { masterFacesPort } from "../../../lib/threads/masterFacesPort";
 
-function Page({ masterId = "m1", toTranscript = 0 }: { masterId?: string; toTranscript?: number }) {
+function Page({ masterId = "m1", toTranscript = 0, beside = false, transcript = <div data-testid="transcript">The master's transcript</div> }: { masterId?: string; toTranscript?: number; beside?: boolean; transcript?: ReactNode }) {
   const split = useSplit(64);
   return (
-    <div ref={split.rootRef}>
+    <ItemBeside value={beside}>
       <MasterPage
         masterId={masterId}
         environmentId="local"
@@ -37,11 +40,12 @@ function Page({ masterId = "m1", toTranscript = 0 }: { masterId?: string; toTran
         held={null}
         split={split}
         board={<div data-testid="board">The board and its work log</div>}
-        transcript={<div data-testid="transcript">The master's transcript</div>}
+        foot={(under) => <textarea data-composer-input data-under={under} aria-label="Master's message" />}
+        transcript={transcript}
         toTranscript={toTranscript}
         onCovered={() => {}}
       />
-    </div>
+    </ItemBeside>
   );
 }
 
@@ -82,6 +86,7 @@ const push = (status: SessionMeta["status"], over: Partial<SessionMeta> = {}) =>
   act(() => sessionStore.adopt({ id: "m1", environmentId: "local", status, archived: false, workspaceId: "w1", projectId: null, createdAt: 1, updatedAt: 1, ...over } as SessionMeta, { created: true }));
 
 beforeEach(() => {
+  keepBesidePick("m1", null);
   window.localStorage.clear();
   window.sessionStorage.clear();
   sessionStore.reset();
@@ -258,7 +263,7 @@ describe("the master page", () => {
         render(<Page />);
         const rows = screen.getAllByRole("tab", { name: "Transcript: working" });
         expect(rows.length).toBeGreaterThan(0);
-        expect(screen.getAllByRole("tab").slice(0, 3).map((t) => t.textContent)).toEqual(["Board", "Transcript: working", "Sister"]);
+        expect(screen.getAllByRole("tab").slice(0, 3).map((t) => t.textContent)).toEqual(["Transcript: working", "Board", "Sister"]);
       } finally {
         Element.prototype.getBoundingClientRect = real;
       }
@@ -340,10 +345,10 @@ describe("the master page", () => {
       try {
         render(<Page />);
         const row = screen.getAllByRole("tab").slice(0, 3);
-        expect(row.map((each) => boxOf(each).getAttribute("data-tab-mark"))).toEqual(["log", "transcript", "sister"]);
+        expect(row.map((each) => boxOf(each).getAttribute("data-tab-mark"))).toEqual(["transcript", "log", "sister"]);
         expect(new Set(row.map((each) => boxOf(each).className)).size).toBe(1);
         expect(new Set(row.map((each) => each.className)).size).toBe(1);
-        expect(signOf(row[0]!).childNodes).toHaveLength(0);
+        expect(signOf(row[1]!).childNodes).toHaveLength(0);
       } finally {
         Element.prototype.getBoundingClientRect = real;
       }
@@ -620,6 +625,173 @@ describe("the master page", () => {
     } finally {
       Element.prototype.getBoundingClientRect = real;
     }
+  });
+
+  describe("while a file stands beside the page", () => {
+    const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
+    const press = (name: string | RegExp) => act(() => fireEvent.click(tab(name)));
+    const front = () => screen.getAllByRole("tab").find((each) => each.getAttribute("aria-selected") === "true")?.textContent;
+    const field = () => screen.getByLabelText<HTMLTextAreaElement>("Master's message");
+    const both = () => (bind("sister", sister), bind("resources", resources));
+    const onePane = (view: ReturnType<typeof render>) => !!view.container.querySelector("[data-one-pane]");
+
+    it("turns the two panes into one on Transcript, with one row of tabs and no fold control", () => {
+      both();
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      const view = render(<Page />);
+      expect(onePane(view)).toBe(false);
+      view.rerender(<Page beside />);
+      expect(onePane(view)).toBe(true);
+      expect(screen.getAllByRole("tab").map((each) => each.textContent)).toEqual(["Transcript", "Board", "Sister", "Resources"]);
+      expect(front()).toBe("Transcript");
+      expect(screen.getByTestId("transcript")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Transcript, Sister/ })).toBeNull();
+      expect(screen.queryByRole("separator")).toBeNull();
+    });
+
+    it("keeps the tab he picks through a push and a second file, and starts on Transcript again only for the next first one", () => {
+      both();
+      const view = render(<Page beside />);
+      press("Resources");
+      push("running");
+      // A second file, or another of its tabs: the page still has something beside it, and nothing here changes.
+      view.rerender(<Page beside />);
+      expect(front()).toBe("Resources");
+      press("Board");
+      expect(front()).toBe("Board");
+      expect(screen.queryByTestId("transcript")).toBeNull();
+      // Into a thread of the batch and back, the file still there: the page is drawn again on what he picked.
+      view.unmount();
+      const again = render(<Page beside />);
+      expect(front()).toBe("Board");
+      again.rerender(<Page />);
+      again.rerender(<Page beside />);
+      expect(front()).toBe("Transcript: working");
+    });
+
+    it("gives the two panes back as he left them, face and fold, whatever he picked beside the file", () => {
+      both();
+      for (const left of [{ open: true, face: "sister" }, { open: false, face: "resources" }] as const) {
+        keepFace("w1", "m1", left);
+        const view = render(<Page />);
+        view.rerender(<Page beside />);
+        press("Resources");
+        press("Board");
+        expect(faceOf("w1", "m1")).toEqual(left);
+        view.rerender(<Page />);
+        expect(onePane(view)).toBe(false);
+        expect(pane(view).hasAttribute("inert")).toBe(!left.open);
+        expect(!!screen.queryByTestId("sister")).toBe(left.open);
+        expect(faceOf("w1", "m1")).toEqual(left);
+        cleanup();
+      }
+    });
+
+    it("keeps one field: his draft and the caret stay as the file opens and closes, and he can write on Transcript and Board alone", () => {
+      both();
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      const view = render(<Page />);
+      const was = field();
+      act(() => was.focus());
+      fireEvent.change(was, { target: { value: "Land the cap" } });
+      was.setSelectionRange(4, 4);
+      expect(was.dataset.under).toBe("board");
+      view.rerender(<Page beside />);
+      expect(field()).toBe(was);
+      expect([document.activeElement === was, was.value, was.selectionStart]).toEqual([true, "Land the cap", 4]);
+      expect([was.dataset.under, was.closest("[inert]")]).toEqual(["transcript", null]);
+      press("Board");
+      expect([was.dataset.under, was.closest("[inert]")]).toEqual(["tab", null]);
+      press("Sister");
+      expect(was.closest("[inert]")).not.toBeNull();
+      press("Transcript");
+      expect(was.closest("[inert]")).toBeNull();
+      view.rerender(<Page />);
+      expect(field()).toBe(was);
+      expect(was.value).toBe("Land the cap");
+    });
+
+    it("never mounts the transcript again as the file opens and closes", () => {
+      const mounts = vi.fn();
+      const Transcript = () => (useEffect(() => mounts(), []), <div data-testid="transcript" />);
+      keepFace("w1", "m1", { open: true, face: "transcript" });
+      const view = render(<Page transcript={<Transcript />} />);
+      const was = screen.getByTestId("transcript");
+      view.rerender(<Page transcript={<Transcript />} beside />);
+      view.rerender(<Page transcript={<Transcript />} />);
+      expect(screen.getByTestId("transcript")).toBe(was);
+      expect(mounts).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves him in the sister's field when a file opens while he types there", () => {
+      bind("sister", { Body: () => <textarea aria-label="Ask the sister" /> });
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      const view = render(<Page />);
+      const hers = screen.getByLabelText("Ask the sister");
+      act(() => hers.focus());
+      view.rerender(<Page beside />);
+      expect(screen.getByLabelText("Ask the sister")).toBe(hers);
+      expect(document.activeElement).toBe(hers);
+      // Leaving the field moves nothing: the pane stays where it opened.
+      act(() => hers.blur());
+      expect(front()).toBe("Sister");
+    });
+
+    it("gives the caret back when a file's editor takes the focus as it loads, and leaves his own press in the file alone", async () => {
+      both();
+      render(
+        <>
+          <Page beside />
+          <div data-canvas-pane>
+            <input aria-label="Cell" />
+          </div>
+        </>,
+      );
+      const cell = screen.getByLabelText("Cell");
+      act(() => field().focus());
+      await act(async () => cell.focus());
+      expect(document.activeElement).toBe(field());
+      await act(async () => (fireEvent.pointerDown(cell), cell.focus()));
+      expect(document.activeElement).toBe(cell);
+    });
+
+    it("brings the transcript forward for a line of the log, and says the signs on its one row", () => {
+      both();
+      push("watching");
+      const view = render(<Page beside />);
+      press("Board");
+      expect(tab("Transcript: watching")).toBeTruthy();
+      expect(screen.getByTestId("sister-mark")).toBeTruthy();
+      view.rerender(<Page beside toTranscript={1} />);
+      expect(front()).toBe("Transcript: watching");
+    });
+
+    it("brings the transcript forward for a place asked for in Resources, and leaves the face he left as it was", () => {
+      both();
+      keepFace("w1", "m1", { open: true, face: "sister" });
+      const view = render(<Page beside />);
+      press("Resources");
+      act(() => requestTranscriptJump("another", 4));
+      expect(front()).toBe("Resources");
+      act(() => requestTranscriptJump("m1", 41));
+      expect(front()).toBe("Transcript");
+      expect(screen.getByTestId("transcript")).toBeTruthy();
+      expect(faceOf("w1", "m1")).toEqual({ open: true, face: "sister" });
+      // The transcript takes the place itself; the file closed, his two panes are as he left them.
+      expect(takeTranscriptJump("m1")?.seq).toBe(41);
+      view.rerender(<Page />);
+      expect(screen.getByTestId("sister")).toBeTruthy();
+    });
+
+    it("brings its covered field back for words put in his draft from the file", async () => {
+      both();
+      render(<Page beside />);
+      press("Resources");
+      act(() => focusComposer(field()));
+      await joined();
+      expect(front()).toBe("Transcript");
+      expect(document.activeElement).toBe(field());
+    });
   });
 
   it("binds into the shared page's port, and the run plan card into its slot", () => {

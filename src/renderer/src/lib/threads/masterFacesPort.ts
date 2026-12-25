@@ -4,6 +4,11 @@
 import type { ComponentType, ReactNode } from "react";
 import type { SplitState } from "../../surfaces/threads/SplitShell";
 
+/** What the master's field stands under: the board beside the pane of faces, on the board's measure; the transcript in
+ *  the page's one pane, on the transcript's column as it lies; another tab of the one pane, on that column centred, so
+ *  the field does not move between tabs. */
+export type FieldUnder = "board" | "transcript" | "tab";
+
 /** What the master's page hands the layout's frame. */
 export type MasterPageProps = {
   /** The master's session id and its host, as this window's slot for it. */
@@ -18,9 +23,10 @@ export type MasterPageProps = {
   held: ReactNode;
   /** The split the page keeps across a trip into a child. */
   split: SplitState;
-  /** The board's column: its head, its list with the work log as a section (while he shows it), the master's field
-   *  docked under it. */
+  /** The board's column: its head, and its list with the work log as a section (while he shows it). */
   board: ReactNode;
+  /** The master's field, docked under the board's column, or under the transcript in the page's one pane. */
+  foot: (under: FieldUnder) => ReactNode;
   /** The master's transcript, for watching: the pane's Transcript face, mounted only while that face is in front. */
   transcript: ReactNode;
   /** Bumped when a press asks for a moment of the master's transcript: the page brings the Transcript face forward. */

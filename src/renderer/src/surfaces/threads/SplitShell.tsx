@@ -36,7 +36,11 @@ import { NARROW_FOLD } from "./narrowFold";
  * over its body under the header, so the board's header and the conversation
  * toggle never leave. That layout is a container query on the shell, the same
  * at run time and in a static render; only the board body's `inert` under the
- * chat is measured.
+ * chat is measured. A view may ask for that layout at any width (`onePane`),
+ * with a 36px row of its own under the header that the chat never covers
+ * (`head`) and a foot docked under the board that the chat ends at, or covers
+ * (`foot`, `footShown`). Going in or out of it moves no element, so the chat
+ * and the foot keep their state, their scroll and the caret.
  */
 
 /** Under this shell width a `narrowFold` view's chat lies over its board: the chat's 360px and the board's 320px. The classes below spell it. */
@@ -366,6 +370,10 @@ export function SplitShell({
   fit,
   splitState,
   narrowFold = false,
+  onePane = false,
+  head,
+  foot,
+  footShown = true,
   chatToggle,
   className = "",
 }: {
@@ -397,6 +405,14 @@ export function SplitShell({
   splitState?: SplitState;
   /** Under `NARROW_FOLD` of shell the board keeps the full width and the open chat lies over its body; absent, the board yields to the chat's 360px. */
   narrowFold?: boolean;
+  /** One pane at any width: the board takes the shell and the open chat lies over its body. */
+  onePane?: boolean;
+  /** A 36px row under the header, over the board and over the chat that lies on it: the view's one row of tabs. */
+  head?: ReactNode;
+  /** Docked under the board's body, in the same place in the tree whichever way the view is drawn. */
+  foot?: ReactNode;
+  /** Whether the chat that lies over the board ends at the foot (it stays in reach), or covers it. */
+  footShown?: boolean;
   /** The toggle's word and glyph, when the chat column is not a conversation; false draws no toggle (the view folds
    *  its column by a control of its own, or has nothing to put there yet). */
   chatToggle?: ChatToggleWords | false;
@@ -431,17 +447,34 @@ export function SplitShell({
   const entered = useLiveEntry(hasBoard);
   const folded = hasBoard && collapsed;
   // Too narrow for both: the chat, while open, lies over the board's body (the layout is CSS; this is for `inert`).
-  const over = fold && !folded && shellWidth > 0 && shellWidth < NARROW_FOLD;
+  const over = hasBoard && !folded && (onePane || (fold && shellWidth > 0 && shellWidth < NARROW_FOLD));
+  const footCovered = over && !footShown;
   const header = title !== undefined || lead !== undefined;
   const chatRef = useRef<HTMLDivElement | null>(null);
+  const footRef = useRef<HTMLDivElement | null>(null);
+  // The foot's height, for the chat that ends at its top: written before paint, so a field that grows a line as he
+  // types and the chat over it move in one frame. It is kept while the chat stands beside the board too: a chat that
+  // came to lie over it with no height to end at would stand as tall as its rows for a moment, and lose its scroll.
+  const footed = !!foot;
+  useLayoutEffect(() => {
+    const el = footRef.current;
+    if (!el || !footed) return;
+    const read = (): void => chatRef.current?.style.setProperty("--board-foot", `${String(el.offsetHeight)}px`);
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [footed]);
+  const lies = onePane && !folded ? { top: (header ? (stackedHeader(lead, detail) ? 52 : 36) : 0) + (head ? 36 : 0), bottom: footed && footShown ? "var(--board-foot, 0px)" : 0 } : undefined;
   const width = useShownWidth(chatRef, !folded);
   // Continue or Stop on the held row takes the row away with the focus in
   // it: the focus lands on the conversation toggle, not the page.
   const showHeld = folded && !!held;
-  // The folded chat is inert, so its footer seats no toast: the stack asks again.
+  // The folded chat is inert, and so is a covered foot: a footer in either seats no toast, and the stack asks again.
   useLayoutEffect(() => {
     refreshToastAnchor();
-  }, [folded]);
+  }, [folded, footCovered]);
   const heldFocus = useRef(false);
   useLayoutEffect(() => {
     if (showHeld || !heldFocus.current) return;
@@ -450,14 +483,14 @@ export function SplitShell({
     rootRef.current?.querySelector<HTMLElement>("[data-board] [aria-label='Conversation']")?.focus();
   }, [showHeld, rootRef]);
   return (
-    <div ref={rootRef} className={`relative flex min-h-0 min-w-0 flex-1 overflow-hidden ${fold ? "@container/split" : ""} ${className}`}>
+    <div ref={rootRef} data-one-pane={onePane || undefined} className={`relative flex min-h-0 min-w-0 flex-1 overflow-hidden ${fold ? "@container/split" : ""} ${className}`}>
       {hasBoard ? (
         <div
           data-board
           className={`flex min-h-0 min-w-0 flex-col overflow-hidden transition-opacity duration-(--dur-base) ease-(--ease-out) [contain:layout_style] motion-reduce:transition-none ${
             entered ? "opacity-100" : "opacity-0"
           } ${fold ? FOLD_BOARD : ""}`}
-          style={{ flexBasis: folded ? "100%" : basis, flexGrow: 0, flexShrink: 1 }}
+          style={{ flexBasis: folded || onePane ? "100%" : basis, flexGrow: 0, flexShrink: 1 }}
         >
           {header ? (
             <ViewHeader
@@ -482,13 +515,19 @@ export function SplitShell({
               {held}
             </div>
           ) : null}
+          {head ? <div className="flex h-9 shrink-0 items-center border-b border-border">{head}</div> : null}
           {/* Under the chat that lies over it, the body takes no focus. */}
           <div data-board-body inert={over || undefined} className="contents">
             {board}
           </div>
+          {foot ? (
+            <div ref={footRef} data-board-foot inert={footCovered || undefined} className="shrink-0">
+              {foot}
+            </div>
+          ) : null}
         </div>
       ) : null}
-      {hasBoard && !folded ? (
+      {hasBoard && !folded && !onePane ? (
         <div
           {...sashKeys}
           onPointerDown={startDrag}
@@ -504,16 +543,18 @@ export function SplitShell({
         ref={chatRef}
         data-chat
         inert={folded || undefined}
-        style={folded && width ? { width } : undefined}
+        style={folded && width ? { width } : lies}
         data-chat-over={over || undefined}
         className={`flex min-h-0 min-w-0 flex-col overflow-hidden ${
           folded
             ? "invisible absolute inset-y-0 right-0"
-            : fold
-              ? `relative min-w-90 flex-1 ${FOLD_CHAT} ${!header ? "@max-[680px]/split:top-0" : stackedHeader(lead, detail) ? "@max-[680px]/split:top-13" : "@max-[680px]/split:top-9"}`
-              : hasBoard
-                ? "relative min-w-90 flex-1"
-                : "relative flex-1"
+            : lies
+              ? "absolute inset-x-0 min-w-0 bg-background"
+              : fold
+                ? `relative min-w-90 flex-1 ${FOLD_CHAT} ${!header ? "@max-[680px]/split:top-0" : stackedHeader(lead, detail) ? "@max-[680px]/split:top-13" : "@max-[680px]/split:top-9"}`
+                : hasBoard
+                  ? "relative min-w-90 flex-1"
+                  : "relative flex-1"
         }${hasBoard ? " [contain:layout_style]" : ""}`}
       >
         <div

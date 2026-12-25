@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { CanvasItem, CanvasKind, ContextChip } from "@shared/work";
 import { workingKey, workingOf } from "@shared/work/working";
 import { Check, FolderOpen, PanelLeft, X } from "../../chrome/icons";
@@ -12,7 +12,8 @@ import { openBesidePicker } from "../../lib/besidePort";
 import { subagentPort, type ShownSubagent } from "../../lib/subagentPort";
 import { sessionStore, useSessionMetaValue } from "../../lib/tcserver/store";
 import { refreshToastAnchor } from "../../lib/toastAnchor";
-import { UNFOLD_FOR_COMPOSER } from "../../lib/shownSubagent";
+import { focusComposer, UNFOLD_FOR_COMPOSER } from "../../lib/shownSubagent";
+import { ItemBeside } from "../../lib/threads/itemBeside";
 import { closeThroughDoor } from "./closeDoor";
 import type { Session } from "../../lib/session";
 import { NARROW_FOLD, SplitShell, useSplit, type ChatToggleWords } from "../../surfaces/threads/SplitShell";
@@ -223,7 +224,7 @@ export function CanvasSeat({
     if (watching) setWatch(sessionId, fold(watching, false, hasFile));
     else setFolded(sessionId, false);
     const composer = child ? "[data-watch-column] [data-composer-input]" : "[data-chat] [data-composer-input]";
-    requestAnimationFrame(() => split.rootRef.current?.querySelector<HTMLElement>(composer)?.focus());
+    requestAnimationFrame(() => focusComposer(split.rootRef.current?.querySelector<HTMLElement>(composer) ?? null));
   };
   const { feeds, shell } = useFrame(environmentId, sessionId, shown, putChip, touched);
   const module = useKindModule((shown ? kindDefOf(kinds, shown.kind) : kinds.document).chunk);
@@ -233,6 +234,10 @@ export function CanvasSeat({
   // A file from outside is said in the pane until it lands, items or none.
   const opening = useOpening(sessionId);
   const board = (watching ? hasFile : shown !== null) || opening !== null;
+  // What stands beside the thread's own view, a subagent's over it or not, so Back finds that view as he left it. In a
+  // seat too narrow for both, the thread lies over the item: nothing is beside it then.
+  const overItem = useNarrowSeat(split.rootRef);
+  const beside = (view.items.length > 0 || opening !== null) && !overItem;
 
   // Every close goes through the door a Files tab's close uses, so what the item holds is sent before it goes.
   const closeOne = async (itemId: string): Promise<void> => {
@@ -446,7 +451,7 @@ export function CanvasSeat({
               className={`flex min-h-0 min-w-0 flex-1 flex-col ${child ? "invisible absolute inset-0" : fading ? "z-fade-in" : ""}`}
               onAnimationEnd={(event) => (event.target === event.currentTarget ? setFading(false) : undefined)}
             >
-              {children}
+              <ItemBeside value={beside}>{children}</ItemBeside>
             </div>
             {watch ? watch.column(back) : null}
           </>
@@ -454,6 +459,25 @@ export function CanvasSeat({
       />
     </>
   );
+}
+
+/** Whether the seat is too narrow for the item and the thread side by side (`NARROW_FOLD`), read before paint. */
+function useNarrowSeat(ref: RefObject<HTMLDivElement | null>): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = (): void => {
+      const { width } = el.getBoundingClientRect();
+      if (width > 0) setNarrow(width < NARROW_FOLD);
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return narrow;
 }
 
 const subscribeMetas = (listener: () => void): (() => void) => sessionStore.onMetaChange(() => listener());

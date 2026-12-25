@@ -24,5 +24,14 @@ export function composerOnScreen(field: HTMLElement | null): HTMLElement | null 
   return shown;
 }
 
-/** The event a seat showing a subagent hears to unfold its conversation for the focus-composer key (work/canvas/CanvasSeat.tsx). */
+/** The event a seat showing a subagent hears to unfold its conversation for the focus-composer key (work/canvas/CanvasSeat.tsx),
+ *  and a master's page to bring its covered field back (oneDocket/features/master/MasterPage.tsx). */
 export const UNFOLD_FOR_COMPOSER = "tc-watch-unfold";
+
+/** The caret put in a thread's field by a press that gave it words. A field its view has covered (a master's page on
+ *  another tab of its one pane) is brought back by the view, which then puts the caret in it. */
+export function focusComposer(field: HTMLElement | null): void {
+  const covered = field?.closest("[data-board-foot][inert]");
+  if (covered) covered.dispatchEvent(new Event(UNFOLD_FOR_COMPOSER, { bubbles: true }));
+  else field?.focus();
+}

@@ -20,7 +20,7 @@ import { revealLeadFor } from "../../../surfaces/transcriptSession";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { TranscriptSelectionMenu } from "../../../surfaces/TranscriptSelectionMenu";
 import { sisterBusy, sisterCalls, sisterFailureWords, useSister } from "./client";
-import { daysOf, foldsOf, keepFolds, openRule, opening, pageNow, type Day, type Folds } from "./living";
+import { daysOf, fieldOf, foldsOf, keepField, keepFolds, openRule, opening, pageNow, type Day, type Folds } from "./living";
 import { DaySection, type PageRows } from "./Exchange";
 import { addToField, fieldPaste, fieldTaker, quoted } from "./field";
 import { glideToFoot, glideToRow, gliding, PARK, stopGlide } from "./footGlide";
@@ -550,7 +550,7 @@ export function Loaded({
         {view.refusal ? null : <TranscriptSelectionMenu selection={selection} onAddToChat={(text) => void addToField(masterId, text)} onDismiss={dismissSelection} />}
       </div>
       {/* A question that did not go, or one he stopped that the host has yet to answer for, holds the next behind it. */}
-      <Field view={view} masterId={masterId} environmentId={environmentId} busy={atWork} holding={!!sent && (sent.stopped ? sent.failed === null : sent.failed !== null)} wide={count > 1} onAsk={ask} onStop={stop} />
+      <Field key={masterId} view={view} masterId={masterId} environmentId={environmentId} busy={atWork} holding={!!sent && (sent.stopped ? sent.failed === null : sent.failed !== null)} wide={count > 1} onAsk={ask} onStop={stop} />
     </div>
   );
 }
@@ -617,9 +617,10 @@ function Field({
   onAsk: (question: string, held: () => void) => void;
   onStop: () => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => fieldOf(masterId).text);
   // A question asked while she answers waits here, and goes the moment she is done: she takes one at a time.
-  const [next, setNext] = useState<string | null>(null);
+  const [next, setNext] = useState<string | null>(() => fieldOf(masterId).next);
+  useEffect(() => keepField(masterId, { text, next }), [masterId, text, next]);
   // The host said she is answering while this window thought her free: the question waits for the next push, the
   // view this one was sent under being the mark (a push makes a new view), so nothing is sent twice at one state.
   const [heldAt, setHeldAt] = useState<SisterView | null>(null);

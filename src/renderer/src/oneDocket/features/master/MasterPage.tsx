@@ -1,4 +1,4 @@
-import { createContext, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, Suspense, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Columns2, FolderLibrary, MessageQuestion, MessageSquare, PanelRight } from "../../../chrome/icons";
 import { Bones } from "../../../components/bones";
 import { STATUS_WORD, StatusMark } from "../../../components/ui/status";
@@ -10,8 +10,11 @@ import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { pendingTranscriptJump, subscribeTranscriptJump } from "../../../lib/transcriptJump";
 import { SwapIcon } from "../../../motion/IconSwap";
 import type { MasterPageProps } from "../../../lib/threads/masterFacesPort";
+import { useItemBeside } from "../../../lib/threads/itemBeside";
+import { UNFOLD_FOR_COMPOSER } from "../../../lib/shownSubagent";
 import { NARROW_FOLD, SplitShell, useShellWidth } from "../../../surfaces/threads/SplitShell";
-import { faceOf, keepFace, type FaceId, type MasterFace } from "./faceMemory";
+import { BESIDE_FACE, faceOf, keepBesidePick, keepFace, useBesidePick, type FaceId, type MasterFace } from "./faceMemory";
+import { TYPED_IN, useCaretKept } from "./keepCaret";
 import { useBoundFaces, useTranscriptSign, type SideFace, type TranscriptSign } from "./faces";
 
 /**
@@ -24,9 +27,13 @@ import { useBoundFaces, useTranscriptSign, type SideFace, type TranscriptSign } 
  * slot, and a tab's sign stands in that slot in the glyph's place (`GlyphSlot`), so no sign ever takes or gives room.
  *
  * Wide, the pane folds from the header's toggle, at once, as the chat beside any board does (SplitShell), and the
- * faces share one segmented toggle at its head. Under SplitShell's narrow width the pane lies over the board's body
- * and one row of tabs heads the page instead: Board, then each face. That row is
- * the one control there; the header has no toggle. Folded wide, no tab shows, so a face's unseen dot (the sister's new
+ * faces share one segmented toggle at its head. The page is one pane instead under SplitShell's narrow width, and at any
+ * width while a file stands beside it on screen (`useItemBeside`): the pane lies over the board's body and one row of
+ * tabs heads the page: Transcript, Board, then the other faces. That row is
+ * the one control there; the header has no toggle. The master's field is one element in both forms, docked under the
+ * board and, in the one pane, under Transcript and Board; the other faces cover it. A file that opens brings Transcript
+ * forward, the tab he picks after that stands until the last file goes, and the two panes then come back as he left
+ * them: what he picks beside a file is kept apart from the face he left (faceMemory.ts). Folded wide, no tab shows, so a face's unseen dot (the sister's new
  * answer, a new resource) sits in the fold control's corner instead (`SideFace.Unseen`), and the control wears the
  * Transcript's working mark while the master's turn runs (`FoldGlyph`): it stands for the tabs it folds. It says
  * nothing while the master watches or rests; the board's head says those. The page keeps the face he left for this
@@ -43,7 +50,7 @@ const FACES: readonly { id: FaceId; label: string; glyph: Glyph }[] = [
   { id: "resources", label: "Resources", glyph: FolderLibrary },
 ];
 
-/** The board's tab on the narrow row: it has no sign, and leads with a glyph as the faces' tabs do (the board's
+/** The board's tab on the one pane's row: it has no sign, and leads with a glyph as the faces' tabs do (the board's
  *  columns; no place of the window's top row wears it). */
 const BOARD = { id: "log", label: "Board", glyph: Columns2 } as const;
 
@@ -198,14 +205,15 @@ function FoldSays({ children }: { children: ReactNode }) {
 
 /** The faces' toggle: the app's segmented `Tabs` at the header's 36px, its pill gliding, as the Outbox's head draws it.
  *  Every tab is its glyph slot, 6px, its name, in a tab's own 10px each side: the same room in every state, so the pill
- *  is the whole tab and its glyph and name sit centred in it. */
+ *  is the whole tab and its glyph and name sit centred in it. The one pane's four tabs give 2px of each side in its
+ *  narrowest width, where the row gives it back at its start, so the first glyph keeps the 16px text edge. */
 function FaceTabs({ tabs, value, onChange, marks, cue, label }: { tabs: readonly { id: string; label: string; glyph: Glyph }[]; value: string; onChange: (next: string) => void; marks: Partial<Record<string, ReactNode>>; cue: number; label: string }) {
   return (
     <Tabs value={value} onValueChange={(next) => onChange(String(next))} className="min-w-0">
       <TabsList aria-label={label} className="relative bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-7">
         <TabsIndicator className="bg-foreground/7" />
         {tabs.map((tab) => (
-          <TabsTrigger key={tab.id} value={tab.id} className={cn("h-7 gap-1.5 px-2.5 text-[13px]", TABS_PILL_TRIGGER)}>
+          <TabsTrigger key={tab.id} value={tab.id} className={cn("h-7 gap-1.5 px-2.5 text-[13px] @max-[400px]/split:px-2", TABS_PILL_TRIGGER)}>
             {tab.label}
             <GlyphSlot id={tab.id} glyph={tab.glyph}>
               {marks[tab.id]}
@@ -244,48 +252,57 @@ function FaceBody({ face, masterId, environmentId, onTold }: { face: SideFace; m
   );
 }
 
-export function MasterPage({ masterId, environmentId, workspaceId, title, actions, held, split, board, transcript, toTranscript, onCovered }: MasterPageProps) {
+export function MasterPage({ masterId, environmentId, workspaceId, title, actions, held, split, board, foot, transcript, toTranscript, onCovered }: MasterPageProps) {
   // The face he left, read again when the page shows another master.
   const [kept, setKept] = useState(() => ({ masterId, face: faceOf(workspaceId, masterId) }));
   const remembered = kept.masterId === masterId ? kept.face : faceOf(workspaceId, masterId);
   if (kept.masterId !== masterId) setKept({ masterId, face: remembered });
+  // Beside a file the page has a face of its own: Transcript as the file opens, then what he picks. Only a field he
+  // types in as it opens keeps its face (the sister's, under his hands).
+  const beside = useItemBeside();
+  const picked = useBesidePick(masterId);
+  const [typing, setTyping] = useState(false);
+  useCaretKept(split.rootRef, beside);
+  const besideFace = picked ?? (typing && remembered.open ? remembered : BESIDE_FACE);
+  useLayoutEffect(() => {
+    if (!beside) keepBesidePick(masterId, null);
+    else if (!picked) keepBesidePick(masterId, besideFace);
+  }, [beside, picked, besideFace, masterId]);
   const setFace = (next: MasterFace) => {
+    if (beside) return keepBesidePick(masterId, next);
     setKept({ masterId, face: next });
     keepFace(workspaceId, masterId, next);
   };
+  const bring = useEffectEvent(() => setFace({ open: true, face: "transcript" }));
   // A press that asks for a moment of the master's transcript (a line of the log) brings its face forward.
   const asked = useRef(toTranscript);
   useEffect(() => {
     if (asked.current === toTranscript) return;
     asked.current = toTranscript;
-    const next: MasterFace = { open: true, face: "transcript" };
-    setKept({ masterId, face: next });
-    keepFace(workspaceId, masterId, next);
-  }, [toTranscript, masterId, workspaceId]);
+    bring();
+  }, [toTranscript]);
   // So does a place in it asked for from elsewhere: a page opened in Resources, a search hit. It waits while another
   // page covers this one.
   const inView = usePaneVisible();
   useEffect(() => {
     if (!inView) return undefined;
-    const bring = () => {
-      if (!pendingTranscriptJump(masterId)) return;
-      const next: MasterFace = { open: true, face: "transcript" };
-      setKept({ masterId, face: next });
-      keepFace(workspaceId, masterId, next);
+    const come = () => {
+      if (pendingTranscriptJump(masterId)) bring();
     };
-    bring();
-    return subscribeTranscriptJump(bring);
-  }, [inView, masterId, workspaceId]);
+    come();
+    return subscribeTranscriptJump(come);
+  }, [inView, masterId]);
   const bound = useBoundFaces();
   const { sign, sent } = useTranscriptSign(masterId);
   const stood = useStood(masterId);
   const faces = FACES.filter(({ id }) => id === "transcript" || bound[id]);
   // A face he left that is no longer bound reads as the first that is.
-  const shown = faces.find((f) => f.id === remembered.face) ?? faces[0]!;
-  const face: MasterFace = { ...remembered, face: shown.id };
+  const left = beside ? besideFace : remembered;
+  const shown = faces.find((f) => f.id === left.face) ?? faces[0]!;
+  const face: MasterFace = { ...left, face: shown.id };
   const shellWidth = useShellWidth(split.rootRef, true);
-  const narrow = shellWidth > 0 && shellWidth < NARROW_FOLD;
-  const covered = face.open && narrow;
+  const onePane = beside || (shellWidth > 0 && shellWidth < NARROW_FOLD);
+  const covered = face.open && onePane;
   useEffect(() => onCovered(covered), [covered, onCovered]);
 
   // What each face's tab holds in its glyph slot. A face is before him only while the pane is open on it.
@@ -300,14 +317,23 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     marks[id] = id === "transcript" ? <TranscriptMark state={sign} /> : Mark ? <Mark masterId={masterId} environmentId={environmentId} front={front === id} /> : null;
   }
   const pick = (next: string) => (next === "log" ? setFace({ ...face, open: false }) : setFace({ open: true, face: next as FaceId }));
-  // Words she placed in the master's draft: the field is before him, the log with it.
-  const told = () => {
-    if (narrow) setFace({ ...face, open: false });
-    requestAnimationFrame(() => split.rootRef.current?.querySelector<HTMLElement>("[data-board] .composer-field")?.focus());
+  // The master's field before him with the caret in it: in one pane, under his transcript.
+  const toField = () => {
+    if (onePane) setFace({ open: true, face: "transcript" });
+    requestAnimationFrame(() => split.rootRef.current?.querySelector<HTMLElement>("[data-board-foot] [data-composer-input]")?.focus());
   };
-  // Narrow, one row of tabs heads the page, over the board and over the pane that lies on it: the board first, named
-  // Board whether its log shows or not.
-  const narrowTabs = (value: string) => <FaceTabs label="Master page" tabs={[BOARD, ...faces]} value={value} onChange={pick} marks={marks} cue={cue.n} />;
+  // Asked from outside the page (a passage put in his draft from the file) while a face covers it.
+  const showField = useEffectEvent(toField);
+  useEffect(() => {
+    const root = split.rootRef.current;
+    if (!root) return undefined;
+    const show = () => showField();
+    root.addEventListener(UNFOLD_FOR_COMPOSER, show);
+    return () => root.removeEventListener(UNFOLD_FOR_COMPOSER, show);
+  }, [split.rootRef]);
+  // One pane: one row of tabs heads the page, over the board and over the pane that lies on it. The board's is named
+  // Board whether its log shows or not, and stands second, after what the page opens on beside a file.
+  const oneRow = () => <FaceTabs label="Master page" tabs={[faces[0]!, BOARD, ...faces.slice(1)]} value={face.open ? shown.id : BOARD.id} onChange={pick} marks={marks} cue={cue.n} />;
   const shownFace = shown.id === "transcript" ? null : bound[shown.id];
   // Folded on a wide window no tab shows: what the faces hold unseen goes on the fold control. Each draws the kit's
   // dot in the same corner, so two unseen things are still one dot, and each adds its own words to the control's name.
@@ -333,25 +359,30 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
   );
 
   const pane = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-master-faces={shown.id}>
-      <div className={HEAD}>
-        {narrow ? (
-          narrowTabs(shown.id)
-        ) : faces.length > 1 ? (
-          <FaceTabs label="Beside the board" tabs={faces} value={shown.id} onChange={pick} marks={marks} cue={cue.n} />
-        ) : (
-          // One face, the transcript: its glyph slot and name as a tab draws them, with no toggle of one.
-          <span className="relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] leading-5 font-medium text-foreground">
-            {shown.label}
-            <GlyphSlot id={shown.id} glyph={shown.glyph}>
-              {marks[shown.id]}
-            </GlyphSlot>
-            <SendWash cue={cue.n} />
-          </span>
-        )}
-      </div>
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      data-master-faces={shown.id}
+      onFocus={(e) => setTyping(e.target.matches(TYPED_IN))}
+      onBlur={() => setTyping(false)}
+    >
+      {onePane ? null : (
+        <div className={HEAD}>
+          {faces.length > 1 ? (
+            <FaceTabs label="Beside the board" tabs={faces} value={shown.id} onChange={pick} marks={marks} cue={cue.n} />
+          ) : (
+            // One face, the transcript: its glyph slot and name as a tab draws them, with no toggle of one.
+            <span className="relative flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] leading-5 font-medium text-foreground">
+              {shown.label}
+              <GlyphSlot id={shown.id} glyph={shown.glyph}>
+                {marks[shown.id]}
+              </GlyphSlot>
+              <SendWash cue={cue.n} />
+            </span>
+          )}
+        </div>
+      )}
       {shownFace ? (
-        <FaceBody key={shown.id} face={shownFace} masterId={masterId} environmentId={environmentId} onTold={told} />
+        <FaceBody key={shown.id} face={shownFace} masterId={masterId} environmentId={environmentId} onTold={toField} />
       ) : face.open ? (
         // The transcript only while he looks at it: a long master's rows cost nothing behind another face or a fold.
         <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-master-transcript>
@@ -364,12 +395,11 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
     <SlotsLive value={stood}>
     <FoldWorks value={working}>
     <SplitShell
-      board={
-        <>
-          {narrow ? <div className={HEAD}>{narrowTabs("log")}</div> : null}
-          {board}
-        </>
-      }
+      board={board}
+      onePane={onePane}
+      head={onePane ? <div className="flex min-w-0 px-1.5 @max-[400px]/split:px-2">{oneRow()}</div> : undefined}
+      foot={foot(!onePane ? "board" : front === "transcript" ? "transcript" : "tab")}
+      footShown={front === "transcript"}
       chat={pane}
       hasBoard
       splitState={split}
@@ -379,8 +409,8 @@ export function MasterPage({ masterId, environmentId, workspaceId, title, action
       actions={actions}
       held={held}
       narrowFold
-      // Narrow: the row of tabs is the one control.
-      chatToggle={narrow ? false : { label: named(faces.map((f) => f.label)), icon: FoldGlyph, mark: foldMark }}
+      // One pane: the row of tabs is the one control.
+      chatToggle={onePane ? false : { label: named(faces.map((f) => f.label)), icon: FoldGlyph, mark: foldMark }}
     />
     </FoldWorks>
     </SlotsLive>

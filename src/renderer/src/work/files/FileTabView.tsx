@@ -11,6 +11,7 @@ import { Tip, TruncateTip } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { Progress } from "../../components/ui/progress";
 import { loadToast } from "../../components/ui/toaster";
+import { ItemBeside } from "../../lib/threads/itemBeside";
 import { registry } from "../../lib/connection";
 import { nameInLine } from "../../lib/hostWords";
 import { useLinkMay } from "../../lib/linkMay";
@@ -767,7 +768,9 @@ export function FileTabView({
         ) : null}
         {docked ? (
           <div data-files-dock-seat={shape.over ? "over" : "beside"} className={shape.over ? "absolute inset-0 z-20 flex" : "flex shrink-0"} style={shape.over ? undefined : { width: shape.width }}>
-            <Dock key={tab.id} workspace={workspace} tab={tab} item={item} chip={chip} focus={focus} preset={dockPreset} onChipTaken={takeChip} onClose={() => setDocked(false)} />
+            <ItemBeside value={!shape.over}>
+              <Dock key={tab.id} workspace={workspace} tab={tab} item={item} chip={chip} focus={focus} preset={dockPreset} onChipTaken={takeChip} onClose={() => setDocked(false)} />
+            </ItemBeside>
           </div>
         ) : null}
       </div>

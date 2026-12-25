@@ -1,9 +1,8 @@
 import type { SisterExchange } from "@shared/contract-sister";
 import type { SessionMeta } from "../../../lib/tcserver/types";
-import { News, MoreHorizontal, Plus } from "../../../chrome/icons";
+import { MoreHorizontal, Plus } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
 import { StatusMark, UnreadMark } from "../../../components/ui/status";
-import { Toggle } from "../../../components/ui/toggle";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { BoardColumn } from "../../../surfaces/threads/master/board.preview";
 import { SMALL_BOARD } from "../../../surfaces/threads/master/boardFixture";
@@ -88,8 +87,8 @@ bindSideFace("resources", {
   Unseen: ({ masterId }) => (masterId.includes("new-resource") ? <Corner words="a new resource" /> : null),
 });
 
-/** The title bar's controls on One Docket: the batch's menu, Add thread and the work log's switch. */
-function Actions({ log }: { log: boolean }) {
+/** The title bar's controls on One Docket: the batch's menu and Add thread. */
+function Actions() {
   return (
     <>
       <Button variant="ghost" size="icon-sm" aria-label="Batch actions">
@@ -98,9 +97,6 @@ function Actions({ log }: { log: boolean }) {
       <Button variant="ghost" size="icon-sm" aria-label="Add thread">
         <Plus />
       </Button>
-      <Toggle size="sm" aria-label="Work log" pressed={log}>
-        <News />
-      </Toggle>
     </>
   );
 }
@@ -135,10 +131,11 @@ function Page({ id, face, width, log = true }: { id: string; face: MasterFace; w
         environmentId="preview"
         workspaceId="w"
         title="Publish the guide"
-        actions={<Actions log={log} />}
+        actions={<Actions />}
         held={null}
         split={split}
         board={<BoardColumn board={log ? SMALL_BOARD : { ...SMALL_BOARD, timeline: [] }} />}
+        foot={() => null}
         transcript={<Transcript />}
         toTranscript={0}
         onCovered={() => {}}
