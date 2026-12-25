@@ -2,6 +2,7 @@ import { Terminal } from "@xterm/headless";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerActor } from "@shared/contract-servers";
 import { FakeServers, sampleServers } from "@shared/servers/fake";
+import { Turns } from "@shared/servers/turns";
 import { FakeLink, FakeSocket, owner } from "../test/fakeServerStream.testkit";
 import { streamAddress, TerminalStream } from "./serverStream";
 
@@ -59,7 +60,9 @@ describe("a window's terminal on a server", () => {
     expect(w.s.read()).toMatchObject({ status: { at: "live" }, mine: true, size: { cols: 80, rows: 24 } });
     expect(w.text()).toContain("hello");
     const before = last().sent.length;
+    const typed = vi.spyOn(Turns.prototype, "typed");
     w.s.type("e");
+    expect(typed).toHaveBeenCalledOnce();
     // in the same turn: no timer, no frame, no other work between
     expect(last().sent[before]).toMatchObject({ type: "input" });
     w.s.type("cho né\r");

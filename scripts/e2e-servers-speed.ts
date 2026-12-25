@@ -1,7 +1,7 @@
 /**
  * How fast Servers is, against its budgets and against plain OpenSSH (docs/agents/servers.md "15. Speed"):
  *
- *   bun scripts/e2e-servers-speed.ts [--only keys,window,open,commands,fifty,files,copies,small,rest,memory] [--rounds 3]
+ *   bun scripts/e2e-servers-speed.ts [--only keys,window,beside,open,commands,fifty,files,copies,small,rest,busy,memory] [--rounds 3]
  *                                    [--old <folder of another checkout>] [--away 0,40,150] [--judge] [--json <file>]
  *
  * Throwaway sshds near, 40 ms and 150 ms away; the service in a process of its own, Docket's end with the window's
@@ -88,7 +88,7 @@ async function main(): Promise<void> {
   }
   const sides: [string, Files][] = []
   for (const [whose, tree] of [...(values.old ? [['old', resolve(values.old)]] : []), ['new', root]] as [string, string][])
-    sides.push([whose, await make(tree, { host: join(dir, `${whose}.cjs`), page: join(dir, `page-${whose}`) }, part('window'))])
+    sides.push([whose, await make(tree, { host: join(dir, `${whose}.cjs`), page: join(dir, `page-${whose}`) }, part('window') || part('beside'))])
   const servers = [...lines.map((l) => ({ name: l.name, port: l.port, ...login(near) })), { name: 'loud', port: loud.port, ...login(loud) }]
   let turns = 0
   /** Every side's turn in each round, another first each time. */
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
     })
   }
 
-  if (part('window')) {
+  if (part('window') || part('beside')) {
     log('window')
     const browser = await openPageBrowser()
     stops.push(() => browser.close())
@@ -146,9 +146,9 @@ async function main(): Promise<void> {
       await browser.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 640, deviceScaleFactor: 2, mobile: false })
       await browser.send('Page.navigate', { url: `http://127.0.0.1:${side.host.port}/` })
       await wait(1_500)
-      for (const { away, name } of lines) t.say(`a key to the screen${named(away)}`, await typed(browser, side, name, away, [], true))
+      if (part('window')) for (const { away, name } of lines) t.say(`a key to the screen${named(away)}`, await typed(browser, side, name, away, [], true))
       const ids = await side.flood('loud', 10)
-      t.say('a key to the screen, ten others print behind it', await typed(browser, side, lines[0]!.name, lines[0]!.away, ids, false))
+      if (part('window')) t.say('a key to the screen, ten others print behind it', await typed(browser, side, lines[0]!.name, lines[0]!.away, ids, false))
       t.say('a key to the screen, ten others print beside it', await typed(browser, side, lines[0]!.name, lines[0]!.away, ids, true))
       for (const id of ids) await side.shut(id)
     })
@@ -284,7 +284,7 @@ async function main(): Promise<void> {
 
   if (part('copies') || part('small')) await copies(near, lines, each)
 
-  if (part('rest')) {
+  if (part('rest') || part('busy')) {
     log('rest')
     const away = lines.find((l) => l.away === 40) ?? lines[0]!
     const many = Array.from({ length: 200 }, (_, i) => ({ name: `s${i}`, port: i % 2 ? away.port : near.port, ...login(near) }))
@@ -312,7 +312,7 @@ async function main(): Promise<void> {
         await wait(ms)
         for (const [i, [service, host]] of (await ask()).entries()) words(all[i]!, service, host)
       }
-      await cost(60_000, ({ say }, service, host) => {
+      if (part('rest')) await cost(60_000, ({ say }, service, host) => {
         say('at rest for a minute: rows written', [service.writes], '')
         say('at rest for a minute: pushes', [host.pushes], '')
         say('at rest for a minute: pushed', [host.pushed / 1024], 'kB')

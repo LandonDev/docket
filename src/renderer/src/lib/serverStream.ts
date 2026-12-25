@@ -156,7 +156,7 @@ export class TerminalStream {
     this.sink = sink;
     if (blank || !this.line) {
       this.line?.close();
-      this.line = new OutputLine(this.deps.turns ?? windowTurns, (b, done) => this.write(b, done), (n) => this.parsed(n));
+      this.line = new OutputLine(this.turns, (b, done) => this.write(b, done), (n) => this.parsed(n));
       this.stale ||= blank;
     }
     this.line.first = this.focused;
@@ -180,6 +180,10 @@ export class TerminalStream {
   focus(on: boolean): void {
     this.focused = on;
     if (this.line) this.line.first = on;
+  }
+
+  private get turns(): Turns {
+    return this.deps.turns ?? windowTurns;
   }
 
   private write(bytes: Uint8Array, done: () => void): void {
@@ -266,7 +270,10 @@ export class TerminalStream {
   /** At once, on the terminal's own socket. A watcher's go nowhere: neither from here nor past the service. */
   type(data: string | Uint8Array): void {
     const bytes = typeof data === "string" ? text.encode(data) : data;
-    if (this.view.mine && this.socket?.readyState === OPEN) return this.input(bytes);
+    if (this.view.mine && this.socket?.readyState === OPEN) {
+      this.turns.typed();
+      return this.input(bytes);
+    }
     const { at } = this.view.status;
     if (at !== "again" && at !== "opening") return;
     const now = this.now();

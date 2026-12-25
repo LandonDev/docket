@@ -1,3 +1,4 @@
+import { Turns } from "@shared/servers/turns";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { TerminalStream, type StreamSocket, type TerminalStreamDeps } from "./serverStream";
 
@@ -78,7 +79,21 @@ export const terminalFinders = {
   },
 };
 
+/** One line for every terminal of the window: what they print keeps out of the way of his keys. */
+const turns = new Turns(2, (then) => {
+  const frame = requestAnimationFrame(() => {
+    clearTimeout(late);
+    setTimeout(then);
+  });
+  // a window nobody sees paints nothing
+  const late = setTimeout(() => {
+    cancelAnimationFrame(frame);
+    then();
+  }, 100);
+});
+
 export const serverTerminals = new ServerTerminals((env) => ({
+  turns,
   link: () => registry.link(env) ?? null,
   near: () => {
     const here = registry.statusOf(LOCAL_ENVIRONMENT_ID).lastHello?.environmentId;

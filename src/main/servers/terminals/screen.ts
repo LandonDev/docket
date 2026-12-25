@@ -1,5 +1,5 @@
 import { SerializeAddon } from '@xterm/addon-serialize'
-import { Terminal } from '@xterm/headless/lib-headless/xterm-headless.mjs'
+import { Terminal, type IMarker } from '@xterm/headless/lib-headless/xterm-headless.mjs'
 import { TERMINAL_SCROLLBACK } from '@shared/contract-servers'
 import { OutputLine, type Turns } from '@shared/servers/turns'
 import type { StreamFrame } from '@shared/servers/wire'
@@ -30,6 +30,8 @@ export class KeptScreen {
   private stirred = 0
   private loose = 0
   private packing: NodeJS.Timeout | null = null
+  /** stands at the newest line since that look: gone, all the lines there were have left */
+  private mark: IMarker | undefined
 
   constructor(o: { cols: number; rows: number; /** where its count starts */ from?: number; turns: Turns; answer(data: string): void; /** the xterm took some: less waits now */ taken?(waiting: number): void; /** its shell said where it stands */ moved?(folder: string): void }) {
     this.seq = this.parsed = o.from ?? 0
@@ -101,8 +103,13 @@ export class KeptScreen {
   private stir(): void {
     this.stirred = Date.now()
     if (this.packing) return
-    this.loose = this.stirred
+    this.look(this.stirred)
     this.settleIn(STILL_MS)
+  }
+  private look(now: number): void {
+    this.loose = now
+    this.mark?.dispose()
+    this.mark = this.term.registerMarker()
   }
   private settleIn(ms: number, from = 0): void {
     this.packing = setTimeout(() => this.settle(from), ms)
@@ -113,7 +120,10 @@ export class KeptScreen {
     const still = now - this.stirred
     if (!from) {
       if (still < STILL_MS && now - this.loose < PRINTS_MS) return this.settleIn(STILL_MS - still)
-      this.loose = now
+      // it prints so fast that no line stays: what was packed now would be thrown away
+      const passing = this.mark?.isDisposed && still < STILL_MS
+      this.look(now)
+      if (passing) return this.settleIn(STILL_MS)
     }
     const next = pack(this.term, from)
     if (next !== null) this.settleIn(0, next)

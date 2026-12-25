@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BITE_BYTES, OutputLine, Turns } from './turns'
 
 /** An xterm that parses when told to. */
@@ -19,6 +19,25 @@ describe('terminals taking turns', () => {
     all[0].step()
     expect(all.map((t) => t.biting())).toEqual([0, 1, 1])
     expect(all[0].line.waiting).toBe(BITE_BYTES)
+  })
+
+  it('gives one bite a frame to the others while he types, and as before once he stops', () => {
+    vi.useFakeTimers({ toFake: ['performance'] })
+    const frames: (() => void)[] = []
+    const turns = new Turns(2, (then) => void frames.push(then))
+    turns.typed()
+    const all = [1, 2, 3].map(() => slow(turns))
+    const biting = (): number[] => all.map((t) => t.biting())
+    for (const t of all) t.line.push(bytes(BITE_BYTES * 2))
+    expect(biting()).toEqual([1, 0, 0])
+    all[0].step()
+    expect(biting()).toEqual([0, 0, 0])
+    frames.shift()!()
+    expect(biting()).toEqual([0, 1, 0])
+    vi.advanceTimersByTime(1_001)
+    all[1].step()
+    expect(biting()).toEqual([1, 0, 1])
+    vi.useRealTimers()
   })
 
   it('never makes the one he types in wait for a turn', () => {

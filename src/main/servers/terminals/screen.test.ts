@@ -146,6 +146,17 @@ describe('the lines above a kept screen', () => {
     kept.dispose()
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('are left as they are while it prints so fast that none stays, and held small once it rests', async () => {
+    const { kept } = screen(40, 8)
+    for (let i = 0; i < 24; i++) {
+      await print(kept, 400)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(small(kept)).toBe(0)
+    }
+    await vi.advanceTimersByTimeAsync(1_200)
+    expect(small(kept)).toBe(5_000)
+  })
 })
 
 describe('where the bytes may be cut', () => {

@@ -23,11 +23,27 @@ interface Source {
   bite(done: () => void): void
 }
 
+/** He is typing until this long after a key. */
+const TYPES_MS = 1_000
+
 export class Turns {
   private readonly line: Source[] = []
   private busy = 0
+  private typedAt = -Infinity
 
-  constructor(private readonly atOnce = 4) {}
+  /** `drawn` runs its call once what was parsed is painted. */
+  constructor(
+    private readonly atOnce = 4,
+    private readonly drawn: ((then: () => void) => void) | null = null
+  ) {}
+
+  /** He pressed a key: for a while the others get one bite a frame, for all they print at once is one long frame his next key waits behind. */
+  typed(): void {
+    this.typedAt = performance.now()
+  }
+  private typing(): boolean {
+    return this.drawn !== null && performance.now() - this.typedAt < TYPES_MS
+  }
 
   add(source: Source): void {
     this.line.push(source)
@@ -35,12 +51,13 @@ export class Turns {
   }
 
   private next(): void {
-    while (this.busy < this.atOnce && this.line.length) {
+    while (this.busy < (this.typing() ? 1 : this.atOnce) && this.line.length) {
       this.busy++
-      this.line.shift()!.bite(() => {
+      const over = (): void => {
         this.busy--
         this.next()
-      })
+      }
+      this.line.shift()!.bite(() => (this.typing() ? this.drawn!(over) : over()))
     }
   }
 }
