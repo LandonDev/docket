@@ -23,6 +23,7 @@ function sources(dir: string): string[] {
 
 function domTitles(path: string): number[] {
   const text = readFileSync(path, "utf8");
+  if (!/\stitle\s*=/.test(text)) return [];
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const lines: number[] = [];
   const visit = (node: ts.Node) => {
