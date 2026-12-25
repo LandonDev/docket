@@ -481,7 +481,7 @@ describe('Publisher', () => {
     const home = join(root, 'home')
     const checkout = checkoutAt(join(home, 'IdeaProjects', 'temp-code'), 400)
     const sha = 'cd'.repeat(20)
-    const spawned: { cwd: string; step: string; child: FakeChild }[] = []
+    const spawned: { cwd: string; step: string; env: NodeJS.ProcessEnv; child: FakeChild }[] = []
     const t = fakeTrees()
     // A checkout that is behind (1.0.530), on another branch, with changed and untracked files.
     const publisher = new Publisher({
@@ -491,7 +491,7 @@ describe('Publisher', () => {
       feedVersion: async () => '1.0.543',
       spawnScripts: (opts) => {
         const child = fakeChild()
-        spawned.push({ cwd: opts.cwd, step: opts.step, child })
+        spawned.push({ cwd: opts.cwd, step: opts.step, env: opts.env, child })
         return child as never
       },
       trees: t.trees
@@ -508,9 +508,16 @@ describe('Publisher', () => {
     await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))
     expect(publisher.log.status.exit).toBe(0)
     expect(t.dropped).toEqual([join(root, 'trees', 'publish-1.0.544')])
+    // Unasked, the script makes the Windows files; a caller that makes them itself has them left out, and said so.
+    expect(spawned[0].env.TEMP_CODE_WIN).toBeUndefined()
+    await publisher.publish('notes', { train: false, at: { sha, version: '1.0.545' }, leaveWindows: true })
+    await vi.waitFor(() => expect(spawned).toHaveLength(2))
+    expect(spawned[1].env).toMatchObject({ TEMP_CODE_WIN: '0', TEMP_CODE_WIN_LEFT: 'the box: its batch builds them' })
+    spawned[1].child.emit('exit', 0, null)
+    await vi.waitFor(() => expect(t.dropped).toHaveLength(2))
     // A version the feed already serves is refused before any tree is made.
     await expect(publisher.publish('notes', { train: false, at: { sha, version: '1.0.543' } })).rejects.toThrow('v1.0.543 is already published; the feed serves it')
-    expect(t.made).toHaveLength(1)
+    expect(t.made).toHaveLength(2)
   })
 
   it('a tree that cannot be made (a full disk, a tree still in use) fails the job with why, and no script runs', async () => {

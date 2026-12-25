@@ -36,7 +36,7 @@ describe('updatePhaseLine', () => {
 })
 
 describe('the idle rule', () => {
-  const quiet: IdleFacts = { waiting: 'release', threads: 0, bridge: 0, computer: 0, here: false, front: false }
+  const quiet: IdleFacts = { waiting: 'release', threads: 0, bridge: 0, computer: 0, publishing: false, here: false, front: false }
   it.each<[string, Partial<IdleFacts>, ReturnType<typeof idleVerdict>]>([
     ['a release waits and nothing runs', {}, 'install'],
     ['staged code waits and nothing runs', { waiting: 'code' }, 'install'],
@@ -44,6 +44,7 @@ describe('the idle rule', () => {
     ['a thread runs', { threads: 1 }, 'busy'],
     ['a Mac-bridge call runs or asks', { bridge: 1 }, 'busy'],
     ['a computer-use session is live', { computer: 1 }, 'busy'],
+    ['a publish runs: the restart would end its Windows upload and its proofs', { publishing: true }, 'busy'],
     ['he is at it with Docket in front', { here: true, front: true }, 'front'],
     ['he is at it with another app in front', { here: true, front: false }, 'install'],
     ['Docket is in front with nobody at it', { here: false, front: true }, 'install'],

@@ -5391,6 +5391,8 @@ export async function startServer(
             threads: a.running + a.queued,
             bridge: macBridge.pending().length,
             computer: computer?.sessions.rows().length ?? 0,
+            // Installed under it, the restart ends the script's process group: v1.0.568 lost its Windows upload so.
+            publishing: hostJobs.publish.log.status.phase === 'running',
             here: idle !== null && !away && idle * 1000 < HERE_IDLE_MS,
             front: options.docketInFront?.() ?? false
           }

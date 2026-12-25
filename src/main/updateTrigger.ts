@@ -84,6 +84,8 @@ export interface IdleFacts {
   bridge: number
   /** Computer-use sessions live here. */
   computer: number
+  /** A publish runs here: its Windows files and its proofs come after the release this very app then downloads. */
+  publishing: boolean
   /** He is at this computer (the 120 s idle rule, screen awake and unlocked). */
   here: boolean
   /** A Docket window is in front. */
@@ -96,7 +98,7 @@ export type IdleVerdict = 'install' | 'nothing' | 'busy' | 'front'
 /** Whether an update may install now, this tick alone (the quiet clock is `IdleClock`'s). */
 export function idleVerdict(f: IdleFacts): IdleVerdict {
   if (!f.waiting) return 'nothing'
-  if (f.threads > 0 || f.bridge > 0 || f.computer > 0) return 'busy'
+  if (f.threads > 0 || f.bridge > 0 || f.computer > 0 || f.publishing) return 'busy'
   if (f.here && f.front) return 'front'
   return 'install'
 }

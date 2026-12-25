@@ -52,6 +52,10 @@ export interface StandIn {
   afterPublic?: (line: string) => void
   /** how long a file's upload takes, ms: a proof's slow line */
   slow?: (name: string) => number
+  /** the release is not out yet: a proof publishes it by clearing this */
+  draft: boolean
+  /** the release is not there yet, not even as a draft */
+  absent?: boolean
   /** the public side answers 503: the release cannot be read */
   down?: boolean
   close(): Promise<void>
@@ -65,7 +69,7 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
   let nextId = 100
   const ids = new Map<string, number>([[opts.tag, 7]])
   const idOf = (tag: string): number => ids.get(tag) ?? (ids.set(tag, ids.size + 7), ids.get(tag)!)
-  const state: StandIn = { url: '', asked: [], faults: new Map(), files: new Map(), latest: opts.latest ?? opts.tag, madeLatest: [], close: async () => {} }
+  const state: StandIn = { url: '', draft: !!opts.draft, asked: [], faults: new Map(), files: new Map(), latest: opts.latest ?? opts.tag, madeLatest: [], close: async () => {} }
   const asset = (held: Held): Record<string, unknown> => ({
     id: held.id,
     name: held.name,
@@ -89,10 +93,14 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(JSON.stringify(value))
       }
-      const release = { id: 7, tag_name: opts.tag, draft: !!opts.draft, upload_url: `${state.url}/upload/releases/7/assets{?name,label}`, assets: [] }
+      const release = { id: 7, tag_name: opts.tag, draft: state.draft, upload_url: `${state.url}/upload/releases/7/assets{?name,label}`, assets: [] }
       if (method === 'GET' && path === `${REPO}/releases/tags/${opts.tag}`) {
         state.asked.push(`GET release ${opts.tag}`)
-        return opts.draft ? json(404, { message: 'Not Found' }) : json(200, release)
+        return state.draft ? json(404, { message: 'Not Found' }) : json(200, release)
+      }
+      if (method === 'GET' && path === `${REPO}/releases`) {
+        state.asked.push('GET releases')
+        return json(200, state.absent ? [] : [release])
       }
       if (method === 'GET' && path === `${REPO}/releases/7/assets`) return json(200, [...state.files.values()].map(asset))
       if (method === 'GET' && path === `${REPO}/releases/latest`) {
@@ -156,7 +164,7 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
       const own = new RegExp(`^${WEB}/download/([^/]+)/(.+)$`).exec(path)
       const newest = new RegExp(`^${WEB}/latest/download/(.+)$`).exec(path)
       const wanted = own ? (own[1] === opts.tag ? own[2] : null) : newest && state.latest === opts.tag ? newest[1] : null
-      const held = wanted && !opts.draft ? state.files.get(decodeURIComponent(wanted)) : undefined
+      const held = wanted && !state.draft ? state.files.get(decodeURIComponent(wanted)) : undefined
       if ((own || newest) && (method === 'GET' || method === 'HEAD')) {
         const line = `${method} ${own ? 'download' : 'feed'} ${decodeURIComponent((own?.[2] ?? newest?.[1])!)}`
         state.asked.push(line)

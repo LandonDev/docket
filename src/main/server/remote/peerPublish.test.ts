@@ -47,6 +47,14 @@ function setup(ids = ['mac'], bridge: string | null = null) {
 }
 
 describe('PeerPublish', () => {
+  it('tells only a Mac that says it takes it to leave the Windows files', () => {
+    const calls = new PeerCalls('box', () => {})
+    calls.register({ connection: 1, keyId: 'new', send: vi.fn() }, { from: 'env_new', offers: ['publish', 'publish-leaves-windows'] })
+    calls.register({ connection: 2, keyId: 'old', send: vi.fn() }, { from: 'env_old', offers: ['publish'] })
+    const peer = new PeerPublish({ environmentId: 'box', calls, macPeerOf: () => null })
+    expect(['env_new', 'env_old', 'env_gone'].map((id) => peer.leavesWindows(id))).toEqual([true, false, false])
+  })
+
   it('waits for the offline Mac, or names each linked Mac that cannot publish, before sending a call', () => {
     const calls = new PeerCalls('box', () => {})
     const send = vi.fn()

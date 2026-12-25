@@ -584,6 +584,9 @@ export interface ReleaseAt {
   version: string
 }
 
+/** What tells release-publish.sh to leave the Windows files out, and who makes them (`windows_pass`). */
+export const LEAVE_WINDOWS_ENV = { TEMP_CODE_WIN: '0', TEMP_CODE_WIN_LEFT: 'the box: its batch builds them' }
+
 /** The release's two scripts: the cut (release.ts, in the checkout) and the publish (in the clean tree). */
 export type ReleaseStep = 'cut' | 'publish'
 
@@ -726,9 +729,10 @@ export class Publisher {
   /**
    * The button (`train`): cut the next release in the checkout, then publish it. A peer (`train: false`, `at`): the
    * release is cut and pushed already, and `at` names its commit and version. Either way `release:publish` runs in a
-   * clean tree of that commit, made for this run and removed when it ends.
+   * clean tree of that commit, made for this run and removed when it ends. `leaveWindows`: the peer builds the Windows
+   * files itself, and the script leaves them out and says so.
    */
-  async publish(notes: string, { train = true, at }: { train?: boolean; at?: ReleaseAt } = {}): Promise<PublishStatus> {
+  async publish(notes: string, { train = true, at, leaveWindows = false }: { train?: boolean; at?: ReleaseAt; leaveWindows?: boolean } = {}): Promise<PublishStatus> {
     const status = await this.status()
     const refusal = train ? status.refusal : this.peerRefusal(status)
     if (refusal) throw new Error(refusal)
@@ -753,12 +757,12 @@ export class Publisher {
     this.stopping = false
     this.log.reset({ job: 'publish', phase: 'running', target, startedAt: this.deps.now(), finishedAt: null, exit: null, stoppable: true })
     this.log.append(`== release ${target ?? ''} from ${status.checkout}\n`)
-    void this.run({ checkout: status.checkout, notes: trimmed, train, at: at ?? null, feed })
+    void this.run({ checkout: status.checkout, notes: trimmed, train, at: at ?? null, feed, leaveWindows })
     return this.status()
   }
 
   /** The run itself: the cut when asked, the clean tree, the publish in it, the tree removed, then the status done. */
-  private async run(job: { checkout: string; notes: string; train: boolean; at: ReleaseAt | null; feed: string | null }): Promise<void> {
+  private async run(job: { checkout: string; notes: string; train: boolean; at: ReleaseAt | null; feed: string | null; leaveWindows: boolean }): Promise<void> {
     // The release is live at the total line, before the proofs that follow it:
     // the update starts there. Whole lines only, so the update's own lines
     // never land inside one of the script's.
@@ -834,7 +838,7 @@ export class Publisher {
         if (this.stopping) ended = stopped
         else {
           const installed = this.deps.installedApp?.() ?? null
-          ended = await script('publish', tree.dir, { ...this.deps.env, [GATE_DIR_ENV]: gateDir, ...(installed ? { TEMP_CODE_INSTALLED_APP: installed } : {}) })
+          ended = await script('publish', tree.dir, { ...this.deps.env, [GATE_DIR_ENV]: gateDir, ...(installed ? { TEMP_CODE_INSTALLED_APP: installed } : {}), ...(job.leaveWindows ? LEAVE_WINDOWS_ENV : {}) })
         }
       }
     } catch (err) {

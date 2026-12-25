@@ -264,6 +264,53 @@ writeFileSync(dist + '/${names.feed}', 'version: ${VERSION}\\nfiles:\\n  - url: 
     await good(server, mixed)
   })
 
+  it('one that builds beside the publish owns the draft: another waits, and nothing goes up before the release is live', { timeout: T.limit }, async () => {
+    const { server, mixed } = await release()
+    server.draft = true
+    // The box's clone has no tag yet, as at a release still being cut: it is fetched once the release is live.
+    const box = clone('box')
+    execFileSync('git', ['clone', '-q', '--bare', box, join(dir, 'origin.git')], { stdio: 'ignore' })
+    execFileSync('git', ['-C', box, 'tag', '-d', TAG], { stdio: 'ignore' })
+    execFileSync('git', ['-C', box, 'remote', 'add', 'origin', join(dir, 'origin.git')], { stdio: 'ignore' })
+    const early = pass(server, 'box', ['--ahead'])
+    await until(() => /1\.0\.9's files are made; they go up once the release is live/.test(early.out()))
+    await pause(300)
+    expect([...server.files.keys()]).toEqual([CLAIM_FILE])
+    server.draft = false
+    const mac = pass(server, 'mac', ['--step-aside'])
+    expect(await Promise.all([early.done, mac.done])).toEqual([0, 0])
+    await good(server, mixed)
+    expect(builds()).toEqual(['box'])
+    expect(mac.out()).toMatch(/^phase – windows left to the box, since |already has its Windows files; /m)
+  })
+
+  it('one stopped before the release is live gives the draft its claim back, and puts nothing up', { timeout: T.limit }, async () => {
+    const { server } = await release()
+    server.draft = true
+    const box = pass(server, 'box', ['--ahead'])
+    await until(() => /files are made; they go up once/.test(box.out()))
+    expect([...server.files.keys()]).toEqual([CLAIM_FILE])
+    signal(box.child, 'SIGTERM')
+    await box.done
+    expect(server.files.size).toBe(0)
+  })
+
+  it('one a restart killed outright leaves its claim on the draft: the next run takes it over, and all four files are its own', { timeout: T.limit }, async () => {
+    const { server, mixed } = await release()
+    server.draft = true
+    const cut = pass(server, 'box', ['--ahead'])
+    await until(() => /files are made; they go up once/.test(cut.out()))
+    signal(cut.child, 'SIGKILL')
+    await cut.done
+    expect([...server.files.keys()]).toEqual([CLAIM_FILE])
+    server.draft = false
+    const next = pass(server, 'box')
+    expect(await next.done).toBe(0)
+    await good(server, mixed)
+    expect(next.out()).toMatch(/windows: the box, since .* ago, did not finish: taken over here, and all four files go up from this build/)
+    expect(next.out().match(/^windows: v1\.0\.9's four files are live/gm)).toHaveLength(1)
+  })
+
   it("v1.0.567's state, one build's installer beside another's latest.yml, is replaced whole at the next run", { timeout: T.limit }, async () => {
     const { server } = await release()
     const put = (name: string, text: string): void => void server.files.set(name, { id: 900 + server.files.size, name, bytes: Buffer.from(text), state: 'uploaded', digest: true })

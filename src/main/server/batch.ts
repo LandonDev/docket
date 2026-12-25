@@ -63,7 +63,7 @@ import type { DrainHold } from '@shared/updateDrain'
 import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
 import { foundWords, releaseNumber, shipped, superseded, type ReleaseState } from '@shared/releaseFeed'
 import { PublishLock, type Entered, type PublishResult } from './publishLock'
-import type { WindowsHalfLike, WinOutcome } from './publishWin'
+import type { WindowsHalfLike, WinOutcome, WinRun } from './publishWin'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
@@ -377,7 +377,10 @@ export interface StoredBatch {
   publishWait?: { version: string; mac: string; since: number }
   /** the Mac half of this version went live and its Windows files were not yet seen on the release: looked at once
    *  the Mac's own pass is over, built here when they are missing (`windowsTail`), and again after a restart */
-  winOwed?: { version: string; sha: string; since: number; tries: number }
+  winOwed?: { version: string; sha: string; since: number; tries: number; /** this host builds them: no pass of the Mac's is waited for */ here?: true }
+  /** the version whose Windows files this host builds beside the Mac's publish, the Mac told to leave them out
+   *  (publishWin.ts `ahead`): kept across a restart, which cuts that build, so they are then built from the tag at once */
+  winHere?: string
   /** when this cycle's publish asked its Mac: a restart reads the feed until that ask's deadline */
   publishAsked?: number
   /** the ref the deploy trigger was fired with, until the step closes */
@@ -476,11 +479,14 @@ export interface PublishLike {
   /** The Mac the publish runs on. Throws `PublishWaits` when none that can publish is reachable now (the step waits
    *  for it), any other error when none ever will be (the step fails with its words). */
   resolveMac(sessionId: string): string
+  /** That Mac can be told to leave the Windows files to this host (`leaveWindows`); absent where the publish runs on
+   *  this very computer, which builds them beside its own app */
+  leavesWindows?: (mac: string) => boolean
   /** told when a computer links again: a waiting publish looks at once, not at its next poll */
   onMacs?: (listener: () => void) => () => void
   start(
     sessionId: string,
-    args: { sha: string; branch: string; version: string; notes: string },
+    args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true },
     onLine: (line: string) => void,
     /** the Mac `resolveMac` chose: the run is asked of it alone */
     mac?: string
@@ -825,6 +831,8 @@ export class Batches {
   private readonly winTails = new Set<string>()
   /** the Windows builds in flight, stopped at dispose */
   private readonly winBuilds = new Set<{ stop: () => void }>()
+  /** by master: the Windows files being made here beside its publish, until the release is live and `windowsTail` takes them */
+  private readonly winAhead = new Map<string, WinRun>()
   /** the shell steps in flight: `<master>/<step>` → Stop */
   private readonly shells = new Map<string, { stop: () => void; stopped: boolean }>()
   /** the each-landing runs per master, serialized */
@@ -1620,6 +1628,9 @@ export class Batches {
     if (spec?.kind !== 'publish') return { stopped: false }
     const run = this.publishing.get(masterId)
     if (!run) return { stopped: false }
+    // The Windows files being made beside it end now and their claim is let go, not once the feed has been read. A
+    // release already live has taken them (`windowsTail`): Stop then ends the step's wait, and they still go on.
+    this.dropAhead(masterId)
     await run.stop()
     return { stopped: true }
   }
@@ -3766,7 +3777,7 @@ export class Batches {
     this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
     delete row.publishWait
     // A debt kept across a restart keeps its count of builds cut short.
-    if (row.winOwed?.version !== version) row.winOwed = { version, sha, since: this.now(), tries: 0 }
+    if (row.winOwed?.version !== version) row.winOwed = { version, sha, since: this.now(), tries: 0, ...(row.winHere === version ? { here: true } : {}) }
     this.save(row)
     this.deps.announce?.(version)
     // The installer is held to the sha512 latest.yml gives before the files are called live.
@@ -3843,6 +3854,8 @@ export class Batches {
           const detail = this.step(row, stepId).detail
           entered.settle({ status: ended, detail, text: detail })
         }
+        // Still here, the release did not go live: its Windows files have nowhere to go.
+        this.dropAhead(master.id)
         entered.leave()
       }
     }
@@ -3898,6 +3911,25 @@ export class Batches {
     this.end(row, stepId, result.status, result.status === 'passed' ? `${result.detail}, by the publish "${title}" started` : result.detail)
     this.save(row)
     return result.status
+  }
+
+  /** The Windows files of this release, made here from now on beside the Mac's publish; once a publish, whichever Mac
+   *  it ends up on. */
+  private startAhead(master: SessionMeta, row: StoredBatch, stepId: string, job: { cwd: string; version: string; sha: string }): void {
+    if (this.winAhead.has(master.id)) return
+    this.logLine(row, stepId, `== v${job.version}: this host builds the Windows files beside the Mac's publish, and the Mac leaves them out`)
+    const ahead = this.deps.windowsHalf!.ahead!(job, (line) => {
+      if (/^(?:windows:|==) /.test(line)) this.logLine(row, stepId, line)
+    })
+    this.winAhead.set(master.id, ahead)
+    this.winBuilds.add(ahead)
+    const over = (): void => void this.winBuilds.delete(ahead)
+    ahead.done.then(over, over)
+  }
+
+  private dropAhead(masterId: string): void {
+    this.winAhead.get(masterId)?.stop()
+    this.winAhead.delete(masterId)
   }
 
   /** This master's own publish, once the lock is its: wait a turn behind another version's, then ask a Mac that can
@@ -3982,6 +4014,9 @@ export class Batches {
           this.fail(master, row, stepId, `The batch's publish cannot run: ${err instanceof Error ? err.message : String(err)}`)
           return 'failed'
         }
+        // The Mac asked before is gone: files made for its release would hold this host's update for nothing. The next
+        // ask begins them again.
+        this.dropAhead(master.id)
         const waited = await this.waitForMac(master, row, stepId, version, err, show, byFeed)
         if (waited !== 'back') return waited
         continue
@@ -3996,6 +4031,16 @@ export class Batches {
       }
       const phases = new PhaseTracker(PUBLISH_PHASES)
       this.progress(row, stepId, { done: 0, total: PUBLISH_PHASES.length, label: 'pulling' })
+      // The Windows files are this host's from here on, or the Mac's, and never both: a Mac that cannot be told to
+      // leave them (an older one) makes them itself.
+      const here = !!this.deps.releaseState && !!this.deps.windowsHalf?.ahead && !!publish.leavesWindows?.(mac)
+      if (here) {
+        row.winHere = version
+        this.startAhead(master, row, stepId, { cwd, version, sha })
+      } else {
+        delete row.winHere
+        this.dropAhead(master.id)
+      }
       this.save(row)
       // The step passes when the feed serves the release (the total line);
       // the proofs that follow it report on their own, and never fail it.
@@ -4004,7 +4049,7 @@ export class Batches {
       // The Mac's own Windows pass ended, or was left out or left to this host: its phase line says which.
       let winSaid!: () => void
       const winSettled = new Promise<void>((resolve) => (winSaid = resolve))
-      const run = publish.start(master.id, { sha, branch: target, version, notes: this.notes(master, row) }, (line) => {
+      const run = publish.start(master.id, { sha, branch: target, version, notes: this.notes(master, row), ...(here ? { leaveWindows: true as const } : {}) }, (line) => {
         this.logLine(row, stepId, line)
         if (!phases.feed(line)) return
         if (phases.times.has('windows') || phases.skipped.has('windows')) winSaid()
@@ -4069,6 +4114,11 @@ export class Batches {
       }
       if (failure) {
         settled()
+        // A run somebody else started there was not told to leave the Windows files: they are its own.
+        if (readAlreadyRunning(failure)) {
+          delete row.winHere
+          this.dropAhead(master.id)
+        }
         // The link dropped, or the Mac is already running a publish: its own process may still be making this
         // release. It is asked nothing more; the feed says how it ends, read each minute until the publish's own
         // deadline (the one the Mac's run is held to).
@@ -4087,7 +4137,7 @@ export class Batches {
       this.logLine(row, stepId, `== v${published} published in ${took}${phases.summary() ? ` (${phases.summary()})` : ''}`)
       this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
       if (this.deps.releaseState) {
-        row.winOwed = { version: published, sha, since: this.now(), tries: 0 }
+        row.winOwed = { version: published, sha, since: this.now(), tries: 0, ...(row.winHere === published ? { here: true } : {}) }
         // The step's line says so from this moment: the Mac's own pass, then this host's look, come under it.
         const step = this.step(row, stepId)
         step.detail = `v${published} is live for the Mac; its Windows files next`
@@ -4117,7 +4167,7 @@ export class Batches {
         // With Windows files owed, the Mac's own pass is heard out first: its phase line comes before the proofs,
         // which the step does not wait for. A pass that says nothing in its time (`WIN_GRACE_MS`) is waited for no
         // longer, and what the release holds decides.
-        if (row.winOwed) await Promise.race([winSettled, proofs, this.pause(this.deps.winGraceMs ?? WIN_GRACE_MS)])
+        if (row.winOwed && !row.winOwed.here) await Promise.race([winSettled, proofs, this.pause(this.deps.winGraceMs ?? WIN_GRACE_MS)])
         if (this.disposed) return 'failed'
         macEnded = ended || phases.times.has('windows') || phases.skipped.has('windows')
       } else settled()
@@ -4161,7 +4211,7 @@ export class Batches {
         await Promise.race([this.pause(this.deps.feedRereadMs ?? FEED_REREAD_MS), wait.woken()])
         if (this.disposed) return 'failed'
         if (wait.stopped()) {
-          this.fail(master, row, stepId, `The publish of v${version} was stopped while its Mac's run was followed on the feed. That run may still finish on the Mac.`)
+          this.fail(master, row, stepId, `The publish of v${version} was stopped while its Mac's run was followed on the feed. That run may still finish on the Mac${row.winHere === version ? `, without the Windows files, which this host was making: ${BATCH_RULES_TOOL_NAME} with the same steps then adds them` : ''}.`)
           return 'failed'
         }
       }
@@ -4249,18 +4299,35 @@ export class Batches {
     const owed = row.winOwed
     if (!owed || this.disposed || this.winTails.has(row.masterId)) return null
     this.winTails.add(row.masterId)
+    const ahead = this.winAhead.get(row.masterId)
+    this.winAhead.delete(row.masterId)
     const clear = (): void => {
       if (row.winOwed === owed) delete row.winOwed
+      if (row.winHere === owed.version) delete row.winHere
       this.save(row)
     }
     try {
       const { version } = owed
+      /** why the files made beside the publish did not go on */
+      let missed = ''
+      if (ahead) {
+        const out = await ahead.done.catch((err: unknown): WinOutcome => ({ ok: false, text: err instanceof Error ? err.message : String(err) }))
+        // Closed under it: the debt stays, and boot builds them from the tag.
+        if (this.disposed) return null
+        if (out.ok) {
+          this.logLine(row, stepId, `== v${version}: the Windows files built here went on ${formatDuration(this.now() - owed.since)} after the Mac half; both halves live`)
+          clear()
+          return 'Windows files live'
+        }
+        missed = out.text
+        this.logLine(row, stepId, `== v${version}: the Windows files built here beside the Mac's did not go on: ${missed}`)
+      }
       // Unless the Mac's run was seen to end, its own Windows pass may still be uploading: it gets its time first
       // (`WIN_GRACE_MS` from when the Mac half went live), and this host builds only what is still missing after.
       // Files there already that do not match are no pass at work: they are replaced at once.
       let found = await this.releaseFound(version, true)
       if (this.disposed || row.winOwed !== owed) return null
-      if (!macEnded && found?.windows !== 'live' && found?.windows !== 'broken') {
+      if (!macEnded && !owed.here && found?.windows !== 'live' && found?.windows !== 'broken') {
         const left = owed.since + (this.deps.winGraceMs ?? WIN_GRACE_MS) - this.now()
         if (left > 0) {
           this.logLine(row, stepId, `== v${version}: the Mac's own Windows pass is given until ${formatDuration(left)} from now before this host looks for its files`)
@@ -4271,7 +4338,7 @@ export class Batches {
       }
       // A publish asked for without the Windows files has no Windows half to look for. One the Mac left to this
       // host (it has no cargo-xwin) is owed all the same.
-      if (phases?.skipped.has('windows') && !phases.handed.has('windows')) {
+      if (!owed.here && phases?.skipped.has('windows') && !phases.handed.has('windows')) {
         clear()
         return null
       }
@@ -4290,9 +4357,9 @@ export class Batches {
         clear()
         return 'Windows files live'
       }
-      const left = phases?.handed.get('windows')
+      const left = owed.here ? undefined : phases?.handed.get('windows')
       const macSaid = left ? (/no cargo-xwin/.test(left) ? 'left to this host, it has no cargo-xwin' : left) : phases?.proofs.find((p) => p.row === 'windows' && p.outcome === 'failed')?.note
-      const why = macSaid ? ` (the Mac's pass: ${macSaid})` : ''
+      const why = macSaid ? ` (the Mac's pass: ${macSaid})` : missed ? ` (made here beside the Mac's: ${missed})` : ''
       const byHand = `To add them by hand: scripts/release-publish-win.sh in a clean tree at the tag v${version}.`
       const step = this.step(row, stepId)
       /** The files are there and do not match: what is wrong, in the words of the read. */
@@ -4335,7 +4402,7 @@ export class Batches {
       if (this.disposed) return null
       if (after?.windows === 'live') return say('Windows files live', `v${version}: both halves are live. This host's own build of the Windows files failed after ${took} (${out.text}), and another pass added them.`)
       const bad = after?.windows === 'broken' ? (after.windowsWhy ?? wrong) : null
-      return say(bad ? 'Windows files on it do NOT match' : 'Windows files NOT on it', `v${version} is live for the Mac. Its Windows files ${bad ? `do NOT match each other (${bad}), so no Windows PC can update to it` : 'are NOT on the release'}: ${wrong ? 'they were there and did not match' : `the Mac's pass left them out${why}`}, and this host's build from the tag failed after ${took} (${out.text}). The Mac's release stays live. ${byHand}`)
+      return say(bad ? 'Windows files on it do NOT match' : 'Windows files NOT on it', `v${version} is live for the Mac. Its Windows files ${bad ? `do NOT match each other (${bad}), so no Windows PC can update to it` : 'are NOT on the release'}: ${wrong ? 'they were there and did not match' : `${owed.here ? 'what this host made beside the publish did not go on' : "the Mac's pass left them out"}${why}`}, and this host's build from the tag failed after ${took} (${out.text}). The Mac's release stays live. ${byHand}`)
     } finally {
       this.winTails.delete(row.masterId)
     }
@@ -6777,6 +6844,7 @@ export class Batches {
     this.deployWatcher = null
     for (const build of this.winBuilds) build.stop()
     this.winBuilds.clear()
+    this.winAhead.clear()
   }
 }
 
@@ -6839,10 +6907,12 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       ...(typeof v.deployId === 'string' ? { deployId: v.deployId } : {}),
       ...(typeof v.deployCommit === 'string' ? { deployCommit: v.deployCommit } : {}),
       ...(typeof v.released === 'string' ? { released: v.released } : {}),
-      // What a publish left when the host went down: the Mac it waited for, when a Mac was asked, its Windows files owed.
+      // What a publish left when the host went down: the Mac it waited for, when a Mac was asked, its Windows files owed
+      // and whose they are.
       ...(typeof v.publishWait?.version === 'string' ? { publishWait: v.publishWait } : {}),
       ...(typeof v.publishAsked === 'number' ? { publishAsked: v.publishAsked } : {}),
       ...(typeof v.winOwed?.version === 'string' ? { winOwed: v.winOwed } : {}),
+      ...(typeof v.winHere === 'string' ? { winHere: v.winHere } : {}),
       ...(typeof v.deployUnbound === 'string' ? { deployUnbound: v.deployUnbound } : {}),
       ...(v.helpersTold === true ? { helpersTold: true as const } : {}),
       deployWatch: v.deployWatch ?? null,

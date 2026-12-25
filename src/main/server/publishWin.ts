@@ -1,16 +1,25 @@
 /**
- * The Windows half of a release, built on this host when the Mac's publish left the release without it
- * (docs/agents/windows-build.md "When the Mac's pass fails"). The Mac builds the Windows files after its own half
- * is live; that pass failed on three of four releases in December 2026 (GitHub 408 and 503, the Mac dropping off the
- * link), and a master then built them by hand, once from the box. This is that hand's work:
+ * The Windows half of a release, built on this host (docs/agents/windows-build.md "The release"). Two ways:
+ *
+ *   ahead   a batch's publish: the files are made here while the Mac signs and uploads its own half, and go on the
+ *           release once that half is live. The Mac is told to leave them out: 580 MB take its line over 15 minutes,
+ *           and this host's under one.
+ *   build   after the release, from its tag: when what was made ahead did not go on, when a restart cut it, or when
+ *           a publish that built its own Windows files on the Mac left the release without them.
+ *
+ * Both work the same way:
  *
  *   1. the release's tag fetched by its exact ref (`+refs/tags/v1.0.N:refs/tags/v1.0.N`, never `--tags`: one old
- *      tag that moved makes a whole tag fetch fail), and held to the commit the release named;
+ *      tag that moved makes a whole tag fetch fail), and held to the commit the release named. Ahead, the
+ *      script does this once the release is live;
  *   2. a clean tree of its own at that commit (releaseTree.ts: a git worktree under the app's folder, never the
  *      project checkout; what an earlier build left is removed first, and a disk too full is refused);
- *   3. scripts/release-publish-win.sh there: its own install and build, the files checked, uploaded one at a time
- *      and read back. It owns the release's Windows files by a claim on the release (scripts/lib/releaseClaim.ts):
- *      while another pass holds it, the script waits for that pass and builds nothing, or takes a dead one's over;
+ *   3. scripts/release-publish-win.sh there: its own install, the out/ the release's own publish built (its tarball on
+ *      the release, held to its checksum and this commit), the files checked, uploaded one at a time and read back.
+ *      Only `build` ever builds the app here, when that out/ cannot be used, once the release is live. It owns the
+ *      release's Windows files by a claim on the release (scripts/lib/releaseClaim.ts): while another pass holds it,
+ *      the script waits for that pass and builds nothing, or takes a dead one's over. Ahead, the claim is made on the
+ *      draft and held until the files are up, so no other pass begins beside it;
  *   4. the tree removed, however it ended: an install and a dist are gigabytes.
  *
  * It never fails a release: its outcome is a line beside the live Mac half (batch.ts `windowsTail`).
@@ -38,7 +47,15 @@ export interface WinOutcome {
 
 /** What the publish step needs of it (batch.ts). */
 export interface WindowsHalfLike {
-  build(job: WinBuild, onLine: (line: string) => void): { done: Promise<WinOutcome>; stop: () => void }
+  build(job: WinBuild, onLine: (line: string) => void): WinRun
+  /** The files made now, beside the Mac's publish; they go up by themselves once the release is live. Stopped when it
+   *  will not be. */
+  ahead?(job: WinBuild, onLine: (line: string) => void): WinRun
+}
+
+export interface WinRun {
+  done: Promise<WinOutcome>
+  stop: () => void
 }
 
 export interface WindowsHalfDeps {
@@ -63,10 +80,10 @@ export const WIN_COMMAND = 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareReposit
 
 /** The command with the gate's state folder named (scripts/lib/gateDir.ts): the project checkout's own git dir, so
  *  the build's log, which its proof line names, is still there when the tree is gone. */
-export const winCommand = (gateDir: string | null): string => (gateDir ? `TEMP_CODE_GATE_DIR='${gateDir.replace(/'/g, `'\\''`)}' ${WIN_COMMAND}` : WIN_COMMAND)
+export const winCommand = (gateDir: string | null, ahead = false): string => `${gateDir ? `TEMP_CODE_GATE_DIR='${gateDir.replace(/'/g, `'\\''`)}' ` : ''}${WIN_COMMAND}${ahead ? ' --ahead' : ''}`
 
-/** The most one build of the Windows half may take, install and upload included: a hung build would hold the line
- *  for every later release's. */
+/** The most one build of the Windows half may take, install, upload and (ahead) the wait for the release included: a hung build
+ *  would hold the line for every later release's. */
 export const WIN_BUILD_MS = 60 * 60_000
 
 /** What the Windows build wants free before it starts: an install, an out/ and a dist. */
@@ -81,7 +98,15 @@ export class WindowsHalf implements WindowsHalfLike {
     this.trees = deps.trees ?? new ReleaseTrees({ root: deps.root, git: deps.git ?? runGit, ...(deps.remove ? { remove: deps.remove } : {}), ...(deps.freeBytes ? { freeBytes: deps.freeBytes } : {}) })
   }
 
-  build(job: WinBuild, onLine: (line: string) => void): { done: Promise<WinOutcome>; stop: () => void } {
+  build(job: WinBuild, onLine: (line: string) => void): WinRun {
+    return this.start(job, onLine, false)
+  }
+
+  ahead(job: WinBuild, onLine: (line: string) => void): WinRun {
+    return this.start(job, onLine, true)
+  }
+
+  private start(job: WinBuild, onLine: (line: string) => void, ahead: boolean): WinRun {
     let stopped = false
     let stopRun: (() => void) | null = null
     const run = async (): Promise<WinOutcome> => {
@@ -89,12 +114,15 @@ export class WindowsHalf implements WindowsHalfLike {
       const git = this.deps.git ?? runGit
       const tag = `v${job.version}`
       let tree: ReleaseTree
-      try {
-        await git(['fetch', '-q', '--no-tags', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`], job.cwd)
-        const at = (await git(['rev-parse', '-q', '--verify', `${tag}^{commit}`], job.cwd)).trim()
-        if (at.toLowerCase() !== job.sha.toLowerCase()) return { ok: false, text: `the tag ${tag} names ${at.slice(0, 10)}, not the release's commit ${job.sha.slice(0, 10)}` }
-      } catch (err) {
-        return { ok: false, text: `the tag ${tag} could not be fetched: ${lastLine(err instanceof Error ? err.message : String(err))}` }
+      // Ahead, the release is a draft: its tag is held to the commit by the script, before anything goes up.
+      if (!ahead) {
+        try {
+          await git(['fetch', '-q', '--no-tags', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`], job.cwd)
+          const at = (await git(['rev-parse', '-q', '--verify', `${tag}^{commit}`], job.cwd)).trim()
+          if (at.toLowerCase() !== job.sha.toLowerCase()) return { ok: false, text: `the tag ${tag} names ${at.slice(0, 10)}, not the release's commit ${job.sha.slice(0, 10)}` }
+        } catch (err) {
+          return { ok: false, text: `the tag ${tag} could not be fetched: ${lastLine(err instanceof Error ? err.message : String(err))}` }
+        }
       }
       try {
         // What a build before this one left (the host restarted under it) goes first; a disk too full is refused.
@@ -103,7 +131,7 @@ export class WindowsHalf implements WindowsHalfLike {
         return { ok: false, text: err instanceof Error ? err.message : String(err) }
       }
       try {
-        onLine(`== the Windows files of ${tag}, built here from a clean tree at the tag`)
+        onLine(`== the Windows files of ${tag}, built here ${ahead ? `at ${job.sha.slice(0, 10)} beside the Mac's publish` : 'from a clean tree at the tag'}`)
         let said = ''
         let why = ''
         let others = false
@@ -111,7 +139,7 @@ export class WindowsHalf implements WindowsHalfLike {
           (out) => out.trim(),
           () => ''
         )
-        const child = this.deps.shell(winCommand(gitDir ? `${gitDir}/temp-code-gate` : null), tree.dir, (line) => {
+        const child = this.deps.shell(winCommand(gitDir ? `${gitDir}/temp-code-gate` : null, ahead), tree.dir, (line) => {
           onLine(line)
           if (line.startsWith('windows: ')) said = line.slice('windows: '.length)
           if (/^windows: v\S+ already has its Windows files; /.test(line)) others = true

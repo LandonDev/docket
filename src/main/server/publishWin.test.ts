@@ -3,7 +3,7 @@ import { WIN_COMMAND, WindowsHalf, winCommand } from './publishWin'
 
 const SHA = 'c0ffee0000000000000000000000000000000000'
 
-function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boolean; ceilingMs?: number; free?: number; fetchFails?: string } = {}) {
+function rig(opts: { tagAt?: string; exit?: number | ((run: string) => number); lines?: string[]; hang?: boolean; ceilingMs?: number; free?: number; fetchFails?: string } = {}) {
   const gits: string[] = []
   const shells: { run: string; cwd: string }[] = []
   const removed: string[] = []
@@ -20,7 +20,7 @@ function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boo
     shell: (run, cwd, onLine) => {
       shells.push({ run, cwd })
       for (const l of opts.lines ?? []) onLine(l)
-      if (!opts.hang) return { done: Promise.resolve({ code: opts.exit ?? 0, signal: null }), stop: () => {} }
+      if (!opts.hang) return { done: Promise.resolve({ code: typeof opts.exit === 'function' ? opts.exit(run) : (opts.exit ?? 0), signal: null }), stop: () => {} }
       let end!: () => void
       const done = new Promise<{ code: number | null; signal: string | null }>((resolve) => (end = () => resolve({ code: null, signal: 'SIGTERM' })))
       return { done, stop: () => end() }
@@ -94,5 +94,36 @@ describe("the Windows half built from the release's tag", () => {
     expect(out).toEqual({ ok: false, text: 'stopped after 0s, its ceiling' })
     expect(lines.at(-1)).toBe('== the Windows build was stopped after 0s, its ceiling')
     expect(r.removed).toContain('/data/gates/abc/publish/windows-1.0.537')
+  })
+})
+
+describe("the Windows half made ahead, beside the Mac's publish", () => {
+  const JOB = { cwd: '/repo', version: '1.0.537', sha: SHA }
+  const DIR = '/data/gates/abc/publish/windows-1.0.537'
+
+  it('runs the script once at the commit, claims and uploads left to it, and asks for no tag of a release still a draft', async () => {
+    const r = rig({ lines: ['windows: temp-code-1.0.537-setup.exe: uploaded and checked'] })
+    expect(await r.half.ahead(JOB, () => {}).done).toEqual({ ok: true, text: 'temp-code-1.0.537-setup.exe: uploaded and checked' })
+    expect(r.shells.map((s) => s.run)).toEqual([expect.stringMatching(/release-publish-win\.sh --ahead$/)])
+    expect(r.shells[0].cwd).toBe(DIR)
+    expect(r.gits.some((g) => g.startsWith('fetch'))).toBe(false)
+    expect(r.gits).toContain(`worktree add --detach --force ${DIR} ${SHA}`)
+    expect(r.removed.at(-1)).toBe(DIR)
+  })
+
+  it('says why when the files did not go on, and leaves the line free for the build from the tag', async () => {
+    const r = rig({ exit: (run) => (run.includes('--ahead') ? 1 : 0), lines: ['proof ✗ windows not built: x, log /g/windows.log'] })
+    expect(await r.half.ahead(JOB, () => {}).done).toEqual({ ok: false, text: 'not built: x, log /g/windows.log' })
+    expect(r.removed.at(-1)).toBe(DIR)
+    expect((await r.half.build(JOB, () => {}).done).ok).toBe(true)
+  })
+
+  it('stopped, it ends its run and removes its tree', async () => {
+    const r = rig({ hang: true })
+    const cut = r.half.ahead(JOB, () => {})
+    await new Promise((done) => setTimeout(done, 10))
+    cut.stop()
+    expect(await cut.done).toEqual({ ok: false, text: 'stopped' })
+    expect(r.removed.at(-1)).toBe(DIR)
   })
 })

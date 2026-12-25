@@ -2,13 +2,20 @@
 # The Windows files of the published release at HEAD (v1.0.N): the unsigned
 # installer, its blockmap, the zip and latest.yml, the feed file a Windows
 # install reads, made by scripts/release-win.ts and added to the release.
-# release-publish.sh runs it once the Mac's release is live, so nothing here
-# can hold back or fail the Mac's; by hand it adds the files to a release
-# that went out without them, from that release's own tag.
+# release-publish.sh runs it with --ahead beside the Mac's sign and upload;
+# its files go up once the Mac's release is live, so nothing here can hold
+# back or fail the Mac's. By hand it adds the files to a release that went
+# out without them, from that release's own tag.
 #
-#   scripts/release-publish-win.sh [--built] [--dry-run] [--upload-only] [--step-aside] [--dist DIR]
+#   scripts/release-publish-win.sh [--built] [--dry-run] [--ahead] [--upload-only] [--step-aside] [--dist DIR]
 #     --built        out/ is already HEAD's build (release-publish.sh's own)
-#     --dry-run      build and check; nothing uploaded, GitHub never asked
+#     --dry-run      build and check; nothing claimed or uploaded
+#     --ahead        the release is still a draft, its publish at work: the
+#                    files are claimed on the draft and made now, and go up
+#                    once it is published. Without --built, out/ is waited
+#                    for on the draft and never built in this tree: the box
+#                    runs it so beside a batch's publish, where a deploy may
+#                    be building the app too
 #     --upload-only  DIR already holds this version's four files (a run whose
 #                    upload failed): they are checked against latest.yml and
 #                    uploaded; nothing is built
@@ -17,6 +24,11 @@
 #                    (release-publish.sh, whose proofs wait behind this);
 #                    without it the script waits for that pass
 #     --dist DIR     where the files are made and read (default dist)
+#
+# With neither --built nor --ahead, out/ is the release's own (the tarball its
+# publish uploaded, held to its checksum and to this commit:
+# scripts/lib/releaseOut.ts), and only a release whose out/ cannot be used is
+# built again here.
 #
 # One pass owns a release's Windows files: the one whose claim is on the
 # release (windows-claim.json, scripts/lib/releaseClaim.ts), made before
@@ -59,6 +71,7 @@ export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
 
 BUILT=0
 DRY=0
+AHEAD=0
 UPLOAD_ONLY=0
 ASIDE=0
 DIST=dist
@@ -66,10 +79,11 @@ while [ $# -gt 0 ]; do
   case $1 in
     --built) BUILT=1 ;;
     --dry-run) DRY=1 ;;
+    --ahead) AHEAD=1 ;;
     --upload-only) UPLOAD_ONLY=1 ;;
     --step-aside) ASIDE=1 ;;
     --dist) DIST=$2; shift ;;
-    *) echo "usage: $0 [--built] [--dry-run] [--upload-only] [--step-aside] [--dist DIR]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--built] [--dry-run] [--ahead] [--upload-only] [--step-aside] [--dist DIR]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -141,8 +155,21 @@ take() {
   esac
 }
 
+# The release's Windows files are this run's from here on. A build takes
+# minutes: the claim is kept alive beside it, until the upload does so itself.
+own() {
+  take "nothing built or uploaded"
+  bun scripts/release-upload.ts hold --tag "v$VERSION" --claim "$CLAIM" --pid $$ </dev/null >>"$LOG" 2>&1 &
+  HOLD=$!
+}
+# The release's own build: its files come from the commit its tag names.
+at_tag() {
+  [ "$(git rev-parse -q --verify "v$VERSION^{commit}")" = "$SHA" ] ||
+    fail "HEAD is not v$VERSION: fetch that tag by its exact ref (git fetch --no-tags origin +refs/tags/v$VERSION:refs/tags/v$VERSION) and check it out in a clean tree first"
+}
+
 [ -n "$VERSION" ] || fail "package.json version is not 1.0.N"
-if [ "$DRY" = 0 ]; then
+if [ "$DRY" = 0 ] || [ "$AHEAD" = 1 ]; then
   if [ -n "$TEMP_CODE_RELEASE_API" ]; then
     # A stand-in for GitHub: the real token never goes to it.
     GH_TOKEN=${GH_TOKEN:-stand-in}
@@ -151,14 +178,11 @@ if [ "$DRY" = 0 ]; then
     [ -n "$GH_TOKEN" ] || fail "gh is not signed in"
   fi
   export GH_TOKEN
+fi
+if [ "$DRY" = 0 ] && [ "$AHEAD" = 0 ]; then
   bun scripts/release-upload.ts check --tag "v$VERSION" >>"$LOG" 2>"$WHY" || fail "$(tail -1 "$WHY")"
-  # The release's own build: its files come from the commit its tag names.
-  [ "$(git rev-parse -q --verify "v$VERSION^{commit}")" = "$SHA" ] ||
-    fail "HEAD is not v$VERSION: fetch that tag by its exact ref (git fetch --no-tags origin +refs/tags/v$VERSION:refs/tags/v$VERSION) and check it out in a clean tree first"
-  take "nothing built or uploaded"
-  # A build takes minutes: the claim is kept alive beside it, until the upload does so itself.
-  bun scripts/release-upload.ts hold --tag "v$VERSION" --claim "$CLAIM" --pid $$ </dev/null >>"$LOG" 2>&1 &
-  HOLD=$!
+  at_tag
+  own
 fi
 
 if [ "$UPLOAD_ONLY" = 1 ]; then
@@ -167,8 +191,22 @@ if [ "$UPLOAD_ONLY" = 1 ]; then
 else
   if [ "$BUILT" = 0 ]; then
     bun install --frozen-lockfile >>"$LOG" 2>&1 || fail "bun install failed"
-    bunx electron-vite build >>"$LOG" 2>&1 || fail "electron-vite build failed"
+    if [ "$AHEAD" = 1 ]; then
+      # What needs no out/ is made while it is waited for; release-win.ts finds both done, or does them and says why not.
+      bun scripts/win-stage.ts stage >>"$LOG" 2>&1 || true
+      bun scripts/build-tc-computer-win.ts >>"$LOG" 2>&1 || true
+      bun scripts/release-upload.ts out --tag "v$VERSION" --sha "$SHA" --until 2700 >>"$LOG" 2>"$WHY" ||
+        fail "the release's out/ could not be used: $(tail -1 "$WHY")"
+      echo "windows: made from the out/ v$VERSION's own publish built, there after $(fmt $(( $(now) - T0 )))"
+    elif [ "$DRY" = 1 ]; then
+      bunx electron-vite build >>"$LOG" 2>&1 || fail "electron-vite build failed"
+    elif ! bun scripts/release-upload.ts out --tag "v$VERSION" --sha "$SHA" >>"$LOG" 2>"$WHY"; then
+      echo "windows: the release's out/ could not be used ($(tail -1 "$WHY")); built here"
+      bunx electron-vite build >>"$LOG" 2>&1 || fail "electron-vite build failed"
+    fi
   fi
+  # The draft is there by now: its publish made it before it built the app.
+  [ "$DRY" = 1 ] || [ "$AHEAD" = 0 ] || own
   mkdir -p "$DIST"
   bun scripts/release-win.ts --dist "$DIST" --sha "$SHA" --log "$LOG" >/dev/null 2>"$WHY" ||
     fail "not built: $(tail -1 "$WHY")"
@@ -178,6 +216,16 @@ if [ "$DRY" = 1 ]; then
   echo "phase ✓ windows $(fmt $(( $(now) - T0 )))"
   echo "windows: $VERSION's installer, zip and latest.yml built and checked in $DIST/; nothing uploaded"
   exit 0
+fi
+
+# Made beside the publish: nothing goes up before the release is live, and its
+# tag must name the commit these files are from.
+if [ "$AHEAD" = 1 ]; then
+  echo "windows: $VERSION's files are made; they go up once the release is live"
+  bun scripts/release-upload.ts check --tag "v$VERSION" --until 2700 >>"$LOG" 2>"$WHY" || fail "made, but $(tail -1 "$WHY")"
+  T0=$(now)
+  git fetch -q --no-tags origin "+refs/tags/v$VERSION:refs/tags/v$VERSION" >>"$LOG" 2>&1 || true
+  at_tag
 fi
 
 # One file at a time, each tried again and checked; latest.yml last. Then the
