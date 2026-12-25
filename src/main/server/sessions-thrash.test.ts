@@ -65,6 +65,23 @@ const minutes = (n: number): void => {
   vi.setSystemTime(Date.now() + n * 60_000)
 }
 
+it('a context reading files the answer behind it, and a new process reads it back', async () => {
+  const id = await start()
+  registry.setAccount(id, 'a@x.com')
+  minutes(3)
+  emits.get(id)!({ type: 'context', tokens: 170_000, window: 200_000 })
+  const answer = { at: Date.now(), model: store.getSession(id)!.model, account: 'a@x.com' }
+  expect(store.lastAnswer(id)).toEqual(answer)
+  // A status moves the row's time and leaves the answer's.
+  minutes(30)
+  emits.get(id)!({ type: 'status', status: 'idle' })
+  const again = openDb(join(root, 'test.db'))
+  expect(new Store(again).lastAnswer(id)).toEqual(answer)
+  again.close()
+  store.setSessionContext(id, null)
+  expect(store.lastAnswer(id)).toBeNull()
+})
+
 async function start(opts: { parentId?: string; masterId?: string } = {}): Promise<string> {
   const s = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation', ...opts })
   await registry.send(s.id, 'build it')

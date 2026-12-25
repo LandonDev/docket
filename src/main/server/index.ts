@@ -1117,6 +1117,7 @@ export async function startServer(
   let rekeyHereRef: RekeyHere | null = null
   const accounts = new AccountsService({
     load: (provider) => registry.liveLoad(provider),
+    lastAnswer: (sessionId) => store.lastAnswer(sessionId),
     homes: () => accountSync.homes(),
     peers: () => peers.states(),
     headroom: () => headroom,

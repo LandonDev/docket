@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyAccounts, type AccountHeadroom, type AccountsSnapshot } from '@shared/accounts'
 import { chooseAccount, eligible, planReport, resolvePin } from './accountRouting'
+import { STICKY } from './accountScore'
 
 const NOW = 1_800_000_000_000
 const full = (label: string) => ({ label, usedPercent: 100, resetsAt: NOW + 3_600_000 })
@@ -321,6 +322,37 @@ describe('chooseAccount, scored (the registry passes the gateway\'s headroom)', 
     // A fresh pick with a cold cache takes the best outright; with a warm cache it still holds.
     expect(chooseAccount({ ...base, current: 'own@x.com', snapshot: snap, headroom: { 'own@x.com': seen(0.9), 'other@x.com': seen(1) }, fresh: true }).current).toBe('other@x.com')
     expect(chooseAccount({ ...base, current: 'own@x.com', snapshot: snap, headroom, fresh: true, lastActiveAt: NOW }).current).toBe('own@x.com')
+  })
+
+  it('a cached thread keeps its account whatever the lead, and leaves one that is full, throttled or dead at once', () => {
+    const snap = snapshot({ 'own@x.com': [fine('5h', 95)], 'other@x.com': [fine('5h', 0)] })
+    const input = { ...base, current: 'own@x.com', snapshot: snap, headroom: { 'own@x.com': seen(0.1), 'other@x.com': seen(1) }, load: { 'own@x.com': 5 }, lastActiveAt: NOW, fresh: true }
+    expect(chooseAccount(input).current).toBe('other@x.com')
+    expect(chooseAccount({ ...input, cached: true })).toEqual({ route: { account: 'own@x.com', pin: false }, current: 'own@x.com' })
+    expect(chooseAccount({ ...input, cached: true, out: ['own@x.com'] }).current).toBe('other@x.com')
+    expect(chooseAccount({ ...input, cached: true, headroom: { 'own@x.com': seen(1, { throttledUntil: NOW + 1 }) } }).current).toBe('other@x.com')
+    expect(chooseAccount({ ...input, cached: true, snapshot: snapshot({ 'own@x.com': [full('5h')], 'other@x.com': [fine('5h', 0)] }) }).current).toBe('other@x.com')
+    expect(chooseAccount({ ...input, cached: true, pin: 'other@x.com' }).route).toEqual({ account: 'other@x.com', pin: true })
+  })
+
+  it('counts the moves of 1,000 spawns with a warm cache: none are left by choice, and the forced ones stand', () => {
+    // A fixed sequence (a linear congruential generator), so the counts are the same on every computer.
+    let state = 1
+    const next = (): number => (state = (state * 48_271) % 2_147_483_647) / 2_147_483_647
+    const count = { chosenBefore: 0, chosenAfter: 0, forcedBefore: 0, forcedAfter: 0 }
+    for (let i = 0; i < 1_000; i++) {
+      const names = Array.from({ length: 10 }, (_, n) => `acct${n}@x.com`)
+      const snap = snapshot(Object.fromEntries(names.map((n) => [n, [fine('5h', Math.floor(next() * 100)), fine('Weekly', Math.floor(next() * 100), NOW + 9)]])))
+      const headroom = Object.fromEntries(names.map((n) => [n, seen(next(), { ratePerMin: next() * 30 })]))
+      const load = Object.fromEntries(names.map((n) => [n, Math.floor(next() * 4)]))
+      // One spawn in ten finds its account signed out.
+      const out = i % 10 === 0 ? ['acct0@x.com'] : []
+      const input = { ...base, current: 'acct0@x.com', snapshot: snap, headroom, load, out, fresh: true, lastActiveAt: NOW - next() * STICKY.cacheTtlMs }
+      const kind = out.length ? 'forced' : 'chosen'
+      if (chooseAccount(input).current !== 'acct0@x.com') count[`${kind}Before` as const]++
+      if (chooseAccount({ ...input, cached: true }).current !== 'acct0@x.com') count[`${kind}After` as const]++
+    }
+    expect(count).toEqual({ chosenBefore: 662, chosenAfter: 0, forcedBefore: 100, forcedAfter: 100 })
   })
 
   it('an Opus thread still prefers a Fable-spent account, and a 401 account is never a pick', () => {

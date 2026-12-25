@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountHeadroom } from '@shared/accounts'
-import { RATE_FULL_PER_MIN, SPEND_FIRST_BONUS, STICKY, WEIGHTS, cacheWarmth, keepOrMove, rankAccounts, scoreAccount, stickyTolerance, windowShare } from './accountScore'
+import { RATE_FULL_PER_MIN, SPEND_FIRST_BONUS, STICKY, WEIGHTS, cacheWarmth, holdsCache, keepOrMove, rankAccounts, scoreAccount, stickyTolerance, windowShare } from './accountScore'
 
 const NOW = 1_800_000_000_000
 const report = (profileName: string, windows: { label: string; usedPercent: number; resetsAt?: number }[]) => ({ profileName, windows })
@@ -105,6 +105,17 @@ describe('stickiness', () => {
     expect(stickyTolerance(1, false)).toBeCloseTo(STICKY.base + STICKY.cache)
     expect(stickyTolerance(1, true)).toBeCloseTo(STICKY.cache)
     expect(stickyTolerance(0, true)).toBe(0)
+  })
+  it('a large context is held only where it is still cached: same account, same model, under an hour', () => {
+    const answer = { at: NOW - 59 * 60_000, model: 'claude-fable-5-1', account: 'own' }
+    const next = { account: 'own', model: 'claude-fable-5-1', tokens: 100_001, now: NOW }
+    expect(holdsCache(answer, next)).toBe(true)
+    expect(holdsCache(answer, { ...next, tokens: 100_000 })).toBe(false)
+    expect(holdsCache({ ...answer, at: NOW - STICKY.cacheTtlMs }, next)).toBe(false)
+    expect(holdsCache(answer, { ...next, model: 'claude-opus-5-5' })).toBe(false)
+    expect(holdsCache(answer, { ...next, account: 'other' })).toBe(false)
+    expect(holdsCache({ ...answer, account: null }, { ...next, account: null })).toBe(false)
+    expect(holdsCache(null, next)).toBe(false)
   })
   it('a thread moves only when the best leads by more than the tolerance', () => {
     const ranked = (best: number, own: number) => [
