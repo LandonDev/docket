@@ -677,6 +677,13 @@ describe('the mechanics text', () => {
     }
   })
 
+  it("a build thread's report names what it never opened, and a subagent, which answers a thread, is not asked to", async () => {
+    const impl = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude' })
+    const child = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude', parentId: impl.id })
+    expect(implementerSpawnPrompt(impl)).toMatch(/that you never opened\.$/)
+    expect(implementerSpawnPrompt(child)).toMatch(/supervise what you spawn\.$/)
+  })
+
   it('the steer rule rides beside the notes in every prompt, and the wrapper holds the text and the one-line answer', async () => {
     const impl = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude' })
     expect(implementerSpawnPrompt(impl)).toContain(STEER_MECHANICS)

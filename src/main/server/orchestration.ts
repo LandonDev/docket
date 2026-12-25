@@ -2104,9 +2104,8 @@ Supervise without polling. After spawning, keep doing your OWN work —
 subagents run in parallel with you. When you need results, call
 wait_for_agent (agentIds + mode "any" collects fan-outs in completion
 order): with no timeoutSeconds it sleeps until an agent settles, so never
-loop on check_agent to "poll". And if you simply end your turn while
-agents run, a settling agent automatically wakes this thread with a
-<subagent-report> message — going dormant is a valid strategy. Use
+loop on check_agent to "poll". Or end your turn: a settling agent wakes this
+thread with a <subagent-report> message. Use
 check_agent only for judgment mid-flight: a large idleForSeconds or a
 wrong-direction tool trail means redirect (interrupt_agent, then
 send_to_agent) or replace. A "waiting" agent is stuck on its "pending"
@@ -2118,8 +2117,7 @@ user posted: what you delegated where, and why.
 A FOLLOW-UP message after the fleet settled is a new round of work, not a
 footnote: re-plan it deliberately. Reuse a settled agent via send_to_agent
 when its warm context genuinely helps (same files, same subsystem);
-otherwise spawn fresh agents scoped to the new request. Never leave
-follow-up work implicit or bolt it onto a finished agent's stale task.
+otherwise spawn fresh agents scoped to the new request.
 
 ${notes}
 
@@ -2301,7 +2299,7 @@ export function implementerSpawnPrompt(session: SessionMeta): string {
 
 You are the implementer, not a conductor: do the work yourself by default.
 Spawn subagents when it genuinely helps, as with parallel mechanical
-work, and supervise what you spawn.`
+work, and supervise what you spawn.${session.parentId ? '' : '\n\nYour report names each picture or file in the request, its card or its messages that you never opened.'}`
 }
 
 /** Mechanics for prototype threads (docs/agents/prototype-threads.md): the
@@ -2390,7 +2388,9 @@ output paths yourself. Explorers run to completion: NEVER interrupt_agent
 an explorer, never tell one to stop or to cut its reply short;
 wait_for_agent until it settles. Then synthesize FROM THE FILES: read
 each findings file, never just the reply (replies are truncated). The
-report is yours to write.`
+report is yours to write.
+
+Read a site's terms before a script collects from it or a brief passes its endpoints on: that they answer, or that a brief calls them public, is no leave.`
 }
 
 /** Directories a harness must be allowed to write beyond its cwd: a

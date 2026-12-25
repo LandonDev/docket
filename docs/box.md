@@ -585,6 +585,12 @@ things: `shell-env.sh` in the data folder, written at boot and named by `CLAUDE_
 command whose glob matches nothing as bash does (`mac_run` passes
 `-o nonomatch` for the same); and `~/.bun/bin` at the end of its PATH.
 
+The result of a test run in such a thread says what it does not prove
+(`testRunNote`, src/main/server/testRunNote.ts, from the same hook): how
+many tests were skipped, each time that number changes, and once a message
+that the tests were the thread's own choice. Only once the thread has
+changed something: a question starts no work.
+
 Muse does the same through `task/background { taskId }` (the tool row's
 item id; drivers/muse.ts), for its `bash` tool, a shell the person ran and
 a subagent, never another tool that takes a `command` (an MCP tool reads
