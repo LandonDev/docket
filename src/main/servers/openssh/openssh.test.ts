@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { connect as dial, createServer, type AddressInfo } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { utils, type ParsedKey } from 'ssh2'
@@ -409,17 +409,18 @@ describe.skipIf(!hasSshd)('where ssh cannot share a connection, as on Windows', 
     expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: false, error: { code: 'host-key-changed' } })
   })
 
-  it('stops a command on our side alone, and says that it may still run there', async () => {
+  it('stops a command though that ssh passes no signal on', async () => {
     const s = await sshd()
     s.allow(readFileSync(`${home.key('id_ed25519')}.pub`, 'utf8'))
     const r = rig({ limits: { apart: true, graceMs: 200 } })
     const web = await add(r, 'web', s)
-    // ends by itself, for nothing here can end it
-    const { id } = await r.call('servers.run', { serverId: web.id, command: 'echo on; sleep 4' })
-    await expect.poll(async () => (await r.call('servers.run.output', { runId: id })).text, { timeout: 5000 }).toContain('on')
+    const { id } = await r.call('servers.run', { serverId: web.id, command: 'sleep 300 & echo $!; wait' })
+    const output = (): Promise<{ text: string; run: { state: string; error: string | null } }> => r.call('servers.run.output', { runId: id })
+    await expect.poll(async () => (await output()).text, { timeout: 5000 }).toMatch(/^\d+\n$/)
+    const pid = Number((await output()).text)
     await r.call('servers.run.stop', { runId: id })
-    const row = async (): Promise<unknown> => (await r.call('servers.run.output', { runId: id })).run
-    await expect.poll(row, { timeout: 3000 }).toMatchObject({ state: 'stopped', error: 'The server did not say that it ended, so it may still run there.' })
+    await expect.poll(async () => (await output()).run, { timeout: 3000 }).toMatchObject({ state: 'stopped', error: null })
+    await expect.poll(() => existsSync(`/proc/${pid}`), { timeout: 2000 }).toBe(false)
   })
 
   it('believes no server that names the known key in its greeting and shows another', async () => {
