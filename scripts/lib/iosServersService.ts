@@ -9,11 +9,16 @@ async function main(socket: string, rows: Row[]): Promise<void> {
   const groups: Record<string, string> = {}
   for (const s of rows) {
     if (s.group) groups[s.group] ??= (await rig.call('servers.group.save', { name: s.group })).id
-    ids[s.name] = (await rig.add(s.name, s, s.group ? { groupId: groups[s.group] } : {})).id
+    ids[s.name] = (await rig.add(s.name, s, { ...(s.group ? { groupId: groups[s.group] } : {}), ...(s.openssh ? { auth: { by: 'openssh', configHost: null } } : {}) })).id
     if (s.access) await rig.call('servers.access.set', { of: { at: 'server', id: ids[s.name] }, access: s.access })
   }
   await openDoor(rig.engine, socket)
-  serve((m: Extract<Ask, { call: unknown }>) => rig.ask(m.call.method as never, m.call.params as never, m.call.thread ? thread(m.call.thread) : HIM), () => rig.stop())
+  /** The question a security key brings, put as the engine puts it: no key is plugged in here, so nobody but he ends it. */
+  const touch = async (serverId: string): Promise<null> => {
+    void rig.engine['connections']['askHim'](serverId)({ kind: 'touch', what: 'id_ed25519_sk' })
+    return null
+  }
+  serve(async (m: Extract<Ask, { call: unknown }> | Extract<Ask, { touch: unknown }>) => 'touch' in m ? touch(m.touch.serverId) : rig.ask(m.call.method as never, m.call.params as never, m.call.thread ? thread(m.call.thread) : HIM), () => rig.stop())
   process.send!({ ready: { ids } })
 }
 void main(process.argv[2], JSON.parse(process.argv[3]))

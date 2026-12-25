@@ -35,6 +35,8 @@ struct ServersEntryRow: View {
 /// His servers as home keeps them, or the one line why there are none to show. A state that was here stays while home
 /// is away, so a screen he comes back to is there at once.
 struct ServersKept<Content: View, Waiting: View>: View {
+    /// Sign-ins that wait stand over it. Not over a list beside a screen that has them (the iPad's).
+    var asks = true
     @ViewBuilder let content: (EnvironmentClient, ServersState) -> Content
     @ViewBuilder let waiting: () -> Waiting
     @Environment(AppModel.self) private var model
@@ -59,6 +61,13 @@ struct ServersKept<Content: View, Waiting: View>: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if asks, let home, let state = home.servers.state, state.live.contains(where: { $0.asks != nil }) {
+                VStack(spacing: Layout.rowGap) { ServerSignInCards(home: home, asks: signInsWaiting(state, home: home, model.registry)) }
+                    .padding(.horizontal, Layout.textEdge)
+                    .padding(.vertical, Layout.rowVertical)
+            }
+        }
         .tcGround()
         .task(id: home?.environment.id) { await home?.servers.watch() }
     }
@@ -75,7 +84,7 @@ struct ServersScreen: View {
     @State private var query = ""
 
     var body: some View {
-        ServersKept { home, state in
+        ServersKept(asks: !DeskDevice.pad) { home, state in
             ServersList(home: home, state: state, query: query)
         } waiting: {
             Bones(inset: Layout.textEdge) {
@@ -107,7 +116,7 @@ private struct ServersList: View {
             ForEach(groups) { group in
                 Section {
                     ForEach(group.servers, id: \.id) { server in
-                        row(server, ServerList.rowState(live[server.id], asks: asks.contains(server.id)))
+                        row(server, ServerList.rowState(live[server.id], asks: asks.contains(server.id) || live[server.id]?.asks != nil))
                     }
                 } header: {
                     if headed { SectionHeader(group.name) }

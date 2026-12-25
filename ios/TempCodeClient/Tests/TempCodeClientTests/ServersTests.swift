@@ -201,6 +201,25 @@ enum ServersSamples {
         #expect(ServerList.rowState(live(.failed, "host-key-changed"), asks: false) == .init(mark: .needsYou, word: "Key changed"))
     }
 
+    @Test func `a sign-in names what it wants, and a touch the computer it is given at`() {
+        let far = ServerRow(id: "b", name: "db-1", host: "10.0.0.2", port: 22, user: "root", auth: .openssh(.init(configHost: "db")), hasPassword: false, groupId: nil, access: nil, reachFrom: "env_mac", via: nil, startIn: nil, facts: nil, position: 0, createdBy: .service(.init()), createdAt: 1, updatedAt: 1)
+        func ask(_ kind: ServerLive.Asks.Kind, _ what: String = "", on: String = "a") -> ServerSignIn? {
+            let live = ServerLive(serverId: on, state: .connecting, error: nil, latencyMs: nil, since: 1, asks: .init(id: "q", kind: kind, what: what, until: 61_000))
+            return ServerSignIn(live, servers: [ServersSamples.server("a", "web-1"), far]) { $0 == "env_mac" ? "MacBook" : "Studio" }
+        }
+        #expect(ask(.touch, on: "b")?.title == "Touch your security key to sign in to db-1")
+        #expect(ask(.touch, on: "b")?.detail == "Touch it at MacBook, where it is plugged in.")
+        #expect(ask(.touch)?.detail == "Touch it at Studio, where it is plugged in." && ask(.touch)?.field == nil)
+        #expect(ask(.pin, on: "b")?.detail == "The key is plugged into MacBook." && ask(.pin)?.field == "PIN")
+        #expect(ask(.passphrase, "id_ed25519")?.title == "Passphrase for id_ed25519, to sign in to web-1")
+        #expect(ask(.passphrase)?.title == "Passphrase, to sign in to web-1")
+        #expect(ask(.code, "Verification code:")?.detail == "Verification code:")
+        #expect(ask(.unknown("face"))?.detail == "Answer it in Docket on Studio." && ask(.unknown("face"))?.field == nil)
+        #expect(ask(.touch)?.left(Date(timeIntervalSince1970: 1.5)) == 60)
+        #expect(ask(.touch)?.left(Date(timeIntervalSince1970: 99)) == 0)
+        #expect(ServerSignIn.of(ServersSamples.state()) { _ in "" }.isEmpty)
+    }
+
     @Test func `a server's links are named both ways, and a lent key only while its terminal is open`() {
         func pair(_ from: String, _ to: String, _ state: ServerPair.State = .ready) -> ServerPair {
             ServerPair(id: from + to, fromId: from, toId: to, alias: to, host: "10.0.0.1", port: 22, onlyFrom: nil, command: nil, fingerprint: nil, state: state, error: nil, checkedAt: nil, createdBy: .service(.init()), createdAt: 1)

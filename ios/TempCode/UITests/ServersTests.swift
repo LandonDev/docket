@@ -335,6 +335,14 @@ final class ServersTests: XCTestCase {
         choose(app, "Deny")
         check("it goes", until { waits().isEmpty })
 
+        // a server pointed at another address: what it was and will be, and what is forgotten with it
+        call("servers.save", ["id": db, "patch": ["host": "10.9.8.7"]], thread: "backup")
+        check("a server pointed elsewhere asks him first", card.waitForExistence(timeout: 8))
+        check("with the new address and what is forgotten", app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'host 10.9.8.7' AND label CONTAINS 'known identity are forgotten'")).firstMatch.exists, app.debugDescription.prefix(6000))
+        shot("41-pointed-elsewhere")
+        choose(app, "Deny")
+        check("denied, it stays where it was", until { waits().isEmpty && self.rows("servers").contains { $0["id"] as? String == db && $0["host"] as? String == "127.0.0.1" } })
+
         _ = ask("/call", ["thread": "backup", "method": "servers.secret.ask", "params": ["of": ["at": "server", "id": db]]])
         let field = at(app, "server-secret")
         check("a password is typed on the card", field.waitForExistence(timeout: 8))
@@ -348,9 +356,58 @@ final class ServersTests: XCTestCase {
         }
     }
 
+    /// A sign-in that waits for him: a passphrase typed on the phone, one he says no to, and a touch given at the computer.
+    @MainActor
+    func test5SignIn() {
+        guard wants("signin") else { return }
+        guard let vault = ids["vault"] else { return check("vault is there", false) }
+        func asks() -> Bool { rows("live").contains { $0["asks"] is [String: Any] } }
+        let app = launch()
+        press(app, "server-row-vault", within: 40)
+        press(app, "server-new-terminal")
+        let card = at(app, "server-sign-in")
+        check("the card comes while the terminal opens", card.waitForExistence(timeout: 15), app.debugDescription.prefix(6000))
+        check("it says which key and which server", app.staticTexts["Passphrase for id_ed25519, to sign in to vault"].exists)
+        check("and how long he has", app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' s left'")).firstMatch.exists)
+        shot("46-passphrase")
+        choose(app, "Cancel")
+        check("a no takes it away", until { !card.exists && !asks() })
+        check("and the page says why nothing opened", app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'got no answer'")).firstMatch.waitForExistence(timeout: 10), app.debugDescription.prefix(6000))
+        shot("47-no-answer")
+
+        press(app, "server-new-terminal")
+        let field = at(app, "server-sign-in-field")
+        check("he is asked again", field.waitForExistence(timeout: 15))
+        guard field.exists else { return }
+        field.tap()
+        field.typeText("open sesame")
+        shot("48-passphrase-typed")
+        choose(app, "Sign In")
+        check("signed in, his terminal opens", at(app, "terminal-page").waitForExistence(timeout: 20), app.debugDescription.prefix(6000))
+        check("and the card is gone", until { !card.exists })
+        shot("49-signed-in", settle: 1.5)
+
+        ask("/touch", ["server": vault])
+        check("a touch is asked for over what is open", card.waitForExistence(timeout: 8))
+        check("and said to be given at the computer", app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Touch it at '")).firstMatch.exists)
+        shot("49-touch")
+        choose(app, "Cancel")
+        check("it goes", until { !card.exists && !asks() })
+
+        // the same over the composer of a thread that has a shell there
+        call("servers.terminal.open", ["serverId": vault, "cols": 80, "rows": 24, "title": "backup"], thread: "release")
+        let thread = launch(["TC_TEST_ROUTE": "thread", "TC_TEST_THREAD": "Put release 214 live"])
+        check("the thread has its shell there", at(thread, "thread-terminals").waitForExistence(timeout: 40))
+        ask("/touch", ["server": vault])
+        check("the thread shows the sign-in its shell brought on", at(thread, "server-sign-in").waitForExistence(timeout: 10), thread.debugDescription.prefix(6000))
+        shot("49-touch-in-thread")
+        choose(thread, "Cancel")
+        check("answered there, it goes", until { !asks() })
+    }
+
     /// The same act answered from its notice, with the app in the background.
     @MainActor
-    func test5Notice() {
+    func test6Notice() {
         guard wants("notice"), let device = env["TC_SERVERS_DEVICE"], let db = ids["db-1"] else { return }
         let app = launch(["TC_TEST_ROUTE": "settings"])
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -380,7 +437,7 @@ final class ServersTests: XCTestCase {
 
     /// His files there: a folder, an edit, one that changed under him, a picture, a log that grows, and the copies.
     @MainActor
-    func test6Files() {
+    func test7Files() {
         guard wants("files") else { return }
         guard let web = ids["web-1"], let db = ids["db-1"] else { return check("the servers are there", false) }
         let app = launch()
@@ -457,7 +514,7 @@ final class ServersTests: XCTestCase {
 
     /// The screens in the dark, and at a large reading size: pictures to look at, with nothing cut from the list's names.
     @MainActor
-    func test7Looks() {
+    func test8Looks() {
         guard wants("looks") else { return }
         defer { XCUIDevice.shared.appearance = .light }
         let looks: [(String, XCUIDevice.Appearance, [String])] = [

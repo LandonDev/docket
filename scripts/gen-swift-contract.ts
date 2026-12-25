@@ -410,7 +410,7 @@ export const SUBSET: SubsetEntry[] = [
   union('ServerPush', W.RemotePushSchema, 'push', 'Push'),
   // methods: params from contract.ts, outputs from the handlers in server/index.ts
   // Servers: what the phone asks of home (the box), on its own socket alone (SERVERS_NOT_CARRIED)
-  ...(['servers.state', 'servers.test', 'servers.disconnect', 'servers.secret.set', 'servers.hostKey.accept', 'servers.waits.decide', 'servers.pass.end', 'servers.terminal.open', 'servers.terminal.attach', 'servers.terminal.drive', 'servers.terminal.rename', 'servers.terminal.close', 'servers.run.output', 'servers.run.stop', 'servers.files.list', 'servers.files.stat', 'servers.files.read', 'servers.files.write', 'servers.files.change', 'servers.transfers.act'] as const).map((name) => method(name, S.SERVERS_ANSWERS[name])),
+  ...(['servers.state', 'servers.test', 'servers.disconnect', 'servers.secret.set', 'servers.hostKey.accept', 'servers.signIn.answer', 'servers.waits.decide', 'servers.pass.end', 'servers.terminal.open', 'servers.terminal.attach', 'servers.terminal.drive', 'servers.terminal.rename', 'servers.terminal.close', 'servers.run.output', 'servers.run.stop', 'servers.files.list', 'servers.files.stat', 'servers.files.read', 'servers.files.write', 'servers.files.change', 'servers.transfers.act'] as const).map((name) => method(name, S.SERVERS_ANSWERS[name])),
   method('catalog.get', W.CatalogSchema),
   method('workspace.list', z.array(W.WorkspaceMetaSchema)),
   method('project.list', z.array(W.ProjectMetaSchema)),

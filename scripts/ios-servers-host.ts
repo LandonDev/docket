@@ -12,13 +12,14 @@
  *                                               host, as its tools' calls do, so its row says which servers it used
  *   POST /say    { thread, text }             → a row of the agent's in that thread
  *   POST /notice { device, thread, wait, body } → the notice of an act that waits, as the hub sends it, to a simulator
+ *   POST /touch  { server }                 → a sign-in there that wants a security key touched, for 60 s
  *   POST /quit
  *
  * Ctrl-C, or /quit, ends the three processes and the servers.
  */
 import { noHarness, idleDrivers } from './lib/noHarness'
 import { execFileSync, fork, type ChildProcess } from 'node:child_process'
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -28,6 +29,7 @@ import { bundleNodeScript } from './lib/bundle-node-script'
 import { serve, type Ask, type Row } from './lib/iosServersWire'
 import { SERVICE_EXTERNAL } from './lib/serversServiceBuild'
 import { notificationPayload } from '../src/main/server/remote/apnsPayload'
+import { madeHome } from '../src/main/servers/openssh/openssh.testkit'
 import { freePort, startTestSshd, type TestSshd } from './lib/testSshd'
 
 const [role, ...rest] = process.argv.slice(2)
@@ -118,6 +120,8 @@ async function launch(): Promise<void> {
   const files = { host: join(repo, 'out', `ios-servers-${process.pid}.mjs`), service: join(root, 'service.cjs') }
   mkdirSync(join(repo, 'out'), { recursive: true })
   const children: ChildProcess[] = []
+  // a made-up home, named to the children in their environment: the real ~/.ssh is never read
+  const home = madeHome()
   const servers: TestSshd[] = []
   const quiet: (() => void)[] = []
   let over = false
@@ -127,6 +131,7 @@ async function launch(): Promise<void> {
     quiet.forEach((q) => q())
     await Promise.all(children.map((c) => new Promise<void>((done) => (c.exitCode !== null ? done() : (c.once('exit', () => done()), c.connected && c.disconnect(), setTimeout(() => (c.kill('SIGKILL'), done()), 5_000))))))
     await Promise.all(servers.map((s) => s.stop()))
+    await home.stop()
     for (const gone of [root, files.host]) rmSync(gone, { recursive: true, force: true })
     process.exit()
   }
@@ -137,6 +142,7 @@ async function launch(): Promise<void> {
     await build({ absWorkingDir: repo, entryPoints: ['scripts/lib/iosServersService.ts'], outfile: files.service, bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'error', alias: { '@shared': join(repo, 'src/shared') }, external: SERVICE_EXTERNAL })
     const [web, db, mail] = await Promise.all([startTestSshd(), startTestSshd(), startTestSshd()])
     servers.push(web, db, mail)
+    db.allow(readFileSync(`${home.key('id_ed25519', { passphrase: 'open sesame' })}.pub`, 'utf8'))
     quiet.push(furnish('web-1', web), furnish('db-1', db), furnish('mail', mail))
     const at = (name: string, s: TestSshd, more: Partial<Row> = {}): Row => ({ name, port: s.port, user: s.user, userKey: s.userKey, ...more })
     const rows = [
@@ -145,7 +151,9 @@ async function launch(): Promise<void> {
       at('db-1', db, { group: 'Production' }),
       at('staging', db, { group: 'Testing', access: 'free' }),
       { ...at('old-shop', web, { group: 'Testing' }), port: await freePort() },
-      at('mail', mail)
+      at('mail', mail),
+      // through the system's own ssh, whose key has a passphrase: he is asked as he signs in
+      at('vault', db, { openssh: true, access: 'free' })
     ]
     const socket = join(root, 's.sock')
     let n = 0
@@ -184,10 +192,11 @@ async function launch(): Promise<void> {
       let body = ''
       req.on('data', (d) => (body += d))
       req.on('end', () => {
-        const m = JSON.parse(body || '{}') as { thread?: string; text?: string; method: string; params: object }
+        const m = JSON.parse(body || '{}') as { thread?: string; text?: string; server?: string; method: string; params: object }
         if (req.url === '/quit') return void (res.end('{}'), void stop())
         const did = async (): Promise<unknown> => {
           if (req.url === '/say') return ask(docket.child, { say: { thread: m.thread, text: m.text } })
+          if (req.url === '/touch') return ask(engine.child, { touch: { serverId: m.server } })
           if (req.url === '/notice') return notice(m as never)
           return call(m.method, m.params ?? {}, m.thread)
         }

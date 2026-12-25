@@ -143,6 +143,35 @@ public enum Methods {
         public typealias Output = ServerHostKey
     }
 
+    public enum ServersSignInAnswer: ContractMethod {
+        public static let name = "servers.signIn.answer"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let serverId: String
+            public let ask: String
+            public let secret: String?
+
+            public init(serverId: String, ask: String, secret: String?) {
+                self.serverId = serverId
+                self.ask = ask
+                self.secret = secret
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case serverId, ask, secret
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(serverId, forKey: .serverId)
+                try container.encode(ask, forKey: .ask)
+                try container.encode(secret, forKey: .secret)
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
     public enum ServersWaitsDecide: ContractMethod {
         public static let name = "servers.waits.decide"
 

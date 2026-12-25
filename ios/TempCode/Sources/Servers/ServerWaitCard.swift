@@ -27,10 +27,13 @@ struct ThreadServerWaits: View {
         let home = serversHome(model.registry)
         let state = home?.servers.state
         let waits = state.map { ServerWaits.of(sessionId, in: $0.waits) } ?? []
+        // a sign-in one of its acts brought on: the row says that one waits, not whose it is
+        let signIns = home.flatMap { home in state.map { signInsWaiting($0, home: home, model.registry) } } ?? []
         Group {
-            if let home, let state, !waits.isEmpty {
+            if let home, let state, !waits.isEmpty || !signIns.isEmpty {
                 ScrollView {
                     VStack(spacing: Layout.rowGap) {
+                        ServerSignInCards(home: home, asks: signIns)
                         ForEach(waits, id: \.id) { wait in
                             ServerWaitCard(wait: wait, words: ServerWaitWords(wait, servers: state.servers), home: home)
                                 .rowAppearTransition()

@@ -1359,7 +1359,13 @@ on throwaway servers and a host of its own (`scripts/ios-servers-host.ts`; an ag
 
 - **What sets a server up stays on the desktop**: adding one, its keys, links and access. The page shows them and says so.
   Its links are named both ways, and a terminal with a key lent to it names in its menu the servers it can sign in to.
-  Two things that stop him are answered here: a password or passphrase it asks for, and a changed host key.
+  What stops him is answered here: a password or passphrase it asks for, a sign-in that waits, and a changed host key.
+  A server's web apps open on a computer, and the import from an ssh config is there too.
+- **A sign-in that waits for him** (section 13) stands over whatever Servers screen he has open, and over the composer of
+  a thread whose act brought it on (`ServerSignIn.swift`, `ServerSignInCard.swift`), in the desktop card's words with its
+  seconds left. A PIN, passphrase, password or code is typed there. **A touch cannot be given on the phone**: the card names
+  the computer the key is plugged into, and offers Cancel alone, as it does for a kind this app does not know. Its notice opens
+  the thread and has no Allow.
 - **The size is the driver's.** A phone that watches draws the driver's whole screen smaller, down to 5 pt, then pans, and
   sends no size. Driving, it fits the shell to its own room once the room stands still for 140 ms, so a turn or a
   keyboard is one resize. His own shell takes his keys at once; an agent's is watched until Take Over.
