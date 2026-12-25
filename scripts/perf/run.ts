@@ -2,7 +2,7 @@
  * Times what he does in Work, in his shape: a window paired by a remote key to a host that holds the job, the link
  * between them slowed to his tunnel, the host loaded by stand-in threads, all of it on a few cores of this machine.
  *
- *   bun run perf [--family work|code] [--rows view-*,list-A] [--shape A,B1] [--link 60/10/j8|60/10|none]
+ *   bun run perf [--family work|code|servers] [--rows view-*,list-A] [--shape A,B1] [--link 60/10/j8|60/10|none]
  *                [--lifeos 40|0] [--load 40|0] [--cores 24-31] [--seconds 60] [--label before] [--keep] [--list]
  *
  * It is built on the journeys' own harness (scripts/journeys/lib): `win` is a windowed isolated instance under
@@ -12,6 +12,7 @@
  *
  * `--family code` stands the pair up for the rest of Docket: Work off, a plain workspace on a scratch git repo of
  * 20,000 files and seeded threads (scripts/perf/seed-box.ts: one of 30,000 rows), the stand-ins plain code threads.
+ * `--family servers` is another bench, with sshds of its own and no pair: scripts/e2e-servers-speed.ts `--judge`.
  * The link carries his Wi-Fi's late chunks by default (`j8`: one chunk in eight 50 to 90 ms late), and the LifeOS
  * sandbox answers through a hop of 40 ms each way that also counts the host's own LifeOS round trips.
  *
@@ -21,7 +22,7 @@
  * (lib/guard.ts). Results: `.temp-code/plans/perf/runs/<date>-<id>/results.json`; scripts/perf/table.ts sets them
  * beside the budgets.
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { basename, join, resolve } from 'node:path'
@@ -125,7 +126,7 @@ export function flags(args: string[]): Flags {
   const cores = values.cores ?? lastCores(CORES)
   if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(cores)) throw new Error('--cores is a taskset list, as 24-31')
   const family = values.family ?? 'work'
-  if (family !== 'work' && family !== 'code') throw new Error('--family is work or code')
+  if (family !== 'work' && family !== 'code') throw new Error('--family is work, code or servers')
   return {
     rows: values.rows?.split(','), shapes: values.shape?.split(','), themes: parseThemes(values.themes), link: parseLink(values.link),
     lifeosMs: number('lifeos', values.lifeos, LIFEOS_MS), family,
@@ -313,9 +314,16 @@ async function main(): Promise<number> {
   return results.error || results.rows.some((row) => row.failure) ? 1 : 0
 }
 
+/** The arguments of the Servers bench when that family is asked for, else null: whatever else was said goes on to it. */
+export function serversBench(args: string[]): string[] | null {
+  const at = args.indexOf('--family')
+  return at >= 0 && args[at + 1] === 'servers' ? [join(import.meta.dirname, '../e2e-servers-speed.ts'), '--judge', ...args.toSpliced(at, 2)] : null
+}
+
 if (import.meta.main) {
+  const servers = serversBench(process.argv.slice(2))
   try {
-    process.exitCode = await main()
+    process.exitCode = servers ? (spawnSync(process.execPath, servers, { stdio: 'inherit' }).status ?? 1) : await main()
   } catch (error) {
     console.error(words(error))
     process.exitCode = 1

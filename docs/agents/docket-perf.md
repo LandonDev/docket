@@ -45,6 +45,10 @@ The pair reports times by case. A missing or cut-short navigation press fails it
 - **The code family** (`bun run perf --family code`): rows in scripts/perf/rows/code.ts, send.ts, links.ts on a
   seeded box (scripts/perf/seed-box.ts: a 30,000-row agent thread, a 20,000-file repo, a master with 30
   children). `stall`, `blackhole` and a restart of the box are the link rows' faults.
+- **Servers** (`bun run perf --family servers`): scripts/e2e-servers-speed.ts `--judge` on throwaway sshds near, 40 ms
+  and 150 ms away, against `SERVERS_BUDGETS` (scripts/perf/servers.ts). Each is a count, a size, a number of round trips
+  or Docket's time less bare SSH's in the same moments, so a busy machine alone fails none. `--old <checkout>` runs
+  another tree by turns; the numbers are in servers.md "Speed budgets".
 - **Navigation on the pair** uses `nav-place-*` for Code ↔ Work and its one-theme and instant-flip controls.
   `nav-heavy` adds the 5,000-element thread switch and Monaco in a padded window. `rest-*` covers jobs, Code
   workspaces, threads, Work views, Settings and history on their respective families. Use `--themes dark/light`
