@@ -2116,13 +2116,22 @@ for a day, sleep for hours and wake itself. Facts from OpenAI and from the
   running after the idle sweep, the finish column while the allowance renews,
   and the phone's row.
 
+## The session's title
+
+Claude Code names a new session by sending its whole first message again, uncached, to the thread's own model.
+The driver gives it the thread's title at the start (`title` in the SDK's options, claude.ts), so that request is
+never made. The title goes in `initialize`, not the argv, so threads of different titles share a warm process, and no
+word of it is in the prompt. An empty title is left out, and the CLI then asks for one. A later rename does not reach
+the CLI: `claude --resume` in a terminal shows the title as it stood at the start. Proof on the real CLI against a
+stand-in API: drivers/claudeTitle.proof.test.ts.
+
 ## Claude Opus 5.6 and Sonnet 5.6
 
 Added 2026-12-21 (`claude-opus-5-6`, `claude-sonnet-5-6`; no other alias). Every Claude account of his served
 both on `/v1/models` that day: 1M input, 128k output, effort low to max, medium by default; $4/$20 and $2/$10 per
 million tokens. The bundled CLI (agent SDK 0.3.352, CLI 2.1.352) runs both through the gateway; it only logs
-`unrecognized_model` for its session-title side call. Neither has a scoped cap: a thread on either counts against
-the account's 5h and weekly windows alone (usageMeter.ts `SCOPED_CAPS` names only Fable). Opus 5.6 is the current
+`unrecognized_model` for its session-title side call, which a titled thread no longer makes ("The session's title").
+Neither has a scoped cap: a thread on either counts against the account's 5h and weekly windows alone (usageMeter.ts `SCOPED_CAPS` names only Fable). Opus 5.6 is the current
 Opus (`CURRENT_CLAUDE_MODELS`, Council's and Screens' Claude seat, the Fable fallback); Sonnet 5.6 starts off in his
 approved models (`defaultApproval`) until he turns it on. Opus 5.5 and Sonnet 5.5 stay in the catalog.
 

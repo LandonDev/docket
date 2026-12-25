@@ -2415,6 +2415,9 @@ export const claudeDriver: HarnessDriver = {
       // A Meta row's window is native (catalog `vendor`): `[1m]` is never appended to it.
       model: session.context1m && !isMetaModel(session.provider, session.model) ? `${session.model}[1m]` : session.model,
       cwd: session.cwd,
+      // With no title the CLI sends the whole first message again, uncached, to the thread's model for one nobody reads.
+      // It travels in `initialize`, not the argv, so the warm shape does not change. A later rename is not followed.
+      ...(session.title?.trim() ? { title: session.title.trim() } : {}),
       effort: claudeEffort(session.provider, session.model, session.reasoning),
       includePartialMessages: true,
       permissionMode: PERMISSION_MODE[session.permission],
