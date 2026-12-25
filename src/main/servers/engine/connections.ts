@@ -34,6 +34,17 @@ export const restAfter = (fails: number, code?: ServersErrorCode): number => (fa
 /** Waits between tries of something that wants its server back (`reconnect`): soon, then up to a minute, spread out. */
 export const retryAfter = (tries: number, spread = Math.random()): number => Math.round(Math.min(60_000, 1000 * 2 ** tries) * (0.75 + spread / 2))
 
+/** The round trip shown is the least of this many: one slow answer is a busy moment, not a longer road. */
+const TRIPS = 4
+/** The round trip to show after a new one, given the ones before it; what is shown already when it is no news. */
+export function tripShown(shown: number | null, trips: number[], now: number): number {
+  trips.push(now)
+  if (trips.length > TRIPS) trips.shift()
+  const ms = Math.min(...trips)
+  // pushed to every window: a few ms either way are no news
+  return shown !== null && Math.abs(shown - ms) < Math.max(3, shown / 5) ? shown : ms
+}
+
 /** No try will mend these: they wait for him. */
 const FOR_HIM: ReadonlySet<ServersErrorCode> = new Set(['wrong-login', 'no-login', 'key-locked', 'key-elsewhere', 'host-key-changed', 'needs-openssh', 'not-answered', 'not-found', 'not-built'])
 
@@ -61,6 +72,8 @@ interface Seat {
   error: ServersError | null
   /** he touched a key or typed for it: it stays while nothing uses it, for the next one would ask him again */
   asked: boolean
+  /** its last round trips, newest last */
+  trips: number[]
 }
 
 export class Connections {
@@ -191,7 +204,7 @@ export class Connections {
 
   private seat(serverId: string): Seat {
     let seat = this.seats.get(serverId)
-    if (!seat) this.seats.set(serverId, (seat = { conn: null, making: null, stop: null, fails: 0, failedAt: 0, error: null, asked: false }))
+    if (!seat) this.seats.set(serverId, (seat = { conn: null, making: null, stop: null, fails: 0, failedAt: 0, error: null, asked: false, trips: [] }))
     return seat
   }
 
@@ -229,7 +242,7 @@ export class Connections {
         onLatency: (ms) => this.latency(serverId, ms),
         keepaliveMs: this.needs.keepaliveMs
       })
-      Object.assign(seat, { conn, fails: 0, error: null, asked })
+      Object.assign(seat, { conn, fails: 0, error: null, asked, trips: [] })
       conn.onClose((why) => {
         if (seat.conn === conn) seat.conn = null
         if (!why) return
@@ -424,9 +437,8 @@ export class Connections {
   private latency(serverId: string, ms: number): void {
     const live = this.needs.svc.state().live.find((l) => l.serverId === serverId)
     if (live?.state !== 'ready') return
-    // pushed to every window: a few ms either way are no news
-    if (live.latencyMs !== null && Math.abs(live.latencyMs - ms) < Math.max(3, live.latencyMs / 5)) return
-    this.put({ ...live, latencyMs: ms })
+    const latencyMs = tripShown(live.latencyMs, this.seat(serverId).trips, ms)
+    if (latencyMs !== live.latencyMs) this.put({ ...live, latencyMs })
   }
   private live(serverId: string, o: { state: ServerLive['state']; error?: ServersError }): void {
     if (!this.needs.svc.state().servers.some((s) => s.id === serverId)) return

@@ -3,6 +3,7 @@ import type { BaseAgent, Client, ClientChannel, SFTPWrapper } from 'ssh2'
 import type { ServerFacts } from '@shared/contract-servers'
 import { ServersError } from '@shared/servers/words'
 import type { ServerChannel, ServerConnection } from '../parts'
+import { askAtOnce } from './pty'
 import { ping } from './ssh'
 
 /**
@@ -268,6 +269,7 @@ export class Connection implements ServerConnection {
   }
 
   private take(client: Client, use: Wire['for'] = 'shared'): Wire {
+    askAtOnce(client)
     const wire: Wire = { client, sessions: 0, full: false, for: use, missed: 0 }
     client.once('close', () => {
       const at = this.wires.indexOf(wire)

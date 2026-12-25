@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SERVERS_ANSWERS, type Server, type ServerRun } from '@shared/contract-servers'
 import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
-import { FREE_TRIES, restAfter, retryAfter } from './connections'
+import { FREE_TRIES, restAfter, retryAfter, tripShown } from './connections'
+import { applyServers } from '@shared/servers/state'
 
 const open: { stop(): Promise<unknown> }[] = []
 const keep = <T extends { stop(): Promise<unknown> }>(thing: T): T => (open.push(thing), thing)
@@ -46,6 +47,26 @@ describe('the list', () => {
     await r.call('servers.remove', { id: b.id })
     await r.call('servers.remove', { id: a.id })
     expect(r.state().servers).toEqual([])
+  })
+
+  it('tells its windows of many changes at once, in one push each a moment, and never after what they led to', async () => {
+    const r = rig()
+    const ids: string[] = []
+    for (let i = 0; i < 40; i++) ids.push((await r.call('servers.save', { patch: { host: '127.0.0.1', port: 1, user: `u${i}` } })).id)
+    let seen = r.state()
+    r.said.length = 0
+    const asked = await r.ask('servers.run.each', { serverIds: ids, command: 'uptime', atOnce: 40 }, thread('t1'))
+    if (!('waits' in asked)) throw new Error('it ran')
+    await r.call('servers.waits.decide', { waitId: asked.waits.id, allow: true })
+    await until(() => r.said.find((p) => p.push === 'settled') && r.state().runs.length === 40 && r.state().runs.every((x) => x.endedAt))
+    // a row made, tried and failed on each of forty servers
+    expect(r.said.filter((p) => p.push === 'servers').length).toBeLessThan(30)
+    for (const p of r.said) {
+      // a window that takes them in order needs nothing sent again, and an ask answered is off its list by then
+      if (p.push === 'servers') expect((seen = applyServers(seen, p)!)).not.toBeNull()
+      if (p.push === 'settled') expect(seen.waits).toEqual([])
+    }
+    expect(seen).toEqual(r.state())
   })
 
   it('takes one service a folder', async () => {
@@ -450,6 +471,13 @@ describe.skipIf(!hasSshd)('connections', () => {
     expect([0, 1, 2, 3, 4, 5, 20].map((n) => restAfter(n))).toEqual([0, 0, 0, 5_000, 10_000, 20_000, 60_000])
     expect(restAfter(3, 'wrong-login')).toBe(50_000)
     expect([0, 1, 9].map((n) => retryAfter(n, 0.5))).toEqual([1000, 2000, 60_000])
+  })
+
+  it('show the round trip as the road is, not as one busy moment had it', () => {
+    const trips: number[] = []
+    let shown: number | null = null
+    const all = [42, 41, 180, 60, 43, 95, 41, 120, 121, 119, 122, 40].map((ms) => (shown = tripShown(shown, trips, ms)))
+    expect(all).toEqual([42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 119, 40])
   })
 
   it('say what ran when the service itself was ended', async () => {

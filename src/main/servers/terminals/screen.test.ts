@@ -1,6 +1,6 @@
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/headless'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OutputLine, Turns } from '@shared/servers/turns'
 import type { StreamFrame } from '@shared/servers/wire'
 import { Cut } from './cut'
@@ -104,6 +104,47 @@ describe('the kept screen', () => {
     await kept.settled()
     expect(kept.text(0)).toEqual({ text: 'two\nthree\nfour', cols: 20, rows: 3, cursor: { x: 4, y: 2 } })
     expect(kept.text(50).text).toBe('one\ntwo\nthree\nfour')
+  })
+})
+
+describe('the lines above a kept screen', () => {
+  const small = (kept: KeptScreen): number => {
+    const { lines } = (kept as unknown as { term: { _core: { buffers: { normal: { lines: { length: number; get(i: number): { _in?: unknown } } } } } } }).term._core.buffers.normal
+    return Array.from({ length: lines.length }, (_, i) => lines.get(i)).filter((l) => l._in).length
+  }
+  /** The xterm takes its bytes on timers too. */
+  const print = async (kept: KeptScreen, lines: number): Promise<void> => {
+    kept.take(enc.encode('a line\r\n'.repeat(lines)))
+    let taken = false
+    void kept.settled().then(() => (taken = true))
+    while (!taken) await vi.advanceTimersByTimeAsync(1)
+  }
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }))
+  afterEach(() => void vi.useRealTimers())
+
+  it('are held small once it rests, and again after a window was given it', async () => {
+    const { kept } = screen(40, 8)
+    await print(kept, 3000)
+    await vi.advanceTimersByTimeAsync(900)
+    expect(small(kept)).toBe(0)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(small(kept)).toBe(2993)
+    kept.frames()
+    expect(small(kept)).toBe(0)
+    await vi.advanceTimersByTimeAsync(1_200)
+    expect(small(kept)).toBe(2993)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('are held small now and then while it prints without a rest', async () => {
+    const { kept } = screen(40, 8)
+    for (let i = 0; i < 24; i++) {
+      await print(kept, 50)
+      await vi.advanceTimersByTimeAsync(500)
+    }
+    expect(small(kept)).toBeGreaterThan(900)
+    kept.dispose()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

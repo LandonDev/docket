@@ -41,6 +41,8 @@ const NOT_NOTED: ReadonlySet<ServersMethod> = new Set([
 const SETTLE_MS = 10_000
 /** The read he allowed runs again for its thread this long: how a thread gets the words, and the rest of a long file. */
 export const READ_AGAIN_MS = 10 * 60_000
+/** Changes this close together go to the windows as one: a command on 50 servers is some 150 of them, each a whole list. */
+const JOIN_MS = 30
 /** Asks one thread may leave standing. */
 export const WAITS_MOST = 50
 
@@ -82,6 +84,10 @@ export class ServersEngine implements ServersService {
   private readonly allowedReads = new Map<string, number>()
   /** what was said before anyone listened: the commands an older service left running, told as the first listener comes */
   private early: ServicePush[] | null = []
+  /** what changed since the last push of rows; `rows.rev` is that push's already */
+  private untold: Partial<Omit<ServersState, 'rev'>> | null = null
+  private telling: NodeJS.Timeout | undefined
+  private toldAt = 0
 
   constructor(private readonly o: EngineOptions) {
     this.now = o.now ?? Date.now
@@ -136,6 +142,7 @@ export class ServersEngine implements ServersService {
     return { protocol: SERVICE_PROTOCOL, protocolMin: SERVICE_PROTOCOL_MIN, build: this.o.build, features: [...SERVICE_FEATURES, ...(this.o.features ?? [])], startedAt: this.startedAt }
   }
   state(): ServersState {
+    this.flush()
     return this.rows
   }
   onPush(fn: (push: ServicePush) => void): () => void {
@@ -155,8 +162,14 @@ export class ServersEngine implements ServersService {
       this.note(asked, 'refused')
       throw judged.error
     }
-    if (judged.verdict === 'run' || this.mayReadAgain(asked)) return { done: (await this.run(asked, signal)) as ServersAnswer<M> }
-    return { waits: this.ask(asked, judged) }
+    // whoever asked has the rows as his answer finds them, and an answer of all the rows has nothing left to come
+    this.flush()
+    try {
+      if (judged.verdict === 'run' || this.mayReadAgain(asked)) return { done: (await this.run(asked, signal)) as ServersAnswer<M> }
+      return { waits: this.ask(asked, judged) }
+    } finally {
+      this.flush()
+    }
   }
 
   async stream(ask: ServiceStreamAsk): Promise<StreamGrant> {
@@ -212,6 +225,7 @@ export class ServersEngine implements ServersService {
       return !!was && !!now && was.access === now.access && JSON.stringify(was.jobs ?? null) === JSON.stringify(now.jobs ?? null)
     }
     this.change({ servers: servers.map(mine), groups, passes: this.rows.passes.filter((p) => same(p.serverId)) })
+    this.flush()
   }
 
   /** Docket asked it to go: the door has answered already. systemd, or Docket, starts the next one. */
@@ -239,6 +253,7 @@ export class ServersEngine implements ServersService {
       }
     }
     this.connections.closeAll()
+    this.flush()
     this.listeners.clear()
     this.store.close()
   }
@@ -395,10 +410,22 @@ export class ServersEngine implements ServersService {
     if (ends && this.rows.transfers.some((t) => t.id === p.id && t.tell)) this.change({ transfers: this.rows.transfers.map((t) => (t.id === p.id ? { ...t, tell: false } : t)) })
   }
   private put(change: Partial<Omit<ServersState, 'rev'>>): void {
-    this.rows = { ...this.rows, ...change, rev: this.rows.rev + 1 }
+    this.rows = { ...this.rows, ...change, rev: this.rows.rev + (this.untold ? 0 : 1) }
+    this.untold = { ...this.untold, ...change }
+    this.telling ??= setTimeout(() => this.flush(), Math.max(0, this.toldAt + JOIN_MS - Date.now()))
+  }
+  private flush(): void {
+    clearTimeout(this.telling)
+    this.telling = undefined
+    if (!this.untold) return
+    const change = this.untold
+    this.untold = null
+    this.toldAt = Date.now()
     this.tell({ push: 'servers', rev: this.rows.rev, change })
   }
   private tell(push: ServicePush): void {
+    // the rows it speaks of go first
+    if (push.push !== 'servers') this.flush()
     if (push.push === 'ended') this.early?.push(push)
     for (const fn of [...this.listeners]) fn(push)
   }

@@ -4,7 +4,12 @@ import { TERMINAL_SCROLLBACK } from '@shared/contract-servers'
 import { OutputLine, type Turns } from '@shared/servers/turns'
 import type { StreamFrame } from '@shared/servers/wire'
 import { Cut } from './cut'
+import { pack } from './pack'
 import { folderSaid } from './shell'
+
+/** Its lines are held small once it has been still this long, or has printed this long without a rest (pack.ts). */
+const STILL_MS = 1_000
+const PRINTS_MS = 10_000
 
 /**
  * A terminal's screen as the service keeps it: every byte the server sent goes through a headless xterm, and a viewer
@@ -21,6 +26,10 @@ export class KeptScreen {
   private readonly cut = new Cut()
   /** bytes the xterm has parsed; always at a place the bytes may be cut */
   private parsed = 0
+  /** when it last took something in or was written out, and when its lines were last held small */
+  private stirred = 0
+  private loose = 0
+  private packing: NodeJS.Timeout | null = null
 
   constructor(o: { cols: number; rows: number; /** where its count starts */ from?: number; turns: Turns; answer(data: string): void; /** the xterm took some: less waits now */ taken?(waiting: number): void; /** its shell said where it stands */ moved?(folder: string): void }) {
     this.seq = this.parsed = o.from ?? 0
@@ -35,6 +44,7 @@ export class KeptScreen {
       (bytes, done) => this.term.write(bytes, done),
       (n) => {
         this.parsed += n
+        this.stir()
         o.taken?.(this.line.waiting)
       }
     )
@@ -52,12 +62,13 @@ export class KeptScreen {
 
   /** In its place among the bytes, as the viewers have it. */
   resize(cols: number, rows: number): void {
-    this.line.mark(() => this.term.resize(cols, rows), { type: 'size', cols, rows } satisfies StreamFrame)
+    this.line.mark(() => (this.term.resize(cols, rows), this.stir()), { type: 'size', cols, rows } satisfies StreamFrame)
   }
 
   /** What a new viewer is sent: the screen, then what came after it. */
   frames(): StreamFrame[] {
     let seq = this.parsed
+    this.stir()
     const out: StreamFrame[] = [{ type: 'screen', seq, cols: this.term.cols, rows: this.term.rows, codes: this.written() }]
     for (const item of [...this.line.rest(), ...this.cut.rest()]) {
       if (item instanceof Uint8Array) {
@@ -81,8 +92,34 @@ export class KeptScreen {
   }
 
   dispose(): void {
+    if (this.packing) clearTimeout(this.packing)
+    this.packing = null
     this.line.close()
     this.term.dispose()
+  }
+
+  private stir(): void {
+    this.stirred = Date.now()
+    if (this.packing) return
+    this.loose = this.stirred
+    this.settleIn(STILL_MS)
+  }
+  private settleIn(ms: number, from = 0): void {
+    this.packing = setTimeout(() => this.settle(from), ms)
+    this.packing.unref()
+  }
+  private settle(from: number): void {
+    const now = Date.now()
+    const still = now - this.stirred
+    if (!from) {
+      if (still < STILL_MS && now - this.loose < PRINTS_MS) return this.settleIn(STILL_MS - still)
+      this.loose = now
+    }
+    const next = pack(this.term, from)
+    if (next !== null) this.settleIn(0, next)
+    // what came while it packed goes the next time round
+    else if (this.stirred >= this.loose) this.settleIn(STILL_MS)
+    else this.packing = null
   }
 
   private written(): string {
