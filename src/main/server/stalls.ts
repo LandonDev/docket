@@ -389,7 +389,7 @@ export function checkpointsLine(): string | null {
 
 /** What a read on the reader workers is for: the word its lines carry. The caller says it in code, one of these and never
  *  a word from data; `other` where it says none. */
-export const READ_KINDS = ['page', 'search', 'eta', 'batch-log', 'timeline', 'digest', 'folds', 'status-facts', 'status-summary', 'mirror', 'away-history', 'owner-words', 'sister', 'resource', 'model-test', 'other'] as const
+export const READ_KINDS = ['page', 'search', 'eta', 'batch-log', 'timeline', 'digest', 'folds', 'status-facts', 'status-summary', 'mirror', 'away-history', 'owner-words', 'sister', 'resource', 'model-test', 'steers', 'other'] as const
 export type ReadKind = (typeof READ_KINDS)[number]
 
 /** A reader query that took this long, wait and run, gets a line. */

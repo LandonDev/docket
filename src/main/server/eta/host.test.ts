@@ -4919,7 +4919,7 @@ describe('subagents on the host', () => {
     }
   })
 
-  it("keeps subagents' samples in a window of their own: however many, a thread key keeps its history across a prune and a restart", () => {
+  it("keeps subagents' samples in a window of their own: however many, a thread key keeps its history across a prune and a restart", async () => {
     const db = new DatabaseSync(':memory:')
     const r = rig({}, db)
     const add = db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, ?, ?)`)
@@ -4931,9 +4931,39 @@ describe('subagents on the host', () => {
     r.etas.prune()
     expect(db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key NOT LIKE 'sub-%'`).get()).toEqual({ n: 50 })
     expect(db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key LIKE 'sub-%'`).get()).toEqual({ n: 20_000 })
+    // After a boot the same deletes run a turn of the loop apart, and end with the host.
+    const over = (): unknown => db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key LIKE 'sub-%'`).get()
+    add.run(T0 + 30_000, 'sub-step/build/opus/default/opus-5-5', 2 * MIN)
+    const quiet = r.etas.pruneQuietly()
+    expect(over()).toEqual({ n: 20_001 })
+    await quiet
+    expect(over()).toEqual({ n: 20_000 })
     const before = r.etas.model.get('step/build/opus/default/opus-5-5')?.n ?? 0
     const again = rig({}, db)
     expect((again.etas.model.get('step/build/opus/default/opus-5-5')?.n ?? 0) - before).toBeGreaterThan(40)
+  })
+
+  it('a prune after a boot is cut between two deletes with nothing lost, answers reads meanwhile, and the next ends it', async () => {
+    const db = new DatabaseSync(':memory:')
+    const r = rig({}, db)
+    const add = db.prepare(`INSERT INTO eta_samples (at, key, value) VALUES (?, ?, ?)`)
+    db.exec('BEGIN')
+    for (let i = 0; i < 20_010; i++) add.run(T0 + i, 'sub-step/build/opus/default/opus-5-5', 2 * MIN)
+    for (let i = 0; i < 5; i++) add.run(T0 + i, 'command/bun run typecheck', 5000)
+    add.run(T0, 'step/build/opus/default/opus-5-5', 9 * MIN)
+    db.exec('COMMIT')
+    const count = (like: string): number => (db.prepare(`SELECT count(*) AS n FROM eta_samples WHERE key LIKE ?`).get(like) as { n: number }).n
+    const quiet = r.etas.pruneQuietly()
+    // Between its deletes a read finds whole tables: a delete has run or it has not.
+    while (count('command/%')) {
+      expect(count('command/%')).toBe(5)
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    r.etas.dispose()
+    await quiet
+    expect([count('command/%'), count('sub-%'), count('step/%')]).toEqual([0, 20_010, 1])
+    await rig({}, db).etas.pruneQuietly()
+    expect([count('command/%'), count('sub-%'), count('step/%')]).toEqual([0, 20_000, 1])
   })
 
   it('lets go of a subagent long at rest, and keeps one at work or at rest behind its own', () => {

@@ -723,8 +723,12 @@ Received only on its own receipt, never on that turn's first output.
 Archiving a thread says its unread steers Not delivered, and the idle its
 teardown writes starts nothing (`archiving`). After a restart
 (`settleSteersAtBoot`), a steer whose last stamp in the whole log
-(`Store.steerStates`) is Sent or Queued, in a thread touched in the last two
+(`Store.openSteers`) is Sent or Queued, in a thread touched in the last two
 days, reads Not delivered: "Docket restarted before the thread read this".
+Boot reads only the rows stored since a point kept behind the work, five
+minutes after the host listens and then hourly (openSteers.ts), and whole logs
+where no point stands. The first point reads the whole recent file on a reader,
+in slices with a rest between them.
 A Stop's move that answers after another turn began, or after a later
 press, acts on nothing (R2-S5).
 

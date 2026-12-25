@@ -1,6 +1,7 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { ensureNotesTable } from './notes'
 import { readSettingsWithPrefix } from './settingsPrefix'
+import { keepSteerPoint, readOpenSteers, STEER_REST_MAX_MS, type Stamp } from './openSteers'
 import {
   WorkspaceSnapshotSchema,
   type SessionSearchHit,
@@ -8,7 +9,7 @@ import {
   type WorkspaceSnapshot
 } from '@shared/contract-m3a'
 import { mkdirSync } from 'node:fs'
-import { recordFlush, recordSlowFlush, timed, type ReadKind } from './stalls'
+import { recordFlush, recordSlowFlush, timed, yieldUntilIdle, type ReadKind } from './stalls'
 import { ftsAnyQuery, ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL, type BackfillOptions } from './turnIndex'
 import type { EventReader } from './dbWorkers'
 import type { LastAnswer } from './accountScore'
@@ -2470,6 +2471,13 @@ export class Store {
     return rows.map(this.withRepos)
   }
 
+  /** The threads in one of these statuses, by id and status alone: what boot asks before the registry reads every row. */
+  sessionsIn(statuses: readonly SessionMeta['status'][]): Pick<SessionMeta, 'id' | 'status'>[] {
+    return this
+      .stmt(`SELECT id, status FROM sessions WHERE ${VISIBLE} AND status IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(statuses)) as unknown as Pick<SessionMeta, 'id' | 'status'>[]
+  }
+
   /** The newest time each session's status rows may not go back to: its newest status row's appended by this
    *  process, and before the first, the newest time among the rows it has stored (read once). */
   private readonly lastStatusTs = new Map<string, number>()
@@ -3705,15 +3713,28 @@ export class Store {
     return open
   }
 
-  /** Each steer's last state in a thread's whole log (its `steer` rows alone, however far back), by steer id. */
-  steerStates(sessionId: string): Map<string, string> {
+  /** The steers of these threads whose last stamp is still sent or queued, by thread (openSteers.ts). */
+  openSteers(ids: readonly string[]): Map<string, string[]> {
     this.flushEvents()
-    const rows = this
-      .stmt(
-        `SELECT json_extract(payload, '$.steerId') AS id, json_extract(payload, '$.state') AS state FROM ${this.eventsTable(sessionId)} WHERE session_id = ? AND json_extract(payload, '$.type') = 'steer' ORDER BY seq`
-      )
-      .all(sessionId) as unknown as { id: string; state: string }[]
-    return new Map(rows.map((r) => [r.id, r.state]))
+    // A log half-way between the files is settled first (`eventsTable`).
+    return readOpenSteers(this.db, ids, (id) => this.eventsTable(id) === 'cold.events')
+  }
+
+  /** Keep where the next boot's look for open steers starts, on the reader worker; nothing without one. The first point
+   *  reads the whole file: each slice waits for a loop that keeps up, and leaves the disk alone as long as the last took. */
+  async keepSteerPoint(): Promise<void> {
+    const reader = this.reader
+    if (!reader?.available) return
+    this.flushEvents()
+    let took = 0
+    await keepSteerPoint(this.db, async (sql, params) => {
+      await yieldUntilIdle()
+      if (took) await new Promise<void>((resolve) => setTimeout(resolve, Math.min(took, STEER_REST_MAX_MS)))
+      const at = performance.now()
+      const rows = await reader.query<Stamp>(sql, params, { priority: 'bulk', read: 'steers' })
+      took = performance.now() - at
+      return rows
+    })
   }
 
   lastEvents(sessionId: string, limit: number): EventRow[] {
