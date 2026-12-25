@@ -90,12 +90,20 @@ const DOCK = 'Dock'
  *  smaller (about 350×100 and 400 wide), so a window of NotificationCenter at least this big is the widget layer.
  *  macOS 27.2 names the owner "Notification Center", with a space (the after-release proofs of 1.0.508 and 509 read
  *  it as 100% cover), so the name is matched without spaces. */
-const WIDGET_LAYER = { owner: 'NotificationCenter', minW: 1000, minH: 600 }
+const WIDGET_LAYER = 'NotificationCenter'
 
-/** A window CG lists ahead that hides nothing of the probe: the Dock's, or NotificationCenter's widget layer. */
+/** The menu bar's own window on macOS 27.3: see-through and the size of the display (1800×1182 at 0,0, layer 26, always
+ *  there), read as 100% cover on 2026-12-25. What drops from the menu bar is smaller, and covers. */
+const MENU_BAR = 'MenuBarAgent'
+
+/** At least this big, a window of either is its display-wide layer. */
+const WHOLE = { w: 1000, h: 600 }
+
+/** A window CG lists ahead that hides nothing of the probe: the Dock's, or a display-wide see-through layer. */
 export function noCover(w: CoverWindow): boolean {
   if (w.owner === DOCK) return true
-  return w.owner?.replace(/\s/g, '') === WIDGET_LAYER.owner && w.w >= WIDGET_LAYER.minW && w.h >= WIDGET_LAYER.minH
+  const owner = w.owner?.replace(/\s/g, '')
+  return (owner === WIDGET_LAYER || owner === MENU_BAR) && w.w >= WHOLE.w && w.h >= WHOLE.h
 }
 
 const coverName = (w: CoverWindow): string => `${w.owner || `pid ${w.pid}`} ${Math.round(w.w)}×${Math.round(w.h)} layer ${w.layer}`
@@ -104,7 +112,7 @@ const coverName = (w: CoverWindow): string => `${w.owner || `pid ${w.pid}`} ${Ma
  * TC Probe's window at its own layer (it floats, layer 3) and what covers it: opaque windows of other apps ahead
  * of it in the list, on any layer, but the Dock's own (it keeps full-screen windows on a higher layer, and they are
  * no cover: a publish-shaped run read TC Probe 100% covered by the Dock, 2026-11-11) and NotificationCenter's
- * desktop widget layer (the after-release proofs of 1.0.437 to 446 read it as 100% cover; `noCover`). Its banner
+ * desktop widget layer and the menu bar's window (`noCover`). Its banner
  * over the probe still covers it, as does another app's panel, utility,
  * status or overlay window over the probe still covers it, and a window whose owner CG does not name counts. Null
  * when it is not on screen at all, as on another Space or behind a full-screen app. A proof whose check reads
@@ -113,7 +121,7 @@ const coverName = (w: CoverWindow): string => `${w.owner || `pid ${w.pid}`} ${Ma
 export function probeCover(windows: readonly CoverWindow[], pid: number, window?: number): ProbeCover | null {
   const at = windows.findIndex((w) => w.pid === pid && (window === undefined ? w.layer === 0 || w.layer === 3 : w.id === window))
   if (at < 0) return null
-  // every opaque window ahead, on any layer, but the Dock's full-screen ones and the widget layer
+  // every opaque window ahead, on any layer, but those that hide nothing (`noCover`)
   const ahead = windows.slice(0, at).filter((w) => w.pid !== pid && !noCover(w) && w.alpha >= 0.99 && coveredFraction(windows[at], [w]) > 0)
   return { window: windows[at].id, layer: windows[at].layer, fraction: coveredFraction(windows[at], ahead), by: [...new Set(ahead.map((w) => w.pid))], what: ahead.map(coverName) }
 }

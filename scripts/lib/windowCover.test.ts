@@ -71,7 +71,10 @@ describe('probeCover', () => {
     expect(coverWord(probeCover([{ ...w(10, 945, 0, 0, 0, 3200, 1800), owner: 'NotificationCenter' }, probe, person], 92853))).toBeNull()
     // as macOS 27.2 names it, with a space (the after-release proofs of 1.0.508 and 509)
     expect(coverWord(probeCover([{ ...w(10, 945, 0, 0, 0, 3008, 1692), owner: 'Notification Center' }, probe, person], 92853))).toBeNull()
-    // but its banner over the probe, and its open panel, are
+    // nor the menu bar's window on macOS 27.3, the whole display on layer 26; what drops from it is
+    expect(coverWord(probeCover([{ ...w(13, 1333, 26, 0, 0, 1800, 1182), owner: 'MenuBarAgent' }, probe, person], 92853))).toBeNull()
+    expect(coverWord(probeCover([{ ...w(14, 1333, 26, 100, 1450, 300, 200), owner: 'MenuBarAgent' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 1333 \(MenuBarAgent 300×200 layer 26\)$/)
+    // but NotificationCenter's banner over the probe, and its open panel, are
     expect(coverWord(probeCover([{ ...w(11, 945, 23, 100, 1450, 350, 100), owner: 'NotificationCenter' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945 \(NotificationCenter 350×100 layer 23\)$/)
     expect(coverWord(probeCover([{ ...w(12, 945, 23, 0, 0, 400, 1800), owner: 'Notification Center' }, probe, person], 92853))).toMatch(/^not judged: covered, \d+% by pid 945 \(Notification Center 400×1800 layer 23\)$/)
     // another app's window on a higher layer is: a modal panel, a utility or status window, an overlay

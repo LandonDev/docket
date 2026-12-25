@@ -1937,6 +1937,8 @@ async function activeLeg(a: Service, mayLaunch: () => void): Promise<void> {
     const out = join(scratch, 'out')
     mkdirSync(out, { recursive: true })
     const target = join(out, 'note.txt')
+    // a try voided by the person's input may have written it already
+    rmSync(target, { force: true })
     const before = personState()
     const first = await act(doc!, { action: 'save_as', path: target }, ['ax', 'process', 'front', 'session'])
     const step = okStep(first.step)
@@ -2033,6 +2035,7 @@ async function activeAppsSteps(a: Service, leg: Chain, scratch: string, awayLong
     await leg.step('active TextEdit 1: save_as at front opens the panel through File › Save As… and writes out/te-note.txt', async (data) => {
       await awayLongEnough()
       const target = join(te, 'out', 'te-note.txt')
+      rmSync(target, { force: true })
       const before = frontWindow()
       const since = Date.now()
       const r = await act(tePid, teDoc!, { action: 'save_as', path: target }, ['ax', 'process', 'front', 'session'])
