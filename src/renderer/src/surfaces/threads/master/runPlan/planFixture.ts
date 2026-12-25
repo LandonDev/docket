@@ -99,7 +99,7 @@ export const MARKS = {
   failed: { state: "failed", word: "Failed" },
   stopped: { state: "stopped", word: "Stopped" },
   queued: { state: "queued", word: "Queued", why: "Waiting for a free slot" },
-  away: { state: "queued", word: "Out of reach" },
+  away: { state: "queued", word: "Offline" },
   done: { state: "done", word: "Done", finished: true },
   unlanded: { state: "done", word: "Not landed", finished: true },
   landed: { state: "done", word: "Landed", finished: true },

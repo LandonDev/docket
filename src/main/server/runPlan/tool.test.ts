@@ -346,7 +346,7 @@ describe('the rev he presses against', () => {
     expect(read.view!.threads.map((t) => t.review)).toEqual([{ mode: 'rules', opus: 9, sol: 0, rounds: 10 }, { mode: 'none' }])
     bar.value = { opus: 0, sol: 0, rounds: 0 }
     const heard: number[] = []
-    plans.onPush((p) => heard.push(p.rev))
+    plans.onPush((p) => { if (p.push === 'run-plan') heard.push(p.rev) })
     const again = plans.get('m')
     expect(again.plan!.rev).toBe(read.plan!.rev + 1)
     expect(heard).toEqual([again.plan!.rev])

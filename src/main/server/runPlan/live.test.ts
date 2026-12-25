@@ -70,6 +70,7 @@ function world(begins: NonNullable<PlanFacts['begins']> = 'now', db = openDb(':m
     ...w,
     get begins() { return w.begins },
     set begins(b) { w.begins = b },
+    get refuse(): string | null { return w.refuse },
     set refuse(r: string | null) { w.refuse = r },
     store,
     plans,

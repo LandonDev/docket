@@ -18,6 +18,6 @@ export function rowStateOf(meta: SessionMeta, digest: BoardDigest | undefined, f
   const { group, wait, landing } = rowPlace(meta, digest, facts, !!at.down);
   const line = boardLine(meta, digest ?? NO_DIGEST, { group, landed: !!landing, blocked: null, wait, model: at.model ?? "", ...(at.hostName ? { hostName: at.hostName } : {}) });
   if (group === "landed") return { group, state: "done", word: landing ? "Landed" : line.detail === NOT_LANDED ? NOT_LANDED : STATUS_WORD.done, why: "" };
-  if (group === "waiting") return { group, state: "queued", word: wait?.kind === "host-link" ? "Out of reach" : meta.status === "queued" ? STATUS_WORD.queued : "Waiting", why: wait?.kind === "host-link" ? "" : line.detail };
+  if (group === "waiting") return { group, state: "queued", word: wait?.kind === "host-link" ? "Offline" : meta.status === "queued" ? STATUS_WORD.queued : "Waiting", why: wait?.kind === "host-link" ? "" : line.detail };
   return { group, state: line.state, word: line.state === "watching" ? STATUS_WORD.working : STATUS_WORD[line.state], why: "" };
 }

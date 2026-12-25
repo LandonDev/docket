@@ -42,7 +42,7 @@ describe("planView", () => {
     expect(said("Hut bookings: payment")).toEqual(["Needs you", "waiting", []]);
     expect(said("Fix the ferry times")).toEqual(["Failed", "failed", []]);
     expect(said("Trail data import")).toEqual(["Queued", "queued", ["Waiting for a free slot"]]);
-    expect(said("Phone app: the map")).toEqual(["Out of reach", "queued", []]);
+    expect(said("Phone app: the map")).toEqual(["Offline", "queued", []]);
     expect(said("Error pages")).toEqual(["Landed", "done", []]);
     expect(said("Offline maps: updates")).toEqual(["Waiting", "queued", ["after Offline maps: download and Hut bookings: payment"]]);
     expect(said("Sign in on the phone")).toEqual(["Could not start", "failed", ["That computer has no Xcode."]]);

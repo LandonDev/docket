@@ -46,7 +46,7 @@ export class RunPlans {
   }
 
   /** The plan as the card reads it, with the digest of all it shows. */
-  private read(masterId: string): Pick<RunPlanResult, 'plan' | 'view' | 'begins' | 'joined' | 'shown'> {
+  private read(masterId: string): Pick<RunPlanResult, 'plan' | 'view' | 'begins' | 'joined'> & { shown: string } {
     const plan = this.store.get(masterId)
     const view = plan ? this.runner.view(plan) : null
     const joined = joinedViews(plan, this.runner.joined(masterId, plan))

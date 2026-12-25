@@ -332,7 +332,7 @@ describe("following the batch", () => {
     vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => (id === "s-far" ? meta("s-far", "running", { environmentId: "studio" }) : null));
     const joined = [joinedThread("far", null, "The phone app", { host: "studio", status: "running", stale: true })];
     await slot({ plan: null, joined });
-    expect(mark("The phone app")).toBe("Out of reach");
+    expect(mark("The phone app")).toBe("Offline");
     cleanup();
     resetPlanCache();
     // The master's computer still reaches it: its word stands over this window's old row.

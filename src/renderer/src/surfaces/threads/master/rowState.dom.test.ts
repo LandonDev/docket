@@ -33,6 +33,6 @@ describe("a batch thread's state", () => {
   });
 
   it("on a computer the batch cannot reach says so, never its last state", () => {
-    expect(rowStateOf(meta("a", "running"), undefined, {}, { down: true })).toMatchObject({ state: "queued", word: "Out of reach", why: "" });
+    expect(rowStateOf(meta("a", "running"), undefined, {}, { down: true })).toMatchObject({ state: "queued", word: "Offline", why: "" });
   });
 });

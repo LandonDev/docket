@@ -1,5 +1,5 @@
 import { Button } from "../../../../components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../../components/ui/dialog";
+import { Modal, ModalBody } from "../../../../chrome/Modal";
 import { registry } from "../../../../lib/connection";
 import { useHostRead } from "../../../../lib/connection/hostRead";
 import { LoadingLine } from "../../../SurfaceSkeleton";
@@ -10,19 +10,16 @@ export function BriefDialog({ masterId, environmentId, item, onClose }: { master
   const link = registry.link(environmentId);
   const brief = useHostRead(link, () => link!.request<RunPlanBrief>(RUN_PLAN_BRIEF, { masterId, itemId: item.id }), `${masterId}:${item.id}`);
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="md" className="max-h-[min(40rem,80vh)] grid-rows-[auto_minmax(0,1fr)]">
-        <DialogHeader>
-          <DialogTitle>{item.title}</DialogTitle>
-        </DialogHeader>
+    <Modal title={item.title} onClose={onClose} className="max-h-[min(40rem,80vh)]">
+      <ModalBody>
         <BriefText brief={brief.value} failed={!!brief.error} onRetry={brief.retry} />
-      </DialogContent>
-    </Dialog>
+      </ModalBody>
+    </Modal>
   );
 }
 
 function BriefText({ brief, failed, onRetry }: { brief: RunPlanBrief | undefined; failed: boolean; onRetry: () => void }) {
-  if (brief) return <p className="min-h-0 overflow-y-auto text-[13px] leading-5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{brief.text}</p>;
+  if (brief) return <p className="text-[13px] leading-5 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{brief.text}</p>;
   if (brief === null) return <p className="text-[13px] text-muted-foreground">It has started, or it left the plan.</p>;
   if (!failed) return <LoadingLine label="Loading the brief" />;
   return (

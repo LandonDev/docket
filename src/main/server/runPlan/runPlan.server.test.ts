@@ -304,16 +304,16 @@ it('refuses a master that keeps a run plan its own start (it reads no Away, so A
 
 it('with his limit off a plan of a master he started begins as it is filed; one of a master a thread started waits for his Start', async () => {
   const registry = server.registry
-  const file = (id: string): string => runPlans()!.propose(registry.get(id)!, PlanThreadsArgsSchema.parse({ threads: [{ id: 'a', title: `Of ${id}`, threadType: 'research', brief: 'do A' }] }))
+  const file = async (id: string): Promise<string> => runPlans()!.propose(registry.get(id)!, PlanThreadsArgsSchema.parse({ threads: [{ id: 'a', title: `Of ${id}`, threadType: 'research', brief: 'do A' }] }))
   const his = await registry.create({ cwd: root, master: true, title: 'His own' }, { eager: false })
-  expect(file(his.id)).toMatch(/It begins now, by itself/)
+  expect(await file(his.id)).toMatch(/It begins now, by itself/)
   await vi.waitFor(() => expect(batchOf(his.id).map((t) => t.title)).toEqual([`Of ${his.id}`]))
   const helper = await registry.create({ cwd: root, threadType: 'research', title: 'A helper' }, { eager: false })
   const under = await registry.create({ cwd: root, master: true, title: 'Of a helper', startedBy: helper.id }, { eager: false })
-  expect(file(under.id)).toMatch(/It waits for his word/)
+  expect(await file(under.id)).toMatch(/It waits for his word/)
   // A master his master started begins too: that batch has begun, since it holds this very thread.
   const sub = await registry.create({ cwd: root, master: true, title: 'Of his master', startedBy: his.id }, { eager: false })
-  expect(file(sub.id)).toMatch(/It begins now, by itself/)
+  expect(await file(sub.id)).toMatch(/It begins now, by itself/)
   await runPlans()!.runner.tick(under.id)
   expect(batchOf(under.id)).toEqual([])
   expect([his.id, under.id].map((id) => runPlans()!.get(id).begins)).toEqual(['now', 'ask'])
