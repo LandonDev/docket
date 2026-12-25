@@ -2078,6 +2078,9 @@ export type ServerPush =
   // A master's batch changed a step (batch.ts: a child landed, the gate or
   // the release moved). A socket that never asked for a board (the phone's
   // BatchPush, an older desktop) gets the whole state on every change.
+  // A linked computer's own link hears it only once it asked
+  // `batch.masters`, only when more than a step's output moved, and
+  // without that output (boardWatch.ts `withoutOutput`).
   | { push: 'batch'; state: import('./contract-batch').BatchState }
   // The same change for the sockets watching that master (boardWatch.ts),
   // each step's log as the lines since the last push; a socket that has

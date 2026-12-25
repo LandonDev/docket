@@ -516,7 +516,7 @@ import { BatchLog } from './batchLog'
 import { gateQueue, lineName } from './gateQueue'
 import { STATUS_QUIET_LINE, STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
-import { BoardWatch } from './boardWatch'
+import { BoardWatch, withoutOutput } from './boardWatch'
 import { hasReleaseCheckout, LocalPublish, MacPublish, SigningWatch } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
@@ -5939,7 +5939,19 @@ export async function startServer(
     // changes to needs. Never stream that board's console while it is away.
     const ownBoard = principal.kind === 'local' && !principal.thread && !peerEndpointSocket && hasDesktop()
     const lastNeeds = new Map<string, string>()
+    // What a linked computer last heard of each batch (boardWatch.ts `withoutOutput`); its next ask starts it over.
+    const lastHeard = new Map<string, string>()
     const offBatch = batchRuns.onChange((state, push) => {
+      // A linked computer's main process shows no step's output (its menu bar, its Masters page): it hears a batch
+      // once it has asked `batch.masters`, and then only when something beside that output moved.
+      if (peerCalls.environmentOf(connection) !== null && !boardWatch.isWatching(connection, state.masterId)) {
+        if (!askedMasters) return
+        const quiet = withoutOutput(state)
+        const key = JSON.stringify(quiet)
+        if (lastHeard.get(state.masterId) === key) return
+        lastHeard.set(state.masterId, key)
+        return emitPush({ push: 'batch', state: quiet })
+      }
       let changed = false
       if (askedMasters && boardWatch.asksBoards(connection)) {
         const key = JSON.stringify([
@@ -6827,7 +6839,10 @@ export async function startServer(
         if (req.method === 'batch.log') return sendFrame({ id: req.id, ok: true, result: await batchLog.page(req.params.masterId, req.params.before, req.params.limit) })
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
         // Marked as the ask comes, before its answer: a line that lands meanwhile is pushed, and folded over it.
-        if (req.method === 'batch.masters') askedMasters = true
+        if (req.method === 'batch.masters') {
+          askedMasters = true
+          lastHeard.clear()
+        }
         if (req.method.startsWith('sister.')) {
           switch (req.method) {
             case 'sister.get': {

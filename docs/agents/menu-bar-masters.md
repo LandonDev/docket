@@ -171,12 +171,21 @@ is said moves, comes or goes (docs/agents/etas.md "Kept current").
   mark, drop an archived or unpinned one, and move a batch thread's state
   on its master, whichever host holds the master; `notes` moves the status
   line and its time; `master-line` sets a line its host could read only
-  late, and its time; `batch` (the whole state, sent to a socket that never
-  asked for a board) moves the needs-you items, the failed step and the
-  threads; `session-removed` drops rows. This host's own listeners
+  late, and its time; `batch` moves the needs-you items, the failed step
+  and the threads; `session-removed` drops rows. This host's own listeners
   (`registry.onMeta`, `registry.notes.onChange`, `batchRuns.onChange`,
   `etas.onFinish`, `registry.onRemoved`, `boardDigests.onLineRead`) are
   folded as the same pushes.
+- **A step's output never crosses the link.** A socket registered as a
+  computer (`peer.register`) hears no `batch` push before it asks
+  `batch.masters`, and then one only when the state moved beside its
+  steps' `log`, `logCount`, `progress` and `detail` and its threads'
+  `seenAt` (`withoutOutput`, boardWatch.ts); those are left off what it is
+  sent. They are taken off by name, so a new field of the state reaches the
+  reader; one that moves with every line belongs on that list. An ask starts
+  the comparison over, so a computer that asks again after a `resync` hears
+  the next change whatever it was sent before. A phone, a window and a
+  relayed lane hear every change whole (batchPushes.server.test.ts).
 - **A thread's own host is believed over its master's.** A master's host
   holds only a record of a thread on another host, refreshed now and then.
   Once the thread's own host has said its state (`HeldThread.direct`), that
