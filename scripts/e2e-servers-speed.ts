@@ -1,7 +1,7 @@
 /**
  * How fast Servers is, against its budgets and against plain OpenSSH (docs/agents/servers.md "15. Speed"):
  *
- *   bun scripts/e2e-servers-speed.ts [--only keys,window,open,commands,fifty,files,copies,rest,memory] [--rounds 3]
+ *   bun scripts/e2e-servers-speed.ts [--only keys,window,open,commands,fifty,files,copies,small,rest,memory] [--rounds 3]
  *                                    [--old <folder of another checkout>] [--away 0,40,150] [--judge] [--json <file>]
  *
  * Throwaway sshds near, 40 ms and 150 ms away; the service in a process of its own, Docket's end with the window's
@@ -265,7 +265,7 @@ async function main(): Promise<void> {
     rmSync(folder, { recursive: true })
   }
 
-  if (part('copies')) await copies(near, lines, each)
+  if (part('copies') || part('small')) await copies(near, lines, each)
 
   if (part('rest')) {
     log('rest')

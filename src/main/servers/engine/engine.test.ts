@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SERVERS_ANSWERS, type Server, type ServerRun } from '@shared/contract-servers'
 import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
+import type { Connection } from './connection'
 import { FREE_TRIES, restAfter, retryAfter, tripShown } from './connections'
 import { applyServers } from '@shared/servers/state'
 
@@ -435,6 +436,22 @@ describe.skipIf(!hasSshd)('connections', () => {
     s.allow(s.userPublicKey)
     await r.call('servers.secret.set', { of: { at: 'server', id: a.id }, secret: 'pw', keep: false })
     expect((await run(r, a.id, 'echo now')).out).toBe('now\n')
+  }, 60_000)
+
+  it('sign in ahead for bytes in bulk, once, and give that connection up when none come', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const conn = (await r.engine['connections'].connect((await r.add('web', s)).id)) as Connection
+    const bulk = (): Connection['wires'] => conn['wires'].filter((w) => w.for === 'bulk')
+    conn.readyBulk()
+    conn.readyBulk()
+    const files = await conn.bulkSftp()
+    expect([bulk().length, bulk()[0].sessions]).toEqual([1, 1])
+    files.end()
+    await until(() => bulk()[0].sessions === 0)
+    clearTimeout(bulk()[0].spare)
+    bulk()[0].spare = undefined
+    conn.readyBulk()
+    await until(() => bulk()[0].spare)
   }, 60_000)
 
   it('go through another server, and end with it', async () => {

@@ -195,6 +195,10 @@ export class Connection implements ServerConnection {
     return channel
   }
 
+  readyBulk(): void {
+    void this.bulkWire().then((wire) => wire && !wire.sessions && this.spare(wire), () => {})
+  }
+
   async dial(host: string, port: number, signal?: AbortSignal): Promise<Duplex> {
     signal?.throwIfAborted()
     if (this.over) throw this.why()
@@ -352,6 +356,10 @@ export class Connection implements ServerConnection {
     }
     if (roomier) wire.full = false
     if (wire.sessions > 0 || wire === this.wires[0] || this.over) return
+    this.spare(wire)
+  }
+  /** Nothing uses it: it closes in a while. */
+  private spare(wire: Wire): void {
     clearTimeout(wire.spare)
     wire.spare = setTimeout(() => {
       const at = this.wires.indexOf(wire)

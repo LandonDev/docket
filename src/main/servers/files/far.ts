@@ -13,7 +13,8 @@ import { Sftp } from './sftp'
  * A Windows server is worked over SFTP alone, whose paths there are `/C:/Users/me`; both ways to write one are taken.
  */
 export class Far {
-  private homeAt: Promise<string> | null = null
+  /** a login's home stays where it is while its connection lasts */
+  private static readonly homes = new WeakMap<ServerConnection, Promise<string>>()
 
   private constructor(
     readonly svc: ServiceCtx,
@@ -40,7 +41,13 @@ export class Far {
   }
 
   home(): Promise<string> {
-    return (this.homeAt ??= this.sftp.real('.'))
+    const { homes } = Far
+    let home = homes.get(this.conn)
+    if (!home) {
+      homes.set(this.conn, (home = this.sftp.real('.')))
+      home.catch(() => homes.delete(this.conn))
+    }
+    return home
   }
 
   /** A path as this server's SFTP takes it: whole, `~` read, no slash at its end. */

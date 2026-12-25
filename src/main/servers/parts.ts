@@ -100,6 +100,8 @@ export interface ServerConnection {
   sftp(): Promise<import('ssh2').SFTPWrapper>
   /** an SFTP channel of the caller's own, to end when done, on the connection for bytes in bulk; the shared connection where a server gives no second */
   bulkSftp?(): Promise<import('ssh2').SFTPWrapper>
+  /** bytes in bulk are about to come: their connection signs in meanwhile, and closes by itself when they do not */
+  readyBulk?(): void
   /** a TCP connection made from the server */
   dial(host: string, port: number, signal?: AbortSignal): Promise<Duplex>
   onClose(fn: (why: ServersError | null) => void): () => void

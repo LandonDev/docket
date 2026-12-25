@@ -60,6 +60,8 @@ interface One extends From {
   ix: number
   row: PlanRow
   to: Spot
+  /** this copy never reached it before: no part of it can stand there */
+  fresh: boolean
 }
 export const tagOf = (id: string, ix: number): string => `${id.replace(/[^\w]/g, '').slice(-10)}-${ix}`
 
@@ -90,6 +92,7 @@ export class Copy {
     const { plans, signal } = this.needs
     try {
       this.mayRun()
+      this.ready()
       this.to = await this.side(this.t.to)
       const folder = await this.to.path(this.t.to.file)
       const there = await this.to.look(folder)
@@ -114,7 +117,7 @@ export class Copy {
       this.count()
       const one = async (ix: number): Promise<void> => {
         const row = plan[ix]
-        const o: One = { ix, row, ...from[ix], to: { path: this.to.join(folder, row.name), tag: tagOf(this.t.id, ix) } }
+        const o: One = { ix, row, ...from[ix], to: { path: this.to.join(folder, row.name), tag: tagOf(this.t.id, ix) }, fresh: !rows[ix] }
         const done = o.seen.kind === 'folder' ? await this.folder(o, from.length === 1) : await this.file(o)
         plans.put(this.t.id, ix, { ...row, done: true, size: done.bytes, files: done.files })
         this.count(ix, done)
@@ -167,6 +170,11 @@ export class Copy {
       if (judged && this.t.by.who === 'agent' && accessFor(this.t.by, s, groups) === 'off') throw new ServersError('agents-off', { on: s.name })
       if (!plans.sameMachine(this.t.id, s)) throw new ServersError('failed', { what: 'The copy', detail: `${s.name} points at another machine now. Start it again` })
     }
+  }
+  /** Between a computer and a server the bytes go through here, on a connection of their own: it signs in while the names are looked at. */
+  private ready(): void {
+    if (![this.t.to, ...this.t.from].some((p) => p.at === 'computer')) return
+    for (const p of new Set([this.t.to, ...this.t.from].flatMap((p) => (p.at === 'server' ? [p.serverId] : [])))) void this.needs.svc.connect(p, this.needs.signal).then((c) => c.readyBulk?.(), () => {})
   }
   private async side(place: TransferPlace): Promise<Side> {
     const key = place.at === 'server' ? place.serverId : `${place.env} ${/^[A-Za-z]:|^\\\\/.test(place.file)}`
@@ -339,7 +347,7 @@ export class Copy {
         else if ((await to.part(spot))?.size !== seen.size) bad = 'it did not arrive whole'
         else if (way !== 'there') hash = await from.hash(path)
       } else {
-        const part = await to.part(spot)
+        const part = o.fresh && tries === 1 ? null : await to.part(spot)
         // it goes on only from the very file it was begun with
         const mine = part?.kind === 'file' && row.fromSize === seen.size && sameTime(row.fromTime, seen.modifiedAt)
         // a server may have written past a gap; a computer writes in order
@@ -444,7 +452,7 @@ export class Copy {
         // what one server handed the other is looked at like any part, and what is missing comes through here
         continue
       }
-      const part = await to.part(spot)
+      const part = o.fresh && !round ? null : await to.part(spot)
       let only: FarEntry[] | null = null
       let had = { bytes: 0, files: 0 }
       if (part && part.kind !== 'folder') await to.drop(spot)
