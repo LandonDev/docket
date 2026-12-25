@@ -658,6 +658,12 @@ until those run on it: 7 has no `ts.createProgram`.
   build info and seeds are its own: each compiler reads only what its own
   version wrote. With neither package the check fails, saying nothing was
   checked. `bun install` in the main checkout makes them all fast.
+- **One big function.** A handler that tests `req.method` a hundred times in
+  a row makes the compiler walk back through every test at every later `req`.
+  `serve` in src/main/server/index.ts was 64 of the 81 s of the main process's
+  check, so it is three functions. `--generateTrace <dir>` names such a place
+  (`checkSourceFile`, `checkDeferredNode`); stop it once trace.json is whole,
+  since the type dump after it takes 10 GB.
 
 ## A thread's folder: packages, typecheck seeds, the build in parts
 
