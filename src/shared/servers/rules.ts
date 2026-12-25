@@ -303,6 +303,10 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
   const hops = rows.flatMap((s) => hopsOf(s, state.servers)).map((id) => state.servers.find((s) => s.id === id)).filter((s) => !!s)
   const shut = [...rows, ...hops].find((s) => accessFor(by, s, state.groups) === 'off')
   if (shut) return refuse('agents-off', { on: shut.name })
+  // a machine that is shut to it does not open by being added again, or by another row pointed at it
+  const to = method === 'servers.save' && (p.patch?.host !== undefined || p.patch?.port !== undefined) ? { host: p.patch.host ?? rows[0]?.host, port: p.patch.port ?? rows[0]?.port ?? 22 } : null
+  const twin = to?.host ? state.servers.find((s) => s.id !== p.id && s.host.toLowerCase() === to.host!.toLowerCase() && s.port === to.port && accessFor(by, s, state.groups) === 'off') : undefined
+  if (twin) return refuse('agents-off', { on: twin.name })
   const act = asks ? 'owner' : METHOD_ACT[method]
   if (act === 'own' || act === 'setup') return { verdict: 'run' }
   if (act === 'owner' || act === 'secret') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }

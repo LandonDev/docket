@@ -165,8 +165,10 @@ const KIND_TITLES: Record<string, string> = {
 }
 
 /** The shell command a tool item ran: `commandText`, else the `command`
- *  of its JSON `args` (1.4.14's `bash` tool carries it there). */
+ *  of its JSON `args` (1.4.14's `bash` tool carries it there). A command on one
+ *  of his servers is none: as a shell row it would read as run on this computer. */
 export function commandOf(item: Item): string | undefined {
+  if (item.tool?.startsWith('mcp__app__server_')) return undefined
   if (item.commandText) return item.commandText
   const args = parsedArgs(item)
   return typeof args?.command === 'string' ? args.command : undefined

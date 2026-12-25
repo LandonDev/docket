@@ -119,6 +119,16 @@ describe('the one decision on a call', () => {
     expect(setupRefusal(agent, server({ groupId: 'open' }), { groupId: null }, kept)).toMatch(/more jobs/)
   })
 
+  it('keeps a machine that is Off shut to a thread that adds it again or points another at it', () => {
+    const rows: ServersState = { ...state, servers: [server({ host: 'Db.example', port: 2222, access: 'off' }), server({ id: 's2', host: 'other', port: 2222 })] }
+    const save = (by: ServerActor, id: string | undefined, patch: object) => judge({ method: 'servers.save', params: { ...(id ? { id } : {}), patch }, by }, rows).verdict
+    expect(save(agent, undefined, { host: 'db.example', port: 2222, user: 'root' })).toBe('refuse')
+    expect(save(agent, 's2', { host: 'db.example' })).toBe('refuse')
+    expect(save(agent, undefined, { host: 'db.example', user: 'root' })).toBe('run')
+    expect(save(agent, 's2', { name: 'x' })).toBe('run')
+    expect(save(owner, undefined, { host: 'db.example', port: 2222, user: 'root' })).toBe('run')
+  })
+
   it('refuses a server reached through one that is Off, and ends a loop of hops', () => {
     expect(run('s4')).toMatchObject({ verdict: 'refuse', error: { code: 'agents-off', facts: { on: 'old' } } })
     expect(hopsOf({ id: 'a', via: 'b' }, [{ id: 'a', via: 'b' }, { id: 'b', via: 'c' }, { id: 'c', via: 'b' }])).toEqual(['b', 'c'])

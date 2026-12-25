@@ -179,7 +179,7 @@ export class ServerToolCalls {
       ]
       if (whole)
         says.push(
-          key ? `key ${s.keys.find((k) => k.id === key)?.name ?? '?'}` : x.auth.by === 'password' ? (x.hasPassword ? 'password kept' : 'no password or key yet') : 'signs in by OpenSSH',
+          key ? `key "${s.keys.find((k) => k.id === key)?.name ?? '?'}"` : x.auth.by === 'password' ? (x.hasPassword ? 'password kept' : 'no password or key yet') : 'signs in by OpenSSH',
           ...(x.facts?.os ? [`says it is "${oneLine(x.facts.os, 80)}"`] : []),
           x.id
         )

@@ -8,10 +8,11 @@ private protocol (`src/shared/servers/`), the socket both ends speak over (`src/
 `src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
 The keys (section 2) are built too: kept, made, installed, replaced. So are the service itself (section 1: the engine,
 its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
-terminals, from the shell to the window (section 4), files and copies (section 5), and the Servers page (section 6).
+terminals, from the shell to the window (section 4), files and copies (section 5), the Servers page (section 6), and
+the threads' tools (section 10).
 **Not built:** the screens of keys, access, links, the record, files, web apps and import (each has its seat on the
-page), terminals inside threads, and the threads' tools. Where the service does not run, `servers.state` answers
-`absent`, every other call is refused with "Servers is not set up on this computer.", and the page says so.
+page), and terminals inside threads. Where the service does not run, `servers.state` answers `absent`, every other call
+is refused with "Servers is not set up on this computer.", the page says so, and threads are listed no tool.
 
 A thread that builds a part reads this file, then its own section under "Who owns what", and edits only the files named
 there. When a part is built, its section says so in the past tense, with what was measured.
@@ -210,6 +211,8 @@ messages (`plainDetail`), and handed to a model as material.
   other is Off.
 - An agent reads and types only in terminals and commands of its own root thread. The host sends the root's id, so a
   subagent shares its root's.
+- **A machine that is Off to a thread stays Off**: the thread may not add a second row for the same host and port, or
+  point another at it.
 - **Setup is open to agents**: add, name, group and test servers; make, rename, install and replace keys; link servers;
   lower access. A change that raises access waits for him, which includes moving a server into a freer group or one
   open to more jobs (`setupRefusal`).
@@ -355,24 +358,54 @@ own user, into `/var/lib/docket-servers/backup`, and only that copy goes up ("If
 
 ## The tools
 
-On Claude's `app` server and through the bridge, deferred behind tool search, listed only where Servers is set up and
-the thread may use one. A tool names a server by its name or id. No tool takes or answers a secret.
+On Claude's `app` server and through the bridge, listed only to a thread that may use a server. A tool names a server
+by its name or id. No tool takes or answers a secret.
 
 | Tool | Does |
 |---|---|
-| `server_list` | servers by group, with state and what this thread may do; `query` narrows |
-| `server_run` | a command on one server or several; waits up to a limit, then answers an id |
-| `server_run_read` | more of a command's output, or stops it |
+| `server_list` | servers by group, with state and what this thread may do, and what of its own runs or waits; `query` narrows |
+| `server_run` | a command on servers and groups; waits for its end (30 s unless told, 90 at most), then goes on alone and wakes the thread |
+| `server_run_read` | more of a command's output by `run_` or `set_`, or stops it |
 | `server_terminal` | open, read as text, type into, close a terminal he can watch and take over |
-| `server_files` | list, read, write, make, move, delete, set modes |
-| `server_transfer` | copy between servers or to and from this computer; how far it is |
-| `server_setup` | add, change, group, test a server; lower access |
-| `server_key` | make, install, replace, list keys |
-| `server_link` | let one server sign in to another |
-| `server_web` | open a web app on a server in the thread's browser |
+| `server_files` | list, find, read, write, edit, make, move, delete, set modes and owners |
+| `server_transfer` | copy between servers or to and from this computer (`web-1:/path`, `here:/path`); how far it is |
+| `server_setup` | add, change, group, test a server; lower access; ask him for a password, more access, a changed identity, a removal |
+| `server_key` | make, install, replace, rename, list keys; ask him for a passphrase or a removal |
+| `server_link` | let one server sign in to another: refused until section 11 is built |
+| `server_web` | with section 12: open a web app on a server in the thread's browser |
 
-Every answer that carries a server's words starts `from <server>, untrusted:`. An act that waits answers at once:
-"Waiting for him (`<id>`). You will hear when he decides.", and the thread is woken with one line.
+- **Every step is a call of the contract**, made as the thread by `ServersHost.agent` and judged by the service. The
+  tools decide nothing about access.
+- **Who is listed them** (`offersTo`, host.ts). A server the thread may use: all nine. No server at all: Claude has the
+  name of `server_setup` behind tool search, so a thread can add the first, and a bridge has none. All Off, a job with
+  no server of its own, a barred thread (servers/threads.ts) or a reviewer: none. Claude's list follows his while it
+  runs. A bridge reads its list once, so its thread has the first server's tools from its next start.
+- **The guide** (`SERVERS_GUIDE`): look before changing, one server before the group, say what will change on a live
+  server. It comes with the thread's first `server_list`. A first call of any other tool runs nothing and answers with
+  it. It is not a skill, since a skill's name is paid for by every thread.
+- **Long output** is cut in the middle: 16,000 characters for one server, 24,000 for all of an answer. The cut says the
+  call that reads on. Servers that answered the same are told once.
+- **An act that waits** answers at once with its id, and one line wakes the thread when he decides. The outcome of a
+  read is only that it may be made again: it makes the same call.
+- **What a server says is marked** `from <server>, untrusted: (up to ⟦…⟧)`, with an end mark new in each answer, so no
+  output can end its block early. Terminal codes and Docket's own tags are taken out (toolText.ts).
+- **A password prompt in a terminal** is his. The tool types nothing there but ctrl+c, tells him once, and the thread is
+  woken when he hands the terminal back. `sudo` in a plain command has nobody to ask, and the answer says to use a
+  terminal.
+- **A file is edited as one version.** `edit` reads it whole, swaps `old` for `new`, and saves on the version it read;
+  Windows' line ends and an encoding's mark stay. The ask he sees shows the new text.
+
+### Plain `ssh` in a thread's shell
+
+The rules bind the `server_*` tools and nothing else. A thread's shell can run `ssh`, and Docket does not stop it:
+
+- It signs in with whatever its own user can read: `~/.ssh`, an ssh agent, a password in a file. Off, Ask, the record
+  and his take-over do not reach it. The line a thread reads, and the guide, tell it not to; that is a request.
+- **Docket's own keys are not among them on the box**, where the service runs as a user of its own (Trust, above). On a
+  Mac or a PC the service runs as him, and so does every thread.
+- So where the rules must hold: keep no key for that server in the computer's `~/.ssh` or agent, let Docket make the
+  key, and give agents a login that can do only what they may. What he turns Off here is shut only if nothing else
+  opens it.
 
 ## Speed budgets
 
@@ -794,9 +827,24 @@ A terminal the thread opened shows by itself, live, with Take over and Hand back
 
 ### 10. Agent tools
 
-Files: `src/main/server/servers/tools.ts` and files beside it (`toolShapes.ts`, `toolCalls.ts`), and rows in
-`src/shared/promptBudget.ts`. One table of names, words and shapes serves Claude and the bridge. A preamble line only in
-threads that are listed the tools.
+Built. `src/main/server/servers/`: toolShapes.ts (names, words, shapes, the guide), toolCalls.ts (what each does),
+toolText.ts (a server's words made plain, marked and cut), tools.ts (`followServerTools` on Claude's `app` server,
+`bridgeServerTools` and `callServerTool` for the bridge, `serversLineFor`). Rows `servers.*` in promptBudget.ts.
+
+- **What it costs a thread:** the list 6,192 bytes, on every request of a bridge's thread and behind tool search on
+  Claude; the line 202; the guide 1,336, once. A thread with no server pays nothing, but one name on Claude.
+- **Waits are under 90 s** so that agy, which cuts a long call, is never cut; what is left goes on by `tell`.
+- **A command over at once kept no exit code**: ssh2 says `exit` as it reads it, which for a very fast command is in the
+  packet that opens the channel, before anyone listens. The engine reads what ssh2 kept (`hold`, connection.ts).
+- **Tests:** tools.test.ts, over the fake and over real sshds. **Proof with real threads:** agents.live.test.ts, run by
+  hand (its head says how), on machines whose logins are shut in a namespace with a home of their own
+  (scripts/servers-agents/machine.sh). On 2026-12-25
+  a Claude thread (Opus 5.6) and a Muse one (Spark 1.3) each did all four on the box, with no `ssh` of their own: found
+  why an app was down and mended its config file (23 s, 92 s); added a server from nothing with a new key, the password
+  typed by him once and in no answer (28 s, 137 s); stopped when he refused a restart (19 s, 43 s); and left a server
+  that is Off alone (15 s, 22 s). Codex and Antigravity take the same list and calls over the same bridge, not tried
+  with a live thread.
+- Muse's driver showed any tool with a `command` as a shell row; a `server_*` call keeps its name and says its server.
 
 ### 11. Links between servers
 
