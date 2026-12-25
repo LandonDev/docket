@@ -63,7 +63,8 @@ export const FsGitRequestSchemas = [
   z.object({
     id: z.string(),
     method: z.literal('fs.listPath'),
-    params: z.object({ path: z.string() })
+    /** `facts`: answers `FsFolder`, the whole folder with each thing's size, time and rights, for a pane of files */
+    params: z.object({ path: z.string(), facts: z.boolean().optional() })
   }),
   z.object({
     id: z.string(),
@@ -192,6 +193,11 @@ export const FsGitRequestSchemas = [
 
 export type FsGitRequest = z.infer<(typeof FsGitRequestSchemas)[number]>
 
+/** A folder of this computer: its path with `/` whatever the system, and what is in it, hidden things too, in no order. */
+export interface FsFolder {
+  folder: string
+  files: { name: string; kind: 'file' | 'folder' | 'link' | 'other'; leadsTo: 'file' | 'folder' | 'other' | null; size: number; modifiedAt: number; mode: number }[]
+}
 export interface GitDiffStats {
   files: number
   additions: number

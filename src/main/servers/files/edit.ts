@@ -184,12 +184,13 @@ async function swapIn(far: Far, path: string, bytes: Buffer, was: Seen | null): 
 }
 
 export const editHandlers = (openedOf: (svc: ServiceCtx) => Opened): PartHandlers => ({
-  'servers.files.read': async ({ serverId, file, offset, length }, { signal }, svc): Promise<FilePiece> => {
+  'servers.files.read': async ({ serverId, file, offset, length, now }, { signal }, svc): Promise<FilePiece> => {
     const far = await Far.open(svc, serverId, signal)
     const path = await far.path(file)
     const key = `${serverId}\0${path}`
     const from = offset ?? 0
     const most = length ?? SERVERS_PIECE_BYTES
+    if (now) return readPiece(far, path, from, most)
     // the first piece reads it anew; the rest are of that same reading
     let held = from > 0 ? openedOf(svc).get(key) : null
     if (!held) {

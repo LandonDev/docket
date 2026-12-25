@@ -195,6 +195,8 @@ export const ServerTerminalSchema = z.object({
   ended: z.object({ code: z.number().int().nullable(), signal: z.string().max(20).nullable(), why: line.nullable(), at }).nullable(),
   /** it runs inside tmux on the server, so it outlives the service too */
   tmux: z.boolean(),
+  /** where its shell stands, as the shell itself told its terminal; absent or null where it tells nothing */
+  folder: ServerPathSchema.nullable().optional(),
   openedBy: ServerActorSchema,
   openedAt: at
 })
@@ -484,8 +486,8 @@ export const ServersRequestSchemas = [
   request('servers.pairs.remove', z.object({ id })),
 
   // terminals
-  /** → ServerTerminal, with its first size; attach to see it */
-  request('servers.terminal.open', z.object({ serverId: id, sessionId: sessionId.optional(), ...cells.shape, title: z.string().trim().min(1).max(200).optional(), tmux: z.boolean().optional() })),
+  /** → ServerTerminal, with its first size; attach to see it. `folder`: it starts there, not in the server's `startIn`; a Windows server starts in the login's home */
+  request('servers.terminal.open', z.object({ serverId: id, sessionId: sessionId.optional(), ...cells.shape, title: z.string().trim().min(1).max(200).optional(), tmux: z.boolean().optional(), folder: ServerPathSchema.optional() })),
   /** → StreamOpenAnswer: `drive` asks for the keyboard too, given when nobody holds it */
   request('servers.terminal.attach', z.object({ terminalId: id, drive: z.boolean().optional() })),
   /** → ServerTerminal: Take over (`take: true`, from anyone, the caller's own stream) or Hand back */
@@ -524,8 +526,8 @@ export const ServersRequestSchemas = [
   request('servers.files.find', z.object({ serverId: id, folder: ServerPathSchema, name: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(SERVERS_FIND_MAX).optional() })),
   /** → FileSpace: of the disk the folder is on */
   request('servers.files.space', z.object({ serverId: id, folder: ServerPathSchema })),
-  /** → FilePiece: of one version of the whole file. With no `offset` it is opened to edit, and one past SERVERS_EDIT_MAX_BYTES is refused `too-large` */
-  request('servers.files.read', z.object({ serverId: id, file: ServerPathSchema, offset: count.optional(), length: z.number().int().min(1).max(SERVERS_PIECE_BYTES).optional() })),
+  /** → FilePiece: of one version of the whole file. With no `offset` it is opened to edit, and one past SERVERS_EDIT_MAX_BYTES is refused `too-large`. `now`: those bytes as they are this moment, of a log that grows: the rest is not read, and pieces need not be of one version */
+  request('servers.files.read', z.object({ serverId: id, file: ServerPathSchema, offset: count.optional(), length: z.number().int().min(1).max(SERVERS_PIECE_BYTES).optional(), now: z.boolean().optional() })),
   /** → FileWritten: the whole file, written beside it and renamed into place. `base` is the version read; null for a new file; another version there is refused */
   request('servers.files.write', z.object({ serverId: id, file: ServerPathSchema, data: z.string().max(Math.ceil((SERVERS_EDIT_MAX_BYTES * 4) / 3) + 4), base: z.string().max(100).nullable() })),
   /** → null */

@@ -20,6 +20,7 @@ import {
   fsCopyPath,
   fsCreatePath,
   fsDeletePath,
+  fsFolder,
   fsInspectPaths,
   fsListPath,
   fsMovePath,
@@ -67,6 +68,20 @@ describe('filesystem path operations', () => {
     const firstFile = entries.findIndex((entry) => !entry.isDir)
     expect(entries.slice(0, firstFile).every((entry) => entry.isDir)).toBe(true)
     expect(entries.find((entry) => entry.name === 'folder')?.path).toBe(join(root, 'folder'))
+  })
+
+  it('gives a folder whole for a pane of files: hidden things, a link as itself, sizes and times', async () => {
+    const root = await tempRoot('folder')
+    await mkdir(join(root, 'folder'))
+    await writeFile(join(root, '.env'), 'secret')
+    await symlink(join(root, 'folder'), join(root, 'linked'))
+    await symlink(join(root, 'gone'), join(root, 'broken'))
+    const { folder, files } = await fsFolder(root)
+    expect(folder).toBe(root)
+    expect(Object.fromEntries(files.map((f) => [f.name, [f.kind, f.leadsTo]]))).toEqual({ folder: ['folder', null], '.env': ['file', null], linked: ['link', 'folder'], broken: ['link', null] })
+    expect(files.find((f) => f.name === '.env')).toMatchObject({ size: 6 })
+    expect(Math.abs(files[0].modifiedAt - Date.now())).toBeLessThan(60_000)
+    await expect(fsFolder(join(root, 'gone'))).rejects.toThrow('gone')
   })
 
   it('uses git ls-files for tracked and untracked non-ignored project files', async () => {

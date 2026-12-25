@@ -400,11 +400,12 @@ export class FakeServers implements ServersService {
     return row
   }
 
-  private shell(terminalId: string): FakeShell {
+  private shell(terminalId: string, folder = HOME): FakeShell {
     let shell = this.shells.get(terminalId)
     if (!shell) {
       const t = this.rows.terminals.find((x) => x.id === terminalId)!
-      this.shells.set(terminalId, (shell = { codes: '', seq: 0, typed: '', folder: HOME, viewers: new Map() }))
+      this.shells.set(terminalId, (shell = { codes: '', seq: 0, typed: '', folder, viewers: new Map() }))
+      this.change<ServerTerminal>('terminals', terminalId, { folder })
       this.print(terminalId, this.prompt(t.serverId, shell))
     }
     return shell
@@ -432,6 +433,7 @@ export class FakeServers implements ServersService {
         shell.typed = ''
         this.print(terminalId, '\n')
         const ran = this.shellRun(t.serverId, line, shell.folder)
+        if (shell.folder !== ran.folder) this.change<ServerTerminal>('terminals', terminalId, { folder: ran.folder })
         shell.folder = ran.folder
         this.print(terminalId, ran.text)
         if (/^exit\b/.test(line.trim())) return this.endTerminal(terminalId, ran.code, null)
@@ -670,8 +672,9 @@ export class FakeServers implements ServersService {
         driver: by.who === 'agent' ? { who: 'agent', sessionId: by.sessionId } : null, viewers: 0, state: 'open', ended: null, tmux: p.tmux ?? false, openedBy: by, openedAt: this.now()
       }
       this.put({ terminals: [...this.rows.terminals, t] })
-      this.shell(t.id)
-      return t
+      const at = p.folder ?? server.startIn
+      this.shell(t.id, at ? realPath(at) : HOME)
+      return this.rows.terminals.find((x) => x.id === t.id)!
     },
     'servers.terminal.attach': ({ terminalId, drive }) => {
       const t = this.openTerminal(terminalId)

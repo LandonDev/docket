@@ -90,7 +90,7 @@ export class Terminals {
     // what the server has was read as it connected
     row.tmux = !!p.tmux && this.svc.state().servers.find((s) => s.id === server.id)?.facts?.tmux === true
     // without the call's signal: the shell outlives the call that opened it
-    const channel = await conn.exec({ command: startCommand(server, row), pty: { cols: row.cols, rows: row.rows } })
+    const channel = await conn.exec({ command: startCommand(server, row, false, p.folder ?? server.startIn), pty: { cols: row.cols, rows: row.rows } })
     if (this.stopped || signal.aborted) {
       channel.close()
       throw new ServersError('service-away')
@@ -226,6 +226,10 @@ export class Terminals {
         answer: (data) => void live.channel?.stdin.write(data),
         taken: (waiting) => {
           if (waiting < RESUME_AT) live.channel?.stdout.resume()
+        },
+        moved: (folder) => {
+          const now = this.row(t.id)
+          if (now && now.folder !== folder) this.put(t.id, { folder })
         }
       })
     }

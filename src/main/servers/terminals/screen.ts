@@ -4,6 +4,7 @@ import { TERMINAL_SCROLLBACK } from '@shared/contract-servers'
 import { OutputLine, type Turns } from '@shared/servers/turns'
 import type { StreamFrame } from '@shared/servers/wire'
 import { Cut } from './cut'
+import { folderSaid } from './shell'
 
 /**
  * A terminal's screen as the service keeps it: every byte the server sent goes through a headless xterm, and a viewer
@@ -21,11 +22,14 @@ export class KeptScreen {
   /** bytes the xterm has parsed; always at a place the bytes may be cut */
   private parsed = 0
 
-  constructor(o: { cols: number; rows: number; /** where its count starts */ from?: number; turns: Turns; answer(data: string): void; /** the xterm took some: less waits now */ taken?(waiting: number): void }) {
+  constructor(o: { cols: number; rows: number; /** where its count starts */ from?: number; turns: Turns; answer(data: string): void; /** the xterm took some: less waits now */ taken?(waiting: number): void; /** its shell said where it stands */ moved?(folder: string): void }) {
     this.seq = this.parsed = o.from ?? 0
     this.term = new Terminal({ cols: o.cols, rows: o.rows, scrollback: TERMINAL_SCROLLBACK, allowProposedApi: true })
     this.term.loadAddon(this.codes as never)
     this.term.onData(o.answer)
+    const heard = (folder: string | null): void => void (folder && o.moved?.(folder))
+    this.term.onTitleChange((title) => heard(folderSaid('title', title)))
+    this.term.parser.registerOscHandler(7, (said) => (heard(folderSaid('address', said)), true))
     this.line = new OutputLine(
       o.turns,
       (bytes, done) => this.term.write(bytes, done),
