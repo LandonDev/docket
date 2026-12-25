@@ -1,9 +1,11 @@
+import { execFile } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { ROLE_TAGS, STATE_WORDS } from '../src/shared/computer/observation'
 import { COMPUTER_METHODS } from '../src/shared/computer/protocol'
-import { GENERATED_DIR, generate, pascal } from './gen-swift-contract'
+import { GENERATED_DIR, pascal } from './gen-swift-contract'
 import { COMPUTER_GENERATED_DIR, INPUT_GENERATED_DIR, OBSERVATION_TABLES_DIR, emitInputTables, emitObservationTables, generateComputer } from './gen-swift-computer'
 import { QUOTE_VECTORS_PATH, quoteVectors } from './quote-vectors'
 
@@ -22,9 +24,11 @@ describe('the computer Swift', () => {
     expect(Object.keys(files).sort()).toEqual(['ComputerNotification.swift', 'Contract.swift', 'Enums.swift', 'HostNotification.swift', 'Methods.swift', 'StepResult.swift', 'Types.swift'])
   })
 
-  it('leaves the iOS contract as it was', () => {
-    expect(onDisk(GENERATED_DIR)).toEqual(generate())
-  })
+  it('leaves the iOS contract as it was', async () => {
+    // the whole wire schema, seconds of work that never pauses: in a process of its own, as gen-swift-contract.test.ts
+    const { stdout } = await promisify(execFile)('bun', ['scripts/lib/swiftContractPasses.ts'], { cwd: join(__dirname, '..'), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    expect(onDisk(GENERATED_DIR)).toEqual((JSON.parse(stdout) as Record<string, string>[])[0])
+  }, 180_000)
 
   it('declares one method type per method and every union with an unknown case', () => {
     const methods = files['Methods.swift']

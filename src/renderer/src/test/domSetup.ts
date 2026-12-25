@@ -8,10 +8,15 @@
  * keeps a mount from throwing.
  */
 
+import { configure } from '@testing-library/react'
 import { afterEach, beforeAll } from 'vitest'
 import { bonesReady } from '../components/bones'
 import { forgetReturnWindow } from '../work/shell/returnRecord'
 import { markdownBodyReady } from '../surfaces/markdownBody'
+
+// How long `findBy…` and `waitFor` look for a thing before they call it missing. They end the moment it is there, so this
+// costs a passing test nothing; the library's own second is less than a page's first draw on a busy computer.
+configure({ asyncUtilTimeout: 5_000 })
 
 // Skullet rides a chunk of its own (components/bones.tsx): in hand before a file's first test, as it is in the
 // window before any bones are due, so a region draws its bones in the commit that mounts it.

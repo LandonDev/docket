@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { movedClock } from './testClock'
 import type { DriverCtx } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
 import type { Principal } from '../../shared/capabilities'
@@ -74,7 +75,6 @@ beforeEach(async () => {
   answers.length = 0
 })
 afterEach(async () => {
-  vi.useRealTimers()
   await registry.close()
   db.close()
   await rm(root, { recursive: true, force: true })
@@ -86,7 +86,8 @@ const requestOf = (id: string) =>
   registry.eventsAfter(id, 0).map((r) => r.event).find((e) => e.type === 'approval-request') as
     | { requestId: string }
     | undefined
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20))
+const moveClock = movedClock()
+const settle = (): Promise<void> => moveClock(20)
 
 it('emits approval-request/waiting, then approval-resolved/running once approve() answers', async () => {
   const s = await registry.create({ cwd: root, provider: 'grok' })
@@ -163,10 +164,9 @@ for (const [what, text, resolved] of [
 }
 
 it('auto-denies after five minutes', async () => {
-  vi.useFakeTimers()
   const s = await registry.create({ cwd: root, provider: 'grok' })
   const turn = registry.send(s.id, 'run it')
-  await vi.advanceTimersByTimeAsync(50)
+  await settle()
   expect(requestOf(s.id)).toBeDefined()
   await vi.advanceTimersByTimeAsync(5 * 60 * 1000 - 1000)
   expect(answers).toEqual([])
@@ -190,10 +190,9 @@ it('denies pending approvals when the session handle drops', async () => {
 })
 
 it('keeps a disk tool call open while its approval waits, so a late write still has an owner', async () => {
-  vi.useFakeTimers()
   const s = await registry.create({ cwd: root, provider: 'grok' })
   const turn = registry.send(s.id, 'edit')
-  await vi.advanceTimersByTimeAsync(50)
+  await settle()
   expect(types(s.id)).toContain('status:waiting')
   // Well past the post-result grace: the call has not run yet, so it must still count.
   await vi.advanceTimersByTimeAsync(30_000)

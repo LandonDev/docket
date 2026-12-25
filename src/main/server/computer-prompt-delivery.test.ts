@@ -82,7 +82,8 @@ const claudeSession = (over: Partial<SessionMeta>): SessionMeta =>
 
 async function systemPromptOf(over: Partial<SessionMeta>): Promise<string> {
   vi.mocked(query).mockImplementation(({ prompt }) => (async function* () {
-    if (typeof prompt !== 'string')  })() as ReturnType<typeof query>)
+    if (typeof prompt !== 'string') for await (const _message of prompt) { /* no CLI output */ }
+  })() as ReturnType<typeof query>)
   const handle = await claudeDriver.start({ session: claudeSession(over), emit: () => {}, setNativeId: () => {}, requestApproval: async () => false })
   handles.push(handle)
   const sp = vi.mocked(query).mock.calls.at(-1)![0].options!.systemPrompt
