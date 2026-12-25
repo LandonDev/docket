@@ -20,6 +20,8 @@ const { claudeDriver } = await import('./claude')
 const { setAppAddons } = await import('../apptools')
 const { orchestratorMcp } = await import('../orchestration')
 const { macToolsMcp } = await import('../macTools')
+const { setSeatCheck } = await import('../reviews/seats')
+const { sisterHooks } = await import('../sister/harness')
 
 /**
  * Tool search is on for every claude thread (the CLI turns it off for our
@@ -32,6 +34,9 @@ const handles: DriverHandle[] = []
 afterEach(async () => {
   for (const handle of handles.splice(0)) await handle.dispose()
   setAppAddons(null)
+  setSeatCheck(null)
+  sisterHooks.current = null
+  vi.unstubAllEnvs()
 })
 
 const session = (over: Partial<SessionMeta> = {}): SessionMeta =>
@@ -62,6 +67,24 @@ it('every claude spawn turns tool search on', async () => {
   expect(options.env?.ENABLE_TOOL_SEARCH).toBe('true')
   const { options: orchestrator } = await start({ id: 'ts-2', agentType: 'orchestrator' })
   expect(orchestrator.env?.ENABLE_TOOL_SEARCH).toBe('true')
+})
+
+it('no claude spawn waits more than 3 s for an MCP server, whatever the host itself was started with', async () => {
+  vi.stubEnv('CLAUDE_CODE_MCP_STARTUP_WAIT_MS', '30000')
+  setSeatCheck((id) => id === 'ts-seat')
+  sisterHooks.current = {
+    masterOf: (id) => (id === 'ts-sister' ? 'ts-master' : null),
+    server: () => ({ type: 'sdk', name: 'sister', instance: {} }) as unknown as McpSdkServerConfigWithInstance,
+    prompt: () => 'HER PROMPT'
+  }
+  const kinds: Partial<SessionMeta>[] = [{ id: 'ts-chat' }, { id: 'ts-orch', agentType: 'orchestrator' }, { id: 'ts-job', scope: 'work' }, { id: 'ts-seat', agentType: 'reviewer' }, { id: 'ts-sister' }]
+  for (const kind of kinds) {
+    const { options } = await start(kind)
+    expect([kind.id, options.env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS]).toEqual([kind.id, '3000'])
+    // The seat's and the sister's fences ran, so theirs is the env those leave.
+    if (kind.id === 'ts-seat') expect(Object.keys(options.mcpServers!)).toEqual(['app'])
+    if (kind.id === 'ts-sister') expect(Object.keys(options.mcpServers!)).toEqual(['sister'])
+  }
 })
 
 it("the app's own tools are always loaded; the add-on management and skill tools are deferred", async () => {

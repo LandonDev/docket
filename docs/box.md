@@ -4172,7 +4172,9 @@ All times below are in milliseconds.
   `mcp.servers=app:120,linear:1650` gives the time from each server's
   starting notice to its terminal status. Names are percent-encoded.
   Claude measures from CLI spawn or adoption to its first init snapshot.
-  That snapshot can include servers still pending. Muse measures the
+  That snapshot can include servers still pending, and comes 3 s after
+  the start at most when only outside servers are slow
+  (docs/agents/provider-traffic.md). Muse measures the
   session start or resume handshake. Neither protocol gives the driver
   individual server durations.
 - Once an hour with samples, the gateway process sends a timing window to
