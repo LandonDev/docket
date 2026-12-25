@@ -8,7 +8,7 @@ describe("the Servers page's bodies", () => {
     const state = new FakeServers({ state: sampleServers() }).state();
     for (const [id, chunk] of Object.entries(SERVERS_PARTS)) {
       const { Body } = await chunk.load();
-      const { unmount } = render(<Body env="env_box" state={state} call={vi.fn()} serverId={null} onServer={vi.fn()} />);
+      const { unmount } = render(<Body env="env_box" state={state} call={() => new Promise<never>(() => {})} serverId={null} onServer={vi.fn()} />);
       expect(chunk.name).toMatch(/^servers-/);
       expect(id).toBeTruthy();
       unmount();

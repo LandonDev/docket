@@ -226,7 +226,7 @@ export function ServersPage({ kept, call, ...frame }: ServersPageProps) {
             if (id && !event.defaultPrevented) page.open(id);
           }}
         >
-          {state && isBuilt("waits") && state.waits.length ? <Seat id="waits" {...seat(null, () => {})!} /> : null}
+          {state && isBuilt("waits") && (state.waits.length || state.live.some((l) => l.asks)) ? <Seat id="waits" {...seat(null, () => {})!} /> : null}
           {state && tabs.length ? (
             <Strip state={state} tabs={tabs} active={tab?.id ?? null} cast={!!cast} onSplitOut={popOut}>
               {tab?.kind === "terminal" && pane ? (

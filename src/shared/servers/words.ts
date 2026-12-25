@@ -153,3 +153,19 @@ export function asServersError(err: unknown): ServersError {
   const read = serversErrorOf(text)
   return read ? new ServersError(read.code, {}, read.words) : new ServersError('failed', { detail: text })
 }
+
+/** What a sign-in wants of him (`ServerLive.asks`), as its card and its notice say it. */
+export function signInWords(ask: { kind: 'touch' | 'pin' | 'passphrase' | 'password' | 'code'; what: string }, on: string): string {
+  switch (ask.kind) {
+    case 'touch':
+      return `Touch your security key to sign in to ${on}`
+    case 'pin':
+      return `PIN of your security key, to sign in to ${on}`
+    case 'passphrase':
+      return `Passphrase${ask.what ? ` for ${ask.what}` : ''}, to sign in to ${on}`
+    case 'password':
+      return `Password to sign in to ${on}`
+    case 'code':
+      return `${on} asks before it lets you in`
+  }
+}

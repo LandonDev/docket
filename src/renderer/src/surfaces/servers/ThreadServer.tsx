@@ -16,6 +16,7 @@ import { LentTo } from "./LentTo";
 import { isBuilt, SERVERS_PARTS } from "./parts";
 import { RunsConsole } from "./RunsConsole";
 import { ServerTerminal, TerminalVerb } from "./ServerTerminal";
+import { SignInCards, signInsOf } from "./SignInCard";
 import { quoteOf, type TerminalSelection } from "./terminalQuote";
 
 /**
@@ -52,28 +53,46 @@ export function ServerBody({ rootId, serverId }: { rootId: string; serverId: str
       .catch((err: unknown) => sayFailed("Couldn't open a terminal", err))
       .finally(() => setOpening(false));
   };
+  // what he opens here himself may ask him; what the thread's act brings on is asked for above its composer
+  const signIn =
+    (opening || files) && signInsOf(state.live, serverId).length ? (
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3">
+        <SignInCards env={env} state={state} call={servers.call} serverId={serverId} />
+      </div>
+    ) : null;
   if (files && server && isBuilt("files"))
     return (
-      <Files
-        env={env}
-        state={state}
-        call={<M extends ServersMethod>(method: M, params: ServersParams<M>) => servers.call(method, params)}
-        serverId={serverId}
-        seat={`${rootId}:${serverId}`}
-        folder={folder}
-        onServer={(id) => id !== serverId && setPlace(rootId, serverId, { files: false })}
-        onTerminal={(_, at) => open(at)}
-      />
+      <>
+        {signIn}
+        <Files
+          env={env}
+          state={state}
+          call={<M extends ServersMethod>(method: M, params: ServersParams<M>) => servers.call(method, params)}
+          serverId={serverId}
+          seat={`${rootId}:${serverId}`}
+          folder={folder}
+          onServer={(id) => id !== serverId && setPlace(rootId, serverId, { files: false })}
+          onTerminal={(_, at) => open(at)}
+        />
+      </>
     );
   const terminal = views.terminals.find((t) => t.id === shown);
   if (!shown) {
     if (state.service.state === "starting") return <Wait label="Loading the server" />;
     if (state.service.state !== "ready") return <EmptyState title="Servers does not answer" line={state.service.why ?? undefined} action={{ label: "Retry", onClick: servers.again }} />;
-    return server ? <EmptyState title="No terminal is open" action={{ label: "Open a terminal", onClick: () => open(), busy: opening }} /> : <EmptyState title="This server was removed" />;
+    return server ? (
+      <>
+        {signIn}
+        <EmptyState title="No terminal is open" action={{ label: "Open a terminal", onClick: () => open(), busy: opening }} />
+      </>
+    ) : (
+      <EmptyState title="This server was removed" />
+    );
   }
   const name = server?.name ?? "The server";
   return (
     <>
+      {signIn}
       {several ? (
         <div role="tablist" aria-label={`On ${name}`} className="scrollbar-none flex h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-1.5">
           {views.runs.length ? (

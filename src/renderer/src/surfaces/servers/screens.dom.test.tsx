@@ -10,12 +10,15 @@ import { GroupAccess } from "./AccessChoice";
 import { LentTo } from "./LentTo";
 import type { ServersPartProps } from "./parts";
 import { Body as Access } from "./parts/Access";
+import { Body as Import } from "./parts/Import";
 import { Body as Keys } from "./parts/Keys";
 import { Body as Pairs } from "./parts/Pairs";
 import { Body as Record } from "./parts/Record";
 import { Body as Waits } from "./parts/Waits";
 import { ServiceSetup, setupFace } from "./ServiceSetup";
 import { ThreadWaits, waitsOf } from "./ThreadWaits";
+import { Modal } from "../../chrome/Modal";
+import type { ImportList, ImportTaken } from "@shared/contract-servers";
 
 vi.mock("./threads", async (load) => ({ ...(await load<typeof import("./threads")>()), useThreadNames: () => (id: string) => (id === "t1" ? "Fix the shop" : "Another thread") }));
 vi.mock("../../lib/tcserver/workspaces", async (load) => ({
@@ -418,5 +421,87 @@ describe("setting the service up", () => {
     press("Set up");
     expect(call).toHaveBeenCalledWith("servers.service.restart", {});
     await waitFor(() => expect(document.body.textContent).toMatch(/no room/i));
+  });
+});
+
+describe("his ssh config", () => {
+  const host = (configHost: string, more: Partial<ImportList["hosts"][number]> = {}): ImportList["hosts"][number] => ({ configHost, host: "10.0.0.9", port: 22, user: "root", via: null, keyFiles: ["~/.ssh/id_ed25519"], needsOpenssh: false, have: null, ...more });
+  const list: ImportList = { own: true, hosts: [host("web", { via: "gate", port: 2222 }), host("gate"), host("github.com", { user: "git" }), host("old", { have: "server_a" })], lines: [{ file: "~/.ssh/config", line: 4, text: "RemoteCommand tmux attach", why: "A terminal opens a shell", hosts: ["web"] }] };
+  const open = (answer: ImportTaken | Error, read: ImportList | Error = list) => {
+    const asked: [string, unknown][] = [];
+    const onServer = vi.fn();
+    const call = (async (method: string, params: unknown) => {
+      asked.push([method, params]);
+      const said = method === "servers.import.read" ? read : answer;
+      if (said instanceof Error) throw said;
+      return said;
+    }) as unknown as ServersPartProps["call"];
+    render(
+      <Modal title="From SSH config" onClose={() => {}}>
+        <Import env="env_box" state={sampleServers()} call={call} serverId={null} onServer={onServer} />
+      </Modal>,
+    );
+    return { asked, onServer };
+  };
+
+  it("shows the new ones, takes what he ticked, and copies no key he did not ask for", async () => {
+    const { asked, onServer } = open({ servers: [], left: [] });
+    const web = await screen.findByRole("checkbox", { name: "web" });
+    expect(screen.getByText("root@10.0.0.9:2222, through gate")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "old" })).toBeNull();
+    expect(screen.getByText(/1 here already/)).toBeTruthy();
+    // a forge's login is there to tick, and not ticked for him
+    expect(screen.getByRole("checkbox", { name: "github.com" }).getAttribute("aria-checked")).toBe("false");
+    expect(asked.map(([m]) => m)).toEqual(["servers.import.read"]);
+    fireEvent.click(web);
+    press("Add 1");
+    await waitFor(() => expect(onServer).toHaveBeenCalledWith(null));
+    expect(asked[1]).toEqual(["servers.import.take", { env: null, hosts: ["gate"], withKeys: false }]);
+  });
+
+  it("copies the keys on his tick, names what it leaves out, and says what still needs him", async () => {
+    const { asked, onServer } = open({ servers: [], left: [{ configHost: "web", words: "id_ed25519 was not copied." }] });
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Copy 1 private key into Docket" }));
+    press("1 line left out");
+    expect(await screen.findByText("A terminal opens a shell")).toBeTruthy();
+    expect(screen.getByText("config:4")).toBeTruthy();
+    press("Add 2");
+    expect(await screen.findByText("id_ed25519 was not copied.")).toBeTruthy();
+    expect(asked[1]![1]).toMatchObject({ withKeys: true });
+    expect(onServer).not.toHaveBeenCalled();
+  });
+
+  it("says why a config could not be read, and reads it again", async () => {
+    const { asked } = open({ servers: [] }, new Error("servers/unreachable: MacBook Pro is not connected."));
+    expect(await screen.findByText("MacBook Pro is not connected.")).toBeTruthy();
+    press("Retry");
+    await waitFor(() => expect(asked).toHaveLength(2));
+  });
+});
+
+describe("a sign-in that waits for him", () => {
+  const asking = (kind: "touch" | "pin" | "code", what: string) => {
+    const state = sampleServers();
+    const fake = fakeOf({ waits: [], live: [{ serverId: "server_a", state: "connecting", error: null, latencyMs: null, since: 1, asks: { id: "ask_1", kind, what, until: Date.now() + 60_000 } }] });
+    render(<Live fake={fake}>{(props) => <Waits {...props} />}</Live>);
+    return { fake, name: state.servers.find((s) => s.id === "server_a")!.name };
+  };
+
+  it("asks for a touch with the time that is left, and Cancel ends it", async () => {
+    const { fake, name } = asking("touch", "");
+    const card = within(screen.getByRole("group", { name: `Touch your security key to sign in to ${name}` }));
+    expect(card.queryByRole("textbox")).toBeNull();
+    press("Cancel", card);
+    await waitFor(() => expect(screen.queryByText(/Touch your security key/)).toBeNull());
+    expect(fake.state().live.find((l) => l.serverId === "server_a")?.error?.code).toBe("not-answered");
+  });
+
+  it("takes what he types, hidden, and shows a server's question as the server's", async () => {
+    asking("code", "Verification code");
+    const field = screen.getByLabelText("Verification code", { selector: "input" });
+    expect(field.getAttribute("type")).toBe("password");
+    fireEvent.change(field, { target: { value: "123456" } });
+    press("Sign in");
+    await waitFor(() => expect(screen.queryByText("Verification code")).toBeNull());
   });
 });

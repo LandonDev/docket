@@ -507,3 +507,25 @@ describe('a terminal’s stream', () => {
     }
   })
 })
+
+describe('a sign-in that waits for him', () => {
+  it('is told in the thread whose act brought it on, here and on another computer, and is over once answered', async () => {
+    const ask = (id: string, on: boolean): void => box.fake['put']({ live: [...box.fake.state().live.filter((l) => l.serverId !== 'server_c'), { serverId: 'server_c', state: on ? 'connecting' : 'ready', error: null, latencyMs: null, since: 1, ...(on ? { asks: { id, kind: 'touch' as const, what: '', until: 9e12 } } : {}) }] })
+    // nobody's act: no thread hears of it
+    ask('ask_0', true)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(box.raised).toEqual([])
+    ask('ask_0', false)
+    box.host['calling'].add({ serverId: 'server_c', sessionId: 't1' })
+    box.host['calling'].add({ serverId: 'server_c', sessionId: `${MAC}:m1` })
+    ask('ask_1', true)
+    const name = box.host.state().servers.find((s) => s.id === 'server_c')!.name
+    await until(() => box.raised.length && mac.raised.length)
+    expect([box.raised, mac.raised]).toEqual([[`t1: Touch your security key to sign in to ${name}`], [`m1: Touch your security key to sign in to ${name}`]])
+    expect([box.host.waitsFor('t1'), mac.host.waitsFor('m1'), box.host.waitsFor('t2')]).toEqual([true, true, false])
+    // no thread answers it for him
+    await expect(box.host.agent('t1', 'servers.signIn.answer', { serverId: 'server_c', ask: 'ask_1', answer: '' })).rejects.toMatchObject({ code: 'his-press' })
+    await me(box, 'servers.signIn.answer', { serverId: 'server_c', ask: 'ask_1', answer: '' })
+    await until(() => !box.host.waitsFor('t1') && !mac.host.waitsFor('m1'))
+  })
+})

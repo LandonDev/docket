@@ -18,7 +18,7 @@ import {
   type StreamOpenAnswer
 } from '@shared/contract-servers'
 import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type FarKeys, type ServerOffer, type UpStream } from '@shared/servers/peer'
-import { accessFor, accessOf, needsHisPress } from '@shared/servers/rules'
+import { accessFor, accessOf, hopsOf, needsHisPress, touched } from '@shared/servers/rules'
 import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import { applyServers } from '@shared/servers/state'
 import type { StreamKind } from '@shared/servers/wire'
@@ -27,7 +27,7 @@ import { asServersError, serversWords, ServersError, serversErrorOf } from '@sha
 import type { Press } from '../hisPress'
 import { answerLost, PeerOfflineError } from '../remote/peerCalls'
 import type { ServersClient } from './client'
-import { askLine, endedLine, handedLine, outcomeLine, ServerAsks, type Ask } from './asks'
+import { askLine, endedLine, handedLine, outcomeLine, ServerAsks, signInAsk, type Ask } from './asks'
 import { copyOf, pipeFile, realFile, type FileAsk, type FileBy } from './files'
 import { agentView, joinList, joinLists, LISTS, placesHere, rowsFor, whereOf, type FarView, type Lists, type ListName } from './join'
 import { ServiceLink, type ServiceRuntime } from './link'
@@ -153,6 +153,8 @@ export class ServersHost {
   /** his own computers that are linked now */
   private readonly up = new Set<string>()
   private lists: Lists
+  /** the servers of threads' calls that are not answered yet: a sign-in one of them brings on is asked for in its thread */
+  private readonly calling = new Set<{ serverId: string; sessionId: string }>()
   private rev = 0
   private inFlight = 0
   /** what home said this computer's threads are listed */
@@ -291,7 +293,7 @@ export class ServersHost {
     const moved = this.sayOffer()
     // the jobs a server is kept to are its rows' too
     if (moved || change.servers || change.groups) this.sayOffers()
-    if (change.waits || moved) this.tellAsks()
+    if (change.waits || change.live || moved) this.tellAsks()
     if (change.servers) {
       this.syncFar()
       // a page's name here is made of its server's
@@ -573,7 +575,13 @@ export class ServersHost {
     // whose thread it is comes from who asked, never from what it says
     const rest = { ...params } as { sessionId?: string }
     delete rest.sessionId
-    return this.route(method, rest as ServersParams<M>, by, false)
+    const calls = touched(method, rest, this.state()).map((serverId) => ({ serverId, sessionId: by.sessionId }))
+    for (const c of calls) this.calling.add(c)
+    try {
+      return await this.route(method, rest as ServersParams<M>, by, false)
+    } finally {
+      for (const c of calls) this.calling.delete(c)
+    }
   }
 
   private async route<M extends ServersMethod>(method: M, given: ServersParams<M>, by: ServerActor, wide: boolean): Promise<ServiceAnswer<M>> {
@@ -659,10 +667,26 @@ export class ServersHost {
       const ask = { wait: { ...wait, sessionId: id }, line: askLine(wait, this.lists) }
       by.set(env ?? '', [...(by.get(env ?? '') ?? []), ask])
     }
+    for (const live of this.lists.live)
+      for (const sessionId of live.asks ? this.threadsOn(live.serverId) : []) {
+        const { env, id } = threadPlace(sessionId)
+        const ask = signInAsk(live, id, this.lists)
+        if (ask) by.set(env ?? '', [...(by.get(env ?? '') ?? []), ask])
+      }
     this.asks.set(by.get('') ?? [])
     by.delete('')
     // every one, though its list is empty: the first it hears since it started rings nothing there
     for (const env of this.up) this.tellFarAsks(env, by.get(env) ?? [])
+  }
+  /** The threads whose calls, commands, terminals or copies are on a server now, or on one reached through it. */
+  private threadsOn(serverId: string): Set<string> {
+    const { servers, runs, terminals, transfers } = this.lists
+    const by = [...this.calling, ...runs.filter((r) => r.state === 'running'), ...terminals.filter((t) => t.sessionId), ...transfers.filter((t) => t.state === 'running').flatMap((t) => [...t.from, t.to].flatMap((x) => (x.at === 'server' && t.by.who === 'agent' ? [{ serverId: x.serverId, sessionId: t.by.sessionId }] : [])))]
+    const on = (id: string): boolean => {
+      const s = servers.find((x) => x.id === id)
+      return id === serverId || (!!s && hopsOf(s, servers).includes(serverId))
+    }
+    return new Set(by.flatMap((x) => (x.sessionId && on(x.serverId) ? [x.sessionId] : [])))
   }
   private tellFarAsks(env: string, asks: Ask[]): void {
     const offers = this.offers()

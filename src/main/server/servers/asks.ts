@@ -1,6 +1,6 @@
 import type { RunsStarted, ServerRun, ServersState, ServerTerminal, ServerTransfer, ServerWait } from '@shared/contract-servers'
 import { pieces } from '@shared/servers/oddText'
-import { ACT_VERB, plainDetail, serversErrorOf } from '@shared/servers/words'
+import { ACT_VERB, plainDetail, serversErrorOf, signInWords } from '@shared/servers/words'
 
 /**
  * An agent's act that waits for his press, where he sees asks (docs/agents/servers.md "An act that waits"): the
@@ -30,6 +30,15 @@ const NOTICE_CHARS = 200
 export const askOf = (a: Ask): string | undefined => {
   const { act, id, exactly } = a.wait
   return act !== 'secret' && a.line.length <= NOTICE_CHARS && a.line.endsWith(`: ${exactly}`) && !pieces(exactly).some((p) => p.odd) ? id : undefined
+}
+/**
+ * A sign-in that a thread's act brought on and that waits for him, told where its asks are: his touch or his word is
+ * given in the card (`servers.signIn.answer`), and nothing of it is kept.
+ */
+export function signInAsk(live: ServersState['live'][number], sessionId: string, state: Pick<ServersState, 'servers'>): Ask | null {
+  if (!live.asks) return null
+  const line = signInWords(live.asks, named(live.serverId, state))
+  return { wait: { id: `${live.asks.id}:${sessionId}`.slice(0, 64), act: 'secret', serverIds: [live.serverId], exactly: line, sessionId, askedAt: live.since }, line }
 }
 /** What it asks, without a file's words. */
 const wordsOf = (wait: ServerWait): string => (wait.act === 'write' ? wait.exactly.split('\n')[0] : wait.exactly)

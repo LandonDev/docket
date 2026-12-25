@@ -61,7 +61,7 @@ export const SERVERS_PARTS = {
   webPorts: part("web-ports", () => import("./parts/WebPorts")),
 
   /** what a computer's own ssh config names, opened from Add */
-  importing: part("import", () => import("./parts/Import"), "stub"),
+  importing: part("import", () => import("./parts/Import")),
 } as const;
 export type ServersPartId = keyof typeof SERVERS_PARTS;
 export const isBuilt = (id: ServersPartId): boolean => !stubs.has(SERVERS_PARTS[id].name);

@@ -9,6 +9,7 @@ import { threadPlace } from "@shared/servers/peer";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/cn";
 import { servers, useServers } from "../../lib/servers";
+import { SignInCards, signInsOf } from "./SignInCard";
 import { WaitCard } from "./WaitCard";
 
 const OUT_OF_REACH = "The computer that keeps your servers is out of reach";
@@ -29,13 +30,17 @@ export interface ThreadWaitsProps {
 export function ThreadWaits({ threadId, fallback = null, className }: ThreadWaitsProps) {
   const state = useServers((kept) => kept.state);
   const linked = useServers((kept) => kept.linked);
+  const env = useServers((kept) => kept.env);
   const refused = useServers((kept) => kept.refused);
   const waits = useMemo(() => (state ? waitsOf(state.waits, threadId) : NONE), [state, threadId]);
-  if (state && waits.length)
+  // a sign-in one of its acts brought on: the row says that one waits, not whose it is
+  const signsIn = !!state && signInsOf(state.live).length > 0;
+  if (state && (waits.length || signsIn))
     return (
       // A row under it opens the thread at a press: the card's presses are its own.
       // Tall ones scroll with their presses at the end, so what would run is passed whole before it is allowed.
       <div data-server-waits="" className={cn("flex max-h-[45vh] min-w-0 flex-col gap-3 overflow-x-hidden overflow-y-auto pb-1", className)} onClick={stop} onKeyDown={stop} onMouseDown={stop}>
+        <SignInCards env={env} state={state} call={servers.call} />
         {waits.map((wait) => (
           <WaitCard key={wait.id} wait={wait} state={state} call={servers.call} held={linked ? null : OUT_OF_REACH} />
         ))}
