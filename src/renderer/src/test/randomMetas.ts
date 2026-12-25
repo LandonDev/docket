@@ -42,7 +42,7 @@ function valueOf(field: keyof SessionMeta, i: number, rand: Rand): unknown {
     case "updatedAt": case "readAt": case "lastEventAt": case "planCompletedAt": return 1 + Math.floor(rand() * 500);
     case "busySince": case "pausedAt": case "frozenActiveElapsed": case "treeFrozenActiveElapsed": return flag() ? 1 + Math.floor(rand() * 500) : null;
     case "failure": return flag() ? { kind: pick(rand, ["rate_limited", "crashed"]), summary: `s${rand()}`, at: Math.floor(rand() * 500), ...(flag() ? { limit: { window: "five_hour", resetsAt: Math.floor(rand() * 500) } } : {}) } : null;
-    case "background": return flag() ? { tasks: flag() ? [{ id: "b", kind: pick(rand, ["shell", "monitor"]), description: "a server", startedAt: 1 }] : [], agents: flag() ? ["a"] : [], batch: null, watchingSince: null } : null;
+    case "background": return flag() ? { tasks: flag() ? [{ id: "b", kind: pick(rand, ["shell", "monitor"]), label: "a server", startedAt: 1 }] : [], agents: flag() ? ["a"] : [], batch: null, watchingSince: null } : null;
     case "tasks": return flag() ? { done: 1, total: 1 + Math.floor(rand() * 9), current: `c${rand()}` } : null;
     case "context": return { tokens: Math.floor(rand() * 1e6), window: 1_000_000 };
     case "clearedNeed": return flag() ? { at: 1, sends: [`s${rand()}`] } : undefined;

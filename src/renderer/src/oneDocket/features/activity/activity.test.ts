@@ -69,6 +69,16 @@ describe('activity rows', () => {
     expect(after.askNeed).toBeUndefined()
   })
 
+  it("makes an act on a server that waits for his press its thread's need, which only his answer ends", () => {
+    const settled = new WeakMap()
+    const run = (serverAsks?: true) =>
+      projectActivity({ hosts: [host], metas: [meta('t', { status: 'idle', busySince: undefined, serverAsks, agentAsks: serverAsks })], projects: [], briefs: new Map(), summaries: new Map(), digests: new Map() }, now, settled)[0]!
+    expect(run(true)).toMatchObject({ needsYou: true, actionPending: true, askNeed: 'Asks to use a server', serverAsks: true, clear: [{ ref: ref('t'), kept: 'server' }] })
+    const after = run()
+    expect(after.needsYou).toBe(false)
+    expect(after.askNeed).toBeUndefined()
+  })
+
   it("uses each thread's identity on one computer and leaves missing task counts unknown", () => {
     const { rows } = snapshot([
       meta('a'),

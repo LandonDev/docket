@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   openActivity: [] as unknown[],
   stripProps: [] as Record<string, unknown>[],
   panelOpen: [] as unknown[][],
-  metas: {} as Record<string, { background: unknown }>,
+  metas: {} as Record<string, { background?: unknown; serverAsks?: boolean }>,
   jump: null as ((state: string) => void) | null,
 }));
 vi.mock("../lib/rightPanel", async (importOriginal) => {
@@ -35,7 +35,9 @@ vi.mock("../lib/tcserver/store", () => ({
   sessionStore: { isDraft: () => false, metaOf: (id: string) => h.metas[id] ?? null, onMetaChange: () => () => {}, childrenOf: () => [], ancestorsOf: (id: string) => [id] },
   useQueue: () => [],
   useSessionMetasWhen: () => [],
+  useSessionMetaValue: (id: string, read: (meta: unknown) => unknown) => (h.metas[id] ? read(h.metas[id]) : undefined),
 }));
+vi.mock("./servers/ThreadWaits", () => ({ ThreadWaits: ({ threadId }: { threadId: string }) => <div data-testid="waits">{threadId}</div> }));
 vi.mock("../chrome/ConnectionLine", () => ({ useEnvironmentBlock: () => ({ degraded: null, name: "local", text: null }), ConnectionLine: () => null }));
 vi.mock("../chrome/Composer", () => ({ Composer: () => <div data-testid="composer" /> }));
 vi.mock("../chrome/MacBridgeCards", () => ({ MacBridgeThreadCards: () => null }));
@@ -138,6 +140,16 @@ describe("useThreadChat", () => {
     render(<Chat session={thread({ threadType: "chat", status: "running", busy: true, busySince: Date.now() })} />);
     expect(h.liveState.length).toBeGreaterThan(0);
     expect(h.liveState.every((v) => v === false)).toBe(true);
+  });
+});
+
+describe("an act on a server that waits for his press", () => {
+  it("is answered over the composer, and nothing stands there while none waits", async () => {
+    const { queryByTestId, rerender, findByTestId } = render(<Chat session={thread({ status: "idle" })} />);
+    expect(queryByTestId("waits")).toBeNull();
+    h.metas.t1 = { serverAsks: true };
+    rerender(<Chat session={thread({ status: "idle", title: "Asks" })} />);
+    expect((await findByTestId("waits")).textContent).toBe("t1");
   });
 });
 

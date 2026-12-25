@@ -38,7 +38,7 @@ const LANDED = ["t5", "local:t6", "env_real:t7", "t6", "gone"];
 const facts = (metas: readonly SessionMeta[]): LayoutFacts => {
   const kids = new Map<string, SessionMeta[]>();
   for (const m of metas) if (m.parentId) (kids.get(m.parentId) ?? kids.set(m.parentId, []).get(m.parentId)!).push(m);
-  return { landed: LANDED, landedAt: { t5: 300, "local:t6": 200, t6: 100 }, finishedAt: 50, asks: (id) => subtreeOf(kids, id).some((m) => m.status === "waiting") };
+  return { landed: LANDED, landedAt: { t5: 300, "local:t6": 200, t6: 100 }, finishedAt: 50, asks: (id) => !!metas.find((m) => m.id === id)?.serverAsks || subtreeOf(kids, id).some((m) => m.status === "waiting") };
 };
 const layoutOf = (metas: readonly SessionMeta[], masterId: string) => {
   const byId = new Map(metas.map((m) => [m.id, m]));

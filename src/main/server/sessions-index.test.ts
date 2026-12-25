@@ -245,3 +245,13 @@ it('deleting a thread removes its HTML pages along with its children\'s', async 
   expect(existsSync(join(pages, child.id))).toBe(false)
   expect(existsSync(join(pages, other.id, 'p.html'))).toBe(true)
 })
+
+it('an act on a server that waits for him marks its root alone, as an ask of his and as a server one', async () => {
+  const parent = await registry.create({ cwd: root })
+  const child = await registry.create({ cwd: root, parentId: parent.id })
+  expect(registry.get(parent.id)).not.toHaveProperty('serverAsks')
+  registry.asksElsewhere = () => true
+  expect(registry.get(parent.id)).toMatchObject({ agentAsks: true, serverAsks: true })
+  expect(registry.get(child.id)?.agentAsks).toBeUndefined()
+  expect(registry.get(child.id)?.serverAsks).toBeUndefined()
+})
