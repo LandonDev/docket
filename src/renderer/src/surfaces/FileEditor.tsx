@@ -295,7 +295,7 @@ export function FileEditor({
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
-    const unsubGit = subscribeGitChanged(onGit);
+    const unsubGit = subscribeGitChanged(onGit, cwd);
     const unsubWatch = watchFile(path, onDisk, host);
     return () => {
       cancelled = true;
