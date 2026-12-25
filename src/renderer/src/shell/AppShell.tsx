@@ -70,6 +70,8 @@ import { MenuBar, menuBarPlace } from "../chrome/MenuBar";
 import { closeLightbox, isLightboxOpen, stepLightbox } from "../chrome/lightboxStore";
 import { fullWindowTarget, toggleFullScreen, useFullWindow } from "../lib/fullWindow";
 import { requestStage, usePopOut } from "../lib/popOut";
+import { serversPort } from "../lib/serversPort";
+import { useServerWindowsOpen } from "../lib/serverWindows";
 import {
   closeHtmlRenderOverlay,
   HtmlRenderOverlay,
@@ -331,7 +333,7 @@ import { tagRendererError } from "../lib/rendererErrors";
 import { PaneTree } from "../surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "../surfaces/threadChat";
 import { ProjectTerminalDock } from "../surfaces/ProjectTerminalDock";
-import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, prototypesChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "../surfaces/chunks";
+import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, serversChunk, serverWindowsChunk, prototypesChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "../surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "../lib/revealRead";
 import { OnceOnSlot } from "../chrome/OnceOnSlot";
 import { planSuccessorDraft, successorDraftKey, successorDraftPort, successorPlace } from "../lib/successorDraft";
@@ -371,6 +373,8 @@ const WorkPlacePage = workPlacesChunk.surface("WorkPlacePage", <SurfaceSkeleton 
 const SetupHost = setupHostChunk.surface("SetupHost", null, setupHostChunk.quiet);
 const ThreadBanners = threadBannersChunk.surface("ThreadBanners");
 const ComputersPlace = computersChunk.surface("ComputersPlace", <SurfaceSkeleton kind="page" label="Loading Computers" />);
+const ServersPlace = serversChunk.surface("ServersPlace", <SurfaceSkeleton kind="page" label="Loading Servers" />);
+const ServerWindows = serverWindowsChunk.surface("ServerWindows", null);
 const MastersView = mastersChunk.surface("MastersView", <SurfaceSkeleton kind="page" label="Loading Masters" />);
 const PrototypesView = prototypesChunk.surface("PrototypesView", <SurfaceSkeleton kind="page" label="Loading Prototypes" />);
 const FullWindow = fullWindowChunk.surface("FullWindow");
@@ -621,9 +625,11 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
   const outboxViewOpen = useShell((s) => s.outboxViewOpen);
   const computersViewOpen = useShell((s) => s.computersViewOpen);
   const mastersViewOpen = useShell((s) => s.mastersViewOpen);
+  const serversViewOpen = useShell((s) => s.serversViewOpen);
   const prototypesView = useShell((s) => s.prototypesView);
   const fullWindowOpen = useFullWindow() !== null;
   const popOutOpen = usePopOut() !== null;
+  const serverWindowsOpen = useServerWindowsOpen();
   const workView = useWorkView();
   const workViewShown = workView !== null;
   // A Work view frame kept hidden (lib/keptPlaces.ts) keeps its surface mounted with no view shown.
@@ -749,7 +755,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
   const titleProjectId = titleSession && !titleDock ? titleSession.projectId : selectedProjectId;
   const titleProject = (titleProjectId && projects.find((project) => project.id === titleProjectId)?.name) || null;
   const titleText = windowTitle({
-    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : mastersViewOpen ? "masters" : prototypesView ? "prototypes" : searchViewOpen ? "search" : null),
+    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : mastersViewOpen ? "masters" : serversViewOpen ? "servers" : prototypesView ? "prototypes" : searchViewOpen ? "search" : null),
     place: workPlace && workOn ? workPlaceLabel(workPlace) : null,
     pane:
       titleDock || titleFile?.terminal
@@ -3500,6 +3506,8 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
     (cmd: AppCommand) => {
       const a = actions.current;
       // A code command's keys with a Work thread in front do nothing (lib/nativeMenuState.ts).
+      // The Servers page on screen takes the tab, split and terminal keys as its own (lib/serversPort.ts).
+      if (serversPort.run(cmd)) return;
       if (codeCommandRefused(cmd.id) || consumeCoveredCommand(cmd.id)) return;
       if (emptyJob && (cmd.id === "close_tab" || cmd.id === "split_right" || cmd.id === "split_down")) return;
       const go = (fn: () => void) =>
@@ -3546,6 +3554,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
         // Go → Computers opens Overview; Go → Screens (⌘⇧L) the driven screens (docs/DESIGN.md "Computers").
         case "open_computers": return go(() => shell.openComputers("overview"));
         case "open_screens": return go(() => shell.openComputers("screens"));
+        case "open_servers": return go(shell.openServers);
         // The Load page went into the Computers place (plan-CX-KHTVYn5-u J1b): its command opens Overview.
         case "open_load": return go(() => shell.openComputers("overview"));
         // The key opens the page and closes it when it is the page on screen: it is pressed many times a day.
@@ -3710,7 +3719,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
   }, [visibleDock, devPaneOpen, devPaneSize]);
   // A page over the board parks it, as a tab behind another or under a Work view is parked (lib/parked.ts): focus
   // inside what was just parked lets go, in the commit that parked it.
-  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || !!prototypesView || !!workPlace || notesViewOpen || !!accountsPage;
+  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || serversViewOpen || !!prototypesView || !!workPlace || notesViewOpen || !!accountsPage;
   useLayoutEffect(leaveParked, [boardParked, shownTabId, workViewShown]);
   // A page over the board (or a Work view over the panes) parks the focused footer: the toast stack asks again
   // and takes the window's corner, and finds the footer once the page closes (lib/toastAnchor.ts).
@@ -3982,6 +3991,8 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
             <ComputersPlace besideRail={projectRailOpen} onClose={shell.closeComputers} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} onAddWorkspace={onAddWorkspaceOn} />
           ) : null}
           {mastersViewOpen ? <MastersView besideRail={projectRailOpen} onClose={shell.closeMasters} onToggleSidebar={onToggleSidebar} onOpenThread={onOpenHostThread} /> : null}
+          {serversViewOpen ? <ServersPlace besideRail={projectRailOpen} onClose={shell.closeServers} onToggleSidebar={onToggleSidebar} /> : null}
+          {serverWindowsOpen ? <ServerWindows onBack={() => (shell.openServers(), window.focus())} /> : null}
           {prototypesView ? <PrototypesView place={prototypesView} besideRail={projectRailOpen} onClose={shell.closePrototypes} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} /> : null}
           {fullWindowOpen ? <FullWindow onOpenSession={onOpenApprovalSession} /> : null}
           {popOutOpen ? (

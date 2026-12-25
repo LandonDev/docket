@@ -152,6 +152,7 @@ describe('menu tree', () => {
       ['Masters', 'Shift+Cmd+B'],
       ['Computers'],
       ['Screens', 'Shift+Cmd+L'],
+      ['Servers'],
       ['Notes'],
       ['Digest']
     ])

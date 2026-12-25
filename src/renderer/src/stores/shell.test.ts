@@ -12,6 +12,7 @@ import {
   anyViewOpen,
   openComputers,
   openMasters,
+  openServers,
   openPrototypes,
   openFilesSearch,
   openInbox,
@@ -240,6 +241,14 @@ describe("shell store", () => {
     expect(shellStore.getState().computersViewOpen).toBe(true);
     shell.closeComputers();
     expect(shellStore.getState().computersViewOpen).toBe(false);
+  });
+
+  it("Servers is a view like the rest: opening it closes the others, another view closes it, and Back leaves it", () => {
+    const state = { ...base(), inboxViewOpen: true, filePickerOpen: true, settingsOpen: true };
+    const servers = openServers(state);
+    expect(servers).toMatchObject({ serversViewOpen: true, inboxViewOpen: false, filePickerOpen: false, settingsOpen: false });
+    for (const open of [openInbox, openSearchView, openNotes, openComputers, openMasters, openSettings, closeViews]) expect(open(servers).serversViewOpen, open.name).toBe(false);
+    expect(leaveTopOverlay(servers)).toEqual({ ...servers, serversViewOpen: false });
   });
 
   it("the Computers place opens on the view asked for, else the one he last used, and keeps his choice", () => {

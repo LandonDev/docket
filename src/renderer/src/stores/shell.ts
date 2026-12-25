@@ -53,6 +53,8 @@ export type ShellState = {
   computerPage: ComputerPageId | null;
   /** Masters: every live master on every linked host (surfaces/MastersView), on the Inbox's frame. */
   mastersViewOpen: boolean;
+  /** Servers: his own machines over SSH (surfaces/servers/ServersPlace), on the Inbox's frame. */
+  serversViewOpen: boolean;
   /** Prototypes: every prototype thread of one project and its looks (surfaces/PrototypesView), on the Inbox's frame; null while shut. */
   prototypesView: PrototypesPlace | null;
   /** The page above the Work workspaces that covers the board (Today, the weekly review: work/places), by its id. */
@@ -87,6 +89,7 @@ export function initialShellState(
     computersView: readComputersView(),
     computerPage: null,
     mastersViewOpen: false,
+    serversViewOpen: false,
     prototypesView: null,
     workPlace: null,
     notesViewOpen: false,
@@ -117,6 +120,7 @@ const VIEWS_CLOSED = {
   outboxViewOpen: false,
   computersViewOpen: false,
   mastersViewOpen: false,
+  serversViewOpen: false,
   prototypesView: null,
   workPlace: null,
   notesViewOpen: false,
@@ -170,6 +174,7 @@ export function openSearchView(state: ShellState): ShellState {
     outboxViewOpen: false,
     computersViewOpen: false,
     mastersViewOpen: false,
+    serversViewOpen: false,
     prototypesView: null,
     workPlace: null,
     notesViewOpen: false,
@@ -189,6 +194,7 @@ export function openInbox(state: ShellState): ShellState {
     outboxViewOpen: false,
     computersViewOpen: false,
     mastersViewOpen: false,
+    serversViewOpen: false,
     prototypesView: null,
     workPlace: null,
     accountsPage: null,
@@ -216,6 +222,11 @@ export function openMasters(state: ShellState): ShellState {
   return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, mastersViewOpen: true });
 }
 
+/** Servers covers the board, as Masters does, in any workspace. */
+export function openServers(state: ShellState): ShellState {
+  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, serversViewOpen: true });
+}
+
 /** A project's Prototypes page covers the board, as Masters does. */
 export function openPrototypes(state: ShellState, place: PrototypesPlace): ShellState {
   return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, prototypesView: place });
@@ -235,6 +246,7 @@ export function openNotes(state: ShellState): ShellState {
     outboxViewOpen: false,
     computersViewOpen: false,
     mastersViewOpen: false,
+    serversViewOpen: false,
     prototypesView: null,
     workPlace: null,
     accountsPage: null,
@@ -277,6 +289,7 @@ export function leaveTopOverlay(state: ShellState): ShellState {
   if (state.outboxViewOpen) return { ...state, outboxViewOpen: false };
   if (state.computersViewOpen) return { ...state, computersViewOpen: false };
   if (state.mastersViewOpen) return { ...state, mastersViewOpen: false };
+  if (state.serversViewOpen) return { ...state, serversViewOpen: false };
   if (state.prototypesView) return { ...state, prototypesView: null };
   if (state.workPlace) return { ...state, workPlace: null };
   if (state.notesViewOpen) return { ...state, notesViewOpen: false };
@@ -306,7 +319,7 @@ export const threadsCovered = (state: ShellState): boolean => anyViewOpen(state)
 
 export function anyViewOpen(state: ShellState): boolean {
   return (
-    state.searchViewOpen || state.inboxViewOpen || state.outboxViewOpen || state.computersViewOpen || state.mastersViewOpen || state.prototypesView !== null || state.workPlace !== null || state.notesViewOpen || state.accountsPage !== null
+    state.searchViewOpen || state.inboxViewOpen || state.outboxViewOpen || state.computersViewOpen || state.mastersViewOpen || state.serversViewOpen || state.prototypesView !== null || state.workPlace !== null || state.notesViewOpen || state.accountsPage !== null
   );
 }
 
@@ -364,6 +377,11 @@ export const shell = {
     update(openMasters);
   },
   closeMasters: () => update((s) => patch(s, { mastersViewOpen: false })),
+  openServers: () => {
+    perfMark("page-switch", "servers");
+    update(openServers);
+  },
+  closeServers: () => update((s) => patch(s, { serversViewOpen: false })),
   openPrototypes: (place: PrototypesPlace) => {
     perfMark("page-switch", "prototypes");
     update((s) => openPrototypes(s, place));

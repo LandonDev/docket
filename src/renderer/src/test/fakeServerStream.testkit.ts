@@ -59,12 +59,32 @@ export class FakeSocket implements StreamSocket {
 export class FakeLink implements TerminalLink {
   up = true;
   private opened: (() => void)[] = [];
+  private closed: (() => void)[] = [];
+  /** What was asked of it, by name: never the params, which may hold a password. */
+  readonly asked: string[] = [];
   constructor(private readonly fake: () => FakeServers) {}
+  get connected(): boolean {
+    return this.up;
+  }
+  onPush(fn: (push: unknown) => void): () => void {
+    return this.fake().onPush(fn);
+  }
+  onClose(fn: () => void): () => void {
+    this.closed.push(fn);
+    return () => void (this.closed = this.closed.filter((x) => x !== fn));
+  }
+  /** The link is lost. */
+  lose(): void {
+    this.up = false;
+    for (const fn of [...this.closed]) fn();
+  }
   get transport(): { url: string } | null {
     return this.up ? { url: "wss://home.example/ws?x=1" } : null;
   }
   async request<T>(method: string, params?: unknown): Promise<T> {
     if (!this.up) throw new Error("closed");
+    this.asked.push(method);
+    if (method === "servers.state") return this.fake().state() as T;
     const a = await this.fake().call({ method: method as ServersMethod, params: params as never, by: owner });
     return ("done" in a ? a.done : null) as T;
   }

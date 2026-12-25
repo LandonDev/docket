@@ -9,7 +9,7 @@ export type WorkspaceRef = MemberRef;
 export type ProjectRef = MemberRef & { projectId: string };
 export type NativeTarget = MemberRef & { projectId?: string | null };
 export type Page = Omit<ViewPlace, "workspaceId"> & { at?: string };
-export const utilities = ["settings", "search", "inbox", "outbox", "notes", "computers", "masters", "today", "projects", "review"] as const;
+export const utilities = ["settings", "search", "inbox", "outbox", "notes", "computers", "masters", "servers", "today", "projects", "review"] as const;
 export type Utility = (typeof utilities)[number];
 export type Route = { version: 2 } & (
   | { kind: "workspace"; workspaceKey: TabKey; projectId?: string; repoKey?: CodeKey }

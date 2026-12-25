@@ -59,6 +59,7 @@ export function ServerTerminal({
   focus = false,
   label = "Terminal",
   onFocus,
+  onType,
   after,
 }: {
   /** home, whose host answers for every server, those another computer reaches too */
@@ -72,6 +73,8 @@ export function ServerTerminal({
   focus?: boolean;
   label?: string;
   onFocus?: () => void;
+  /** hears his keys too, once they are on their way */
+  onType?: (data: string | Uint8Array) => void;
   /** what can be done about one that ended: open it again, close it */
   after?: ReactNode;
 }) {
@@ -89,6 +92,10 @@ export function ServerTerminal({
   const termNow = useCallback(() => xterm.current?.term ?? null, []);
   const [link, setLink] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  const heard = useRef(onType);
+  useEffect(() => {
+    heard.current = onType;
+  }, [onType]);
 
   useEffect(() => {
     const held = serverTerminals.take(env, terminalId, drive);
@@ -100,7 +107,10 @@ export function ServerTerminal({
     const el = host.current;
     if (!stream || parked || !el) return;
     const made = serverXterm(el, stream.read().size, {
-      type: (data) => stream.type(data),
+      type: (data) => {
+        stream.type(data);
+        heard.current?.(data);
+      },
       mine: () => stream.read().mine,
       link: setLink,
       find: () => {

@@ -8,9 +8,10 @@ private protocol (`src/shared/servers/`), the socket both ends speak over (`src/
 `src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
 The keys (section 2) are built too: kept, made, installed, replaced. So are the service itself (section 1: the engine,
 its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
-terminals, from the shell to the window (section 4), and files and copies (section 5).
-**Not built:** everything a person can see or use. `servers.state` answers `absent`, every other call is refused with
-"Servers is not set up on this computer.", threads are listed no tool, and no page is reachable.
+terminals, from the shell to the window (section 4), files and copies (section 5), and the Servers page (section 6).
+**Not built:** the screens of keys, access, links, the record, files, web apps and import (each has its seat on the
+page), terminals inside threads, and the threads' tools. Where the service does not run, `servers.state` answers
+`absent`, every other call is refused with "Servers is not set up on this computer.", and the page says so.
 
 A thread that builds a part reads this file, then its own section under "Who owns what", and edits only the files named
 there. When a part is built, its section says so in the past tense, with what was measured.
@@ -723,12 +724,42 @@ writes it. Done, and proved with two hosts, two real services and a real sshd in
 
 ### 6. Servers page
 
-Files: `src/renderer/src/surfaces/servers/ServersPlace.tsx`, `parts/List.tsx`, `parts/Terminals.tsx`,
-`src/renderer/src/lib/servers.ts` (the store: home's link, `watch`, `applyServers`), and the doors to the page: shell
-store, `AppShell.tsx`, `chunks.ts`, `windowTitle.ts`, the menu (`menuTree.ts`), and One Docket's `routes.ts`,
-`resolve.ts` and `directory.ts`. It alone edits those, so no stub stands there.
-Places every body in `surfaces/servers/parts.ts` as the look he picked says. The bodies of 7, 8, 12 and 13 fill in as
-they land.
+`src/renderer/src/surfaces/servers/`, one chunk (`serversChunk`). It opens from Pages in One Docket, the command
+palette, Go › Servers, and in Classic from the row under Computers. The look is B of the thread "Looks for the Servers
+screens": his servers in one list, and what he opened from it in tabs beside it.
+
+**What it knows.** `lib/servers.ts` keeps one `ServersState` a window: asked of home once with `servers.state {watch}`,
+then moved by its pushes. A missed push or a new socket asks again, and nothing polls. `servers.call` is the one way to
+call. Home is the computer saved with its owner's key, else this one (`homeOf`, the host's own rule).
+
+**Tabs** (`tabs.ts` `page`, over the pure `layout.ts`). A tab holds terminals in columns of panes, or one server's
+files, or the keys, or the record. The layout stays on this computer (`docket.servers.layout`).
+
+- **A shell is opened by a press, in `page`, never by a part that draws:** a part drawn twice would open two.
+- **Closing a tab or a window leaves its shells running.** `End terminal…` alone ends one, and asks first. A shell with
+  no tab is under "Still running" in its server's menu.
+- One press on a server goes to its open tab, else to the split he last closed it with, else to a shell he left
+  running, else to a new one. After a reload a pane whose shell has ended is dropped, and nothing is opened for him.
+- The page takes the tab and split keys while it is on screen (`lib/serversPort.ts`, `takeCommand`). ⌘⇧T opens the tab
+  he closed last while the focus is on the page.
+- **Typing in all at once** is one tab's mode, with a line over its panes that says so. It ends when he presses Stop,
+  leaves the tab or the page, is left with one pane, or types nothing for a minute. It is never kept. Only his keys are
+  copied: a mouse report, a focus report or an answer to a program stays on its own screen (`typing.ts`).
+
+**Adding** (`AddServers.tsx`, `entries.ts`): one a line, `user@host:port name` or an ssh command (`-p`, `-l`, `-J`,
+`-o`). The service tries a saved server alone, so each is saved, tried, and its answer shown; one that failed goes with
+"Don't keep it". A password he gives for a server whose key was refused puts that key on it and is not kept.
+Pointing a server elsewhere is saved and tried in one press.
+
+**Where the others mount.** `parts.ts` lists the bodies other threads build, and `Seat.tsx` seats them: `keys` and
+`record` in a tab, `files` in a tab with `transfers` under it, `access`, `pairs` and `web` as sections of a server's
+settings, `waits` over whatever is open while something waits, `importing` in a dialog opened from Add. A body gets
+`ServersPartProps` and asks the page for the rest: `page.files(id)`, `page.showTerminal(id)`, `page.keys()`. While its
+entry says `"stub"` the page shows no door to it: take the word out as you land. From elsewhere in the app,
+`serversPort.ask({ serverId, terminalId? })` then `shell.openServers()`.
+
+Tests: `ServersPlace.dom.test.tsx` and `tabs.dom.test.ts` on the fake; `bun scripts/e2e-servers-page.ts --shots <dir>`
+in a browser over real SSH.
 
 ### 7. Keys, access and links screens
 
