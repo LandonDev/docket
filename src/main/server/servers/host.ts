@@ -13,6 +13,7 @@ import {
   type ServersServiceState,
   type ServersState,
   type ServerTerminal,
+  type ServerWeb,
   type StreamOpenAnswer
 } from '@shared/contract-servers'
 import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type ServerOffer, type UpStream } from '@shared/servers/peer'
@@ -30,6 +31,7 @@ import { copyOf, pipeFile, realFile, type FileAsk, type FileBy } from './files'
 import { agentView, joinList, joinLists, LISTS, placesHere, rowsFor, whereOf, type FarView, type Lists, type ListName } from './join'
 import { ServiceLink, type ServiceRuntime } from './link'
 import { joinStreams, type ServerStreams } from './streams'
+import { WebDoors, type WebPorts } from './web'
 
 /**
  * `servers.*` on this host (docs/agents/servers.md "3. Host side"): the calls of a window, the phone and a thread's
@@ -98,6 +100,8 @@ export interface ServersHostDeps {
   }
   /** the sockets of this host's streams, to a window and to another computer (streams.ts) */
   streams: Pick<ServerStreams, 'offer' | 'expect' | 'dial'>
+  /** the ports it opens on the computers linked to it; null: on this one alone */
+  ports?: WebPorts | null
   /** throws a plain error for a real path this copy may not touch */
   judgeFile(real: string, by: FileBy, write: boolean): void
   log?(line: string): void
@@ -105,6 +109,8 @@ export interface ServersHostDeps {
 
 /** How long a window's first `servers.state` waits for a service that is starting. */
 const FIRST_MS = 3_000
+/** How long an open waits for the computer it is opened on to say its port. */
+const SEAT_MS = 5_000
 /** Lines for threads of a computer that is away, kept for its next link. */
 const OWED_MAX = 200
 
@@ -133,6 +139,8 @@ export class ServersHost {
   private readonly far = new Map<string, Far>()
   private readonly watchers = new Map<object, ServersCaller>()
   private readonly asks: ServerAsks
+  /** where its open web apps answer */
+  readonly webs: WebDoors
   private readonly grants = new Map<string, { grant: StreamGrant; connection: object }>()
   private readonly owed = new Map<string, { sessionId: string; line: string }[]>()
   /** settled pushes home has yet to hear, on a computer that is not it */
@@ -160,6 +168,15 @@ export class ServersHost {
       lost: () => this.lost(),
       change: () => this.touch('service'),
       busy: () => this.inFlight > 0,
+      log: (line) => this.log(line)
+    })
+    this.webs = new WebDoors({
+      env: deps.env,
+      state: () => (deps.home() ? { web: [], servers: [] } : this.lists),
+      open: (webId) => this.openWeb(webId),
+      nameOf: (env) => this.nameOf(env),
+      ports: deps.ports ?? null,
+      changed: () => this.touch('web'),
       log: (line) => this.log(line)
     })
   }
@@ -247,12 +264,19 @@ export class ServersHost {
     this.dirty = new Set()
     const own = this.link.now()?.state()
     const change: Partial<Omit<ServersState, 'rev'>> = {}
+    // a computer that found a home since keeps no web app of its own open
+    if (this.deps.home()) this.webs.sync()
     if (names.has('service')) change.service = this.service()
     if (!this.deps.home())
       for (const name of LISTS) {
         if (!names.has(name)) continue
         // with the service away what it last held stays in view, and `service` says it does not answer
-        const next = own ? joinList(name, own, this.far) : this.lists[name]
+        let next = own ? joinList(name, own, this.far) : this.lists[name]
+        if (name === 'web') {
+          this.lists = { ...this.lists, web: next as Lists['web'] }
+          this.webs.sync()
+          next = (next as Lists['web']).map((w) => ({ ...w, at: this.webs.seats(w) }))
+        }
         // these two are looked at on another's change: they go out only when they moved
         if ((name === 'servers' || name === 'live') && JSON.stringify(next) === JSON.stringify(this.lists[name])) continue
         this.lists = { ...this.lists, [name]: next }
@@ -265,7 +289,11 @@ export class ServersHost {
     // the jobs a server is kept to are its rows' too
     if (moved || change.servers || change.groups) this.sayOffers()
     if (change.waits || moved) this.tellAsks()
-    if (change.servers) this.syncFar()
+    if (change.servers) {
+      this.syncFar()
+      // a page's name here is made of its server's
+      if (!change.web) this.webs.sync()
+    }
     this.link.look()
   }
 
@@ -469,6 +497,29 @@ export class ServersHost {
     return c.joinStream(await c.stream(ask))
   }
 
+  /** One connection of a web app: through this computer's service, or the one its server is reached from. */
+  private async openWeb(webId: string): Promise<ServerStream> {
+    const row = this.lists.web.find((w) => w.id === webId)
+    const env = this.lists.servers.find((s) => s.id === row?.serverId)?.reachFrom ?? null
+    if (env === null) return this.openStream({ kind: 'tcp', webId })
+    return (await this.farLeg(env, 'tcp', (up) => this.askFar(env, { op: 'web', webId, up }, FAR_ROWS_MS))).stream
+  }
+  /** The computer a web app opens on: where a thread runs, whatever it says; else the one he names, or home. */
+  private seatFor(by: ServerActor, p: ServersParams<'servers.web.open'>): string {
+    if (by.who === 'agent') return threadPlace(by.sessionId).env ?? this.deps.env
+    const env = p.on ?? this.deps.env
+    if (env !== this.deps.env && (!this.deps.far.mayServe(env) || !this.deps.ports?.takes(env))) throw new ServersError('unreachable', { on: this.nameOf(env), detail: 'it is not connected to Docket' })
+    if (p.sessionId) {
+      // the thread's own tools read what is open beside it
+      const { env: where, id } = threadPlace(p.sessionId)
+      const { servers, groups } = this.state()
+      const s = servers.find((x) => x.id === p.serverId)
+      const jobs = where === null ? (this.deps.threads.jobs?.(this.deps.threads.root(id) ?? id) ?? []) : (s?.jobs ?? [])
+      if (s && accessFor({ who: 'agent', sessionId: p.sessionId, jobs }, s, groups) === 'off') throw new ServersError('refused', {}, `${s.name} is Off for that thread, so its pages do not open beside it.`)
+    }
+    return env
+  }
+
   /** The socket closed: its pushes stop and the streams it never joined are gone. */
   dropConnection(connection: object): void {
     this.watchers.delete(connection)
@@ -520,7 +571,17 @@ export class ServersHost {
 
   private async route<M extends ServersMethod>(method: M, given: ServersParams<M>, by: ServerActor, wide: boolean): Promise<ServiceAnswer<M>> {
     await this.link.need()
-    const params = this.named(method, given)
+    let params = this.named(method, given)
+    if (method === 'servers.web.open') {
+      const p = params as ServersParams<'servers.web.open'>
+      const on = this.seatFor(by, p)
+      params = { ...p, on } as ServersParams<M>
+      const answer = await this.sent(method, params, by, wide)
+      return 'done' in answer ? { done: (await this.webs.settled(answer.done as ServerWeb, on, SEAT_MS)) as ServersAnswer<M> } : answer
+    }
+    return this.sent(method, params, by, wide)
+  }
+  private async sent<M extends ServersMethod>(method: M, params: ServersParams<M>, by: ServerActor, wide: boolean): Promise<ServiceAnswer<M>> {
     const env = whereOf(method, params, this.state(), this.far)
     if (env === null) return this.here(method, params, by, wide)
     return (await this.askFar(env, { op: 'call', call: { method, params, by } }, FAR_CALL_MS)) as ServiceAnswer<M>
@@ -648,6 +709,7 @@ export class ServersHost {
   farUp(env: string): void {
     if (this.deps.home() || !this.deps.far.mayServe(env)) return
     this.up.add(env)
+    this.touch('web')
     this.asked.delete(env)
     if (this.far.has(env)) void this.sendRows(env, true)
     if (this.link.now()) this.tellAsks()
@@ -655,6 +717,7 @@ export class ServersHost {
   }
   farDown(env: string): void {
     this.up.delete(env)
+    this.touch('web')
     this.asked.delete(env)
     const view = this.far.get(env)
     if (!view) return
@@ -717,6 +780,18 @@ export class ServersHost {
     if (!read.success) throw new ServersError('bad-request', { detail: read.error.issues[0]?.message })
     const args = read.data.args
     switch (args.op) {
+      case 'web': {
+        // one that cannot be had is this call's own error
+        const stream = await this.openStream({ kind: 'tcp', webId: args.webId })
+        void this.legHome(args.up, 'tcp').then(
+          (home) => joinStreams(stream, home),
+          (err: unknown) => {
+            stream.close()
+            this.log(`a web app's connection did not reach home: ${asServersError(err).code}`)
+          }
+        )
+        return null
+      }
       case 'asks':
         this.asks.set(args.asks as Ask[])
         this.homeOffers = args.offers ?? 'none'
@@ -793,6 +868,7 @@ export class ServersHost {
   close(): void {
     this.shut = true
     this.watchers.clear()
+    this.webs.stop()
     this.link.close()
   }
 }

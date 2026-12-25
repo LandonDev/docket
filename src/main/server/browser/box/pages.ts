@@ -264,7 +264,7 @@ export class BoxPages {
     if (name === 'browser_open') {
       if (args.url && (args.port || args.path)) throw new Error('Use either url or port and path.')
       const grant = args.url ? undefined : await previewGrant(root, args.port)
-      const url = grant ? new URL(args.path ?? '/', `http://${grant.port.host}:${grant.port.port}`) : new URL(args.url!)
+      const url = grant ? new URL(args.path ?? '/', `${grant.port.web?.scheme ?? 'http'}://${grant.port.host}:${grant.port.port}`) : new URL(args.url!)
       allow(url, this.origins(), grant)
       const reuse = id && id !== 'new' ? page : undefined
       if (reuse && (reuse.grant?.port.key !== grant?.port.key || (args.fresh !== undefined && reuse.fresh !== args.fresh))) throw new Error('Open a new page to change browser context.')

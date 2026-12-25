@@ -87,7 +87,7 @@ vi.mock('electron', async () => {
 vi.mock('../../../lookLive', () => ({
   lookServersOf: async () => [h.port],
   lookEndpointOf: (_id: string, port: number) => (port === h.port ? '127.0.0.1' : null),
-  refreshLookEndpoints: async () => {},
+  lookWebAt: () => null, refreshLookEndpoints: async () => {},
   setLookScheme: () => {}
 }))
 vi.mock('../session', async (original) => ({

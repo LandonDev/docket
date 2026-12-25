@@ -72,6 +72,24 @@ export function loopbackRefusal(
   return from && server(from.port) && server(loop.port) ? null : FENCE_WORDS.local
 }
 
+/**
+ * Why nothing on this computer may be asked for this address, or null (docs/agents/servers.md "12. Web apps through a
+ * server"). A web app of a server is a stranger's page: it answers to its own name alone (`web-1-….localhost`), so its
+ * cookies are no other server's and no dev server's, and what is on it asks for nothing here but what bears that name.
+ * `from`: the page or frame that asks; null for an address he or the thread typed.
+ */
+export function siteRefusal(url: string, from: string | null, site: (port: number) => string | null): string | null {
+  const to = loopbackOf(url)
+  if (!to) return null
+  const name = named(url)
+  if (site(to.port) !== (isSite(name) ? name : null)) return FENCE_WORDS.local
+  const at = from && loopbackOf(from) ? named(from) : null
+  return at && isSite(at) && at !== name ? FENCE_WORDS.local : null
+}
+const named = (url: string): string => new URL(url).hostname.replace(/\.$/, '').toLowerCase()
+/** A name under `.localhost`, which only a server's web app has here. */
+const isSite = (host: string): boolean => host.endsWith('.localhost')
+
 /** The one permission a page may have, and when: to write the clipboard while he drives it. */
 export const permissionAllowed = (permission: string, ownerDrives: boolean): boolean => ownerDrives && permission === 'clipboard-sanitized-write'
 
@@ -110,6 +128,8 @@ export interface PageOwner {
 export interface JarDeps {
   /** The loopback literal a dev server of this thread answers on at this port, or null (lookLive.ts `lookEndpointOf`). */
   server(threadId: string, port: number): LoopbackHost | null
+  /** The name of the server's web app at a port of this computer, or null (lookLive.ts `lookWebAt`). */
+  site(port: number): string | null
   /** Whether an address is one of Docket's own pages; false while the server has not said. */
   own(url: string): boolean
   /** A page's download: the engine names where it is saved, in this very call, or cancels it (no save box ever opens). */
@@ -145,6 +165,8 @@ interface Jar {
   tickets: { port: number; address: string; at: number }[]
   /** the pages on it, by `webContents` id */
   pages: Map<number, PageOwner>
+  /** each page's last load of its own frame: a redirect is the same request again */
+  loads: Map<number, { id: number; url: string }>
 }
 
 export class Jars {
@@ -188,7 +210,7 @@ export class Jars {
     let jar = this.jars.get(partition)
     if (!jar) {
       const ses = session.fromPartition(partition, partition.startsWith('persist:') ? undefined : { cache: false })
-      jar = { partition, ses, proxy: null, starting: null, ready: Promise.resolve(), tickets: [], pages: new Map() }
+      jar = { partition, ses, proxy: null, starting: null, ready: Promise.resolve(), tickets: [], pages: new Map(), loads: new Map() }
       this.jars.set(partition, jar)
       this.prepare(jar)
     }
@@ -222,6 +244,8 @@ export class Jars {
     ses.setPermissionRequestHandler((wc, permission, done) => done(permissionAllowed(permission, ownerOf(wc?.id)?.ownerDrives() ?? false)))
     ses.setPermissionCheckHandler((wc, permission) => permissionAllowed(permission, ownerOf(wc?.id)?.ownerDrives() ?? false))
     ses.setDevicePermissionHandler(() => false)
+    // a server's web app came through that server's own SSH connection, and no authority signs a `.localhost` name
+    ses.setCertificateVerifyProc((asked, done) => done(isSite(asked.hostname) ? 0 : -3))
     // screen capture has no handler, so every ask is refused; a device picker that somehow opens picks nothing
     for (const picker of ['select-hid-device', 'select-serial-port', 'select-usb-device'] as const) {
       ses.on(picker as 'select-hid-device', (event, _details, pick) => {
@@ -231,7 +255,12 @@ export class Jars {
     }
     ses.webRequest.onBeforeRequest((details, done) => {
       const owner = ownerOf(details.webContentsId)
-      const why = requestRefusal(details.url, this.facts(owner)) ?? loopbackRefusal(details, owner ? (port) => this.deps.server(owner.threadId, port) : () => null)
+      const main = details.resourceType === 'mainFrame' && details.webContentsId !== undefined
+      const before = main ? jar.loads.get(details.webContentsId!) : undefined
+      // a page's own load is judged as it is asked for (`stay`); here, where a redirect of it leads
+      const from = main ? (before && before.id === details.id ? before.url : null) : (details.frame?.origin ?? null)
+      if (main) jar.loads.set(details.webContentsId!, { id: details.id, url: details.url })
+      const why = requestRefusal(details.url, this.facts(owner)) ?? loopbackRefusal(details, owner ? (port) => this.deps.server(owner.threadId, port) : () => null) ?? siteRefusal(details.url, from, this.deps.site)
       if (why) this.deps.refused(owner ?? null, details.url, why)
       // a loopback request let through is the proxy's ticket to connect for it, at that thread's own address
       else if (owner) {
@@ -271,11 +300,13 @@ export class Jars {
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     wc.setAudioMuted(true)
     wc.setWindowOpenHandler(({ url }) => {
-      hooks.popup(url)
+      const why = siteRefusal(url, wc.getURL(), this.deps.site)
+      if (why) hooks.refused(url, why)
+      else hooks.popup(url)
       return { action: 'deny' }
     })
     const stay = (event: { preventDefault(): void }, to: string): void => {
-      const why = navigationRefusal(to, facts)
+      const why = navigationRefusal(to, facts) ?? siteRefusal(to, wc.getURL(), this.deps.site)
       if (!why) return
       event.preventDefault()
       hooks.refused(to, why)
@@ -306,6 +337,7 @@ export class Jars {
   }
 
   private release(jar: Jar, id: number): void {
+    jar.loads.delete(id)
     if (!jar.pages.delete(id) || jar.pages.size) return
     // The last page went: the proxy closes, so a worker that outlives its page reaches nothing; a fresh session's
     // storage goes with it.

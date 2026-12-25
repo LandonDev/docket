@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { connect, type Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import type { ServerFrame } from '@shared/contract'
 import { actingKind, mayAct, type HostKind } from '@shared/computerKind'
 import { PORT_HIGH_WATER, PORT_LOW_WATER, type ForwardedPort, type PortBinding, type PortForwardInfo } from '@shared/contract-ports'
@@ -41,6 +42,8 @@ export interface PortForwardHostDeps {
   hostName: (envId: string) => string | null
   /** The box's say on a computer's kind (computerKind.ts `hostKind`); absent, every Mac takes this host's own ports. */
   kindOf?: (envId: string) => HostKind | null
+  /** Ports offered to one computer alone, each reached in a way of its own: a server's web apps (servers/web.ts). */
+  only?: { offers(envId: string): ForwardedPort[]; dial(forwardId: string): Promise<Duplex> }
   /** Dial a port on this host's loopback (tests and the proof pass their own). */
   dial?: (port: number) => Promise<Socket>
   log?: (line: string) => void
@@ -98,7 +101,7 @@ export class PortForwardHost {
 
   /** What one Mac is offered: this host's own ports, and the ports of his other computers it may see. */
   offersFor(mac: string): ForwardedPort[] {
-    const own = !this.deps.kindOf || ownComputer(this.deps.kindOf(mac)) ? this.deps.offers() : []
+    const own = !this.deps.kindOf || ownComputer(this.deps.kindOf(mac)) ? [...this.deps.offers(), ...(this.deps.only?.offers(mac) ?? [])] : []
     const out = [...own]
     for (const [source, ports] of this.relayed) {
       if (!ports.length || !this.mayOffer(source, mac)) continue
@@ -225,7 +228,7 @@ export class PortForwardHost {
     const key = `${envId}/${streamId}`
     if (this.streams.has(key) || this.relays.has(key)) throw new Error(`stream ${streamId} is open`)
     if (port.origin) return this.relay(key, { envId, streamId }, port.origin.environmentId, forwardId.slice(port.origin.environmentId.length + 1))
-    const socket = await (this.deps.dial ?? dialLoopback)(port.port)
+    const socket = await (port.web && this.deps.only ? this.deps.only.dial(forwardId) : (this.deps.dial ?? dialLoopback)(port.port))
     const stream = new LinkStream(
       key,
       socket,

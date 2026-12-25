@@ -224,9 +224,9 @@ export class MacPortForwards {
    * Each forward bound here now, with the thread its port is filed under on its host. These are the app's own
    * sockets on 127.0.0.1: a live look runs at one for as long as it is bound (lookPorts.ts).
    */
-  held(): { id: string; macPort: number; sessionId: string | null }[] {
-    const out: { id: string; macPort: number; sessionId: string | null }[] = []
-    for (const [hostId, map] of this.bound) for (const b of map.values()) if (b.server && !b.leaving && b.macPort !== null) out.push({ id: `${hostId}-${b.port.id}`, macPort: b.macPort, sessionId: b.port.sessionId })
+  held(): { id: string; macPort: number; sessionId: string | null; web?: ForwardedPort['web'] }[] {
+    const out: ReturnType<MacPortForwards['held']> = []
+    for (const [hostId, map] of this.bound) for (const b of map.values()) if (b.server && !b.leaving && b.macPort !== null) out.push({ id: `${hostId}-${b.port.id}`, macPort: b.macPort, sessionId: b.port.sessionId, web: b.port.web })
     return out
   }
 

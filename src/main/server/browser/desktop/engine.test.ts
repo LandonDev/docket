@@ -14,6 +14,8 @@ import { BROWSER_WORDS } from '../words'
 
 const h = vi.hoisted(() => ({
   servers: new Map<string, number[]>(),
+  /** the servers' web apps, by their port here */
+  web: new Map<number, { site: string; scheme: 'http' | 'https' | null }>(),
   made: [] as { closed: boolean; emit(name: string, ...args: unknown[]): boolean }[],
   /** the preferences each page's view was made with */
   prefs: [] as Record<string, unknown>[],
@@ -95,7 +97,7 @@ vi.mock('../../../lookLive', () => ({
   lookServersOf: async (id: string) => h.servers.get(id) ?? [],
   // the one way to this computer: a thread's own server, at its listener's literal address
   lookEndpointOf: (id: string, port: number) => (h.servers.get(id)?.includes(port) ? '127.0.0.1' : null),
-  refreshLookEndpoints: async () => {},
+  lookWebAt: (port: number) => h.web.get(port) ?? null, refreshLookEndpoints: async () => {},
   setLookScheme: () => {}
 }))
 // The session and its fence are session.test.ts's; here a page is fenced when the stand-in says so.

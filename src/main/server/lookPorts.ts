@@ -33,6 +33,11 @@ export interface LookPort {
   key: string
   /** The thread the server is filed under; null where it is no thread's (a dev run's forward). */
   sessionId: string | null
+  /**
+   * A server's web app (servers/web.ts): the name its page has here and what it speaks. A stranger's page, so no look
+   * runs at it, and the browser keeps it to that name (browser/session.ts `siteRefusal`).
+   */
+  web?: { site: string; scheme: 'http' | 'https' | null }
 }
 
 /** What the fence reads: the endpoints as last read, and a fresh read of them. */
@@ -131,7 +136,7 @@ export function rowHost(port: number, pid: number, listeners: readonly LookListe
 export function lookPortsOf(
   rows: readonly { id: string; identifier: string; sessionId: string; pid?: number | null; removedAt?: number | null }[],
   listeners: readonly LookListener[],
-  forwards: readonly { id: string; macPort: number | null; sessionId: string | null }[],
+  forwards: readonly { id: string; macPort: number | null; sessionId: string | null; web?: LookPort['web'] }[],
   own: readonly (number | null | undefined)[] = [],
   parents: ReadonlyMap<number, number> = new Map()
 ): LookPort[] {
@@ -144,7 +149,7 @@ export function lookPortsOf(
     if (host) out.push({ port, host, key: `row-${row.id}-${row.pid}`, sessionId: row.sessionId })
   }
   for (const forward of forwards) {
-    if (valid(forward.macPort) && !mine.has(forward.macPort)) out.push({ port: forward.macPort, host: '127.0.0.1', key: forwardKey(forward.id, forward.macPort), sessionId: forward.sessionId })
+    if (valid(forward.macPort) && !mine.has(forward.macPort)) out.push({ port: forward.macPort, host: '127.0.0.1', key: forwardKey(forward.id, forward.macPort), sessionId: forward.sessionId, ...(forward.web ? { web: forward.web } : {}) })
   }
   return out
 }

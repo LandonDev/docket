@@ -1,6 +1,6 @@
 import type { Duplex } from 'node:stream'
 import type { ServerWeb } from '@shared/contract-servers'
-import { accessFor } from '@shared/servers/rules'
+import { accessFor, accessOf } from '@shared/servers/rules'
 import type { ServerStream } from '@shared/servers/service'
 import { StreamPair } from '@shared/servers/streamPair'
 import { webClosed, webOpened, webPut } from '@shared/servers/web'
@@ -95,7 +95,9 @@ export class Webs {
       const server = servers.find((s) => s.id === w.serverId)
       return !server || (w.openedBy.who === 'agent' && accessFor(w.openedBy, server, groups) === 'off')
     }
-    const next = webClosed(web, shut)
+    // his own stays open to him, and leaves the thread it was beside
+    const off = (w: ServerWeb): boolean => w.openedBy.who !== 'agent' && !!w.sessionId && servers.some((s) => s.id === w.serverId && accessOf(s, groups) === 'off')
+    const next = webClosed(web.some(off) ? web.map((w) => (off(w) ? { ...w, sessionId: null } : w)) : web, shut)
     if (next !== web) return this.svc.change({ web: next })
     for (const [id, streams] of this.live) {
       if (this.row(id)?.open) continue

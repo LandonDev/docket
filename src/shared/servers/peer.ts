@@ -26,6 +26,8 @@ export const FarArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('call'), call: z.object({ method: z.enum(SERVERS_METHODS as [ServersMethod, ...ServersMethod[]]), params: z.unknown(), by: ServerActorSchema }), up: UpStreamSchema.optional() }),
   /** → null: a copy between a server and a file of that computer. It dials home (`up`) and pipes the file there. `by` is who began the copy */
   z.object({ op: z.literal('file'), ask: FileAskSchema, by: ServerActorSchema, up: UpStreamSchema }),
+  /** → null: one connection of a web app its service reaches. It dials home (`up`) with it */
+  z.object({ op: z.literal('web'), webId: z.string().min(1).max(200), up: UpStreamSchema }),
   /** → null: every act of that computer's own threads that waits for him, whole, and what its threads are listed (`offers`) */
   z.object({ op: z.literal('asks'), offers: ServerOfferSchema.optional(), asks: z.array(z.object({ wait: ServerWaitSchema, line: z.string().max(300) })).max(1000) }),
   /** → null: how such an act ended, one line for the thread */

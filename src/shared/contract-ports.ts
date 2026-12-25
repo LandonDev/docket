@@ -48,6 +48,8 @@ export interface ForwardedPort {
   runId: string | null
   /** Set by the box on a port of another of his computers (lane N4): whose it is. Absent on the host's own. */
   origin?: { environmentId: string; name: string }
+  /** Set on a web app of a server (servers/web.ts), offered to one computer alone: the name its page has there, and what it speaks (null: no web page). */
+  web?: { site: string; scheme: 'http' | 'https' | null }
 }
 
 /** What a Mac bound for one forwarded port. */

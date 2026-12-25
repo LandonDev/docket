@@ -107,7 +107,7 @@ vi.mock('electron', async () => {
   }
   return { session: { fromPartition: () => ({}) }, WebContentsView }
 })
-vi.mock('../../../lookLive', () => ({ lookServersOf: async () => [], lookEndpointOf: () => null, refreshLookEndpoints: async () => {}, setLookScheme: () => {} }))
+vi.mock('../../../lookLive', () => ({ lookServersOf: async () => [], lookEndpointOf: () => null, lookWebAt: () => null, refreshLookEndpoints: async () => {}, setLookScheme: () => {} }))
 vi.mock('../session', async (original) => {
   const real = await original<typeof import('../session')>()
   class Jars {

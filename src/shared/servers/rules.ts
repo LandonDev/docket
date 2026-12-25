@@ -341,7 +341,8 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
   const p = params as { id?: string; terminalId?: string; runId?: string; patch?: ServerPatch }
   const row = p.terminalId ? state.terminals.find((t) => t.id === p.terminalId) : p.runId ? state.runs.find((r) => r.id === p.runId) : null
   if ((p.terminalId || p.runId) && row?.sessionId !== by.sessionId) return refuse('not-found', { what: p.terminalId ? 'such terminal' : 'such command' })
-  if (WEB_ROW.has(method) && state.web.find((w) => w.id === p.id)?.sessionId !== by.sessionId) return refuse('not-found', { what: 'such web app' })
+  // one he opened beside it is still his
+  if (WEB_ROW.has(method) && !state.web.some((w) => w.id === p.id && w.openedBy.who === 'agent' && w.sessionId === by.sessionId)) return refuse('not-found', { what: 'such web app' })
   const serverIds = touched(method, params, state)
   const rows = serverIds.map((id) => state.servers.find((s) => s.id === id)!)
   // one of his own acts, or a server moved into a freer group: a thread asks for it, and he decides

@@ -5,11 +5,11 @@ import type { ServerActor, ServersParams, ServerWeb, ServersState } from '../con
  * opened and closed, what a port is known for, and the address each app has here.
  */
 
-/** The row an open makes, or the one already there for that port: his own list's, or that thread's. */
+/** The row an open makes, or the one already there for that port: his own, wherever he opens it, or that thread's. */
 export function webOpened(rows: readonly ServerWeb[], p: ServersParams<'servers.web.open'>, by: ServerActor, o: { id(): string; now: number; scheme: ServerWeb['scheme'] }): ServerWeb {
   const host = p.host ?? '127.0.0.1'
-  const sessionId = by.who === 'agent' ? by.sessionId : null
-  const was = rows.find((w) => w.serverId === p.serverId && w.host === host && w.port === p.port && w.sessionId === sessionId)
+  const its = (w: ServerWeb): boolean => (by.who === 'agent' ? w.openedBy.who === 'agent' && w.sessionId === by.sessionId : w.openedBy.who !== 'agent')
+  const was = rows.find((w) => w.serverId === p.serverId && w.host === host && w.port === p.port && its(w))
   const on = [...new Set([...(was?.open ? was.on : []), ...(p.on ? [p.on] : [])])].slice(-20)
   return {
     id: was?.id ?? o.id(),
@@ -23,7 +23,8 @@ export function webOpened(rows: readonly ServerWeb[], p: ServersParams<'servers.
     on,
     at: [],
     error: null,
-    sessionId,
+    // his: the thread he has it beside, whose pages alone may show it (browser/session.ts)
+    sessionId: by.who === 'agent' ? by.sessionId : (p.sessionId ?? was?.sessionId ?? null),
     openedBy: by,
     openedAt: o.now
   }

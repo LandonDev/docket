@@ -1,4 +1,4 @@
-import type { Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { PORT_CHUNK_BYTES, PORT_HIGH_WATER, PORT_LOW_WATER, PORT_WINDOW_FRAMES } from '@shared/contract-ports'
 
 /**
@@ -45,7 +45,7 @@ export class LinkStream {
 
   constructor(
     readonly id: string,
-    private readonly socket: Socket,
+    private readonly socket: Duplex,
     private readonly link: StreamLink,
     private readonly onDone: (id: string) => void = () => {}
   ) {}

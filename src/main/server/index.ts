@@ -230,6 +230,7 @@ import type { KeyKind, PublishViewer } from '@shared/video/watchRule'
 import { VideoSockets, refuseVideoUpgrade } from './video/sockets'
 import { serversDoctor } from './servers/doctor'
 import { ServersHost, handleServers } from './servers/host'
+import type { WebDoors } from './servers/web'
 import { servePeerCall } from './remote/peerCalls'
 import { judgeFile, serversBarred } from './servers/threads'
 import type { ServiceRuntime } from './servers/link'
@@ -2506,6 +2507,7 @@ export async function startServer(
     })),
     ...devPortOffers.current()
   ]
+  let serverWebs: WebDoors | null = null
   const portHost = new PortForwardHost({
     environmentId,
     offers: portOffers,
@@ -2514,7 +2516,9 @@ export async function startServer(
     buffered: (id) => peerCalls.buffered(id),
     hostName: (id) => peerCalls.nameOf(id) ?? listEnvironments(store).find((e) => e.id === id)?.name ?? null,
     // Who sees which port: the kinds the box holds (lane N4, computerKind.ts `ports`).
-    kindOf: (id) => kindOfRef?.(id) ?? null
+    kindOf: (id) => kindOfRef?.(id) ?? null,
+    // The web apps of his servers, each for the one computer it was opened on (servers/web.ts).
+    only: { offers: (id) => serverWebs?.offersFor(id) ?? [], dial: (id) => (serverWebs ? serverWebs.dialForward(id) : Promise.reject(new Error('Servers is not up'))) }
   })
   // One of his own computers' side of lane N4 (remote/portSource.ts), made once the box's link is known below.
   let portSource: PortSource | null = null
@@ -2686,7 +2690,7 @@ export async function startServer(
   setLookPorts(
     lookPortsSource({
       rows: () => resources.listAll({ kind: 'port', environmentId }),
-      forwards: () => macPorts.held(),
+      forwards: () => [...macPorts.held(), ...(serverWebs?.held() ?? [])],
       own: () => [ownPort, remote?.port, (runningGateway() as { port?: number } | null)?.port],
       scan: () => listenerScanner.get(1_000)
     })
@@ -3615,6 +3619,12 @@ export async function startServer(
       }
     },
     streams: serverStreams,
+    ports: {
+      refresh: () => portHost.refresh(),
+      seat: (env, id) => portHost.forwardsOf(id).find((f) => f.environmentId === env) ?? null,
+      takes: (env) => peerCalls.registeredIds(PORTS_OFFER).includes(env),
+      onSeat: (fn) => void portHost.onBound((ids) => ids.some((id) => id.startsWith('web:')) && fn())
+    },
     judgeFile: (real, by) =>
       judgeFile(
         {
@@ -3635,6 +3645,7 @@ export async function startServer(
         by
       )
   })
+  serverWebs = serversHost.webs
   setServerTools({ host: serversHost, env: environmentId })
   peerCalls.onRegister((id) => serversHost.farUp(id))
   peerCalls.onDrop((id) => serversHost.farDown(id))

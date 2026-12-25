@@ -6,7 +6,7 @@ import { WebContentsView, type BrowserWindow, type DownloadItem, type Rectangle,
 import { parseTarget, type BrowserTarget } from '@shared/browserAddress'
 import { diffObservation, MORE_BELOW } from '@shared/computer/diff'
 import { BROWSER_VIEW, type BrowserNotice, type BrowserPage, type BrowserPageDriver } from '@shared/browserPane'
-import { lookEndpointOf, lookServersOf, refreshLookEndpoints, setLookScheme, type LookScheme } from '../../../lookLive'
+import { lookEndpointOf, lookServersOf, lookWebAt, refreshLookEndpoints, setLookScheme, type LookScheme } from '../../../lookLive'
 import { IndexBook } from '../box/ax'
 import { BrowserControlInterrupted, SessionControl } from '../control'
 import { classOfAddress, isLocalName, navigationRefusal } from '../fence'
@@ -15,7 +15,7 @@ import { consoleText, LOG_KINDS, PageLog, type LogKind } from '../logs'
 import { capSecrets, maskValues } from '../mask'
 import { agentPressRefusal, leaveKey, windowKey } from '../ownKeys'
 import { PageBook, type PageDownload, type PageEntry, type PageFailure } from '../pageBook'
-import { jarPartition, Jars, pagePreferences, type PageOwner } from '../session'
+import { jarPartition, Jars, pagePreferences, siteRefusal, type PageOwner } from '../session'
 import { runStep, type ActPage, type Step } from '../reader/act'
 import { jobPageRefusal } from '../closedHosts'
 import { asAction, heldStep, movesAbout, PAGE_HOLD, pageScreen, pressedStep, readStep, type JobCaller } from './held'
@@ -245,6 +245,7 @@ function folderUse(dir: string): { files: number; bytes: number } {
   return { files, bytes }
 }
 
+const siteAt = (port: number): string | null => lookWebAt(port)?.site ?? null
 /** The dev server port an address is on, when it names this computer; null on the web. */
 function portOfUrl(url: string): number | null {
   try {
@@ -315,6 +316,7 @@ export class DesktopBrowser extends EventEmitter {
     this.facts = { ...NO_FACTS, ...facts }
     this.jars = new Jars({
       server: (threadId, port) => lookEndpointOf(threadId, port),
+      site: siteAt,
       own: (url) => this.facts.own(url),
       download: (owner, item, cancel) => this.download(owner, item, cancel),
       request: (owner, line) => this.live.get(owner.pageId)?.log.request(line),
@@ -375,13 +377,21 @@ export class DesktopBrowser extends EventEmitter {
    */
   private async source(threadId: string, target: BrowserTarget): Promise<{ url: string; src: string; port: number | null } | string> {
     if (target.kind === 'web') {
-      const why = navigationRefusal(target.url, this.fenceOf(threadId))
-      return why ? BROWSER_WORDS.refusedAddress(why) : { url: target.url, src: target.url, port: null }
+      const port = portOfUrl(target.url)
+      if (port !== null) await refreshLookEndpoints()
+      const why = navigationRefusal(target.url, this.fenceOf(threadId)) ?? siteRefusal(target.url, null, siteAt)
+      return why ? BROWSER_WORDS.refusedAddress(why) : { url: target.url, src: target.url, port }
     }
     await refreshLookEndpoints()
     const host = lookEndpointOf(threadId, target.port)
     if (!host) return BROWSER_WORDS.noSuchServer(target.port)
     const path = pathOf(target.path)
+    // a server's web app loads by the name that is its own here (session.ts `siteRefusal`)
+    const web = lookWebAt(target.port)
+    if (web) {
+      const url = `${web.scheme ?? 'http'}://${web.site}:${target.port}${path}`
+      return { url, src: url, port: target.port }
+    }
     return { url: `http://localhost:${target.port}${path}`, src: `http://${host}:${target.port}${path}`, port: target.port }
   }
 

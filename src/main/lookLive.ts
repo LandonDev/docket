@@ -271,7 +271,7 @@ export function freshPartition(grant: LookGrant): string {
   return p
 }
 
-const store = new LookTicketStore({ ports: lookPorts, devRenderer: process.env['ELECTRON_RENDERER_URL'], partition: freshPartition })
+const store = new LookTicketStore({ ports: () => lookPorts().filter((p) => !p.web), devRenderer: process.env['ELECTRON_RENDERER_URL'], partition: freshPartition })
 /** Each look session made ready, by its partition, with the grant it is held to. */
 const sessions = new Map<string, { ses: Session; grant: LookGrant; ready: Promise<void> }>()
 const grantOf = new WeakMap<Session, LookGrant>()
@@ -585,9 +585,14 @@ export async function lookServersOf(sessionId: string): Promise<number[]> {
  * app's own ports or the dev renderer's.
  */
 export function lookEndpointOf(sessionId: string, port: number): LookHost | null {
+  const web = lookPorts().find((p) => p.web && p.port === port)
+  if (web) return web.sessionId === sessionId ? web.host : null
   const grant = store.grantFor(`http://localhost:${port}/`, sessionId)
   return typeof grant === 'string' ? null : grant.host
 }
+
+/** The server's web app at a port of this computer, whichever thread it is beside; null for a dev server and for nothing. */
+export const lookWebAt = (port: number): NonNullable<LookPort['web']> | null => lookPorts().find((p) => p.web && p.port === port)?.web ?? null
 
 /** The endpoints read anew, the host's listeners with them: a browser page's grants follow the listeners that vouch for them. */
 export const refreshLookEndpoints = (): Promise<void> => refreshLookPorts({ listeners: true }).catch(() => undefined)

@@ -26,6 +26,8 @@ class FakeSession extends EventEmitter {
   setSpellCheckerEnabled = (on: boolean): void => void (this.spell = on)
   setPermissionRequestHandler = (fn: FakeSession['request']): void => void (this.request = fn)
   setPermissionCheckHandler = (fn: FakeSession['check']): void => void (this.check = fn)
+  verify: ((asked: { hostname: string }, done: (code: number) => void) => void) | null = null
+  setCertificateVerifyProc = (fn: FakeSession['verify']): void => void (this.verify = fn)
   setDevicePermissionHandler = (fn: FakeSession['device']): void => void (this.device = fn)
   setProxy = async (p: FakeSession['proxy']): Promise<void> => void (this.proxy = p)
   forceReloadProxyConfig = async (): Promise<void> => {}
@@ -75,6 +77,8 @@ class FakeContents extends EventEmitter {
   setWebRTCIPHandlingPolicy = (p: string): void => void (this.policy = p)
   setAudioMuted = (m: boolean): void => void (this.muted = m)
   setWindowOpenHandler = (fn: FakeContents['opener']): void => void (this.opener = fn)
+  url = ''
+  getURL = (): string => this.url
   isDestroyed = (): boolean => this.closed
   close = (): void => {
     if (this.closed) return
@@ -94,6 +98,7 @@ const deps = () => {
       // thread t1 runs a dev server on 127.0.0.1:5173; no other thread has one
       // thread t1 runs a dev server on 127.0.0.1:5173; t2 one on the same port at [::1]
       server: (threadId, port) => (port !== 5173 ? null : threadId === 't1' ? '127.0.0.1' : threadId === 't2' ? '[::1]' : null),
+      site: () => null,
       own: (url) => new URL(url).hostname === 'docket.example',
       download: (owner) => void seen.downloads.push(owner.pageId),
       request: () => {},
@@ -326,4 +331,73 @@ describe("a page's session", () => {
     expect(ses.proxy!.proxyRules).toBe('socks5://127.0.0.1:4401')
   })
 
+  describe("a server's web app", () => {
+    // thread t1 has two servers' web apps and a dev server; Docket's own local server is on 8787
+    const A = 'web-1-aaa.localhost'
+    const B = 'db-1-bbb.localhost'
+    const site = (port: number): string | null => ({ 3000: A, 3001: A, 9000: B })[port] ?? null
+    const open = async () => {
+      const jars = new Jars({ server: (t, port) => (t === 't1' && [3000, 3001, 9000, 5173].includes(port) ? '127.0.0.1' : null), site, own: () => false, download: () => {}, request: () => {}, refused: () => {} })
+      const partition = jarPartition('code:link-1')
+      const ses = (await jars.jar(partition)).ses as unknown as FakeSession
+      const wc = new FakeContents(ses)
+      const x = hooks()
+      jars.adopt(partition, wc as never, { threadId: 't1', pageId: 'p1', ownerDrives: () => false }, wire(x))
+      wc.url = `http://${A}:3000/`
+      const from = (url: string, origin = `http://${A}:3000`, resourceType = 'xhr'): boolean => asked(ses, url, wc.id, { resourceType, frame: { origin } })
+      return { ses, wc, x, from }
+    }
+
+    it('loads by the name that is its own, so no cookie of one server reaches another', async () => {
+      const { ses, wc } = await open()
+      const route = h.proxies.at(-1)!.rule.route
+      expect(asked(ses, `http://${A}:3000/`, wc.id)).toBe(true)
+      expect(route(A, 3000, [])).toEqual(['127.0.0.1'])
+      // cookies go by name: under a name two servers share, or another's own, it does not load at all
+      for (const url of ['http://localhost:3000/', 'http://127.0.0.1:3000/', `http://${B}:3000/`, `http://${A}:9000/`, `http://${A}:5173/`]) expect(asked(ses, url, wc.id), url).toBe(false)
+    })
+
+    it('asks for what is on its own server and for the web, never for another server, a dev server or Docket', async () => {
+      const { from, wc } = await open()
+      expect(from(`http://${A}:3000/api`)).toBe(true)
+      expect(from(`ws://${A}:3000/live`, undefined, 'webSocket')).toBe(true)
+      expect(from(`http://${A}:3001/api`)).toBe(true)
+      expect(from('https://fonts.example/a.css')).toBe(true)
+      for (const url of [`http://${B}:9000/`, 'http://127.0.0.1:9000/', 'http://localhost:5173/', 'http://127.0.0.1:5173/', 'http://127.0.0.1:8787/', 'tempcode-app://app/index.html', 'http://192.168.1.4/']) {
+        expect(from(url), url).toBe(false)
+        expect(from(url, undefined, 'subFrame'), url).toBe(false)
+        expect(from(url.replace('http', 'ws'), undefined, 'webSocket'), url).toBe(false)
+        expect(stopped(wc, 'will-navigate', url), url).toBe(true)
+      }
+      expect(stopped(wc, 'will-navigate', `http://${A}:3000/next`)).toBe(false)
+    })
+
+    it('cannot get there by a redirect or a window of its own either', async () => {
+      const { ses, wc, x } = await open()
+      const load = (url: string, id: number): boolean => {
+        let cancel = false
+        ses.before!({ url, id, webContentsId: wc.id, resourceType: 'mainFrame' } as never, (r) => void (cancel = r.cancel))
+        return !cancel
+      }
+      expect(load(`http://${A}:3000/`, 7)).toBe(true)
+      // the same request again is where it was sent on to
+      expect(load(`http://${B}:9000/delete`, 7)).toBe(false)
+      expect(load(`http://${A}:3000/`, 8)).toBe(true)
+      expect(load(`http://${B}:9000/`, 9)).toBe(true) // the address he typed
+      wc.opener!({ url: `http://${B}:9000/` })
+      expect(x).toMatchObject({ popups: [], refused: [`http://${B}:9000/`] })
+      wc.opener!({ url: `http://${A}:3000/more` })
+      expect(x.popups).toEqual([`http://${A}:3000/more`])
+    })
+
+    it('takes a certificate no authority signed for such a name alone', async () => {
+      const { ses } = await open()
+      const said = (hostname: string): number => {
+        let code = 1
+        ses.verify!({ hostname }, (c) => void (code = c))
+        return code
+      }
+      expect([said(A), said('bank.example'), said('localhost')]).toEqual([0, -3, -3])
+    })
+  })
 })
