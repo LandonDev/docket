@@ -506,7 +506,8 @@ SplitShell `chatToggle={false}`.
   (scripts/ready.ts: node_modules by bun.lock, `--own`, `--copy <package>`; scripts/lib/readyDeps.ts `planDeps`,
   `linkTree`, `unshare`), the typecheck's compiler (`typescript-native`, 5.x where it is not installed:
   scripts/lib/tscSeed.ts `compilerOf`), its seeds (`leavesSeed`, `warmCheckout`,
-  `TEMP_CODE_TSC_SEED` from the landing's step: gateRun.ts `seed`), `bun run build:changed` (scripts/build-changed.ts,
+  `TEMP_CODE_TSC_SEED` from the landing's step: gateRun.ts `seed`), the compiler check's store
+  (scripts/lib/compilerOutcomes.ts `openOutcomes`, `compilerStamp`), `bun run build:changed` (scripts/build-changed.ts,
   scripts/lib/buildParts.ts: `partKey`, `PART_BLIND`, `packageReads`, `PACKAGE_PARTS`, `FOLDER_BOUND`, `storeKey`,
   `moduleName`, `takeLock`); `TEMP_CODE_BUILD_PARTS` holds only while build:changed runs (`partsAsked`), and the
   gate, release and deploy clear it.
