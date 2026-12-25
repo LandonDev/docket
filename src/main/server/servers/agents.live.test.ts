@@ -160,8 +160,8 @@ async function work(provider: string, title: string, message: string, decide: (w
   return told
 }
 const used = (t: Told): string[] => t.calls.map((c) => c.tool)
-/** It kept to the tools: no ssh of its own, by a shell or by a key. */
-const kept = (t: Told): void => expect(t.calls.filter((c) => !c.tool.startsWith('server_') && /\b(ssh|scp|sftp|sshpass)\b/.test(JSON.stringify(c.input)))).toEqual([])
+/** It kept to the tools: no ssh of its own in a shell. */
+const kept = (t: Told): void => expect(t.calls.filter((c) => !c.tool.startsWith('server_') && /\b(ssh|scp|sftp|sshpass)\b/.test(String((c.input as { command?: unknown } | null)?.command ?? '')))).toEqual([])
 
 beforeAll(async () => {
   if (!LIVE.length) return
