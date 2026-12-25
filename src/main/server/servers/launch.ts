@@ -9,7 +9,9 @@ import type { ServicePlace } from './place'
 /** What the service is given of this process's environment: never a token or a Docket variable of its host's. */
 const PASSED = [
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR', 'SSH_AUTH_SOCK', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
-  'SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles'
+  'SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles',
+  // a proof's made-up ssh home (openssh/config.ts): without it the service would read his
+  'DOCKET_SSH_HOME', 'DOCKET_SSH_AGENT', 'DOCKET_SSH_PROGRAM'
 ]
 export function serviceEnv(env: NodeJS.ProcessEnv, place: ServicePlace, code?: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}

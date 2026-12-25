@@ -12,11 +12,12 @@ import {
   type ServersRequest,
   type ServersServiceState,
   type ServersState,
+  type ImportList,
   type ServerTerminal,
   type ServerWeb,
   type StreamOpenAnswer
 } from '@shared/contract-servers'
-import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type ServerOffer, type UpStream } from '@shared/servers/peer'
+import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type FarKeys, type ServerOffer, type UpStream } from '@shared/servers/peer'
 import { accessFor, accessOf, needsHisPress } from '@shared/servers/rules'
 import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import { applyServers } from '@shared/servers/state'
@@ -30,6 +31,8 @@ import { askLine, endedLine, handedLine, outcomeLine, ServerAsks, type Ask } fro
 import { copyOf, pipeFile, realFile, type FileAsk, type FileBy } from './files'
 import { agentView, joinList, joinLists, LISTS, placesHere, rowsFor, whereOf, type FarView, type Lists, type ListName } from './join'
 import { ServiceLink, type ServiceRuntime } from './link'
+import { importHosts, withHave } from './importing'
+import { readOwnKeys, readSshConfig } from './sshConfig'
 import { joinStreams, type ServerStreams } from './streams'
 import { WebDoors, type WebPorts } from './web'
 
@@ -418,6 +421,10 @@ export class ServersHost {
     if (method === 'servers.state') return this.watch(params as ServersParams<'servers.state'>, caller)
     if (this.deps.home()) throw new ServersError('not-set-up', {}, this.service().why!)
     if (method === 'servers.terminal.attach') return this.attach(params as ServersParams<'servers.terminal.attach'>, by, caller)
+    if (method === 'servers.import.read' || method === 'servers.import.take') {
+      await this.link.need()
+      return this.importing(method, params as ServersParams<'servers.import.take'>, by)
+    }
     const had = method === 'servers.terminal.drive' ? this.driverOf((params as ServersParams<'servers.terminal.drive'>).terminalId) : null
     const answer = await this.route(method, params as never, by, caller.wide?.() ?? false)
     if ('waits' in answer) throw new ServersError('failed', { detail: 'his own act waits for him' })
@@ -593,6 +600,54 @@ export class ServersHost {
     if (method === 'servers.record' && p.env === this.deps.env) return { ...p, env: null } as ServersParams<M>
     if (method === 'servers.save' && p.patch?.reachFrom === this.deps.env) return { ...p, patch: { ...p.patch, reachFrom: null } } as ServersParams<M>
     return params
+  }
+
+  // ── his own ssh config ──────────────────────────────────────────────────
+
+  /** The hosts of a computer's own ssh config (sshConfig.ts), and those he picked as servers reached from it (importing.ts). */
+  private async importing(method: 'servers.import.read' | 'servers.import.take', p: ServersParams<'servers.import.take'>, by: ServerActor): Promise<unknown> {
+    const env = p.env === this.deps.env ? null : p.env
+    const there = <T>(args: FarArgs): Promise<T> =>
+      this.askFar(env!, args, FAR_CALL_MS).catch((err: unknown) => {
+        // an older Docket there does not know the question
+        throw asServersError(err).code === 'bad-request' ? new ServersError('refused', {}, `Update Docket on ${this.nameOf(env!)} first.`) : err
+      }) as Promise<T>
+    const list = env === null ? await this.sshConfig() : await there<ImportList>({ op: 'sshConfig', by })
+    const servers = (): ServersState['servers'] => this.link.now()?.state().servers ?? []
+    const read = withHave(list, env, servers())
+    if (method === 'servers.import.read') return read
+    return importHosts(read, p.hosts, {
+      env,
+      keys: p.withKeys ? (files) => (env === null ? this.sshKeys(files, by) : there<FarKeys>({ op: 'sshKeys', files, by })) : null,
+      save: async (patch) => {
+        const a = await this.ask('servers.save', { patch }, by)
+        if (!('done' in a)) throw new ServersError('failed')
+        return a.done
+      },
+      // a computer it is reached from holds the row before it is told whom to trust there
+      sent: () => (env === null ? Promise.resolve() : this.sendRows(env)),
+      trust: async (serverId, known) => void (await this.route('servers.hostKey.accept', { serverId, ...known }, by, false)),
+      servers
+    })
+  }
+  private sshConfig(): Promise<ImportList> {
+    // the box's service is a user of its own, whom his keys do not serve
+    return readSshConfig(this.deps.runtime?.place.by !== 'unit')
+  }
+  /** Copies keys the config names into the service of this computer; one it holds already is that one. */
+  private async sshKeys(files: string[], by: ServerActor): Promise<FarKeys> {
+    const c = await this.link.need()
+    const out: FarKeys = []
+    for (const { file, text, fingerprint, words } of await readOwnKeys(files)) {
+      const held = c.state().keys.find((k) => fingerprint && k.fingerprint === fingerprint)
+      if (held || !text) out.push({ file, keyId: held?.id ?? null, words })
+      else
+        await this.ask('servers.keys.import', { name: file.split(/[/\\]/).at(-1)!.slice(0, 80), privateKey: text }, by).then(
+          (a) => out.push({ file, keyId: 'done' in a ? a.done.id : null, words: null }),
+          (err: unknown) => out.push({ file, keyId: null, words: asServersError(err).words })
+        )
+    }
+    return out
   }
 
   // ── an act that waits, and how it ended ─────────────────────────────────
@@ -820,6 +875,11 @@ export class ServersHost {
       }
       case 'state':
         return (await this.link.need()).state()
+      case 'sshConfig':
+      case 'sshKeys':
+        // his press at home, and no thread's: a thread's own call never becomes one of these
+        if (args.by.who !== 'owner') throw new ServersError('his-press')
+        return args.op === 'sshConfig' ? this.sshConfig() : this.sshKeys(args.files, args.by)
       case 'call': {
         const { method, params: p, by } = args.call
         const asked = requestOf(method, p)

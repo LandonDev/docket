@@ -31,9 +31,15 @@ export const FarArgsSchema = z.discriminatedUnion('op', [
   /** → null: every act of that computer's own threads that waits for him, whole, and what its threads are listed (`offers`) */
   z.object({ op: z.literal('asks'), offers: ServerOfferSchema.optional(), asks: z.array(z.object({ wait: ServerWaitSchema, line: z.string().max(300) })).max(1000) }),
   /** → null: how such an act ended, one line for the thread */
-  z.object({ op: z.literal('tell'), sessionId: envId, line: z.string().max(1000) })
+  z.object({ op: z.literal('tell'), sessionId: envId, line: z.string().max(1000) }),
+  /** → ImportList: that computer's own ssh config, on his press at home */
+  z.object({ op: z.literal('sshConfig'), by: ServerActorSchema }),
+  /** → FarKeys: keys its ssh config names, copied into its own service. No byte of one comes home */
+  z.object({ op: z.literal('sshKeys'), files: z.array(z.string().min(1).max(4096)).min(1).max(500), by: ServerActorSchema })
 ])
 export type FarArgs = z.infer<typeof FarArgsSchema>
+/** Each file, and the key of the service it is now; else why not. */
+export type FarKeys = { file: string; keyId: string | null; words: string | null }[]
 /** `servers.far`'s params: the asking host and what it asks. */
 export const FarParamsSchema = z.object({ from: envId, args: FarArgsSchema })
 export type FarParams = z.infer<typeof FarParamsSchema>

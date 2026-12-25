@@ -157,7 +157,7 @@ export function sshProgram(o: { securityKey?: boolean; platform?: NodeJS.Platfor
 }
 
 /** The names ssh tries where a config names no key. */
-const DEFAULT_KEYS = ['id_rsa', 'id_ecdsa', 'id_ecdsa_sk', 'id_ed25519', 'id_ed25519_sk']
+const DEFAULT_KEYS = ['id_rsa', 'id_ecdsa', 'id_ecdsa_sk', 'id_ed25519', 'id_ed25519_sk', 'id_mldsa44_ed25519']
 
 /**
  * The arguments that make `ssh` read this home's config. None for the real one: ssh finds it, and the system's beside
@@ -221,7 +221,7 @@ export function resolveHost(host: string, home: SshHome, dir: string, args: read
   )
 }
 /** The last thing ssh said that is no debug line. */
-export const lastWords = (stderr: string): string => stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^debug\d:|^OpenSSH_|^Authenticated to |^Warning: /.test(l)).at(-1) ?? ''
+export const lastWords = (stderr: string): string => stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^debug\d:|^OpenSSH_|^Authenticated to |^Warning: |terminating, \d+ bad/.test(l)).at(-1) ?? ''
 
 export interface OwnKeys {
   /** the key files that are there, `~` as the config has it */
