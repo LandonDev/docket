@@ -52,9 +52,8 @@ export function Body({ env, call, onServer }: ServersPartProps) {
     return () => {
       gone = true;
     };
-    // read once a computer and once a press of Retry
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, turn]);
+    // once a computer, and once a press of Retry
+  }, [call, from, turn]);
 
   const now = read?.from === from ? read : null;
   const list = now?.list ?? null;

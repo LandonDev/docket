@@ -33,7 +33,7 @@ describe('the fake service', () => {
     expect((await ask('servers.test', { id: server.id })).ok).toBe(true)
     const waiting = fake.state().live.map((l) => (l.serverId === server.id ? { ...l, state: 'connecting' as const, asks: { id: 'ask_1', kind: 'touch' as const, what: 'id_ed25519_sk', until: 9e12 } } : l))
     fake['put']({ live: waiting })
-    await ask('servers.signIn.answer', { serverId: server.id, ask: 'ask_1', answer: null })
+    await ask('servers.signIn.answer', { serverId: server.id, ask: 'ask_1', secret: null })
     expect(fake.state().live.find((l) => l.serverId === server.id)).toMatchObject({ state: 'failed', error: { code: 'not-answered' } })
     await ask('servers.access.set', { of: { at: 'server', id: server.id }, access: 'free' })
     const key = await ask('servers.keys.make', { name: 'k' })

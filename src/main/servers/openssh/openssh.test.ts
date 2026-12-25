@@ -239,8 +239,8 @@ describe.skipIf(!hasSshd)('a sign-in that needs him', () => {
     const test = r.call('servers.test', { id: web.id })
     const ask = await asked()
     expect(ask).toMatchObject({ kind: 'passphrase', what: 'id_ed25519', until: expect.any(Number) })
-    await expect(r.call('servers.signIn.answer', { serverId: web.id, ask: 'another', answer: 'x' })).rejects.toThrow(/^servers\/not-found/)
-    await r.call('servers.signIn.answer', { serverId: web.id, ask: ask.id, answer: 'open sesame' })
+    await expect(r.call('servers.signIn.answer', { serverId: web.id, ask: 'another', secret: 'x' })).rejects.toThrow(/^servers\/not-found/)
+    await r.call('servers.signIn.answer', { serverId: web.id, ask: ask.id, secret: 'open sesame' })
     expect(await test).toMatchObject({ ok: true })
     expect(live(r, web.id)?.asks).toBeUndefined()
     await walk(await connect(r, web.id), s)
@@ -253,7 +253,7 @@ describe.skipIf(!hasSshd)('a sign-in that needs him', () => {
   it('ends when he says no, and when he does not answer', async () => {
     const { r, web, asked } = await locked({ limits: { askMs: 300 } })
     const test = r.call('servers.test', { id: web.id })
-    await r.call('servers.signIn.answer', { serverId: web.id, ask: (await asked()).id, answer: null })
+    await r.call('servers.signIn.answer', { serverId: web.id, ask: (await asked()).id, secret: null })
     expect(await test).toMatchObject({ ok: false, error: { code: 'not-answered', words: 'The passphrase for web was not given.' } })
     expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: false, error: { code: 'not-answered' } })
     expect(live(r, web.id)).toMatchObject({ state: 'failed' })
@@ -302,7 +302,7 @@ describe.skipIf(!hasSshd || !SK)('a security key, in software', () => {
     const test = r.call('servers.test', { id: web.id })
     // ssh offers the key without one first, in case it reads a finger by itself
     const pin = await until(() => [live(r, web.id)?.asks].find((a) => a?.kind === 'pin'))
-    await r.call('servers.signIn.answer', { serverId: web.id, ask: pin.id, answer: '1234' })
+    await r.call('servers.signIn.answer', { serverId: web.id, ask: pin.id, secret: '1234' })
     expect(await test).toMatchObject({ ok: true })
   })
 })

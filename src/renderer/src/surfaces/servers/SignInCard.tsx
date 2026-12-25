@@ -37,7 +37,7 @@ function SignInCard({ live, env, state, call }: At & { live: Asking }) {
     if (busy) return;
     setBusy(true);
     setError(null);
-    call("servers.signIn.answer", { serverId: live.serverId, ask: id, answer: said }).catch((err: unknown) => {
+    call("servers.signIn.answer", { serverId: live.serverId, ask: id, secret: said }).catch((err: unknown) => {
       // answered in another window, or its time was up: the push that takes the card away is on its way
       if (codeOf(err) === "not-found") return;
       setBusy(false);

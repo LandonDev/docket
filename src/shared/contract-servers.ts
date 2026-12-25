@@ -548,7 +548,7 @@ export const ServersRequestSchemas = [
   /** → ServerHostKey: `fingerprint` is the one he saw, so another change in between is refused. His press */
   request('servers.hostKey.accept', z.object({ serverId: id, fingerprint: z.string().min(1).max(100), /** of a server that has shown none yet: the key his own known hosts name, kept before the first sign-in */ type: z.string().min(1).max(60).optional() })),
   /** → null: what a sign-in asked him for (`ServerLive.asks`); null is no. His press */
-  request('servers.signIn.answer', z.object({ serverId: id, ask: id, answer: z.string().max(1000).nullable() })),
+  request('servers.signIn.answer', z.object({ serverId: id, ask: id, secret: z.string().max(1000).nullable() })),
   /**
    * → null: a password he typed for a server, or the passphrase of a key. `keep: false`: used for the next sign-in and
    * dropped. null clears it. His press. Nothing logs, records or answers these params (`SERVERS_SECRET_METHODS`).

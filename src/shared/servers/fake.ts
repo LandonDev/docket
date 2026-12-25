@@ -926,11 +926,11 @@ export class FakeServers implements ServersService {
         { port: 9090, host: '127.0.0.1', name: 'Prometheus', page: true }
       ] }
     },
-    'servers.signIn.answer': ({ serverId, ask, answer }) => {
+    'servers.signIn.answer': ({ serverId, ask, secret }) => {
       const row = this.rows.live.find((l) => l.serverId === serverId)
       if (row?.asks?.id !== ask) throw new ServersError('not-found', { what: 'such question' })
       const { asks: _asks, ...rest } = row
-      const said = answer === null ? new ServersError('not-answered', { on: this.rows.servers.find((s) => s.id === serverId)?.name }) : null
+      const said = secret === null ? new ServersError('not-answered', { on: this.rows.servers.find((s) => s.id === serverId)?.name }) : null
       this.put({ live: this.rows.live.map((l) => (l === row ? { ...rest, state: said ? 'failed' : 'ready', error: said && { code: said.code, words: said.words } } : l)) })
       return null
     },

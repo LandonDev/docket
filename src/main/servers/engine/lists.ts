@@ -208,8 +208,8 @@ export const listHandlers: PartHandlers = {
     return next
   },
 
-  'servers.signIn.answer': ({ serverId, ask, answer }, _call, svc) => {
-    insideOf(svc).connections.answer(serverId, ask, answer)
+  'servers.signIn.answer': ({ serverId, ask, secret }, _call, svc) => {
+    insideOf(svc).connections.answer(serverId, ask, secret)
     return null
   },
 

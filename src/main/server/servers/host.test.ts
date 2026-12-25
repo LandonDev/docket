@@ -524,8 +524,8 @@ describe('a sign-in that waits for him', () => {
     expect([box.raised, mac.raised]).toEqual([[`t1: Touch your security key to sign in to ${name}`], [`m1: Touch your security key to sign in to ${name}`]])
     expect([box.host.waitsFor('t1'), mac.host.waitsFor('m1'), box.host.waitsFor('t2')]).toEqual([true, true, false])
     // no thread answers it for him
-    await expect(box.host.agent('t1', 'servers.signIn.answer', { serverId: 'server_c', ask: 'ask_1', answer: '' })).rejects.toMatchObject({ code: 'his-press' })
-    await me(box, 'servers.signIn.answer', { serverId: 'server_c', ask: 'ask_1', answer: '' })
+    await expect(box.host.agent('t1', 'servers.signIn.answer', { serverId: 'server_c', ask: 'ask_1', secret: '' })).rejects.toMatchObject({ code: 'his-press' })
+    await me(box, 'servers.signIn.answer', { serverId: 'server_c', ask: 'ask_1', secret: '' })
     await until(() => !box.host.waitsFor('t1') && !mac.host.waitsFor('m1'))
   })
 
@@ -533,7 +533,7 @@ describe('a sign-in that waits for him', () => {
     const id = await onMac('free')
     mac.fake['put']({ live: [{ serverId: id, state: 'connecting', error: null, latencyMs: null, since: 1, asks: { id: 'ask_9', kind: 'touch', what: '', until: 9e12 } }] })
     await until(() => box.host.state().live.find((l) => l.serverId === id)?.asks)
-    await me(box, 'servers.signIn.answer', { serverId: id, ask: 'ask_9', answer: null })
+    await me(box, 'servers.signIn.answer', { serverId: id, ask: 'ask_9', secret: null })
     await until(() => box.host.state().live.find((l) => l.serverId === id)?.error?.code === 'not-answered')
   })
 })
