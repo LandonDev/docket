@@ -248,6 +248,7 @@ export const webApi: Api = {
     // A browser tab cannot tell whether its person is there: always present.
     attention: () => Promise.resolve(true),
     onAttention: () => noop,
+    onWake: () => noop,
   },
   // The menu bar item is the desktop app's (src/main/tray.ts).
   tray: { get: () => Promise.resolve({ supported: false, on: false }), set: () => needsDesktop("The menu bar item"), onOpen: () => noop, onOpenFile: () => noop },

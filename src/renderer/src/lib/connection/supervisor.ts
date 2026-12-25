@@ -88,7 +88,29 @@ export const ROUTE_GIVE_UP_MS = 2_500;
 /** A spare ticket dial on the sole/last route gets longer before giving up so a busy box does not waste a valid spare. */
 export const SPARE_GIVE_UP_MS = 5_000;
 
-export type ProbeTrigger = "foreground" | "online" | "offline" | "retry" | "carrier";
+/** After a wake or a return to the window (registry.ts RETURN_MS), a link with nothing in for this long gets a second socket beside it: a
+ *  machine back from sleep holds sockets that are gone and still read open, and waited PROBE_TIMEOUT_MS for each. */
+export const BESIDE_AFTER_MS = 1_000;
+/** Each further link waits this much longer, so many computers never dial in one tick. */
+export const BESIDE_STEP_MS = 150;
+/** The silence is counted in slices this long; one that ends later than BESIDE_LATE_MS says the window itself was
+ *  held up (or asleep), when nobody could have heard a frame, and counts for nothing. */
+export const BESIDE_SLICE_MS = 250;
+export const BESIDE_LATE_MS = 150;
+/** A second dial that never reached the host (no network yet after the wake) is tried again after this. */
+export const BESIDE_RETRY_MS = 2_000;
+/** Short of a new wake, a link that dialled beside gets no other second dial for this long. */
+export const BESIDE_AGAIN_MS = 30_000;
+
+/** `foreground`: the window came forward after a moment; `return`: after RETURN_MS or more in the back or hidden. */
+export type ProbeTrigger = "foreground" | "return" | "online" | "offline" | "retry" | "carrier" | "wake" | "unlock";
+/** The probes that may dial beside; every other keeps PROBE_TIMEOUT_MS alone. */
+const DIALS_BESIDE: ReadonlySet<ProbeTrigger> = new Set(["return", "wake", "unlock"]);
+
+/** How a link came through a wake: its socket answered, a second one took over, its socket was closed on us, or the host refused. */
+export type WokeAs = "alive" | "redialled" | "reset" | "refused";
+/** The dial beside a silent session; `hello` once it reached the host. */
+type Beside = { route: Route; transport: Transport | null; hello: Hello | null };
 
 /** Transient close codes (contract-relay.ts RELAY_CLOSE_UNREACHABLE 4010 — shared with contract-devices.ts
  *  FAREWELL_CLOSE — and contract-devices.ts KIND_CHANGED_CLOSE 4020), kept inline so first paint imports no
@@ -116,9 +138,10 @@ export type SupervisorOptions = {
    * The URL to open for a route, asked again on every attempt: a key route
    * gets a fresh 30 s ticket from the main process. Throws `unauthorized: …`
    * when the credential is refused and `unavailable: …` when the host did
-   * not answer; either moves the walk to the next route.
+   * not answer; either moves the walk to the next route. `beside`: for a
+   * second socket that may be dropped again, so it asks the host for nothing.
    */
-  resolveUrl: (route: Route) => Promise<string>;
+  resolveUrl: (route: Route, beside?: boolean) => Promise<string>;
   profileFor: (route: Route) => WireProfile;
   transport?: (url: string, profile: WireProfile) => Transport;
   clock?: Clock;
@@ -134,6 +157,8 @@ export type SupervisorOptions = {
   onStatus?: (status: EnvironmentStatus) => void;
   /** The live session changed: a replacement transport, or null while none. */
   onSession?: (session: Transport | null) => void;
+  /** After `wake`, once: how the link came through and how long until it first answered. */
+  onWoke?: (as: WokeAs, ms: number) => void;
   /** A ticket minted ahead over the last session (spareTicket.ts): a key route dials it before asking resolveUrl. */
   spare?: { url(route: Route): string | null; spent(): void };
 };
@@ -159,6 +184,11 @@ export class Supervisor {
   private preflightTimer: unknown = null;
   private attempting: Promise<void> | null = null;
   private probing: Promise<void> | null = null;
+  private beside: Beside | null = null;
+  /** When a second dial last reached the host. */
+  private besideAt = Number.NEGATIVE_INFINITY;
+  /** The wake not yet told through `onWoke`. */
+  private woke: { at: number; reset: boolean } | null = null;
   private heartbeatTimer: unknown = null;
   /** The heartbeat counts quiet from here at least: the session's adoption, or the window coming on
    *  screen (which probes on its own, so a beat then would be a second ask). */
@@ -229,6 +259,8 @@ export class Supervisor {
     this.clearUp();
     this.clearPreflight();
     this.clearHeartbeat();
+    this.dropBeside();
+    this.woke = null;
     const session = this.session;
     this.session = null;
     this.liveRoute = null;
@@ -245,6 +277,37 @@ export class Supervisor {
     if (this.status.transport === "unauthorized" || this.status.transport === "offline")
       this.status = { ...this.status, attempts: 0 };
     void this.probe("retry");
+  }
+
+  /**
+   * This machine woke (`slept`), or its screen was unlocked. A live session is asked at once, by a probe of its own:
+   * one from before the sleep was timed by a clock that stopped. A dial from before it may hang on a path that is
+   * gone, so it is given up and made again; a paused link's (he pressed Retry) is left to end by itself, as the probe
+   * would make no new one. `step` is the link's place among those that may dial (BESIDE_STEP_MS).
+   */
+  wake(slept: boolean, step = 0): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    this.woke = { at: this.clock.now(), reset: !this.session };
+    if (slept) {
+      this.besideAt = Number.NEGATIVE_INFINITY;
+      this.dropBeside();
+      this.probing = null;
+      if (!this.session && this.attempting && !this.halted && !this.paused) {
+        this.generation++;
+        this.attempting = null;
+        this.downSince = this.clock.now();
+        this.fastTries = 0;
+        // No network: the next dial is the one its return makes.
+        if (!this.online) this.set({ ...this.status, transport: "offline", nextRetryAt: null });
+      }
+    }
+    return this.probe(slept ? "wake" : "unlock", step);
+  }
+
+  private tellWoke(as: WokeAs): void {
+    const woke = this.woke;
+    this.woke = null;
+    if (woke) this.options.onWoke?.(as, this.clock.now() - woke.at);
   }
 
   /** The window came on screen or left it. A hidden window sends no heartbeat. */
@@ -272,16 +335,16 @@ export class Supervisor {
    * Check the live session with one cheap request; only a failed probe
    * reconnects, and then at once. With no session, a pending retry fires now.
    */
-  probe(trigger: ProbeTrigger): Promise<void> {
+  probe(trigger: ProbeTrigger, step = 0): Promise<void> {
     if (this.stopped) return Promise.resolve();
     if (this.status.transport === "unauthorized" && trigger !== "retry") return Promise.resolve();
     if (this.halted && trigger !== "retry") return Promise.resolve();
     if (this.paused && !this.session && trigger !== "retry") return Promise.resolve();
     if (!this.online && trigger !== "online" && trigger !== "retry") {
-      if (this.session) return this.probeSession(this.session, trigger);
+      if (this.session) return this.probeSession(this.session, trigger, step);
       return Promise.resolve();
     }
-    if (this.session) return this.probeSession(this.session, trigger);
+    if (this.session) return this.probeSession(this.session, trigger, step);
     this.clearRetry();
     return this.attempt();
   }
@@ -313,10 +376,11 @@ export class Supervisor {
   private attempt(): Promise<void> {
     if (this.attempting) return this.attempting;
     const generation = ++this.generation;
-    this.attempting = this.walk(generation).finally(() => {
-      this.attempting = null;
+    const walk: Promise<void> = this.walk(generation).finally(() => {
+      if (this.attempting === walk) this.attempting = null;
     });
-    return this.attempting;
+    this.attempting = walk;
+    return walk;
   }
 
   private async walk(generation: number): Promise<void> {
@@ -366,6 +430,7 @@ export class Supervisor {
         if (!this.adopt(transport, i, hello)) return;
         return;
       } catch (err) {
+        if (generation !== this.generation) return;
         const reason = transport.closeReason;
         if (reason?.kind === "unauthorized") unauthorized++;
         lastError = reason?.message ?? (err instanceof Error ? err.message : String(err));
@@ -373,6 +438,7 @@ export class Supervisor {
     }
     if (generation !== this.generation) return;
     if (unauthorized > 0) {
+      this.tellWoke("refused");
       this.set({ ...this.status, transport: "unauthorized", lastError, nextRetryAt: null });
       return;
     }
@@ -409,6 +475,9 @@ export class Supervisor {
       return false;
     }
     const previous = this.session;
+    if (this.beside?.transport === transport) this.beside = null;
+    this.dropBeside();
+    this.probing = null;
     this.session = transport;
     this.quietFrom = this.clock.now();
     this.liveRoute = route;
@@ -444,6 +513,7 @@ export class Supervisor {
       nextRetryAt: null,
       route: index,
     });
+    this.tellWoke(this.woke?.reset ? "reset" : "redialled");
     this.options.onSession?.(transport);
     previous?.close({ kind: "replaced", message: "a better route answered" });
     this.schedulePreflight(index);
@@ -462,12 +532,23 @@ export class Supervisor {
     this.status = { ...this.status, fresh: false, route: null };
     this.downSince = this.clock.now();
     this.fastTries = 0;
+    this.probing = null;
+    if (this.woke && reason.kind === "network") this.woke.reset = true;
+    const beside = this.beside;
+    this.beside = null;
     this.options.onSession?.(null);
+    // The socket beside it already reached the host: it is the link now, with no dial after it.
+    if (beside?.hello && beside.transport?.state === "open" && !this.stopped && reason.kind !== "replaced" && reason.kind !== "unauthorized") {
+      const index = this.environment.routes.findIndex((r) => r.url === beside.route.url);
+      if (index >= 0) return void this.adopt(beside.transport, index, beside.hello);
+    }
+    beside?.transport?.close({ kind: "local", message: "superseded" });
     if (this.stopped || reason.kind === "replaced") {
       this.emit();
       return;
     }
     if (reason.kind === "unauthorized") {
+      this.tellWoke("refused");
       this.set({ ...this.status, transport: "unauthorized", lastError: reason.message, nextRetryAt: null });
       return;
     }
@@ -534,35 +615,105 @@ export class Supervisor {
 
   // ── probes ─────────────────────────────────────────────────────────
 
-  private probeSession(session: Transport, trigger: ProbeTrigger): Promise<void> {
-    if (this.probing) return this.probing;
+  private probeSession(session: Transport, trigger: ProbeTrigger, step: number): Promise<void> {
+    if (this.probing) {
+      if (DIALS_BESIDE.has(trigger) && !this.beside) void this.dialBeside(session, step);
+      return this.probing;
+    }
     // Focus events fire constantly while switching windows: a fresh session that already received a frame recently
     // is alive without sending workspace.list across every linked computer.
     if (
-      trigger === "foreground" &&
+      (trigger === "foreground" || trigger === "return" || trigger === "unlock") &&
       this.status.fresh &&
       session.lastFrameAt > 0 &&
       this.clock.now() - session.lastFrameAt < FOREGROUND_FRESH_MS
     ) {
+      this.tellWoke("alive");
       return Promise.resolve();
     }
-    this.probing = (async () => {
+    let probing: Promise<void> | null = null;
+    probing = (async () => {
       const ok = await this.withTimeout(
         session,
         session.request(this.options.probeMethod ?? PROBE_METHOD, undefined),
         this.options.probeTimeoutMs ?? PROBE_TIMEOUT_MS,
       );
-      if (this.session !== session || session.state !== "open") return;
+      // Another probe (a wake's) or another socket speaks for the link now.
+      if (this.probing !== probing || this.session !== session || session.state !== "open") return;
       if (ok) {
+        this.dropBeside();
+        this.tellWoke("alive");
         this.markFresh(true);
         return;
       }
       session.close({ kind: "local", message: `probe on ${trigger} failed` });
       this.lost(session, { kind: "local", message: `probe on ${trigger} failed` });
     })().finally(() => {
-      this.probing = null;
+      if (this.probing === probing) this.probing = null;
     });
-    return this.probing;
+    this.probing = probing;
+    if (DIALS_BESIDE.has(trigger)) void this.dialBeside(session, step);
+    return probing;
+  }
+
+  private dropBeside(): void {
+    const beside = this.beside;
+    this.beside = null;
+    beside?.transport?.close({ kind: "local", message: "superseded" });
+  }
+
+  /**
+   * A second socket over the session's own route while the session says nothing. It takes over only when it has
+   * answered the probe's own ask and the session, asked first, still has not: a host that stalled answers both in the
+   * order it was asked, so a slow link keeps its socket. The session is closed after the new one is in place
+   * (`adopt`), and until then a frame on it ends this. One dial reaches the host a wake; this machine's own server
+   * gets none, since a loopback socket has no path to lose.
+   */
+  private async dialBeside(session: Transport, step: number): Promise<void> {
+    const route = this.liveRoute;
+    if (!route || route.kind === "loopback" || this.beside || this.clock.now() - this.besideAt < BESIDE_AGAIN_MS) return;
+    const beside: Beside = { route, transport: null, hello: null };
+    this.beside = beside;
+    const before = session.bytesIn ?? 0;
+    const silent = (): boolean => this.beside === beside && this.session === session && (session.bytesIn ?? 0) === before;
+    const wait = (ms: number): Promise<void> => new Promise((resolve) => this.clock.setTimeout(resolve, ms));
+    for (let left = BESIDE_AFTER_MS + step * BESIDE_STEP_MS; left > 0 || !this.online; ) {
+      const slice = left > 0 ? Math.min(BESIDE_SLICE_MS, left) : BESIDE_SLICE_MS;
+      const due = this.clock.now() + slice;
+      await wait(slice);
+      if (!silent()) break;
+      if (this.clock.now() - due <= BESIDE_LATE_MS) left -= slice;
+    }
+    while (silent()) {
+      try {
+        const url = await this.options.resolveUrl(route, true);
+        if (!silent()) break;
+        const transport = this.open(url, route);
+        beside.transport = transport;
+        const hello = await transport.open();
+        this.besideAt = this.clock.now();
+        const expected = this.environment.credentialRef ? this.environment.id : null;
+        // Another machine answers there now: the session's own deadline and the walk after it say so.
+        if (!silent() || (expected && hello.environmentId !== expected)) break;
+        beside.hello = hello;
+        await transport.request(this.options.probeMethod ?? PROBE_METHOD, undefined).catch((err: unknown) => {
+          if (isConnectionFailure(err)) throw err;
+        });
+        const index = this.environment.routes.findIndex((r) => r.url === route.url);
+        if (silent() && index >= 0) this.adopt(transport, index, hello);
+        break;
+      } catch (err) {
+        const refused = beside.transport?.closeReason?.kind === "unauthorized" || isUnauthorizedMessage(err instanceof Error ? err.message : String(err));
+        const reached = beside.hello !== null;
+        beside.transport?.close({ kind: "local", message: "superseded" });
+        beside.transport = null;
+        beside.hello = null;
+        if (refused || reached) break;
+        await wait(BESIDE_RETRY_MS);
+      }
+    }
+    if (this.beside === beside) this.dropBeside();
+    else if (beside.transport && beside.transport !== this.session) beside.transport.close({ kind: "local", message: "superseded" });
   }
 
   /**

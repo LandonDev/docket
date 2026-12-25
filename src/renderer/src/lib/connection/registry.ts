@@ -4,8 +4,9 @@ import { nativePlatform, thisDesktopName } from "../native";
 import { EnvLink } from "./link";
 import { afterOpen } from "../tcserver/openPhase";
 import { SpareTicket } from "./spareTicket";
-import { Supervisor, type Clock, type ProbeTrigger } from "./supervisor";
+import { realClock, Supervisor, type Clock, type ProbeTrigger, type WokeAs } from "./supervisor";
 import type { Transport } from "./transport";
+import { WAKE_LOOK_MS, WakeWatch, wakeLine, type Wake, type WakeNotice, type WokeLink } from "./wake";
 import { IDLE_STATUS, type Environment, type EnvironmentStatus, type Hello, type Route } from "./types";
 
 export const LOCAL_ENVIRONMENT_ID = "local";
@@ -14,6 +15,11 @@ export const RELAY_HOST_QUERY = "host";
 /** How long a key route waits for the primary link before its ticket mint fails as before. */
 export const PRIMARY_WAIT_MS = 10_000;
 export const WEB_ENVIRONMENT_ID = "web";
+/** A wake's line is written once every link has answered, or this long after it: the rest read `none`. */
+export const WAKE_LINE_MS = 30_000;
+/** The window in front again after this long hidden or in the back is a person coming back: its links are asked as at
+ *  a wake (Supervisor `dialBeside`). A quicker switch between apps keeps the plain probe. */
+export const RETURN_MS = 60_000;
 
 export type LinkEvent = "added" | "removed";
 
@@ -21,7 +27,7 @@ export type RegistryOptions = {
   /** The wire profile a route's socket opens with. */
   profileFor?: (environment: Environment, route: Route) => WireProfile;
   /** The URL to open for a route; a key route needs a fresh ticket every time. */
-  resolveUrl?: (environment: Environment, route: Route) => Promise<string>;
+  resolveUrl?: (environment: Environment, route: Route, beside?: boolean) => Promise<string>;
   transport?: (url: string, profile: WireProfile) => Transport;
   clock?: Clock;
   /** What a cookie route's sign-in probe fetches with; the page's own fetch by default. */
@@ -55,6 +61,10 @@ export class ConnectionRegistry {
   private linkListeners = new Set<(link: EnvLink, event: LinkEvent) => void>();
   /** The thread a key's next dial asks the host to resume (the session store's `resumeHint`). */
   private resumeHint: ((environmentId: string) => ResumeAsk | null) | null = null;
+
+  /** The wake whose links have not all answered yet. */
+  private waking: { ends: Map<string, WokeLink>; finish: () => void } | null = null;
+  private wakeListeners = new Set<(line: string) => void>();
 
   constructor(private readonly options: RegistryOptions = {}) {}
 
@@ -171,9 +181,10 @@ export class ConnectionRegistry {
             spent: () => spare.spent(),
           }
         : undefined,
-      resolveUrl: async (route) => {
-        const url = await this.resolveUrl(environment, route);
-        return keyed && route.credential === "key" ? hinted(url) : url;
+      resolveUrl: async (route, beside) => {
+        const url = await this.resolveUrl(environment, route, beside);
+        // A socket that may be dropped again asks for no thread: what the host pushed on it would be lost with it.
+        return !beside && keyed && route.credential === "key" ? hinted(url) : url;
       },
       profileFor: (route) => this.profileFor(environment, route),
       transport: this.options.transport,
@@ -183,6 +194,7 @@ export class ConnectionRegistry {
       // was a refused away.get.
       heartbeat: !environment.via,
       onStatus: (status) => this.setStatus(environment.id, status),
+      onWoke: (as, ms) => this.noteWoke(environment.id, as, ms),
       onSession: (session) => {
         link.setSession(session);
         // The box's socket went: each lane it carries is asked once, and one that does not answer is dialled again.
@@ -257,7 +269,55 @@ export class ConnectionRegistry {
 
   /** Foreground, online: every supervisor probes its session. */
   probeAll(trigger: ProbeTrigger): void {
-    for (const e of this.entries.values()) void e.supervisor.probe(trigger);
+    for (const [e, step] of this.inTurn()) void e.supervisor.probe(trigger, step);
+  }
+
+  /** Every link, each with its place among those that may dial a second socket: a box before the computers behind it. */
+  private inTurn(): [Entry, number][] {
+    const all = [...this.entries.values()].sort((a, b) => Number(!!a.environment.via) - Number(!!b.environment.via));
+    let step = 0;
+    return all.map((e) => [e, isOwn(e.environment) ? 0 : step++]);
+  }
+
+  /** This machine woke, or its screen was unlocked: every link is asked at once, and one line says how each came through. */
+  wake(wake: Wake): void {
+    this.waking?.finish();
+    const ends = new Map<string, WokeLink>();
+    for (const e of this.entries.values())
+      if (!isOwn(e.environment) && !e.paused) ends.set(e.environment.id, { kind: e.environment.via ? "far" : "box", as: "none", ms: null });
+    const clock = this.options.clock ?? realClock;
+    const waking = {
+      ends,
+      finish: () => {
+        if (this.waking !== waking) return;
+        this.waking = null;
+        clock.clearTimeout(timer);
+        const links = [...ends.values()];
+        // An unlock that found every link up is no news.
+        if (links.length === 0 || (!wake.slept && links.every((l) => l.as === "alive"))) return;
+        for (const l of this.wakeListeners) l(wakeLine(wake, links));
+      },
+    };
+    const timer = clock.setTimeout(waking.finish, WAKE_LINE_MS);
+    this.waking = waking;
+    for (const [e, step] of this.inTurn()) void e.supervisor.wake(wake.slept, step);
+    if (ends.size === 0) waking.finish();
+  }
+
+  private noteWoke(id: string, as: WokeAs, ms: number): void {
+    const end = this.waking?.ends.get(id);
+    if (!end || end.as !== "none") return;
+    end.as = as;
+    end.ms = ms;
+    if ([...this.waking!.ends.values()].every((l) => l.as !== "none")) this.waking!.finish();
+  }
+
+  /** One line for each wake, for the stall log. */
+  onWakeLine(listener: (line: string) => void): () => void {
+    this.wakeListeners.add(listener);
+    return () => {
+      this.wakeListeners.delete(listener);
+    };
   }
 
   /** The window came on screen or left it: hidden, no supervisor sends a heartbeat. */
@@ -324,25 +384,52 @@ export class ConnectionRegistry {
 
   /** Window hooks: a window coming forward or the network returning probes
    *  every session; the network leaving pauses retries; the heartbeat runs
-   *  while the page is visible. */
-  installWindowHooks(win: Window = window): () => void {
+   *  while the page is visible. A wake probes too (wake.ts), said by the machine (`onNotice`) or seen in the clocks,
+   *  which are read first at each of these events: a sleep's probe replaces the plain one. */
+  installWindowHooks(win: Window = window, onNotice: (listener: (notice: WakeNotice) => void) => () => void = () => () => {}): () => void {
+    const watch = new WakeWatch({ onWake: (wake) => this.wake(wake), visible: () => win.document.visibilityState === "visible" });
+    const looks = setInterval(() => watch.look(true), WAKE_LOOK_MS);
+    const offNotice = onNotice((notice) => watch.notice(notice));
+    const now = (): number => (this.options.clock ?? realClock).now();
+    let hiddenAt = win.document.visibilityState === "visible" ? null : now();
+    let blurredAt: number | null = null;
+    const front = (since: number | null): void => this.probeAll(since !== null && now() - since >= RETURN_MS ? "return" : "foreground");
     const onVisible = (): void => {
       const visible = win.document.visibilityState === "visible";
       this.setVisible(visible);
-      if (visible) this.probeAll("foreground");
+      watch.look();
+      const since = hiddenAt;
+      hiddenAt = visible ? null : (hiddenAt ?? now());
+      if (visible) front(since);
     };
-    const onFocus = (): void => this.probeAll("foreground");
-    const onOnline = (): void => this.setOnline(true);
+    // Focus moving into a frame of the window's own blurs it too, but the document keeps the focus.
+    const onBlur = (): void => void setTimeout(() => {
+      if (!win.document.hasFocus?.()) blurredAt ??= now();
+    }, 0);
+    const onFocus = (): void => {
+      watch.look();
+      const since = blurredAt;
+      blurredAt = null;
+      front(since);
+    };
+    const onOnline = (): void => {
+      watch.look();
+      this.setOnline(true);
+    };
     const onOffline = (): void => this.setOnline(false);
     win.document.addEventListener("visibilitychange", onVisible);
     win.addEventListener("focus", onFocus);
+    win.addEventListener("blur", onBlur);
     win.addEventListener("online", onOnline);
     win.addEventListener("offline", onOffline);
     if (win.navigator && win.navigator.onLine === false) this.setOnline(false);
     this.setVisible(win.document.visibilityState === "visible");
     return () => {
+      clearInterval(looks);
+      offNotice();
       win.document.removeEventListener("visibilitychange", onVisible);
       win.removeEventListener("focus", onFocus);
+      win.removeEventListener("blur", onBlur);
       win.removeEventListener("online", onOnline);
       win.removeEventListener("offline", onOffline);
     };
@@ -386,8 +473,8 @@ export class ConnectionRegistry {
     return link;
   }
 
-  private async resolveUrl(environment: Environment, route: Route): Promise<string> {
-    if (this.options.resolveUrl) return this.options.resolveUrl(environment, route);
+  private async resolveUrl(environment: Environment, route: Route, beside?: boolean): Promise<string> {
+    if (this.options.resolveUrl) return this.options.resolveUrl(environment, route, beside);
     if (route.credential === "key") {
       if (!environment.credentialRef) throw new Error(`unauthorized: ${environment.name} has no saved key`);
       const waitFrom = Date.now();
@@ -451,6 +538,9 @@ export class ConnectionRegistry {
     for (const l of this.statusListeners) l();
   }
 }
+
+/** This machine's own server: a loopback socket has no path a sleep could take. */
+const isOwn = (environment: Environment): boolean => !environment.via && environment.routes.every((r) => r.kind === "loopback");
 
 /**
  * A cookie route's refusal is invisible to the page: the host answers the
