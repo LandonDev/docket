@@ -6,11 +6,11 @@ import { Popover, PopoverTrigger } from "../components/ui/lazy-menus";
 import { cn } from "../lib/cn";
 import { aliasKeys } from "../lib/linkedRail";
 import { loadLastSeen, seenFloor, subscribeLastSeen, type SeenMap } from "../lib/sessionSeen";
-import { shareMarks, workspaceMarks, type GroupMark, type WorkspaceMark } from "../lib/sidebarRows";
+import { sameMetas } from "../lib/sameMetas";
+import { MARK_FIELDS, shareMarks, workspaceMarks, type GroupMark, type MarkRow, type WorkspaceMark } from "../lib/sidebarRows";
 import { sessionStore } from "../lib/tcserver/store";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { workspaceStore, type WorkspaceCatalog } from "../lib/tcserver/workspaces";
-import type { ThreadRow } from "../lib/workspaceSessions";
 import { workspaceThreadsChunk } from "../surfaces/chunks";
 
 // The threads list beside the rail rides its own chunk, warmed on hover.
@@ -24,8 +24,9 @@ const WorkspaceThreadsPopover = workspaceThreadsChunk.surface("WorkspaceThreadsP
  */
 
 /** The rail's mark per workspace, keyed by the row's lead path (a linked
- *  workspace's copies read as one). Computed outside React, once per meta,
- *  catalog or seen change, and shared mark by mark (`shareMarks`): the
+ *  workspace's copies read as one). Computed outside React, once per catalog
+ *  or seen change and per push that moves a fact a mark reads (`MARK_FIELDS`:
+ *  a thread's step or context moves none), and shared mark by mark (`shareMarks`): the
  *  component that reads it renders again only when a mark reads differently,
  *  not on every meta push (a hook subscribed to the metas renders its
  *  component on each of them, whatever it returns). */
@@ -43,7 +44,10 @@ function marksSnapshot(): Map<string, WorkspaceMark> {
   const lastSeen = loadLastSeen();
   const floor = seenFloor();
   const cache = marksCache;
-  if (cache && cache.metas === metas && cache.catalog === catalog && cache.lastSeen === lastSeen && cache.floor === floor) return cache.marks;
+  if (cache && cache.catalog === catalog && cache.lastSeen === lastSeen && cache.floor === floor && sameMetas(cache.metas, metas, MARK_FIELDS)) {
+    cache.metas = metas;
+    return cache.marks;
+  }
   const next = workspaceMarks(metas, catalog, lastSeen, floor, aliasKeys(catalog.workspaces).path);
   const marks = shareMarks(cache?.marks ?? null, next);
   marksCache = { metas, catalog, lastSeen, floor, marks };
@@ -75,11 +79,11 @@ const threadCount = (n: number) => `${n} ${n === 1 ? "thread" : "threads"}`;
 
 /** The state's glyph alone, in a 24px ghost button named with its word and
  *  count ("Needs you, 4 threads"); never a word, at any width. */
-export function workspaceMarkLabel(mark: GroupMark<ThreadRow>): string {
+export function workspaceMarkLabel(mark: GroupMark<MarkRow>): string {
   return `${STATUS_WORD[mark.state]}, ${threadCount(mark.more + 1)}`;
 }
 
-export function WorkspaceMarkView({ mark, ...props }: { mark: GroupMark<ThreadRow> } & React.ComponentProps<typeof Button>) {
+export function WorkspaceMarkView({ mark, ...props }: { mark: GroupMark<MarkRow> } & React.ComponentProps<typeof Button>) {
   return (
     <Button
       variant="ghost"
@@ -102,7 +106,7 @@ export function WorkspaceMarkTrigger({
   activeSessionId,
   onSelectThread,
 }: {
-  mark: GroupMark<ThreadRow>;
+  mark: GroupMark<MarkRow>;
   /** The rail row's workspace and its copies on other hosts, the leader's first. */
   workspaceIds: readonly string[];
   activeSessionId: string | null;

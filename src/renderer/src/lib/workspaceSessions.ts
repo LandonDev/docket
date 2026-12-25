@@ -204,6 +204,14 @@ function cachedRow(
  *  work it did before). That one keeps its own mark, and its master shows it holds one. */
 export const hushed = (housed: boolean | undefined, t: { unreported?: boolean }): boolean => !!housed && !t.unreported;
 
+/** Whether a thread has news he has not seen: settled past his last look, and his to read (`hushed`). */
+export const rowUnseen = (
+  meta: Parameters<typeof unreadCanShow>[0] & Pick<SessionMeta, "id" | "updatedAt" | "unreported">,
+  lastSeen: Record<string, number>,
+  floor: number,
+  housed: boolean,
+): boolean => !hushed(housed, meta) && unreadCanShow(meta) && meta.updatedAt > (lastSeen[meta.id] ?? floor);
+
 /** `floor`: threads with no lastSeen entry count as seen up to this time.
  *  `housed`: the thread sits inside a master (`housedIds`), unread only when `unreported`. */
 export function threadRow(
@@ -224,7 +232,7 @@ export function threadRow(
     failed: meta.status === "error",
     failure: meta.failure?.summary ?? null,
     needsYou: meta.status === "waiting",
-    unread: !hushed(housed, meta) && unreadCanShow(meta) && meta.updatedAt > (lastSeen[meta.id] ?? floor),
+    unread: rowUnseen(meta, lastSeen, floor, housed),
     ...(meta.isMaster ? { isMaster: true } : {}),
     ...(housed ? { housed: true } : {}),
     ...(meta.unreported ? { unreported: true } : {}),
@@ -269,7 +277,7 @@ export const startedPlan = (meta: Pick<SessionMeta, "threadType" | "implementati
  * The master itself is not in the set.
  */
 export function housedIds(
-  metas: readonly SessionMeta[],
+  metas: readonly Pick<SessionMeta, "id" | "parentId" | "masterId" | "archived" | "isMaster">[],
   masters: ReadonlySet<string> = railMasters(metas),
 ): Set<string> {
   const out = new Set<string>();

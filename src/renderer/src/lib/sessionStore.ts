@@ -40,6 +40,23 @@ export function shouldPersistSession(session: Session): boolean {
   );
 }
 
+/** What a history row reads of a meta, the folder it is listed under included. `provider`, `model` and `permission`
+ *  reach it through the session's harness, model and mode. */
+export const HISTORY_FIELDS = [
+  "id",
+  "parentId",
+  "cwd",
+  "provider",
+  "model",
+  "permission",
+  "title",
+  "nativeId",
+  "createdAt",
+  "updatedAt",
+  "archived",
+  "pinned",
+] as const satisfies readonly (keyof SessionMeta)[];
+
 export function summaryFromMeta(meta: SessionMeta): SessionSummary {
   const view = sessionStore.get(meta.id) ?? sessionFromMeta(meta);
   return {
@@ -72,11 +89,6 @@ export async function listSessionsByProject(
     .filter((meta) => !meta.parentId && sameProjectPath(meta.cwd, cwd))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map(summaryFromMeta);
-}
-
-/** Re-run the sidebar's list whenever the server's session set changes. */
-export function subscribeSessionHistory(listener: () => void): () => void {
-  return sessionStore.onMetaChange(listener);
 }
 
 export type SessionSearchHit = {

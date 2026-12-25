@@ -23,16 +23,19 @@ import { installHostMarks, markSessionSeen, pruneLastSeen } from "../lib/session
 import { mayMarkRevealRead, onRevealHoldChange } from "../lib/revealRead";
 import { createReadMarks } from "../lib/readMarks";
 import { focusSignal } from "../lib/tcserver/commands";
+import { sameMetas } from "../lib/sameMetas";
 import {
+  HISTORY_FIELDS,
   isPersistedThread,
   listSessionsByProject,
   saveWorkspaceSnapshot,
-  subscribeSessionHistory,
+  type SessionSummary,
 } from "../lib/sessionStore";
 import {
 } from "../lib/settings";
 import { createWorkspace } from "../lib/tcserver/projects";
-import { sessionStore } from "../lib/tcserver/store";
+import { sessionStore, type SessionShell } from "../lib/tcserver/store";
+import type { SessionMeta } from "../lib/tcserver/types";
 import { workSwitch, workViewNow } from "../lib/workSwitch";
 import { anyViewOpen, shellStore } from "./shell";
 import { workspaceByPath, workspaceStore } from "../lib/tcserver/workspaces";
@@ -395,16 +398,18 @@ export function installAutosave(): Teardown {
  * Refresh a project's history rows. `history` holds every visited project's
  * rows and the sidebar filters it by cwd, so a project loaded once paints from
  * cache on the way back and revalidates quietly under the cards on screen.
- * A failed revalidate keeps the cached cards.
+ * A failed revalidate keeps the cached cards. Answers whether the rows were read and kept.
  */
-export async function refreshHistory(cwd: string): Promise<void> {
-  if (!cwd || cwd === "~") return;
+export async function refreshHistory(cwd: string): Promise<boolean> {
+  if (!cwd || cwd === "~") return false;
   try {
     const rows = await listSessionsByProject(cwd);
-    if (cwd !== currentSidebarCwd()) return;
+    if (cwd !== currentSidebarCwd()) return false;
     historyStore.set((current) => replaceProjectHistory(current, cwd, rows));
+    return true;
   } catch {
     // A failed revalidate keeps the cached cards.
+    return false;
   }
 }
 
@@ -418,13 +423,27 @@ export function installHistoryRefresh(): Teardown {
     void refreshHistory(next);
   };
   sync();
+  // What the last read of the rows stood on. A push lists the folder again only when one of these moved: a fact a row
+  // reads, an open session's own model or mode, the folder, or the rows themselves (an archive writes them ahead of
+  // its push).
+  let read: { cwd: string; metas: SessionMeta[]; shells: SessionShell[]; rows: SessionSummary[] } | null = null;
+  const onMetas = () => {
+    const now = { cwd: currentSidebarCwd(), metas: sessionStore.metas(), shells: sessionStore.getShells() };
+    if (read && read.cwd === now.cwd && read.shells === now.shells && read.rows === historyStore.get() && sameMetas(read.metas, now.metas, HISTORY_FIELDS)) {
+      read.metas = now.metas;
+      return;
+    }
+    void refreshHistory(now.cwd).then((kept) => {
+      read = kept ? { ...now, rows: historyStore.get() } : null;
+    });
+  };
   const scheduled = afterWrites(sync);
   return teardownAll([
     workspaceTabsStore.subscribe(scheduled),
     sessionStore.subscribe(scheduled),
     projectStore.subscribe(scheduled),
     workspaceStore.subscribe(scheduled),
-    subscribeSessionHistory(() => void refreshHistory(currentSidebarCwd())),
+    sessionStore.onMetaChange(onMetas),
   ]);
 }
 

@@ -3350,8 +3350,8 @@ switch in the head; the diagram below still shows that head.)
   step alone (`useBatchStep`), the list the kept view (`useBatchView`: the
   landed, the blocker, each step's id, kind and status, and the needs);
   the layout (`boardLayout`) reads the metas plus each digest's `wait` and
-  `since` through `BoardDigests.subscribeFacts`, so a task tick lays
-  nothing out. The list is virtualized (`useVirtualizer` in its own
+  `since` through `BoardDigests.subscribeFacts`, and keeps its answer while
+  no meta's `LAYOUT_FIELDS` moved, so a task tick lays nothing out. The list is virtualized (`useVirtualizer` in its own
   `BoardList`, the group headings as their own rows); a row is memoized on
   its ref, host and landed mark and reads its own meta and digest, so one
   child's activity renders that row alone and a step's log line that

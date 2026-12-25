@@ -57,7 +57,8 @@
   (`unreadCanShow`, lib/threadStripModel.ts), never a housed one. A
   workspace reads every project and linked copy under it (`workspaceMarks`
   through `aliasKeys`); Chats reads the home's. The rail's marks are one
-  `useSyncExternalStore` snapshot, and `shareMarks` keeps each unchanged
+  `useSyncExternalStore` snapshot, made again only when a fact in `MARK_FIELDS`
+  moved (`sameMetas`, lib/sameMetas.ts), and `shareMarks` keeps each unchanged
   row's object, so one thread's flip re-renders the one row
   (chrome/WorkspaceRowMarks.push.dom.test.tsx).
 - **A master's batch.** Nothing inside a master is unread (`housedIds`),

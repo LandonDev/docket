@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { nextPush, randomMeta, seeded } from '../../../test/randomMetas'
+import { projectActivity } from './activity'
 import type { ServerPush, SessionMeta } from '../../../lib/tcserver/types'
 import type { EnvLink } from '../../../lib/connection/link'
 import { registry } from '../../../lib/connection/registry'
@@ -424,4 +426,52 @@ it('skips scheduling a refresh when a meta flush touches only archived threads o
   await flush()
   expect(listener).toHaveBeenCalledTimes(1)
   expect(store.getSnapshot().rows).toHaveLength(0)
+})
+
+it('tells no reader of a push that changed no row, and tells of a step, a cleared send with no row, and each minute', async () => {
+  const c = connection()
+  const s = setup([meta('a'), meta('gone', { archived: true, parentId: 'a' })], c)
+  await flush()
+  const listener = vi.fn()
+  s.subscribe(listener)
+  const first = s.getSnapshot()
+  for (let i = 1; i <= 100; i++) {
+    s.update('a', { context: { tokens: i, window: 1_000_000 }, lastEventAt: start + i })
+    await flush()
+  }
+  expect(listener).toHaveBeenCalledTimes(0)
+  expect(s.getSnapshot()).toBe(first)
+  s.update('a', { activity: 'Reading the log' })
+  await flush()
+  expect(listener).toHaveBeenCalledTimes(1)
+  expect(s.row().latestStep).toBe('Reading the log')
+  // An archived agent has no row. What he cleared on it still changes the row its send is said on (heldSends.ts).
+  s.update('gone', { clearedNeed: { at: 1, sends: ['x'] } })
+  await flush()
+  expect(listener).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(60_000)
+  s.update('a', { lastEventAt: start - 1 })
+  await flush()
+  expect(listener).toHaveBeenCalledTimes(3)
+})
+
+it('holds the rows a fresh pass gives after each of 600 random pushes', async () => {
+  const rand = seeded(5)
+  const c = connection('local')
+  const metas = Array.from({ length: 40 }, (_, i) => randomMeta(i, rand))
+  const s = setup(metas, c)
+  const held = new Map(metas.map((m) => [m.id, m]))
+  const listener = vi.fn()
+  s.subscribe(listener)
+  await flush()
+  for (let i = 0; i < 600; i++) {
+    const next = nextPush([...held.values()][Math.floor(rand() * 40)], rand)
+    held.set(next.id, next)
+    s.update(next.id, next)
+    await flush()
+    const { hosts, rows } = s.getSnapshot()
+    const none = new Map()
+    expect(rows).toEqual(projectActivity({ hosts, briefs: none, summaries: none, digests: none, metas: [...held.values()], projects: [] }, Date.now()))
+  }
+  expect(listener.mock.calls.length).toBeLessThan(500)
 })

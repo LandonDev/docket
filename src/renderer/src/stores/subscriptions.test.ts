@@ -40,6 +40,8 @@ import {
   installIdleSweep as installSweep,
   skipForgetSessionIds,
 } from "./subscriptions";
+import { FakeMetaLink } from "../test/fakeMetaLink";
+import { historyStore } from "../lib/historyStore";
 import { addContextChip, resetContextChips } from "../work/canvas/chips";
 import { projectDrafts } from "../lib/projectDrafts";
 import { initialTerminalsState, terminals, terminalsStore } from "./terminals";
@@ -84,7 +86,6 @@ vi.mock("../lib/sessionStore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/sessionStore")>()),
   saveWorkspaceSnapshot: vi.fn(() => Promise.resolve()),
   listSessionsByProject: vi.fn(() => Promise.resolve([])),
-  subscribeSessionHistory: vi.fn(() => () => {}),
 }));
 vi.mock("../lib/sessionSeen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/sessionSeen")>()),
@@ -957,6 +958,38 @@ describe("installHistoryRefresh", () => {
     expect(listSessionsByProject).toHaveBeenLastCalledWith("/other");
     // The file index walks the whole tree; a folder change alone never asks for it.
     expect(invoke).not.toHaveBeenCalledWith("list_project_files", expect.anything());
+  });
+
+  it("lists the folder again for a push that moved a fact its rows read, and for no other", async () => {
+    const link = new FakeMetaLink();
+    link.metas = [meta(), meta({ id: "s-b", cwd: "/other" })];
+    sessionStore.attach(link);
+    await sessionStore.ready();
+    setTabs([tab("a")]);
+    teardown = installHistoryRefresh();
+    const push = async (over: Partial<SessionMeta>) => {
+      link.push({ push: "session", session: meta(over) } as never);
+      await new Promise((r) => setTimeout(r, 25));
+    };
+    await push({ title: "first" });
+    vi.mocked(listSessionsByProject).mockClear();
+    for (let i = 1; i <= 20; i++) await push({ title: "first", activity: `step ${i}`, context: { tokens: i, window: 1_000_000 }, status: i % 2 ? "running" : "idle" });
+    expect(listSessionsByProject).toHaveBeenCalledTimes(0);
+    await push({ title: "second" });
+    expect(listSessionsByProject).toHaveBeenCalledTimes(1);
+    await push({ title: "second", archived: true });
+    expect(listSessionsByProject).toHaveBeenCalledTimes(2);
+    // Rows written by a press, ahead of its push, are read again at the next push of any kind.
+    historyStore.set([]);
+    await push({ title: "second", archived: true, activity: "one more" });
+    expect(listSessionsByProject).toHaveBeenCalledTimes(3);
+    // A read that failed keeps nothing, so the next push reads again.
+    vi.mocked(listSessionsByProject).mockRejectedValueOnce(new Error("offline"));
+    await push({ title: "third" });
+    await push({ title: "third", activity: "and one" });
+    expect(listSessionsByProject).toHaveBeenCalledTimes(5);
+    await push({ title: "third", activity: "and two" });
+    expect(listSessionsByProject).toHaveBeenCalledTimes(5);
   });
 });
 
