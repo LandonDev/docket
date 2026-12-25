@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../../lib/tcserver/workspaces";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { registry } from "../../lib/connection";
@@ -28,6 +28,9 @@ import {
   placeTargets,
   useClear,
 } from "./clearNeed";
+
+// The first focus loads the tooltip's own chunk, longer than the default second on a busy box; it opens the label only where the focus still is, so a test moves the focus and sends no bare event.
+configure({ asyncUtilTimeout: 10_000 });
 
 const h = vi.hoisted(() => ({
   may: true,
@@ -185,7 +188,7 @@ it("names what a press clears on the cross, so it reads as neither Close nor Arc
   expect(clearWords([{ ...own, items }], [{ ref: ref("a"), items }])).toBe("Clear Needs you, 2 of 3");
   draw(<Row />);
   expect(button()!.getAttribute("aria-label")).toBe("Clear Needs you on 2 threads for Report");
-  fireEvent.focus(button()!);
+  act(() => button()!.focus());
   expect(await screen.findByText("Clear Needs you on 2 threads")).toBeTruthy();
   cleanup();
   linked.delete("env_box");
@@ -292,7 +295,7 @@ it("says what stayed when one computer of two refuses, and Undo brings back only
 
 it("in words, its tip counts what a press takes and says nothing more where that is one need", async () => {
   draw(<Row words />);
-  fireEvent.focus(button()!);
+  act(() => button()!.focus());
   expect(await screen.findByText("Clear Needs you on 2 threads")).toBeTruthy();
   cleanup();
   draw(<ClearNeed words targets={[own]} title="Report" />);

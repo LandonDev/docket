@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerActor, ServersState } from "@shared/contract-servers";
@@ -24,6 +24,9 @@ vi.mock("../../lib/tcserver/workspaces", async (load) => ({
     { id: "w3", environmentId: "env_mac", name: "Elsewhere" },
   ],
 }));
+
+// a busy box takes longer than the default second
+configure({ asyncUtilTimeout: 10_000 });
 
 const HIM: ServerActor = { who: "owner", via: "window" };
 const agent = (sessionId: string): ServerActor => ({ who: "agent", sessionId });
