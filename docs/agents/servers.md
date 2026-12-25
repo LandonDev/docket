@@ -175,9 +175,10 @@ service.ts), so a newer Docket drives an older service.
 - Raise `SERVICE_PROTOCOL` only when a frame changes its meaning, and keep `SERVICE_PROTOCOL_MIN` at least two
   published releases back. A new method, field or push needs no raise: name it in `SERVICE_FEATURES`.
 - **A full update of a PC ends its sessions.** Windows cannot replace a program that runs, so the installer stops the
-  service first; the next Docket starts it, and the kept keys open. A PC takes no code-only update. On a Mac the update ends the service too: ShipIt lists every running
-  program of the bundle, this one among them, and waits for each to end; one that comes up while it installs stops the
-  install (read in its source, not run). So the service cannot live through it.
+  service first; the next Docket starts it, and the kept keys open. A PC takes no code-only update. On a Mac the update
+  ends the service too: ShipIt lists every running program of the bundle, this one among them, and waits for each to
+  end; one that comes up while it installs stops the install (read in its source, not run). So the service cannot live
+  through it.
 - A server with `tmux` can keep a terminal through anything (`tmux: true` at open): the service attaches to it again.
 
 ## Trust: what holds, and what does not
