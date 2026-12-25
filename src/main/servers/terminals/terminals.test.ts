@@ -273,12 +273,14 @@ describe.skipIf(!hasSshd)('the terminals of before a restart', () => {
       await new Promise((r) => setTimeout(r, 300))
       expect(rig.state().terminals[0].state).toBe('open')
       expect(w.end).toBeNull()
-      // typed into the gap: it waits for the session
-      w.type('typed in the gap\n')
+      // typed into the gap: it waits for the session, and Ctrl+C does not end what joins it
+      w.type('\x03typed in the gap\n')
       line.heal()
       await until(() => w.text.includes('joined') && w.text.includes('typed in the gap'), 'its session, and what was typed')
       // the lines tmux kept above come first, on a screen that starts afresh
       expect(w.text).toMatch(/\x1bcabove[^]*joined/)
+      // and nothing shows it but the session
+      expect(w.text.match(/(joined|typed in the gap)/g)).toEqual(['joined', 'typed in the gap'])
       await rig.call('servers.terminal.close', { terminalId: t.id })
       await until(() => !existsSync(join(bin, 'on')), 'the end of its session')
     } finally {

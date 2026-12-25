@@ -33,7 +33,9 @@ interface Live {
   /** null while a tmux terminal has no connection */
   channel: ServerChannel | null
   joining: Promise<void> | null
-  /** what he typed while there was no channel */
+  /** a session is being joined again and has said nothing: until it does, the far terminal would show what is typed, and take Ctrl+C */
+  mute: boolean
+  /** what he typed while there was no channel, or a mute one */
   typed: { at: number; bytes: Uint8Array }[]
   viewers: Map<string, Viewer>
   /** windows that hold a ticket and have not come yet */
@@ -185,7 +187,7 @@ export class Terminals {
       // he may have taken it over while it was joined
       return this.type(id, text, by)
     }
-    live.channel.stdin.write(text)
+    this.typed(live, Buffer.from(text))
     return null
   }
 
@@ -238,7 +240,7 @@ export class Terminals {
 
   private make(t: ServerTerminal, from = 0): Live {
     const live: Live = {
-      channel: null, joining: null, typed: [], viewers: new Map(), coming: new Map(), grace: null, again: null,
+      channel: null, joining: null, mute: false, typed: [], viewers: new Map(), coming: new Map(), grace: null, again: null,
       screen: new KeptScreen({
         cols: t.cols,
         rows: t.rows,
@@ -276,7 +278,6 @@ export class Terminals {
   /** From here the shell's bytes go to the screen and to every window on it, at once and in order. */
   private hold(id: string, live: Live, channel: ServerChannel, conn: ServerConnection): void {
     live.channel = channel
-    for (const { at, bytes } of live.typed.splice(0)) if (Date.now() - at < TYPED_MS) channel.stdin.write(bytes)
     let why: ServersError | null | undefined
     const off = conn.onClose((w) => (why = w))
     const came: Uint8Array[] = []
@@ -291,6 +292,10 @@ export class Terminals {
     // a shell that prints fast sends hundreds of tiny pieces in one read of the socket: they go on as one, at its end
     const heard = (chunk: Buffer | string): void => {
       if (live.channel !== channel) return
+      if (live.mute) {
+        live.mute = false
+        for (const { at, bytes } of live.typed.splice(0)) if (Date.now() - at < TYPED_MS) channel.stdin.write(bytes)
+      }
       const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
       size += bytes.length
       if (came.push(bytes) === 1) queueMicrotask(pass)
@@ -325,6 +330,7 @@ export class Terminals {
       if (!server) throw new ServersError('not-found', { what: 'such server' })
       const channel = await on.exec({ command: startCommand(server, t, true), pty: { cols: t.cols, rows: t.rows } })
       if (this.live.get(id) !== live || this.stopped) return hangUp(channel)
+      live.mute = true
       this.hold(id, live, channel, on)
     })().finally(() => (live.joining = null)))
   }
@@ -382,7 +388,7 @@ export class Terminals {
   }
 
   private typed(live: Live, bytes: Uint8Array): void {
-    if (live.channel) return void live.channel.stdin.write(bytes)
+    if (live.channel && !live.mute) return void live.channel.stdin.write(bytes)
     live.typed = live.typed.filter((t) => Date.now() - t.at < TYPED_MS)
     if (live.typed.reduce((n, t) => n + t.bytes.length, bytes.length) <= TYPED_MOST) live.typed.push({ at: Date.now(), bytes: bytes.slice() })
   }

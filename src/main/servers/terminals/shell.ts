@@ -28,10 +28,11 @@ const TMUX_SET: readonly (readonly [string, string])[] = [
 const tmuxNew = (name: string): string => `exec ${TMUX} start-server ${TMUX_SET.map(([option, value]) => `';' set-option ${option} ${posixWord(value)}`).join(' ')} ';' new-session -s ${posixWord(name)}`
 /**
  * The kept screen starts afresh: first the lines tmux kept above, pushed off the screen, then the session draws itself.
- * A session that ended meanwhile leaves the screen as it was, with tmux's word for it below.
+ * A session that ended meanwhile leaves the screen as it was, with tmux's word for it below. Until tmux reads the keys,
+ * nothing shows them and Ctrl+C is a key like any other: what is typed now is for the session.
  */
 const tmuxAgain = (name: string, rows: number): string =>
-  `if ${TMUX} has-session -t ${posixWord(`=${name}`)} 2>/dev/null; then printf '\\033c'; ${TMUX} capture-pane -p -e -S - -E -1 -t ${posixWord(`=${name}:`)} 2>/dev/null; printf '\\033[0m\\033[${rows};1H${'\\n'.repeat(rows)}'; fi; exec ${TMUX} attach-session -d -t ${posixWord(`=${name}`)}`
+  `stty -echo -icanon -isig -ixon -icrnl -iexten 2>/dev/null; if ${TMUX} has-session -t ${posixWord(`=${name}`)} 2>/dev/null; then printf '\\033c'; ${TMUX} capture-pane -p -e -S - -E -1 -t ${posixWord(`=${name}:`)} 2>/dev/null; printf '\\033[0m\\033[${rows};1H${'\\n'.repeat(rows)}'; fi; exec ${TMUX} attach-session -d -t ${posixWord(`=${name}`)}`
 
 export function startCommand(server: Pick<Server, 'startIn' | 'facts'>, t: Pick<ServerTerminal, 'id' | 'tmux' | 'rows'>, again = false, folder = server.startIn): string | undefined {
   // Windows' shells know none of this: a terminal there starts in the login's home
