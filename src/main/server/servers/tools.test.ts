@@ -205,9 +205,12 @@ describe('over the fake', () => {
     expect(at).toContain('from staging, untrusted:')
     fake.print(id, '\r\n[sudo] password for deploy: ')
     expect(await call('server_terminal', { do: 'read', id })).toContain('which only the owner types')
-    const before = fake.state().terminals[0].seq
+    const screen = async (): Promise<string> => JSON.stringify(await him('servers.terminal.text', { terminalId: id }))
+    const before = await screen()
+    expect(before).toContain('password for deploy')
     expect(await call('server_terminal', { do: 'type', id, text: 'hunter2', keys: ['enter'] })).toContain('which only the owner types')
-    expect(fake.state().terminals[0].seq).toBe(before)
+    // the fake shows what is typed, so a screen that did not change was typed nothing
+    expect(await screen()).toBe(before)
     expect(raised).toEqual([expect.stringMatching(/^staging asks for a password in the terminal/)])
     expect(await call('server_terminal', { do: 'close', id })).toBe(`${id} is closed.`)
   })

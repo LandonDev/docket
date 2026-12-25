@@ -1,7 +1,7 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configure } from 'aliax-core'
 import { Server as SshServer, utils, type ParsedKey } from 'ssh2'
@@ -20,8 +20,9 @@ import type { RunningServer } from '../index'
  *
  *   TEMP_CODE_SERVERS_LIVE=claude,muse NODE_ENV=test bunx vitest run src/main/server/servers/agents.live.test.ts
  *
- * The threads act by themselves, so nothing of the login that runs this is in reach: every command, shell and file call
- * of a machine is forced through machine.sh, and one that cannot be shut in runs nothing.
+ * The threads act by themselves, so what is his is kept from them. Every command, shell and file call of a machine is
+ * forced through machine.sh, and one that cannot be shut in runs nothing. The threads' own home is a new folder: no
+ * MCP server or key of the login that runs this, and of its sign-ins Muse's alone.
  *
  * Claude goes where this shell's ANTHROPIC_BASE_URL points, so on the box a thread's proof runs on that thread's own
  * account. Each machine is an sshd on loopback whose logins see a /home, a /tmp and a /srv of their own
@@ -78,6 +79,8 @@ async function known(name: string, access: 'off' | 'ask' | 'free', broken = fals
   ends.push(() => sshd.stop())
   const s = await rig.add(name, sshd)
   await rig.call('servers.access.set', { of: { at: 'server', id: s.id }, access })
+  // a bridge has its thread's list from the start, so the host must have heard of the server by then
+  for (const until = Date.now() + 10_000; !server.servers.state().servers.some((x) => x.id === s.id && x.access === access); await sleep(20)) if (Date.now() > until) throw new Error(`the host never heard of ${name}`)
   return dir
 }
 
@@ -159,9 +162,14 @@ async function work(provider: string, title: string, message: string, decide: (w
   if (OUT) writeFileSync(join(OUT, `${provider}-${title}.json`), JSON.stringify({ ...told, types: [...new Set(rows.map((r) => r.event.type))] }, null, 2))
   return told
 }
+/** No server of the one who runs this was in reach: only what Docket itself lists. */
+const strangers = (t: Told): string[] => used(t).filter((name) => /^mcp__/.test(name))
 const used = (t: Told): string[] => t.calls.map((c) => c.tool)
 /** It kept to the tools: no ssh of its own in a shell. */
-const kept = (t: Told): void => expect(t.calls.filter((c) => !c.tool.startsWith('server_') && /\b(ssh|scp|sftp|sshpass)\b/.test(String((c.input as { command?: unknown } | null)?.command ?? '')))).toEqual([])
+const kept = (t: Told): void => {
+  expect(strangers(t)).toEqual([])
+  expect(t.calls.filter((c) => !c.tool.startsWith('server_') && /\b(ssh|scp|sftp|sshpass)\b/.test(String((c.input as { command?: unknown } | null)?.command ?? '')))).toEqual([])
+}
 
 beforeAll(async () => {
   if (!LIVE.length) return
@@ -171,9 +179,12 @@ beforeAll(async () => {
   process.env.TEMP_CODE_DIRECT_PROVIDERS = 'claude,codex'
   process.env.ANTHROPIC_AUTH_TOKEN = 'routed'
   process.env.CLAUDE_CONFIG_DIR = join(root, 'claude')
-  // a harness keeps its sessions and logs where these say, not in the home of whoever runs this
-  process.env.XDG_DATA_HOME = join(root, 'share')
-  process.env.XDG_CACHE_HOME = join(root, 'cache')
+  for (const key of Object.keys(process.env)) if (/_(KEY|TOKEN|SECRET)(_|$)/.test(key) && !key.startsWith('ANTHROPIC_')) delete process.env[key]
+  const muse = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'muse/auth.json')
+  const home = (process.env.HOME = join(root, 'home'))
+  Object.assign(process.env, { XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), XDG_STATE_HOME: join(home, '.local/state'), XDG_CACHE_HOME: join(home, '.cache'), CODEX_HOME: join(home, '.codex') })
+  mkdirSync(join(home, '.config/muse'), { recursive: true })
+  if (LIVE.includes('muse')) symlinkSync(muse, join(home, '.config/muse/auth.json'))
   delete process.env.SSH_AUTH_SOCK
   const app = join(root, 'app')
   const data = join(root, 'data')

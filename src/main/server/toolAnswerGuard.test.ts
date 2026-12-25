@@ -48,6 +48,8 @@ const DOORS: Record<string, RegExp> = {
   'src/main/server/remote/mcp.ts': /content: \[\{ type: 'text', text: JSON\.stringify\(result, null, 2\) \}\],\s*structuredContent: result/,
   // Before the bridge, for a harness that ends a long call: the bridge's answer as it is, or its own words alone.
   'src/main/server/callHold.ts': /result: \{ content: \[\{ type: 'text', text \}\] \} \}/,
+  // The server tools answer in words alone, one text for every harness: there is no data to drop.
+  'src/main/server/servers/tools.ts': /const \{ text, isError \} = await callServerTool\([^\n]*\n\s*return \{ content: \[\{ type: 'text', text \}\], \.\.\.\(isError \? \{ isError \} : \{\}\) \}/,
   // His own servers, relayed as they answer.
   'src/main/server/drivers/harness/ownServers.ts': /tools\/call/
 }
