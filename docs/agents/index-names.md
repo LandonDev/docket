@@ -139,7 +139,7 @@ Read the file a task touches before changing that subject.
 - **Launch and bundle split** — boot.js migrates preferences before paint;
   serverMain.ts loads after it. Compile caches, `tempcode-app://`, lazy
   chunks (`defineChunk`), markdown's own chunk, a minified ASCII renderer, `bun run check:bundle`;
-  launch facts (server/launchFacts.ts).
+  launch facts (server/launchFacts.ts, written by server/saveFile.ts).
   docs/agents/launch-code-caches.md (`docs/agents/launch-code-caches.md`)
 - **Launch mirror** — the rail paints from session summaries in the app
   database (src/main/server/launchMirror.ts), frame one from

@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { tiersFor, type ServiceId, type UsageReport, type UsageWindow } from 'aliax-core'
+import { saveFile, saveFileNow } from './saveFile'
 import { whenLoopIdle } from './stalls'
 import type { AccountHeadroom } from '@shared/accounts'
 import { CODEX_GATE, codexBucketOf } from '@shared/codexBuckets'
@@ -501,13 +501,17 @@ export class HeadroomStore {
   private touched(): void {
     this.dirty = true
     if (!this.deps.file || this.saveTimer) return
-    // The write waits for a quiet loop; flush() clears the timer.
-    this.saveTimer = setTimeout(() => whenLoopIdle(() => this.flush()), SAVE_DEBOUNCE_MS)
+    // Making the snapshot waits for a quiet loop; the write is off it.
+    this.saveTimer = setTimeout(() => whenLoopIdle(() => void this.save(saveFile)), SAVE_DEBOUNCE_MS)
     this.saveTimer.unref()
   }
 
-  /** Write the snapshot now (before-quit, tests). */
+  /** Write the snapshot now, on the loop (before-quit, tests). */
   flush(): void {
+    void this.save(saveFileNow)
+  }
+
+  private async save(write: (path: string, text: string) => void | Promise<void>): Promise<void> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer)
       this.saveTimer = null
@@ -515,10 +519,7 @@ export class HeadroomStore {
     if (!this.deps.file || !this.dirty) return
     this.dirty = false
     try {
-      mkdirSync(dirname(this.deps.file), { recursive: true })
-      const tmp = `${this.deps.file}.${process.pid}.tmp`
-      writeFileSync(tmp, JSON.stringify(this.snapshot()))
-      renameSync(tmp, this.deps.file)
+      await write(this.deps.file, JSON.stringify(this.snapshot()))
     } catch (e) {
       this.deps.log?.(`could not write ${this.deps.file}: ${(e as Error).message}`)
     }

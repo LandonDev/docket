@@ -284,6 +284,8 @@ export function accountsPusher(
 /** The picture the next launch answers from (`answer`), and its shape's version. */
 const KEPT_SNAPSHOT = 'accounts'
 const KEPT_VERSION = 1
+/** The picture changes many times a minute and only the next launch reads it. */
+const KEPT_EVERY_MS = 60_000
 
 const LIVE_TTL: Partial<Record<ServiceId, number>> = { 'claude-code': 10 * 60_000 }
 const liveCache = new Map<ServiceId, { at: number; value: { profile: ProfileView; report: UsageReport } | null }>()
@@ -1348,7 +1350,7 @@ export class AccountsService {
     this.digest = digest
     this.rateDigest = snapshotDigest(snap)
     this.ratesAt = this.deps.now()
-    writeLaunchFact(KEPT_SNAPSHOT, KEPT_VERSION, snap)
+    writeLaunchFact(KEPT_SNAPSHOT, KEPT_VERSION, snap, KEPT_EVERY_MS)
     for (const l of this.listeners) l(snap)
   }
 

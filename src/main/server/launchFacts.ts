@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { saveFile, saveFileNow } from './saveFile'
 
 /**
  * What a launch answers from before the slow reads behind it come back: the
@@ -38,34 +39,44 @@ export function readLaunchFact<T>(name: string, version: number): T | null {
   }
 }
 
-const pending = new Map<string, { version: number; value: unknown }>()
-let flushTimer: NodeJS.Timeout | null = null
+/** The facts waiting to be written, and when each was last written. */
+const pending = new Map<string, { version: number; value: unknown; timer: NodeJS.Timeout }>()
+const writtenAt = new Map<string, number>()
 
-/** Keep a fact for the next launch. Writes are gathered for a second and never throw; the newest value wins. */
-export function writeLaunchFact(name: string, version: number, value: unknown): void {
+/** Keep a fact for the next launch, written off the loop a second later and at most once in `everyMs`. Never throws; the newest value wins. */
+export function writeLaunchFact(name: string, version: number, value: unknown, everyMs = 1_000): void {
   if (!dirOf) return
-  pending.set(name, { version, value })
-  if (flushTimer) return
-  flushTimer = setTimeout(flushLaunchFacts, 1_000)
-  flushTimer.unref?.()
+  const waiting = pending.get(name)
+  if (waiting) {
+    Object.assign(waiting, { version, value })
+    return
+  }
+  const last = writtenAt.get(name)
+  const wait = last === undefined ? 1_000 : Math.max(1_000, last + everyMs - performance.now())
+  const timer = setTimeout(() => void write(name, saveFile), wait)
+  timer.unref?.()
+  pending.set(name, { version, value, timer })
 }
 
-/** Write what is waiting now (a write is a small file, renamed into place so a reader never sees half). */
+/** Write what is waiting now, on the loop (quit, tests). */
 export function flushLaunchFacts(): void {
-  if (flushTimer) clearTimeout(flushTimer)
-  flushTimer = null
-  for (const [name, kept] of pending) {
-    const file = fileOf(name)
-    if (!file) continue
-    try {
-      mkdirSync(join(file, '..'), { recursive: true })
-      writeFileSync(`${file}.tmp`, JSON.stringify(kept))
-      renameSync(`${file}.tmp`, file)
-    } catch {
-      // Best effort: the next launch waits for the read, as before.
-    }
+  for (const name of [...pending.keys()]) void write(name, saveFileNow)
+}
+
+/** Best effort: without the fact the next launch waits for the read, as before. */
+async function write(name: string, save: (path: string, text: string) => void | Promise<void>): Promise<void> {
+  const kept = pending.get(name)
+  const file = fileOf(name)
+  if (!kept) return
+  clearTimeout(kept.timer)
+  pending.delete(name)
+  if (!file) return
+  writtenAt.set(name, performance.now())
+  try {
+    await save(file, JSON.stringify({ version: kept.version, value: kept.value }))
+  } catch {
+    // The file keeps its last value.
   }
-  pending.clear()
 }
 
 /** A read the launch needs soon, but not in its first second (the Keychain, ioreg). */

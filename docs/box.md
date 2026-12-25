@@ -4251,8 +4251,13 @@ now times only the parsing and the sort. Each thread's mirror, the journal
 rotation and a reference's digest (`writeAtomic` in mirror.ts) write a tmp
 file and rename it off the loop, one write per path and one rotation per
 project at a time. A new project's PROJECT.md is still written on the
-caller's turn, once. `stalls-slowdisk.test.ts` and
-`mirror-slowdisk.test.ts` hold the loop's worst delay under 100 ms while
+caller's turn, once. headroom.json and the launch facts go through
+`saveFile` (saveFile.ts): off the loop, one save per file at a time, the
+newest value wins, and the accounts picture at most once a minute. Quit alone
+writes them on the loop (`saveFileNow`, `finishSavesNow`), so a kill loses up
+to a minute of that picture and a few seconds of headroom.
+`stalls-slowdisk.test.ts`, `mirror-slowdisk.test.ts` and
+`saveFile-slowdisk.test.ts` hold the loop's worst delay under 100 ms while
 the stubbed disk takes 2 s.
 
 
