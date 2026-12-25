@@ -141,6 +141,8 @@ export async function takeFolder(real: string, part: string, stream: ServerStrea
   const made = new Set<string>([part])
   /** the folders themselves, whatever they are called */
   const stand = new Set<string>()
+  /** the files and links of this pass: one from an earlier pass is written again */
+  const wrote = new Set<string>()
   const idOf = (s: Stats): string => `${s.dev}:${s.ino}`
   const folder = async (at: string): Promise<void> => {
     if (made.has(at)) return
@@ -163,7 +165,8 @@ export async function takeFolder(real: string, part: string, stream: ServerStrea
     }
     await folder(at.slice(0, at.lastIndexOf(sep)))
     const was = await exists(at)
-    if (was?.isDirectory() && stand.has(idOf(was))) throw new ServersError('failed', { what: entry.path, detail: 'two names in the folder are one on this disk' })
+    // on a disk that takes `A` and `a` for one name the second would take the first's place, and nobody would hear of it
+    if (was && (stand.has(idOf(was)) || wrote.has(idOf(was)))) throw new ServersError('failed', { what: entry.path, detail: 'two names in the folder are one on this disk' })
     if (was) await rm(at, { force: true, recursive: true })
     if (entry.kind === 'link') await symlink(entry.target!, at)
     else if (entry.kind === 'hard') {
@@ -179,6 +182,7 @@ export async function takeFolder(real: string, part: string, stream: ServerStrea
         await h.close()
       }
     }
+    wrote.add(idOf(await lstat(at)))
   }
   // the deepest first: a folder may be closed to writing
   for (const f of folders.reverse()) {

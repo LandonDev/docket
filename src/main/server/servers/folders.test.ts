@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -53,8 +53,8 @@ describe('a folder a server sends', () => {
   }
 
   it('lands whole, its links with it', async () => {
-    await take(join(dir, 'got'), [{ path: 'a', kind: 'folder', mode: 0o755 }, { path: 'a/x', text: 'x' }, { path: 'A', kind: 'link', target: his }])
-    expect(readdirSync(join(dir, 'got')).sort()).toEqual(['A', 'a'])
+    await take(join(dir, 'got'), [{ path: 'a', kind: 'folder', mode: 0o755 }, { path: 'a/x', text: 'x' }, { path: 'to', kind: 'link', target: his }])
+    expect(readdirSync(join(dir, 'got')).sort()).toEqual(['a', 'to'])
     untouched()
   })
 
@@ -70,5 +70,25 @@ describe('a folder a server sends', () => {
       await expect(take(join(dir, `got${i}`), list)).rejects.toThrow(/two names in the folder are one/)
       untouched()
     }
+  })
+
+  it('loses no file to another whose name is the same on this disk, and says so', async () => {
+    disk.blind = true
+    const twice: Parameters<typeof take>[1][] = [
+      [{ path: 'README', text: 'big' }, { path: 'readme', text: 'small' }],
+      [{ path: 'x', text: 'x' }, { path: 'X', kind: 'link', target: 'elsewhere' }],
+      [{ path: 'x', text: 'x' }, { path: 'y', kind: 'hard', target: 'x' }, { path: 'Y', text: 'other' }]
+    ]
+    for (const [i, list] of twice.entries()) {
+      await expect(take(join(dir, `got${i}`), list)).rejects.toThrow(/two names in the folder are one/)
+      expect(existsSync(join(dir, `got${i}`))).toBe(false)
+    }
+  })
+
+  it('writes a file of an earlier pass again', async () => {
+    mkdirSync(join(dir, 'got.part'))
+    writeFileSync(join(dir, 'got.part', 'x'), 'ha')
+    await take(join(dir, 'got'), [{ path: 'x', text: 'half' }])
+    expect(readFileSync(join(dir, 'got', 'x'), 'utf8')).toBe('half')
   })
 })
