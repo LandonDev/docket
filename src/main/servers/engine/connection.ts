@@ -28,6 +28,8 @@ const BULK_AGAIN_MS = 5 * 60_000
 const CLOSE_MS = 250
 /** After a sleep the first answer is wanted sooner than three quiet keepalives. */
 const AFTER_SLEEP_MS = 5_000
+/** How often the clock is looked at: timers stand still while the computer sleeps, so a keepalive's own would find out late. */
+const LOOK_MS = 2_000
 
 /** What reads a command on the far side: which words change folder, and what quotes a path. */
 export type FarShell = 'posix' | 'cmd' | 'powershell'
@@ -94,15 +96,19 @@ export class Connection implements ServerConnection {
     this.wires = [this.take(client)]
     const every = needs.keepaliveMs ?? KEEPALIVE_MS
     let last = Date.now()
+    let due = last + every
     this.beat = setInterval(() => {
-      const slept = Date.now() - last > every * 2
-      last = Date.now()
+      const now = Date.now()
+      const slept = now - last > every
+      last = now
+      if (!slept && now < due) return
+      due = now + every
       if (this.missed >= KEEPALIVE_MISSES) return this.drop()
       if (slept) {
         const late = setTimeout(() => this.drop(), AFTER_SLEEP_MS)
         void this.measure().finally(() => clearTimeout(late))
       } else void this.measure()
-    }, every)
+    }, Math.min(LOOK_MS, every / 2))
     this.beat.unref()
     void this.measure()
   }
