@@ -67,6 +67,8 @@ vi.mock('./binaries', () => ({ resolveBinary: async () => '/fake/codex', harness
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null, account: 'acct-1' }) }))
 vi.mock('../apptools', () => ({ bridgeMcpConfig: vi.fn(() => null) }))
 vi.mock('../gatewayObserve', () => ({ observeCodexSnapshot: () => undefined }))
+/** A host with a file index adds BASH_ENV to a start; these tests hold with or without one. */
+vi.mock('../findIndex', () => ({ findEnv: () => ({}) }))
 /** The master edit rule's answer (batch.ts masterEditRefusal), set by a test. */
 const editRule: { why: string | null } = { why: null }
 vi.mock('../batch', () => ({ masterEditRefusal: () => editRule.why }))
