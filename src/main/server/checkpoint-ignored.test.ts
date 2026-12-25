@@ -123,10 +123,10 @@ describe("the person's own file that git does not list", () => {
         writeFileSync(t.manifest, JSON.stringify(rest))
         t.restart()
       }
-      // new.log may be the person's as well for all anyone knows; git's list vouches for new.txt.
-      expect(await t.shown()).toEqual({ files: ['a.txt', 'new.txt'], left: 2 })
+      // new.log may be the person's as well for all anyone knows; new.txt is younger than the message, where a record says when that was.
+      expect(await t.shown()).toEqual({ files: older ? ['a.txt'] : ['a.txt', 'new.txt'], left: older ? 3 : 2 })
       await t.undo()
-      expect(['.env', 'new.log', 'new.txt', 'a.txt'].map(t.read)).toEqual(['agent\n', 'agent\n', null, 'committed\n'])
+      expect(['.env', 'new.log', 'new.txt', 'a.txt'].map(t.read)).toEqual(['agent\n', 'agent\n', older ? 'agent\n' : null, 'committed\n'])
     }
   })
 })

@@ -18,6 +18,8 @@ export const KEEP_BYTES = 5 * 1024 ** 3
 
 /** A path Undo will change. `git`: git puts it back, which clears a file or a link that stands where a folder above it was; else the write goes through a link. */
 export interface UndoChange { relative: string; git: boolean }
+/** Bytes that stand nowhere in the project and go with the Undo: the file or folder at `from`, kept under `relative`. */
+export interface UndoHeld { relative: string; from: string }
 interface Item { kind: 'file' | 'folder' | 'link'; from: string; bytes: number }
 type Limits = { bytes: number; files: number }
 
@@ -40,18 +42,19 @@ class Items {
   }
 
   /** What stands at `relative`, a folder with all in it. */
-  async take(relative: string, meta = null as Awaited<ReturnType<typeof there>>): Promise<void> {
-    const from = join(this.root, relative)
+  async take(relative: string, meta = null as Awaited<ReturnType<typeof there>>, from = join(this.root, relative)): Promise<void> {
     meta ??= await there(from)
     if (!meta) return
     if (meta.isSymbolicLink()) return this.add(relative, { kind: 'link', from, bytes: 0 })
     if (meta.isFile()) return this.add(relative, { kind: 'file', from, bytes: meta.size })
     if (!meta.isDirectory()) throw new Error(`${relative} is neither a file nor a folder`)
     this.add(relative, { kind: 'folder', from, bytes: 0 })
-    for (const name of await readdir(from)) await this.take(`${relative}/${name}`)
+    for (const name of await readdir(from)) await this.take(`${relative}/${name}`, null, join(from, name))
   }
 
-  async change({ relative, git }: UndoChange): Promise<void> {
+  async change(change: UndoChange | UndoHeld): Promise<void> {
+    if ('from' in change) return this.take(change.relative, null, change.from)
+    const { relative, git } = change
     const parts = relative.split('/')
     for (let i = 1; i < parts.length; i++) {
       const above = parts.slice(0, i).join('/')
@@ -101,7 +104,7 @@ async function copy(item: Item, to: string): Promise<void> {
 }
 
 /** Copies all that `changes` will write over or remove; the folder it is in, or null when nothing stands there. Throws, with nothing left behind, when any of it could not be copied. */
-export async function keepBeforeUndo(base: string, root: string, changes: readonly UndoChange[], limits: Limits = { bytes: UNDO_MAX_BYTES, files: UNDO_MAX_FILES }, now = Date.now()): Promise<string | null> {
+export async function keepBeforeUndo(base: string, root: string, changes: readonly (UndoChange | UndoHeld)[], limits: Limits = { bytes: UNDO_MAX_BYTES, files: UNDO_MAX_FILES }, now = Date.now()): Promise<string | null> {
   let folder: string | null = null
   try {
     const items = new Items(root, limits)

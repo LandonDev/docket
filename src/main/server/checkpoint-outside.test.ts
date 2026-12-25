@@ -156,7 +156,8 @@ for (const restart of [false, true]) {
     }
     renameSync(join(t.base, 'away'), join(t.dir, '.git'))
     await store.undo('s1', t.dir)
-    expect([t.lost(), t.read('a.txt'), t.read('tool.txt')]).toEqual([[], 'committed\n', null])
+    // The settle had no git to say whose the new one is: it is left.
+    expect([t.lost(), t.read('a.txt'), t.read('tool.txt')]).toEqual([[], 'committed\n', 'agent\n'])
   })
 }
 

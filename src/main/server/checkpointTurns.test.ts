@@ -6,7 +6,7 @@ import type { AgentEvent, EventRow } from '@shared/events'
 
 /** No git here: the store's own children land in `children` and fail, and
  *  the index the settle's sync reads is whatever `dirty` says. */
-const git = vi.hoisted(() => ({ children: [] as string[][], dirty: [] as string[], diffs: 0 }))
+const git = vi.hoisted(() => ({ children: [] as string[][], dirty: [] as string[], tracked: [] as string[], diffs: 0 }))
 vi.mock('./spawnBudget', async (importOriginal) => {
   const real = await importOriginal<typeof import('./spawnBudget')>()
   return {
@@ -21,16 +21,18 @@ vi.mock('./gitops', () => ({
   gitHeadFiles: async () => new Set(),
   gitDiffIndex: async (root: string) => {
     git.diffs += 1
+    // As long as git takes: a disk's clock may be some ms behind, and a file of the turn is younger than its message.
+    for (const from = Date.now(); Date.now() - from < 10; );
     const files = git.dirty.map((relative) => ({
       path: join(root, relative),
       relative,
-      status: 'untracked',
+      status: git.tracked.includes(relative) ? 'modified' : 'untracked',
       additions: 0,
       deletions: 0,
       staged: false,
       unstaged: true
     }))
-    return { files }
+    return { files, commit: '(initial)', ignored: [] }
   }
 }))
 
@@ -49,6 +51,7 @@ afterEach(() => {
 
 /** A work dir, a real store beside it, and the turns over fakes that count. */
 function setup({ tracked = [] as string[], head = [] as string[], sinks = 1 } = {}) {
+  git.tracked = tracked
   const base = mkdtempSync(join(tmpdir(), 'tc-cp-turns-'))
   roots.push(base)
   const dir = join(base, 'work')
@@ -392,6 +395,7 @@ describe('checkpoint turns', () => {
     const t = setup()
     await t.turns.ensure('s1', t.dir)
     t.file('a.txt')
+    git.dirty = ['a.txt']
     await t.edit('a.txt')
     await t.end()
     expect(t.manifest().touched).toEqual(['a.txt'])
@@ -401,11 +405,9 @@ describe('checkpoint turns', () => {
     await t.turns.ensure('s1', t.dir)
     expect(t.manifest().files).toEqual({ 'hand.txt': 'contents' })
     expect(t.manifest().touched).toEqual(['a.txt'])
-    // The watcher's edit of it may be the person's own save: nothing is written.
-    const writes = t.writes.mock.calls.length
+    // The watcher's edit of it may be the person's own save: it claims nothing.
     await t.edit('hand.txt')
     await t.end()
-    expect(t.writes.mock.calls.length).toBe(writes)
     expect(t.manifest().touched).toEqual(['a.txt'])
     expect((await t.turns.status('s1')).files.map((f) => f.relative)).toEqual(['a.txt'])
     // The agent's write tool names it: claimed, shown against the person's bytes, undone to them.

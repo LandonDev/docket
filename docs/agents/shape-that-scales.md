@@ -48,12 +48,18 @@ proof and the sizing rules; the pieces, by name:
   `left` once the agent changes it; a send git gave no whole answer to leaves
   the manifest `complete: false`, and nothing new is claimed or undone until
   one does; one sent outside a repository says `outside`, and a repository made
-  in that turn gives a sync nothing to claim; a touched file that neither HEAD
-  nor git's list names, an ignored one or one there, is removed only if it is
-  `made`: `CheckpointTurns.look` found none before the tool's write, which
-  Claude's hook alone waits for, `LOOK_MS` at most; and whatever its plan is
-  wrong about, Undo first copies all it will write over or remove into
-  `undone/` in the data folder, or changes nothing: undoCopies.ts), a
+  in that turn gives a sync nothing to claim; a file HEAD has not is removed
+  only if it is `made`: known not to have been there at the send, whose `there`
+  names what git's list leaves out (checkpointSend.ts), and holding no file of
+  the person's, moved, else left and counted; one git never lists needs
+  `CheckpointTurns.look` as well, before the tool's write, which Claude's hook
+  alone waits for, `LOOK_MS` at most; what the person changed since the last
+  settle (`marks`) is read again at the send, as theirs, and left by an Undo
+  before it (`isFree`; a turn no send began marks what its tools wrote,
+  `again`); a folder is never removed, nor a link written through; and
+  whatever its plan is wrong about, Undo first copies all it will write over
+  or remove, what was staged, and the baseline's bytes it does not put back,
+  into `undone/` in the data folder, or changes nothing: undoCopies.ts), a
   settled live edit costs a set lookup (a baseline path's is a no-op), a write tool's complete call (Edit,
   MultiEdit, Write, NotebookEdit) touches the path its input names the same
   way (`writtenPath`; the Edit tool writes through a temporary name and

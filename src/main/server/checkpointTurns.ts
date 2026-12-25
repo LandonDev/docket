@@ -1,4 +1,4 @@
-import { lstat, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
 import type { CheckpointStatus } from '@shared/contract-checkpoint'
@@ -11,6 +11,7 @@ import {
   type ManifestPaths,
   type TouchedPath
 } from './checkpoint'
+import { blobAt, seenAt } from './checkpointSend'
 import { HELD_WAIT_MS, HeldAnswers } from './heldAnswer'
 import type { LiveEditPush } from './livediff'
 import { statusBudget, withBudget } from './spawnBudget'
@@ -98,6 +99,10 @@ interface Turn {
   unsaved: Set<string>
   /** Paths written without asking HEAD; the settle asks. */
   unasked: Set<string>
+  /** Known paths a tool wrote though no send began the turn: the thread's CLI wakes it by itself. */
+  again: Set<string>
+  /** A send began it. */
+  sent: boolean
   /** Armed or edited since the last settle. */
   open: boolean
   timer: ReturnType<typeof setTimeout> | null
@@ -110,7 +115,7 @@ export class CheckpointTurns {
   private readonly listings = new Map<string, Promise<Set<string>>>()
   private readonly chains = new Map<string, Promise<void>>()
   /** Whether each file a write tool named was there before its write, by the first look of the turn (`look`); null: it did not say. */
-  private readonly looks = new Map<string, Map<string, boolean | null>>()
+  private readonly looks = new Map<string, Map<string, TouchedPath['there'] | null>>()
   /** Looks past LOOK_MS that still have no answer. Each holds one of the process's few file threads. */
   private stuck = 0
   private readonly answers = new HeldAnswers<CheckpointStatus>({
@@ -136,6 +141,7 @@ export class CheckpointTurns {
     // (settle, flush), so neither waits on an ensure behind it.
     turn.known = ensured.then(() => this.read(sessionId, cwd))
     turn.open = true
+    turn.sent = true
     this.listings.delete(turn.root)
     return ensured
   }
@@ -153,7 +159,7 @@ export class CheckpointTurns {
       const root = cwd && checkpointRoot(cwd)
       const relative = root ? relativeToRoot(root, path) : null
       if (!root || relative === null || this.looks.get(sessionId)?.has(relative)) return
-      const looks = this.looks.get(sessionId) ?? new Map<string, boolean | null>()
+      const looks = this.looks.get(sessionId) ?? new Map<string, TouchedPath['there'] | null>()
       this.looks.set(sessionId, looks)
       looks.set(relative, null)
       const there = await this.isThere(join(root, relative))
@@ -163,15 +169,14 @@ export class CheckpointTurns {
     }
   }
 
-  private async isThere(path: string): Promise<boolean | null> {
+  private async isThere(path: string): Promise<TouchedPath['there'] | null> {
     if (this.stuck) return null
     let timer: ReturnType<typeof setTimeout> | undefined
     let late = false
-    const asked = lstat(path)
-      .then(
-        () => true,
-        (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' || error.code === 'ENOTDIR' ? false : null)
-      )
+    // Its bytes too, as they were: a file the agent moved here holds what git has.
+    const asked = seenAt(path)
+      .then(async (file) => (file ? { ...file, blob: await blobAt(path) } : false))
+      .catch(() => null)
       .finally(() => {
         if (late) this.stuck--
       })
@@ -243,7 +248,14 @@ export class CheckpointTurns {
     const known = await turn.known
     if (!known || this.turns.get(sessionId) !== turn) return
     const relative = relativeToRoot(turn.root, path)
-    if (relative === null || known.touched.has(relative)) return
+    if (relative === null) return
+    if (known.touched.has(relative)) {
+      if (tool && !turn.sent) {
+        turn.again.add(relative)
+        turn.open = true
+      }
+      return
+    }
     if (!tool && known.baseline.has(relative)) return
     known.touched.add(relative)
     turn.unsaved.add(relative)
@@ -269,17 +281,18 @@ export class CheckpointTurns {
       if (!turn || !knownWhenQueued || this.turns.get(sessionId) !== turn) return
       this.stopTimer(turn)
       const known = await knownWhenQueued
-      if (!known || turn.unsaved.size === 0) return
+      const again = [...turn.again]
+      if (!known || turn.unsaved.size + again.length === 0) return
       const present: string[] = []
       for (const relative of turn.unsaved) if (await onDisk(join(turn.root, relative))) present.push(relative)
-      if (present.length === 0) return
+      if (present.length + again.length === 0) return
       const looks = this.looks.get(sessionId)
       const touched = present.map((relative): TouchedPath => ({ relative, inHead: null, there: looks?.get(relative) ?? undefined }))
       for (const relative of present) {
         turn.unasked.add(relative)
         turn.unsaved.delete(relative)
       }
-      const written = await this.deps.store.record(sessionId, turn.cwd, touched).catch(() => null)
+      const written = await this.deps.store.record(sessionId, turn.cwd, touched, { again }).catch(() => null)
       if (this.learn(turn, known, written)) this.changed(sessionId)
     })
   }
@@ -292,7 +305,7 @@ export class CheckpointTurns {
     const turn = this.turns.get(sessionId)
     if (!turn) return Promise.resolve()
     const open = turn.open
-    turn.open = false
+    turn.open = turn.sent = false
     // Captured now: the next send's ensure replaces the turn's promise with
     // one that waits behind this settle.
     const knownWhenQueued = turn.known
@@ -305,6 +318,8 @@ export class CheckpointTurns {
         const pending = [...turn.unasked, ...turn.unsaved]
         turn.unasked.clear()
         turn.unsaved.clear()
+        const again = [...turn.again]
+        turn.again.clear()
         const listed = pending.length > 0 ? await this.listing(turn.root) : EMPTY
         const ask = pending.filter((relative) => !listed.has(relative))
         const head = ask.length > 0 ? await this.deps.inHeadMany(turn.root, ask).catch(() => EMPTY) : EMPTY
@@ -320,7 +335,7 @@ export class CheckpointTurns {
         }
         // The settle's diff is a review diff: the panels' lane, never the sends'.
         const written = await withBudget(statusBudget, () =>
-          this.deps.store.record(sessionId, turn.cwd, touched, { sync: true, forget })
+          this.deps.store.record(sessionId, turn.cwd, touched, { sync: true, forget, again })
         ).catch(() => null)
         for (const relative of forget) known.touched.delete(relative)
         if (this.learn(turn, known, written)) this.changed(sessionId)
@@ -395,6 +410,8 @@ export class CheckpointTurns {
       known: this.read(sessionId, cwd),
       unsaved: new Set(),
       unasked: new Set(),
+      again: new Set(),
+      sent: false,
       open: false,
       timer: null
     }

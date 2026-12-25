@@ -233,16 +233,16 @@ describe('the baseline refreshed at every send', () => {
     expect(read(repo, 'hand.txt')).toBe('hand\n')
   })
 
-  it('a second ensure with nothing new writes nothing', async () => {
+  it('a second ensure writes the record once: the time of the send and what was there then', async () => {
     const { repo, store } = setup()
     write(repo, 'user.txt', 'dirty before\n')
     await store.ensure('s1', repo)
     const saves = vi.spyOn(CheckpointStore.prototype as unknown as { save: () => Promise<void> }, 'save')
     await store.ensure('s1', repo)
-    expect(saves).not.toHaveBeenCalled()
+    expect(saves).toHaveBeenCalledTimes(1)
     write(repo, 'hand.txt', 'hand\n')
     await store.ensure('s1', repo)
-    expect(saves).toHaveBeenCalledTimes(1)
+    expect(saves).toHaveBeenCalledTimes(2)
     expect(Object.keys(manifest(store).files)).toEqual(['hand.txt', 'user.txt'])
   })
 })

@@ -4,13 +4,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 /** The look's own lstat: `hang` holds the ones on a folder that is gone from the network, for good or until `free`. */
-const disk = vi.hoisted(() => ({ asked: [] as string[], free: [] as (() => void)[] }))
+const disk = vi.hoisted(() => ({ asked: [] as string[], free: [] as (() => void)[], back: false }))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...real,
     lstat: async (path: string) => {
-      if (/gone\d*\.txt$/.test(path)) {
+      if (!disk.back && /gone\d*\.txt$/.test(path)) {
         disk.asked.push(path)
         await new Promise<void>((resolve) => disk.free.push(resolve))
       }
@@ -30,6 +30,7 @@ beforeEach(() => {
   mkdirSync(dir)
   disk.asked.length = 0
   disk.free.length = 0
+  disk.back = false
 })
 afterEach(() => rmSync(base, { recursive: true, force: true }))
 
@@ -56,6 +57,7 @@ it('holds a tool for LOOK_MS at most, says nothing after it, and starts no other
   expect(performance.now() - next).toBeLessThan(LOOK_MS / 2)
   expect(disk.asked).toEqual([join(dir, 'gone.txt')])
   // The disk answers late that it was not there: too late to be sure of.
+  disk.back = true
   disk.free.splice(0).forEach((free) => free())
   await new Promise((resolve) => setTimeout(resolve, 20))
   await turns.look('s1', join(dir, 'gone.txt'))

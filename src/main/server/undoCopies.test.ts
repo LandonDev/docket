@@ -285,6 +285,8 @@ describe('a copy that cannot be made', () => {
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('stops the Undo with nothing changed when a file cannot be read, and Undo works once it can', async () => {
     const t = await twoFiles()
+    // With the next turn under way: once one has ended, a file no longer to be read is one Undo leaves.
+    await t.turns.ensure('s1', t.dir)
     const before = disk(t.dir)
     chmodSync(join(t.dir, 'new.txt'), 0o200)
     await expect(t.turns.undo('s1')).rejects.toThrow(/keeps a copy first.*nothing there was changed/)

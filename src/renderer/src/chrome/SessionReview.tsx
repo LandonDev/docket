@@ -123,7 +123,7 @@ export function SessionReview({
       const names = checkoutNames(sessionId, previous);
       const where = names.length > 1 ? `In ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. ` : "";
       const left = leftRef.current;
-      const stays = left ? ` ${left} more ${left === 1 ? "file it changed stays as it is" : "files it changed stay as they are"}: there is no copy from before.` : "";
+      const stays = left ? ` ${left} more ${left === 1 ? "file it changed stays as it is" : "files it changed stay as they are"}, since your own work may be in ${left === 1 ? "it" : "them"}.` : "";
       const ok = await confirmAction({
         title: one
           ? `Undo ${basename(filesRef.current[0]?.relative ?? "")}?`

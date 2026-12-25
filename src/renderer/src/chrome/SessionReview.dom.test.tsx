@@ -266,13 +266,13 @@ describe('SessionReview Undo and Keep', () => {
   })
 
   it('Undo says how many files it leaves as they are', async () => {
-    for (const [left, words] of [[2, '2 more files it changed stay as they are'], [1, '1 more file it changed stays as it is']] as const) {
+    for (const [left, words] of [[2, '2 more files it changed stay as they are, since your own work may be in them'], [1, '1 more file it changed stays as it is, since your own work may be in it']] as const) {
       status.mockImplementation(() => Promise.resolve({ files, left }))
       await mounted(false, true)
       confirm.mockResolvedValue(false)
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Undo' })))
       expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({
-        body: `They go back to before this thread changed them. ${words}: there is no copy from before.`
+        body: `They go back to before this thread changed them. ${words}.`
       }))
       cleanup()
     }

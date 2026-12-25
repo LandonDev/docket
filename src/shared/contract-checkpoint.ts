@@ -27,7 +27,7 @@ export interface CheckpointFile {
 }
 export interface CheckpointStatus {
   files: CheckpointFile[]
-  /** How many more files the thread changed that Undo leaves as they are, since no copy from before is kept; absent for none. */
+  /** How many more files the thread changed that Undo leaves as they are, since the person's own work may be in them; absent for none. */
   left?: number
   /** An Undo's answer alone: the folder on the host with the files as they were just before it, kept 30 days; absent when it wrote over nothing. */
   kept?: string

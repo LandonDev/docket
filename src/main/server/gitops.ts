@@ -212,7 +212,7 @@ async function untrackedLineCount(path: string): Promise<number> {
  *  with its staged/unstaged split and status letter, the untracked list,
  *  the branch, its upstream and the ahead/behind counts — what took
  *  ls-files, three diffs, rev-parse, rev-list and symbolic-ref before. */
-interface StatusInfo { head: string | null; upstream: string | null; ab: { ahead: number; behind: number } | null }
+interface StatusInfo { head: string | null; upstream: string | null; ab: { ahead: number; behind: number } | null; commit?: string; ignored: string[] }
 /** One field of a whole `status --porcelain=v2 -z` answer: a header, a path no commit has, a change with its eight facts, a conflict with its ten. */
 const STATUS_FIELD = /^(?:# |[?!] [^]|1 (?:[^ ]+ ){7}[^]|u (?:[^ ]+ ){9}[^])/
 /** Throws unless `out` is all of a `status --porcelain=v2 -z --branch` answer: it opens with the branch, so an empty one
@@ -223,12 +223,14 @@ export function wholeStatus(out: string): string {
   }
   return out
 }
-async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<string, string>, whole = false): Promise<StatusInfo> {
-  const args = ['status', '--porcelain=v2', '-z', '--branch', '--no-renames', '--untracked-files=all', '--', APP_DIR_PATHSPEC]
+async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<string, string>, whole = false, ignored = false): Promise<StatusInfo> {
+  const args = ['status', '--porcelain=v2', '-z', '--branch', '--no-renames', '--untracked-files=all', ...(ignored ? ['--ignored=matching'] : []), '--', APP_DIR_PATHSPEC]
   const out = whole ? wholeStatus(await text(cwd, args)) : (await optional(cwd, args)) ?? ''
-  const info: StatusInfo = { head: null, upstream: null, ab: null }
+  const info: StatusInfo = { head: null, upstream: null, ab: null, ignored: [] }
   for (const field of out.split('\0')) {
     if (field.startsWith('# branch.head ')) info.head = field.slice(14)
+    else if (field.startsWith('# branch.oid ')) info.commit = field.slice(13)
+    else if (field.startsWith('! ')) info.ignored.push(field.slice(2))
     else if (field.startsWith('# branch.upstream ')) info.upstream = field.slice(18)
     else if (field.startsWith('# branch.ab ')) {
       const m = /^\+(\d+) -(\d+)$/.exec(field.slice(12))
@@ -242,7 +244,7 @@ async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<st
       const acc = entry(files, rel)
       acc.staged = unmerged || x !== '.'
       acc.unstaged = unmerged || y !== '.'
-      statuses.set(rel, y === 'D' || (x === 'D' && y === '.') ? 'deleted' : x === 'A' ? 'added' : 'modified')
+      statuses.set(rel, y === 'D' || (x === 'D' && y === '.') ? 'deleted' : x === 'A' || y === 'A' ? 'added' : 'modified')
     }
   }
   for (const [rel, acc] of files) {
@@ -253,13 +255,13 @@ async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<st
   }
   return info
 }
-async function changes(cwd: string, whole = false): Promise<{ files: Map<string, FileAcc>; statuses: Map<string, string>; info: StatusInfo }> {
+async function changes(cwd: string, whole = false, ignored = false): Promise<{ files: Map<string, FileAcc>; statuses: Map<string, string>; info: StatusInfo }> {
   const files = new Map<string, FileAcc>()
   const statuses = new Map<string, string>()
   const head = await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', 'HEAD', ...CHANGES])
   if (head !== null) addNumstat(head, files)
   else for (const base of [[], ['--cached']]) addNumstat((await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', ...base, ...CHANGES])) ?? '', files)
-  const info = await status(cwd, files, statuses, whole)
+  const info = await status(cwd, files, statuses, whole, ignored)
   return { files, statuses, info }
 }
 export async function gitDiffStats(cwd: string): Promise<GitDiffStats> {
@@ -346,10 +348,15 @@ export async function saveIndexRefresh(cwd: string, beforeSwap?: () => Promise<v
     await unlink(`${temp}.lock`).catch(() => {})
   }
 }
+/** With `whole`, from the same status: the commit it was read at (`(initial)` for none) and, asked for with `ignored`, the
+ *  ignored paths, a folder named once with a closing `/` where a rule names it: past thousands they cost git its time. */
+export type WholeIndex = GitDiffIndex & { commit: string; ignored: string[] }
 /** A git that fails reads as an empty checkout here, as the panels want it. `whole`: it throws instead, for a caller to
  *  whom "nothing changed" and "no answer" are not the same (checkpoint.ts); the status alone names every changed path. */
-export async function gitDiffIndex(cwd: string, { whole = false } = {}): Promise<GitDiffIndex> {
-  const { files, statuses, info } = await changes(cwd, whole)
+export async function gitDiffIndex(cwd: string, options: { whole: true; ignored?: boolean }): Promise<WholeIndex>
+export async function gitDiffIndex(cwd: string, options?: { whole?: boolean }): Promise<GitDiffIndex>
+export async function gitDiffIndex(cwd: string, { whole = false, ignored = false }: { whole?: boolean; ignored?: boolean } = {}): Promise<GitDiffIndex> {
+  const { files, statuses, info } = await changes(cwd, whole, ignored)
   const partly = [...files].filter(([, acc]) => acc.staged && acc.unstaged && !acc.untracked).map(([rel]) => rel)
   const sides = await sideCounts(cwd, partly)
   const out: GitChangedFile[] = []
@@ -368,7 +375,7 @@ export async function gitDiffIndex(cwd: string, { whole = false } = {}): Promise
   const counts = upstream ? info.ab ?? { ahead: 0, behind: 0 } : defaultRef ? await aheadBehind(cwd, defaultRef) : { ahead: 0, behind: 0 }
   const aheadOfDefault = defaultRef && defaultRef !== upstream ? (await aheadBehind(cwd, defaultRef)).ahead : counts.ahead
   const head = info.head && info.head !== '(detached)' ? info.head : await branch(cwd)
-  return { branch: head, files: out, additions: out.reduce((n, f) => n + f.additions, 0), deletions: out.reduce((n, f) => n + f.deletions, 0), remote, upstream, defaultBranch: defaultName, ...counts, aheadOfDefault }
+  return { branch: head, files: out, additions: out.reduce((n, f) => n + f.additions, 0), deletions: out.reduce((n, f) => n + f.deletions, 0), remote, upstream, defaultBranch: defaultName, ...counts, aheadOfDefault, ...(whole ? { commit: info.commit ?? '', ignored: info.ignored } : {}) }
 }
 /** A ref a caller named, never a flag nor a path. */
 export function gitRef(ref: string): string {
