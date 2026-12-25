@@ -25,6 +25,8 @@ import { ChevronDown } from "../chrome/icons";
 const MessageQueue = messageQueueChunk.surface("MessageQueue");
 /** The items the queue shows: on a queued thread a stored item is already the transcript's user row (chrome/MessageQueue.tsx). */
 const visibleQueue = <T extends { stored?: boolean }>(items: readonly T[], queued: boolean): T[] => (queued ? items.filter((m) => !m.stored) : [...items]);
+/** An agent's act on a server that waits for his press, over the composer: nothing asked for until one does. */
+const ThreadWaits = serverWaitsChunk.surface("ThreadWaits");
 /** The checkpoint strip: its own chunk, nothing in its place while it loads or if it cannot. */
 const SessionReview = sessionReviewChunk.surface("SessionReview", null, () => null);
 import type { ComposerIntent } from "../lib/composerAction";
@@ -62,7 +64,7 @@ import { activityPick, lineOpens } from "../lib/activity";
 import { desktopOnly } from "../lib/nativeWeb";
 import { askOnGesture } from "../lib/preconnect";
 import { useKept } from "../lib/keptValue";
-import { macBridgeChunk, messageQueueChunk, sessionReviewChunk } from "./chunks";
+import { macBridgeChunk, messageQueueChunk, serverWaitsChunk, sessionReviewChunk } from "./chunks";
 import { useWorkSession } from "../lib/workRow";
 import { useWorkRepo } from "../lib/openedRepos";
 import { useEveryType } from "../lib/workspacePolicy";
@@ -452,6 +454,7 @@ export function useThreadChat({
   // The strip reads no streamed text: it keeps the session it drew until
   // something else in it changes. The composer keeps it until a field it
   // draws changes (a busy master's activity moves on every batch push).
+  const serverAsks = useSessionMetaValue(sessionId, (meta) => !!meta.serverAsks);
   const chrome = useKept(session, sameSessionChrome);
   const blocks = session.blocks;
   const composerSession = useKept(session, sameComposerChrome);
@@ -528,7 +531,13 @@ export function useThreadChat({
     // an orchestration parent's included; the transcript closes settled
     // turns and says Watching.
     strip: (
-      <WorkingStrip session={chrome} onStop={stop} onResume={resume} onStart={start} onOpenSession={onOpenSession} bare={blocks.length === 0} />
+      <>
+        {serverAsks ? (
+          // Tall ones scroll with their presses at the end, so what would run is passed whole before it is allowed.
+          <ThreadWaits threadId={sessionId} className="max-h-[45vh] overflow-y-auto py-2" />
+        ) : null}
+        <WorkingStrip session={chrome} onStop={stop} onResume={resume} onStart={start} onOpenSession={onOpenSession} bare={blocks.length === 0} />
+      </>
     ),
     composer: composerOf(opts),
     anchor: focused && visible ? sessionId : undefined,

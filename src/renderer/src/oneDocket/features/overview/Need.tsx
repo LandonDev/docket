@@ -7,6 +7,7 @@ import { sameData } from '../../../lib/keptValue'
 import { linkMay } from '../../../lib/linkMayCore'
 import { actionFailed } from '../../../lib/threadActionToast'
 import { rowVerb, useBusy } from '../../../surfaces/threads/master/MasterRow'
+import { serverWaitsChunk } from '../../../surfaces/chunks'
 import type { ThreadRef } from '../../ports'
 import { ClearNeed, clearTargets } from '../clearNeed'
 import { facts } from './facts'
@@ -14,6 +15,9 @@ import type { Need } from './model'
 import { owner } from './owner'
 import { Place } from './Place'
 import { previewKeyDown, Title } from './Thread'
+
+/** An act on a server that waits, answered in the row (surfaces/servers/ThreadWaits.tsx). */
+const ThreadWaits = serverWaitsChunk.surface('ThreadWaits')
 
 /** The way on a held thread has: Continue for a paused one, Resume for a stopped one, in the board's own words. */
 function useFix(need: Need) {
@@ -45,11 +49,13 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   const title = row.title || 'Untitled thread'
   const lines = facts(item, words)
   const fix = useFix(need)
-  const asks = row.status === 'waiting' || !!row.askNeed
+  // an act on a server is answered on its card, here
+  const asks = row.status === 'waiting' || (!!row.askNeed && !row.serverAsks)
   const mark = lines.shown ?? { state: 'waiting' as const }
   // "Needs you" is the view's name: the mark and what it needs say the rest.
   const plain = mark.state === 'waiting' && !mark.word && !!lines.reason
   const targets = clearTargets(item, false)
+  const said = <StatusMark {...mark} word={plain ? false : mark.word} detail={lines.reason} />
   return (
     <div className="ov-need" data-thread-row="">
       <ItemButton
@@ -67,7 +73,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
         </div>
         <div className="ov-need-words" id={id + '-need'}>
           <Place item={item} grouped />
-          <StatusMark {...mark} word={plain ? false : mark.word} detail={lines.reason} />
+          {row.serverAsks ? <ThreadWaits threadId={row.ref.sessionId} fallback={said} className="ov-need-waits" /> : said}
         </div>
       </div>
       <div className="ov-acts">

@@ -14378,6 +14378,7 @@ export class SessionRegistry {
     }
     const background = this.backgroundOf(session, index)
     const awaiting = this.awaiting.get(session.id)
+    const serverAsks = (!session.parentId && this.asksElsewhere?.(session.id)) || undefined
     const decorated: SessionMeta = {
       ...session,
       ...(awaiting?.size ? { awaiting: [...awaiting.keys()] } : {}),
@@ -14391,7 +14392,8 @@ export class SessionRegistry {
       canContinue: this.canContinueError(session),
       failure: this.folds.get(session.id)?.failure ?? null,
       treeCanContinue: tree.canContinueError,
-      agentAsks: session.parentId ? undefined : tree.agentAsks || this.asksElsewhere?.(session.id) || undefined,
+      agentAsks: session.parentId ? undefined : tree.agentAsks || serverAsks,
+      ...(serverAsks ? { serverAsks } : {}),
       // A host resume on its way is live work too: no row says running before its text is in.
       treeHasLiveWork: tree.hasLiveWork || this.nudgingUnder(root.id),
       ...(this.landingProbe?.(session.id) ? { landing: true } : {}),

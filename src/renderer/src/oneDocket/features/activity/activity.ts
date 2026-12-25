@@ -9,7 +9,7 @@ import { isStaleWatch } from '@shared/watch'
 import { sessionScopeOf } from '@shared/work/sessionScope'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
 import { displayStatus } from '../displayStatus'
-import { askWords } from '../../../lib/threads/askNeed'
+import { askWords, SERVER_WAITS } from '../../../lib/threads/askNeed'
 import { SIGN_IN_WAITS } from '../../../lib/threads/signInNeed'
 import { isTurnActive, turnElapsed } from '../../../lib/turnClock'
 import { housedIds } from '../../../lib/workspaceSessions'
@@ -36,7 +36,7 @@ export const threadKey = ({ host, sessionId }: ThreadRef): string =>
  *  (one record, `session.clearNeed`), and on a master the items it raised (`batch.clearNeed`, one call each).
  *  `kept` is why the mark stands for something Clear does not put away: a failure told on its board (its seen mark is not Clear's), a sign-in card, or
  *  a thread of its batch this window has no row for. */
-export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[]; items?: readonly RaisedItem[]; kept?: 'failed' | 'signIn' | 'far' }
+export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[]; items?: readonly RaisedItem[]; kept?: 'failed' | 'signIn' | 'server' | 'far' }
 
 /**
  * Whether a thread itself needs him: the one rule a row and the line above an open thread's
@@ -80,6 +80,7 @@ export type ActivityRow = Pick<
   | 'treeFrozenActiveElapsed'
   | 'background'
   | 'busyWith'
+  | 'serverAsks'
 > & {
   ref: ThreadRef
   workspace: WorkspaceRef | null
@@ -359,6 +360,7 @@ export function projectActivity(
       !m.background &&
       (m.busySince == null || m.frozenActiveElapsed != null || m.pausedAt != null) &&
       !m.busyWith &&
+      !m.serverAsks &&
       !under.has(m.id) &&
       !input.signIns?.has(m.id)
     if (maybeCacheable) {
@@ -454,15 +456,19 @@ export function projectActivity(
     }
     // a sign-in waiting on his card is the thread's need until he answers it; Clear does not put it away
     const signIn = !!input.signIns?.has(m.id)
+    // so is an agent's act on a server that waits for his press: only his answer ends it
+    const serverAsks = !!m.serverAsks
     const raisedNeeds = brief ? needsOf(brief, now, clearedReader(clearedOfMaster)) : []
-    const needsYou = signIn || (ownNeed && !cleared) || !!asking || raisedNeeds.length > 0
+    const needsYou = signIn || serverAsks || (ownNeed && !cleared) || !!asking || raisedNeeds.length > 0
     const kept = signIn
       ? ('signIn' as const)
-      : raisedNeeds.some((n) => n.kind === 'step' || (n.kind === 'failure' && !ownNeed))
-        ? ('failed' as const)
-        : raisedNeeds.some((n) => n.kind === 'thread' && !byId.has(n.id))
-          ? ('far' as const)
-          : undefined
+      : serverAsks
+        ? ('server' as const)
+        : raisedNeeds.some((n) => n.kind === 'step' || (n.kind === 'failure' && !ownNeed))
+          ? ('failed' as const)
+          : raisedNeeds.some((n) => n.kind === 'thread' && !byId.has(n.id))
+            ? ('far' as const)
+            : undefined
     const clear: NeedTarget[] = [
       ...(ownNeed && !cleared ? [{ ref, own: m.status }] : []),
       ...(asking ?? []).map((asker) => ({ ref: refOf(asker), own: asker.status })),
@@ -539,12 +545,13 @@ export function projectActivity(
         forecast,
         job: summary?.job ?? digest?.eta?.job,
         needsYou,
-        actionPending: signIn || !!asking || ((!!digest?.looks?.showing || blocksBatch) && !cleared),
+        actionPending: signIn || serverAsks || !!asking || ((!!digest?.looks?.showing || blocksBatch) && !cleared),
         ...(cleared ? { needCleared: true } : {}),
         ...(clear.length ? { clear } : {}),
         ...(m.clearedNeed?.sends?.length ? { clearedSends: m.clearedNeed.sends } : {}),
         ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length || clearedOfMaster.failure || goneItems.length) ? { clearedOfMaster } : {}),
-        askNeed: signIn ? SIGN_IN_WAITS : (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
+        askNeed: signIn ? SIGN_IN_WAITS : serverAsks ? SERVER_WAITS : (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
+        ...(serverAsks ? { serverAsks } : {}),
         ...(open.length ? { raisedNeed: open[0]!.title } : {}),
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,

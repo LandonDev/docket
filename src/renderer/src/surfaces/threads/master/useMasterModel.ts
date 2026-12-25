@@ -1032,6 +1032,7 @@ export const LAYOUT_FIELDS = [
   "updatedAt",
   "environmentId",
   "status",
+  "serverAsks",
   "treeCanContinue",
   "treeHasPaused",
   "failure",
@@ -1231,9 +1232,9 @@ export function rowModels(layout: BoardLayout): MasterRowModel[] {
   return out;
 }
 
-/** Whether a live subagent under a row waits on him: read with the layout, which every meta change already reads. */
+/** Whether a live subagent under a row waits on him, or an act of its on a server does: read with the layout, which every meta change already reads. */
 export function agentAsks(id: string): boolean {
-  return subtreeOf({ get: sessionStore.childrenOf }, id).some((m) => m.status === "waiting");
+  return !!sessionStore.metaOf(id)?.serverAsks || subtreeOf({ get: sessionStore.childrenOf }, id).some((m) => m.status === "waiting");
 }
 
 /** The rows' subagents: only changed subtrees are rebuilt; a new layout

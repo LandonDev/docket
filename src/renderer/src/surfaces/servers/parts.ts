@@ -42,5 +42,7 @@ export const SERVERS_PARTS = {
   web: part("web", () => import("./parts/Web")),
   importing: part("import", () => import("./parts/Import")),
   record: part("record", () => import("./parts/Record")),
+  /** what agents ask for now, over whatever is open; nothing while nothing waits */
+  waits: part("waits", () => import("./parts/Waits")),
 } as const;
 export type ServersPartId = keyof typeof SERVERS_PARTS;

@@ -511,6 +511,11 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* An act on a server is answered in the row: its presses are its own, over the row's. */
+.ov-need-waits {
+  pointer-events: auto;
+  cursor: default;
+}
 .ov-need .ov-acts {
   justify-content: flex-end;
 }

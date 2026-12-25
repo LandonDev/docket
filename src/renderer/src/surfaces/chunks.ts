@@ -47,6 +47,8 @@ export const inboxChunk = defineChunk("inbox", () => import("./InboxView"));
 export const computersChunk = defineChunk("computers", () => import("./ComputersPlace"));
 /** A thread's expected finish in the strip above its composer, with the words that say a time (ThreadFinish). */
 export const threadFinishChunk = defineChunk("threadFinish", () => import("./threads/ThreadFinish"));
+/** A thread's acts on servers that wait for his press (servers/ThreadWaits): asked for only while one does. */
+export const serverWaitsChunk = defineChunk("serverWaits", () => import("./servers/ThreadWaits"));
 /** Masters: every live master on every linked host (MastersView). */
 export const mastersChunk = defineChunk("masters", () => import("./MastersView"));
 /** Prototypes: every prototype thread of a project and its looks (PrototypesView). */
@@ -218,6 +220,7 @@ export const allChunks = {
   workComposerChunk,
   workDigestChunk,
   computersChunk,
+  serverWaitsChunk,
   mastersChunk,
   prototypesChunk,
   fullWindowChunk,

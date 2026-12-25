@@ -868,6 +868,8 @@ export interface SessionMeta {
   treeCanContinue?: boolean
   /** An unarchived subagent in this root’s tree awaits a question or approval. */
   agentAsks?: boolean
+  /** An agent's act on a server waits for his press under this root (docs/agents/servers.md): a part of `agentAsks`. */
+  serverAsks?: boolean
   treeHasLiveWork?: boolean
   /** merge_branch's landing of this thread still runs, however its turn ended (mergeReview.ts `landing`):
    *  transient like `activity`, absent when none. Its batch does not count it done. */

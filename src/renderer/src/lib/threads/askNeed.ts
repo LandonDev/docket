@@ -16,6 +16,9 @@ export function askWords(askers: readonly Pick<Asker, 'statusDetail' | 'activity
   return 'An agent is waiting'
 }
 
+/** An act on a server that waits for his press, by the thread or an agent of its: its card says which (surfaces/servers/ThreadWaits.tsx). */
+export const SERVER_WAITS = 'Asks to use a server'
+
 /** The same of the thread itself, said above its own composer: "It asked you a question", "It needs your approval".
  *  `card` is the open card its transcript holds, which wins: the host's record of a wait often says neither. */
 export function ownAskWords(asker: Pick<Asker, 'statusDetail' | 'activity'>, card?: 'question' | 'approval' | null): string {

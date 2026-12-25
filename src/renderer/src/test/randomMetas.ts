@@ -49,7 +49,7 @@ function valueOf(field: keyof SessionMeta, i: number, rand: Rand): unknown {
     case "provider": return pick(rand, ["claude", "codex"]);
     case "permission": return pick(rand, ["ask", "edits", "full"]);
     case "after": return flag() ? `t${Math.floor(rand() * i)}` : null;
-    case "pinned": case "fast": case "ultrafast": case "context1m": case "canContinue": case "treeCanContinue": case "agentAsks":
+    case "pinned": case "fast": case "ultrafast": case "context1m": case "canContinue": case "treeCanContinue": case "agentAsks": case "serverAsks":
     case "treeHasLiveWork": case "treeHasPaused": case "landing": case "unreported": return flag();
     case "title": case "model": case "activity": case "statusDetail": case "nativeId": case "account": case "planPath": return `${field} ${Math.floor(rand() * 1000)}`;
     case "implementationId": return flag() ? "x" : null;

@@ -33,6 +33,7 @@ import { useLiveReview } from "../../../lib/threads/reviewPort";
 import { ModelMark, modelMarkName, modelMarkTip, storeHostGlyph, type HostGlyphOf } from "../ModelMark";
 import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
+import { serverWaitsChunk } from "../../chunks";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
 import { agentTime, barShape, boardLine, doneBand, withHost, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, rowStage, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
@@ -115,6 +116,9 @@ export type { HostGlyphOf };
 export { modelMarkName, modelMarkTip };
 
 const hostGlyph = storeHostGlyph;
+
+/** An act on a server that waits for his press, answered on the row (servers/ThreadWaits.tsx). */
+const ThreadWaits = serverWaitsChunk.surface("ThreadWaits");
 
 /** What a board row never shows: the live context and each event's stamp. */
 const UNSHOWN = new Set<string>(["context", "lastEventAt"]);
@@ -752,6 +756,14 @@ export function MasterRowView({
           <CollapsibleContent className="col-span-full" data-task-fold>
             <TaskRows size="compact" tasks={timedTasks(tasks, state === "working", due && !host?.offline ? digest.eta : undefined, now || undefined)} className={TASK_FOLD_CLASS} />
           </CollapsibleContent>
+        ) : null}
+
+        {/* An act on a server that waits for his press: answered here, on the thread's edge. */}
+        {meta.serverAsks ? (
+          <>
+            <span />
+            <ThreadWaits threadId={meta.id} className="pt-1.5 pb-0.5" />
+          </>
         ) : null}
 
         {/* A prototype showing looks: the pictures he is asked to pick from, 6px under the line that says how many. */}

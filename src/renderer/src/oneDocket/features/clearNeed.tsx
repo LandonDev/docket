@@ -114,10 +114,11 @@ export const CLEAR_NOTHING = "Nothing here to clear";
 /** Said where the mark stands for a need Clear does not put away: where to look. */
 export const CLEAR_FAILED = "Open it to see what failed";
 export const CLEAR_SIGN_IN = "Answer its sign-in card";
+export const CLEAR_SERVER = "Allow or deny what it asks to do";
 /** Where to look for the first need Clear does not put away, or null when it clears all of them. */
 function keptWords(targets: readonly NeedTarget[]): string | null {
   const kept = targets.find((target) => target.kept)?.kept;
-  return kept ? { failed: CLEAR_FAILED, signIn: CLEAR_SIGN_IN, far: CLEAR_NO_REACH }[kept] : null;
+  return kept ? { failed: CLEAR_FAILED, signIn: CLEAR_SIGN_IN, server: CLEAR_SERVER, far: CLEAR_NO_REACH }[kept] : null;
 }
 /** Said where this window links to none of the needs' computers. */
 export const CLEAR_NO_REACH = "This window does not reach that thread's computer";
