@@ -347,7 +347,9 @@ least 30° of OKLCH hue from `warning` and `destructive`. On the selected
 group step light implementation (3.60) and research (3.45) are under 4.5:1,
 which is why no text may take a type tint. A glyph is always tinted, on an active chip or
 an idle one; a row's own dimming (offline, disabled) dims it with the row,
-and it never brightens to mean active.
+and it never brightens to mean active. In One Docket's side column rest is
+such a dimming: a resting thread's title is `muted-foreground`, and its
+glyph, the type's or a master's star, takes the same ink.
 
 Opacities on `foreground` are the hover vocabulary: `/5` a hovered row,
 `/7` a hovered ghost button, `/12` a pressed one. Status colours never fill
