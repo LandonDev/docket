@@ -44,8 +44,11 @@ export function engineUrl(port: number, drive: boolean): string {
   return `ws://127.0.0.1:${port}/stream${drive ? '' : '?view=1'}`
 }
 
+/** What the feed uses of a socket. `ws` sends a view of any buffer, where the DOM's own `send` takes no shared one. */
+export type EngineSocket = Omit<WebSocket, 'send'> & { send(bytes: Uint8Array): void }
+
 export class EngineFeed implements VideoFeed {
-  private ws: WebSocket | null = null
+  private ws: EngineSocket | null = null
   private sink: FeedSink | null = null
   private closed = false
   /** the engine exited: the end is an error, not a slow link */
@@ -59,10 +62,10 @@ export class EngineFeed implements VideoFeed {
   constructor(
     private readonly lease: EngineLease,
     private readonly drive: boolean,
-    private readonly socket: (url: string, protocols: string[]) => WebSocket = (url, protocols) => {
+    private readonly socket: (url: string, protocols: string[]) => EngineSocket = (url, protocols) => {
       const ws = new WsWebSocket(url, protocols, { perMessageDeflate: false })
       ws.once('open', () => (ws as unknown as { _socket?: { setNoDelay?: (noDelay?: boolean) => unknown } })._socket?.setNoDelay?.(true))
-      return ws as unknown as WebSocket
+      return ws as unknown as EngineSocket
     },
     /** `close` once, when the feed is closed, started or not; `input` at each of his input records passed on */
     private readonly on: { close?: () => void; input?: () => void } = {},

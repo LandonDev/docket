@@ -1,8 +1,7 @@
 /**
  * Seeds for tsc's build info (docs/agents/releases.md). A checkout keeps
  * its own build info in its git dir (scripts/typecheck.ts), so a new
- * worktree's first check read every file: 52 s and 3.7 GB for the renderer,
- * more for main. A seed is the build info of a green check of a clean tree,
+ * worktree's first check reads every file. A seed is the build info of a green check of a clean tree,
  * kept under the repo's common git dir by that tree's hash. A checkout with
  * no build info takes the seed of its own tree, or of the nearest commit
  * behind it, with every path moved to its own folders.
@@ -64,39 +63,64 @@ const within = (path: string, dir: string): boolean => {
 }
 
 /**
- * A build info's text with its file names moved from one checkout to another.
- * tsc writes each name as a path from the build info's own folder, so the
- * same file has another name in every checkout. Null when the text is no
- * build info.
+ * A build info's text with its paths moved from one checkout to another. tsc
+ * writes each as a path from the build info's own folder, so the same file
+ * has another name in every checkout: the files read, the package.json files
+ * found and looked for, and the folder `paths` counts from. A bare name
+ * (`lib.dom.d.ts`) is one of the compiler's own files, the same everywhere.
+ * Null when the text is no build info.
  */
 export function moveBuildInfo(text: string, from: Place, to: Place): string | null {
-  let info: { fileNames?: unknown }
+  let info: { fileNames?: unknown; packageJsons?: unknown; missingPackageJsons?: unknown; options?: { pathsBasePath?: unknown } }
   try {
     info = JSON.parse(text)
   } catch {
     return null
   }
   if (!info || typeof info !== 'object' || !Array.isArray(info.fileNames)) return null
-  info.fileNames = info.fileNames.map((name) => {
-    if (typeof name !== 'string') return name
+  const move = (name: unknown): unknown => {
+    if (typeof name !== 'string' || !(name.startsWith('.') || isAbsolute(name))) return name
     const at = resolve(from.infoDir, name)
     // node_modules first: the main checkout's lies inside its root, and a worktree's is often a link to it.
-    const moved = within(at, from.modules) ? join(to.modules, relative(from.modules, at)) : within(at, from.root) ? join(to.root, relative(from.root, at)) : at
+    const moved = within(at, from.modules) ? join(to.modules, relative(from.modules, at)) : at === from.root || within(at, from.root) ? join(to.root, relative(from.root, at)) : at
     const rel = slashes(relative(to.infoDir, moved))
     return rel.startsWith('.') ? rel : `./${rel}`
-  })
+  }
+  info.fileNames = info.fileNames.map(move)
+  if (Array.isArray(info.packageJsons)) info.packageJsons = info.packageJsons.map(move)
+  if (Array.isArray(info.missingPackageJsons)) info.missingPackageJsons = info.missingPackageJsons.map(move)
+  if (info.options?.pathsBasePath) info.options.pathsBasePath = move(info.options.pathsBasePath)
   return JSON.stringify(info)
 }
 
-/** The TypeScript a checkout's node_modules holds, or null. */
-export function typescriptOf(modules: string): string | null {
-  try {
-    const version = (JSON.parse(readFileSync(join(modules, 'typescript', 'package.json'), 'utf8')) as { version?: unknown }).version
-    return typeof version === 'string' ? version : null
-  } catch {
-    return null
-  }
+/** The native compiler's package, beside the 5.x `typescript` that eslint and the scripts import. */
+export const NATIVE = 'typescript-native'
+
+export interface Compiler {
+  name: typeof NATIVE | 'typescript'
+  version: string
 }
+
+/**
+ * The compiler a checkout's typecheck runs: the native one, or 5.x where
+ * its node_modules is older than the bun.lock that names the native one (a
+ * worktree or a landing's checkout that links a main checkout no one has
+ * installed in since). Null with neither.
+ */
+export function compilerOf(modules: string): Compiler | null {
+  for (const name of [NATIVE, 'typescript'] as const) {
+    try {
+      const { version } = JSON.parse(readFileSync(join(modules, name, 'package.json'), 'utf8')) as { version?: unknown }
+      if (typeof version === 'string') return { name, version }
+    } catch {
+      /* not installed here */
+    }
+  }
+  return null
+}
+
+/** The version of that compiler, or null: a seed is read only by the version that wrote it. */
+export const typescriptOf = (modules: string): string | null => compilerOf(modules)?.version ?? null
 
 function stampOf(dir: string): SeedStamp | null {
   try {

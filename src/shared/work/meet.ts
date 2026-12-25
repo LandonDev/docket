@@ -286,7 +286,7 @@ export const PUBLIC_ID = /^[A-Za-z0-9_-]{16}$/
  * A fresh public id: 12 random bytes as base64url, 16 characters. Made by the caller, since LifeOS mints nothing
  * random (CONTRACT.md §0); `random` is the platform's own source unless a test hands one.
  */
-export function newPublicId(random: (bytes: Uint8Array) => Uint8Array = (bytes) => globalThis.crypto.getRandomValues(bytes)): string {
+export function newPublicId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => globalThis.crypto.getRandomValues(bytes)): string {
   const bytes = random(new Uint8Array(12))
   let text = ''
   for (const byte of bytes) text += String.fromCharCode(byte)
@@ -294,7 +294,7 @@ export function newPublicId(random: (bytes: Uint8Array) => Uint8Array = (bytes) 
 }
 
 /** A personal link's secret: 32 random bytes as base64url, 43 characters, made here and shown once. */
-export function newSecret(random: (bytes: Uint8Array) => Uint8Array = (bytes) => globalThis.crypto.getRandomValues(bytes)): string {
+export function newSecret(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => globalThis.crypto.getRandomValues(bytes)): string {
   const bytes = random(new Uint8Array(32))
   let text = ''
   for (const byte of bytes) text += String.fromCharCode(byte)

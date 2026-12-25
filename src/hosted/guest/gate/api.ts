@@ -75,7 +75,7 @@ export function gateApi(
 }
 
 /** A handle for one ask: 32 random bytes, base64url. A code works only with the handle that asked for it. */
-export function newHandle(random: (bytes: Uint8Array) => Uint8Array = (b) => crypto.getRandomValues(b)): string {
+export function newHandle(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (b) => crypto.getRandomValues(b)): string {
   const bytes = random(new Uint8Array(32));
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);

@@ -754,6 +754,11 @@ nothing changed, 32.7 s with one main-process file changed (the renderer's
 check alone, 5 s). Without build info the two at once took 149 s against
 202 s one after the other at load 45. The Swift checks take 1.2 s. The
 build (electron-vite build alone, 180 s, 277 s at load 13) was not cut.
+Since 2026-12-24 tsc is TypeScript 7, the native compiler (releases.md "The
+compiler"). The whole check took 99 s with no build info and 15 s with nothing
+changed at load 81 to 83; the row took 258 s in the release before. Cold on one
+tree, one after the other, 5.9 took 886 s for main and 82 s for the renderer,
+7 took 71 s and 7 s (load 18 to 47).
 
 Before that, with the three commit lanes at once on the box, vitest finished at 42 s
 and typecheck at 43 s while the build was still running, so the commit

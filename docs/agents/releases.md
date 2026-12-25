@@ -620,14 +620,36 @@ beside it they came to 7.9 of the 8 GiB a tool call may hold (docs/box.md
 NODE_OPTIONS) builds in place, as before. scripts/lib/buildHeap.test.ts
 holds the export line and the callers.
 
-The typecheck crossed the same line on 2026-12-07: cold, the node project's
-tsc needs 4.8 GB (6,543 files, 1.48 million types), so every typecheck with
-no warm build info (merge_branch's queue, a fresh checkout) died the same
-way. `bun run typecheck` (scripts/typecheck.ts `tscEnv`), and
-`typecheck:node` and `typecheck:web`, which run one tsc of the same script,
-give each tsc the same 8 GB (BUILD_HEAP_MB), keeping a heap NODE_OPTIONS
-already names. A checkout with no build info starts from a seed
-(docs/agents/releases.md).
+The typecheck's native compiler has no node heap. Where 5.x stands in for it
+(below), scripts/typecheck.ts `tscEnv` gives that the same 8 GB: cold, the
+main process's check needs 4.8.
+
+## The compiler
+
+`bun run typecheck` runs TypeScript 7, the native compiler, from the package
+`typescript-native` (an alias of `typescript` in package.json, at an exact
+version). `typescript` stays 5.x for what reads its API: eslint, the guard
+tests, scripts/entry-graph.ts, and the editor's language server in a thread's
+folder. Both name a `tsc`; `bunx tsc` is the 5.x one, so scripts/typecheck.ts
+starts the native one by path (`TSC`). Do not move `typescript` itself to 7
+until those run on it: 7 has no `ts.createProgram`.
+
+- **What each needs.** 7 has no `baseUrl`: `paths` in the tsconfigs start
+  with `./`. It refuses an import of a `.css` with no declaration
+  (src/main/css.d.ts), and it tells a view of a plain buffer from one that
+  may be shared (`Uint8Array<ArrayBuffer>`). 5.x reads the same files.
+- **Platforms.** The compiler is a program per platform
+  (`@typescript/typescript-<os>-<cpu>`, about 30 MB); bun.lock holds all and
+  an install takes its own. Both sit in devDependencies: the shipped app
+  carries neither.
+- **A folder without it.** A node_modules older than the bun.lock that names
+  the native compiler (any worktree, landing or gate that links a main
+  checkout nobody has run `bun install` in since: nothing installs by
+  itself, and `treeAt` links the branch's own tree's packages) is checked
+  with 5.x, as every one was before, and the check says so in one line. Its
+  build info and seeds are its own: each compiler reads only what its own
+  version wrote. With neither package the check fails, saying nothing was
+  checked. `bun install` in the main checkout makes them all fast.
 
 ## A thread's folder: packages, typecheck seeds, the build in parts
 
@@ -677,10 +699,11 @@ missing; run it in a new worktree, run it again whenever.
 ### Typecheck seeds
 
 `bun run typecheck` keeps each tsc's build info in the checkout's git dir
-(`<git-dir>/temp-code-tsc/{node,web}.tsbuildinfo`), so a second run reads
-only what changed: 357 s and 8.5 GB cold, 11 s and 3.9 GB with nothing
-changed. `typecheck:node` and `typecheck:web` now run one tsc of that same
-script on the same build info (they used to run cold every time).
+(`<git-dir>/temp-code-tsc/{node,web}.tsbuildinfo`), so a second run checks
+only what changed: 99 s with no build info, 16 s from a seed and 15 s with
+nothing changed, the largest process 4.5 GB (2026-12-24, the box, load 81 to
+86). `typecheck:node` and `typecheck:web` run one tsc of that same script on
+the same build info.
 
 A checkout with no build info starts from a **seed** (scripts/lib/tscSeed.ts):
 
@@ -695,9 +718,11 @@ A checkout with no build info starts from a **seed** (scripts/lib/tscSeed.ts):
   tree leave none: their commits reach master through a landing, whose
   check leaves theirs.
 - A checkout's first check takes the seed of HEAD's tree, or of the nearest
-  first-parent commit behind it (200 back), made by the same TypeScript. tsc
-  writes each file name as a path from the build info's folder, so the names
-  are moved to the new checkout and its node_modules (`moveBuildInfo`).
+  first-parent commit behind it (200 back), made by the same version of the
+  native compiler: a seed 5.x left is never read. tsc writes each path from
+  the build info's folder, so the files, the package.json files and the
+  folder `paths` counts from are moved to the new checkout and its
+  node_modules (`moveBuildInfo`); a bare `lib.*.d.ts` is the compiler's own.
 - **A seed warms; it decides nothing.** tsc keeps a hash of every file it
   read in the build info, and checks again each file whose text differs and
   every file that reads one. A type changed in an imported file fails the

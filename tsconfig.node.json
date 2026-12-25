@@ -4,11 +4,10 @@
   "compilerOptions": {
     "composite": true,
     "types": ["electron-vite/node"],
-    "baseUrl": ".",
     "rewriteRelativeImportExtensions": true,
     "paths": {
-      "@shared/*": ["src/shared/*"],
-      "@server/shared/*": ["src/shared/*"]
+      "@shared/*": ["./src/shared/*"],
+      "@server/shared/*": ["./src/shared/*"]
     }
   }
 }
