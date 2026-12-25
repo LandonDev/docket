@@ -83,8 +83,8 @@ private func file(_ name: String, _ kind: ServerFile.Kind = .file, leadsTo: Serv
 }
 
 @Suite struct ServerSaidTests {
-    private func terminal(_ id: String, _ thread: String?, at: Int, state: ServerTerminal.State = .open) -> ServerTerminal {
-        ServerTerminal(id: id, serverId: "a", title: "bash", sessionId: thread, cols: 80, rows: 24, driver: nil, viewers: 0, state: state, ended: nil, tmux: false, openedBy: .service(.init()), openedAt: at)
+    private func terminal(_ id: String, _ thread: String?, at: Int, state: ServerTerminal.State = .open, driver: TerminalDriver? = nil) -> ServerTerminal {
+        ServerTerminal(id: id, serverId: "a", title: "bash \(id)", sessionId: thread, cols: 80, rows: 24, driver: driver, viewers: 0, state: state, ended: nil, tmux: false, openedBy: .agent(.init(sessionId: "t", jobs: nil)), openedAt: at)
     }
 
     @Test func `a thread on another computer is named with it, and found by that name`() {
@@ -94,10 +94,18 @@ private func file(_ name: String, _ kind: ServerFile.Kind = .file, leadsTo: Serv
         #expect(ServerTerminalList.place("s1", home: "box") == ("box", "s1"))
     }
 
-    @Test func `a thread's terminals are the open ones of it and its subagents, the newest first`() {
-        let state = ServersSamples.state(terminals: [terminal("a", "t", at: 1), terminal("b", "kid", at: 2), terminal("c", "other", at: 3), terminal("d", "t", at: 4, state: .ended), terminal("e", nil, at: 5)])
-        #expect(ServerTerminalList.of(["t", "kid"], in: state).map(\.id) == ["b", "a"])
-        #expect(ServerTerminalList.open(on: "a", in: state).map(\.id) == ["e", "c", "b", "a"])
+    @Test func `beside a thread stand its own open terminals and its batch threads', each with whose it is`() {
+        let state = ServersSamples.state(
+            servers: [ServersSamples.server("a", "web-1")],
+            terminals: [terminal("own", "mac:t", at: 1, driver: .owner(.init(stream: "s"))), terminal("kid", "mac:t", at: 2), terminal("batch", "mac:b", at: 3), terminal("other", "mac:x", at: 4), terminal("over", "mac:t", at: 5, state: .ended), terminal("none", nil, at: 6)]
+        )
+        let work = ServerWork(threads: ["t": nil, "b": "Fix the cart"], made: ["kid": "Read the logs"])
+        let shown = ServerTerminalList.of(work, on: "mac", home: "box", in: state)
+        #expect(shown.map(\.id) == ["batch", "kid", "own"])
+        #expect(shown.map(\.label) == ["Fix the cart", "Read the logs", "bash own"])
+        #expect(shown.map(\.his) == [false, false, true])
+        #expect(ServerTerminalList.of(work, on: "box", home: "box", in: state).isEmpty)
+        #expect(ServerTerminalList.open(on: "a", in: state).map(\.id) == ["none", "other", "batch", "kid", "own"])
     }
 
     @Test func `a server follows its group's access, and Ask with neither`() {

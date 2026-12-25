@@ -8,23 +8,26 @@
  * prints one line of JSON: `pairingLink` for a key that may approve, `control`, and each server's `id` and home. What
  * an agent does is posted to the control panel, as that thread, and what he does at his desk with no thread:
  *
- *   POST /call  { thread?, method, params }  → what the service answers: { done } or { waits }
- *   POST /say   { thread, text }             → a row of the agent's in that thread
+ *   POST /call   { thread?, method, params }  → what the service answers: { done } or { waits }. A thread's goes by the
+ *                                               host, as its tools' calls do, so its row says which servers it used
+ *   POST /say    { thread, text }             → a row of the agent's in that thread
+ *   POST /notice { device, thread, wait, body } → the notice of an act that waits, as the hub sends it, to a simulator
  *   POST /quit
  *
  * Ctrl-C, or /quit, ends the three processes and the servers.
  */
 import { noHarness, idleDrivers } from './lib/noHarness'
-import { fork, type ChildProcess } from 'node:child_process'
+import { execFileSync, fork, type ChildProcess } from 'node:child_process'
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { deflateSync } from 'node:zlib'
+import { crc32, deflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { bundleNodeScript } from './lib/bundle-node-script'
 import { serve, type Ask, type Row } from './lib/iosServersWire'
 import { SERVICE_EXTERNAL } from './lib/serversServiceBuild'
+import { notificationPayload } from '../src/main/server/remote/apnsPayload'
 import { freePort, startTestSshd, type TestSshd } from './lib/testSshd'
 
 const [role, ...rest] = process.argv.slice(2)
@@ -61,23 +64,18 @@ async function host(root: string, socket: string): Promise<void> {
   await talk('release', 'Put release 214 live', 'Put release 214 live on web-1 and see why it was slow.', 'I read the log on web-1 first, then I put the release live.')
   await talk('backup', 'Check the nightly backup', 'Did last night’s backup finish?', 'I look on db-1.')
   const pairing = server.remoteAuth.createPairing({ name: 'ios-servers', audience: 'client', caps: ['operate', 'approve'], createdBy: 'local', ttlMs: 2 * 60 * 60_000 })
-  serve(async (m: Extract<Ask, { say: unknown }>) => say(m.say.thread, m.say.text), () => server.close())
-  process.send!({ ready: { pairingLink: `http://127.0.0.1:${server.remote.port}/pair#${pairing.code}` } })
+  serve(async (m: Ask) => ('say' in m ? say(m.say.thread, m.say.text) : server.servers.agent(m.call.thread!, m.call.method as never, m.call.params as never)), () => server.close())
+  process.send!({ ready: { environmentId: server.environmentId, pairingLink: `http://127.0.0.1:${server.remote.port}/pair#${pairing.code}` } })
 }
 
 /** A picture to look at: a plain slope of two colours. */
 function png(side: number): Buffer {
-  const crc = (b: Buffer): number => {
-    let c = ~0
-    for (const x of b) for (let i = 0, y = (c ^ x) & 255; i < 8; i++) y = y & 1 ? (y >>> 1) ^ 0xedb88320 : y >>> 1, i === 7 && (c = (c >>> 8) ^ y)
-    return ~c >>> 0
-  }
   const chunk = (type: string, data: Buffer): Buffer => {
     const body = Buffer.concat([Buffer.from(type), data])
     const out = Buffer.alloc(body.length + 8)
     out.writeUInt32BE(data.length)
     body.copy(out, 4)
-    out.writeUInt32BE(crc(body), body.length + 4)
+    out.writeUInt32BE(crc32(body), body.length + 4)
     return out
   }
   const head = Buffer.alloc(13)
@@ -116,8 +114,9 @@ function furnish(name: string, at: TestSshd): () => void {
 async function launch(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'dkp-'))
   const repo = resolve(import.meta.dirname, '..')
-  // in the checkout, where each finds the packages it leaves out
-  const files = { host: join(repo, 'out', `ios-servers-${process.pid}.mjs`), service: join(repo, 'out', `ios-servers-${process.pid}.cjs`) }
+  // the host's in the checkout, where it finds the packages it leaves out
+  const files = { host: join(repo, 'out', `ios-servers-${process.pid}.mjs`), service: join(root, 'service.cjs') }
+  mkdirSync(join(repo, 'out'), { recursive: true })
   const children: ChildProcess[] = []
   const servers: TestSshd[] = []
   const quiet: (() => void)[] = []
@@ -128,7 +127,7 @@ async function launch(): Promise<void> {
     quiet.forEach((q) => q())
     await Promise.all(children.map((c) => new Promise<void>((done) => (c.exitCode !== null ? done() : (c.once('exit', () => done()), c.connected && c.disconnect(), setTimeout(() => (c.kill('SIGKILL'), done()), 5_000))))))
     await Promise.all(servers.map((s) => s.stop()))
-    for (const gone of [root, ...Object.values(files)]) rmSync(gone, { recursive: true, force: true })
+    for (const gone of [root, files.host]) rmSync(gone, { recursive: true, force: true })
     process.exit()
   }
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void stop())
@@ -165,9 +164,15 @@ async function launch(): Promise<void> {
         })
       })
     const engine = await start<{ ids: Record<string, string> }>('service', socket, JSON.stringify(rows))
-    const docket = await start<{ pairingLink: string }>('host', 'host', root, socket)
+    const docket = await start<{ pairingLink: string; environmentId: string }>('host', 'host', root, socket)
     const ask = (child: ChildProcess, m: object): Promise<unknown> => new Promise((ok, bad) => (waiting.set(++n, [ok, bad]), child.send({ n, ...m })))
-    const call = (method: string, params: object, thread?: string): Promise<unknown> => ask(engine.child, { call: { method, params, thread } })
+    const call = (method: string, params: object, thread?: string): Promise<unknown> => ask(thread ? docket.child : engine.child, { call: { method, params, thread } })
+    const notice = (n: { device: string; thread: string; wait: string; body: string }): void => {
+      const { environmentId } = docket.ready
+      const file = join(root, 'notice.json')
+      writeFileSync(file, JSON.stringify(notificationPayload({ event: 'needs_you', kind: 'waiting', title: 'Put release 214 live', body: n.body, hostId: environmentId, environmentId, threadId: n.thread, serverAsk: n.wait, ts: Date.now() })))
+      execFileSync('xcrun', ['simctl', 'push', n.device, 'dev.landon.tempcode.ios', file])
+    }
     // one that is off, and one that came back as another machine
     const { ids } = engine.ready
     await call('servers.test', { id: ids['old-shop'] }).catch(() => {})
@@ -179,9 +184,14 @@ async function launch(): Promise<void> {
       let body = ''
       req.on('data', (d) => (body += d))
       req.on('end', () => {
-        const { thread, text, method, params } = JSON.parse(body || '{}') as { thread?: string; text?: string; method: string; params: object }
+        const m = JSON.parse(body || '{}') as { thread?: string; text?: string; method: string; params: object }
         if (req.url === '/quit') return void (res.end('{}'), void stop())
-        void (req.url === '/say' ? ask(docket.child, { say: { thread, text } }) : call(method, params ?? {}, thread)).then(
+        const did = async (): Promise<unknown> => {
+          if (req.url === '/say') return ask(docket.child, { say: { thread: m.thread, text: m.text } })
+          if (req.url === '/notice') return notice(m as never)
+          return call(m.method, m.params ?? {}, m.thread)
+        }
+        void did().then(
           (result) => res.end(JSON.stringify(result ?? null)),
           (err: Error) => res.writeHead(400).end(JSON.stringify({ error: err.message }))
         )

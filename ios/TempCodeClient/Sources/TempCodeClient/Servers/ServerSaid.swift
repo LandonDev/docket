@@ -96,9 +96,44 @@ public enum ServerTerminalList {
         ShellPaths.split(key) ?? (home, key)
     }
 
-    /// The open terminals of these threads, the newest first: a thread's own and its subagents'.
-    public static func of(_ threads: Set<String>, in state: ServersState) -> [ServerTerminal] {
-        state.terminals.filter { terminal in terminal.state == .open && terminal.sessionId.map(threads.contains) == true }
-            .sorted { $0.openedAt > $1.openedAt }
+    /// The open terminals of a thread, the newest first, each with whose it is.
+    public static func of(_ work: ServerWork, on environmentId: String, home: String, in state: ServersState) -> [ServerWork.Terminal] {
+        let threads = Dictionary(work.threads.map { (key($0.key, on: environmentId, home: home), $0.value) }, uniquingKeysWith: { first, _ in first })
+        return state.terminals.filter { $0.state == .open }.sorted { $0.openedAt > $1.openedAt }.compactMap { terminal in
+            guard let thread = terminal.sessionId, let title = threads[thread], let server = state.servers.first(where: { $0.id == terminal.serverId }) else { return nil }
+            return .init(id: terminal.id, server: server.name, label: work.made[terminal.id] ?? title ?? terminal.title, his: his(terminal))
+        }
+    }
+
+    /// He has the keyboard of a shell an agent opened, so the agent waits until he hands it back.
+    private static func his(_ terminal: ServerTerminal) -> Bool {
+        guard case .agent = terminal.openedBy, case .owner? = terminal.driver else { return false }
+        return true
+    }
+}
+
+/// Whose terminals on servers stand beside a thread (servers.md section 9): its own, and a master's batch threads'. Home
+/// names a subagent's by its root, so which subagent opened one is read off the subagent's own row.
+public struct ServerWork: Hashable, Sendable {
+    /// Each thread that used a server, with its title; nil for the thread itself.
+    public let threads: [String: String?]
+    /// A terminal or a command, and the subagent that started it.
+    public let made: [String: String]
+
+    public struct Terminal: Identifiable, Hashable, Sendable {
+        public let id: String
+        public let server: String
+        /// The subagent or batch thread it belongs to, else its own title.
+        public let label: String
+        public let his: Bool
+    }
+
+    @MainActor static func of(_ rootId: String, in store: SessionStore) -> ServerWork {
+        let roots = store.sorted.filter { $0.id == rootId || ($0.masterId == rootId && $0.parentId == nil) }
+        let threads = roots.filter { $0.servers?.isEmpty == false }.map { meta -> (String, String?) in (meta.id, meta.id == rootId ? nil : meta.title) }
+        let made = threads.flatMap { root, _ in
+            store.descendants(of: root).flatMap { kid in (kid.servers ?? []).flatMap { use in use.made.map { ($0, kid.title) } } }
+        }
+        return .init(threads: Dictionary(threads, uniquingKeysWith: { first, _ in first }), made: Dictionary(made, uniquingKeysWith: { first, _ in first }))
     }
 }

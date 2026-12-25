@@ -514,6 +514,7 @@ public final class EnvironmentClient {
     static let listedVisibleMs = 200
     @ObservationIgnored private var childrenOf: [String: SessionProjection<[SessionMeta]>] = [:]
     @ObservationIgnored private var cueOf: [String: SessionProjection<AgentsCue?>] = [:]
+    @ObservationIgnored private var serverWorkOf: [String: SessionProjection<ServerWork>] = [:]
     @ObservationIgnored private var pausedBatchOf: [String: SessionProjection<Int>] = [:]
     @ObservationIgnored private var shownOf: [String: SessionProjection<Bool>] = [:]
     /// Threads closed but still held for a quick reopen, the oldest first;
@@ -762,11 +763,20 @@ public final class EnvironmentClient {
         return made.value
     }
 
+    /// Whose terminals on servers stand beside a thread, observed on its own: only a row that used a server moves it.
+    public func serverWork(of rootId: String) -> ServerWork {
+        if let held = serverWorkOf[rootId] { return held.value }
+        let made = store.project(touches: { meta, _ in meta.servers?.isEmpty == false }) { ServerWork.of(rootId, in: $0) }
+        serverWorkOf[rootId] = made
+        return made.value
+    }
+
     /// Lets go of the projections a thread's screen asked for; the next ask makes them again.
     private func releaseProjections(_ id: String) {
         childrenOf.removeValue(forKey: id)?.retire()
         shownOf.removeValue(forKey: id)?.retire()
         cueOf.removeValue(forKey: id)?.retire()
+        serverWorkOf.removeValue(forKey: id)?.retire()
         pausedBatchOf.removeValue(forKey: id)?.retire()
     }
 

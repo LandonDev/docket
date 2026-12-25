@@ -54,8 +54,8 @@ private struct TerminalBody: View {
     private var server: ServerRow? { terminal.flatMap { t in state.servers.first { $0.id == t.serverId } } }
 
     var body: some View {
-        // his own is his to type in at once; a thread's is watched until he takes over
-        let drives = terminal.map { $0.sessionId == nil } ?? false
+        // his own is his to type in at once; an agent's is watched until he takes over
+        let drives = if case .owner? = terminal?.openedBy { true } else { false }
         let others = server.map { ServerTerminalList.open(on: $0.id, in: state) } ?? []
         let title = server?.name ?? "Terminal"
         VStack(spacing: 0) {

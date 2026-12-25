@@ -107,7 +107,7 @@ private struct FolderBody: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { act { try await folder.delete(file) } }
         } message: { file in
-            Text(ServerFileKind.isFolder(file) && file.kind == .folder ? "Everything in it goes too. A server has no Trash." : "A server has no Trash.")
+            Text(file.kind == .folder ? "Everything in it goes too. A server has no Trash." : "A server has no Trash.")
         }
         .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -258,6 +258,7 @@ private struct FileBody: View {
     @State private var changed = false
     @State private var leaving = false
     @State private var failure: String?
+    @State private var typing = false
     @State private var tail = ""
     @State private var end = 0
     @State private var kept: URL?
@@ -273,10 +274,12 @@ private struct FileBody: View {
         Group {
             switch face {
             case .waiting:
-                VStack(spacing: Layout.rowGap) {
-                    if progress > 0 { ProgressView(value: progress).frame(width: Layout.barTitleMax) } else { ProgressView() }
+                if progress > 0 {
+                    ProgressView(value: progress).progressViewStyle(.linear).frame(width: ReaderMetrics.bar).accessibilityLabel("Opening \(name)")
+                } else {
+                    ProgressView()
                 }
-            case .text: PlainText(text: $typed, editable: !saving)
+            case .text: PlainText(text: $typed, editable: true, onFocus: { typing = $0 }).holdsDeskKeys(.field, while: typing)
             case .log: PlainText(text: .constant(tail), editable: false, atEnd: true)
             case .look(let url): LookView(url: url)
             case .failed(let words): FilesFailed(title: "Can’t Open \(name)", message: words) { Task { await load() } }
@@ -290,7 +293,7 @@ private struct FileBody: View {
             if dirty {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { leaving = true } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if saving { ProgressView() } else { Button("Save") { save(over: nil) }.accessibilityIdentifier("server-file-save") }
+                    if saving { ProgressView() } else { Button("Save") { save() }.keyboardShortcut("s").accessibilityIdentifier("server-file-save") }
                 }
             } else if let shared = shared {
                 ToolbarItem(placement: .primaryAction) {
@@ -331,12 +334,8 @@ private struct FileBody: View {
         do {
             if ServerFileKind.isLog(name) {
                 try await follow()
-            } else if ServerFileKind.looks(kind) {
-                let data = try await home.servers.whole(path, on: serverId, most: Self.largest) { progress = $0 }
-                let url = try OriginalFiles.place(for: name)
-                try data.write(to: url)
-                kept = url
-                face = .look(url)
+            } else if ServerFileKind.looks(kind) || kind == .archive {
+                try await look()
             } else {
                 try await read()
             }
@@ -346,17 +345,30 @@ private struct FileBody: View {
         }
     }
 
+    /// The whole of it, as the system shows it: a picture, or the name and size of what has no view, to share on.
+    private func look() async throws {
+        try show(try await home.servers.whole(path, on: serverId, most: Self.largest) { progress = $0 })
+    }
+
+    private func show(_ data: Data) throws {
+        if let kept { OriginalFiles.remove(kept) }
+        let url = try OriginalFiles.place(for: name)
+        try data.write(to: url)
+        kept = url
+        face = .look(url)
+    }
+
     private func read() async throws {
         do {
             let got = try await home.servers.call(Methods.ServersFilesRead.self, .init(serverId: serverId, file: path))
             var data = Data(base64Encoded: got.data) ?? Data()
             if data.count < got.size { data = try await home.servers.whole(path, on: serverId, most: ServerFolder.largest) }
-            guard let text = ServerText(data) else { return face = .failed("It is not text. Copy it with Docket on your computer.") }
+            guard let text = ServerText(data) else { return try show(data) }
             typed = text.text
             face = .text(text, version: got.version)
         } catch let error as ServersError where error.code == "too-large" {
-            // its end is what he can read of one this long
-            try await follow()
+            // of text this long its end is what he can read; the rest of the kinds are looked at whole
+            if ServerFileKind.of(name: name) == .text { try await follow() } else { try await look() }
         }
     }
 
@@ -368,7 +380,13 @@ private struct FileBody: View {
         tail = ""
         face = .log
         while !Task.isCancelled {
-            let got = try await piece(end, Methods.ServersFilesRead.pieceBytes)
+            let got: ServerFilePiece
+            do {
+                got = try await piece(end, Methods.ServersFilesRead.pieceBytes)
+            } catch where Self.passes(error) {
+                try await Task.sleep(for: .seconds(2))
+                continue
+            }
             if got.size < end {
                 // cut, or begun anew
                 (end, tail, whole) = (0, "", true)
@@ -387,12 +405,18 @@ private struct FileBody: View {
         }
     }
 
+    /// The link, or the way to the server, dropped: what is on screen stays, and it is asked again.
+    private static func passes(_ error: any Error) -> Bool {
+        guard let own = ServersError.of(error) else { return error is TransportError }
+        return ["service-away", "unreachable", "dropped", "timed-out"].contains(own.code)
+    }
+
     private func piece(_ offset: Int, _ length: Int) async throws -> ServerFilePiece {
         try await home.servers.call(Methods.ServersFilesRead.self, .init(serverId: serverId, file: path, offset: offset, length: length, now: true))
     }
 
     /// `over`: he said his text goes in place of theirs.
-    private func save(over: Bool?) {
+    private func save(over: Bool = false) {
         guard case .text(let was, let version) = face, !saving else { return }
         saving = true
         let words = typed
@@ -401,7 +425,7 @@ private struct FileBody: View {
             defer { saving = false }
             do {
                 var base: String? = version
-                if over == true {
+                if over {
                     do { base = try await home.servers.call(Methods.ServersFilesRead.self, .init(serverId: serverId, file: path, offset: 0, length: 1)).version } catch let error as ServersError where error.code == "no-file" { base = nil }
                 }
                 let written = try await home.servers.call(Methods.ServersFilesWrite.self, .init(serverId: serverId, file: path, data: bytes.base64EncodedString(), base: base))
@@ -445,8 +469,9 @@ private struct PlainText: UIViewRepresentable {
     let editable: Bool
     /// Stands at its end, and stays there while more comes.
     var atEnd = false
+    var onFocus: (Bool) -> Void = { _ in }
 
-    func makeCoordinator() -> Words { Words(text: $text) }
+    func makeCoordinator() -> Words { Words(text: $text, onFocus: onFocus) }
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -481,8 +506,14 @@ private struct PlainText: UIViewRepresentable {
 
     final class Words: NSObject, UITextViewDelegate {
         var text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
+        let onFocus: (Bool) -> Void
+        init(text: Binding<String>, onFocus: @escaping (Bool) -> Void) {
+            self.text = text
+            self.onFocus = onFocus
+        }
         func textViewDidChange(_ view: UITextView) { text.wrappedValue = view.text }
+        func textViewDidBeginEditing(_ view: UITextView) { onFocus(true) }
+        func textViewDidEndEditing(_ view: UITextView) { onFocus(false) }
     }
 }
 

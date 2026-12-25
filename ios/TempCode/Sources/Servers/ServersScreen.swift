@@ -5,14 +5,12 @@ import TempCodeContract
 // His servers on the phone (docs/agents/servers.md "14. The phone"): the desktop's Servers page in the phone's own
 // design. Home keeps them; everything here is asked of home's own socket (`serversHome`).
 
-/// Home's Servers row, under Masters: the needs-you mark while an act on a server waits for him.
+/// Home's Servers row, under Masters. An act that waits marks its thread's row, as every ask does.
 struct ServersEntryRow: View {
-    @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
     @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
 
     var body: some View {
-        let waits = serversHome(model.registry)?.servers.state?.waits.isEmpty == false
         Button { navigator.open(.servers) } label: {
             HStack(alignment: .top, spacing: Layout.rowGap) {
                 Glyph(.serverRack)
@@ -21,12 +19,7 @@ struct ServersEntryRow: View {
                 Text("Servers")
                     .textStep(.title)
                     .lineLimit(1)
-                Spacer(minLength: Layout.rowGap)
-                if waits {
-                    RailMark(status: .needsYou(count: 1))
-                        .frame(height: icon)
-                        .accessibilityLabel("A server act waits for you")
-                }
+                Spacer(minLength: 0)
             }
             .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)
