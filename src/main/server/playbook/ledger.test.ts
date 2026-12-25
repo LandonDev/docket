@@ -285,4 +285,43 @@ describe('the fill', () => {
     expect(l.beforeHere('code:wl_3')).toBe('')
     expect(l.beforeHere('code:wl_2', { now: ['Limited now: none.'] }).split('\n')[2]).toBe('Limited now: none.')
   })
+
+  it('counts every master’s threads in one query, as one query each did, newest first', () => {
+    const l = ledger()
+    const past = (masterId: string, ended: number): void => {
+      store.insertSession(meta(`${masterId}-row`, { masterId }))
+      expect(l.record(job(`${masterId}-row`, { master_id: masterId, ended_at: ended }))).toBe(true)
+      // The ledger keeps the row of a thread deleted since; the count does not.
+      db.prepare('DELETE FROM sessions WHERE id=?').run(`${masterId}-row`)
+    }
+    store.insertSession(meta('sub', { isMaster: true, masterId: 'm' }))
+    past('m', NOW - 3 * DAY)
+    past('none', NOW - DAY)
+    past('sub', NOW - 2 * DAY)
+    store.insertSession(meta('plain', { masterId: 'm' }))
+    store.insertSession(meta('archived', { masterId: 'm', archived: true }))
+    store.insertSession(meta('moved', { masterId: 'm' }))
+    db.prepare(`UPDATE sessions SET moved_to='{}' WHERE id='moved'`).run()
+    store.insertSession(meta('child', { masterId: 'm', parentId: 'plain' }))
+    store.insertSession(meta('of-sub', { masterId: 'sub' }))
+    store.insertSession(meta('elsewhere', { masterId: 'not-past' }))
+
+    const prepare = vi.spyOn(db, 'prepare')
+    const masters = l.masters('code:wl_1')
+    const counts = prepare.mock.calls.filter(([sql]) => sql.includes('FROM sessions'))
+    prepare.mockRestore()
+    expect(counts).toHaveLength(1)
+    expect(masters.map((m) => [m.masterId, m.threads])).toEqual([['none', 0], ['sub', 1], ['m', 4]])
+    const one = db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE master_id=? AND parent_id IS NULL')
+    for (const m of masters) expect(m.threads).toBe((one.get(m.masterId) as { n: number }).n)
+  })
+
+  it('asks sessions nothing for a workspace with no past masters', () => {
+    const l = ledger()
+    const prepare = vi.spyOn(db, 'prepare')
+    expect(l.masters('code:wl_empty')).toEqual([])
+    const asked = prepare.mock.calls.filter(([sql]) => sql.includes('FROM sessions'))
+    prepare.mockRestore()
+    expect(asked).toEqual([])
+  })
 })
