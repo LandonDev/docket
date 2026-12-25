@@ -334,7 +334,8 @@ import { setSearchDenied } from './search'
 import { CheckpointStore, inHeadMany, listTracked } from './checkpoint'
 import { handleCheckpoint } from './checkpointRpc'
 import { CheckpointTurns } from './checkpointTurns'
-import { checkpointRow, checkpointThread, RepoCheckpoints } from './checkpointRepos'
+import { checkpointRow, checkpointThread, IN_TURN_STATUSES, RepoCheckpoints } from './checkpointRepos'
+import { STEER_POINT_AFTER_MS } from './openSteers'
 import { startLoopWatch, watchdogFor } from './loopWatch'
 import { watchStats } from './treewatch'
 import { watchFailures } from './watchGuard'
@@ -986,7 +987,7 @@ export async function startServer(
   // The repos a thread opened keep theirs beside it (checkpointRepos.ts).
   const repoCheckpoints = new RepoCheckpoints(checkpointTurns, checkpoints, (id) => store.getSession(id))
   // Read before the registry puts a cut turn's row back to rest.
-  void repoCheckpoints.cut(store.listSessions())
+  void repoCheckpoints.cut(store.sessionsIn(IN_TURN_STATUSES))
   const registry = new SessionRegistry(store)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
@@ -4431,7 +4432,6 @@ export async function startServer(
     }
   })
   etas.attach()
-  etas.prune()
   setEtas(etas)
   // A master's run plan (docs/agents/run-plan.md): kept here, proposed by the master's plan_threads, started by the
   // host (runPlan/). It looks again when a thread of a batch moves in a way the card shows, and each 20 s besides.
@@ -5550,6 +5550,7 @@ export async function startServer(
       .then(() => backfillMirrors(registry))
       .catch((err) => console.error('[mirror] backfill failed', err))
       .then(() => runArchiveSweep())
+      .then(() => etas.pruneQuietly())
   }, 2_000)
   foldTimer.unref()
   // Archived threads' logs move to the cold file in the background (the
@@ -5601,6 +5602,10 @@ export async function startServer(
     void checkpoints.sweepCopies()
   }, 60 * 60_000)
   archiveTimer.unref()
+  // Where the next boot starts its look for unread steers: once the threads this boot woke are at work, then hourly.
+  const keepSteerPoint = (): void => void store.keepSteerPoint().catch((err) => console.error('[steers] no point kept', err))
+  setTimeout(keepSteerPoint, STEER_POINT_AFTER_MS).unref()
+  setInterval(keepSteerPoint, 60 * 60_000).unref()
   setOrchestrationRegistry(registry)
   setAppToolsRegistry(registry)
   // The add-on registry's tools (addons/): a claude thread's add-on tools live on its app server and

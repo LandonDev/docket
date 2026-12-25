@@ -30,7 +30,8 @@ export function checkpointRow(id: string, get: (sessionId: string) => Row | null
 }
 
 /** The statuses a turn runs through. A queued one has not begun: what he changes meanwhile is his. */
-const IN_TURN: ReadonlySet<string> = new Set(['starting', 'running', 'waiting'])
+export const IN_TURN_STATUSES = ['starting', 'running', 'waiting'] as const
+const IN_TURN: ReadonlySet<string> = new Set(IN_TURN_STATUSES)
 /** How long a send's look stands for the turn it opens: a harness that boots slower is looked at again. */
 const ARMED_MS = 60_000
 const NOTHING: CheckpointStatus = { files: [] }

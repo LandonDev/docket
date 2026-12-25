@@ -2487,7 +2487,7 @@ export class SessionRegistry {
         this.store.clearResumeAfterBoot([sessionId])
       }
     }
-    for (const meta of this.store.listSessions()) if (!meta.archived) this.owedFromBrief(meta.id)
+    for (const id of [...this.indexOf().queued.keys()]) this.owedFromBrief(id)
   }
 
   /** A queued row with no record gets its record from its brief, its last user row: at boot alone, for a row queued
@@ -3268,7 +3268,7 @@ export class SessionRegistry {
    *  and offers Resume, instead of a quiet idle. */
   resetStaleStatuses(): void {
     const now = Date.now()
-    for (const s of this.store.listSessions()) {
+    for (const s of this.everyRow()) {
       // The host went down between a failure the limit resumer owns and the settle after it: the row still says
       // running. It is settled here, so the resumer, which waits for a thread at rest, can bring it back.
       if ((s.status === 'running' || s.status === 'starting') && this.resumer.rowOf(s.id) && this.storedContinuableError(s.id)) {
@@ -12380,14 +12380,16 @@ export class SessionRegistry {
    *  no later turn marks it read. The threads looked at are those touched in the last two days, their whole logs. */
   settleSteersAtBoot(now = Date.now()): number {
     let settled = 0
-    for (const s of this.indexOf().byId.values()) {
-      if (s.archived || now - s.updatedAt > 2 * 86_400_000) continue
+    const recent = this.everyRow().filter((s) => !s.archived && now - s.updatedAt <= 2 * 86_400_000)
+    // However far back in its log: a steer still unread may sit any number of rows back.
+    const open = this.store.openSteers(recent.map((s) => s.id))
+    for (const s of recent) {
+      const left = open.get(s.id)
+      if (!left) continue
       // An order the restored queue or the owed start still holds keeps its Queued: it goes, and its row moves on then.
       const owedOpts = this.store.owedStart(s.id)?.input.opts as { steerId?: string; receiptId?: string } | undefined
       const owned = new Set([...(this.queues.get(s.id) ?? []).flatMap((q) => [q.steerId, q.receiptId]), owedOpts?.steerId, owedOpts?.receiptId].filter(Boolean))
-      // The whole log's steer rows: a steer still unread may sit any number of rows back.
-      for (const [steerId, state] of this.store.steerStates(s.id)) {
-        if (state !== 'sent' && state !== 'queued') continue
+      for (const steerId of left) {
         if (owned.has(steerId)) continue
         this.stampSteer(s.id, steerId, 'failed', { reason: 'Docket restarted before the thread read this' })
         settled++

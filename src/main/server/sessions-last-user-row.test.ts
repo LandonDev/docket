@@ -45,6 +45,26 @@ it('a queued row with no record gets its record at boot from the last-user-row l
   expect(lookup).toHaveBeenCalledTimes(2)
 })
 
+it('a row boot itself puts to queued is looked at too, and an archived one is not', async () => {
+  const [picked, archived] = [await registry.create({ cwd: '/tmp', provider: 'claude' }), await registry.create({ cwd: '/tmp', provider: 'claude' })]
+  for (const { id } of [picked, archived]) store.appendEvent(id, { type: 'user-text', text: 'first' })
+  // The host stopped with this start picked and its row still idle: boot queues the row again.
+  store.putOwedStart(picked.id, { kind: 'brief', input: { text: 'first', opts: {} }, state: 'picked' })
+  store.updateSession(archived.id, { status: 'queued', archived: true })
+  await registry.close()
+  // Its record goes the moment its row is queued, so only the look over the queued rows can bring it back.
+  const update = store.updateSession.bind(store)
+  vi.spyOn(store, 'updateSession').mockImplementation((id, patch) => {
+    const row = update(id, patch)
+    if (id === picked.id && patch.status === 'queued') store.putOwedStart(id, null)
+    return row
+  })
+  registry = new SessionRegistry(store)
+  expect(store.getSession(picked.id)?.status).toBe('queued')
+  expect(store.owedStart(picked.id)).toMatchObject({ kind: 'brief', input: { text: 'first' }, state: 'waiting' })
+  expect(store.owedStart(archived.id)).toBeNull()
+})
+
 it('a queued session without a user row returns to idle', async () => {
   const session = await registry.create({ cwd: '/tmp', provider: 'claude' })
   store.updateSession(session.id, { status: 'queued' })

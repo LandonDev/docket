@@ -51,6 +51,7 @@ import type { ReviewRule } from '@shared/standingRules'
 import { resetOf, slotFor, waitsFor } from './waits'
 import { roundsFor, recordRound } from './rounds'
 import { EtaHistory } from './history'
+import { yieldUntilIdle } from '../stalls'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, JOB_RANGE_Z, landingKey, ownLevel, phaseKey, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
@@ -1388,25 +1389,42 @@ export class Etas {
     }
   }
 
-  /** Old samples go: at boot, and every 2,000 samples after. */
+  /** Old samples go: once a boot has settled (`pruneQuietly`), and every 2,000 samples after. */
   prune(): void {
-    this.history.prune(this.now())
-    this.deps.db.exec(`
-      DELETE FROM eta_observations WHERE id <= (SELECT MAX(id) - 120000 FROM eta_observations);
-      DELETE FROM eta_samples WHERE key LIKE 'command/%';
-      DELETE FROM eta_runs WHERE type NOT LIKE 'agent-%' AND id NOT IN (SELECT id FROM eta_runs WHERE type NOT LIKE 'agent-%' ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT});
-      DELETE FROM eta_runs WHERE type LIKE 'agent-%' AND id NOT IN (SELECT id FROM eta_runs WHERE type LIKE 'agent-%' ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT});
-      DELETE FROM eta_boots WHERE rowid NOT IN (SELECT rowid FROM eta_boots ORDER BY at DESC LIMIT ${BOOTS_KEPT});
-      DELETE FROM eta_asks WHERE id NOT IN (SELECT id FROM eta_asks ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
-      DELETE FROM eta_restates WHERE id NOT IN (SELECT id FROM eta_restates ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT});
-      DELETE FROM eta_percent WHERE sub = 0 AND id NOT IN (SELECT id FROM eta_percent WHERE sub = 0 ORDER BY ended_at DESC, id DESC LIMIT ${PERCENTS_KEPT});
-      DELETE FROM eta_percent WHERE sub = 1 AND id NOT IN (SELECT id FROM eta_percent WHERE sub = 1 ORDER BY ended_at DESC, id DESC LIMIT ${PERCENTS_KEPT});
-      DELETE FROM eta_line WHERE at < ${this.now() - LINE_RECENT_MS};
-      DELETE FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND key NOT LIKE 'sub-%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND key NOT LIKE 'sub-%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT});
-      DELETE FROM eta_samples WHERE key LIKE 'sub-%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key LIKE 'sub-%' ORDER BY at DESC LIMIT ${SUB_SAMPLES_KEPT});
-      DELETE FROM eta_samples WHERE key LIKE 'cmd/%' AND rowid NOT IN (
-        SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT});
-    `)
+    for (const step of this.pruneSteps()) step()
+  }
+
+  /** The same prune after a boot, a turn of the loop between its deletes: nothing read at boot rests on a row it takes. */
+  async pruneQuietly(): Promise<void> {
+    for (const step of this.pruneSteps()) {
+      await yieldUntilIdle()
+      if (this.closed) return
+      try {
+        step()
+      } catch (err) {
+        this.failed(err)
+      }
+    }
+  }
+
+  private pruneSteps(): (() => void)[] {
+    const old = [
+      `DELETE FROM eta_observations WHERE id <= (SELECT MAX(id) - 120000 FROM eta_observations)`,
+      `DELETE FROM eta_samples WHERE key LIKE 'command/%'`,
+      `DELETE FROM eta_runs WHERE type NOT LIKE 'agent-%' AND id NOT IN (SELECT id FROM eta_runs WHERE type NOT LIKE 'agent-%' ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT})`,
+      `DELETE FROM eta_runs WHERE type LIKE 'agent-%' AND id NOT IN (SELECT id FROM eta_runs WHERE type LIKE 'agent-%' ORDER BY ended_at DESC, id DESC LIMIT ${RUNS_KEPT})`,
+      `DELETE FROM eta_boots WHERE rowid NOT IN (SELECT rowid FROM eta_boots ORDER BY at DESC LIMIT ${BOOTS_KEPT})`,
+      `DELETE FROM eta_asks WHERE id NOT IN (SELECT id FROM eta_asks ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT})`,
+      `DELETE FROM eta_restates WHERE id NOT IN (SELECT id FROM eta_restates ORDER BY at DESC, id DESC LIMIT ${RUNS_KEPT})`,
+      `DELETE FROM eta_percent WHERE sub = 0 AND id NOT IN (SELECT id FROM eta_percent WHERE sub = 0 ORDER BY ended_at DESC, id DESC LIMIT ${PERCENTS_KEPT})`,
+      `DELETE FROM eta_percent WHERE sub = 1 AND id NOT IN (SELECT id FROM eta_percent WHERE sub = 1 ORDER BY ended_at DESC, id DESC LIMIT ${PERCENTS_KEPT})`,
+      `DELETE FROM eta_line WHERE at < ${this.now() - LINE_RECENT_MS}`,
+      `DELETE FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND key NOT LIKE 'sub-%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key NOT LIKE 'cmd/%' AND key NOT LIKE 'sub-%' ORDER BY at DESC LIMIT ${SAMPLES_KEPT})`,
+      `DELETE FROM eta_samples WHERE key LIKE 'sub-%' AND rowid NOT IN (SELECT rowid FROM eta_samples WHERE key LIKE 'sub-%' ORDER BY at DESC LIMIT ${SUB_SAMPLES_KEPT})`,
+      `DELETE FROM eta_samples WHERE key LIKE 'cmd/%' AND rowid NOT IN (
+        SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY key ORDER BY at DESC) AS place FROM eta_samples WHERE key LIKE 'cmd/%') WHERE place <= ${COMMAND_SAMPLES_KEPT})`
+    ]
+    return [() => this.history.prune(this.now()), ...old.map((sql) => () => this.deps.db.exec(sql))]
   }
 
   /**
