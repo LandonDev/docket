@@ -2117,7 +2117,8 @@ and the harness's receipt, `spawn_agent` for the whole checkout too, and a batch
 - **A subagent's worktree** is made in two steps (worktreeFill.ts). `git worktree add --no-checkout` makes the branch
   and the folder before the answer; the files are written after it, four worktrees at a time. A harness, and the undo
   baseline, wait for the files (`ensureCwd`, `armBaseline`), so no agent sees half a tree. `<folder>.filling` marks a
-  folder that is not whole: after a restart its next harness start writes the files again. A repo's `post-checkout`
+  folder that is not whole: a host that closes stops writing, and the folder's next harness start
+  writes the files again. A repo's `post-checkout`
   hook runs with the second step and reads the same commit twice, not zeros and the commit. An agent of a thread in a
   project still runs in the project's folder, whatever worktree the answer names (`create` takes the project's `cwd`). `repo_open` still waits
   for the whole tree: its caller works in the folder at once.

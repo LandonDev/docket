@@ -181,7 +181,7 @@ import {
   switchBranch
 } from './git'
 import { followWord, sentWordsAtBoot, type SentWord } from './sentWords'
-import { worktreeFilling } from './worktreeFill'
+import { stopFilling, worktreeFilling } from './worktreeFill'
 import { sharePackages } from './worktreePackages'
 import { gitConfigMtime, githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import { stopProjectLsp } from './lsp'
@@ -14561,6 +14561,8 @@ export class SessionRegistry {
     this.limited.clear()
     if (this.providerTicker) clearInterval(this.providerTicker)
     this.providerTicker = null
+    // A thread that waits for its new worktree's files boots no more here: git stops writing them (worktreeFill.ts).
+    await Promise.all([...this.starting.keys()].map((id) => stopFilling(this.store.getSession(id)?.cwd ?? '')))
     await this.disposeAll()
   }
 

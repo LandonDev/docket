@@ -15,6 +15,7 @@ import { sharePackages } from './worktreePackages'
  * the files at the folder's next harness start, never leaves an agent in half a tree.
  */
 const filling = new Map<string, Promise<void>>()
+const stops = new Map<string, AbortController>()
 /** Checkouts at once, on a lane of their own: a batch's worktrees share one disk, and no other git call waits for them. */
 const lane = new ChildBudget(4)
 /** A large tree on a loaded host: past this the write failed, and the agent's parent hears so. */
@@ -25,7 +26,7 @@ const mark = (dir: string): string => `${dir}.filling`
 export const markWorktree = (from: string, dir: string): void => writeFileSync(mark(dir), from)
 export const unmarkWorktree = (dir: string): Promise<void> => rm(mark(dir), { force: true })
 
-async function write(dir: string, cut: boolean): Promise<void> {
+async function write(dir: string, cut: boolean, signal: AbortSignal): Promise<void> {
   // The stopped host's git left its lock: nothing else has worked in a folder that is still marked.
   if (cut) {
     const { stdout } = await run('git', ['-C', dir, 'rev-parse', '--git-dir'])
@@ -33,7 +34,7 @@ async function write(dir: string, cut: boolean): Promise<void> {
   }
   for (let tries = 1; ; tries++) {
     try {
-      await run('git', ['-C', dir, 'checkout', '-q', '-f'], { maxBuffer: 16 * 1024 * 1024, timeout: WRITE_MS })
+      await run('git', ['-C', dir, 'checkout', '-q', '-f'], { maxBuffer: 16 * 1024 * 1024, timeout: WRITE_MS, signal })
       return
     } catch (err) {
       // A status read of the new folder holds the index for a moment.
@@ -47,7 +48,9 @@ async function write(dir: string, cut: boolean): Promise<void> {
 export function fillWorktree(from: string, dir: string, cut = false): Promise<void> {
   const already = filling.get(dir)
   if (already) return already
-  const fill = withBudget(lane, () => write(dir, cut))
+  const stop = new AbortController()
+  stops.set(dir, stop)
+  const fill = withBudget(lane, () => write(dir, cut, stop.signal))
     .then(async () => {
       await unmarkWorktree(dir)
       void sharePackages(from, dir)
@@ -56,11 +59,20 @@ export function fillWorktree(from: string, dir: string, cut = false): Promise<vo
       const why = String((err as { stderr?: unknown }).stderr ?? '').trim() || (err instanceof Error ? err.message : String(err))
       throw new Error(`git could not write this thread's worktree at ${dir}: ${why}`)
     })
-    .finally(() => filling.delete(dir))
+    .finally(() => {
+      filling.delete(dir)
+      stops.delete(dir)
+    })
   filling.set(dir, fill)
   // Whoever starts in the folder hears a failure (`worktreeFilling`); no one else waits.
   fill.catch(() => {})
   return fill
+}
+
+/** A host that closes writes no more of a folder's files: the mark stays, so the folder's next harness start does. */
+export async function stopFilling(dir: string): Promise<void> {
+  stops.get(dir)?.abort()
+  await filling.get(dir)?.catch(() => {})
 }
 
 /** The rest of a new worktree's files, still to come; null for any folder that is whole. One whose write failed, or was

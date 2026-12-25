@@ -346,6 +346,21 @@ describe('a worktree written behind the answer', () => {
     expect(heard.has(agentId)).toBe(false)
   })
 
+  it('a host that closes stops the write and keeps the mark, so the folder is written at its next start', async () => {
+    await looseParent()
+    // The hook holds git at the end of the checkout, as a large tree would.
+    writeFileSync(join(repo, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexec sleep 20\n', { mode: 0o755 })
+    const { cwd } = await spawn({ useWorktree: true })
+    const began = Date.now()
+    await registry.close()
+    expect(Date.now() - began).toBeLessThan(5000)
+    expect(existsSync(`${cwd}.filling`)).toBe(true)
+    await rm(join(repo, '.git', 'hooks', 'post-checkout'))
+    await worktreeFilling(cwd)
+    expect(readdirSync(cwd).filter((f) => f.startsWith('f'))).toHaveLength(40)
+    expect(existsSync(`${cwd}.filling`)).toBe(false)
+  })
+
   it('any other folder is whole: nothing is asked of its disk', () => {
     expect(worktreeFilling(repo)).toBeNull()
   })
