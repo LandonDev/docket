@@ -2,6 +2,7 @@ import type { ClientRequest } from '@shared/contract'
 import * as fs from './fspaths'
 import { fsReadPart, fsTree } from './fsCarry'
 import { fsMedia } from './media'
+import { fsPage, readPagePart } from './pageFiles'
 import { compareWithRemote } from './git'
 import * as git from './gitops'
 import * as gh from './github'
@@ -29,6 +30,8 @@ export async function handleFsGit(req: ClientRequest, ownerSecret?: (real: strin
     case 'fs.readPart': return result(await fsReadPart(req.params.path, req.params.offset, req.params.length, req.params.version))
     case 'fs.tree': return result(await fsTree(req.params.path, req.params, ownerSecret))
     case 'fs.media': return result(await fsMedia(req.params.path, ownerSecret))
+    case 'fs.page': return result(await fsPage(req.params.path, req.params.cwd, !!ownerSecret))
+    case 'fs.pagePart': return result(await readPagePart(req.params.token, req.params.at, req.params.offset, req.params.length))
     case 'fs.writeText': return result(await fs.fsWriteText(req.params.path, req.params.content))
     case 'git.diffStats': return result(await git.gitDiffStats(req.params.cwd))
     case 'git.diffIndex': return result(await git.gitDiffIndexCached(req.params.cwd))

@@ -194,6 +194,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'fs.inspectPaths': 'read',
   'fs.listPath': 'read',
   'fs.media': 'read',
+  'fs.page': 'read',
+  'fs.pagePart': 'read',
   'fs.projectFiles': 'read',
   'fs.readBase64': 'read',
   'fs.readPreview': 'read',

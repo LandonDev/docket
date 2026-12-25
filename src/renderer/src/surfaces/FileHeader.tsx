@@ -32,13 +32,37 @@ export type FileHeaderDiff = {
   busy?: boolean;
 };
 
+/** `label` names what it switches where that is no Markdown. */
+type ViewSwitchProps = { mode: MarkdownViewMode; onModeChange(mode: MarkdownViewMode): void; label?: string };
+
+/** Preview or Source of a file that is drawn as well as written: Markdown, an HTML page. */
+export function ViewSwitch({ mode, onModeChange, label = "Markdown view" }: ViewSwitchProps) {
+  return (
+    <ToggleGroup
+      size="sm"
+      spacing={0}
+      aria-label={label}
+      value={[mode]}
+      onValueChange={(value) => {
+        const next = value[0];
+        if (next === "preview" || next === "source") onModeChange(next);
+      }}
+    >
+      <ToggleGroupItem value="preview" className="text-xs">Preview</ToggleGroupItem>
+      <ToggleGroupItem value="source" className="text-xs">Source</ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
 type FileHeaderProps = {
   /** The file's folder as displayPath shows it; null at the project root. */
   folder: string | null;
   diff?: FileHeaderDiff;
-  markdown?: { mode: MarkdownViewMode; onModeChange(mode: MarkdownViewMode): void };
+  markdown?: ViewSwitchProps;
   /** Absent for a tab that never saves (a media file): idle. */
   save?: SaveState;
+  /** What comes and goes with the view, before the switch, so the switch never moves under the pointer. */
+  before?: ReactNode;
   /** Trailing controls and facts of the tab's own kind, before the stepper. */
   children?: ReactNode;
 };
@@ -59,10 +83,10 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
  * The one row above a file tab's body. The tab already names the file, so
  * the row holds what the tab cannot: the folder, the diff's counts, Revert
  * and Stage for the change the caret is in and the stepper, the Markdown
- * view, and a save that is still running or failed (a finished save is the
+ * or page view, and a save that is still running or failed (a finished save is the
  * tab's dirty mark clearing).
  */
-export function FileHeader({ folder, diff, markdown, save = IDLE, children }: FileHeaderProps) {
+export function FileHeader({ folder, diff, markdown, save = IDLE, before, children }: FileHeaderProps) {
   return (
     <TooltipProvider>
       <header className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-background px-3 text-xs">
@@ -77,21 +101,8 @@ export function FileHeader({ folder, diff, markdown, save = IDLE, children }: Fi
           ) : null}
         </div>
         <SaveWord save={save} />
-        {markdown ? (
-          <ToggleGroup
-            size="sm"
-            spacing={0}
-            aria-label="Markdown view"
-            value={[markdown.mode]}
-            onValueChange={(value) => {
-              const next = value[0];
-              if (next === "preview" || next === "source") markdown.onModeChange(next);
-            }}
-          >
-            <ToggleGroupItem value="preview" className="text-xs">Preview</ToggleGroupItem>
-            <ToggleGroupItem value="source" className="text-xs">Source</ToggleGroupItem>
-          </ToggleGroup>
-        ) : null}
+        {before}
+        {markdown ? <ViewSwitch {...markdown} /> : null}
         {children}
         {/* Nothing left to review (every change reverted) leaves no dead controls. */}
         {diff && diff.total > 0 && (diff.onRevert || diff.onStage) ? <ChangeActions diff={diff} /> : null}
@@ -151,7 +162,7 @@ function Stepper({ diff }: { diff: FileHeaderDiff }) {
   );
 }
 
-function StepButton({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick(): void; children: ReactNode }) {
+export function StepButton({ label, disabled = false, onClick, children }: { label: string; disabled?: boolean; onClick(): void; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger

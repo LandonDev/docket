@@ -1,6 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FileBytes } from "@shared/contract-work-files";
-import { canvasSourcePath, filesPaneWorkspace } from "@shared/work";
+import { isHtmlName } from "@shared/htmlPage";
+import { canvasSourcePath, filesPaneWorkspace, type CanvasItem, type CanvasSource } from "@shared/work";
+import { RefreshCw } from "../../chrome/icons";
+import { useMarkdownMode } from "../../chrome/MarkdownModeToggle";
+import { Tip } from "../../components/tip";
 import { extOf, kindOfEntry, type FileEntry } from "@shared/work/files";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { loadToast } from "../../components/ui/toaster";
@@ -11,6 +15,8 @@ import { workErrorWords } from "../../lib/workErrorWords";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { jobWorkspaceIdOf } from "../mail/threadJob";
+import { ViewSwitch } from "../../surfaces/FileHeader";
+import { LivePage, livePagesHere, type LivePageApi } from "../../surfaces/LivePage";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import { ItemSkeleton } from "../canvas/ItemBones";
 import { registerFlush } from "../canvas/flush";
@@ -21,12 +27,13 @@ import { bytesOfBase64, whenWords } from "./fileText";
 import { KindGlyph } from "./KindGlyph";
 import { ArchiveList, factsLine, MediaPlay } from "./Preview";
 import { hostFrom, useArchive } from "./previews";
+import { grantFilePage } from "./livePage";
 import { opensInApp } from "./open";
 import { useOriginOf } from "./saveAsPort";
 
 /**
  * The file kind's body (docs/agents/work-files.md "The file kind", docs/DESIGN.md "The Files place"): a text or
- * code file in an editor that saves as he types, a sound with its player, a zip with the list of what it holds,
+ * code file in an editor that saves as he types, an HTML file as its live page with that editor behind a switch, a sound with its player, a zip with the list of what it holds,
  * or a file's facts with the ways out of here. It has no bar of
  * its own: the save line under the file's name says where saving stands.
  */
@@ -143,14 +150,74 @@ export function Body({ item, source, env, shell }: CanvasBodyProps<undefined>) {
     else shell.statusLine(null);
   }, [view, shell, session]);
 
+  // An HTML file is the page it is, with its source behind the header's switch (`TabEnd`).
+  const page = isPage(item.title, source);
+  const [mode] = useMarkdownMode(modeKey(item, source));
+  const origin = useOriginOf(item.id);
+  const rev = view.is === "text" ? view.rev : 0;
+  const [draft, setDraft] = useState<string | null>(null);
+  // His unsaved words as he comes to the page; a text replaced from the host is the file's own.
+  useEffect(() => setDraft(mode === "preview" ? (session?.unsaved() ?? null) : null), [session, mode, rev]);
+  const pageRef = useCallback((api: LivePageApi | null) => {
+    if (api) pages.set(item.id, api);
+    else pages.delete(item.id);
+  }, [item.id]);
+
   if (!workspaceId) return <EmptyState title="This file has no workspace" />;
   if (view.is === "loading" || !session) return <ItemSkeleton />;
   if (view.is === "failed") return null;
-  if (view.is === "facts") return <Facts name={item.title} entry={view.entry} why={view.why} env={env} workspaceId={workspaceId} itemId={item.id} source={source} scoped={view.scoped} />;
+  const written =
+    view.is === "facts" ? (
+      <Facts name={item.title} entry={view.entry} why={view.why} env={env} workspaceId={workspaceId} itemId={item.id} source={source} scoped={view.scoped} />
+    ) : (
+      <Suspense fallback={<ItemSkeleton />}>
+        <TextEditor key={view.rev} name={item.title} path={canvasSourcePath(source) ?? item.title} text={view.text} readOnly={view.locked !== null || view.offer === true} onChange={(read) => session.edit(read)} place={place} />
+      </Suspense>
+    );
+  if (!page) return written;
   return (
-    <Suspense fallback={<ItemSkeleton />}>
-      <TextEditor key={view.rev} name={item.title} path={canvasSourcePath(source) ?? item.title} text={view.text} readOnly={view.locked !== null || view.offer === true} onChange={(read) => session.edit(read)} place={place} />
-    </Suspense>
+    <div className="relative min-h-0 flex-1">
+      <div className={mode === "preview" ? "absolute inset-0" : BEHIND}>
+        <LivePage
+          ref={pageRef}
+          name={item.title}
+          file={JSON.stringify(origin?.file ?? source)}
+          place="files"
+          grant={() => grantFilePage(env, workspaceId, { source, itemId: item.id }, origin?.file ? { link: origin.folder.copy.link, ref: origin.file } : null)}
+          draft={draft}
+          version={rev}
+          shown={mode === "preview"}
+        />
+      </div>
+      <div className={mode === "source" ? "absolute inset-0 flex min-w-0 flex-col" : `${BEHIND} flex min-w-0 flex-col`}>{written}</div>
+    </div>
+  );
+}
+
+/** The one of the two that is not looked at: kept as it stands, out of sight and reach. */
+const BEHIND = "pointer-events-none invisible absolute inset-0";
+
+const isPage = (name: string, source: CanvasSource): boolean => isHtmlName(name) && source.at === "file" && livePagesHere();
+/** The same file keeps one choice, here and in the editor's pane. */
+const modeKey = (item: CanvasItem, source: CanvasSource): string => canvasSourcePath(source) ?? item.id;
+/** The live pages on screen by item, for the header's Reload. */
+const pages = new Map<string, LivePageApi>();
+
+/** The header's end for an HTML file: Reload over the page, and Preview or Source. */
+export function TabEnd({ item, source }: CanvasBodyProps<undefined>) {
+  const [mode, setMode] = useMarkdownMode(modeKey(item, source));
+  if (!isPage(item.title, source)) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {mode === "preview" ? (
+        <Tip label="Reload">
+          <Button variant="ghost" size="icon-sm" aria-label="Reload" className="shrink-0 text-muted-foreground" onClick={() => pages.get(item.id)?.reload()}>
+            <RefreshCw />
+          </Button>
+        </Tip>
+      ) : null}
+      <ViewSwitch mode={mode} onModeChange={setMode} label="Page view" />
+    </div>
   );
 }
 

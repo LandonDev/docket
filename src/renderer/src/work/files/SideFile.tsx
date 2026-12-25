@@ -7,7 +7,8 @@ import { Button } from "../../components/ui/button";
 import { useSashKeys } from "../../hooks/useSashKeys";
 import { suppressTextSelection } from "../../lib/drag";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import { CanvasPane } from "../canvas/CanvasPane";
+import { CanvasPane, useKindModule } from "../canvas/CanvasPane";
+import { CANVAS, kindDefOf } from "../canvas/registry";
 import { sayError, useFrame } from "../canvas/frame";
 import { ItemSkeleton } from "../canvas/ItemBones";
 import type { CanvasKindDef, CanvasSelection, SavedAction } from "../canvas/kind";
@@ -67,6 +68,9 @@ export function SidePane({
   onAsk?(selection: CanvasSelection): void;
 }) {
   const { feeds, shell } = useFrame(workspace.environmentId, filesPaneOf(workspace.id), item);
+  // An HTML file's Preview and Source stand here as they do in a tab's header.
+  const fileKind = useKindModule(kindDefOf(kinds ?? CANVAS, "file").chunk);
+  const FileEnd = item?.kind === "file" ? fileKind?.TabEnd : undefined;
   const [running, setRunning] = useState<string | null>(null);
   const run = (action: SavedAction): void => {
     if (running) return;
@@ -107,7 +111,16 @@ export function SidePane({
           shell={shell}
           saveLine
           barLead={lead}
-          barEnd={close}
+          barEnd={
+            FileEnd ? (
+              <>
+                <FileEnd item={item} source={item.source} env={workspace.environmentId} state={undefined} setState={() => undefined} shell={shell} />
+                {close}
+              </>
+            ) : (
+              close
+            )
+          }
           {...(kinds ? { kinds } : {})}
           onAsk={(selection: CanvasSelection) => {
             shell.selection(null);

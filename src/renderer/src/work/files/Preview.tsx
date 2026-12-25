@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FileArchive, FileBytes } from "@shared/contract-work-files";
+import { isHtmlName } from "@shared/htmlPage";
 import { ENTRY_KIND_WORDS, extOf, type FileEntry } from "@shared/work/files";
 import { TruncateTip } from "../../components/tip";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -9,10 +10,12 @@ import { dayTime } from "../../lib/duration";
 import { registry } from "../../lib/connection/registry";
 import { hostName } from "../../lib/threadResources";
 import { workErrorWords } from "../../lib/workErrorWords";
+import { LivePage, livePagesHere } from "../../surfaces/LivePage";
 import { PaperBones } from "../pdf/PaperBones";
 import { filesLink } from "./farLink";
 import { bytesOfBase64 } from "./fileText";
 import { KindGlyph } from "./KindGlyph";
+import { grantFilePage } from "./livePage";
 import { archiveRows, pageWidth, readsAsText, useArchive, usePreviewPage, useTextHead, type ArchiveView, type PictureFrom } from "./previews";
 
 /**
@@ -289,7 +292,10 @@ export function FilePreviewPane({
   entry,
   onFetch,
   fetchLabel = "Download and Look",
+  live = false,
 }: {
+  /** an HTML file runs as its live page: Quick Look alone, never a list, a tile or a column */
+  live?: boolean;
   /** where the file's pictures are asked; null where there is no host to ask (its facts alone are shown) */
   from: PictureFrom | null;
   entry: FileEntry;
@@ -300,6 +306,8 @@ export function FilePreviewPane({
 }) {
   // A file fetched on his press is looked at from then on, before its folder is listed again.
   const [fetched, setFetched] = useState<string | null>(null);
+  /** the HTML file whose page could not be read, shown as its source */
+  const [source, setSource] = useState<string | null>(null);
   const [fetching, setFetching] = useState<{ key: string; why?: string } | null>(null);
   const cloud = (entry.local === false || entry.state?.is === "cloud") && fetched !== entry.key;
   const archive = useArchive(from, entry, !cloud && entry.kind === "archive" && !!from && from.copy.wire === "files");
@@ -336,6 +344,18 @@ export function FilePreviewPane({
   else if (entry.kind === "audio") body = <MediaPlay key={entry.key} from={from} entry={entry} />;
   else if (entry.kind === "archive") body = <div className="flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto">{extOf(entry.name) === "zip" ? <ArchiveList view={archive} /> : <Plain entry={entry} />}</div>;
   else if (entry.kind === "video") body = <MediaPlay key={entry.key} from={from} entry={entry} still={<Pages from={from} entry={entry} />} />;
+  else if (live && isHtmlName(entry.name) && livePagesHere() && source !== entry.key)
+    body = (
+      <LivePage
+        key={entry.key}
+        name={entry.name}
+        file={JSON.stringify(entry.ref)}
+        place="look"
+        grant={() => grantFilePage(from.copy.link, from.workspaceId, { source: entry.ref! }, null)}
+        version={`${entry.changed ?? 0}:${entry.size ?? 0}`}
+        onSource={() => setSource(entry.key)}
+      />
+    );
   else if (readsAsText(entry)) body = <TextPage key={entry.key} from={from} entry={entry} />;
   else if (entry.kind === "other") body = <Plain entry={entry} />;
   else body = <Pages key={entry.key} from={from} entry={entry} />;

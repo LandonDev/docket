@@ -4,6 +4,8 @@ import { electronAPI } from '@electron-toolkit/preload'
 // Mirrors the main-process asset URL builder so the renderer can turn a
 // logo path into a URL without a round trip.
 import { logoAssetUrl } from '../shared/assets'
+import type { FsPagePart } from '../shared/contract-fsgit'
+import type { HtmlPageAnswer, HtmlPageAsk, HtmlPageEvent } from '../shared/htmlPage'
 import type { LaunchMirrorSnapshot, MirrorWrite } from '../shared/launchMirror'
 import type { LaunchSnapshot } from '../shared/launchSnapshot'
 import { LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ, LAUNCH_SNAPSHOT_TOUCH, WINDOW_SECRET } from '../shared/bootChannels'
@@ -450,6 +452,26 @@ const look = {
 export type LiveLookApi = typeof look
 
 /**
+ * An HTML file's live page (src/main/htmlPage.ts): a view of it opened by this page alone, the address its `<webview>`
+ * attaches on, his unsaved text shown in the file's place, and its end.
+ */
+const page = {
+  open: (ask: HtmlPageAsk, draft: string | null): Promise<HtmlPageAnswer> => ipcRenderer.invoke('html-page:open', ask, draft),
+  draft: (id: string, draft: string | null): Promise<void> => ipcRenderer.invoke('html-page:draft', id, draft),
+  close: (id: string): Promise<void> => ipcRenderer.invoke('html-page:close', id),
+  /** What a `read` asked for: the part, null where there is none, false where the computer did not answer. */
+  part: (read: number, part: FsPagePart | null | false): Promise<void> => ipcRenderer.invoke('html-page:part', read, part),
+  /** The file in his own browser, where it lies on this computer. */
+  browser: (id: string): Promise<void> => ipcRenderer.invoke('html-page:browser', id),
+  onEvent: (cb: (id: string, event: HtmlPageEvent) => void): (() => void) => {
+    const listener = (_e: unknown, id: string, event: HtmlPageEvent): void => cb(id, event)
+    ipcRenderer.on('html-page:event', listener)
+    return () => void ipcRenderer.removeListener('html-page:event', listener)
+  }
+}
+export type HtmlPageApi = typeof page
+
+/**
  * The in-app browser's pane (src/main/browserViews.ts): a thread's pages, drawn by main as views over this window at
  * the rectangle the pane reports. Every channel answers this page's own top frame alone.
  */
@@ -524,6 +546,7 @@ if (process.contextIsolated) {
     contextBridge.exposeInMainWorld('tcShow', show)
     contextBridge.exposeInMainWorld('tcLive', live)
     contextBridge.exposeInMainWorld('tcLook', look)
+    contextBridge.exposeInMainWorld('tcPage', page)
     contextBridge.exposeInMainWorld('tcBrowser', browser)
   } catch (error) {
     console.error(error)
@@ -539,6 +562,8 @@ if (process.contextIsolated) {
   window.tcLive = live
   // @ts-ignore (define in dts)
   window.tcLook = look
+  // @ts-ignore (define in dts)
+  window.tcPage = page
   // @ts-ignore (define in dts)
   window.tcBrowser = browser
 }

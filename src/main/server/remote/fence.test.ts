@@ -70,7 +70,7 @@ describe('FENCED_PARAMS', () => {
   // (index.ts, as the other ports.* rows); a port is a number and its words, no file.
   // `harness.pull {from, epoch, since}`: `from` is the asking computer's id (peerBound.ts holds it to its socket);
   // the answer is the box's own ledger rows, and a file comes by its hash alone (`harness.pull.file`).
-  const OWN_FENCE = new Set(['fs.media', 'file.read', 'catalog.exchange', 'accounts.push', 'accounts.pull', 'accounts.removed', 'accounts.headroom', 'harness.manifest', 'harness.pull', 'memory.exchange', 'session.move', 'peer.register', 'peer.presence', 'relay.notice', 'relay.browserEndpoints', 'ports.bound', 'ports.open', 'ports.data', 'ports.close', 'ports.offer', 'mac.readFile', 'mac.listDir', 'mac.fetchFile', 'mac.run', 'mac.writeFile'])
+  const OWN_FENCE = new Set(['fs.media', 'fs.page', 'file.read', 'catalog.exchange', 'accounts.push', 'accounts.pull', 'accounts.removed', 'accounts.headroom', 'harness.manifest', 'harness.pull', 'memory.exchange', 'session.move', 'peer.register', 'peer.presence', 'relay.notice', 'relay.browserEndpoints', 'ports.bound', 'ports.open', 'ports.data', 'ports.close', 'ports.offer', 'mac.readFile', 'mac.listDir', 'mac.fetchFile', 'mac.run', 'mac.writeFile'])
   /**
    * This host's own window alone (`local` in capabilities.ts: every key, relayed lane and bare local socket is
    * refused before a handler runs), so no remote caller names the path and no fence is asked. Each is held to

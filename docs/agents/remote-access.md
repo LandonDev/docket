@@ -164,6 +164,9 @@
   (lib/openFailure.ts `fenceWords`, also Work's words): "The box does not share
   keys or sign-ins." or "The box lets this device open only the files of its
   projects."
+- An HTML file's page reads by a token (`fs.page`, fenced as `fs.media` is, then `fs.pagePart`): the file's project or
+  its own folder, by real path, never a dotfile, a key, a sign-in or the app's data (server/pageFiles.ts,
+  [work-files.md](work-files.md) "An HTML file is its live page").
 - A folder is copied by its tree (`fs.tree`), which leaves out every key and sign-in inside it (`ownerSecret`, asked of
   each file) and is refused whole where the folder holds a sign-in folder or the app's data (`ownerHolds`).
 - A file a thread names is looked for on each of his computers and opened on the one he is at:

@@ -161,6 +161,11 @@ export class FileSession {
     return this.reader !== null || this.kept !== null;
   }
 
+  /** The words the host does not hold yet; null when it holds them all. */
+  unsaved(): string | null {
+    return this.dirty ? this.draft : null;
+  }
+
   private set(view: FileView): void {
     this.view = view;
     for (const fn of this.listeners) fn();

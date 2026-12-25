@@ -255,7 +255,7 @@ export function sharedOf(ctx: Pick<WorkCtx, 'db' | 'host' | 'dataDir'>, source: 
  * that saves back to a file others can open (what else lies in the app's data folder is his own). `sharedOf` adds the
  * spelling rules (`sharedKey`) on top; this alone is what a code project's file tree is held to (`fsPathRefusal`).
  */
-function placeShared(ctx: Pick<WorkCtx, 'db' | 'host' | 'dataDir'>, at: string): boolean {
+export function placeShared(ctx: Pick<WorkCtx, 'db' | 'host' | 'dataDir'>, at: string): boolean {
   // (A context with no database, as some pillars' tests make, has no list of libraries to read.)
   if (ctx.db && librariesHere(ctx).some((library) => inside(at, library.path))) return true
   if (inside(at, cloudDirOf(ctx.host))) return true

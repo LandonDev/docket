@@ -112,7 +112,7 @@ export function QuickLook({
             </Button>
           </Tip>
         </div>
-        <FilePreviewPane from={from} entry={entry} {...(onFetch ? { onFetch } : {})} />
+        <FilePreviewPane live from={from} entry={entry} {...(onFetch ? { onFetch } : {})} />
       </div>
     </div>
   );

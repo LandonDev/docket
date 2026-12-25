@@ -32,7 +32,7 @@ class FakeSession extends EventEmitter {
 }
 
 vi.mock('electron', () => ({
-  app: { getPath: () => '/nowhere' },
+  app: { on: () => undefined, getPath: () => '/nowhere' },
   ipcMain: { handle: (name: string, fn: (...args: unknown[]) => unknown) => handlers.set(name, fn) },
   session: {
     fromPartition: (p: string) => {
@@ -43,13 +43,13 @@ vi.mock('electron', () => ({
   shell: { openExternal: vi.fn() }
 }))
 
+import { forwardedKey } from './guestKeys'
 import {
   TicketStore,
   TICKET_MS,
   answerTicket,
   attachLiveFence,
   formsTicketOf,
-  forwardedKey,
   typedKey,
   quietSince,
   blockedRequest,

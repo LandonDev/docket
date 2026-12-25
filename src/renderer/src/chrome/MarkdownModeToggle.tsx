@@ -1,26 +1,25 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 
 export type MarkdownViewMode = "preview" | "source";
 
 const remembered = new Map<string, MarkdownViewMode>();
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
 
+/** Preview or Source, remembered by file while the window is open: the switch and the view under it may be drawn apart. */
 export function useMarkdownMode(
   key: string,
 ): [MarkdownViewMode, (mode: MarkdownViewMode) => void] {
-  const [mode, setMode] = useState<MarkdownViewMode>(
-    () => remembered.get(key) ?? "preview",
-  );
-
-  useEffect(() => {
-    setMode(remembered.get(key) ?? "preview");
-  }, [key]);
-
+  const mode = useSyncExternalStore(subscribe, () => remembered.get(key) ?? "preview");
   return [
     mode,
     (next) => {
       remembered.set(key, next);
-      setMode(next);
+      for (const listener of listeners) listener();
     },
   ];
 }

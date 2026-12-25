@@ -146,6 +146,18 @@ export const FsGitRequestSchemas = [
     method: z.literal('fs.media'),
     params: z.object({ path: z.string() })
   }),
+  /** An HTML file as a live page: → FsPage, or null when it may not be read (server/pageFiles.ts). `cwd`: the checkout it was opened from. */
+  z.object({
+    id: z.string(),
+    method: z.literal('fs.page'),
+    params: z.object({ path: z.string(), cwd: z.string().optional() })
+  }),
+  /** Bytes of one of a page's files, by the page's token and the file's address under the page's root. */
+  z.object({
+    id: z.string(),
+    method: z.literal('fs.pagePart'),
+    params: z.object({ token: z.string().regex(/^[a-f0-9]{32}$/), at: z.string().max(4096), offset: z.number().int().min(0), length: z.number().int().min(0) })
+  }),
   z.object({
     id: z.string(),
     method: z.literal('fs.writeText'),
@@ -299,6 +311,15 @@ export interface MediaRange {
   mtimeMs: number
 }
 
+/** `fs.page`: the token a page's files are read by, the page's own address under its root, and whether it may use the web. */
+export interface FsPage {
+  token: string
+  path: string
+  web: boolean
+}
+/** `fs.pagePart`: a file's bytes, or word that the address is a folder and wants its closing slash. */
+export type FsPagePart = MediaRange | { redirect: true }
+
 /** `fs.readPart`: some of a file's bytes, and which version of it they are of. */
 export interface FsPart {
   dataBase64: string
@@ -341,6 +362,8 @@ export interface FsPathResultMap {
   'fs.readPart': FsPart
   'fs.tree': FsTree
   'fs.media': FsMedia | null
+  'fs.page': FsPage | null
+  'fs.pagePart': FsPagePart | null
   'fs.writeText': null
 }
 

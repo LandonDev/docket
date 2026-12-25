@@ -639,3 +639,15 @@ describe("an archive's listing", () => {
     expect(readFileSync(path).length).toBeGreaterThan(0)
   })
 })
+
+describe('an HTML file as its live page', () => {
+  it('is admitted as a read of its bytes is, for his window and his keys, never a thread; a job with its own rules has no web', async () => {
+    writeFileSync(join(rig.folder, 'site.html'), '<p>Dummy Esports')
+    for (const by of [window, phone, reader]) expect(await call('work.files.page', { ref: mine('site.html') }, by)).toMatchObject({ path: 'site.html', web: false })
+    await expect(call('work.files.page', { ref: mine('site.html') }, thread())).rejects.toThrow()
+    await expect(call('work.files.page', { ref: at(join(rig.outside, 'secret.txt')) })).rejects.toThrow()
+    writeFileSync(join(rig.team, 'General', 'team.html'), '<p>Dummy Esports')
+    expect(await call('work.files.page', { ref: shared('team.html') })).toMatchObject({ path: 'team.html' })
+    for (const by of [phone, approver, peer]) await expect(call('work.files.page', { ref: shared('team.html') }, by)).rejects.toThrow()
+  })
+})

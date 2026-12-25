@@ -36,6 +36,7 @@ import { declareUserActivity, MacPresenceWatcher, macScreenReader, presenceFromE
 import { AttentionWatcher } from './attention'
 import { PersonIdle } from './personIdle'
 import { htmlPreviewer } from './htmlPreview'
+import { setPageHost } from './htmlPage'
 import { setHtmlPreviewer, setHtmlRenderRoot } from './server/htmlRender'
 import { killAllPtys, killPtysForOwner, listPtys, ptyFlowCounters, registerPty } from './pty'
 import { clickMenuItem } from './menu'
@@ -437,6 +438,7 @@ export function onServerUp(running: RunningServer): void {
     snapshot.touch()
   }
   setRemotePages({ environmentId: running.environmentId, read: running.remotePage })
+  setPageHost(running.environmentId)
   setRemoteMedia({ environmentId: running.environmentId, read: running.remoteMedia })
   // A throw here once ended the boot before the rest of it ran (2026-11-23, a refused watch);
   // the accounts pages are not worth the windows, the terminals and the remote port.
