@@ -14,6 +14,13 @@ it("keeps a slot for Clear at the right of every row in the group of what needs 
   expect(side).toContain(".local-entry[data-lifted] .local-heading { padding-right: 28px; }");
 });
 
+it("keeps the +'s slot on every project's heading, so nothing in the heading moves when it comes or goes", () => {
+  expect(side).toContain(".local-activity .local-starts > .local-section { padding-right: 32px; }");
+  expect(side).toMatch(/\.local-activity \.local-start \{ position: absolute;/);
+  // A long name is cut before the chevron, which keeps its width.
+  expect(side).toMatch(/\.local-section > svg:last-child \{[^}]*flex: none;/);
+});
+
 it("holds a resting row to one line: the name gives way to a floor, then the place, never the count or the time", () => {
   expect(side).toMatch(/\.local-entry\[data-dormant\] \.local-heading \.local-title \{[^}]*flex: 1 1 0; min-width: 96px; white-space: nowrap;/);
   expect(side).toMatch(/\.local-entry\[data-dormant\] \.local-heading > :is\(\.local-fact, \.tabular-nums\) \{ flex: none; \}/);

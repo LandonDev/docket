@@ -5,14 +5,16 @@ import { unreadByTab, workingByTab, workspaceIdentity } from "../../identity";
 import { workspaceLayout } from "../layout";
 import { registry } from "../../../lib/connection";
 import { sessionStore } from "../../../lib/tcserver/store";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import * as linkAccess from "../../../lib/linkMayCore";
 import * as native from "../../../lib/native";
 import { devRenders } from "../../../lib/devRenders";
 import { dayShort, dayTime } from "../../../lib/duration";
 import { clockForTest } from "../../../lib/turnClock";
-import { setWorkOn, workSwitch } from "../../../lib/workSwitch";
+import { setWorkOn, workStartPort, workSwitch } from "../../../lib/workSwitch";
 import { mixedWorkspaces } from "../activity/membership";
 import { saveFinished } from "../activity/reveal";
+import { putProjects, resetProjectsForTest } from "../projects/store";
 import type { FramePorts, Route } from "../../ports";
 import type { ActivityRow } from "../activity/activity";
 import entry from "./entry";
@@ -28,6 +30,7 @@ afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
   workSwitch.reset();
+  resetProjectsForTest();
   vi.unstubAllGlobals();
 });
 const Sidebar = entry.slots.sidebar;
@@ -942,6 +945,33 @@ it("marks each project heading with its own mark and opens that project's menu f
   expect(await screen.findByRole("menu", { name: "Lab project options" })).toBeTruthy();
   expect(screen.getByRole("menuitem", { name: "Customize…" })).toBeTruthy();
   layout.mockRestore();
+});
+
+it("starts a thread from a repo's heading, by its + and its menu alike, in a tab read by repo", async () => {
+  const { model, at } = linked();
+  const start = vi.fn(() => "draft");
+  vi.spyOn(workStartPort, "get").mockReturnValue(start);
+  vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { transport: "open" }]]) as never);
+  vi.spyOn(registry, "link").mockReturnValue({ connected: true, request: () => new Promise(() => {}), onPush: () => () => {} } as never);
+  // The job's list is read and holds no project: the column stays by repo.
+  putProjects("job:lab", { sector: "lab", host: "box", revision: "r", looseThreads: 0, projects: [], repos: [] });
+  const leaders = [...model.groups.values()].flatMap(group => group.copies);
+  const catalog = { ...workspaceStore.getSnapshot(), workspaces: leaders };
+  vi.spyOn(workspaceStore, "getSnapshot").mockImplementation(() => catalog);
+  const made = setup([row("Api build", at("api")), row("Mail", { ...at("job"), scope: "work" })]);
+  const workspaceLinks = { identity: model, links: [], state: () => "readonly" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
+    getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
+  const paths = Object.fromEntries(leaders.map(each => [each.id, each.path]));
+  fireEvent.click(screen.getByRole("button", { name: "New thread in API" }));
+  expect(start).toHaveBeenLastCalledWith(null, paths.api);
+  expect(heading("API").closest("section")?.dataset.fold).toBe("open");
+  fireEvent.click(screen.getByRole("button", { name: "New thread in Lab" }));
+  expect(start).toHaveBeenLastCalledWith(null, paths.job);
+  fireEvent.contextMenu(heading("API"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "New thread" }));
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(start).toHaveBeenLastCalledWith(null, paths.api);
 });
 
 it("offers the fold and the order, and nothing else, from the heading of a project this computer may not change", async () => {

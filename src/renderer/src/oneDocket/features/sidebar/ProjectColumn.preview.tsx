@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
+import { registry } from "../../../lib/connection";
 import { workspaceStore, type WorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { workspaceIdentity } from "../../identity";
 import type { FramePorts } from "../../ports";
@@ -19,7 +20,7 @@ const box = "preview-box";
 const MINUTE = 60000;
 const NO_PINS = { pins: [] };
 
-type Made = { name: string; repo?: string; state?: string; second?: string };
+type Made = { name: string; repo?: string; state?: string; second?: string; empty?: boolean };
 type Scene = { job: string; repos: string[]; projects: Made[]; applied: boolean };
 
 const SCENES: Record<string, Scene> = {
@@ -45,6 +46,14 @@ const SCENES: Record<string, Scene> = {
   kitchen: {
     job: "Kitchen", repos: [], applied: true,
     projects: [{ name: "Winter menu" }, { name: "Supplier list" }, { name: "Staff rota" }, { name: "Open day" }],
+  },
+  // One of each heading the + stands beside: a long name at work, one at rest, one with no threads yet.
+  quay: {
+    job: "Quay", repos: ["Berths", "Radio"], applied: true,
+    projects: [
+      { name: "Berth allocation and tide tables for the northern quay", repo: "Berths" }, { name: "Radio log", repo: "Radio" },
+      { name: "Harbour dues" }, { name: "Crane rota", empty: true },
+    ],
   },
   // Nothing applied yet: the column by repo, as before.
   unapplied: {
@@ -139,7 +148,7 @@ function build(scene: Scene) {
     row("Book the launch room", running(6, "Comparing three rooms")),
     row("Tidy the shared notes", rested(55)),
     ...(scene.repos[0] ? [row("Bump the build tools", { workspace: { host: box, workspaceId: slug(scene.repos[0]) }, scope: "code", ...rested(140) })] : []),
-    ...scene.projects.flatMap((made, index) => [
+    ...scene.projects.flatMap((made, index) => made.empty ? [] : [
       ...(index % 3 === 1 && !made.state ? [row(STEPS[index % STEPS.length] + " for " + made.name.toLowerCase(), { ...of(made), ...running(4 + index, STEPS[index % STEPS.length]) })] : []),
       ...TASKS.slice(0, 1 + (index * 3) % 4).map((task, at) =>
         row(task + " in " + made.name.toLowerCase(), { ...of(made), ...(made.state && at === 0 ? { status: "queued", latestStep: "Waiting to start" } : rested(34 + index * 90 + at * 240)) })),
@@ -153,13 +162,17 @@ function build(scene: Scene) {
   return { identity, list, rows, workspaces, snapshot, icons, key: ("job:" + sector) as `job:${string}` };
 }
 
+// The computer is in reach, so each heading that can start a thread draws its +.
+const REACHED = new Map([[box, { ...registry.statusOf(box), transport: "open" as const }]]);
+
 const built = new Map<string, ReturnType<typeof build>>();
 
 export function ProjectColumnPreview({ scene = "atlas", selected, finished = false, folds }: {
   scene?: keyof typeof SCENES; selected?: string; finished?: boolean;
-  /** Every section's fold, as he left it. None: the tab's default. */
-  folds?: Fold;
+  /** Each section's fold, as he left it: one for all, or by project. None: the tab's default. */
+  folds?: Fold | Record<string, Fold>;
 }) {
+  registry.statuses = () => REACHED;
   const made = built.get(scene) ?? build(SCENES[scene]);
   built.set(scene, made);
   workspaceStore.hydrate([{ environmentId: box, workspaces: made.workspaces as unknown[], projects: made.rows }]);
@@ -168,7 +181,7 @@ export function ProjectColumnPreview({ scene = "atlas", selected, finished = fal
   store.set({ ...workspaceStore.getSnapshot(), icons: made.icons });
   putProjects(made.key, made.list);
   saveFinished("sidebar", made.key, finished);
-  projectSide.set(made.key, { order: [], folds: folds ? Object.fromEntries([made.key, ...made.list.projects.map(p => p.id)].map(id => [id, folds])) : {} });
+  projectSide.set(made.key, { order: [], folds: typeof folds === "object" ? folds : folds ? Object.fromEntries([made.key, ...made.list.projects.map(p => p.id)].map(id => [id, folds])) : {} });
   const ports = {
     identity: made.identity, newThread: () => {}, activity: { getSnapshot: () => made.snapshot }, results: { getSnapshot: () => NO_PINS },
     interest: () => () => {}, navigate: () => {}, openThread: () => {},

@@ -1,13 +1,13 @@
-import type { WorkspaceProject } from "@shared/work/workspaceProjects";
+import type { ProjectList, WorkspaceProject } from "@shared/work/workspaceProjects";
 import { loadToast } from "../../../components/ui/toaster";
 import { registry } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { sessionStore } from "../../../lib/tcserver/store";
-import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { workspaceByPath, workspaceStore, type WorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { choose, stillChosen, workStartPort } from "../../../lib/workSwitch";
-import type { JobGroup, WorkspaceIdentity } from "../../identity";
+import type { CodeGroup, JobGroup, WorkspaceIdentity } from "../../identity";
 import type { Route } from "../../navigation/routes";
-import { applied, bandOf, filer, startOf } from "../projects/filing";
+import { applied, bandOf, filer, startOf, type ProjectStart } from "../projects/filing";
 import { useSyncExternalStore } from "react";
 import { listed, subscribe as onProjects } from "../projects/store";
 import { readOneKind, subscribeOneKind } from "./oneKind";
@@ -34,20 +34,40 @@ export function flippedJob(identity: Pick<WorkspaceIdentity, "tabs">, key: strin
   return job && readOneKind(job.key) ? job : undefined;
 }
 
-/** Whether a project has somewhere to start a thread: a repo, or a LifeOS project to mirror in the workspace. */
-export function startable(identity: Identity, job: JobGroup, project: WorkspaceProject): boolean {
-  const list = listed(job.key).list;
-  const { projects, workspaces } = workspaceStore.getSnapshot();
-  return !!list && !!startOf(list, project, projects, workspaces, identity, job.home);
+/** Where a press starts a thread: a project, a repo of a workspace read by repo, or with none the workspace itself. */
+type Place = WorkspaceProject | CodeGroup;
+type Catalog = Pick<WorkspaceCatalog, "projects" | "workspaces">;
+
+const startIn = (identity: Identity, list: ProjectList | null | undefined, place: Place | undefined, { projects, workspaces }: Catalog, home: JobGroup["home"]): ProjectStart | undefined =>
+  !place ? undefined : "copies" in place ? { kind: "repo", repo: place } : list ? startOf(list, place, projects, workspaces, identity, home) : undefined;
+
+/** The computers a start can run on: one in reach is enough. None for a repo whose folder opens another workspace. */
+function hostsOf(at: ProjectStart | undefined, home: NonNullable<JobGroup["home"]>, { workspaces }: Catalog): string[] {
+  if (at?.kind !== "repo") return [at?.kind === "row" ? at.environmentId : home.environmentId];
+  const { copies, leader } = at.repo;
+  const opened = workspaceByPath(workspaces, leader.path);
+  return copies.some(copy => copy.id === opened?.id && copy.environmentId === opened.environmentId) ? copies.map(copy => copy.environmentId) : [];
+}
+
+/**
+ * Whether `startThread` can start a thread there now: the place has somewhere to start, on a computer in reach. A
+ * heading's + and its menu's New thread are drawn on this one answer, from what the column holds.
+ */
+export function startable(
+  identity: Identity, job: JobGroup, place: Place | undefined,
+  held: Catalog & { list: ProjectList | null | undefined; reaches(environmentId: string): boolean },
+): boolean {
+  const at = startIn(identity, held.list, place, held, job.home);
+  return !!job.home && (!place || !!at) && hostsOf(at, job.home, held).some(held.reaches);
 }
 
 const connected = (env: string) => !!registry.link(env)?.connected;
 
 /**
- * Start a thread of a flipped job, in `project` or at the workspace. False where it cannot start here (no shell
+ * Start a thread of a job, in `place` or at the workspace. False where it cannot start here (no shell
  * port, the place out of reach): the caller's own door then runs and reports it.
  */
-export function startThread(identity: Identity, job: JobGroup, project?: WorkspaceProject): boolean {
+export function startThread(identity: Identity, job: JobGroup, place?: Place): boolean {
   const start = workStartPort.get();
   const home = job.home;
   if (!start || !home) return false;
@@ -56,22 +76,19 @@ export function startThread(identity: Identity, job: JobGroup, project?: Workspa
     const draft = start(projectId, path);
     if (pin) rememberOrigin(draft, job.key);
   };
-  const list = listed(job.key).list;
-  const { projects, workspaces } = workspaceStore.getSnapshot();
-  const at = project && list ? startOf(list, project, projects, workspaces, identity, home) : undefined;
+  const catalog = workspaceStore.getSnapshot();
+  const at = startIn(identity, listed(job.key).list, place, catalog, home);
+  if (!hostsOf(at, home, catalog).some(connected)) return false;
   if (!at) {
-    if (!connected(home.environmentId)) return false;
     open(null, home.path, false);
     return true;
   }
   if (at.kind === "row") {
-    if (!connected(at.environmentId)) return false;
     open(at.projectId, at.path, !(at.environmentId === home.environmentId && at.path === home.path));
     return true;
   }
   if (at.kind === "repo") {
     // The repo's draft files itself in the repo's home project (project/home.ts); the pin keeps it this job's.
-    if (!at.repo.copies.some(w => connected(w.environmentId))) return false;
     open(null, at.repo.leader.path, true);
     return true;
   }
@@ -105,10 +122,12 @@ const onPlaces = (listener: () => void) => {
   return () => { a(); b(); c(); };
 };
 
-/** New thread's words: "New thread in <project>" where `oneDoor` starts in one, else "New thread". */
+/** New thread's words: "New thread in <project>" where it starts in one, else "New thread". */
+export const doorWords = (place?: string) => (place ? `New thread in ${place}` : "New thread");
+
+/** The window's own New thread, in the words of where `oneDoor` starts. */
 export function useDoorLabel(identity: Identity, route: Route): string {
-  const place = useSyncExternalStore(onPlaces, () => doorPlace(identity, route));
-  return place ? `New thread in ${place}` : "New thread";
+  return doorWords(useSyncExternalStore(onPlaces, () => doorPlace(identity, route)));
 }
 
 export function oneDoor(identity: Identity, route: Route): boolean {

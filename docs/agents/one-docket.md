@@ -777,6 +777,17 @@ tab's own working mark with the number of threads at work listed under
 it. The headings' numbers, with the Needs you heading's, add up to the
 tab's number in the top row.
 
+**A heading starts a thread in its place.** A + stands at the heading's
+right end, always in sight, beside the heading's button and never in it
+("New thread in <project>"; the workspace's own section by the tab's
+name). The heading's menu leads with the same New thread. Both stand on
+one answer (`starter` in Sidebar.tsx, `startable` in project/door.ts):
+where no computer in reach can start a thread there, neither is drawn.
+The heading keeps the slot, so nothing in it moves. A press is
+`startThread`'s, so an unsent draft there opens again, as at the head of
+the column. Tab reaches the +; the arrow keys pass over it. The Chats
+lists have none.
+
 **A place has three folds** (`Fold`, `nextFold`): open, with everything;
 running only, with the heading, what is at work and one **Show N more**
 row that opens it; and closed, with the heading alone, which then also
@@ -872,8 +883,10 @@ and one whose project was left as `earlier`, sits under No project.
 - **A tab of six or more live sections** opens each on what runs alone
   (`defaultFold`), counted by the live sections it draws with threads, No
   project among them. A tab by repo counts its places, as before.
-- **A project heading's menu** holds its fold, Move up and Move down. A
-  project is renamed, merged and archived in Review projects.
+- **A project heading's menu** holds New thread, its fold, Move up and
+  Move down. Under a title filter it holds New thread and Project
+  settings… alone. A project is renamed, merged and archived in Review
+  projects.
 
 A project section's fold and place are kept in this window's storage
 (features/projects/side.ts), not in the workspace layout record: that

@@ -7,7 +7,7 @@ import { workspaceIdentity } from "../../identity";
 import { registry } from "../../../lib/connection";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
-import { workSwitch } from "../../../lib/workSwitch";
+import { workStartPort, workSwitch } from "../../../lib/workSwitch";
 import type { FramePorts, Route } from "../../ports";
 import type { ActivityRow } from "../activity/activity";
 import { saveFinished } from "../activity/reveal";
@@ -79,6 +79,23 @@ function show(rows: ActivityRow[], projects: WorkspaceProject[] | null = standin
 const heads = () => [...document.querySelectorAll("button.local-section")].map(el => el.querySelector(".font-semibold")?.textContent);
 const head = (name: string) => [...document.querySelectorAll<HTMLElement>("button.local-section")].find(el => el.querySelector(".font-semibold")?.textContent === name)!;
 const titles = (scope: ParentNode = document) => [...scope.querySelectorAll(".local-title")].map(el => el.textContent);
+/** The box in reach or away, with a shell to start a draft in. */
+function shell(transport: "open" | "reconnecting" = "open") {
+  const start = vi.fn(() => "draft");
+  vi.spyOn(workStartPort, "get").mockReturnValue(start);
+  vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", { transport }]]) as never);
+  vi.spyOn(registry, "link").mockReturnValue({ connected: transport === "open", request: () => new Promise(() => {}), onPush: () => () => {} } as never);
+  return start;
+}
+const plus = (name: string) => head(name).closest("section")!.querySelector<HTMLElement>(".local-start");
+async function menuOf(name: string) {
+  fireEvent.contextMenu(head(name));
+  await screen.findByRole("menu");
+  const items = screen.getAllByRole("menuitem").map(item => item.textContent);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  return items;
+}
 const rows = [
   row("Loose", null, running),
   row("In launch", "p-launch", running),
@@ -177,8 +194,7 @@ it("hides a live project whose threads are all finished, as a repo at rest, and 
   expect(head("Notes").querySelector("svg:last-child")).not.toBeNull();
 });
 
-it("draws a live project with no threads at all as its name alone, and a press on it starts its first thread", async () => {
-  const { workStartPort } = await import("../../../lib/workSwitch");
+it("draws a live project with no threads at all as its name alone, and a press on it starts its first thread", () => {
   const start = vi.fn(() => "draft");
   vi.spyOn(workStartPort, "get").mockReturnValue(start);
   vi.spyOn(registry, "link").mockReturnValue({ connected: true } as never);
@@ -270,6 +286,7 @@ it("names its project on a row in the group of what needs him, and nothing for t
 
 it("in a flipped workspace, a heading's menu opens its project's sheet and starts a thread in its place", async () => {
   putOneKind("job:lab", true);
+  shell();
   const newThread = vi.fn();
   show(rows, standing, undefined, { newThread });
   // A project with no repo and nothing to mirror has nowhere to start; its sheet says so.
@@ -288,6 +305,7 @@ it("in a flipped workspace, a heading's menu opens its project's sheet and start
   expect((await screen.findByRole("dialog", { name: "Launch" })).querySelector("[data-project-repo]")?.textContent).toBe("WEB");
   cleanup();
   // With no shell to start in, the workspace's own New thread falls back to today's door.
+  vi.spyOn(workStartPort, "get").mockReturnValue(null);
   show(rows, standing, undefined, { newThread });
   fireEvent.contextMenu(head("No project"));
   await screen.findByRole("menu");
@@ -316,4 +334,72 @@ it("names where New thread starts: the shown thread's project in a flipped works
   cleanup();
   show(rows, standing, undefined, { newThread });
   expect(name()).toBe("New thread");
+});
+
+it("starts a thread from the + beside a project's heading, there and without a fold", () => {
+  const start = shell();
+  show(rows);
+  const button = plus("Launch")!;
+  expect(button.getAttribute("aria-label")).toBe("New thread in Launch");
+  // Beside the heading's button, never in it.
+  expect(button.closest("button.local-section")).toBeNull();
+  fireEvent.click(button);
+  expect(start).toHaveBeenCalledExactlyOnceWith("p-launch", "/web");
+  expect(head("Launch").closest("section")?.dataset.fold).toBe("open");
+  expect(projectSide.get("job:lab").folds).toEqual({});
+  // The workspace's own section starts at the workspace, and is named by it.
+  fireEvent.click(screen.getByRole("button", { name: "New thread in Lab" }));
+  expect(start).toHaveBeenLastCalledWith(null, "/job");
+});
+
+it("drags a section by its heading and never by its +, and a drag presses no +", () => {
+  const start = shell();
+  show(rows);
+  const drag = (from: HTMLElement) => {
+    from.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(from, { button: 0, pointerId: 1, pointerType: "mouse", clientX: 5, clientY: 0 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 5, clientY: 60 });
+    const dragged = from.closest("section")!.className.includes("z-10");
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 5, clientY: 60 });
+    return dragged;
+  };
+  expect(drag(plus("Launch")!)).toBe(false);
+  expect(drag(head("Launch"))).toBe(true);
+  expect(start).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("draws the + exactly where the menu holds New thread, with one kind of thread %s", async oneKind => {
+  putOneKind("job:lab", oneKind);
+  shell();
+  show(rows);
+  // Notes has no repo and nothing to mirror: nowhere to start.
+  for (const [name, starts] of [["No project", true], ["Launch", true], ["Notes", false]] as const) {
+    expect(!!plus(name), name).toBe(starts);
+    expect((await menuOf(name)).includes("New thread"), name).toBe(starts);
+  }
+  // A title filter takes the folds away and leaves both.
+  fireEvent.change(screen.getByLabelText("Filter activity by title"), { target: { value: "launch" } });
+  expect(plus("Launch")).not.toBeNull();
+  expect(await menuOf("Launch")).toEqual(["New thread", ...(oneKind ? ["Project settings…"] : [])]);
+});
+
+it("draws no + and no New thread while no computer in reach can start one", async () => {
+  putOneKind("job:lab", true);
+  shell("reconnecting");
+  show(rows);
+  expect(document.querySelector(".local-start")).toBeNull();
+  expect(await menuOf("Launch")).toEqual(["Project settings…", "Move up", "Move down"]);
+  expect(await menuOf("No project")).toEqual(["Move up", "Move down"]);
+});
+
+it("reaches the + by Tab and keeps it out of the arrow keys' order", () => {
+  shell();
+  show(rows);
+  expect(plus("Launch")!.tabIndex).toBe(0);
+  const first = screen.getByText("In launch").closest<HTMLElement>("button")!;
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(screen.getByText("In notes").closest("button"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(first);
 });
