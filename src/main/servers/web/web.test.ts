@@ -230,5 +230,7 @@ describe('what a server says of its ports', () => {
   })
   it("reads Windows' list without its own services", () => {
     expect(portsOfWindows('135|0.0.0.0|svchost\r\n3000|127.0.0.1|node\r\n3389|::|TermService\r\n1433|0.0.0.0|sqlservr\r\n')).toMatchObject([{ port: 1433, name: 'sqlservr' }, { port: 3000, name: 'Node server' }, { port: 3389 }])
+    // what IIS and .NET serve is held by the system itself, as shared files and remote management are
+    expect(portsOfWindows('80|0.0.0.0|System\r\n443|::|System\r\n445|0.0.0.0|System\r\n5985|::|System\r\n47001|0.0.0.0|System\r\n')).toMatchObject([{ port: 80, host: '127.0.0.1', page: true }, { port: 443, page: true }])
   })
 })

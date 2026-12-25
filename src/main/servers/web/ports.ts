@@ -13,7 +13,11 @@ import type { ServerConnection } from '../parts'
 const MARKS = { ports: 'docket-ports', programs: 'docket-programs', containers: 'docket-containers' }
 /** Single quotes only round the whole, so sh, bash, zsh, fish and csh pass it on alike (engine/facts.ts). */
 const ASK_POSIX = `sh -c 'PATH=$PATH:/usr/sbin:/sbin; echo ${MARKS.ports}; if command -v ss >/dev/null 2>&1; then ss -ltnp 2>/dev/null; elif [ "$(uname -s)" = Linux ]; then netstat -ltnp 2>/dev/null; elif command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; else netstat -an -p tcp 2>/dev/null; fi; echo ${MARKS.programs}; ps -axo pid=,args= 2>/dev/null | cut -c1-300; echo ${MARKS.containers}; command -v docker >/dev/null 2>&1 && docker ps --format "{{.Names}} {{.Ports}}" 2>/dev/null; exit 0'`
-const WINDOWS = "Get-NetTCPConnection -State Listen | ForEach-Object { '{0}|{1}|{2}' -f $_.LocalPort, $_.LocalAddress, (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName }"
+/**
+ * `netstat`, for Windows answers `Get-NetTCPConnection` to an administrator alone when it is asked over SSH. A line that
+ * listens has no far port; its word for it is in the system's language.
+ */
+const WINDOWS = `netstat -ano | ForEach-Object { $f = -split $_; if ($f[0] -eq 'TCP' -and $f[2] -match ':0$' -and $f[1] -match '^(.*):(\\d+)$') { $at = $Matches; '{0}|{1}|{2}' -f $at[2], $at[1].Trim('[', ']'), (Get-Process -Id $f[-1] -ErrorAction SilentlyContinue).ProcessName } }`
 /** Encoded, so neither cmd nor PowerShell reads a word of it on the way. */
 const ASK_WINDOWS = `powershell -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(WINDOWS, 'utf16le').toString('base64')}`
 const ASK_MS = 20_000
@@ -90,9 +94,14 @@ export function portsOfWindows(out: string): ServerPort[] {
     const m = /^(\d{1,5})\|([^|]+)\|(.*)$/.exec(l.trim())
     return m ? [{ port: Number(m[1]), address: m[2].replace(/%.*$/, ''), program: m[3] || null, pid: null }] : []
   })
-  // Windows' own services listen on every machine and are nobody's app
-  return listed(rows.filter((r) => r.port > 0 && r.port < 65536 && !/^(svchost|lsass|services|wininit|spoolsv|System)$/i.test(r.program ?? '')), (h) => nameOf(h.program, null))
+  // Windows' own services listen on every machine and are nobody's app. What IIS and .NET's listener serve is held by the
+  // system itself, so of that only the ports every machine has are left out
+  const own = (r: Heard): boolean => /^(svchost|lsass|services|wininit|spoolsv)$/i.test(r.program ?? '') || (/^System$/i.test(r.program ?? '') && SYSTEM_PORTS.has(r.port))
+  return listed(rows.filter((r) => r.port > 0 && r.port < 65536 && !own(r)), (h) => (/^System$/i.test(h.program ?? '') ? null : nameOf(h.program, null)))
 }
+
+/** Shared files, printers, devices nearby, and Windows' remote management. */
+const SYSTEM_PORTS = new Set([139, 445, 5357, 5358, 5985, 5986, 47001])
 
 function nameOf(program: string | null, args: string | null): string | null {
   const known = program && PROGRAMS[program]
