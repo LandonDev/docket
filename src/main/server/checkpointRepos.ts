@@ -145,9 +145,9 @@ export class RepoCheckpoints {
     return this.look({ id: repoId(sessionId, linkId), cwd })
   }
 
-  /** Before a write tool runs. The thread's own folder alone: an opened repo is one, so git answers for its files. */
-  beforeWrite(sessionId: string, path: string): Promise<void> {
-    return this.turns.look(sessionId, path)
+  /** Before a write tool runs, for the thread's own folder and each repo its writes may land in. */
+  async beforeWrite(sessionId: string, path: string): Promise<void> {
+    await Promise.all([sessionId, ...this.reached(sessionId).map((r) => r.id)].map((id) => this.turns.look(id, path)))
   }
 
   liveEdit(push: Pick<LiveEditPush, 'cwd' | 'sessionIds' | 'edit'>): Promise<void> {

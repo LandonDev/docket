@@ -48,9 +48,10 @@ proof and the sizing rules; the pieces, by name:
   `left` once the agent changes it; a send git gave no whole answer to leaves
   the manifest `complete: false`, and nothing new is claimed or undone until
   one does; one sent outside a repository says `outside`, and a repository made
-  in that turn gives a sync nothing to claim; there Undo removes only a file
-  that `CheckpointTurns.look` found missing before the tool's write, which
-  Claude's hook alone waits for), a
+  in that turn gives a sync nothing to claim; a touched file that neither HEAD
+  nor git's list names, an ignored one or one there, is removed only if it is
+  `made`: `CheckpointTurns.look` found none before the tool's write, which
+  Claude's hook alone waits for, `LOOK_MS` at most), a
   settled live edit costs a set lookup (a baseline path's is a no-op), a write tool's complete call (Edit,
   MultiEdit, Write, NotebookEdit) touches the path its input names the same
   way (`writtenPath`; the Edit tool writes through a temporary name and
