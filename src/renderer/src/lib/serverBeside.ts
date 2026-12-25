@@ -22,6 +22,9 @@ export function threadKey(sessionId: string, threadHost: string | undefined, hom
 const hostOf = (env: string): string | undefined => registry.statusOf(env).lastHello?.environmentId;
 const keyOf = (sessionId: string, homeEnv: string): string | null => threadKey(sessionId, hostOf(sessionStore.environmentOf(sessionId) ?? ""), hostOf(homeEnv));
 
+/** A thread as home's rows name it; null while either computer has not said its id. */
+export const keyAtHome = (sessionId: string): string | null => keyOf(sessionId, servers.store.getState().env);
+
 export interface ThreadKeys {
   /** a row's `sessionId` → the thread's own title; the pane's own thread has none */
   titles: ReadonlyMap<string, string | null>;
@@ -148,7 +151,7 @@ async function firstTerminal(rootId: string, serverId: string, writing: boolean)
 }
 
 export async function newTerminal(rootId: string, serverId: string, folder?: string, writing = false): Promise<void> {
-  const key = keyOf(rootId, servers.store.getState().env);
+  const key = keyAtHome(rootId);
   const made = await servers.call("servers.terminal.open", { serverId, cols: 100, rows: 30, ...(key ? { sessionId: key } : {}), ...(folder ? { folder } : {}) });
   setPlace(rootId, serverId, { view: made.id, files: false, caret: writing ? null : made.id });
 }

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { ServersMethod, ServersParams } from "@shared/contract-servers";
-import { FolderOpen } from "../../chrome/icons";
+import { FolderOpen, Globe } from "../../chrome/icons";
+import { Modal } from "../../chrome/Modal";
 import { Tip } from "../../components/tip";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
@@ -8,7 +9,7 @@ import { loadToast } from "../../components/ui/toaster";
 import { Toggle } from "../../components/ui/toggle";
 import { requestAddToChat } from "../../lib/quoteDraft";
 import { servers, useServers, wordsOf, type ServersKept } from "../../lib/servers";
-import { newTerminal, RUNS, setPlace, shownView, terminalLabel, useServerPlace, useThreadKeys, viewsOf, type ServerViews, type ThreadKeys } from "../../lib/serverBeside";
+import { keyAtHome, newTerminal, RUNS, setPlace, shownView, terminalLabel, useServerPlace, useThreadKeys, viewsOf, type ServerViews, type ThreadKeys } from "../../lib/serverBeside";
 import { SelectionBar } from "../../work/canvas/SelectionBar";
 import { EmptyState } from "../SurfaceSkeleton";
 import { LentTo } from "./LentTo";
@@ -33,6 +34,7 @@ const NO_VIEWS: ServerViews = { runs: [], terminals: [] };
 
 export const sayFailed = (title: string, err: unknown): void => void loadToast().then((toast) => toast.error(title, { description: wordsOf(err) }));
 
+const Ports = SERVERS_PARTS.webPorts.surface("Body", <Wait label="Loading the ports" />);
 const Files = SERVERS_PARTS.files.surface("Body", <Wait label="Loading the files" />);
 
 export function ServerBody({ rootId, serverId }: { rootId: string; serverId: string }) {
@@ -136,13 +138,14 @@ function Wait({ label }: { label: string }) {
   );
 }
 
-/** The presses of the server on top: its files, and Take over, Hand back or Stop for what is shown. */
+/** The presses of the server on top: its ports, its files, and Take over, Hand back or Stop for what is shown. */
 export function ServerTools({ rootId, serverId }: { rootId: string; serverId: string }) {
   const { feed, views, shown } = useThreadServer(rootId, serverId);
   const files = useServerPlace(rootId, serverId).files && isBuilt("files");
   const [stopping, setStopping] = useState(false);
+  const [ports, setPorts] = useState(false);
   const server = feed.state?.servers.find((s) => s.id === serverId);
-  if (!server) return null;
+  if (!server || !feed.state) return null;
   const terminal = views.terminals.find((t) => t.id === shown);
   const going = shown === RUNS ? views.runs.findLast((r) => r.state === "running") : undefined;
   const stop = (runId: string): void => {
@@ -154,6 +157,16 @@ export function ServerTools({ rootId, serverId }: { rootId: string; serverId: st
   };
   return (
     <>
+      <Tip label="Open a port…">
+        <Button variant="ghost" size="icon-sm" aria-label="Open a port…" className="text-muted-foreground" onClick={() => setPorts(true)}>
+          <Globe />
+        </Button>
+      </Tip>
+      {ports ? (
+        <Modal title={`Open a port on ${server.name}`} size="md" onClose={() => setPorts(false)}>
+          <Ports env={feed.env} state={feed.state} call={servers.call} serverId={serverId} thread={{ id: rootId, key: keyAtHome(rootId) }} onServer={() => setPorts(false)} />
+        </Modal>
+      ) : null}
       {isBuilt("files") ? (
         <Tip label="Files">
           <Toggle size="sm" pressed={files} aria-label="Files" onPressedChange={(on) => setPlace(rootId, serverId, { files: on, folder: null })}>

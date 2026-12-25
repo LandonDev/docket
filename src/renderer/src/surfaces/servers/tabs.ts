@@ -49,7 +49,7 @@ import { letGo } from "./holds";
  */
 
 /** A dialog or a sheet the page shows. */
-export type Asked = { is: "add"; groupId?: string | null } | { is: "settings"; serverId: string } | { is: "group"; groupId: string | null; serverIds?: string[] } | { is: "access"; groupId: string } | { is: "identity"; serverId: string } | { is: "rename"; tabId: string } | { is: "import" } | { is: "lend"; serverId: string };
+export type Asked = { is: "add"; groupId?: string | null } | { is: "settings"; serverId: string } | { is: "group"; groupId: string | null; serverIds?: string[] } | { is: "access"; groupId: string } | { is: "identity"; serverId: string } | { is: "rename"; tabId: string } | { is: "web"; serverId: string } | { is: "import" } | { is: "lend"; serverId: string };
 
 interface PageState {
   layout: Layout;

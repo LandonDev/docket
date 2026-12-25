@@ -1,14 +1,9 @@
 import { useState } from "react";
 import type { ServersState } from "@shared/contract-servers";
-import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
-import { Field } from "../../chrome/DialogField";
-import { Modal, ModalBody } from "../../chrome/Modal";
-import { PageSection } from "../../components/page";
+import { Modal } from "../../chrome/Modal";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../components/ui/sheet";
 import { TruncateTip } from "../../components/tip";
-import { wordsOf } from "../../lib/servers";
 import { GroupAccess } from "./AccessChoice";
 import { AddServers } from "./AddServers";
 import { ChangedKeyDialog } from "./ChangedKey";
@@ -16,6 +11,7 @@ import { Connection } from "./Connection";
 import { panesOf } from "./layout";
 import { LendDialog } from "./Lend";
 import { remove } from "./menus";
+import { NameDialog } from "./NameDialog";
 import { isBuilt, type ServersPartId, type ServersPartProps } from "./parts";
 import { Seat } from "./Seat";
 import { tabName } from "./Strip";
@@ -41,11 +37,19 @@ export function Asked(at: At) {
         <Seat id="importing" {...at} serverId={null} onServer={close} />
       </Modal>
     );
+  if (asked.is === "web") {
+    const server = state.servers.find((s) => s.id === asked.serverId);
+    return server ? (
+      <Modal title={`Open a port on ${server.name}`} size="md" onClose={close}>
+        <Seat id="webPorts" {...at} serverId={server.id} onServer={close} />
+      </Modal>
+    ) : null;
+  }
   if (asked.is === "rename") {
     const tab = tabs.find((t) => t.id === asked.tabId);
     // one that is still opening has no terminal to name
     if (!tab || (panesOf(tab).length === 1 && !panesOf(tab)[0]!.terminalId)) return null;
-    return <NameDialog title="Rename" confirm="Rename" was={tabName(state, tab)} onSave={(name) => page.rename(tab.id, name)} />;
+    return <NameDialog title="Rename" confirm="Rename" was={tabName(state, tab)} onSave={(name) => page.rename(tab.id, name)} onClose={close} />;
   }
   const { groupId, serverIds = [] } = asked;
   const group = state.groups.find((g) => g.id === groupId);
@@ -59,45 +63,13 @@ export function Asked(at: At) {
         const saved = await call("servers.group.save", { ...(group ? { id: group.id } : {}), name });
         for (const id of serverIds) await call("servers.save", { id, patch: { groupId: saved.id } });
       }}
+      onClose={close}
     />
   );
 }
 
-function NameDialog({ title, confirm, was, taken, onSave }: { title: string; confirm: string; was: string; taken?: (name: string) => boolean; onSave: (name: string) => Promise<void> }) {
-  const [name, setName] = useState(was);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const said = name.trim();
-  const has = !!said && !!taken?.(said);
-  return (
-    <Modal title={title} size="sm" busy={busy} onClose={close}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!said || has || busy) return;
-          if (said === was) return close();
-          setBusy(true);
-          setError(null);
-          onSave(said).then(close, (err: unknown) => {
-            setError(wordsOf(err));
-            setBusy(false);
-          });
-        }}
-      >
-        <ModalBody>
-          <Field label="Name" error={has ? "Another group has this name" : null}>
-            <Input autoFocus value={name} maxLength={80} spellCheck={false} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setName(event.target.value)} />
-          </Field>
-          <ErrorLine error={error} />
-        </ModalBody>
-        <DialogFooter onCancel={close} confirmLabel={confirm} pending={busy} disabled={!said || has} />
-      </form>
-    </Modal>
-  );
-}
-
-/** What stands under a server's connection. One with no title draws its own, for its act stands beside it. */
-const SECTIONS: readonly { id: ServersPartId; title?: string }[] = [{ id: "keys" }, { id: "access" }, { id: "pairs" }, { id: "web", title: "Web apps" }];
+/** What stands under a server's connection. Each draws its own title, for its act stands beside it. */
+const SECTIONS: readonly ServersPartId[] = ["keys", "access", "pairs", "web"];
 
 function Settings({ serverId, ...at }: At & { serverId: string }) {
   const [open, setOpen] = useState(true);
@@ -117,17 +89,7 @@ function Settings({ serverId, ...at }: At & { serverId: string }) {
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-x-hidden overflow-y-auto px-5 pb-5">
           <Connection server={server} {...at} />
-          {SECTIONS.map(({ id, title }) => {
-            if (!isBuilt(id)) return null;
-            const body = <Seat key={id} id={id} {...at} serverId={serverId} onServer={shut} />;
-            return title ? (
-              <PageSection key={id} title={title}>
-                {body}
-              </PageSection>
-            ) : (
-              body
-            );
-          })}
+          {SECTIONS.map((id) => (isBuilt(id) ? <Seat key={id} id={id} {...at} serverId={serverId} onServer={shut} /> : null))}
           <div className="mt-auto">
             <Button size="sm" variant="ghost" className="-ms-2.5 text-muted-foreground hover:text-destructive" onClick={() => void remove(at.state, [server])}>
               Delete…

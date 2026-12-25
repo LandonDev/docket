@@ -1,6 +1,6 @@
 import type { Server, ServerGroup, ServersState } from "@shared/contract-servers";
 import { confirmAction } from "../../chrome/confirmQueue";
-import { CircleAlert, Columns2, Copy, ExternalLink, Folder, FolderOpen, Key, ListChecks, Plug, Plus, Settings, Terminal, Trash2 } from "../../chrome/icons";
+import { CircleAlert, Columns2, Copy, ExternalLink, Folder, FolderOpen, Globe, Key, ListChecks, Plug, Plus, Settings, Terminal, Trash2 } from "../../chrome/icons";
 import type { MenuRow } from "../../chrome/menuRows";
 import { copyText } from "../../lib/clipboard";
 import { servers } from "../../lib/servers";
@@ -10,6 +10,7 @@ import { isBuilt } from "./parts";
 import { addressOf, placed, renumber } from "./rows";
 import { count, failed } from "./say";
 import { leftRunning, page, pageStore } from "./tabs";
+import { hisWebs, openWebFromMenu, webName } from "./webs";
 
 /** Everything he can do to a server, to several he picked, and to a group: the same rows wherever the menu opens. */
 
@@ -46,12 +47,15 @@ export function serverRows(state: ServersState, ids: readonly string[]): MenuRow
     ];
   const [server] = picked;
   const left = leftRunning(state, pageStore.getState().layout, server!.id);
+  const webs = hisWebs(state, server!.id);
+  const ports = (icon?: typeof Globe): MenuRow => ({ kind: "item", id: "web", label: "Open a port…", ...(icon ? { icon } : {}) });
   const link = state.live.find((l) => l.serverId === server!.id)?.state;
   return [
     { kind: "item", id: "new", label: "New terminal", icon: Terminal },
     ...(state.servers.some((s) => s.id !== server!.id && s.reachFrom === server!.reachFrom) ? [{ kind: "item", id: "lend", label: "New terminal with access to…", icon: Key } satisfies MenuRow] : []),
     ...(!mayPopOut() ? [] : [{ kind: "item", id: "pop", label: "Open in a new window", icon: ExternalLink } satisfies MenuRow]),
     ...(isBuilt("files") ? [{ kind: "item", id: "files", label: "Files", icon: FolderOpen } satisfies MenuRow] : []),
+    webs.length ? { kind: "sub", id: "webs", label: "Web apps", icon: Globe, items: [...webs.map((w): MenuRow => ({ kind: "item", id: `web:${w.id}`, label: webName(w) })), { kind: "sep" }, ports()] } : ports(Globe),
     ...(left.length ? [{ kind: "sub", id: "running", label: "Still running", icon: Terminal, items: left.map((t): MenuRow => ({ kind: "item", id: `terminal:${t.id}`, label: t.title })) } satisfies MenuRow] : []),
     { kind: "sep" },
     { kind: "item", id: "copy", label: "Copy address", icon: Copy },
@@ -74,6 +78,11 @@ export function pickServer(state: ServersState, ids: readonly string[], pick: st
   if (pick === "lend") return page.ask({ is: "lend", serverId: first.id });
   if (pick === "pop") return page.popNew(first.id);
   if (pick === "files") return page.files(first.id);
+  if (pick === "web") return page.ask({ is: "web", serverId: first.id });
+  if (pick.startsWith("web:")) {
+    const web = state.web.find((w) => w.id === pick.slice(4));
+    return web && void openWebFromMenu({ state, call: servers.call }, web);
+  }
   if (pick === "record") return page.record(first.id);
   if (pick === "settings") return page.ask({ is: "settings", serverId: first.id });
   if (pick === "identity") return page.ask({ is: "identity", serverId: first.id });

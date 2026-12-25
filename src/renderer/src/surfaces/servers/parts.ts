@@ -24,6 +24,8 @@ export interface ServersPartProps {
   folder?: string | null;
   /** "Open a terminal here": the page opens a tab with a terminal in that folder. Absent: the files screen offers none */
   onTerminal?(serverId: string, folder: string): void;
+  /** the thread the body stands beside, by its id in this window and at home: a web app's page opens beside it */
+  thread?: { id: string; key: string | null };
 }
 export interface ServersPartModule {
   Body(props: ServersPartProps): ReactNode;
@@ -54,7 +56,9 @@ export const SERVERS_PARTS = {
   transfers: part("transfers", () => import("./parts/Transfers")),
 
   /** the web apps of `serverId`, in its settings */
-  web: part("web", () => import("./parts/Web"), "stub"),
+  web: part("web", () => import("./parts/Web")),
+  /** what listens on `serverId`, to open: a dialog's body */
+  webPorts: part("web-ports", () => import("./parts/WebPorts")),
 
   /** what a computer's own ssh config names, opened from Add */
   importing: part("import", () => import("./parts/Import"), "stub"),
