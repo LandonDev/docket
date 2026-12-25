@@ -1,6 +1,6 @@
 import { memo, useState, type ReactNode } from "react";
 import { coresColumn, sizeWords } from "@shared/hostLoad";
-import type { RunningKind, RunningScope, RunningThing } from "@shared/running";
+import type { RunningKind, RunningScope, RunningService, RunningThing } from "@shared/running";
 import { detailWords, endedLine } from "@shared/runningWords";
 import { confirmAction } from "../../../chrome/confirmQueue";
 import { AppWindow, Bot, ChevronRight, Globe, Laptop, Server, Smartphone, Square, SquareMousePointer, Terminal, type IconComponent } from "../../../chrome/icons";
@@ -23,6 +23,12 @@ import { stopRunning } from "./useRunning";
  * and the figures drop to the line under it, still in their columns. Narrower than 17rem (the panel at its
  * narrowest) a thing's detail takes a row of its own too, so it is never cut to nothing.
  */
+
+/** What a row draws: a thread's thing, or a service, which no thread holds. */
+export type RowThing = RunningService & Partial<RunningThing>;
+
+/** "Build in Checkout page"; a service is its name alone. */
+const inThread = (thing: RowThing): string => (thing.threadTitle === undefined ? thing.name : `${thing.name} in ${thing.threadTitle}`);
 
 /** Name, Stop, CPU, Memory: the same on every row and under the headings. */
 export const COLUMNS = "grid grid-cols-[minmax(0,1fr)_1.5rem_2.75rem_4rem] items-start gap-x-2";
@@ -76,11 +82,11 @@ function Memory({ memory, className }: { memory: number | null; className?: stri
   );
 }
 
-/** What a Stop will end, as the confirm says it: the thing, its thread and its computer, then its detail and its processes. */
-export function stopAsk(thing: RunningThing, hostName: string, now: number): { title: string; body: string } {
+/** What a Stop will end, as the confirm says it: the thing, its thread where it has one and its computer, then its detail and its processes. */
+export function stopAsk(thing: RowThing, hostName: string, now: number): { title: string; body: string } {
   const detail = detailWords(thing, now);
   const ends = thing.processes === 1 ? "Its process ends now." : `Its ${thing.processes} processes end now.`;
-  return { title: `Stop ${thing.name} in ${thing.threadTitle} on ${hostName}?`, body: detail ? `${detail}. ${ends}` : ends };
+  return { title: `Stop ${inThread(thing)} on ${hostName}?`, body: detail ? `${detail}. ${ends}` : ends };
 }
 
 /**
@@ -88,7 +94,7 @@ export function stopAsk(thing: RunningThing, hostName: string, now: number): { t
  * computer, the line under it what ends. The stop runs inside the confirm, so a refusal is the confirm's own red
  * line and nothing is stopped by a press alone.
  */
-function StopButton({ thing, hostId, hostName, now, scope, onStopped }: { thing: RunningThing; hostId: string; hostName: string; now: number; scope: RunningScope; onStopped: () => void }) {
+function StopButton({ thing, hostId, hostName, now, scope, onStopped }: { thing: RowThing; hostId: string; hostName: string; now: number; scope: RunningScope; onStopped: () => void }) {
   const [asking, setAsking] = useState(false);
   const stop = (): void => {
     if (asking) return;
@@ -117,7 +123,7 @@ function StopButton({ thing, hostId, hostName, now, scope, onStopped }: { thing:
               variant="ghost"
               size="icon-xs"
               // Its thread too: on a computer's page many things share a name.
-              aria-label={`Stop ${thing.name} in ${thing.threadTitle}`}
+              aria-label={`Stop ${inThread(thing)}`}
               disabled={asking}
               onClick={stop}
               className="-my-0.5 text-muted-foreground hover:text-foreground"
@@ -133,11 +139,11 @@ function StopButton({ thing, hostId, hostName, now, scope, onStopped }: { thing:
 }
 
 /** A thing's line under its name: why it ended, that it is stopping, else its detail. */
-export const thingUnder = (thing: RunningThing, now: number): string =>
+export const thingUnder = (thing: RowThing, now: number): string =>
   thing.state === "ended" ? endedLine(thing, now) : thing.state === "stopping" ? "Stopping" : detailWords(thing, now);
 
 type ThingRowProps = {
-  thing: RunningThing;
+  thing: RowThing;
   /** The host's clock at its answer: ages are read against it. */
   now: number;
   hostId: string;
@@ -153,7 +159,7 @@ type ThingRowProps = {
 };
 
 /** Everything a thing's row draws, as one string: two readings that give the same string draw the same row. */
-export function thingDrawn(thing: RunningThing, now: number): string {
+export function thingDrawn(thing: RowThing, now: number): string {
   const ended = thing.state === "ended";
   return [
     thing.id,
@@ -250,8 +256,8 @@ export const ThingRow = memo(function ThingRow({ thing, now, hostId, hostName, s
 
 /**
  * A thread's line with its things folded under it: a chevron that folds, the thread's name with one line under it,
- * and its cost; the line itself opens the thread. `aside` is a computer's name in a master's roll-up: under the
- * memory, or after the line's words where the list is narrow.
+ * and its cost; the line itself opens the thread, or folds where it is no thread's (the services). `aside` is a
+ * computer's name in a master's roll-up: under the memory, or after the line's words where the list is narrow.
  */
 export function ThreadLine({
   title,
@@ -273,7 +279,7 @@ export function ThreadLine({
   aside?: string;
   open: boolean;
   onFold: () => void;
-  onOpenThread: () => void;
+  onOpenThread?: () => void;
   children: ReactNode;
 }) {
   // The figures sit on the title's line; in a list narrower than 24rem the title takes the row and they drop under it.
@@ -281,7 +287,12 @@ export function ThreadLine({
   return (
     <li className="border-t border-border pt-1 first:border-t-0 first:pt-0">
       <div data-running-thread={title} className={cn("rounded-md px-2 py-1.5", COLUMNS, ROW_HOLDS)}>
-        <ItemButton data-row-open aria-label={`Open ${title}`} onClick={onOpenThread} className={ROW_OPEN} />
+        {onOpenThread ? (
+          <ItemButton data-row-open aria-label={`Open ${title}`} onClick={onOpenThread} className={ROW_OPEN} />
+        ) : (
+          // The chevron says it to a keyboard and a reader: the same act twice would be a second stop. A press leaves focus alone.
+          <ItemButton data-row-open aria-hidden tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={onFold} className={ROW_OPEN} />
+        )}
         {/* A thread's line has no Stop: its name takes that column too. */}
         <span className="col-span-2 col-start-1 row-start-1 flex min-w-0 gap-1 @max-[24rem]/running:col-span-4">
           <Button

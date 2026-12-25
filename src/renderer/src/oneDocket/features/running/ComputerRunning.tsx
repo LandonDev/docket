@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
-import type { RunningReport, RunningScope } from "@shared/running";
+import type { RunningReport, RunningScope, RunningService } from "@shared/running";
 import { Region, useInBones } from "../../../components/bones";
+import { useLinkMay } from "../../../lib/linkMayCore";
 import { useHandIn, useHeldOrder } from "./held";
-import { batchesMixed, groupRow, sumLines, threadGroups, type ThreadGroup } from "./model";
-import { Headings, PlainLine } from "./rows";
+import { batchesMixed, groupRow, serviceRow, servicesHeld, sumLines, threadGroups, type ThreadGroup } from "./model";
+import { Headings, PlainLine, ThingRow, ThreadLine } from "./rows";
 import { GroupLines, toggled } from "./RunningSection";
 import { SAMPLE_REPORT } from "./sample";
 import { useRunning } from "./useRunning";
@@ -12,8 +13,9 @@ const HOST: RunningScope = { host: true };
 
 /**
  * A computer's things in One Docket (docs/agents/what-is-running.md "The screens", look A), under its Load meters
- * on its page: each thread that runs something there, heaviest first, with its things folded under it; then Docket
- * itself and other programs, one line each. A thread's line opens it; its chevron unfolds it.
+ * on its page: each thread that runs something there, heaviest first, with its things folded under it; then this
+ * user's services, folded under one line; then Docket itself and other programs, one line each. A thread's
+ * line opens it; its chevron unfolds it.
  *
  * A computer that cannot answer `running.get` (a Docket from before it, or one that went quiet) keeps `fallback`,
  * the list its page held before, so no computer shows meters with nothing under them.
@@ -76,9 +78,25 @@ export function ComputerBody({ report, onStopped, onOpenThread }: { report: Runn
             onOpenThread={onOpenThread}
           />
         ))}
+        {report.services?.length ? <ServiceLines services={report.services} report={report} frozen={hand.held} onStopped={onStopped} /> : null}
         {report.docket.length ? <PlainLine name="Docket itself" cpu={docket.cpu} memory={docket.memory} /> : null}
         {report.others.length ? <PlainLine name="Other programs" cpu={others.cpu} memory={others.memory} /> : null}
       </ul>
     </div>
+  );
+}
+
+/** What this user's services hold, as one line that unfolds to them, each with its Stop: no thread is left to end them. */
+function ServiceLines({ services, report, frozen, onStopped }: { services: readonly RunningService[]; report: RunningReport; frozen: boolean; onStopped: () => void }) {
+  const [open, setOpen] = useState(false);
+  const mayStop = useLinkMay(report.host.id, "running.stop");
+  const rows = useHeldOrder(services, serviceRow, { cores: report.machine.cores, memory: report.machine.memTotal }, frozen);
+  const { cpu, memory } = sumLines(services);
+  return (
+    <ThreadLine title="Services" under={servicesHeld(services)} bad={false} cpu={cpu} memory={memory} open={open} onFold={() => setOpen(!open)}>
+      {rows.map((service) => (
+        <ThingRow key={service.id} thing={service} now={report.at} hostId={report.host.id} hostName={report.host.name} scope={HOST} mayStop={mayStop} onStopped={onStopped} indent />
+      ))}
+    </ThreadLine>
   );
 }

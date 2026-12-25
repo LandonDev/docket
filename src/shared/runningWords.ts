@@ -1,4 +1,5 @@
 import { fileOf, shownCommand, wordsOf } from './commandScrub'
+import { sizeWords } from './hostLoad'
 import type { RunningThing } from './running'
 
 // The words of what is running (docs/agents/what-is-running.md "Names"): what
@@ -157,6 +158,12 @@ export function upWords(since: number, now: number): string {
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
+/** What a service holds that no other row shows: "7.9 GB in swap", "1,489 process slots". */
+export function heldWords(detail: Pick<RunningThing['detail'], 'swap' | 'slots'>): string[] {
+  // Under a megabyte would read "0 MB".
+  return [...(detail.swap && detail.swap >= 1024 ** 2 ? [`${sizeWords(detail.swap)} in swap`] : []), ...(detail.slots ? [`${detail.slots.toLocaleString('en-US')} process ${detail.slots === 1 ? 'slot' : 'slots'}`] : [])]
+}
+
 /**
  * A thing's one detail line, from its parts: where or what it is, then how long it has been up. "localhost:5173, 42m",
  * "bun run build, 3m", "Shop, a dev copy, 12m", "2 pages, 12m", "Claude Code, 3 MCP servers". A part that only
@@ -173,6 +180,7 @@ export function detailWords(thing: Pick<RunningThing, 'kind' | 'name' | 'detail'
   if (detail.of) parts.push(detail.of)
   if (detail.pages) parts.push(count(detail.pages, 'page', 'pages'))
   if (detail.helpers) parts.push(count(detail.helpers, 'MCP server', 'MCP servers'))
+  parts.push(...heldWords(detail))
   if (thing.state !== 'ended' && thing.kind !== 'agent') parts.push(upWords(thing.since, now))
   return parts.join(', ')
 }

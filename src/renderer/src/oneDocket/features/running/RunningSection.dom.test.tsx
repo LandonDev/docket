@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { RunningReport, RunningThing } from "@shared/running";
+import type { RunningReport, RunningService, RunningThing } from "@shared/running";
 import { cancelConfirms, dropConfirm, headConfirm, type Pending } from "../../../chrome/confirmQueue";
 import { TooltipProvider } from "../../../components/ui/tooltip";
-import { ComputerRunning } from "./ComputerRunning";
+import { ComputerBody, ComputerRunning } from "./ComputerRunning";
 import { sameThingRow } from "./rows";
 import { BatchBody, RunningSection, ThreadBody } from "./RunningSection";
 import type { Session } from "../../../lib/session";
@@ -185,6 +185,42 @@ it("a computer that cannot answer keeps the list its page held before; one that 
   expect(document.querySelector("[data-running-computer]")).toBeTruthy();
   // One batch on the page (none here): no line names it.
   expect(screen.queryByText(/^In /)).toBeNull();
+});
+
+const service = (name: string, memory: number, detail: RunningService["detail"], processes: number): RunningService => ({
+  id: `service:${name}.service`,
+  kind: "server",
+  name,
+  detail,
+  state: "running",
+  since: NOW - 8 * 3_600_000,
+  cpu: 0,
+  memory,
+  processes,
+  tail: false,
+  stop: true,
+});
+
+it("a computer's services are one line with what they hold, which unfolds to each with a Stop that names it", async () => {
+  const services = [service("shop-lab", 0.8 * GB, { swap: 7.5 * GB, slots: 1489 }, 37), service("trail-preview", 0.1 * GB, { swap: 1.5 * GB, slots: 57 }, 3)];
+  h.stop.mockResolvedValue({ stopped: true });
+  draw(<ComputerBody report={{ ...REPORT, host: { ...REPORT.host, id: "local" }, things: [], services }} onStopped={() => {}} />);
+  expect(screen.getByText("9.0 GB in swap, 1,546 process slots")).toBeTruthy();
+  expect(screen.queryByText("shop-lab")).toBeNull();
+  // The line opens no thread: a press anywhere on it folds it, as its chevron does.
+  fireEvent.click(document.querySelector('[data-running-thread="Services"] [data-row-open]')!);
+  expect(screen.getByRole("button", { name: "Fold Services" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Open Services" })).toBeNull();
+  expect(screen.getByText("7.5 GB in swap, 1,489 process slots, 8h")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Stop shop-lab" }));
+  const asked = await answer(true);
+  expect(asked).toMatchObject({ title: "Stop shop-lab on MacBook Pro?", body: "7.5 GB in swap, 1,489 process slots, 8h. Its 37 processes end now." });
+  expect(h.stop).toHaveBeenCalledWith("local", "service:shop-lab.service", { host: true });
+});
+
+it("a computer with no services says nothing of them", () => {
+  draw(<ComputerBody report={REPORT} onStopped={() => {}} />);
+  expect(screen.queryByText("Services")).toBeNull();
 });
 
 it("a reading that moves none of a row's figures draws the same row; one that moves a figure does not", () => {

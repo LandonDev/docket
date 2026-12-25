@@ -49,7 +49,7 @@ export function cpuClock(cpus: ReturnType<LookIo['cpus']>): { busy: number; tota
 }
 
 /** A cgroup file that holds one number; null for `max`, nothing, or no file. */
-const numberOf = (text: string | null): number | null => {
+export const numberOf = (text: string | null): number | null => {
   const raw = text?.trim()
   if (!raw || raw === 'max') return null
   const n = Number(raw)
@@ -89,6 +89,26 @@ export function statField(text: string | null, key: string): number | null {
   return m ? Number(m[1]) : null
 }
 
+/** The groups whose limits hold for Docket's unit: the `jobs` group beside a host in `server`, the unit, and each above it. */
+export function limitDirs(selfCgroup: string | null): string[] {
+  const jobs = jobsOf(selfCgroup)
+  const dirs: string[] = jobs ? [jobs] : []
+  for (let path = unitOf(selfCgroup) ?? '/'; path !== '/' && path !== '.'; path = dirname(path)) dirs.push(path)
+  return dirs
+}
+
+/** Of some groups, the one nearest its own cap on process slots; null where none has a cap. */
+export async function slotsLook(io: Pick<LookIo, 'readFile'>, dirs: readonly string[], root = '/sys/fs/cgroup'): Promise<{ dir: string; used: number; max: number } | null> {
+  let near: { dir: string; used: number; max: number } | null = null
+  for (const dir of dirs) {
+    const max = numberOf(await io.readFile(`${root}${dir}/pids.max`))
+    const used = max === null ? null : numberOf(await io.readFile(`${root}${dir}/pids.current`))
+    if (max === null || used === null || max <= 0) continue
+    if (near === null || used / max > near.used / near.max) near = { dir, used, max }
+  }
+  return near
+}
+
 /**
  * Docket's unit and the limits on it. The memory limit is the group, from
  * the unit up, whose ceiling (the lower of memory.high and memory.max, under
@@ -106,8 +126,7 @@ export async function groupLook(io: Pick<LookIo, 'readFile'>, machineTotal: numb
   const unit = unitOf(self)
   if (!unit) return { group: null, limit: null, beside: null }
   const jobs = jobsOf(self)
-  const dirs: string[] = jobs ? [jobs] : []
-  for (let path = unit; path && path !== '/' && path !== '.'; path = dirname(path)) dirs.push(path)
+  const dirs = limitDirs(self)
   const read = (dir: string, file: string): Promise<number | null> => io.readFile(`${root}${dir}/${file}`).then(numberOf)
   const unitStat = await io.readFile(`${root}${unit}/memory.stat`)
   const group = {
@@ -125,13 +144,7 @@ export async function groupLook(io: Pick<LookIo, 'readFile'>, machineTotal: numb
     if (used === null) continue
     if (memory === null || used / max > memory.used / memory.max) memory = { dir, used, max }
   }
-  let pids: { dir: string; used: number; max: number } | null = null
-  for (const dir of dirs) {
-    const max = await read(dir, 'pids.max')
-    const used = max === null ? null : await read(dir, 'pids.current')
-    if (max === null || used === null || max <= 0) continue
-    if (pids === null || used / max > pids.used / pids.max) pids = { dir, used, max }
-  }
+  const pids = await slotsLook(io, dirs, root)
   if (!memory && !pids) return { group, limit: null, beside: null }
   const limitStat = memory ? (memory.dir === unit ? unitStat : await io.readFile(`${root}${memory.dir}/memory.stat`)) : null
   const reclaimable = statField(limitStat, 'inactive_file')
