@@ -97,6 +97,18 @@ describe("Archive page", () => {
     expect(lines).toEqual(["No archived projects", "No archived threads"]);
   });
 
+  it("says the rest is on its way under the threads the window holds, and never that nothing matches", async () => {
+    state.metas = [{ ...meta("t1", "Fix the build", "p1"), environmentId: "local" }];
+    state.hosts = { local: null };
+    render(<ArchivePage {...handlers()} />);
+    await settle();
+    expect(screen.getByText("Fix the build")).toBeTruthy();
+    expect(screen.getByText("Loading the rest")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search archived threads" }), { target: { value: "venue" } });
+    expect(screen.queryByText("No archived thread matches")).toBeNull();
+    expect(screen.getByText("Loading the rest")).toBeTruthy();
+  });
+
   it("restores a thread and opens it, and the row leaves at once", async () => {
     state.metas = [meta("t1", "Fix the build", "p1")];
     const h = handlers();
@@ -113,6 +125,7 @@ describe("Archive page", () => {
   it("filters by title and project, and says when nothing matches", async () => {
     state.metas = [meta("t1", "Fix the build", "p1"), meta("t2", "Write docs", "p2")];
     render(<ArchivePage {...handlers()} />);
+    await settle();
     const search = screen.getByRole("searchbox", { name: "Search archived threads" });
     fireEvent.change(search, { target: { value: "beta" } });
     expect(screen.queryByText("Fix the build")).toBeNull();
