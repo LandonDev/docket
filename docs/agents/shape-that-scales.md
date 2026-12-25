@@ -47,7 +47,8 @@ proof and the sizing rules; the pieces, by name:
   down as `skipped`: never claimed, never undone, counted in the status's
   `left` once the agent changes it; a send git gave no whole answer to leaves
   the manifest `complete: false`, and nothing new is claimed or undone until
-  one does), a
+  one does; one sent outside a repository says `outside`, and a repository made
+  in that turn gives a sync nothing to claim), a
   settled live edit costs a set lookup (a baseline path's is a no-op), a write tool's complete call (Edit,
   MultiEdit, Write, NotebookEdit) touches the path its input names the same
   way (`writtenPath`; the Edit tool writes through a temporary name and

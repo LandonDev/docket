@@ -26,7 +26,9 @@ import { gitDiffIndex, gitHeadFiles } from './gitops'
  * MAX_SNAPSHOT_FILES, a large or unreadable one) is still written down, as
  * `skipped`: it is never claimed and never undone, whoever changes it next.
  * A send git gives no whole answer to leaves the manifest not `complete`:
- * until a send has the whole list, nothing new is claimed or undone.
+ * until a send has the whole list, nothing new is claimed or undone. One
+ * outside a repository (`outside`) has no list either: a repository made
+ * during the turn calls the person's files new, so a sync claims none.
  * `status` lists touched paths that still differ from their baseline and
  * counts the `skipped` ones a turn changed, which Undo leaves (`left`);
  * `undo` restores bytes, missing state or HEAD and resets the index entry;
@@ -51,6 +53,8 @@ interface Manifest {
   tracked: Set<string>
   /** `files` names every path that was dirty at the last send. */
   complete: boolean
+  /** The last send found no repository here; undefined until a send of a version that asks. */
+  outside?: boolean
 }
 interface ManifestJson {
   cwd: string
@@ -59,6 +63,7 @@ interface ManifestJson {
   tracked?: string[]
   /** Absent in a manifest of the versions that stopped at the first MAX_SNAPSHOT_FILES dirty paths; false after a send git gave no whole answer to. */
   complete?: boolean
+  outside?: boolean
 }
 
 /** A repo-relative path a turn touched, and whether HEAD has it (null: not asked yet). */
@@ -120,13 +125,16 @@ export class CheckpointStore {
    *  hand. It is snapshotted as their baseline, so the settle's sync never
    *  claims it and Undo never removes it; a send with nothing new writes
    *  nothing. With no whole list from git what the person changed is not
-   *  known, and the manifest says so (`complete`), over a restart too. */
+   *  known, and the manifest says so (`complete`, `outside`), over a restart
+   *  too. */
   private async refresh(sessionId: string, dir: string, root: string, manifest: Manifest): Promise<void> {
-    const dirty = await dirtyPaths(root).catch(() => null)
-    const fresh = (dirty ?? []).filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative))
-    if (dirty && fresh.length === 0 && manifest.complete) return
+    const index = await wholeIndex(root).catch(() => undefined)
+    const fresh = repoPaths(index ?? []).filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative))
+    const outside = index === null
+    if (index !== undefined && fresh.length === 0 && manifest.complete && manifest.outside === outside) return
     await snapshotBaseline(dir, root, manifest, fresh)
-    manifest.complete = dirty !== null
+    manifest.complete = index !== undefined
+    if (index !== undefined) manifest.outside = outside
     await this.save(sessionId, manifest)
   }
 
@@ -180,9 +188,9 @@ export class CheckpointStore {
   /** Claim the paths dirty now that were clean at the send (a baseline
    *  path is the person's), untouched so far and unclaimed by any other
    *  session in the project; none while the manifest may lack a path that
-   *  was dirty at the send. */
+   *  was dirty at the send, or was made outside the repository there is now. */
   private async claimDirty(sessionId: string, cwd: string, root: string, manifest: Manifest): Promise<boolean> {
-    if (!manifest.complete) return false
+    if (!manifest.complete || manifest.outside !== false) return false
     const index = (await gitDiffIndex(root, { whole: true }).catch(() => null))?.files
     if (!index) return false
     const foreign = await this.foreignTouchedPaths(cwd, sessionId)
@@ -428,6 +436,8 @@ interface UndoPlan {
 /** What Undo does, of every file the thread changed or of `one`, from whole answers of git's alone; it changes nothing. */
 async function planUndo(dir: string, root: string, manifest: Manifest, one: string | null): Promise<UndoPlan> {
   const index = await wholeIndex(root)
+  // What the turn touched may be committed files, and there is nobody to ask.
+  if (!index && !manifest.outside) throw new Error('it has no repository now')
   const headFiles = async (r: string, relatives: string[]): Promise<Set<string>> => (index ? gitHeadFiles(r, relatives) : new Set())
   const changed = (await diffFromManifest(dir, root, manifest, async () => index ?? [], headFiles)).files.map((file) => file.relative)
   const paths = one === null ? changed : changed.filter((relative) => relative === one)
@@ -522,15 +532,8 @@ async function wholeIndex(root: string): Promise<GitChangedFile[] | null> {
   )
 }
 
-/** Every repo-relative path dirty against HEAD; none outside a repository. Throws when git gave no whole answer in one. */
-async function dirtyPaths(root: string): Promise<string[]> {
-  const paths: string[] = []
-  for (const file of (await wholeIndex(root)) ?? []) {
-    const relative = tryRepoPath(file.relative)
-    if (relative !== null) paths.push(relative)
-  }
-  return paths
-}
+const repoPaths = (files: readonly GitChangedFile[]): string[] =>
+  files.map((file) => tryRepoPath(file.relative)).filter((relative): relative is string => relative !== null)
 
 /** Snapshot `relatives` as the person's baseline (bytes, or their absence)
  *  and note which of them HEAD has, from one git child for all of them.
@@ -630,7 +633,8 @@ async function readManifest(dir: string): Promise<Manifest | null> {
     files: new Map(Object.entries(json.files)),
     touched: new Set(json.touched ?? []),
     tracked: new Set(json.tracked ?? []),
-    complete: json.complete === true
+    complete: json.complete === true,
+    outside: json.outside
   }
   if (json.complete !== undefined) return manifest
   // A listing that was cut left MAX_SNAPSHOT_FILES paths or more here, so a smaller manifest is whole.
@@ -648,7 +652,8 @@ async function writeManifest(dir: string, manifest: Manifest): Promise<void> {
     files: Object.fromEntries(sorted(manifest.files.keys()).map((key) => [key, manifest.files.get(key)!])),
     touched: sorted(manifest.touched),
     tracked: sorted(manifest.tracked),
-    complete: manifest.complete
+    complete: manifest.complete,
+    outside: manifest.outside
   }
   const dest = join(dir, 'manifest.json')
   const tmp = join(dir, 'manifest.json.tmp')
