@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -698,6 +698,86 @@ describe('what came after the turn ended, or by a way round it', () => {
     await t.undo()
     copying.mockRestore()
     expect(t.read('dist/his.txt')).toBe('built\n')
+  })
+
+  /** The copies are made between the plan and the first write; `meanwhile` comes as they are done. */
+  const whileCopying = (meanwhile: () => void): void => {
+    const { keepBeforeUndo } = copiesModule
+    vi.spyOn(copiesModule, 'keepBeforeUndo').mockImplementationOnce(async (...args) => {
+      const kept = await keepBeforeUndo(...args)
+      meanwhile()
+      return kept
+    })
+  }
+  const NAMES = ['his.txt', 'a.txt', 'new.txt']
+  const threeChanged = async () => {
+    const t = setup()
+    for (const name of ['his.txt', 'other.txt']) t.write(name, 'his\n')
+    await t.turn(async () => {
+      for (const name of NAMES) await t.tool(name)
+    })
+    return t
+  }
+
+  it('a file that changes while Undo makes its copies stays and is counted, and the bytes of the message are still to be had', async () => {
+    const back: Record<string, string | null> = { 'his.txt': 'his\n', 'a.txt': 'committed\n', 'new.txt': null }
+    for (const name of NAMES) {
+      for (const one of [name, undefined]) {
+        const t = await threeChanged()
+        whileCopying(() => t.write(name, 'his, just now\n'))
+        const { files, left, kept } = (await t.undo(one)) as { files: unknown[]; left?: number; kept?: string }
+        expect([name, files.length, left]).toEqual([name, one ? 2 : 0, 1])
+        expect(NAMES.map(t.read)).toEqual(NAMES.map((n) => (n === name ? 'his, just now\n' : one ? 'agent\n' : back[n])))
+        expect(copies(kept)[name]).toBe('agent\n')
+        // His bytes from the message: in the copies, and in the record as well, which stands for that file alone.
+        if (name === 'his.txt') {
+          expect(copies(kept)['(at the message)/his.txt']).toBe('his\n')
+          expect(readFileSync(join(t.manifest, '../files/his.txt'), 'utf8')).toBe('his\n')
+        }
+        expect((await t.shown()).left).toBe(1)
+        if (one) continue
+        // Nothing more is taken for the thread's until it has a message again: not what he had there all along.
+        await t.tool('later.txt')
+        await t.end()
+        expect(await t.shown()).toEqual({ files: [], left: 2 })
+        await t.turn(() => t.tool(name, 'agent, again\n'))
+        await t.undo()
+        expect([t.read(name), t.read('other.txt')]).toEqual(['his, just now\n', 'his\n'])
+      }
+    }
+  })
+
+  it('so do all of them, where every one changed', async () => {
+    const t = await threeChanged()
+    whileCopying(() => NAMES.forEach((name) => t.write(name, 'his, just now\n')))
+    expect(await t.undo()).toMatchObject({ files: [], left: 3 })
+    expect(NAMES.map(t.read)).toEqual(Array(3).fill('his, just now\n'))
+    expect(await t.shown()).toEqual({ files: [], left: 3 })
+  })
+
+  it('one that is gone by then is put back, and nothing is left', async () => {
+    const t = await threeChanged()
+    whileCopying(() => t.remove('his.txt'))
+    expect((await t.undo()).left).toBeUndefined()
+    expect(NAMES.map(t.read)).toEqual(['his\n', 'committed\n', null])
+    expect(existsSync(t.manifest)).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')('copies that fail half way change nothing and lose nothing: the next Undo does it all', async () => {
+    const t = await threeChanged()
+    // The last of the three cannot be read once the others are copied.
+    const { keepBeforeUndo } = copiesModule
+    vi.spyOn(copiesModule, 'keepBeforeUndo').mockImplementationOnce((...args) => {
+      chmodSync(t.path('new.txt'), 0)
+      return keepBeforeUndo(...args)
+    })
+    await expect(t.undo()).rejects.toThrow('nothing there was changed')
+    chmodSync(t.path('new.txt'), 0o644)
+    expect(readdirSync(join(t.base, 'undone'))).toEqual([])
+    expect(NAMES.map(t.read)).toEqual(Array(3).fill('agent\n'))
+    expect(await t.shown()).toEqual({ files: [...NAMES].sort(), left: 0 })
+    await t.undo()
+    expect(NAMES.map(t.read)).toEqual(['his\n', 'committed\n', null])
   })
 
   it('a name a tool made and a shell then moved an ignored file onto, rewritten or not, holds his only copy and stays', async () => {

@@ -151,13 +151,14 @@ export function SessionReview({
       // The strip leaves with nothing to keep; a keyboard user lands back
       // in the composer's field rather than on the page.
       if (status.files.length === 0 && hadFocus) input?.focus();
-      const { kept } = status;
-      if (kept) {
+      const { kept, left = 0 } = status;
+      if (kept || (action === "undo" && left)) {
         const here = environmentId === LOCAL_ENVIRONMENT_ID;
+        const stayed = left ? `${left === 1 ? "1 file changed just now and stays as it is" : `${left} files changed just now and stay as they are`}.` : "";
         void loadToast().then((toast) =>
-          toast("Undone", {
-            description: "The files as they were are kept for 30 days.",
-            action: { label: here ? REVEAL_LABEL : "Copy path", onClick: () => void (here ? revealPath(kept) : copyText(kept)) },
+          toast(left >= previous.length ? "Nothing undone" : "Undone", {
+            description: [stayed, kept && "The files as they were are kept for 30 days."].filter(Boolean).join(" "),
+            ...(kept ? { action: { label: here ? REVEAL_LABEL : "Copy path", onClick: () => void (here ? revealPath(kept) : copyText(kept)) } } : {}),
           }),
         );
       }

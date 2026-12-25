@@ -61,7 +61,9 @@ proof and the sizing rules; the pieces, by name:
   `again`); a folder is never removed, nor a link written through; and
   whatever its plan is wrong about, Undo first copies all it will write over
   or remove, what was staged, and the baseline's bytes it does not put back,
-  into `undone/` in the data folder, or changes nothing: undoCopies.ts), a
+  into `undone/` in the data folder, or changes nothing: undoCopies.ts; a file
+  that changes while they are made is passed by, counted, and keeps its part of
+  the checkpoint), a
   settled live edit costs a set lookup (a baseline path's is a no-op), a write tool's complete call (Edit,
   MultiEdit, Write, NotebookEdit) touches the path its input names the same
   way (`writtenPath`; the Edit tool writes through a temporary name and

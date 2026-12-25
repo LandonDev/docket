@@ -124,6 +124,15 @@ export async function keepBeforeUndo(base: string, root: string, changes: readon
   }
 }
 
+/** Adds bytes that stand nowhere else to the copies an Undo has made (`kept`), or makes a folder for them. */
+export async function keepMore(base: string, root: string, kept: string | null, held: readonly UndoHeld[]): Promise<string | null> {
+  if (!kept) return keepBeforeUndo(base, root, held)
+  const items = new Items(root, { bytes: UNDO_MAX_BYTES, files: UNDO_MAX_FILES })
+  for (const one of held) await items.change(one)
+  for (const [relative, item] of items.all) await copy(item, join(kept, relative))
+  return kept
+}
+
 /** Drops copies older than KEEP_MS, then the oldest past KEEP_BYTES; the newest stays whatever its size. */
 export async function sweepUndoCopies(base: string, limits = { ms: KEEP_MS, bytes: KEEP_BYTES }, now = Date.now()): Promise<void> {
   const folders = await readdir(base, { withFileTypes: true }).catch(() => [])

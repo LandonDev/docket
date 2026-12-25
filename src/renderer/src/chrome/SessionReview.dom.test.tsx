@@ -357,6 +357,23 @@ describe('SessionReview Undo and Keep', () => {
     }
   })
 
+  it('an Undo that passed by a file which changed just then says so, with or without a copy', async () => {
+    for (const [left, kept, words] of [
+      [1, '/data/undone/one', ['Undone', '1 file changed just now and stays as it is. The files as they were are kept for 30 days.']],
+      [2, undefined, ['Nothing undone', '2 files changed just now and stay as they are.']]
+    ] as const) {
+      status.mockImplementation(() => Promise.resolve({ files: ['a.ts', 'b.ts'].map((relative) => ({ ...files[0]!, path: `/repo/${relative}`, relative })) }))
+      await mounted(false, true)
+      confirm.mockResolvedValue(true)
+      undo.mockResolvedValue({ files: [], left, kept })
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Undo' })))
+      const [title, { description, action }] = toast.mock.lastCall as [string, { description: string; action?: unknown }]
+      expect([title, description]).toEqual(words)
+      expect(!!action).toBe(!!kept)
+      cleanup()
+    }
+  })
+
   it('an Undo that wrote over nothing, and a Keep, say nothing', async () => {
     await mounted()
     keep.mockResolvedValue({ files: [] })

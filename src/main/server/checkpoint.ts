@@ -7,7 +7,7 @@ import type { GitChangedFile } from '@shared/contract-fsgit'
 import { leftOutBy, leftOutOf, readLeftOut, writeLeftOut, type LeftOut } from './checkpointNames'
 import { blobAt, bornSince, changedAfter, inProject, keepsBirths, markOf, namesIn, sameFile, sameMark, seenAt, sizesOf, type Seen } from './checkpointSend'
 import { gitDiffIndex, gitHeadFiles, gitWholeIndex, restIgnored, type WholeIndex } from './gitops'
-import { keepBeforeUndo, sweepUndoCopies, type UndoChange, type UndoHeld } from './undoCopies'
+import { keepBeforeUndo, keepMore, sweepUndoCopies, type UndoChange, type UndoHeld } from './undoCopies'
 
 /**
  * Per-session undo checkpoints (port of the donor's checkpoint.rs).
@@ -45,7 +45,8 @@ import { keepBeforeUndo, sweepUndoCopies, type UndoChange, type UndoHeld } from 
  * `undo` restores bytes, missing state or HEAD and resets the index entry,
  * once all that stands in its way is copied aside (undoCopies.ts, `kept`);
  * it reads the whole checkout first, and with no whole answer from git it
- * throws and changes nothing;
+ * throws and changes nothing; a path that changed while the copies were made
+ * is passed by and counted, and keeps its part of the checkpoint;
  * `keep` advances the baseline (one path) or drops the checkpoint (all).
  *
  * Layout: `<root>/<sessionId>/manifest.json` plus `files/<relative>` blobs,
@@ -337,17 +338,33 @@ export class CheckpointStore {
       const one = relative == null ? null : repoPath(relative)
       const plan = await planUndo(dir, root, manifest, one).catch(unchanged(root))
       const held = await onlyHere(dir, root, manifest, plan, one === null).catch(unchanged(root))
-      const kept = await keepBeforeUndo(this.copies, root, [...(await changesOf(root, plan)), ...held])
+      let kept = await keepBeforeUndo(this.copies, root, [...(await changesOf(root, plan)), ...held])
       await rm(join(dir, STAGED), { recursive: true, force: true })
-      await restoreAll(dir, root, manifest, plan).catch((error: Error) => {
+      const passed = await restoreAll(dir, root, manifest, plan).catch((error: Error) => {
         throw kept ? new Error(`${error.message}. The files as they were are in ${kept}`) : error
       })
+      // The next message reads such a file anew, over the bytes we hold: the copies take those too.
+      const back = passed.filter((path) => manifest.files.get(path) === 'contents').map((path) => heldAt(dir, path))
+      if (back.length) kept = await keepMore(this.copies, root, kept, back).catch(() => kept)
       if (kept) void this.sweepCopies()
       const copied = kept ? { kept } : {}
       if (one !== null) return { ...(await this.statusUnlocked(sessionId, cwd)), ...copied }
-      await this.drop(sessionId)
-      return { ...empty(), ...copied }
+      if (!passed.length) {
+        await this.drop(sessionId)
+        return { ...empty(), ...copied }
+      }
+      await this.keepOnly(sessionId, manifest, new Set(passed))
+      return { ...empty(), left: passed.length, ...copied }
     })
+  }
+
+  /** After an Undo of all that passed these by: the checkpoint is theirs alone, and claims nothing until the next send. */
+  private async keepOnly(sessionId: string, manifest: Manifest, paths: ReadonlySet<string>): Promise<void> {
+    const dir = this.sessionDir(sessionId)
+    for (const [relative, kind] of manifest.files) if (kind === 'contents' && !paths.has(relative)) await rm(blobPath(dir, relative), { force: true })
+    for (const known of [manifest.files, manifest.touched, manifest.tracked, manifest.made, manifest.marks]) for (const relative of known.keys()) if (!paths.has(relative)) known.delete(relative)
+    manifest.complete = false
+    await this.save(sessionId, manifest)
   }
 
   /** Drops the copies whose time is up; the host asks as it starts and daily, and each Undo after its own. */
@@ -573,6 +590,8 @@ async function planUndo(dir: string, root: string, manifest: Manifest, one: stri
 }
 
 const STAGED = 'staged'
+/** The person's bytes as we hold them, for the copies. */
+const heldAt = (dir: string, relative: string): UndoHeld => ({ relative: `(at the message)/${relative}`, from: blobPath(dir, relative) })
 /** Versions of a file that stand nowhere in the project and are gone after this Undo, for its copies: what was staged,
  *  since a path put back is unstaged; and with the whole checkpoint, which goes (`all`), the person's bytes it does not put back. */
 async function onlyHere(dir: string, root: string, manifest: Manifest, plan: UndoPlan, all: boolean): Promise<UndoHeld[]> {
@@ -581,9 +600,8 @@ async function onlyHere(dir: string, root: string, manifest: Manifest, plan: Und
     const back = new Set(plan.toSnapshot)
     for (const [relative, kind] of manifest.files) {
       if (kind === 'missing' || back.has(relative)) continue
-      const from = blobPath(dir, relative)
-      const bytes = await readFile(from).catch(() => null)
-      if (bytes && !sameState({ kind: 'contents', bytes }, await readWorktree(root, relative))) held.push({ relative: `(at the message)/${relative}`, from })
+      const bytes = await readFile(blobPath(dir, relative)).catch(() => null)
+      if (bytes && !sameState({ kind: 'contents', bytes }, await readWorktree(root, relative))) held.push(heldAt(dir, relative))
     }
   }
   // One in a conflict has its commits' versions there, and no single one.
@@ -611,18 +629,21 @@ async function changesOf(root: string, plan: UndoPlan): Promise<UndoChange[]> {
   ]
 }
 
-/** git first and in one child: when it fails, the disk is as it was. What follows asks git for nothing it needs. */
-async function restoreAll(dir: string, root: string, manifest: Manifest, plan: UndoPlan): Promise<void> {
-  // The copies took their time: each path is looked at once more, just before it is written.
+/** git first and in one child: when it fails, the disk is as it was. What follows asks git for nothing it needs. Answers
+ *  the paths it passed by: each is looked at once more just before it is written, since the copies took their time. */
+async function restoreAll(dir: string, root: string, manifest: Manifest, plan: UndoPlan): Promise<string[]> {
+  const passed: string[] = []
+  const free = async (relative: string): Promise<boolean> => (await isFree(root, manifest, relative)) || (passed.push(relative), false)
   const toHead: string[] = []
-  for (const relative of plan.toHead) if (await isFree(root, manifest, relative)) toHead.push(relative)
+  for (const relative of plan.toHead) if (await free(relative)) toHead.push(relative)
   if (toHead.length) await git(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--no-recurse-submodules', '--', ...toHead]).catch(unchanged(root))
-  for (const relative of plan.toSnapshot) if (await isFree(root, manifest, relative)) await restoreSnapshot(dir, root, relative, manifest.files.get(relative)!)
+  for (const relative of plan.toSnapshot) if (await free(relative)) await restoreSnapshot(dir, root, relative, manifest.files.get(relative)!)
   for (const relative of plan.toRemove) {
-    if (!(await isFree(root, manifest, relative))) continue
+    if (!(await free(relative))) continue
     await git(root, ['reset', '-q', 'HEAD', '--', relative]).catch(() => {})
     await removeWorktree(root, relative)
   }
+  return passed
 }
 
 async function restoreSnapshot(dir: string, root: string, relative: string, kind: SnapshotKind): Promise<void> {
