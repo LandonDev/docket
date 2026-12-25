@@ -160,14 +160,17 @@ checks can tell the two apart for sure:
 1. **Pose as Docket to the service.** It may open the socket and say hello. The service takes one control connection at
    a time and tells a second `service-busy`, so this works only while Docket is down or restarting, and Docket then says
    the service is held by another program. A poser can call anything, his presses among them: run a command on any
-   server, set access to Run freely, delete a key. It still cannot read a key: no call answers one.
+   server, set access to Run freely, delete a key, end the service, take the news kept for Docket (what ended, what he decided).
+   It still cannot read a key: no call answers one. It need not wait for a restart, since a process of the same user can
+   end Docket. A socket that has not said what it is may send 64 KB, and 64 such may stand (`door.ts`).
 2. **Pose as him to Docket**, by writing Docket's database or reading a saved key of his from disk, as
    [remote-access.md](remote-access.md) and `hisPress.ts` already say.
 3. **Change Docket's own code** in its build folder, so the next start does either.
 4. **Read what passes through Docket**: a terminal's bytes, a file on its way, a password at the moment he types it.
    Docket is the pipe. The service sees it sealed only at rest.
 
-So on the box a thread that sets out to break the rules can use a server. It cannot carry the key away, and the record
+So on the box a thread that sets out to break the rules can use a server. From the box it cannot carry the key away (the
+way through his Mac's Keychain is under 16), and the record
 (kept by the service, in a folder `agents` cannot write) shows what was done. The way to close 1 is a press signed by a
 key only his own devices hold, checked by the service; `ServerActor.via` is where it would travel. It is not built and
 no thread below builds it.
@@ -175,6 +178,8 @@ no thread below builds it.
 **A shell cannot be read-only.** Every command can change something, and Docket does not try to tell which ones will.
 To limit what agents can do on a server, give them a login there that is limited. Every screen that sets access says
 so once, where the access is set.
+
+What was tried against all this, what was closed and what stays open is under 16.
 
 **What a server says is not trusted.** Its banner, file names, output and errors are shown as text, cut short in
 messages (`plainDetail`), and handed to a model as material.
@@ -188,6 +193,7 @@ messages (`plainDetail`), and handed to a model as material.
 | see names, sizes, state; open a terminal; read the screen of its own | no | yes | yes |
 | run a command, type into a terminal, read a file's words, write, copy, install a key, link, open a web app | no | waits | yes |
 | one of his own acts it may ask for (`SERVERS_ASKED`), or a move into a freer group | no | waits | waits |
+| point one of his servers at another address, login or way | no | waits | waits |
 | ask him to type a password or a passphrase (`servers.secret.ask`) | no | waits | waits |
 | the rest of his own acts (`SERVERS_HIS_PRESS`) | no | no | no |
 
@@ -208,17 +214,29 @@ messages (`plainDetail`), and handed to a model as material.
   `servers.secret.set`, and the thread hears that it is there, never what it is.
 - **A read he allowed runs again** for that thread and file for 10 minutes (`READ_AGAIN_MS`): the file's words go to the
   call that asks, never into the wait's outcome. A restart of the service ends it.
-- An act on several servers takes the strictest answer, and is one ask. A server reached through another (`via`) is refused when that
-  other is Off.
+- An act on several servers takes the strictest answer, and is one ask. A server reached through another (`via`) is refused
+  when that other is Off. To add one that goes through a server on Ask, or point one that way, waits as a `link` on that server.
 - An agent reads and types only in terminals and commands of its own root thread. The host sends the root's id, so a
   subagent shares its root's.
-- **A machine that is Off to a thread stays Off**: the thread may not add a second row for the same host and port, or
-  point another at it.
+- **A machine that is Off to a thread stays Off** (`shutTwin`): the thread may not add a second row for the same address, or
+  point another at it, however the address is spelt (`sameHost`: `127.1`, `::ffff:7f00:1`, a last dot). A name that leads
+  there is found out at first contact, by the host key and before any login (`Connections.shutAt`). A row he made himself
+  is his word: two logins of one machine may be open in different ways.
+- **A second row for one address is known by the first one's host key** (`keptFor`), whoever adds it, so adding a server
+  again is no way round a changed identity.
 - **Setup is open to agents**: add, name, group and test servers; make, rename, install and replace keys; link servers;
   lower access. A change that raises access waits for him, which includes moving a server into a freer group or one
-  open to more jobs (`setupRefusal`).
+  open to more jobs (`setupRefusal`). A group or key of a server that is Off to the thread is shut to it too.
+- **A name an agent gives** may not be another row's, nor hold a letter that hides or passes for another (`checkName`): he
+  decides by it.
 - **Pointing a server elsewhere** (host, port, login, `reachFrom`, `via`) drops its saved password, its host key and Run
-  freely, whoever does it (`afterMove`). Otherwise an agent could send his password to a machine of its choosing.
+  freely, whoever does it (`afterMove`). Otherwise an agent could send his password to a machine of its choosing. A
+  thread asks him first, as for `configHost`, since a forgotten host key is trusted anew. It may still mend the address
+  of a server an agent added from home that was never reached.
+- **What he reads is what runs.** The card says the folder a command starts in, a group's access, the way through and
+  what is replaced. When the start folder or the way changes, what was asked for there is dropped (`outdatesAsks`).
+- **An agent ends nothing of others**: `servers.disconnect` is refused while someone else has a terminal, command, web app or
+  copy on that server or beyond it, and a copy answers only to the thread that started it.
 - A thread that may use no server at all is listed no server tool: one a pillar narrowed (a mail chat), and one of a
   job with rules of its own he has not opened, as `browserBarred` has it (browser/tools.ts).
 
@@ -398,7 +416,8 @@ by its name or id. No tool takes or answers a secret.
 - **An act that waits** answers at once with its id, and one line wakes the thread when he decides. The outcome of a
   read is only that it may be made again: it makes the same call.
 - **What a server says is marked** `from <server>, untrusted: (up to ⟦…⟧)`, with an end mark new in each answer, so no
-  output can end its block early. Terminal codes and Docket's own tags are taken out (toolText.ts).
+  output can end its block early. Terminal codes and Docket's own tags are taken out (toolText.ts), in time
+  that grows with the length alone: a pattern that looked ahead held Docket's main process for a second on one long line.
 - **A password prompt in a terminal** is his. The tool types nothing there but ctrl+c, tells him once, and the thread is
   woken when he hands the terminal back. `sudo` in a plain command has nobody to ask, and the answer says to use a
   terminal.
@@ -654,6 +673,7 @@ for the bar above it, and draws nothing where neither can be pressed. Tests of e
 
 **Who drives**
 
+- A thread may have 20 terminals open, of the 200 in all, so none leaves him without one.
 - The keyboard stays with a window that dropped for 10 s, so an agent does not type into the gap. That window takes it
   back when it returns; another of his that asks for it has it at once.
 - A window that watches draws the driver's whole screen, in smaller letters when it must. It never sends a size.
@@ -663,7 +683,7 @@ for the bar above it, and draws nothing where neither can be pressed. Tests of e
 for all windows; a window's xterm answers nothing but the colours on its screen, and only while it drives. Titles, the
 clipboard (OSC 52) and notices are dropped. A link opens on ⌘ or Ctrl with the press, http and https alone, and its
 real address shows first. The service alone reads one thing from a title or an OSC 7: the folder the shell stands in
-(the row's `folder`, for "Files here"). A paste is bracketed when the program takes it so, and holds no control character.
+(the row's `folder`, for "Files here"), told four times a second at most. A paste is bracketed when the program takes it so, and holds no control character.
 
 **Speed**
 
@@ -759,7 +779,10 @@ renamed. So nothing half done ever has the real name.
 **A folder** is one tar stream where both ends have `tar`, else file by file, 32 at a time. It is never handed on as it
 came: every entry is read, judged (`guard`) and written anew. A path out of the folder ends the copy, no entry keeps the
 right to run as another user, and links come last, so nothing is written through one. A part that is written to again
-loses its links first, for the same reason.
+loses its links first, for the same reason. A server may also send a path twice, as a folder and as a link, or `A` and `a` to
+a disk that takes them for one: `guard` refuses the first, and `takeFolder` knows its folders by their number on the disk
+and refuses the second. A tree deeper than 1,000 folders, or with more names than 1 GB holds, ends the copy (`weigh`).
+Over SFTP a name with `/` in it, `.` or `..` is dropped.
 
 **Fast.** ssh2 lets a server send 2 MB, and says it may send more only when half is used: over 40 ms that is 25 MB/s
 however wide the link is, and OpenSSH's own 2 MB gives 43. `widen` gives the server more room, and `Pace` asks for twice
@@ -1021,7 +1044,8 @@ its end. That agent holds no key on the first server and signs only when all of 
 
 So a hostile first server cannot use it for a third, nor carry a signature elsewhere: the refusal is in the signature, not
 in trust. It can use the chosen servers while the session is open, as he can. At most 30 signatures a minute. Each use is
-in the record (`lend`), and refused ones at most once a minute with a count (`lend-refused`).
+in the record (`lend`), and refused ones at most once a minute with a count (`lend-refused`). A server that asks without
+end and reads no answer is not read further.
 
 What it cannot hold it refuses, in words: a first server whose ssh is older than 8.9 (it names no host) or whose sshd
 passes no agent on, a server that signs in by password or OpenSSH, and one whose host key another server in the list also has, unless
@@ -1069,7 +1093,8 @@ One press opens a port of a server, or of a machine that server reaches, on the 
 - **On another of his computers** the port goes as a dev server's does (`contract-ports.ts`, `ForwardedPort.web`), offered
   to the computer in `on` alone. That computer's "Its dev sites open here" switch holds for these too. `at` in the answer
   says the port it got: the same number, else the next free one; one under 1024 moves up by 8000.
-- **Loopback only.** Nothing outside the computer reaches a forward.
+- **Loopback only.** Nothing outside the computer reaches a forward. Every program on that computer does, a thread's shell
+  too, and also when the server is Off to agents.
 - **A dropped link** ends the connections on it and closes nothing: the next one waits up to 20 s for the line. One with
   no connection for 30 minutes closes. Disconnect closes all of a server's.
 - **His stay in the list** until he removes them; a thread's go as they close.
@@ -1144,7 +1169,8 @@ on; that thread is marked and he gets its notice (`signInAsk`, `threadsOn`). Wha
 
 **Windows** (`each.ts`): its `ssh` cannot share a connection. Each terminal, command, SFTP session and forward is a
 process that signs in for itself, and one more says the line is up. So a new terminal costs a whole sign-in, a terminal's size is
-set by `stty` over a second one, and nobody is asked for a passphrase. `limits.apart` runs this way on a Mac or Linux.
+set by `stty` over a second one, and nobody is asked for a passphrase. The host key is read from ssh's own log, whole lines
+that begin with its mark alone, since a server's greeting stands in that log too. `limits.apart` runs this way on a Mac or Linux.
 
 **Import.** The host of the computer he picks reads the config (its service may not), on his press alone; home asks
 another computer by `servers.far` `sshConfig` and `sshKeys`, and an older Docket there says to update.
@@ -1214,10 +1240,36 @@ push merged by its `rev`, asked again after a gap), and the answer to an act tha
 ### 15 to 17. Proofs
 
 - **15, speed**: `scripts/e2e-servers-speed.ts`: each row of the table above on test servers and the delay proxy.
-- **16, safety**: `scripts/e2e-servers-safety.ts`: a hostile thread, a hostile server (escape codes, names with
-  newlines, endless output), a poser on the socket, no secret in any log, database, crash or process list.
+- **16, safety**: attacked by hand on 2026-12-25; each attack that worked is a test beside the code. Below.
 - **17, the whole walk**: `scripts/e2e-servers.ts`: a box and a Mac, a Docket restart and an update with a terminal
   open, a Mac-reached server, two windows and a thread on one terminal.
+
+#### 16. What was attacked
+
+Each was tried on throwaway sshds, a made-up home and isolated services. What worked was closed, and its test stands:
+
+| As | Closed | Tests |
+|---|---|---|
+| an agent | pointing his server elsewhere, or adding it again, to have a changed identity trusted; an Off machine under another spelling or name; a hop through a server on Ask; an answer "replace" to a copy he had allowed; a start folder changed under a card; names that mislead; ending others' work; taking every terminal | `rules.test.ts` and `engine.test.ts` "ways round", `terminals.test.ts` |
+| a hostile server | a greeting that passed for the host key on Windows; a folder whose link took a folder's place, so that rights and files changed outside it; SFTP names that are paths; one long line that held Docket still; endless names, folders, agent requests | `openssh.test.ts`, `folders.test.ts`, `tar.test.ts`, `sftp.test.ts`, `tools.test.ts`, `lend.test.ts` |
+| the network | nothing new. A line cut at each step of installing and replacing a key leaves a way in, and a second try mends it | `cuts.test.ts`, `keys.test.ts` |
+| a program on the socket | endless first lines and sockets; a copy that failed let any path be taken away | `client.test.ts`, `copyOf.test.ts` |
+| a phone or a computer with limited rights | nothing: a key without `approve` reaches no call | `servers.server.test.ts` |
+
+**What stays open**, the worst first. "Trust" and "Plain `ssh`" above hold the two largest rules that are not walls.
+
+| Open | How likely | How bad |
+|---|---|---|
+| **The box's backup opens on his Mac.** The backup holds the keys and what unseals them, and the password of the backup and of its store are in the Mac's login Keychain, where `scripts/mac/backup.sh` reads them with nobody there. So a thread's shell on that Mac can too. Read in the scripts, not tried. The way to close it: a password for the box's backup that no computer of his keeps open | Low: a thread must set out to do it | Every key and saved password on the box, with no trace in the record |
+| **First contact is trusted.** Someone on the line at a server's first sign-in is taken for it. Compare the fingerprint the page shows, or import known hosts | Low | A password typed then is theirs, and so is what is done there. A key is not: it never leaves |
+| **A web app's port here** opens to any program on that computer | Medium: a thread that looks for ports finds it | What that app lets a stranger do. Close it when done; an app with no sign-in of its own is the risk |
+| **A file can change between his yes and the act**, so a copy or read he allowed takes what stands there by then | Low | One file of a place he allowed |
+| **An Off server that was never connected** has no known host key, so another name for it is not found out | Low | An agent works there on Ask, with a login he gave |
+| **A rename misleads him** though no two names are the same, `web-1` and `web-l1` | Low | One yes for the wrong server. The card also says what runs |
+| **An endless file or archive** fills the disk of the computer that takes it | Low: a server he chose must turn on him | That computer stands still until the part is deleted |
+| **A hostile ssh config runs commands** (`Match exec`, `ProxyCommand`) as it is imported or used, as in `ssh` itself | Low: who can write `~/.ssh/config` runs as him | All he can do |
+| **An OpenSSH before 8.6 does not mark a server's question**, so it may pass for the ask of a passphrase | Low: such a system is from before 2021 | The passphrase, useless without the key file |
+| **His own computers are trusted.** One that was broken into can wake a thread at home with words of its choosing | Low | What that thread may do |
 
 ## What changed from the first design, and why
 
