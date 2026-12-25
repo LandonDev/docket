@@ -1,5 +1,6 @@
 import { OWNER_MARK } from '@shared/bashMarks'
 import { randomUUID } from 'node:crypto'
+import { writtenPath } from '../checkpointTurns'
 import { sisterClaudeOptions, sisterHooks } from '../sister/harness'
 import type { ChildProcess } from 'node:child_process'
 import { harnessEnvFor, isFenced, isTrial, TRIAL_DENIED_BUILTINS, TRIAL_NETWORK_TOOLS, trialNetwork, trialToolRefusal } from '../modelTests/fence'
@@ -2314,9 +2315,18 @@ export const claudeDriver: HarnessDriver = {
     // armBaseline), so the first tool that can write waits for it here:
     // the snapshot must never freeze the agent's own edit as "before". A
     // PreToolUse hook, not canUseTool, because hooks fire in every
-    // permission mode. Resolves at once when nothing is in flight.
-    const baselineHook = async (): Promise<HookJSONOutput> => {
+    // permission mode. Resolves at once when nothing is in flight. The CLI
+    // runs the tool only once this has answered, so the host's look at the
+    // file it names comes before its write.
+    const baselineHook = async (hookInput: unknown): Promise<HookJSONOutput> => {
       await ctx.awaitBaseline?.().catch(() => undefined)
+      const { tool_name: tool, tool_input: input } = (hookInput ?? {}) as { tool_name?: string; tool_input?: unknown }
+      const path = writtenPath(tool ?? '', input)
+      try {
+        if (path) await ctx.beforeWrite?.(path)
+      } catch {
+        // The tool runs all the same: the look only tells Undo whose file it is.
+      }
       return { continue: true }
     }
 

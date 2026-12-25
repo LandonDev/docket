@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises'
+import { lstat, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
 import type { CheckpointStatus } from '@shared/contract-checkpoint'
@@ -55,6 +55,8 @@ import { statusBudget, withBudget } from './spawnBudget'
  */
 
 export const FLUSH_MS = 5_000
+/** How long a tool's write waits for the look at its file, at most: a folder that is gone from the network may never answer. */
+export const LOOK_MS = 1_000
 /** The statuses that end a turn, besides turn-complete. */
 const SETTLES = new Set(['idle', 'error', 'paused'])
 const EMPTY: ReadonlySet<string> = new Set()
@@ -107,6 +109,10 @@ export class CheckpointTurns {
   private readonly turns = new Map<string, Turn>()
   private readonly listings = new Map<string, Promise<Set<string>>>()
   private readonly chains = new Map<string, Promise<void>>()
+  /** Whether each file a write tool named was there before its write, by the first look of the turn (`look`); null: it did not say. */
+  private readonly looks = new Map<string, Map<string, boolean | null>>()
+  /** Looks past LOOK_MS that still have no answer. Each holds one of the process's few file threads. */
+  private stuck = 0
   private readonly answers = new HeldAnswers<CheckpointStatus>({
     waitMs: HELD_WAIT_MS,
     fallback: () => ({ files: [] }),
@@ -132,6 +138,51 @@ export class CheckpointTurns {
     turn.open = true
     this.listings.delete(turn.root)
     return ensured
+  }
+
+  /**
+   * A write tool is about to run and waits for this: whether the file it names is there. Where there is no repository
+   * to ask, only this tells the agent's new file from one the person had. Only a driver that holds the tool's write
+   * until this is done may call it: a later look would find the agent's own file, or miss one it moved. A look that
+   * fails or takes LOOK_MS says nothing, whatever it answers later; while one is stuck, no other is started. It never
+   * throws, so a tool is never held longer or refused for it.
+   */
+  async look(sessionId: string, path: string): Promise<void> {
+    try {
+      const cwd = checkpointCwd(this.deps.session(sessionId))
+      const root = cwd && checkpointRoot(cwd)
+      const relative = root ? relativeToRoot(root, path) : null
+      if (!root || relative === null || this.looks.get(sessionId)?.has(relative)) return
+      const looks = this.looks.get(sessionId) ?? new Map<string, boolean | null>()
+      this.looks.set(sessionId, looks)
+      looks.set(relative, null)
+      const there = await this.isThere(join(root, relative))
+      looks.set(relative, there)
+    } catch {
+      // No answer is what the record already takes it for.
+    }
+  }
+
+  private async isThere(path: string): Promise<boolean | null> {
+    if (this.stuck) return null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let late = false
+    const asked = lstat(path)
+      .then(
+        () => true,
+        (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' || error.code === 'ENOTDIR' ? false : null)
+      )
+      .finally(() => {
+        if (late) this.stuck--
+      })
+    const limit = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        late = true
+        this.stuck++
+        resolve(null)
+      }, LOOK_MS)
+    })
+    return Promise.race([asked, limit]).finally(() => clearTimeout(timer))
   }
 
   /** A live edit; a settled one tells each owner with a checkpoint about its path. */
@@ -222,7 +273,8 @@ export class CheckpointTurns {
       const present: string[] = []
       for (const relative of turn.unsaved) if (await onDisk(join(turn.root, relative))) present.push(relative)
       if (present.length === 0) return
-      const touched = present.map((relative): TouchedPath => ({ relative, inHead: null }))
+      const looks = this.looks.get(sessionId)
+      const touched = present.map((relative): TouchedPath => ({ relative, inHead: null, there: looks?.get(relative) ?? undefined }))
       for (const relative of present) {
         turn.unasked.add(relative)
         turn.unsaved.delete(relative)
@@ -244,6 +296,8 @@ export class CheckpointTurns {
     // Captured now: the next send's ensure replaces the turn's promise with
     // one that waits behind this settle.
     const knownWhenQueued = turn.known
+    const looks = this.looks.get(sessionId)
+    if (open) this.looks.delete(sessionId)
     return this.queue(sessionId, async () => {
       const known = open ? await knownWhenQueued : null
       if (open) this.stopTimer(turn)
@@ -261,7 +315,7 @@ export class CheckpointTurns {
           // A path neither HEAD nor the disk has was made and removed inside
           // the turn (a tool's temporary write file): nothing to show or
           // undo, and a mid-turn flush that listed it is undone.
-          if (inHead || (await onDisk(join(turn.root, relative)))) touched.push({ relative, inHead })
+          if (inHead || (await onDisk(join(turn.root, relative)))) touched.push({ relative, inHead, there: looks?.get(relative) ?? undefined })
           else forget.push(relative)
         }
         // The settle's diff is a review diff: the panels' lane, never the sends'.
