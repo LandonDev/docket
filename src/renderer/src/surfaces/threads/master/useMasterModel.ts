@@ -31,6 +31,7 @@ import { usePaneVisible } from "../../../hooks/paneVisibility";
 import { ForecastStage } from "./forecastStage";
 import { liveStep, stepsOf, type LiveStep } from "./steps";
 import { sameData } from "../../../lib/keptValue";
+import { sameMetas } from "../../../lib/sameMetas";
 
 /**
  * The master's batch as one model (CLAUDE.md "Master threads"): one
@@ -391,8 +392,10 @@ export class BoardDigests {
   private readonly map = new Map<string, BoardDigest>();
   private readonly json = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
-  /** What the list's layout reads of a digest: why the row waits, since when, whether a prototype shows looks, and whether it has a finish time. */
+  /** What the list's layout reads of a digest: why the row waits, since when, whether a prototype shows looks, whether it has a finish time, and whether its job is between turns. */
   private readonly facts = new Map<string, string>();
+  /** Moves with every one of those facts: the layout's key, so it never keeps an answer from before one. */
+  factsVersion = 0;
   private readonly factListeners = new Set<() => void>();
   private factsMoved = false;
 
@@ -446,6 +449,7 @@ export class BoardDigests {
       this.map.delete(id);
       this.json.delete(id);
       this.facts.delete(id);
+      this.factsVersion++;
       changed = true;
     }
     if (changed) this.emit();
@@ -456,9 +460,10 @@ export class BoardDigests {
     if (this.json.get(id) === json) return false;
     this.json.set(id, json);
     this.map.set(id, digest ?? NO_DIGEST);
-    const facts = JSON.stringify([digest?.wait ?? null, digest?.since ?? null, digest?.looks?.showing ?? false, !!digest?.eta]);
+    const facts = JSON.stringify([digest?.wait ?? null, digest?.since ?? null, digest?.looks?.showing ?? false, !!digest?.eta, digest?.eta?.job?.between ?? false]);
     if (this.facts.get(id) !== facts) {
       this.facts.set(id, facts);
+      this.factsVersion++;
       this.factsMoved = true;
     }
     return true;
@@ -1014,6 +1019,41 @@ export type LayoutFacts = {
 
 const NO_FACTS: LayoutFacts = {};
 
+/** What the layout reads of a meta the store holds: a child's, its plan's and its subagents'. A row's own words (its
+ *  title, its step, its tasks) are its leaf's to read (`useRowMeta`). */
+export const LAYOUT_FIELDS = [
+  "id",
+  "parentId",
+  "masterId",
+  "planThreadId",
+  "archived",
+  "createdAt",
+  "updatedAt",
+  "environmentId",
+  "status",
+  "failure",
+  "after",
+  "threadType",
+  "background",
+] as const satisfies readonly (keyof SessionMeta)[];
+
+/** The landed id that names a row: the first of `landed` that does, as `names` reads one (its bare id, or under its slot or its host's own id). */
+function landingsOf(landed: readonly string[] | undefined, hostIdOf?: HostIdOf): (meta: SessionMeta) => string | undefined {
+  if (!landed?.length) return () => undefined;
+  const at = new Map<string, number>();
+  landed.forEach((id, i) => {
+    if (!at.has(id)) at.set(id, i);
+  });
+  return (meta) => {
+    const first = Math.min(
+      at.get(meta.id) ?? Infinity,
+      at.get(`${meta.environmentId}:${meta.id}`) ?? Infinity,
+      hostIdOf ? (at.get(`${hostIdOf(meta.environmentId)}:${meta.id}`) ?? Infinity) : Infinity,
+    );
+    return landed[first];
+  };
+}
+
 /** When a thread stopped on a usage limit has room again, by its host (`failure.limit.resetsAt`); 0 when it cannot say. */
 function resetOf(meta: SessionMeta): number {
   return meta.failure?.limit?.resetsAt ?? 0;
@@ -1053,11 +1093,12 @@ export function boardLayout(
   const answered = extra.length ? lookupOf(extra) : () => undefined;
   const rows = mergeBatchChildren(foldRows(children, (id) => metaOf(id) ?? answered(id), masterId), listed, masterId);
   const before = new Map(previous.rows.map((r) => [r.key, r]));
+  const landingOf = landingsOf(facts.landed, facts.hostIdOf);
   let same = rows.length === previous.rows.length;
   const refs = rows.map((row, i): BoardRowRef => {
     const stored = metaOf(row.meta.id);
     const digest = facts.digestOf?.(row.meta.id);
-    const landing = facts.landed?.find((id) => names(id, row.meta, facts.hostIdOf));
+    const landing = landingOf(row.meta);
     const resolved = needEnds.thread(
       row.meta.status, row.meta.archived, landing ? (facts.landedAt?.[landing] ?? 0) : undefined,
       row.meta.failure?.at ?? digest?.since ?? row.meta.updatedAt, facts.finishedAt,
@@ -1110,6 +1151,8 @@ export function useBoardLayout(
   finishedAt?: number | null,
 ): BoardLayout {
   const cache = useRef<BoardLayout>(EMPTY_LAYOUT);
+  // What that layout stood on: while none of it moved, a push (another thread's step, a child's context) lays nothing out.
+  const laid = useRef<{ metas: readonly SessionMeta[]; inputs: readonly unknown[] } | null>(null);
   // The metas, and the digests' wait and time in state: a task tick or a last word lays nothing out.
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -1130,12 +1173,20 @@ export function useBoardLayout(
   // batch's list, answered before that, must not stand it back up.
   const gone = useRef<{ held: Set<string>; removed: Set<string> }>({ held: new Set(), removed: new Set() });
   return useSyncExternalStore(subscribe, () => {
+    const metas = sessionStore.metas();
+    const inputs = [masterId, answer, listed, live, facts, digests?.factsVersion];
+    const kept = laid.current;
+    if (kept && kept.inputs.every((input, i) => input === inputs[i]) && sameMetas(kept.metas, metas, LAYOUT_FIELDS)) {
+      kept.metas = metas;
+      return cache.current;
+    }
+    laid.current = { metas, inputs };
     const seen = gone.current;
     for (const c of listed) {
       if (storeMetaOf(c.sessionId)) seen.held.add(c.sessionId);
       else if (seen.held.has(c.sessionId)) seen.removed.add(c.sessionId);
     }
-    cache.current = boardLayout(masterId, sessionStore.metas(), storeMetaOf, answer, listed, cache.current, live, (id) => seen.removed.has(id), facts);
+    cache.current = boardLayout(masterId, metas, storeMetaOf, answer, listed, cache.current, live, (id) => seen.removed.has(id), facts);
     return cache.current;
   });
 }

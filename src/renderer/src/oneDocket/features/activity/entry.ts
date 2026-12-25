@@ -9,7 +9,8 @@ import {
 } from '../../../lib/connection/registry'
 import type { EnvLink } from '../../../lib/connection/link'
 import { masterFeed } from '../../../lib/masters'
-import { sessionStore } from '../../../lib/tcserver/store'
+import { sameMetas } from '../../../lib/sameMetas'
+import { metaEqual, sessionStore } from '../../../lib/tcserver/store'
 import type { SessionMeta } from '../../../lib/tcserver/types'
 import { workspaceStore } from '../../../lib/tcserver/workspaces'
 import { subscribeMinute } from '../../../lib/turnClock'
@@ -24,6 +25,7 @@ import {
 } from './activity'
 import { raised } from '../raised'
 import { Forecasts } from './forecasts'
+import { LINEAGE_FIELDS } from './heldSends'
 
 export { selectActivity } from './activity'
 export type {
@@ -68,6 +70,13 @@ function running(m: SessionMeta, brief: HeldMaster | undefined): boolean {
   )
 }
 
+/** Two lists of rows that read alike. A settled thread's row is the same object from one list to the next. */
+function sameRows(a: readonly ActivityRow[], b: readonly ActivityRow[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (!metaEqual(a[i], b[i])) return false
+  return true
+}
+
 export interface ActivityStore {
   getSnapshot(): ActivitySnapshot
   subscribe(listener: () => void): () => void
@@ -87,10 +96,21 @@ export function createActivityStore(): ActivityStore {
   let disposed = false
   let offMinute: (() => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** Only threads' pushes asked for the refresh on its way: it tells the readers nothing when no row reads differently. */
+  let quiet = false
+  let toldAt = 0
+  let toldMetas: readonly SessionMeta[] = []
 
   // A burst of metadata, a changed viewport and a board push can all describe the same task change.
   function schedule(): void {
+    quiet = false
     if (!disposed && !timer) timer = setTimeout(() => refresh(), 32)
+  }
+
+  function schedulePush(): void {
+    if (disposed || timer) return
+    quiet = true
+    timer = setTimeout(() => refresh(), 32)
   }
 
   function refresh(tick = false): void {
@@ -98,6 +118,9 @@ export function createActivityStore(): ActivityStore {
     clearTimeout(timer)
     timer = undefined
     const now = Date.now()
+    // The words of a row that count from now ("in 5m") are read as it is drawn, so a minute of quiet pushes still tells.
+    const mayKeep = quiet && !tick && now - toldAt < 60_000
+    quiet = false
     const addresses = new Map([...connections].map(([env, c]) => [env, address(c.link, local)]))
     const byHost = new Map([...addresses].map(([env, { host }]) => [host, connections.get(env)!]))
     const briefs = new Map<string, HeldMaster>()
@@ -210,6 +233,12 @@ export function createActivityStore(): ActivityStore {
       now,
       settled
     )
+    if (mayKeep && sameMetas(toldMetas, metas, LINEAGE_FIELDS) && metaEqual(snapshot.hosts, hosts) && sameRows(snapshot.rows, rows)) {
+      toldMetas = metas
+      return
+    }
+    toldAt = now
+    toldMetas = metas
     snapshot = { version: 1, revision: snapshot.revision + 1, hosts, rows }
     for (const listener of listeners) listener()
   }
@@ -281,13 +310,16 @@ export function createActivityStore(): ActivityStore {
         }
         if (!affectsLive) return
       }
-      schedule()
+      schedulePush()
     }),
     workspaceStore.subscribe(schedule),
     masterFeed.subscribe(schedule),
     signInNeed.subscribe(schedule),
     // A press on Clear: his row goes at once, ahead of the burst's wait.
-    raised.subscribe(() => refresh())
+    raised.subscribe(() => {
+      quiet = false
+      refresh()
+    })
   ]
   refresh()
   return {

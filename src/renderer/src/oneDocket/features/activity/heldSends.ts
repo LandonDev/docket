@@ -1,5 +1,6 @@
 import { needsHim, sendWords } from '@shared/work/outboxCount'
 import { sessionStore } from '../../../lib/tcserver/store'
+import type { SessionMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import { threadWorkspace, type WorkspaceIdentity } from '../../identity'
 import { threadKey } from '../../navigation/routes'
@@ -20,6 +21,8 @@ export type Lineage = {
   above(sessionId: string): readonly string[]
   cleared(sessionId: string): readonly string[] | undefined
 }
+/** What `storeLineage` reads of a meta that may have no row: the activity store tells its readers when one of these moves. */
+export const LINEAGE_FIELDS = ['parentId', 'clearedNeed'] as const satisfies readonly (keyof SessionMeta)[]
 const storeLineage: Lineage = {
   above: (id) => sessionStore.ancestorsOf(id).slice(1),
   cleared: (id) => sessionStore.metaOf(id)?.clearedNeed?.sends

@@ -10,7 +10,7 @@ import { SESSION_LIST_PAGE, sessionListWindow } from "./sessionListWindow";
 import {
   housedIds,
   hushed,
-  threadRow,
+  rowUnseen,
   type ProjectGroup,
   type ThreadRow,
   type WorkspaceSessionGroups,
@@ -247,8 +247,55 @@ export function groupUnread(roots: readonly UnreadInput[]): boolean {
   return roots.some(rowUnread);
 }
 
+/** What the marks read of a meta. `workspaceMarks` takes no more than these, so the compiler refuses a read outside
+ *  the list, and a push that moves none of them asks for no new marks (chrome/WorkspaceRowMarks.tsx). */
+export const MARK_FIELDS = [
+  "id",
+  "parentId",
+  "archived",
+  "projectId",
+  "workspaceId",
+  "cwd",
+  "scope",
+  "status",
+  "updatedAt",
+  "isMaster",
+  "masterId",
+  "unreported",
+  "threadType",
+  "background",
+  "treeHasLiveWork",
+  "treeHasPaused",
+  "treeCanContinue",
+] as const satisfies readonly (keyof SessionMeta)[];
+export type MarkMeta = Pick<SessionMeta, (typeof MARK_FIELDS)[number]>;
+
+/** A thread as its workspace's mark counts it. */
+export type MarkRow = Pick<
+  ThreadRow,
+  "id" | "status" | "updatedAt" | "unread" | "housed" | "unreported" | "isMaster" | "masterId" | "threadType" | "background" | "treeHasLiveWork" | "treeHasPaused" | "treeCanContinue"
+>;
+
+function markRow(meta: MarkMeta, lastSeen: Record<string, number>, floor: number, housed: boolean): MarkRow {
+  return {
+    id: meta.id,
+    status: meta.status,
+    updatedAt: meta.updatedAt,
+    unread: rowUnseen(meta, lastSeen, floor, housed),
+    housed,
+    unreported: meta.unreported,
+    isMaster: meta.isMaster,
+    masterId: meta.masterId ?? undefined,
+    threadType: meta.threadType,
+    background: meta.background,
+    treeHasLiveWork: meta.treeHasLiveWork,
+    treeHasPaused: meta.treeHasPaused,
+    treeCanContinue: meta.treeCanContinue,
+  };
+}
+
 /** A rail row's state: its word with the thread behind it, and whether it reads unread. */
-export type WorkspaceMark = { mark: GroupMark<ThreadRow> | null; unread: boolean };
+export type WorkspaceMark = { mark: GroupMark<MarkRow> | null; unread: boolean };
 
 /** Two marks a row draws the same: the state's glyph, the count and the unread dot. */
 function sameMark(a: WorkspaceMark, b: WorkspaceMark): boolean {
@@ -287,7 +334,7 @@ export function shareMarks(prev: Map<string, WorkspaceMark> | null, next: Map<st
  * (lib/linkedRail.ts `aliasKeys`), so a linked row reads every copy as one.
  */
 export function workspaceMarks(
-  metas: readonly SessionMeta[],
+  metas: readonly MarkMeta[],
   catalog: Catalog,
   lastSeen: Record<string, number>,
   floor = 0,
@@ -295,7 +342,7 @@ export function workspaceMarks(
 ): Map<string, WorkspaceMark> {
   const archivedProjects = new Set(catalog.projects.filter((p) => p.archived).map((p) => p.id));
   const housed = housedIds(metas);
-  const byPath = new Map<string, ThreadRow[]>();
+  const byPath = new Map<string, MarkRow[]>();
   for (const meta of metas) {
     if (meta.parentId || meta.archived) continue;
     // An archived project's threads never enter the workspace's list, so
@@ -304,7 +351,7 @@ export function workspaceMarks(
     const at = workspacePathOfSession(meta, catalog);
     if (!at) continue;
     const path = keyOf(at);
-    const row = threadRow(meta, lastSeen, floor, housed.has(meta.id));
+    const row = markRow(meta, lastSeen, floor, housed.has(meta.id));
     const list = byPath.get(path);
     if (list) list.push(row);
     else byPath.set(path, [row]);
