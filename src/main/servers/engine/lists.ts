@@ -1,5 +1,6 @@
-import type { Server, ServerGroup, ServerHostKey, ServerPatch, ServersState, ServerTest } from '@shared/contract-servers'
-import { accessOf, afterMove, behind, hopsOf, jobsOf, movesServer, neededBy, passesAfter } from '@shared/servers/rules'
+import type { Server, ServerActor, ServerGroup, ServerHostKey, ServerPatch, ServersState, ServerTest } from '@shared/contract-servers'
+import { accessOf, afterMove, behind, hopsOf, jobsOf, movesServer, neededBy, outdatesAsks, passesAfter } from '@shared/servers/rules'
+import { hides, pieces } from '@shared/servers/oddText'
 import { webClosed } from '@shared/servers/web'
 import { asServersError, ServersError } from '@shared/servers/words'
 import type { PartHandlers, ServiceCtx } from '../parts'
@@ -34,6 +35,16 @@ function checkPatch(svc: ServiceCtx, id: string | null, patch: ServerPatch): voi
   if (!patch.via) return
   const via = serverOf(svc, patch.via)
   if (id && (patch.via === id || hopsOf(via, svc.state().servers).includes(id))) throw new ServersError('bad-request', { detail: 'a server cannot be reached through itself' })
+}
+
+/**
+ * A name an agent gives. He decides by it on a card, so it is no other row's, and nothing in it is hidden or stands for
+ * another letter.
+ */
+function checkName(by: ServerActor, name: string | undefined, id: string | undefined, rows: readonly { id: string; name: string }[], what: string): void {
+  if (by.who !== 'agent' || name === undefined) return
+  if (hides(pieces(name)) || /\n/.test(name)) throw new ServersError('bad-request', { detail: `a ${what}'s name has only letters that show` })
+  if (rows.some((r) => r.id !== id && r.name.trim().toLowerCase() === name.trim().toLowerCase())) throw new ServersError('exists', { what: `A ${what} named ${name}` })
 }
 
 /** What was kept for the machine a server pointed to is not for the one it points to now. */
@@ -88,6 +99,7 @@ export const listHandlers: PartHandlers = {
   'servers.save': async ({ id, patch }, { by }, svc) => {
     ownList(svc)
     checkPatch(svc, id ?? null, patch)
+    checkName(by, patch.name, id, svc.state().servers, 'server')
     const at = svc.now()
     if (id) {
       const moved = movesServer(serverOf(svc, id), patch)
@@ -98,6 +110,7 @@ export const listHandlers: PartHandlers = {
       const before = serverOf(svc, id)
       if (moved) forgetMachine(svc, before, new ServersError('failed', { what: 'That request', detail: `${before.name} was pointed at another machine before it was allowed` }), 'idle')
       const next: Server = { ...before, ...patch, ...(moved ? afterMove(before, svc.state().groups) : {}), updatedAt: at }
+      if (!moved && outdatesAsks(before, next)) insideOf(svc).dropWaits([id], new ServersError('failed', { what: 'That request', detail: `${before.name} was set up anew before it was allowed` }))
       svc.change({ servers: svc.state().servers.map((s) => (s.id === id ? next : s)) })
       insideOf(svc).connections.forgive(id)
       return next
@@ -143,9 +156,10 @@ export const listHandlers: PartHandlers = {
     return null
   },
 
-  'servers.group.save': ({ id, name, position }, _call, svc) => {
+  'servers.group.save': ({ id, name, position }, { by }, svc) => {
     ownList(svc)
     const groups = svc.state().groups
+    checkName(by, name, id, groups, 'group')
     if (id) {
       const next = { ...groupOf(svc, id), ...(name ? { name } : {}), ...(position === undefined ? {} : { position }) }
       svc.change({ groups: groups.map((g) => (g.id === id ? next : g)) })

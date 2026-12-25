@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { emptyServersState, ServersRequestSchemas, type ServerActor, type Server, type ServersParams, type ServerRun, type ServersAnswer, type ServersMethod, type ServersState, type ServerWait } from '@shared/contract-servers'
-import { exactly, judge, movesServer, touched } from '@shared/servers/rules'
+import { exactly, judge, movesServer, outdatesAsks, touched } from '@shared/servers/rules'
 import { SERVICE_FEATURES, SERVICE_PROTOCOL, SERVICE_PROTOCOL_MIN, type MirrorRows, type ServerStream, type ServersService, type ServiceAnswer, type ServiceCall, type ServicePush, type ServiceStreamAsk, type ServiceWelcome, type StreamGrant } from '@shared/servers/service'
 import { STREAM_TICKET_MS, type StreamKind } from '@shared/servers/wire'
 import { asServersError, ServersError } from '@shared/servers/words'
 import { handlerFor, HOST_METHODS, PARTS, type SecretStore, type ServicePart, type ServiceCtx } from '../parts'
 import { Connections, type ConnectionsNeeds } from './connections'
-import { setInside } from './inside'
+import { insideOf, setInside } from './inside'
 import { forgetMachine, withoutServer } from './lists'
 import { Runs } from './runs'
 import { Store } from './store'
@@ -190,7 +190,10 @@ export class ServersEngine implements ServersService {
     const next = new Map(servers.map((s) => [s.id, s]))
     for (const was of this.rows.servers) {
       const now = next.get(was.id)
-      if (now && !movesServer(was, now)) continue
+      if (now && !movesServer(was, now)) {
+        if (outdatesAsks(was, now)) insideOf(this.svc).dropWaits([was.id], new ServersError('failed', { what: 'That request', detail: `${was.name} was set up anew before it was allowed` }))
+        continue
+      }
       forgetMachine(this.svc, was, new ServersError('failed', { what: 'That request', detail: `${was.name} was ${now ? 'pointed at another machine' : 'removed'} before it was allowed` }), now ? 'idle' : 'gone')
       if (now) this.change({ servers: this.rows.servers.map((s) => (s.id === was.id ? { ...s, facts: null, hasPassword: false } : s)) })
       else {

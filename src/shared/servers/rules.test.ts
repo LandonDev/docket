@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyServersState, type ServersMethod, type Server, type ServerActor, type ServerGroup, type ServersState } from '../contract-servers'
-import { accessChanges, accessFor, accessOf, afterMove, exactly, hopsOf, judge, movesServer, needsHisPress, passesAfter, setupRefusal, verdictOf, verdictOver } from './rules'
+import { accessChanges, accessFor, accessOf, afterMove, exactly, hopsOf, judge, movesServer, needsHisPress, passesAfter, sameHost, setupRefusal, verdictOf, verdictOver } from './rules'
 
 const owner: ServerActor = { who: 'owner', via: 'window' }
 const agent: ServerActor = { who: 'agent', sessionId: 't1' }
@@ -154,7 +154,7 @@ describe('the one decision on a call', () => {
     const asked = (method: ServersMethod, params: unknown) => judge({ method, params, by: agent }, state)
     expect(asked('servers.access.set', { of: { at: 'server', id: 's1' }, access: 'free' })).toEqual({ verdict: 'wait', act: 'owner', serverIds: ['s1'], exactly: 'Set web (root@10.0.0.1) to Run freely' })
     expect(asked('servers.remove', { id: 's2' })).toMatchObject({ verdict: 'wait', act: 'owner', serverIds: ['s2'] })
-    expect(asked('servers.save', { id: 's1', patch: { groupId: 'open' } })).toMatchObject({ verdict: 'wait', act: 'owner', exactly: 'Change web (root@10.0.0.1): group Open' })
+    expect(asked('servers.save', { id: 's1', patch: { groupId: 'open' } })).toMatchObject({ verdict: 'wait', act: 'owner', exactly: 'Change web (root@10.0.0.1): group Open, where agents run freely' })
     expect(asked('servers.hostKey.accept', { serverId: 's1', fingerprint: 'SHA256:new' })).toMatchObject({ act: 'owner', exactly: expect.stringContaining('now SHA256:new') })
     expect(asked('servers.secret.ask', { of: { at: 'server', id: 's2' } })).toMatchObject({ verdict: 'wait', act: 'secret', exactly: 'The password for db (root@10.0.0.1)' })
     expect(asked('servers.keys.remove', { id: 'k' })).toMatchObject({ verdict: 'wait', act: 'owner', serverIds: [] })
@@ -182,5 +182,85 @@ describe('the one decision on a call', () => {
     expect(exactly('servers.files.write', { serverId: 's1', file: '/a', data: 'aGVsbG8=', base: null }, state)).toBe('Make /a (5 bytes)\nhello')
     // what is no text shows its size alone
     expect(exactly('servers.files.write', { serverId: 's1', file: '/a', data: '/w==', base: 'v1' }, state)).toBe('Change /a (1 bytes)')
+  })
+})
+
+/** Ways round the rules an agent has tried here, by what they would have got. */
+describe('ways round', () => {
+  const his = (id: string, patch: Partial<Server> = {}): Server => server({ id, name: id, host: `${id}.example`, ...patch })
+  const its = (id: string, patch: Partial<Server> = {}): Server => his(id, { createdBy: agent, ...patch })
+  const base: ServersState = { ...emptyServersState({ state: 'ready', why: null, build: null, updateWaits: false, startedAt: 1 }), groups, servers: [] }
+  const at = (patch: Partial<ServersState>) => (method: ServersMethod, params: unknown, by: ServerActor = agent) => judge({ method, params, by }, { ...base, ...patch })
+  const known = (serverId: string, fingerprint: string) => ({ serverId, trusted: { type: 'ssh-ed25519', fingerprint, at: 1, by: 'first' as const }, changed: null })
+
+  it('pointing his server elsewhere, which would forget its password and the identity that was refused, is his to allow', () => {
+    const ask = at({ servers: [his('web', { access: 'free' }), its('new'), its('met'), its('far', { reachFrom: 'env_mac' })], hostKeys: [known('met', 'SHA256:a')] })
+    expect(ask('servers.save', { id: 'web', patch: { host: 'other.example' } })).toMatchObject({ verdict: 'wait', act: 'owner', exactly: expect.stringContaining('host other.example') })
+    for (const patch of [{ port: 2222 }, { user: 'admin' }, { reachFrom: 'env_mac' }, { auth: { by: 'openssh', configHost: 'prod' } }]) expect([patch, ask('servers.save', { id: 'web', patch }).verdict]).toEqual([patch, 'wait'])
+    expect(ask('servers.save', { id: 'web', patch: { host: 'web.example', auth: { by: 'password' } } }).verdict).toBe('run')
+    // its own, never reached yet: a slip in the address is its to mend
+    expect(ask('servers.save', { id: 'new', patch: { host: 'other.example' } }).verdict).toBe('run')
+    expect(ask('servers.save', { id: 'met', patch: { port: 2222 } }).verdict).toBe('wait')
+    expect(ask('servers.save', { id: 'far', patch: { port: 2222 } }).verdict).toBe('wait')
+    expect(ask('servers.save', { id: 'web', patch: { host: 'other.example' } }, owner).verdict).toBe('run')
+  })
+
+  it('a second row for a machine that is Off opens nothing, however its address is spelled and whenever it was made', () => {
+    const shut = his('shut', { host: '10.0.0.7', access: 'off' })
+    const ask = at({ servers: [shut, his('name', { host: 'Db.example', access: 'off' })] })
+    for (const host of ['10.0.0.7', '10.7', '0xa000007', '167772167', '[::ffff:10.0.0.7]', '::ffff:a00:7', 'db.example.', 'DB.EXAMPLE']) expect([host, ask('servers.save', { patch: { host, user: 'root' } }).verdict]).toEqual([host, 'refuse'])
+    expect(ask('servers.save', { patch: { host: '10.0.0.8', user: 'root' } }).verdict).toBe('run')
+    // made while the first was open to it, and one whose machine is known only by what it showed
+    const later = at({ servers: [shut, its('twin', { host: '10.0.0.7', user: 'deploy' }), its('alias'), its('allowed', { host: '10.0.0.7', access: 'free' }), his('login', { host: '10.0.0.7', user: 'deploy' })], hostKeys: [known('shut', 'SHA256:a'), known('alias', 'SHA256:a')] })
+    const type = (serverId: string) => later('servers.files.list', { serverId, folder: '/' }).verdict
+    expect(['twin', 'alias', 'allowed', 'login'].map(type)).toEqual(['refuse', 'refuse', 'run', 'run'])
+    expect(sameHost('localhost', '127.0.0.1')).toBe(true)
+    expect(sameHost('fe80::1%eth0', 'FE80::1%eth0')).toBe(true)
+  })
+
+  it('a way through another server is asked of that server too', () => {
+    const ask = at({ servers: [his('bastion'), his('off', { access: 'off' }), his('open', { access: 'free' }), his('web', { access: 'free' }), its('mine', { via: 'bastion' })] })
+    const through = (via: string) => ask('servers.save', { patch: { host: '10.0.0.5', user: 'root', via } })
+    expect(through('bastion')).toMatchObject({ verdict: 'wait', act: 'link', serverIds: ['bastion'], exactly: expect.stringContaining('through bastion (root@bastion.example)') })
+    expect(through('off')).toMatchObject({ verdict: 'refuse', error: { code: 'agents-off' } })
+    expect(through('open').verdict).toBe('run')
+    // the same tunnel, aimed at another machine behind it
+    expect(ask('servers.save', { id: 'mine', patch: { host: '10.0.0.6' } })).toMatchObject({ verdict: 'wait', act: 'link', serverIds: ['mine', 'bastion'] })
+    expect(ask('servers.save', { id: 'mine', patch: { name: 'inner' } }).verdict).toBe('run')
+    const allowed = at({ servers: [his('bastion')], passes: [{ id: 'p', sessionId: 't1', serverId: 'bastion', at: 1 }] })
+    expect(allowed('servers.save', { patch: { host: '10.0.0.5', user: 'root', via: 'bastion' } }).verdict).toBe('run')
+  })
+
+  it('replacing what a copy met there is asked, since he allowed a copy that would stop at it', () => {
+    const copy = (sessionId: string) => ({ id: 'c', from: [{ at: 'computer', env: 'e', file: '/a' }], to: { at: 'server', serverId: 'web', file: '/srv' }, state: 'clash', clashes: ['a', 'b'], by: { who: 'agent', sessionId } }) as unknown as ServersState['transfers'][number]
+    const answer = (clash: string, sessionId = 't1', access: Server['access'] = null) => at({ servers: [his('web', { access })], transfers: [copy(sessionId)] })('servers.transfers.act', { id: 'c', act: 'answer', clash })
+    expect(answer('replace')).toEqual({ verdict: 'wait', act: 'transfer', serverIds: ['web'], exactly: 'Go on with the copy to web:/srv, replacing what is there:\na\nb' })
+    expect([answer('skip').verdict, answer('both').verdict, answer('replace', 't1', 'free').verdict]).toEqual(['run', 'run', 'run'])
+    expect(answer('replace', 't2')).toMatchObject({ verdict: 'refuse', error: { code: 'not-found' } })
+  })
+
+  it('a command says the folder it starts in, the server\'s own too', () => {
+    const s = { ...base, servers: [his('web', { startIn: '/srv/www' }), his('db')] }
+    expect(exactly('servers.run', { serverId: 'web', command: 'rm -rf *' }, s)).toBe('cd /srv/www\nrm -rf *')
+    expect(exactly('servers.run', { serverId: 'web', folder: '/tmp', command: 'rm -rf *' }, s)).toBe('cd /tmp\nrm -rf *')
+    expect(exactly('servers.run.each', { serverIds: ['web', 'db'], command: 'rm -rf *' }, s)).toBe('On web, db, 2 at a time:\ncd /srv/www (on web)\nrm -rf *')
+  })
+
+  it('ending a connection others work on is his', () => {
+    const terminal = (sessionId: string | null, serverId = 'web') => ({ id: `t-${sessionId}`, serverId, sessionId, state: 'open' }) as unknown as ServersState['terminals'][number]
+    const servers = [his('web'), his('inner', { via: 'web' })]
+    const end = (patch: Partial<ServersState>) => at({ servers, ...patch })('servers.disconnect', { id: 'web' }).verdict
+    expect(end({ terminals: [terminal('t1')] })).toBe('run')
+    expect(end({ terminals: [terminal('t1'), terminal(null)] })).toBe('refuse')
+    expect(end({ terminals: [terminal('t2', 'inner')] })).toBe('refuse')
+    expect(end({ runs: [{ id: 'r', serverId: 'web', sessionId: 't2', state: 'running', endedAt: null }] as unknown as ServersState['runs'] })).toBe('refuse')
+    expect(end({ web: [{ id: 'w', serverId: 'web', sessionId: null, state: 'open', openedBy: owner }] as unknown as ServersState['web'] })).toBe('refuse')
+  })
+
+  it('names of what is Off to it are not its to change', () => {
+    const key = { id: 'k', name: 'main', installs: [{ serverId: 'shut', user: 'root', at: 1 }] } as unknown as ServersState['keys'][number]
+    const ask = at({ servers: [his('shut', { groupId: 'plain', access: 'off' })], keys: [key, { ...key, id: 'free', installs: [] }], groups: [...groups, { id: 'job', name: 'Job', access: null, jobs: ['a'], position: 3 }, { id: 'empty', name: 'Empty', access: null, position: 4 }] })
+    expect(['plain', 'shut', 'job', 'empty'].map((id) => ask('servers.group.save', { id, name: 'x' }).verdict)).toEqual(['refuse', 'refuse', 'refuse', 'run'])
+    expect(['k', 'free'].map((id) => ask('servers.keys.rename', { id, name: 'x' }).verdict)).toEqual(['refuse', 'run'])
   })
 })

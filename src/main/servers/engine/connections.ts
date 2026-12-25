@@ -1,6 +1,6 @@
 import type { BaseAgent, Client } from 'ssh2'
 import type { Server, ServerHostKey, ServerLive } from '@shared/contract-servers'
-import { hopsOf, ringed } from '@shared/servers/rules'
+import { hopsOf, ringed, sameHost, shutTwin } from '@shared/servers/rules'
 import { asServersError, plainDetail, ServersError, type ServersErrorCode } from '@shared/servers/words'
 import { fingerprintOf } from '../keys/material'
 import { loginSteps, openStoredKey } from '../keys/signIn'
@@ -251,14 +251,19 @@ export class Connections {
   }
 
   /** `ask` false: a sign-in beside one that stands, which never asks him anything. */
-  private async signIn(server: Server, { signal, lent, ask = true }: { signal?: AbortSignal; lent?: BaseAgent; ask?: boolean }): Promise<OpensshClient> {
+  private async signIn(server: Server, how: { signal?: AbortSignal; lent?: BaseAgent; ask?: boolean }): Promise<OpensshClient> {
+    let twin: ServersError | null = null
+    const check = (key: OfferedKey): boolean => !(twin = this.shutAt(server, key)) && this.checkHostKey(server, key)
+    return this.signInAs(server, check, how).catch((err) => Promise.reject(twin ?? err))
+  }
+  private async signInAs(server: Server, check: (key: OfferedKey) => boolean, { signal, lent, ask = true }: { signal?: AbortSignal; lent?: BaseAgent; ask?: boolean }): Promise<OpensshClient> {
     const { svc } = this.needs
     if (server.reachFrom !== null && !this.needs.mirrored()) throw new ServersError('unreachable', { on: server.name, detail: 'it is reached from another computer' })
     // a list another computer sent was checked there; one with a ring in it would wait for itself for ever
     if (ringed(server, svc.state().servers)) throw new ServersError('failed', { what: `Reaching ${server.name}`, detail: 'the servers it goes through lead back to one another' })
     if (hopsOf(server, svc.state().servers).length > HOPS_MOST) throw new ServersError('failed', { what: `Reaching ${server.name}`, detail: 'too many servers on the way' })
     const dial = server.via ? async () => (await this.whole(server.via!, signal)).dial(server.host, server.port, signal) : undefined
-    const kept = svc.state().hostKeys.find((k) => k.serverId === server.id)
+    const kept = this.keptFor(server)
     // a further connection adds to what the first one learned; a first one starts anew, so a host key it gave up is forgotten
     const blobs = (this.seats.get(server.id)?.conn && this.identities.get(server.id)) || new Map<string, Buffer>()
     const known = (blob: Buffer): void => {
@@ -276,7 +281,7 @@ export class Connections {
         configHost: auth.by === 'openssh' ? auth.configHost : null,
         through: dial,
         keyType: kept?.trusted.type,
-        check: (key) => this.checkHostKey(server.id, key),
+        check,
         known,
         ask: ask ? this.askHim(server.id) : null,
         password: () => svc.secrets.get(`server:${server.id}`),
@@ -309,7 +314,7 @@ export class Connections {
       login: loginSteps(svc, server),
       through: await dial?.(),
       keyType: kept?.trusted.type,
-      check: (key) => this.checkHostKey(server.id, key),
+      check,
       known,
       agent: lent,
       signal
@@ -357,11 +362,33 @@ export class Connections {
     }
   }
 
+  /** A row an agent made shows a machine that is Off to it: known by its host key, before any login goes there. */
+  private shutAt(server: Server, key: OfferedKey): ServersError | null {
+    const state = this.needs.svc.state()
+    if (server.createdBy.who !== 'agent' || state.hostKeys.some((k) => k.serverId === server.id)) return null
+    const twin = shutTwin(server.createdBy, server, state, key.fingerprint)
+    return twin ? new ServersError('agents-off', { on: twin.name }, `This is ${twin.name}, which agents may not use, under a second name.`) : null
+  }
+
+  /**
+   * The host key a server is known by. A second row for the same address, reached the same way, is known by the first
+   * one's: adding a server again is no way round a changed identity.
+   */
+  private keptFor(server: Server): ServerHostKey | undefined {
+    const { servers, hostKeys } = this.needs.svc.state()
+    const own = hostKeys.find((k) => k.serverId === server.id)
+    if (own) return own
+    const same = servers.find((s) => s.id !== server.id && s.port === server.port && s.via === server.via && s.reachFrom === server.reachFrom && sameHost(s.host, server.host) && hostKeys.some((k) => k.serverId === s.id))
+    const known = same && hostKeys.find((k) => k.serverId === same.id)
+    return known && { serverId: server.id, trusted: known.trusted, changed: null }
+  }
+
   /** The first key is trusted and shown. Another stops the sign-in and is kept beside it, for him alone to accept. */
-  private checkHostKey(serverId: string, key: OfferedKey): boolean {
+  private checkHostKey(server: Server, key: OfferedKey): boolean {
     const { svc } = this.needs
+    const serverId = server.id
     const all = svc.state().hostKeys
-    const had = all.find((k) => k.serverId === serverId)
+    const had = this.keptFor(server)
     const put = (row: ServerHostKey): void => svc.change({ hostKeys: [...all.filter((k) => k.serverId !== serverId), row] })
     if (!had) {
       put({ serverId, trusted: { ...key, at: svc.now(), by: 'first' }, changed: null })
@@ -369,7 +396,7 @@ export class Connections {
     }
     if (had.trusted.fingerprint === key.fingerprint) {
       // it shows its own key again: what stood in its place is no longer there to accept
-      if (had.changed) put({ ...had, changed: null })
+      if (had.changed || !all.some((k) => k.serverId === serverId)) put({ ...had, changed: null })
       return true
     }
     if (had.changed?.fingerprint !== key.fingerprint) put({ ...had, changed: { ...key, at: svc.now() } })

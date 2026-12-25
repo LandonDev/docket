@@ -15,6 +15,8 @@ const RESUME_AT = 32 * 1024
 export const DRIVER_GRACE_MS = 10_000
 /** Open at once, on every server together. */
 export const TERMINALS_MAX = 200
+/** Of one thread, so none can leave him without one. */
+export const TERMINALS_THREAD_MAX = 20
 /** Ended ones kept to be read, until he closes them. */
 const ENDED_KEPT = 50
 /** After a shell's end: what it still had to say, and why its connection closed. */
@@ -72,6 +74,7 @@ export class Terminals {
     const server = this.svc.state().servers.find((s) => s.id === p.serverId)
     if (!server) throw new ServersError('not-found', { what: 'such server' })
     if (this.svc.state().terminals.filter((t) => t.state === 'open').length >= TERMINALS_MAX) throw new ServersError('failed', { what: 'Opening a terminal', detail: `${TERMINALS_MAX} are open; close some first` })
+    if (by.who === 'agent' && this.svc.state().terminals.filter((t) => t.state === 'open' && t.sessionId === by.sessionId).length >= TERMINALS_THREAD_MAX) throw new ServersError('failed', { what: 'Opening a terminal', detail: `${TERMINALS_THREAD_MAX} of this thread are open; close some first` })
     const row: ServerTerminal = {
       id: this.svc.id('terminal'),
       serverId: server.id,

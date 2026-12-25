@@ -134,6 +134,39 @@ export function needsHisPress(method: ServersMethod, params: unknown, state: { s
 const POINTS = ['host', 'port', 'user', 'reachFrom', 'via'] as const
 export const movesServer = (before: Server, patch: ServerPatch): boolean => POINTS.some((k) => patch[k] !== undefined && patch[k] !== before[k])
 
+/** Another `Host` of the computer's own ssh config may be another way, so another machine at its end. */
+const configHostOf = (auth: Server['auth'] | undefined): string | null => (auth?.by === 'openssh' ? auth.configHost : null)
+const leadsElsewhere = (before: Server, patch: ServerPatch): boolean => movesServer(before, patch) || (patch.auth !== undefined && configHostOf(patch.auth) !== null && configHostOf(patch.auth) !== configHostOf(before.auth))
+/** Whether an ask he reads no longer says what would happen there: the folder a command starts in, or the way to the server. */
+export const outdatesAsks = (before: Server, after: Server): boolean => before.startIn !== after.startIn || leadsElsewhere(before, after)
+
+/** An address as one spelling: a name in small letters with no last dot, an IPv4 in four numbers however it was written. */
+function hostKeyOf(host: string): string {
+  const said = host.toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '')
+  if (said === 'localhost' || said === '::1') return '127.0.0.1'
+  try {
+    const name = new URL(`http://${said.includes(':') ? `[${said}]` : said}/`).hostname.replace(/^\[(.*)\]$/, '$1')
+    const four = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(name)
+    if (!four) return name
+    const [a, b] = [parseInt(four[1], 16), parseInt(four[2], 16)]
+    return [a >> 8, a & 255, b >> 8, b & 255].join('.')
+  } catch {
+    return said
+  }
+}
+export const sameHost = (a: string, b: string): boolean => hostKeyOf(a) === hostKeyOf(b)
+
+/**
+ * The server that is Off to this thread and is the same machine: at the same address, or known by the same host key. A
+ * row an agent made is no way round it. One he made himself is his word, as is Run freely: two logins of one machine
+ * may be open to agents in different ways.
+ */
+export function shutTwin(by: ServerActor, row: Pick<Server, 'id' | 'host' | 'port'>, state: Pick<ServersState, 'servers' | 'groups' | 'hostKeys'>, fingerprint = state.hostKeys.find((k) => k.serverId === row.id)?.trusted.fingerprint): Server | undefined {
+  if (by.who !== 'agent') return undefined
+  const known = (s: Server): boolean => !!fingerprint && state.hostKeys.some((k) => k.serverId === s.id && k.trusted.fingerprint === fingerprint)
+  return state.servers.find((s) => s.id !== row.id && accessFor(by, s, state.groups) === 'off' && ((s.port === row.port && sameHost(s.host, row.host)) || known(s)))
+}
+
 /** Why an agent may not make this change to the list, or null. A group with more access is a raise by another door. */
 export function setupRefusal(by: ServerActor, before: Server | null, patch: ServerPatch, groups: readonly ServerGroup[]): string | null {
   if (by.who !== 'agent' || patch.groupId === undefined) return null
@@ -172,8 +205,8 @@ export function touched(method: ServersMethod, params: unknown, state: ServersSt
   const places = (list: readonly TransferPlace[]): string[] => list.flatMap((x) => (x.at === 'server' ? [x.serverId] : []))
   let ids: string[]
   const at = p.of as { at: string; id: string } | undefined
-  if (method === 'servers.keys.replace' || method === 'servers.keys.remove') ids = placesOfKey(p.id as string, state)
-  else if (method === 'servers.group.remove') ids = state.servers.filter((s) => s.groupId === p.id).map((s) => s.id)
+  if (method === 'servers.keys.replace' || method === 'servers.keys.remove' || method === 'servers.keys.rename') ids = placesOfKey(p.id as string, state)
+  else if (method === 'servers.group.remove' || (method === 'servers.group.save' && p.id)) ids = state.servers.filter((s) => s.groupId === p.id).map((s) => s.id)
   // a server with a word of its own does not move with its group
   else if (method === 'servers.access.set') ids = at!.at === 'server' ? [at!.id] : state.servers.filter((s) => s.groupId === at!.id && s.access === null).map((s) => s.id)
   else if (method === 'servers.secret.ask') ids = at!.at === 'server' ? [at!.id] : []
@@ -224,7 +257,23 @@ export function aliasFor(name: string, taken: readonly string[]): string {
   }
 }
 
+/** What is open there, or beyond it, that is not this thread's: ending the connection would end it. */
+const othersOn = (by: Extract<ServerActor, { who: 'agent' }>, id: string, state: ServersState): boolean => {
+  const on = new Set([id, ...behind(id, state.servers)])
+  const other = (row: { serverId: string; sessionId: string | null }): boolean => on.has(row.serverId) && row.sessionId !== by.sessionId
+  return (
+    state.terminals.some((t) => t.state === 'open' && other(t)) ||
+    state.runs.some((r) => r.state === 'running' && other(r)) ||
+    state.web.some((w) => w.state === 'open' && other(w)) ||
+    state.transfers.some((t) => (t.state === 'running' || t.state === 'queued') && !(t.by.who === 'agent' && t.by.sessionId === by.sessionId) && [...t.from, t.to].some((x) => x.at === 'server' && on.has(x.serverId)))
+  )
+}
+
 const ACCESS_WORDS: Record<ServerAccess, string> = { off: 'Off', ask: 'Ask', free: 'Run freely' }
+const AGENTS_THERE: Record<ServerAccess, string> = { off: 'may do nothing', ask: 'ask', free: 'run freely' }
+const authWords = (auth: Server['auth'], key: (id: string) => string): string => (auth.by === 'key' ? `the key ${key(auth.keyId)}` : auth.by === 'password' ? 'by password' : `by the computer's own SSH setup${auth.configHost ? `, as ${auth.configHost}` : ''}`)
+/** A copy names this many of the names it met (files/queue.ts). */
+const CLASHES_SHOWN = 100
 /** A written file's own words, for the card he decides on; null for what is no text, and past what a card holds. */
 const WORDS_MOST = 90_000
 function wordsOf(data: string): string | null {
@@ -246,6 +295,8 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
     return s ? `${s.name} (${s.user}@${s.host}${s.port === 22 ? '' : `:${s.port}`})` : id
   }
   const lent = (from: string, to: string[] | undefined, when: string): string => (to ? `\n${nameOf(state.servers, from)} may sign in to ${to.map((id) => server(id)).join(', ')} ${when}, with a key it never holds` : '')
+  /** Where a command starts: its own word, else the server's. */
+  const startOf = (id: string): string | null => state.servers.find((s) => s.id === id)?.startIn ?? null
   switch (method) {
     case 'servers.remove':
       return `Remove ${server(p.id)} from Docket, with its saved password, terminals and links`
@@ -266,8 +317,17 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
     }
     case 'servers.save': {
       const { id, patch } = params as ServersParams<'servers.save'>
-      const said = (k: string, v: unknown): string => (k === 'groupId' && typeof v === 'string' ? `group ${nameOf(state.groups, v)}` : `${k} ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-      return `${id ? `Change ${server(id)}` : 'Add a server'}: ${Object.entries(patch).map(([k, v]) => said(k, v)).join(', ')}`
+      const before = state.servers.find((s) => s.id === id)
+      const said = (k: string, v: unknown): string => {
+        // a group may bear any name: what counts is what agents may do in it
+        if (k === 'groupId') return `${typeof v === 'string' ? `group ${nameOf(state.groups, v)}` : 'no group'}, where agents ${AGENTS_THERE[accessOf({ access: before?.access ?? null, groupId: v as string | null }, state.groups)]}`
+        if (k === 'via') return v === null ? 'reached straight' : `through ${server(v as string)}`
+        if (k === 'auth') return authWords(v as Server['auth'], (keyId) => nameOf(state.keys, keyId))
+        if (k === 'reachFrom') return v === null ? "reached from Docket's own computer" : 'reached from another computer'
+        return `${k === 'startIn' ? 'starts in' : k} ${v === null ? 'its home' : String(v)}`
+      }
+      const gone = before && movesServer(before, patch) ? '\nIts saved password, links and known identity are forgotten' : ''
+      return `${id ? `Change ${server(id)}` : 'Add a server'}: ${Object.entries(patch).map(([k, v]) => said(k, v)).join(', ')}${gone}`
     }
     case 'servers.secret.ask': {
       const { of } = params as ServersParams<'servers.secret.ask'>
@@ -275,10 +335,11 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
     }
     case 'servers.run.each': {
       const { serverIds, atOnce, command, folder } = params as ServersParams<'servers.run.each'>
-      return `On ${serverIds.map((id) => nameOf(state.servers, id)).join(', ')}, ${Math.min(atOnce ?? SERVERS_AT_ONCE, serverIds.length)} at a time:\n${folder ? `cd ${folder}\n` : ''}${command}`
+      const starts = folder ? `cd ${folder}\n` : serverIds.map((id) => (startOf(id) ? `cd ${startOf(id)} (on ${nameOf(state.servers, id)})\n` : '')).join('')
+      return `On ${serverIds.map((id) => nameOf(state.servers, id)).join(', ')}, ${Math.min(atOnce ?? SERVERS_AT_ONCE, serverIds.length)} at a time:\n${starts}${command}`
     }
     case 'servers.run':
-      return `${p.folder ? `cd ${p.folder}\n` : ''}${p.command}${lent(p.serverId, p.lend, 'while it runs')}`
+      return `${(p.folder ?? startOf(p.serverId)) ? `cd ${p.folder ?? startOf(p.serverId)}\n` : ''}${p.command}${lent(p.serverId, p.lend, 'while it runs')}`
     case 'servers.terminal.open':
       return p.lend ? `Open a terminal${lent(p.serverId, p.lend, 'while it is open')}` : method
     case 'servers.terminal.type':
@@ -301,6 +362,10 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
     }
     case 'servers.transfers.start':
       return `Copy ${(p.from as TransferPlace[]).map(place).join('\n')}\nto ${place(p.to)}${p.clash === 'replace' ? '\nreplacing what is there' : ''}`
+    case 'servers.transfers.act': {
+      const t = state.transfers.find((x) => x.id === p.id)
+      return t && p.act === 'answer' ? `Go on with the copy to ${place(t.to)}${p.clash === 'replace' ? `, replacing what is there:\n${t.clashes.join('\n')}${t.clashes.length >= CLASHES_SHOWN ? '\nand others' : ''}` : ''}` : method
+    }
     case 'servers.keys.install':
       return `Install the key ${nameOf(state.keys, p.id)}`
     case 'servers.keys.replace':
@@ -344,21 +409,39 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
   if ((p.terminalId || p.runId) && row?.sessionId !== by.sessionId) return refuse('not-found', { what: p.terminalId ? 'such terminal' : 'such command' })
   // one he opened beside it is still his
   if (WEB_ROW.has(method) && !state.web.some((w) => w.id === p.id && w.openedBy.who === 'agent' && w.sessionId === by.sessionId)) return refuse('not-found', { what: 'such web app' })
+  const own = (s: { by: ServerActor }): boolean => s.by.who === 'agent' && s.by.sessionId === by.sessionId
+  if (method === 'servers.transfers.act' && !state.transfers.some((t) => t.id === p.id && own(t))) return refuse('not-found', { what: 'such transfer' })
   const serverIds = touched(method, params, state)
   const rows = serverIds.map((id) => state.servers.find((s) => s.id === id)!)
-  // one of his own acts, or a server moved into a freer group: a thread asks for it, and he decides
-  const asks = his || (method === 'servers.save' && setupRefusal(by, rows[0] ?? null, p.patch ?? {}, state.groups) !== null)
-  const hops = rows.flatMap((s) => hopsOf(s, state.servers)).map((id) => state.servers.find((s) => s.id === id)).filter((s) => !!s)
+  const found = (id: string): Server | undefined => state.servers.find((s) => s.id === id)
+  // a list's row is judged as it would stand once it is changed
+  const patch = method === 'servers.save' ? (p.patch ?? {}) : null
+  const next = patch && { id: '', via: null, host: '', port: 22, ...rows[0], ...patch }
+  const hops = (next ? [next] : rows).flatMap((s) => hopsOf(s, state.servers)).map(found).filter((s) => !!s)
   const shut = [...rows, ...hops].find((s) => accessFor(by, s, state.groups) === 'off')
   if (shut) return refuse('agents-off', { on: shut.name })
+  if (method === 'servers.group.save') {
+    const group = state.groups.find((g) => g.id === p.id)
+    if (group && accessFor(by, { access: null, groupId: group.id }, state.groups) === 'off') return refuse('agents-off', { on: group.name })
+  }
   // a machine that is shut to it does not open by being added again, or by another row pointed at it
-  const to = method === 'servers.save' && (p.patch?.host !== undefined || p.patch?.port !== undefined) ? { host: p.patch.host ?? rows[0]?.host, port: p.patch.port ?? rows[0]?.port ?? 22 } : null
-  const twin = to?.host ? state.servers.find((s) => s.id !== p.id && s.host.toLowerCase() === to.host!.toLowerCase() && s.port === to.port && accessFor(by, s, state.groups) === 'off') : undefined
+  const again = next && (patch!.host !== undefined || patch!.port !== undefined) ? [next] : rows.filter((s) => s.createdBy.who === 'agent' && accessOf(s, state.groups) !== 'free')
+  const twin = again.map((s) => shutTwin(by, s, state)).find((s) => !!s)
   if (twin) return refuse('agents-off', { on: twin.name })
-  // a session with a lent key is a link for as long as it lives
-  const act = asks ? 'owner' : (params as { lend?: string[] }).lend ? 'link' : METHOD_ACT[method]
+  if (method === 'servers.disconnect' && p.id && othersOn(by, p.id, state)) return refuse('his-press', { what: 'others have work open there' })
+  // one of his own acts, or a server moved into a freer group: a thread asks for it, and he decides. So is a server
+  // pointed elsewhere, but for one an agent added that was never reached: with it go the password and the known identity
+  const mended = rows[0]?.createdBy.who === 'agent' && rows[0].reachFrom === null && !state.hostKeys.some((k) => k.serverId === rows[0].id)
+  const asks = his || (patch !== null && (setupRefusal(by, rows[0] ?? null, patch, state.groups) !== null || (!!rows[0] && !mended && leadsElsewhere(rows[0], patch))))
+  if (asks) return { verdict: 'wait', act: 'owner', serverIds, exactly: exactly(method, params, state) }
+  // a way through another server opens a connection there, to wherever the row points
+  const via = next?.via && (next.via !== rows[0]?.via || next.host !== rows[0].host || next.port !== rows[0].port) ? found(next.via) : undefined
+  // a session with a lent key is a link for as long as it lives; he allowed a copy that stops at a name that is taken
+  const replaces = method === 'servers.transfers.act' && (params as ServersParams<'servers.transfers.act'>).act === 'answer' && (params as ServersParams<'servers.transfers.act'>).clash === 'replace'
+  const act = via || (params as { lend?: string[] }).lend ? 'link' : replaces ? 'transfer' : METHOD_ACT[method]
   if (act === 'own' || act === 'setup') return { verdict: 'run' }
-  if (act === 'owner' || act === 'secret') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }
-  if (verdictOver(by, act, rows.map((s) => (accessOf(s, state.groups) === 'ask' && passFor(by, s.id, state.passes) ? 'free' : accessOf(s, state.groups)))) === 'wait') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }
-  return { verdict: 'run' }
+  const on = via ? [via] : rows
+  const access = on.map((s) => (accessOf(s, state.groups) === 'ask' && passFor(by, s.id, state.passes) ? 'free' : accessOf(s, state.groups)))
+  if (act !== 'secret' && verdictOver(by, act, access) !== 'wait') return { verdict: 'run' }
+  return { verdict: 'wait', act, serverIds: [...new Set([...serverIds, ...on.map((s) => s.id)])], exactly: exactly(method, params, state) }
 }

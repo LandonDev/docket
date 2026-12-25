@@ -71,10 +71,13 @@ describe('the list', () => {
     await r.call('servers.access.set', { of: { at: 'server', id: a.id }, access: 'ask' })
     const asked = await r.ask('servers.run', { serverId: a.id, command: 'rm -rf /data' }, thread('t1'))
     if (!('waits' in asked)) throw new Error('it ran')
-    // a thread may point a server elsewhere: what he then allows must not land there
-    await r.ask('servers.save', { id: a.id, patch: { host: '10.0.0.9' } }, thread('t1'))
+    // a thread may ask to point it elsewhere: what he then allows must not land there
+    const move = await r.ask('servers.save', { id: a.id, patch: { host: '10.0.0.9' } }, thread('t1'))
+    if (!('waits' in move)) throw new Error('it moved')
+    await r.call('servers.waits.decide', { waitId: move.waits.id, allow: true })
+    await until(() => r.state().servers[0].host === '10.0.0.9')
     expect(r.state()).toMatchObject({ waits: [], servers: [{ hasPassword: false, access: 'ask' }], runs: [{ state: 'failed' }] })
-    expect(r.said.find((p) => p.push === 'settled')).toMatchObject({ allowed: false, error: expect.stringMatching(/another machine/) })
+    expect(r.said.find((p) => p.push === 'settled' && !p.allowed)).toMatchObject({ allowed: false, error: expect.stringMatching(/another machine/) })
     await expect(r.call('servers.waits.decide', { waitId: asked.waits.id, allow: true })).rejects.toThrow(/^servers\/not-found/)
   })
 
@@ -459,4 +462,40 @@ describe.skipIf(!hasSshd)('connections', () => {
     expect(await r.call('servers.run.output', { runId: id })).toMatchObject({ text: 'kept\n' })
     expect((await run(r, a.id, 'echo again')).out).toBe('again\n')
   }, 60_000)
+})
+
+describe('ways round', () => {
+  it('adding a server again, under any name, neither trusts a changed identity nor opens a machine that is Off', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const a = await r.add('web', s)
+    await r.call('servers.test', { id: a.id })
+    const again = (host: string, name: string) => r.ask('servers.save', { patch: { name, host, port: s.port, user: s.user, auth: a.auth } }, thread('t1')).then((x) => ('done' in x ? x.done : Promise.reject(new Error('it waits'))))
+    // the same address in another spelling, once the machine shows another key: a man in the middle, say
+    const old = s.hostFingerprint
+    const now = await s.newHostKey()
+    const b = await again('localhost', 'second')
+    expect(await r.call('servers.test', { id: b.id }, thread('t1'))).toMatchObject({ ok: false, error: { code: 'host-key-changed' }, hostKey: { trusted: { fingerprint: old }, changed: { fingerprint: now } } })
+    await r.call('servers.remove', { id: b.id })
+    // another address of the same machine: known by its host key, and stopped before the login goes there
+    await r.call('servers.hostKey.accept', { serverId: a.id, fingerprint: now }).catch(async () => (await r.call('servers.test', { id: a.id }), r.call('servers.hostKey.accept', { serverId: a.id, fingerprint: now })))
+    await r.call('servers.access.set', { of: { at: 'server', id: a.id }, access: 'off' })
+    const proxy = keep(await delayProxy(s.port, 0))
+    const c = await r.ask('servers.save', { patch: { name: 'third', host: '127.0.0.1', port: proxy.port, user: s.user, auth: a.auth } }, thread('t1'))
+    if (!('done' in c)) throw new Error('it waits')
+    const logins = r.state().hostKeys.length
+    expect(await r.call('servers.test', { id: c.done.id }, thread('t1'))).toMatchObject({ ok: false, error: { code: 'agents-off', words: expect.stringContaining('This is web') } })
+    expect(r.state().hostKeys).toHaveLength(logins)
+  }, 60_000)
+
+  it('an ask goes when what it says no longer holds, and a name he decides by is no copy of another', async () => {
+    const r = rig()
+    const a = await r.call('servers.save', { patch: { name: 'web', host: '10.0.0.1', user: 'root', startIn: '/srv/old' } })
+    await r.call('servers.save', { patch: { name: 'staging', host: '10.0.0.2', user: 'root' } })
+    const asked = await r.ask('servers.run', { serverId: a.id, command: 'rm -rf *' }, thread('t1'))
+    expect(asked).toMatchObject({ waits: { exactly: 'cd /srv/old\nrm -rf *' } })
+    await r.ask('servers.save', { id: a.id, patch: { startIn: '/srv/live' } }, thread('t1'))
+    expect(r.state()).toMatchObject({ waits: [], runs: [{ state: 'failed' }] })
+    for (const name of ['Staging', 'staging ', 'sta\u200bging', 'st\u0430ging']) await expect(r.ask('servers.save', { id: a.id, patch: { name } }, thread('t1'))).rejects.toThrow(/already there|letters that show/)
+    expect(await r.ask('servers.save', { id: a.id, patch: { name: 'web-1' } }, thread('t1'))).toHaveProperty('done')
+  })
 })
