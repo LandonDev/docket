@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/highlight", () => ({
   highlight: () => Promise.resolve(null),
+  highlightGrown: () => Promise.resolve(null),
   highlightCached: () => undefined,
 }));
 

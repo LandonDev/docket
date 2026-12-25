@@ -508,7 +508,8 @@ foreground, the same words the group line uses); the components only draw it.
   soak's `--burst` and `--reveal-report` (docs/box.md "A bursty stream").
 - **A streaming code block is coloured, a line at a time.** CodeBlock asks
   the shiki worker at once and then at most every 150 ms
-  (`HIGHLIGHT_EVERY_MS`, never put off by a delta). It draws one
+  (`HIGHLIGHT_EVERY_MS`, never put off by a delta), one ask out at a time,
+  each answered with the lines the fence gained. It draws one
   `<span class="line">` per line, each line's markup swapped inside its own
   element (`splitColoured` takes shiki's answer apart: the `pre`'s class,
   style and tab stop, each line's inner HTML; a real `highlight()` answer

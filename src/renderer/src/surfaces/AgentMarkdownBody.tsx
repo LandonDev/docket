@@ -27,6 +27,7 @@ import { FileRefMenu } from "./FileRefMenu";
 import { createLazyMermaidPlugin } from "./mermaidPlugin";
 import { cachedParse, restoreHast } from "../lib/markdownCache";
 import { createBlockSplitter, FILE_FRAGMENT, MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
+import { openFenceParse } from "../lib/openFence";
 import { pressLink } from "../lib/links/press";
 import { onRawLoaded, rawLoaded } from "../lib/rehypeRawLazy";
 import { StreamRevealContext, type StreamReveal } from "../lib/streamReveal";
@@ -82,6 +83,8 @@ const MARKDOWN_PLUGINS = { mermaid };
 // lists (lib/markdownPipeline.ts, shared with the worker). Both pairs are
 // module constants: streamdown keys its processor cache and Block memo on
 // plugin identity.
+// An open code fence is made a tree without the parser: it is read again at every step (lib/openFence.ts).
+const STREAMING_REMARK_PLUGINS: PluggableList = [...MARKDOWN_REMARK_PLUGINS, openFenceParse];
 const CACHED_REMARK_PLUGINS: PluggableList = [...MARKDOWN_REMARK_PLUGINS, cachedParse];
 const CACHED_REHYPE_PLUGINS: PluggableList = [...MARKDOWN_REHYPE_PLUGINS, restoreHast];
 
@@ -282,7 +285,7 @@ export function MarkdownBody({
         // through this flag, which stays on through the last fade.
         isAnimating={!settled}
         plugins={MARKDOWN_PLUGINS}
-        remarkPlugins={settled ? CACHED_REMARK_PLUGINS : MARKDOWN_REMARK_PLUGINS}
+        remarkPlugins={settled ? CACHED_REMARK_PLUGINS : STREAMING_REMARK_PLUGINS}
         rehypePlugins={settled ? CACHED_REHYPE_PLUGINS : streamingRehype}
       >
         {text}

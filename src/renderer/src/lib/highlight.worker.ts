@@ -1,12 +1,14 @@
-import { bundledLanguages, createHighlighter, type Highlighter } from "shiki";
+import { bundledLanguages, createHighlighter, hastToHtml, type Highlighter } from "shiki";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { TRANSCRIPT_CODE_THEME_NAME, transcriptCodeTheme } from "./transcriptCodeTheme";
+import { createGrownHighlight } from "./grownHighlight";
 import { createLanguageLoader } from "./highlightLanguages";
 
 /**
  * Shiki off the main thread (ported from temp-code): the renderer posts
  * { id, code, lang } and gets { id, html } back. Unknown languages fall
- * back to plain text. One neutral theme whose colours are CSS variables
+ * back to plain text. A `key` names a fence that streams: it is answered
+ * { id, grown }, the lines past those it has (grownHighlight.ts). One neutral theme whose colours are CSS variables
  * (transcriptCodeTheme.ts), so the markup follows the app's theme by itself.
  */
 
@@ -20,10 +22,14 @@ function getHighlighter(): Promise<Highlighter> {
     themes: [transcriptCodeTheme],
     langs: [],
     engine: createJavaScriptRegexEngine({ forgiving: true }),
-  }).then((h) => (highlighter = h));
+  }).then((h) => {
+    grown = createGrownHighlight(h as never, hastToHtml, TRANSCRIPT_CODE_THEME_NAME);
+    return (highlighter = h);
+  });
   return highlighterP;
 }
 let highlighter: Highlighter | null = null;
+let grown: ReturnType<typeof createGrownHighlight> | null = null;
 
 /** Each grammar's chunk loads the first time a block asks for it (highlightLanguages.ts). */
 const languageFor = createLanguageLoader(
@@ -34,11 +40,15 @@ const languageFor = createLanguageLoader(
   bundledLanguages,
 );
 
-self.onmessage = async (e: MessageEvent<{ id: number; code: string; lang: string }>) => {
-  const { id, code, lang } = e.data;
+self.onmessage = async (e: MessageEvent<{ id: number; code: string; lang: string; key?: string }>) => {
+  const { id, code, lang, key } = e.data;
   try {
     const h = await getHighlighter();
     const language = await languageFor(lang);
+    if (key !== undefined) {
+      self.postMessage({ id, grown: grown!(key, code, language) });
+      return;
+    }
     const html = h.codeToHtml(code, {
       lang: language,
       theme: TRANSCRIPT_CODE_THEME_NAME,
