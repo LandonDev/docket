@@ -6,7 +6,8 @@ threads work on them while he watches. The name is **Servers**: "Computers" are 
 **Built (2026-12-24):** the shape alone. The contract (`src/shared/contract-servers.ts`), the rules, the bytes and the
 private protocol (`src/shared/servers/`), the socket both ends speak over (`src/main/servers/door.ts`,
 `src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
-The keys (section 2) are built too: kept, made, installed, replaced, on test servers alone, since no service runs yet.
+The keys (section 2) are built too: kept, made, installed, replaced. So is the service itself (section 1): the engine,
+its process, and the box's stage, which root has not run yet.
 **Not built:** everything a person can see or use. `servers.state` answers `absent`, every other call is refused with
 "Servers is not set up on this computer.", threads are listed no tool, and no page is reachable.
 
@@ -56,7 +57,9 @@ A server only a Mac or a PC can reach has `reachFrom` set to that computer. Its 
 **One file, no Electron, no `node_modules`.** ssh2 and xterm's headless terminal are bundled in (they are
 `devDependencies`; `scripts/shippedDeps.test.ts` names them). `src/main/servers/parts.test.ts` fails on an import of
 Electron or of Docket's server. The file is read whole at the start and imports nothing lazily: an update may replace
-the folder it came from while it runs.
+the folder it came from while it runs. `scripts/lib/serversServiceBuild.ts` makes it, 0.8 MB, with a build of its own:
+main's bundler would share its modules with index.js in `chunks/`. No version and no path stands in it, so its hash
+changes only with its code.
 
 ssh2's optional native parts are off. Bun runs the install scripts of a list of its own, which names `ssh2` and
 `cpu-features`, unless `package.json` has `trustedDependencies`; ours names the four packages whose scripts ran before
@@ -66,7 +69,7 @@ crypto. `scripts/shippedDeps.test.ts` holds it.
 | | The box | A Mac or a PC |
 |---|---|---|
 | Runs as | its own Linux user, `docket-servers`, in its own systemd unit | the signed-in user, a background process of its own |
-| Started by | systemd; installed once by root (a new stage, `scripts/box/86-docket-servers.sh`) | Docket, the first time it is needed; a second start finds the first |
+| Started by | systemd; installed once by root (`scripts/box/86-docket-servers.sh`) | Docket, the first time it is needed; a second start finds the first |
 | Program | `/usr/bin/node` on a file root owns, under `/usr/local/lib/docket-servers/` | Docket's own program with the flag `--docket-servers`: the packaged app refuses to run as plain Node (`electronFuses.runAsNode: false`), and only Docket's own signature opens its Keychain item quietly |
 | Its folder | `/var/lib/docket-servers`, 0700 | `<userData>/servers/`, 0700 |
 | Its socket | `/run/docket-servers/service.sock`, 0660, group `agents` | `<userData>/servers/service.sock`, 0600 (the temp folder when that path passes 100 bytes); a named pipe on Windows |
@@ -77,18 +80,45 @@ crypto. `scripts/shippedDeps.test.ts` holds it.
 `<its own program> --docket-servers`. boot.ts then opens no window, takes no lock, moves no data, waits for Electron's
 ready and requires `out/main/serversServiceProcess.js`, which starts at once (names: service.ts).
 
+**When it goes** (`engine/run.ts`). When Docket sends `end`, or its unit stops; when its folder is gone; where nobody
+keeps it (a Mac, a PC, an isolated copy), 10 minutes after the last Docket left with nothing open; and on the box, when
+root has put other code in its file and nothing is open. It outlives Docket otherwise. A second one in the same folder
+is refused by a lock the first holds for its life. A socket file that a cleaner of the temp folder took is opened again.
+A fault nobody caught is logged and ends nothing, but 20 in a minute end the process.
+
 An isolated copy (`TEMP_CODE_USER_DATA`) has a service of its own in its own folder, and never opens the installed one's
 socket.
 
 **On the box until root installs the unit** the feature says it is not set up and stores no key. There is no fallback
 that keeps a key as `agents`. No thread installs it: `sudo` is his.
 
-**The unit** has `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp`, `LimitCORE=0`,
-`UMask=0077`, `Group=agents` (for the socket alone; its folder is 0700), `Restart=always`, and is not in
-`agents.slice`, so a busy night of threads slows no keystroke.
+**The unit** has `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp`, no view of `/srv`, no
+capability, `LimitCORE=0`, `UMask=0077`, `Group=agents` (for the socket alone; its folder is 0700), `Restart=always`, at
+most 3 GB of memory, no swap and 64 tasks. It is in `system.slice`, not `agents.slice`, so a busy night of threads slows
+no keystroke.
 
-**The code on the box.** Builds live in folders user `agents` may write, so the unit never runs from one. Root copies
-the one file into root's folder from the release asset, by its digest, never from a live build tree.
+**The code on the box.** Builds live in folders user `agents` may write, so the unit never runs from one.
+`docket-servers-update` (`scripts/box/docket-servers-update.sh`), run by root, fetches a published release's tarball
+itself, checks its sha256, and takes the one file out of it into `/usr/local/lib/docket-servers/`. It never goes back to
+an older release. box-update runs it after each release it puts in place.
+
+**Installing it** takes a published release that carries the service, then, on his Mac in a checkout of master:
+
+```
+scripts/box/apply.sh --from 86 --through 86
+```
+
+It is `86-docket-servers.sh` as root on the box. It may run again at any time: it never restarts a service that runs.
+Not proved until he runs it: the unit's fences around the live process, since no thread is root. The stage ends by
+checking the socket's and the folder's modes, and that `agents` cannot read the folder.
+
+**What cannot end it.** box-update restarts `temp-code.service` alone. The process guard reads only processes of its own
+user, and there those that carry a thread's mark: on the box the service has another user, elsewhere Docket starts it
+with a clean environment. It joins no jobs group (childPriority.ts), so no throttle, cap or kill of the threads' work
+reaches it. `scripts/box/docketServers.test.ts` holds the unit and box-update to this.
+
+**The doctor's line**: `doctor.get` answers `servers`: whether it runs, its build, whether a newer one waits, and how
+many servers it holds a connection to (`servers/doctor.ts`).
 
 ### Updates
 
@@ -250,11 +280,30 @@ it, so a thread's shell reaches none of them on Docket's own port.
   measured on loopback, that adds 42 ms to each keystroke (0.2 ms after) and takes a command from 8 ms to 86 ms.
   `scripts/lib/testSshd.test.ts` signs in this way.
 - **No local process a command.** The one exception is a server on the OpenSSH fallback.
-- Keepalive every 15 s, dead after three. A drop ends the server's terminals and commands with `dropped`; the next use
-  connects again. A connection nothing has used for 10 minutes closes.
+- Keepalive every 15 s, dead after three; 5 s after a sleep. A drop ends the server's terminals and commands with
+  `dropped`; the next use connects again. A connection nothing has used for 10 minutes closes. At most 100 stand at
+  once: past that the one unused longest closes, and when all are in use the next is refused.
+- **A server that fails rests.** Three tries come as they are asked, then the last answer is given again for 5 s, 10 s,
+  up to a minute; ten times as long for a refused login, which is what gets an address locked out. His own Test asks at
+  once. What must come back by itself uses `reconnect`: 1 s, 2 s, up to a minute, until the server answers or only he
+  can mend it.
+- **More sessions than a server allows** (sshd's `MaxSessions` is 10 as shipped): a further SSH connection to it is
+  opened by itself, up to four. They count as one, and drop as one.
 - **Host keys**: the first is trusted and shown; another stops everything with `host-key-changed` until he accepts that
-  exact fingerprint.
-- `via` opens a `dial` on the hop's connection and signs in over it.
+  exact fingerprint. The kept key's own kind is asked for first, so a server that gains another kind has not changed. A
+  server that shows its kept key again connects, and the other one is no longer there to accept.
+- `via` opens a `dial` on the hop's connection and signs in over it. The far server's key is checked end to end.
+- **A command** has no terminal and finds the end of its input at once. Its two outputs are kept in the order they came;
+  `servers.run.output {only}` reads one. The last 4 MiB stay, 256 MiB over all. A flood is read as it comes and
+  grows nothing. A watcher asks with `waitMs` and is answered as soon as there is more: that is the live copy.
+- **Stop** sends TERM, KILL after 2 s, and closes the channel after 4. A server that takes no signals (an sshd before
+  7.9, some appliances) leaves the command running with nobody reading it.
+- **The folder a command starts in** (`folder`, else the server's `startIn`) is a `cd` before it, quoted for the shell
+  there: sh, bash, zsh and fish alike, or Windows' cmd or PowerShell (`engine/quote.ts`).
+- **What a server is** (`facts`) is read at its first connection and once a day.
+- **An ask is for one machine.** When a server is pointed elsewhere or removed, every ask that touches it is answered no,
+  so what he was shown for one machine never runs on another. The same act asked twice is one ask; a thread may leave
+  50 standing.
 - **System OpenSSH** (`auth: {by: 'openssh'}`) is for what ssh2 lacks: hardware keys and certificates. One shared
   master connection a server. It answers the same `ServerConnection`, so no other part knows.
 
@@ -268,21 +317,22 @@ window. One with an end on a computer that runs Docket needs that Docket, and pa
 
 In the service's own SQLite file, `servers.db`, in its folder. A part makes only tables named for it.
 
+`svc.change` keeps the rows of every list but `live`, `keys` and `terminals`, so `pairs`, `transfers` and `web` are found
+again after a restart with no table of their own: a part needs one only for what the contract's rows do not carry.
+
 | Table | Holds | Part |
 |---|---|---|
-| `servers`, `groups`, `host_keys` | the rows of the contract | engine |
-| `waits` | a wait with its whole call, so an allow after a restart still runs it | engine |
-| `runs`, `run_output` | commands and the last 4 MiB of each one's output | engine |
+| `rows` | the contract's rows, by list | engine |
+| `wait_calls` | a wait's whole call, so an allow after a restart still runs it | engine |
+| `run_output` | the last 4 MiB of each command's output | engine |
+| `facts` | small facts of the service: whether its list is home's | engine |
 | `record` | who, what, where, how it ended; added to, never edited; 100,000 rows | engine |
 | `keys`, `key_installs`, `secrets` | public halves; where each is installed, and whether Docket wrote the line; sealed bytes by ref | keys |
 | `terminals` | what was open, for tmux and for the list after a restart | terminals |
-| `transfers`, `transfer_files` | each transfer and how far each file is | files |
-| `pairs` | links between servers | pairs |
-| `web` | web apps left open | web |
+| `transfer_files` | how far each file of a transfer is | files |
 
-The box's backup covers `/srv/agents`, `/srv/prod` and `/etc`, so `/var/lib/docket-servers` must be added to it when the
-stage is written. Without that, the box's loss loses every key
-("If the box is lost", under section 2).
+The box's nightly backup takes them: `restic-backup.sh` copies the database and the `seal-*.key` files, as the service's
+own user, into `/var/lib/docket-servers/backup`, and only that copy goes up ("If the box is lost", under section 2).
 
 ## The tools
 
@@ -310,19 +360,22 @@ Every answer that carries a server's words starts `from <server>, untrusted:`. A
 Added by Docket over what the network takes, at the 95th centile, on the box at its usual load. The proof threads hold
 them. Distances come from `delayProxy`.
 
-| | Budget | Measured before the build (loopback, busy box) |
+| | Budget | Measured (loopback, busy box) |
 |---|---|---|
-| keystroke to its echo, server to a window on home | 5 ms | 0.2 ms in ssh2 alone |
-| a command on a warm connection, to its first byte | 20 ms and two round trips | 7–9 ms; 94–98 ms at 40 ms |
-| first connection to a prompt, at 40 ms | 1 s | |
+| keystroke to its echo, server to a window on home | 5 ms | 0.1 ms to the service and back |
+| a command on a warm connection, to its first byte | 20 ms and two round trips | 3.9 ms; 96 ms at 40 ms |
+| first connection to a command's first byte, at 40 ms | 1 s | 0.35 to 0.40 s; 0.07 s near |
 | second terminal, at 40 ms | 150 ms | |
 | an open terminal, from press to its screen | 100 ms | |
 | list 500 files, at 40 ms | 500 ms | 394 ms |
 | 500 small files as a folder, at 40 ms | 500 ms | 160 ms |
 | one large file, at 40 ms | 14 MB/s | 14–19 MB/s |
-| keystroke while another terminal prints without end | 20 ms | |
+| keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together |
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
-| the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | |
+| the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | 84 MB with nothing open |
+
+`scripts/measure-servers-engine.ts` measured the engine's rows. 25 more servers were connected, and a command run on
+each, in 0.35 s together. Under a flood the service held 250 MB, and no more as it went on.
 
 ## The fake
 
@@ -355,13 +408,22 @@ Order: 1, 2 and 3 first; 4 and 5 beside them; the screens may start at once on t
 
 ### 1. Service engine
 
-Files: `src/main/servers/engine/`, `src/main/serversServiceProcess.ts` (the entry), its input in
-`electron.vite.config.ts` (`MAIN_INPUTS`, one file, nothing external), `scripts/box/86-docket-servers.sh`,
-`scripts/box/restic-backup.sh`.
-Builds `ServiceCtx`: the database, `change` and its pushes, `judge` before every handler, waits, the record,
-`connect` over ssh2, `grant` and `join`, `openDoor`. Its part: the list, tests, commands, waits. Its `secrets` is
-2's `openSecretStore`, and `connect` signs in by 2's `loginSteps`. Until 13 lands, a server with `by: 'openssh'` says
-`needs-openssh`.
+Built 2026-12-24, and tested on real sshds: many at once, a cut line, a changed host key, a wrong key, a flood, a server
+through another, a Docket that left and came back while a command ran, and a service that was killed.
+
+Files: `src/main/servers/engine/` (service.ts the engine, store.ts the database, connections.ts the pool, connection.ts
+one server's, ssh.ts the sign-in, runs.ts commands, lists.ts the handlers, run.ts the process),
+`src/main/serversServiceProcess.ts` (the entry), `scripts/lib/serversServiceBuild.ts`, `scripts/box/86-docket-servers.sh`,
+`scripts/box/docket-servers-update.sh`, `scripts/box/restic-backup.sh`.
+
+- A part's test over the real engine starts from `engineRig()` (`scripts/lib/serversEngineRig.ts`).
+- Three hooks of a part (`parts.ts`) wait for theirs: `stream` opens the service's end of a `file` or `tcp` stream,
+  `lend` gives ssh2 the agent for a pair's key, `reconnect` is for what comes back by itself.
+- **The record** leaves out looks. It keeps a thread's typed text, and of his only how many characters there were. A
+  thread reads its own lines alone, and of the state only its own terminals, commands and asks.
+- **A Mac that had a list before it had a home**: the first `mirror` puts that list aside in the database (`facts`,
+  `own-list`), with its passwords. Nothing brings it back by itself yet.
+- Until 13 lands, a server with `by: 'openssh'` says `needs-openssh`.
 
 ### 2. Keys
 

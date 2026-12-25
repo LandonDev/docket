@@ -280,6 +280,11 @@ fi
 as_agents touch "$candidate/.box-committed"
 rm "$pending"; flipped=0
 echo "COMMIT PASS: $(expected "$candidate") sha=$sha"
+# The Servers service runs on: it is a unit of its own (stage 86) and this restarted temp-code.service alone. A release
+# may carry newer code for it, which root fetches again itself; the service takes it once nothing is open.
+if [[ $source_kind == asset && -x /usr/local/sbin/docket-servers-update ]]; then
+  /usr/local/sbin/docket-servers-update "$built_version" || echo 'WARN: the Servers service keeps the code it has' >&2
+fi
 # Keep the two newest successful builds plus current and previous. Failed
 # candidates never count toward retention and cannot evict a known good build.
 kept=0

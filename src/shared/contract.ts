@@ -1967,6 +1967,8 @@ export type DoctorGetResult = Record<z.infer<typeof providerEnum>, DoctorReport>
   folderReader?: { mode: 'one read' | 'row by row' | 'not started'; words: string; why?: string }
   /** scripts/app-mcp-bridge.mjs (apptools.ts `appBridgeDoctor`): without it no Codex, Muse or Antigravity thread reaches the app tools. */
   appBridge?: DoctorReport
+  /** The Servers service (docs/agents/servers.md): whether it runs, its build and which code that is, and how many servers it holds a connection to. */
+  servers?: { state: import('./contract-servers').ServersServiceState['state']; build: string | null; updateWaits: boolean; since: number | null; connections: number; words: string }
   /** The box's operator door (localCaller.ts `operatorState`): while open, every local socket presses as the owner; it closes itself 15 minutes after root made its file. */
   operatorDoor?: { state: 'open' | 'expired' | 'shut'; file: string; until?: string; since?: string }
   /** The move to Docket's names at this launch (src/main/dataMove.ts): the folder and database it runs on, what it changed, and what stays on the old names and why. */

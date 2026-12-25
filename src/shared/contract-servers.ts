@@ -473,8 +473,8 @@ export const ServersRequestSchemas = [
   // commands
   /** → ServerRun, at once: running, or waiting on his press */
   request('servers.run', z.object({ serverId: id, command: z.string().min(1).max(100_000), folder: ServerPathSchema.optional(), sessionId: sessionId.optional(), timeoutMs: z.number().int().min(1000).max(86_400_000).optional() })),
-  /** → RunOutput: from `after`; `waitMs` holds the answer until there is more or it ended */
-  request('servers.run.output', z.object({ runId: id, after: count.optional(), waitMs: z.number().int().min(0).max(30_000).optional() })),
+  /** → RunOutput: from `after`; `waitMs` holds the answer until there is more or it ended. `only`: one of its two outputs, on the same count of bytes */
+  request('servers.run.output', z.object({ runId: id, after: count.optional(), waitMs: z.number().int().min(0).max(30_000).optional(), only: z.enum(['out', 'err']).optional() })),
   /** → ServerRun */
   request('servers.run.stop', z.object({ runId: id })),
   /** → null: his answer to an agent's act that waits. His press; Away answers none */

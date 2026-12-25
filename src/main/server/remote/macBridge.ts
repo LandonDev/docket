@@ -1283,7 +1283,7 @@ export class MacBridge {
     }
   ): Promise<unknown> {
     // Other offers route before the bridge. Refuse them here if their handler is absent.
-    if (method === 'work.standIn.read' || method === 'work.home.holds' || isCrossHostPeerMethod(method) || isHostDevicesPeerMethod(method) || isPublishPeerMethod(method) || isRelayPeerMethod(method) || isVideoPeerMethod(method) || isAddonSignInPeerMethod(method) || isMovePeerMethod(method) || method === 'browser.call')
+    if (method === 'work.standIn.read' || method === 'work.home.holds' || isCrossHostPeerMethod(method) || isHostDevicesPeerMethod(method) || isPublishPeerMethod(method) || isRelayPeerMethod(method) || isVideoPeerMethod(method) || isAddonSignInPeerMethod(method) || isMovePeerMethod(method) || method === 'browser.call' || method === 'servers.far')
       throw new Error(`${method} is not a Mac bridge call`)
     const params = wire as MacCallParams & { forwarded?: unknown }
     let env = this.deps.environments().find((e) => e.id === ctx.from)

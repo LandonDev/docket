@@ -1,4 +1,5 @@
 import type { ServicePart } from '../parts'
+import { listHandlers } from './lists'
 
 /** The service engine's: the list, the connections, commands, waits and the record (docs/agents/servers.md "1. Service engine"). */
 export const enginePart: ServicePart = {
@@ -19,5 +20,5 @@ export const enginePart: ServicePart = {
     'servers.waits.decide',
     'servers.record'
   ],
-  handlers: {}
+  handlers: listHandlers
 }

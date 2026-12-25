@@ -227,6 +227,7 @@ import { VideoRpc, handleVideo } from './video/rpc'
 import { VideoWatchersRpc, handleVideoWatchers } from './video/watchers'
 import type { KeyKind, PublishViewer } from '@shared/video/watchRule'
 import { VideoSockets, refuseVideoUpgrade } from './video/sockets'
+import { serversDoctor } from './servers/doctor'
 import { ServersHost, handleServers } from './servers/host'
 import { ServerStreams } from './servers/streams'
 import { bridgeServerTools, callServerTool } from './servers/tools'
@@ -7081,6 +7082,7 @@ export async function startServer(
                 ...(folderReaderNow() ? { folderReader: folderReaderNow()! } : {}),
                 appBridge: appBridgeDoctor(),
                 operatorDoor: doctorDoor(doorNow()),
+                servers: serversDoctor(serversHost.state()),
                 ...doctorDataMove(),
                 ...doctorStartFresh(),
                 // What it holds for its peers is for a key that manages this host; a given computer reads only its own machine.

@@ -1,8 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { build as viteBuild } from 'vite'
+import { SERVICE_FILE } from '@shared/servers/service'
+import { serversService } from '../../scripts/lib/serversServiceBuild'
 import config, { HOSTED_BASE, HOSTED_PAGES, MAIN_INPUTS, hostedBuildConfig, hostedPages } from '../../electron.vite.config'
 
 /**
@@ -22,6 +24,16 @@ describe('the Work service entry', () => {
     const main = (config as { main: { build: { rollupOptions: { input: unknown } } } }).main
     expect(main.build.rollupOptions.input).toBe(MAIN_INPUTS)
   })
+  it('has the Servers service beside it as one file with nothing shared, made by a build of its own', async () => {
+    const dir = join(out, 'servers')
+    const entry = join(out, 'entry.js')
+    writeFileSync(entry, 'console.log(1)')
+    await viteBuild({ configFile: false, logLevel: 'warn', plugins: [serversService()], build: { ssr: true, outDir: dir, emptyOutDir: true, rollupOptions: { input: { index: entry }, output: { format: 'cjs', entryFileNames: '[name].js' } } } })
+    expect(readdirSync(dir).sort()).toEqual(['index.js', 'serversServiceProcess.js'])
+    expect(`main/${readdirSync(dir)[1]}`).toBe(SERVICE_FILE)
+    const { plugins } = (config as { main: { plugins: { name?: string }[] } }).main
+    expect(plugins.flat().map((p) => p?.name)).toContain('docket-servers-service')
+  }, 120_000)
   it('bundles into workService.js', async () => {
     // The entry alone, through the bundler the app's build uses, in the shape electron-vite gives the main bundle (CommonJS, `<entry>.js`).
     const dir = join(out, 'main')

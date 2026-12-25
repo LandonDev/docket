@@ -324,7 +324,10 @@ Read the file a task touches before changing that subject.
   `SERVERS_NOT_CARRIED`, `SERVERS_FAR`); src/shared/servers/: rules.ts (`judge`, `accessOf`, `needsHisPress`,
   `setupRefusal`, `afterMove`), wire.ts (`encodeFrame`, `newOutput`, `PieceReader`, `SERVER_STREAM_PATH`), service.ts
   (`SERVICE_PROTOCOL`, `agree`, `ServersService`), words.ts (`ServersError`, `serversErrorOf`), state.ts
-  (`applyServers`), fake.ts (`FakeServers`, `sampleServers`). The service: src/main/servers/ (door.ts `openDoor`,
+  (`applyServers`), fake.ts (`FakeServers`, `sampleServers`). The service: src/main/serversServiceProcess.ts (scripts/lib/serversServiceBuild.ts `bundleServersService`),
+  src/main/servers/engine/ (`ServersEngine`, `Connections`, `Runs`, `Store`, `runService`), tests over `engineRig`
+  (scripts/lib/serversEngineRig.ts), the doctor's line `serversDoctor`, the box's stage scripts/box/86-docket-servers.sh and
+  `docket-servers-update`; src/main/servers/ (door.ts `openDoor`,
   parts.ts `PARTS`, `ServiceCtx`, `ServerConnection`; keys/: `openSecretStore`, `boxProtection`,
   `safeStorageProtection`, `loginSteps`, `trySignIn`, `addKey`, `dropKey`). The host: src/main/server/servers/ (host.ts `handleServers`,
   client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `serverTools`; the bridge's `TEMP_CODE_SERVERS`).

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Duplex } from 'node:stream'
 import type { ServerActor, ServersAnswer, ServersMethod, ServersParams, ServersState } from '@shared/contract-servers'
-import type { ServerStream, ServicePush, StreamGrant } from '@shared/servers/service'
+import type { ServerStream, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import type { StreamKind } from '@shared/servers/wire'
 import { ServersError } from '@shared/servers/words'
 import { enginePart } from './engine/part'
@@ -25,6 +25,8 @@ export interface PartCall {
   by: ServerActor
   /** aborts when the caller gave up or the service ends */
   signal: AbortSignal
+  /** the ask he allowed, for an act that waited; the engine's own rows go on from it */
+  waitId?: string
 }
 export type PartHandlers = { [M in ServersMethod]?: (params: ServersParams<M>, call: PartCall, svc: ServiceCtx) => ServersAnswer<M> | Promise<ServersAnswer<M>> }
 
@@ -35,6 +37,10 @@ export interface ServicePart {
   handlers: PartHandlers
   /** Makes its tables and starts what it keeps running (transfers left from before a restart). Returns its stop. */
   start?(svc: ServiceCtx): (() => void | Promise<void>) | void
+  /** The service's end of a stream the host asks for (a file of its computer, a web app's connection); null when the ask is not this part's. */
+  stream?(ask: ServiceStreamAsk, svc: ServiceCtx): ((stream: string) => ServerStream) | null
+  /** Answers for keys to a server's sessions opened with `lend` (ssh2's agent); null when nothing is lent there. Asked at each sign-in. */
+  lend?(serverId: string, svc: ServiceCtx): import('ssh2').BaseAgent | null
 }
 
 /** What the engine gives the parts. A test makes one of its own over `scripts/lib/testSshd.ts`. */
@@ -55,12 +61,15 @@ export interface ServiceCtx {
   secrets: SecretStore
   /** the server's one connection, made when there is none; throws a `ServersError`. It stays the engine's: nobody closes it */
   connect(serverId: string, signal?: AbortSignal): Promise<ServerConnection>
+  /** the same, tried again and again with longer waits until the server answers: for what comes back by itself (a shell in tmux, a transfer). Rejects when only he can mend it. The engine always gives it; a test's stand-in may not */
+  reconnect?(serverId: string, signal: AbortSignal): Promise<ServerConnection>
   /** a one-use ticket for a stream; `open` runs when its socket joins, and gives back the end this service holds */
   grant(kind: StreamKind, open: (stream: string) => ServerStream): StreamGrant
 }
 
 /** Sealed on disk, open only here. `ref` is `server:<id>` for a password, `key:<id>` for a private key, `passphrase:<id>` for one he let it keep. */
 export interface SecretStore {
+  /** a copy, the caller's to zero */
   get(ref: string): Buffer | null
   /** `keep: false`: held in memory alone, until it is used or the service ends */
   set(ref: string, value: Buffer, keep: boolean): void

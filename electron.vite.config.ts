@@ -13,6 +13,7 @@ import { buildAppshotHelper } from './scripts/lib/appshotBuild'
 import { buildHead, bundleMapText, moduleName, onlyParts, partSources, partsAsked, writeCodeBase } from './scripts/lib/buildParts'
 import { asciiOutput } from './scripts/lib/asciiOutput'
 import { badJsxTags } from './scripts/lib/badJsxTags'
+import { serversService } from './scripts/lib/serversServiceBuild'
 
 /** Measurement builds (scripts/measure-react-compiler.ts): the profiling
  *  reconciler makes <Profiler> report in production mode and keeps the dev
@@ -220,7 +221,7 @@ export function hostedPages(outDir?: string): Plugin {
 /** A build of some parts alone (TEMP_CODE_BUILD_PARTS, scripts/build-changed.ts) leaves the others out of the config. */
 export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['aliax-core', '@muse-code/sdk', 'work-kit'] }), appshotHelper(), tcComputer(), codeBaseStamp(), asciiOutput(), partSources('main')],
+    plugins: [externalizeDepsPlugin({ exclude: ['aliax-core', '@muse-code/sdk', 'work-kit'] }), appshotHelper(), tcComputer(), codeBaseStamp(), serversService(), asciiOutput(), partSources('main')],
     resolve: {
       alias: {
         '@shared': resolve('src/shared')
@@ -245,6 +246,8 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig(onlyParts({
     // sheetWorker.js is the sheet worker's utility process (work/sheets/spawnWorker.ts
     // forks it, found beside the main bundle at run time): an opened workbook is
     // read, patched and recalculated there, and IronCalc's native code loads only there.
+    // serversServiceProcess.js, the Servers service, is no input here: it is one file with nothing beside it, made by
+    // the serversService plugin (scripts/lib/serversServiceBuild.ts).
     // memoryWalkWorker.js is memory sync's worker thread (remote/memoryWalk.ts starts it): the walk of
     // the host's memory files, their reads and digests run there, never on main's loop.
     esbuild: MAIN_ESBUILD,

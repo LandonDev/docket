@@ -1,0 +1,315 @@
+import { statSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { SERVERS_ANSWERS, type Server } from '@shared/contract-servers'
+import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
+import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
+import { FREE_TRIES, restAfter, retryAfter } from './connections'
+
+const open: { stop(): Promise<unknown> }[] = []
+const keep = <T extends { stop(): Promise<unknown> }>(thing: T): T => (open.push(thing), thing)
+let oldAgent: string | undefined
+beforeEach(() => {
+  oldAgent = process.env.SSH_AUTH_SOCK
+  delete process.env.SSH_AUTH_SOCK
+})
+afterEach(async () => {
+  for (const thing of open.splice(0).reverse()) await thing.stop()
+  if (oldAgent !== undefined) process.env.SSH_AUTH_SOCK = oldAgent
+})
+const rig = (o: Parameters<typeof engineRig>[0] = {}): EngineRig => keep(engineRig(o))
+const sshd = async (o: Parameters<typeof startTestSshd>[0] = {}): Promise<TestSshd> => keep(await startTestSshd(o))
+/** Runs a command to its end. */
+const run = async (r: EngineRig, serverId: string, command: string, more: { folder?: string; timeoutMs?: number } = {}) => {
+  const { id } = await r.call('servers.run', { serverId, command, ...more })
+  const row = await until(() => r.state().runs.find((x) => x.id === id && x.endedAt !== null))
+  const read = async (only?: 'out' | 'err') => (await r.call('servers.run.output', { runId: id, ...(only ? { only } : {}) })).text
+  return { row, out: await read('out'), err: await read('err'), both: await read() }
+}
+const live = (r: EngineRig, id: string) => r.state().live.find((l) => l.serverId === id)
+
+describe('the list', () => {
+  it("is kept in the service's own folder, closed to others, and found again whole", async () => {
+    const r = rig()
+    const group = await r.call('servers.group.save', { name: 'Production' })
+    const a = await r.call('servers.save', { patch: { host: '10.0.0.1', user: 'root', groupId: group.id } })
+    const b = await r.call('servers.save', { patch: { name: 'db', host: '10.0.0.2', user: 'root', via: a.id } })
+    expect(SERVERS_ANSWERS['servers.save'].parse(b)).toMatchObject({ name: 'db', access: null, position: 1, port: 22 })
+    if (process.platform !== 'win32') expect(statSync(r.dir).mode & 0o777).toBe(0o700)
+    const before = r.state()
+    await r.restart()
+    expect({ servers: r.state().servers, groups: r.state().groups }).toEqual({ servers: before.servers, groups: before.groups })
+    await r.call('servers.remove', { id: a.id })
+    expect(r.state().servers).toMatchObject([{ name: 'db', via: null }])
+  })
+
+  it('takes one service a folder', async () => {
+    const r = rig()
+    expect(() => engineRig({ dir: r.dir })).toThrow(/already runs/)
+  })
+
+  it('refuses a way round in a ring and rows that are not there', async () => {
+    const r = rig()
+    const a = await r.call('servers.save', { patch: { host: 'a', user: 'root' } })
+    const b = await r.call('servers.save', { patch: { host: 'b', user: 'root', via: a.id } })
+    await expect(r.call('servers.save', { id: a.id, patch: { via: b.id } })).rejects.toThrow(/through itself/)
+    await expect(r.call('servers.save', { id: a.id, patch: { via: a.id } })).rejects.toThrow(/through itself/)
+    await expect(r.call('servers.save', { id: a.id, patch: { groupId: 'gone' } })).rejects.toThrow(/^servers\/not-found/)
+    await expect(r.call('servers.save', { patch: { host: 'x', user: 'root', auth: { by: 'key', keyId: 'gone' } } })).rejects.toThrow(/^servers\/not-found/)
+  })
+
+  it('drops what was kept for one machine when it points to another, and every ask made of it', async () => {
+    const r = rig()
+    const a = await r.call('servers.save', { patch: { name: 'web', host: '10.0.0.1', user: 'root' } })
+    await r.call('servers.secret.set', { of: { at: 'server', id: a.id }, secret: 'hunter2', keep: true })
+    await r.call('servers.access.set', { of: { at: 'server', id: a.id }, access: 'free' })
+    await r.call('servers.access.set', { of: { at: 'server', id: a.id }, access: 'ask' })
+    const asked = await r.ask('servers.run', { serverId: a.id, command: 'rm -rf /data' }, thread('t1'))
+    if (!('waits' in asked)) throw new Error('it ran')
+    // a thread may point a server elsewhere: what he then allows must not land there
+    await r.ask('servers.save', { id: a.id, patch: { host: '10.0.0.9' } }, thread('t1'))
+    expect(r.state()).toMatchObject({ waits: [], servers: [{ hasPassword: false, access: 'ask' }], runs: [{ state: 'failed' }] })
+    expect(r.said.find((p) => p.push === 'settled')).toMatchObject({ allowed: false, error: expect.stringMatching(/another machine/) })
+    await expect(r.call('servers.waits.decide', { waitId: asked.waits.id, allow: true })).rejects.toThrow(/^servers\/not-found/)
+  })
+
+  it("takes home's rows and puts its own aside", async () => {
+    const r = rig()
+    const mine = await r.call('servers.save', { patch: { host: 'mine', user: 'root' } })
+    r.engine.mirror({ servers: [{ ...mine, id: 'home_1', name: 'from home', reachFrom: 'env_mac', hasPassword: true }], groups: [] })
+    expect(r.state().servers).toMatchObject([{ id: 'home_1', hasPassword: false }])
+    await r.call('servers.secret.set', { of: { at: 'server', id: 'home_1' }, secret: 'pw', keep: true })
+    r.engine.mirror({ servers: [{ ...mine, id: 'home_1', name: 'renamed', reachFrom: 'env_mac', hasPassword: false }], groups: [] })
+    expect(r.state().servers).toMatchObject([{ name: 'renamed', hasPassword: true }])
+    r.engine.mirror({ servers: [{ ...mine, id: 'home_1', host: 'elsewhere', reachFrom: 'env_mac', hasPassword: false }], groups: [] })
+    expect(r.state().servers).toMatchObject([{ host: 'elsewhere', hasPassword: false }])
+    await expect(r.call('servers.save', { id: 'home_1', patch: { name: 'x' } })).rejects.toThrow(/kept on another computer/)
+  })
+})
+
+describe('who may', () => {
+  it('has a thread wait on Ask, through a restart, and run once when he allows it', async () => {
+    const r = rig()
+    const s = await r.call('servers.save', { patch: { name: 'web', host: '127.0.0.1', port: 1, user: 'root' } })
+    const first = await r.ask('servers.run', { serverId: s.id, command: 'echo hi' }, thread('t1'))
+    const again = await r.ask('servers.run', { serverId: s.id, command: 'echo hi' }, thread('t1'))
+    expect(again).toEqual(first)
+    if (!('waits' in first)) throw new Error('it ran')
+    expect(r.state().runs).toMatchObject([{ state: 'waiting', waitId: first.waits.id, sessionId: 't1' }])
+    await r.restart()
+    expect(r.state()).toMatchObject({ waits: [{ id: first.waits.id }], runs: [{ state: 'waiting' }] })
+    await expect(r.ask('servers.waits.decide', { waitId: first.waits.id, allow: true }, thread('t1'))).rejects.toThrow(/^servers\/his-press/)
+    await r.call('servers.waits.decide', { waitId: first.waits.id, allow: false })
+    expect(r.state()).toMatchObject({ waits: [], runs: [{ state: 'refused' }] })
+    expect(r.said.filter((p) => p.push === 'settled')).toMatchObject([{ allowed: false, error: expect.stringMatching(/^servers\/refused/) }])
+  })
+
+  it('judges an ask again when he allows it', async () => {
+    const r = rig()
+    const s = await r.call('servers.save', { patch: { host: '127.0.0.1', port: 1, user: 'root' } })
+    const w = await r.ask('servers.run', { serverId: s.id, command: 'echo hi' }, thread('t1'))
+    await r.call('servers.access.set', { of: { at: 'server', id: s.id }, access: 'off' })
+    await r.call('servers.waits.decide', { waitId: ('waits' in w && w.waits.id) as string, allow: true })
+    expect(r.said.filter((p) => p.push === 'settled')).toMatchObject([{ allowed: true, error: expect.stringMatching(/^servers\/agents-off/) }])
+    expect(r.state().runs).toMatchObject([{ state: 'failed' }])
+  })
+
+  it("shows a thread its own runs and record, never his or another's", async () => {
+    const r = rig()
+    const s = await r.call('servers.save', { patch: { host: '127.0.0.1', port: 1, user: 'root' } })
+    await r.ask('servers.run', { serverId: s.id, command: 'one' }, thread('t1'))
+    await r.ask('servers.run', { serverId: s.id, command: 'two' }, thread('t2'))
+    const seen = await r.ask('servers.state', {}, thread('t1'))
+    expect('done' in seen && seen.done).toMatchObject({ runs: [{ command: 'one' }], waits: [{ exactly: 'one' }] })
+    const record = await r.ask('servers.record', {}, thread('t1'))
+    expect('done' in record && (record.done as { rows: unknown[] }).rows).toMatchObject([{ act: 'servers.run', what: 'one', outcome: 'asked' }])
+  })
+
+  it('writes down who did what, never a secret', async () => {
+    const r = rig()
+    const s = await r.call('servers.save', { patch: { name: 'web', host: '10.0.0.1', user: 'root' } })
+    await r.call('servers.secret.set', { of: { at: 'server', id: s.id }, secret: 'hunter2-hunter2', keep: true })
+    await expect(r.ask('servers.remove', { id: s.id }, thread('t1'))).rejects.toThrow()
+    const { rows, more } = await r.call('servers.record', { limit: 2 })
+    expect(more).toBe(true)
+    expect(rows).toMatchObject([{ act: 'servers.remove', outcome: 'refused', by: thread('t1') }, { act: 'servers.secret.set', what: 'password of web', outcome: 'ok', by: HIM }])
+    expect(JSON.stringify(await r.call('servers.record', {}))).not.toContain('hunter2')
+  })
+})
+
+describe.skipIf(!hasSshd)('commands on a real server', () => {
+  it('keep their two outputs apart, their exit code, their folder, and find no input', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const a = await r.add('web', s)
+    const got = await run(r, a.id, 'echo out; echo err >&2; cat; exit 3')
+    expect(got).toMatchObject({ out: 'out\n', err: 'err\n', row: { state: 'failed', exit: 3, bytes: 8, error: null } })
+    expect((await run(r, a.id, 'pwd', { folder: s.dir })).out).toBe(`${s.dir}\n`)
+    expect(await run(r, a.id, 'pwd; echo ran', { folder: "/no'such $(touch /tmp/x)\\" })).toMatchObject({ out: '', row: { state: 'failed', exit: 1 } })
+    expect((await run(r, a.id, "printf 'é🚀'")).out).toBe('é🚀')
+    expect(live(r, a.id)).toMatchObject({ state: 'ready', error: null })
+    expect(r.state().hostKeys).toMatchObject([{ trusted: { type: 'ssh-ed25519', fingerprint: s.hostFingerprint, by: 'first' }, changed: null }])
+    await until(() => r.state().servers[0].facts?.tar)
+    // one connection for all of it
+    expect((await r.call('servers.record', {})).rows.filter((x) => x.act === 'connect')).toHaveLength(1)
+  }, 60_000)
+
+  it('answer a watcher as they print, stop when told, and end at their time limit', async () => {
+    const [r, s] = [rig({ limits: { graceMs: 300 } }), await sshd()]
+    const a = await r.add('web', s)
+    const { id } = await r.call('servers.run', { serverId: a.id, command: 'echo one; sleep 0.4; echo two; sleep 60' })
+    const first = await r.call('servers.run.output', { runId: id, waitMs: 20_000 })
+    expect(first).toMatchObject({ text: 'one\n', next: 4, dropped: 0 })
+    expect(await r.call('servers.run.output', { runId: id, after: first.next, waitMs: 20_000 })).toMatchObject({ text: 'two\n', next: 8 })
+    await r.call('servers.run.stop', { runId: id })
+    // the command itself was told, not only its channel closed
+    expect(await until(() => r.state().runs.find((x) => x.id === id && x.endedAt))).toMatchObject({ state: 'stopped', signal: 'TERM', error: null })
+    expect((await run(r, a.id, 'echo began; sleep 60', { timeoutMs: 1000 })).row).toMatchObject({ state: 'failed', error: 'It was stopped after 1 second, its time limit.' })
+  }, 60_000)
+
+  it('keep the last of a flood, and slow no other command', async () => {
+    const [r, s] = [rig({ limits: { graceMs: 300 } }), await sshd()]
+    const a = await r.add('web', s)
+    await run(r, a.id, 'true')
+    const { id } = await r.call('servers.run', { serverId: a.id, command: 'yes' })
+    await until(() => (r.state().runs.find((x) => x.id === id)?.bytes ?? 0) > 16 * 1024 * 1024)
+    const at = performance.now()
+    expect((await run(r, a.id, 'echo hi')).out).toBe('hi\n')
+    expect(performance.now() - at).toBeLessThan(2_000)
+    await r.call('servers.run.stop', { runId: id })
+    const row = await until(() => r.state().runs.find((x) => x.id === id && x.endedAt))
+    const { dropped, text } = await r.call('servers.run.output', { runId: id })
+    expect(row.bytes - dropped).toBeGreaterThanOrEqual(4 * 1024 * 1024)
+    expect(row.bytes - dropped).toBeLessThan(4 * 1024 * 1024 + 65_537)
+    expect(text.slice(0, 20).replace(/[y\n]/g, '')).toBe('')
+  }, 60_000)
+
+  it('go on over a further connection when the server gives one no more sessions', async () => {
+    const [r, s] = [rig(), await sshd({ config: ['MaxSessions 3'] })]
+    const a = await r.add('web', s)
+    const all = await Promise.all(Array.from({ length: 8 }, (_, i) => run(r, a.id, `sleep 0.5; echo ${i}`)))
+    expect(all.map((x) => x.out)).toEqual(Array.from({ length: 8 }, (_, i) => `${i}\n`))
+  }, 60_000)
+
+  it('run for a thread once he allows it, and tell how it went', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const a = await r.add('web', s)
+    const w = await r.ask('servers.run', { serverId: a.id, command: 'echo allowed' }, thread('t1'))
+    if (!('waits' in w)) throw new Error('it ran')
+    await r.call('servers.waits.decide', { waitId: w.waits.id, allow: true })
+    const settled = await until(() => r.said.find((p) => p.push === 'settled'))
+    expect(settled).toMatchObject({ allowed: true, error: null, result: { state: 'done', exit: 0, waitId: w.waits.id } })
+    expect(r.state().runs).toHaveLength(1)
+  }, 60_000)
+})
+
+describe.skipIf(!hasSshd)('connections', () => {
+  it('to many servers stand at once', async () => {
+    const r = rig()
+    const all = await Promise.all(Array.from({ length: 12 }, () => sshd()))
+    const rows: Server[] = []
+    for (const [i, s] of all.entries()) rows.push(await r.add(`s${i}`, s))
+    const got = await Promise.all(rows.map((row, i) => run(r, row.id, `echo ${i}`)))
+    expect(got.map((g) => g.out)).toEqual(all.map((_, i) => `${i}\n`))
+    expect(r.engine.connected).toBe(12)
+  }, 90_000)
+
+  it('that drop end what they carried in plain words, and the next use makes another', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const line: DelayProxy = keep(await delayProxy(s.port, 5))
+    const a = await r.add('web', { ...s, port: line.port })
+    const { id } = await r.call('servers.run', { serverId: a.id, command: 'echo before; sleep 60' })
+    await r.call('servers.run.output', { runId: id, waitMs: 20_000 })
+    line.cut()
+    expect(await until(() => r.state().runs.find((x) => x.id === id && x.endedAt))).toMatchObject({ state: 'failed', exit: null, error: 'The connection to web dropped.' })
+    expect(live(r, a.id)).toMatchObject({ state: 'failed', error: { code: 'dropped' } })
+    expect((await run(r, a.id, 'echo no')).row).toMatchObject({ state: 'failed', error: expect.stringMatching(/Could not reach web/) })
+    line.heal()
+    expect((await run(r, a.id, 'echo back')).out).toBe('back\n')
+  }, 60_000)
+
+  it('stop at a changed identity until he accepts that very one', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const a = await r.add('web', s)
+    await r.call('servers.test', { id: a.id })
+    const before = s.hostFingerprint
+    const now = await s.newHostKey()
+    await until(() => live(r, a.id)?.state === 'failed')
+    expect(await r.call('servers.test', { id: a.id })).toMatchObject({ ok: false, error: { code: 'host-key-changed' }, hostKey: { trusted: { fingerprint: before }, changed: { fingerprint: now } } })
+    await expect(r.ask('servers.hostKey.accept', { serverId: a.id, fingerprint: now }, thread('t1'))).rejects.toThrow(/^servers\/his-press/)
+    await expect(r.call('servers.hostKey.accept', { serverId: a.id, fingerprint: before })).rejects.toThrow(/^servers\/changed-since/)
+    await r.call('servers.hostKey.accept', { serverId: a.id, fingerprint: now })
+    expect(await r.call('servers.test', { id: a.id })).toMatchObject({ ok: true, hostKey: { trusted: { fingerprint: now, by: 'owner' }, changed: null } })
+  }, 60_000)
+
+  it('refused for a wrong key say so, and rest before the server is asked again and again', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const a = await r.add('web', s)
+    s.setAllowed([])
+    for (let i = 0; i < FREE_TRIES + 3; i++) expect((await run(r, a.id, 'true')).row).toMatchObject({ state: 'failed', error: 'web did not accept this login.' })
+    expect((await r.call('servers.record', {})).rows.filter((x) => x.act === 'connect')).toHaveLength(FREE_TRIES)
+    s.allow(s.userPublicKey)
+    // his own test asks at once
+    expect(await r.call('servers.test', { id: a.id })).toMatchObject({ ok: true })
+  }, 60_000)
+
+  it('are asked for again at once when what was missing is there', async () => {
+    const [r, s] = [rig(), await sshd()]
+    const a = await r.add('web', s, { auth: { by: 'password' } })
+    for (let i = 0; i < FREE_TRIES + 2; i++) expect((await run(r, a.id, 'true')).row.state).toBe('failed')
+    await r.call('servers.save', { id: a.id, patch: { auth: { by: 'key', keyId: r.state().keys[0].id } } })
+    expect((await run(r, a.id, 'echo in')).out).toBe('in\n')
+    // a password typed after refusals is tried at once too: the server, not a rest, answers
+    s.setAllowed([])
+    await r.call('servers.disconnect', { id: a.id })
+    for (let i = 0; i < FREE_TRIES + 2; i++) await run(r, a.id, 'true')
+    s.allow(s.userPublicKey)
+    await r.call('servers.secret.set', { of: { at: 'server', id: a.id }, secret: 'pw', keep: false })
+    expect((await run(r, a.id, 'echo now')).out).toBe('now\n')
+  }, 60_000)
+
+  it('go through another server, and end with it', async () => {
+    const [r, hop, far] = [rig(), await sshd(), await sshd()]
+    const h = await r.add('hop', hop)
+    const f = await r.add('far', far, { via: h.id })
+    expect((await run(r, f.id, 'echo through')).out).toBe('through\n')
+    expect(r.engine.connected).toBe(2)
+    await r.call('servers.disconnect', { id: h.id })
+    await until(() => live(r, f.id)?.state === 'failed')
+    await r.call('servers.access.set', { of: { at: 'server', id: h.id }, access: 'off' })
+    await expect(r.ask('servers.run', { serverId: f.id, command: 'true' }, thread('t1'))).rejects.toThrow(/^servers\/agents-off/)
+  }, 60_000)
+
+  it('close when nothing used them for a while, and make room under the cap', async () => {
+    const [s, t] = [await sshd(), await sshd()]
+    const r = rig({ limits: { idleMs: 400 } })
+    const a = await r.add('a', s)
+    await run(r, a.id, 'true')
+    await until(() => r.engine.connected === 0)
+    expect(live(r, a.id)).toMatchObject({ state: 'idle' })
+    const one = rig({ limits: { openMost: 1 } })
+    const [x, y] = [await one.add('x', s), await one.add('y', t)]
+    // its facts are read, so nothing runs on it
+    await one.call('servers.test', { id: x.id })
+    expect((await run(one, y.id, 'echo y')).out).toBe('y\n')
+    expect(one.engine.connected).toBe(1)
+    const { id } = await one.call('servers.run', { serverId: y.id, command: 'sleep 30' })
+    expect((await run(one, x.id, 'true')).row.error).toMatch(/in use at once/)
+    await one.call('servers.run.stop', { runId: id })
+  }, 60_000)
+
+  it('ask a server that fails less and less often', () => {
+    expect([0, 1, 2, 3, 4, 5, 20].map((n) => restAfter(n))).toEqual([0, 0, 0, 5_000, 10_000, 20_000, 60_000])
+    expect(restAfter(3, 'wrong-login')).toBe(50_000)
+    expect([0, 1, 9].map((n) => retryAfter(n, 0.5))).toEqual([1000, 2000, 60_000])
+  })
+
+  it('say what ran when the service itself was ended', async () => {
+    const [r, s] = [rig({ limits: { graceMs: 200 } }), await sshd()]
+    const a = await r.add('web', s)
+    const { id } = await r.call('servers.run', { serverId: a.id, command: 'echo kept; sleep 60' })
+    await r.call('servers.run.output', { runId: id, waitMs: 20_000 })
+    await r.restart()
+    expect(r.state().runs).toMatchObject([{ id, state: 'stopped' }])
+    expect(await r.call('servers.run.output', { runId: id })).toMatchObject({ text: 'kept\n' })
+    expect((await run(r, a.id, 'echo again')).out).toBe('again\n')
+  }, 60_000)
+})

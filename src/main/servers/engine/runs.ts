@@ -1,0 +1,290 @@
+import { RUN_KEEP_BYTES, RUNS_KEPT, SERVERS_PIECE_BYTES, type RunOutput, type ServerRun, type ServersParams } from '@shared/contract-servers'
+import { asServersError, ServersError } from '@shared/servers/words'
+import type { PartCall, ServiceCtx } from '../parts'
+import type { Connections } from './connections'
+import { inFolder } from './quote'
+import type { Piece, Store } from './store'
+
+/**
+ * Commands (docs/agents/servers.md "The engine"): each on a channel of its own with no terminal, its two outputs kept
+ * apart in the order they came, the last `RUN_KEEP_BYTES` of it. One that floods is read at the speed it comes and
+ * grows nothing. Whoever watches asks `servers.run.output` with a wait, which answers as soon as there is more.
+ */
+
+/** A command asked to end gets this long before it is killed, and as long again before its channel is closed on it. */
+export const GRACE_MS = 2_000
+/** Rows are pushed whole to every window: a command that prints is told of this often. */
+const ROW_EVERY_MS = 500
+/** An answer waits this long for the rest of a burst. */
+const BURST_MS = 15
+const PIECE_MOST = 64 * 1024
+
+/** The last bytes of a command's output, in pieces of one stream each. */
+export class Output {
+  private pieces: { at: number; err: boolean; buf: Buffer; used: number }[] = []
+  /** where what is kept begins, and where the next byte goes */
+  start = 0
+  end = 0
+
+  constructor(private readonly keep = RUN_KEEP_BYTES) {}
+
+  add(err: boolean, data: Buffer): void {
+    for (let from = 0; from < data.length; ) {
+      let last = this.pieces[this.pieces.length - 1]
+      if (!last || last.err !== err || last.used === PIECE_MOST) this.pieces.push((last = { at: this.end, err, buf: Buffer.allocUnsafe(Math.min(PIECE_MOST, Math.max(512, data.length - from))), used: 0 }))
+      if (last.used === last.buf.length) {
+        const wider = Buffer.allocUnsafe(Math.min(PIECE_MOST, last.buf.length * 2))
+        last.buf.copy(wider, 0, 0, last.used)
+        last.buf = wider
+      }
+      const n = data.copy(last.buf, last.used, from)
+      last.used += n
+      this.end += n
+      from += n
+    }
+    while (this.pieces.length > 1 && this.end - this.start - this.pieces[0].used >= this.keep) this.start += this.pieces.shift()!.used
+  }
+
+  all(): Piece[] {
+    return this.pieces.map((p) => ({ at: p.at, err: p.err, bytes: p.buf.subarray(0, p.used) }))
+  }
+}
+
+/** How many bytes at the end begin a character the rest of which has not come. */
+function cutCharacter(bytes: Uint8Array): number {
+  for (let back = 1; back <= Math.min(3, bytes.length); back++) {
+    const b = bytes[bytes.length - back]
+    if ((b & 0xc0) === 0x80) continue
+    const needs = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1
+    return needs > back ? back : 0
+  }
+  return 0
+}
+
+/** One answer from `after`: whole characters, at most a piece, of both streams or of one. */
+export function readOutput(pieces: readonly Piece[], after: number, done: boolean, only?: 'out' | 'err'): { text: string; next: number; dropped: number } {
+  const first = pieces[0]?.at ?? 0
+  const last = pieces[pieces.length - 1]
+  const end = last ? last.at + last.bytes.length : 0
+  const from = Math.max(Math.min(after, end), first)
+  let next = Math.min(end, from + SERVERS_PIECE_BYTES)
+  const cut = (to: number): Uint8Array[] => pieces.flatMap((p) => (p.at + p.bytes.length <= from || p.at >= to || (only && p.err !== (only === 'err')) ? [] : [p.bytes.subarray(Math.max(0, from - p.at), to - p.at)]))
+  if (!done || next < end) next -= cutCharacter(Buffer.concat(cut(next).slice(-1)))
+  return { text: Buffer.concat(cut(next)).toString('utf8'), next: Math.max(next, from), dropped: Math.max(0, from - after) }
+}
+
+interface Going {
+  output: Output
+  stop: AbortController
+  /** why it was ended from here: he or the thread stopped it, or its time ran out */
+  cut: 'stopped' | 'late' | null
+  end?(): void
+  heard: Set<() => void>
+  over: Promise<void>
+  toldAt: number
+  tell: NodeJS.Timeout | null
+}
+
+const seconds = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? '' : 's'}` : `${Math.round(ms / 1000)} second${Math.round(ms / 1000) === 1 ? '' : 's'}`)
+
+export class Runs {
+  private readonly going = new Map<string, Going>()
+
+  constructor(
+    private readonly svc: ServiceCtx,
+    private readonly store: Store,
+    private readonly connections: Connections,
+    /** takes an ask of a command that was stopped before he answered off his list */
+    private readonly withdraw: (waitId: string, why: ServersError) => void,
+    private readonly graceMs = GRACE_MS
+  ) {}
+
+  get count(): number {
+    return this.going.size
+  }
+
+  /** What was running when the last service ended is no longer watched by anyone. */
+  recover(): void {
+    const runs = this.svc.state().runs
+    if (runs.some((r) => r.state === 'running'))
+      this.svc.change({ runs: runs.map((r) => (r.state === 'running' ? { ...r, state: 'failed' as const, error: 'Servers was restarted while this ran, so how it ended is not known.', endedAt: this.svc.now() } : r)) })
+  }
+
+  row(p: ServersParams<'servers.run'>, by: PartCall['by'], waitId: string | null): ServerRun {
+    const row: ServerRun = {
+      id: this.svc.id('run'),
+      serverId: p.serverId,
+      command: p.command,
+      folder: p.folder ?? null,
+      sessionId: by.who === 'agent' ? by.sessionId : (p.sessionId ?? null),
+      state: waitId ? 'waiting' : 'running',
+      waitId,
+      exit: null,
+      signal: null,
+      error: null,
+      bytes: 0,
+      by,
+      startedAt: this.svc.now(),
+      endedAt: null
+    }
+    const runs = [...this.svc.state().runs, row]
+    // the oldest ended ones go; one that runs or waits stays whatever its age
+    let spare = runs.length - RUNS_KEPT
+    const gone = new Set(runs.filter((r) => r.endedAt !== null && spare-- > 0).map((r) => r.id))
+    this.svc.change({ runs: runs.filter((r) => !gone.has(r.id)) })
+    this.store.dropOutput([...gone])
+    return row
+  }
+
+  /** Begins it and answers at once: the row says the rest. */
+  start(p: ServersParams<'servers.run'>, call: PartCall): ServerRun {
+    const waited = call.waitId ? this.svc.state().runs.find((r) => r.waitId === call.waitId) : undefined
+    const row = waited ? this.set(waited.id, { state: 'running', startedAt: this.svc.now() }) : this.row(p, call.by, null)
+    const going: Going = { output: new Output(), stop: new AbortController(), cut: null, heard: new Set(), over: Promise.resolve(), toldAt: 0, tell: null }
+    this.going.set(row.id, going)
+    going.over = this.carry(row, going, p.timeoutMs)
+    return row
+  }
+
+  /** Until it ended, or `ms` passed. */
+  async settled(runId: string, ms: number): Promise<ServerRun> {
+    const over = this.going.get(runId)?.over
+    if (over) await Promise.race([over, new Promise((r) => setTimeout(r, ms).unref())])
+    return this.get(runId)
+  }
+
+  async output(p: ServersParams<'servers.run.output'>, signal: AbortSignal): Promise<RunOutput> {
+    const run = this.get(p.runId)
+    const after = p.after ?? 0
+    const going = this.going.get(run.id)
+    if (going && p.waitMs && going.output.end <= after) await this.more(going, p.waitMs, signal)
+    // read again: it may have ended, and its output gone to the database, while this waited
+    const now = this.going.get(run.id)
+    const read = readOutput(now ? now.output.all() : this.store.output(run.id), after, !now, p.only)
+    return { ...read, run: this.get(run.id) }
+  }
+
+  stop(runId: string): ServerRun {
+    const run = this.get(runId)
+    if (run.state === 'waiting') {
+      this.withdraw(run.waitId!, new ServersError('failed', { what: 'That command', detail: 'it was stopped before it ran' }))
+      return this.set(runId, { state: 'stopped', error: null, endedAt: this.svc.now() })
+    }
+    this.cut(runId, 'stopped')
+    return this.get(runId)
+  }
+
+  /** Stops all, for a service that ends. Their outputs are kept. */
+  async end(): Promise<void> {
+    const all = [...this.going.values()].map((g) => g.over)
+    for (const id of this.going.keys()) this.cut(id, 'stopped')
+    await Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, this.graceMs * 2 + 2_000).unref())])
+    this.ended = true
+  }
+  /** the database is closed: nothing is written any more */
+  private ended = false
+
+  // ── inside ──────────────────────────────────────────────────────────────
+
+  private get(id: string): ServerRun {
+    const run = this.svc.state().runs.find((r) => r.id === id)
+    if (!run) throw new ServersError('not-found', { what: 'such command' })
+    return run
+  }
+  private set(id: string, patch: Partial<ServerRun>): ServerRun {
+    const runs = this.svc.state().runs
+    const row = { ...runs.find((r) => r.id === id)!, ...patch }
+    this.svc.change({ runs: runs.map((r) => (r.id === id ? row : r)) })
+    return row
+  }
+
+  private cut(runId: string, why: 'stopped' | 'late'): void {
+    const going = this.going.get(runId)
+    if (!going || going.cut) return
+    going.cut = why
+    if (going.end) going.end()
+    else going.stop.abort(new ServersError('ended'))
+  }
+
+  private more(going: Going, ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(late)
+        going.heard.delete(heard)
+        signal.removeEventListener('abort', done)
+        resolve()
+      }
+      const heard = (): void => void setTimeout(done, BURST_MS)
+      const late = setTimeout(done, ms)
+      going.heard.add(heard)
+      signal.addEventListener('abort', done, { once: true })
+      void going.over.then(done)
+    })
+  }
+
+  private heard(runId: string, going: Going): void {
+    for (const fn of [...going.heard]) (going.heard.delete(fn), fn())
+    if (going.tell) return
+    const wait = Math.max(0, going.toldAt + ROW_EVERY_MS - Date.now())
+    going.tell = setTimeout(() => {
+      going.tell = null
+      going.toldAt = Date.now()
+      if (this.going.has(runId)) this.set(runId, { bytes: going.output.end })
+    }, wait)
+  }
+
+  private async carry(row: ServerRun, going: Going, timeoutMs?: number): Promise<void> {
+    const { svc } = this
+    const limit = timeoutMs ? setTimeout(() => this.cut(row.id, 'late'), timeoutMs) : null
+    let patch: Partial<ServerRun>
+    try {
+      const conn = await this.connections.whole(row.serverId, going.stop.signal)
+      let dropped: ServersError | null = null
+      const off = conn.onClose((why) => (dropped = why ?? new ServersError('failed', { what: 'The command', detail: 'it was disconnected while it ran' })))
+      try {
+        const folder = row.folder ?? svc.state().servers.find((s) => s.id === row.serverId)?.startIn ?? null
+        const command = folder ? inFolder((await this.connections.facts(conn)).shell, folder, row.command) : row.command
+        const ch = await conn.exec({ command, signal: going.stop.signal })
+        // it asks nobody anything: a program that reads its input finds the end of it
+        ch.stdin.end()
+        ch.stdout.on('data', (d: Buffer) => (going.output.add(false, d), this.heard(row.id, going)))
+        ch.stderr.on('data', (d: Buffer) => (going.output.add(true, d), this.heard(row.id, going)))
+        const later: NodeJS.Timeout[] = []
+        going.end = () => {
+          ch.signal('TERM')
+          later.push(setTimeout(() => ch.signal('KILL'), this.graceMs), setTimeout(() => ch.close(), this.graceMs * 2))
+        }
+        if (going.cut) going.end()
+        const end = await ch.ended
+        for (const t of later) clearTimeout(t)
+        const gone = dropped as ServersError | null
+        patch = {
+          state: end.code === 0 ? 'done' : 'failed',
+          exit: end.code,
+          signal: end.signal?.slice(0, 20) ?? null,
+          error: gone?.words ?? (end.code === null && !end.signal && !going.cut ? 'It ended, and the server did not say how.' : null)
+        }
+      } finally {
+        off()
+      }
+    } catch (err) {
+      patch = { state: 'failed', error: asServersError(err).words }
+    }
+    if (limit) clearTimeout(limit)
+    if (going.cut === 'stopped') patch = { ...patch, state: 'stopped', error: null }
+    if (going.cut === 'late') patch = { ...patch, state: 'failed', error: `It was stopped after ${seconds(timeoutMs!)}, its time limit.` }
+    if (going.tell) clearTimeout(going.tell)
+    if (this.ended) return
+    try {
+      this.store.keepOutput(row.id, going.output.all())
+      this.store.trimOutput(svc.state().runs.filter((r) => r.id !== row.id).map((r) => r.id))
+    } catch (err) {
+      patch.error ??= `Its output could not be kept: ${(err as Error).message}`.slice(0, 500)
+    }
+    this.going.delete(row.id)
+    // the server, and its commands with it, may have been removed while this ran
+    if (!svc.state().runs.some((r) => r.id === row.id)) return this.store.dropOutput([row.id])
+    this.set(row.id, { ...patch, bytes: going.output.end, endedAt: svc.now() })
+    if (patch.state === 'failed') svc.note({ by: row.by, act: 'servers.run', serverId: row.serverId, what: `${patch.error ?? (patch.signal ? `ended by ${patch.signal}` : `exit ${patch.exit}`)}: ${row.command}`, outcome: 'failed' })
+  }
+}

@@ -20,8 +20,35 @@ data=${BOX_TEMP_CODE_DATA:-/srv/agents/temp-code-data}
 snap=/srv/agents/backups/sqlite
 /usr/local/sbin/box-sqlite-snapshot "$data" "$snap"
 
+# The Servers service (docs/agents/servers.md "If the box is lost"): its database and the key file that seals its keys,
+# copied by its own user into a folder of its own that no thread reads. Only the copies go up, never the live files.
+# A copy that fails still lets the rest be backed up, and fails this run at its end.
+servers=/var/lib/docket-servers
+servers_paths=() servers_failed=0
+if [[ -f $servers/servers.db ]]; then
+  if runuser -u docket-servers -- python3 - "$servers" <<'PY'
+import os, pathlib, shutil, sqlite3, sys
+here = pathlib.Path(sys.argv[1])
+new, old = here / 'backup.new', here / 'backup'
+shutil.rmtree(new, ignore_errors=True)
+new.mkdir(mode=0o700)
+with sqlite3.connect(here / 'servers.db', timeout=60) as db:
+    db.execute('VACUUM INTO ?', (str(new / 'servers.db'),))
+with sqlite3.connect(new / 'servers.db') as db:
+    if db.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+        raise RuntimeError('servers.db: quick_check failed')
+for seal in here.glob('seal-*.key'):
+    shutil.copy2(seal, new / seal.name)
+shutil.rmtree(old, ignore_errors=True)
+os.replace(new, old)
+PY
+  then servers_paths=("$servers/backup")
+  else servers_failed=1; echo 'ERROR: the copy of the Servers service failed' >&2; fi
+fi
+
 restic backup --host tempcode-box --tag daily --quiet \
-  --exclude-file=/etc/restic/excludes /srv/agents /srv/prod /etc
+  --exclude-file=/etc/restic/excludes /srv/agents /srv/prod /etc "${servers_paths[@]}"
 restic forget --host tempcode-box --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune --quiet
 restic check --quiet
 echo "backup done: $(restic snapshots --host tempcode-box --latest 1 --compact 2>/dev/null | tail -1)"
+((servers_failed == 0)) || exit 1
