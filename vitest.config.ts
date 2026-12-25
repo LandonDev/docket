@@ -14,6 +14,7 @@ import { resolve } from 'node:path'
 const renderer = resolve(__dirname, 'src/renderer/src')
 const stub = (name: string): string => resolve(renderer, 'test/stubs', name)
 const storageSetup = resolve(renderer, 'test/storageSetup.ts')
+const modelSetup = resolve(__dirname, 'src/main/server/drivers/modelSetup.ts')
 
 // A worktree links node_modules from the main checkout; vite refuses a file past that link ("Denied ID" on a font's
 // ?url) unless its real folder is allowed.
@@ -54,7 +55,7 @@ export default defineConfig({
           environment: 'node',
           include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.ts'],
           exclude: [...configDefaults.exclude, '**/*.dom.test.tsx'],
-          setupFiles: [storageSetup]
+          setupFiles: [storageSetup, modelSetup]
         }
       },
       {
@@ -72,7 +73,7 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           include: ['src/**/*.dom.test.tsx'],
-          setupFiles: [storageSetup, resolve(renderer, 'test/domSetup.ts')]
+          setupFiles: [storageSetup, modelSetup, resolve(renderer, 'test/domSetup.ts')]
         }
       }
     ]

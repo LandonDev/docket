@@ -1,5 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ text: '', isError: false }))
+// This file tests the real call, over a fake SDK (modelSetup.ts).
+vi.unmock('./title')
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: vi.fn(() =>
     (async function* () {

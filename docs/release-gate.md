@@ -666,6 +666,9 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
   no report with no output says the workers never started, and an output
   that ends in vitest's own summary keeps its exit (the JSON `success`
   counts failed tests alone, never an unhandled error).
+- **vitest** asks no real model: src/main/server/drivers/modelSetup.ts, a setup
+  file of both projects, makes the one-shot call (drivers/title.ts) answer null
+  in every test. A file's own mock wins; `vi.unmock` brings the real one back.
 - **vitest** keeps its cache in `node_modules/.vite/vitest`; the gate never
   passes `--no-cache` or clears it.
 - **The Xcode** for `ios` and `ios-client` is scripts/ios-xcode.sh's pick
