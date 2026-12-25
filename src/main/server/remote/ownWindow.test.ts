@@ -46,14 +46,14 @@ describe("his own desktop's window and the path fence, by the contract", () => {
   })
 
   it('never refuses his desktop a Work verb as outside the roots: a Windows VM path, another host\'s file, this host\'s outside the roots', () => {
-    const refused = [...workSourceAsks(VM, BOX), ...workSourceAsks(FAR, MAC), ...workSourceAsks('/home/agents/Downloads/Budget.xlsx', BOX), ...workSourceAsks('/tmp/Budget.xlsx', '')]
+    const refused = [...workSourceAsks(VM, BOX), ...workSourceAsks(FAR, MAC), ...workSourceAsks('/srv/home/agents/Downloads/Budget.xlsx', BOX), ...workSourceAsks('/tmp/Budget.xlsx', '')]
       .map(({ method, req }) => ({ method, why: refusal(req, DESKTOP) }))
       .filter((r) => r.why !== null)
     expect(refused).toEqual([])
   })
 
   it('still refuses his desktop a key, a sign-in, the app\'s data and the computer history, in every Work verb and wherever the source says it is', () => {
-    for (const path of [`${DATA}/app.db`, '/home/agents/.ssh/id_ed25519', `${DATA}/computer/history/s1/1.png`]) {
+    for (const path of [`${DATA}/app.db`, '/srv/home/agents/.ssh/id_ed25519', `${DATA}/computer/history/s1/1.png`]) {
       const missed = [...workSourceAsks(path, BOX), ...workSourceAsks(path, MAC)].filter(({ req }) => refusal(req, DESKTOP) === null).map(({ method }) => method)
       expect(missed, path).toEqual([])
     }
@@ -96,7 +96,7 @@ describe("his own desktop's window and the path fence, by the contract", () => {
       const wrong: string[] = []
       for (const { method, req } of workSourceAsks(VM, BOX)) if ((refusal(req, principal) === null) !== GUEST_METHODS.test(method)) wrong.push(`vm ${method}`)
       for (const { method, req } of workSourceAsks(FAR, MAC)) if ((refusal(req, principal) === null) !== ELSEWHERE_METHODS.test(method)) wrong.push(`far ${method}`)
-      for (const { method, req } of workSourceAsks('/home/agents/Downloads/Budget.xlsx', BOX)) if (refusal(req, principal) === null) wrong.push(`here ${method}`)
+      for (const { method, req } of workSourceAsks('/srv/home/agents/Downloads/Budget.xlsx', BOX)) if (refusal(req, principal) === null) wrong.push(`here ${method}`)
       expect(wrong, JSON.stringify(principal)).toEqual([])
     }
   })
