@@ -471,6 +471,10 @@ by its name or id. No tool takes or answers a secret.
   Antigravity thread goes on with its conversation on a fresh harness for that turn, and is told once. While a turn or a
   command it left running would end with the old harness, it keeps that one and is told that the tools come after, and to
   look for no other way in: one that was not told went looking, and found what it should not (2026-12-25).
+- **A service that is away as a thread starts.** Codex, Muse and Antigravity wait for its list, up to 5 s after Docket's
+  start or after the service went (`offersSoon`, host.ts), and only where the offer is not known without it. One away for
+  longer is not waited for: the thread starts at once and has the tools by its next turn, as above. Claude waits in
+  neither case.
 - **The guide** (`SERVERS_GUIDE`): look before changing, one server before the group, say what will change on a live
   server. It comes with the thread's first `server_list`. A first call of any other tool runs nothing and answers with
   it. It is not a skill, since a skill's name is paid for by every thread.

@@ -114,6 +114,12 @@ export interface ServersHostDeps {
 
 /** How long a window's first `servers.state` waits for a service that is starting. */
 const FIRST_MS = 3_000
+/**
+ * How long after Docket's start, or after the service went, a thread that starts still waits to hear of it. One that
+ * runs answers in milliseconds, and one that its keeper starts again in two seconds; the link tries again 3.85 s after
+ * a loss, and next at 8.85 s. One still away by then may be away for hours, or was set up since and nobody asked it yet.
+ */
+const SOON_MS = 5_000
 /** How long an open waits for the computer it is opened on to say its port. */
 const SEAT_MS = 5_000
 /** Holds the streams this computer gave its own window on that home's word (`near`). */
@@ -166,6 +172,8 @@ export class ServersHost {
   /** what home said this computer's threads are listed */
   private homeOffers: ServerOffer = 'none'
   private offered: ServerOffer = 'none'
+  /** when this Docket first looked for its service, or when it last went, the later; null: it has not looked yet */
+  private soughtAt: number | null = null
   private readonly offerFns = new Set<() => void>()
   private dirty = new Set<ListName | 'service'>()
   private flushing = false
@@ -198,6 +206,7 @@ export class ServersHost {
 
   /** At Docket's own start: a service that was here is found again, for what waits and what ended meanwhile. */
   start(): void {
+    this.soughtAt = Date.now()
     if (this.link.known()) void this.link.need().catch(() => undefined)
   }
 
@@ -239,9 +248,11 @@ export class ServersHost {
     // an empty list may be begun by a thread; one that is all Off is shut to it
     return servers.length || (!this.link.now() && this.link.known()) ? 'none' : 'first'
   }
-  /** Whether that is still to be learnt: a service that was here is being found again. */
+  /** Whether that is about to be learnt: a service that was here is being found again, and has had no time to answer. */
   offersSoon(): boolean {
-    return !this.deps.home() && !this.link.now() && this.link.known()
+    if (this.deps.home() || this.link.now()) return false
+    // the boot resumes its threads before it looks (`start`); a unit's socket is gone while the unit starts again
+    return this.soughtAt === null ? this.link.known() : Date.now() - this.soughtAt < SOON_MS && (this.link.known() || this.link.service().state === 'away')
   }
   /** Told where it may have changed, so a thread that runs is listed the tools as the first server comes. */
   onOffers(fn: () => void): () => void {
@@ -317,6 +328,7 @@ export class ServersHost {
     this.sayHome({ push: 'again' })
   }
   private lost(): void {
+    this.soughtAt = Date.now()
     this.grants.clear()
     this.touch('service')
     this.sayHome({ push: 'again' })
