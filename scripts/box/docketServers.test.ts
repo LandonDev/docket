@@ -88,7 +88,7 @@ describe('the unit', () => {
 
   it('runs root’s own copy as a user of its own, outside the threads’ slice, and is always started again', () => {
     expect(stage).toContain(`SERVICE_USER=${SERVICE_USER}\n`)
-    for (const line of ['User=$SERVICE_USER', 'Group=agents', 'Slice=system.slice', 'Restart=always', 'StateDirectoryMode=0700', 'RuntimeDirectoryMode=0750', 'LimitCORE=0', 'UMask=0077', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes', 'MemorySwapMax=0']) says(line)
+    for (const line of ['User=$SERVICE_USER', 'Group=agents', 'Slice=system.slice', 'Restart=always', 'StateDirectoryMode=0700', 'RuntimeDirectoryMode=0750', 'LimitCORE=1', 'UMask=0077', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateTmp=yes', 'MemorySwapMax=0']) says(line)
     expect(unit).toMatch(/^MemoryMax=\d+G$/m)
     expect(unit).toMatch(/^TasksMax=\d+$/m)
     expect(unit).toMatch(/^ExecStart=\/usr\/bin\/node .*\$LIB\/serversServiceProcess\.js$/m)

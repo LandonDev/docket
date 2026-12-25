@@ -12,6 +12,9 @@
  *   E. He opens a server himself: by `@`, from the `+` menu, and by dropping one on the thread; selected words go into
  *      the message as a quote.
  *   F. After a reload, with the thread at rest, all of it can still be read.
+ *   H. A server on Ask: the command waits on a card over the composer, with Away on too; Deny runs nothing, Allow once runs
+ *      it, and the thread hears each.
+ *   I. A master shows the server its batch thread works on, under that thread's name.
  *   G. A job's thread has the same server as a tab of its canvas, and One Docket seats a code thread's the same way.
  *
  * Run: flock /tmp/81f5459a-servers-check.lock bun scripts/e2e-servers-threads.ts [--shots <dir>]
@@ -86,6 +89,20 @@ const TURNS: Record<string, Step[]> = {
     { tool: 'server_terminal', input: { do: 'open', server: 'web-1', title: 'logs', text: 'tail -n 3 error.log', keys: ['enter'] } },
     { tool: 'server_run', input: { on: ['db-1'], command: 'uptime' } },
     { say: 'Both are quiet.' }
+  ],
+  no: [
+    { tool: 'server_run', input: { on: ['web-1'], command: 'touch denied.txt' } },
+    { say: 'It waits for your word.' }
+  ],
+  yes: [
+    { tool: 'server_run', input: { on: ['web-1'], command: 'echo allowed > allowed.txt' } },
+    { say: 'It waits for your word.' }
+  ],
+  batch: [
+    { tool: 'server_list', input: {} },
+    { tool: 'server_run', input: { on: ['db-1'], command: 'df -h .' } },
+    { tool: 'server_terminal', input: { do: 'open', server: 'db-1', text: 'uptime', keys: ['enter'] } },
+    { say: 'The disk has room.' }
   ],
   job: [
     { tool: 'server_list', input: {} },
@@ -424,6 +441,47 @@ async function main(): Promise<void> {
     await sleep(800)
     await shot('f2-narrow')
     await page.resize(1440, 900)
+  })
+  await part('[H] a server on Ask, and Away', async () => {
+    await rpc('servers.access.set', { of: { at: 'server', id: webId }, access: 'ask' })
+    const waits = async (): Promise<ServersState['waits']> => (await state()).waits
+    await send(fix, 'Clean up. SRV-PROOF:no')
+    await wait('the ask', 60_000, async () => (await waits()).length === 1)
+    await wait('its card', 20_000, () => page.centre('[data-server-waits] button', 'Deny'))
+    check('the card says exactly what would run, and where', (await has('touch denied.txt', '[data-server-waits]')) && (await has('web-1', '[data-server-waits]')))
+    await shot('h1-asks')
+    await page.clickOn('[data-server-waits] button', 'Deny')
+    await wait('no ask', 10_000, async () => (await waits()).length === 0)
+    await wait('the thread to rest', 60_000, resting(fix))
+    check('a no runs nothing', !existsSync(join(shop, 'denied.txt')))
+    await rpc('away.set', { enabled: true })
+    await sleep(1_000)
+    await send(fix, 'Write the note. SRV-PROOF:yes')
+    await wait('the ask', 60_000, async () => (await waits()).length === 1)
+    await sleep(4_000)
+    check('under Away it still waits for him', (await waits()).length === 1 && !existsSync(join(shop, 'allowed.txt')))
+    await shot('h2-away')
+    await page.clickOn('[data-server-waits] button', 'Allow once')
+    await wait('the command he allowed', 20_000, () => existsSync(join(shop, 'allowed.txt')))
+    await sleep(1_500)
+    await wait('the thread to rest', 60_000, resting(fix))
+    check('the thread heard it ran', await page.eval<boolean>(`document.body.textContent.includes('It waits for your word.')`))
+    await shot('h3-allowed')
+    await rpc('away.set', { enabled: false })
+    await rpc('servers.access.set', { of: { at: 'server', id: webId }, access: 'free' })
+  })
+  await part('[I] a master shows its batch threads’ servers', async () => {
+    const master = (await thread('Ship the shop', { threadType: 'master' })).id
+    const child = (await thread('Check the disks', { masterId: master })).id
+    await send(child, 'Check the disk of db-1. SRV-PROOF:batch')
+    await wait('its shell', 90_000, async () => (await state()).terminals.some((t) => t.sessionId === child))
+    await wait('the thread to rest', 60_000, resting(child))
+    await open(master)
+    await wait('the pane beside the master', 20_000, pane)
+    check('the server has its tab there', !!(await page.centre('[data-server-pane] [role="tab"]', 'db-1')))
+    await sleep(1_000)
+    check('its shell stands under the batch thread’s name', !!(await page.centre('[data-server-pane] [role="tab"]', 'Check the disks')))
+    await shot('i1-master')
   })
   await part('[G] a job’s thread, and One Docket', async () => {
     const job = await rpc<{ id: string }>('workspace.create', { kind: 'work', name: 'Shop launch' })

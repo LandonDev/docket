@@ -58,8 +58,9 @@ MemoryMax=3G
 MemorySwapMax=0
 TasksMax=64
 LimitNOFILE=65536
-# A crash writes no memory to the disk: keys may be in it.
-LimitCORE=0
+# A crash writes no memory to the disk: keys may be in it. 0 stops a core file alone: where the kernel hands cores to a
+# program (Ubuntu's apport), only 1 stops it, and no file is that small.
+LimitCORE=1
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
