@@ -339,7 +339,8 @@ async function typed(browser: PageBrowser, side: Side, name: string, away: numbe
   for (let i = 0; i < 100 && !(await page(`proof.text(${JSON.stringify(t.id)})`)); i++) await wait(50)
   await wait(300)
   const press = async (key: string): Promise<void> => {
-    const enter = key === '\r' ? { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 } : { key }
+    // with no code of its own a key goes another way through xterm than a real one does
+    const enter = key === '\r' ? { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 } : { key, code: /[a-z]/.test(key) ? `Key${key.toUpperCase()}` : `Digit${key}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) }
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', text: key, ...enter })
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
   }

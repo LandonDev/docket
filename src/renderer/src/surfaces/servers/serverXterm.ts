@@ -6,6 +6,7 @@ import { isOscColorQuery, oscColorReply } from "../../lib/terminalChrome";
 import { terminalCell } from "../../lib/terminalFind";
 import { keepScrollbarTrue } from "../../lib/terminalLayout";
 import { monoFont, oscColors, terminalScheme } from "../TerminalView";
+import { blinkByTimer } from "./cursorBlink";
 
 /**
  * The xterm of a server's terminal: the look and the keys of the app's own terminal (surfaces/TerminalView.tsx), with
@@ -67,6 +68,7 @@ export function serverXterm(host: HTMLElement, size: { cols: number; rows: numbe
   });
   term.open(host);
   keepScrollbarTrue(term);
+  const blink = blinkByTimer(term);
 
   const taken = (): boolean => true;
   const off: IDisposable[] = [
@@ -138,6 +140,7 @@ export function serverXterm(host: HTMLElement, size: { cols: number; rows: numbe
       host.removeEventListener("copy", onCopy);
       host.removeEventListener("paste", onPaste, true);
       for (const d of off) d.dispose();
+      blink();
       term.dispose();
     },
   };
