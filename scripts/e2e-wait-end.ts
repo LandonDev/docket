@@ -5,9 +5,9 @@
  * can be repeated on an older commit for the time before. Its own HOME, data folder and work folder, all new.
  *
  * Three threads, each with a 5 s task in the background and then a foreground wait:
- *   sleep    `sleep 120; tail` of the task's log
+ *   sleep    `tail; sleep 120; tail` of the task's log (a call that starts with a long sleep never runs: longSleep.ts)
  *   loop     a loop on a line the task's log never gets, since the task failed
- *   other    `sleep 30; tail` of the log of a second task that still runs: left alone
+ *   other    `tail; sleep 30; tail` of the log of a second task that still runs: left alone
  * Run: bun run script:e2e-wait-end
  */
 import { spawnSync } from 'node:child_process'
@@ -31,11 +31,11 @@ const root = process.env.WAIT_END_ROOT
 const bash = (id: string, command: string, extra: object = {}): Block => ({ type: 'tool_use', id, name: 'Bash', input: { command, ...extra } })
 const back = { run_in_background: true }
 const CASES = {
-  sleep: [[bash('sleep_task', `sleep 5; echo built ok > ${root}/sleep.log`, back)], [bash('sleep_wait', `sleep 120; tail -3 ${root}/sleep.log`, { timeout: 300_000 })]],
+  sleep: [[bash('sleep_task', `sleep 5; echo built ok > ${root}/sleep.log`, back)], [bash('sleep_wait', `tail -1 ${root}/sleep.log; sleep 120; tail -3 ${root}/sleep.log`, { timeout: 300_000 })]],
   loop: [[bash('loop_task', `sleep 5; echo build FAILED > ${root}/loop.log; exit 3`, back)], [bash('loop_wait', `until grep -q PASSED ${root}/loop.log; do sleep 5; done; tail -3 ${root}/loop.log`, { timeout: 120_000 })]],
   other: [
     [bash('other_task', `sleep 5; echo a > ${root}/other-a.log`, back), bash('other_long', `sleep 60; echo b > ${root}/other-b.log`, back)],
-    [bash('other_wait', `sleep 30; tail -3 ${root}/other-b.log; echo waited`, { timeout: 300_000 })]
+    [bash('other_wait', `tail -1 ${root}/other-b.log; sleep 30; tail -3 ${root}/other-b.log; echo waited`, { timeout: 300_000 })]
   ]
 } satisfies Record<string, Block[][]>
 type Case = keyof typeof CASES

@@ -3,6 +3,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { unwrapBashCommand } from '@shared/bashMarks'
+import { plainCommand } from '@shared/runWords'
 import { ago, readFind } from '../../../scripts/find-index.mjs'
 import { findEnv, findPrelude } from './findIndex'
 import { wrapBashCommand } from './processGuard'
@@ -40,6 +41,8 @@ describe('the prelude', () => {
     const prelude = findPrelude(command, index, 'linux')
     expect(prelude).toBe(`. '${SCRIPT}'; `)
     expect(unwrapBashCommand(wrapBashCommand(prelude + command, 'c', 't', 'i'))).toBe(command)
+    // What every reader of a running command reads (waits, labels, the book): the model's own words.
+    expect(plainCommand(wrapBashCommand(prelude + command, 'c', 't', 'i'))).toBe(command)
     expect(findPrelude('find . -type f', index, 'linux')).toBe('')
     expect(findPrelude(command, '/no/such/index', 'linux')).toBe('')
     for (const other of ['darwin', 'win32'] as const) expect(findPrelude(command, index, other)).toBe('')
