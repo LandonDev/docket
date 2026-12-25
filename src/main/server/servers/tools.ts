@@ -126,10 +126,11 @@ export const serverToolList = (): ServerToolListing[] =>
     inputSchema: JSON.parse(JSON.stringify(z.toJSONSchema(z.object(SERVER_SHAPES[name] as z.ZodRawShape), { io: 'input' }), spare)) as Record<string, unknown>
   }))
 
-const SOON_MS = 5_000
-/** `app.serverTools`: a service that is being found again after a restart of Docket is waited for a moment. */
+/** The most one start waits, whatever `offersSoon` goes on saying: Docket that never comes to look, a service that comes and goes. */
+const LIST_MS = 5_000
+/** `app.serverTools`: a service that is being found again is waited for a moment, where what it offers is not known without it. */
 export async function bridgeServerTools(session: Row): Promise<{ tools: ServerToolListing[] }> {
-  for (const until = Date.now() + SOON_MS; at?.host.offersSoon() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 100))
+  for (const until = Date.now() + LIST_MS; offerFor(session) !== 'all' && at?.host.offersSoon() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 100))
   const tools = offerFor(session) === 'all' ? serverToolList() : []
   const was = begun.get(session.id)
   if (was) was.listed = tools.length > 0

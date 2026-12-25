@@ -1,11 +1,14 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import type { ServerOffer } from '@shared/servers/peer'
+import { FakeServers, sampleServers } from '@shared/servers/fake'
+import { openDoor, type Door } from '../../servers/door'
 import { openDb, Store } from '../db'
 import { SessionRegistry } from '../sessions'
+import { ServersHost, type ServersCaller } from './host'
 import { serversCame, SERVER_TOOL_NAMES, SERVERS_LATER } from './toolShapes'
 import { bridgeServerTools, followServerTools, offersServerTools, setServerTools } from './tools'
 
@@ -140,4 +143,134 @@ it('a harness put to rest meanwhile starts with them, and the thread is told all
   await (registry as unknown as { dropHandle(id: string): Promise<void> }).dropHandle(t.id)
   expect(await t.say('use my new server')).toContain(serversCame(false))
   expect(t.now.lists).toEqual([[], ALL])
+})
+
+/** The same over the host itself and a service on a real socket, as the box's root keeps one: `up` and `down` are its unit's. */
+describe('a thread that starts while the service is away', () => {
+  const OTHERS = ['codex', 'muse', 'antigravity'] as const
+  let host: ServersHost
+  let door: Door | null
+  const dir = (): string => join(root, 'unit')
+  const up = async (): Promise<void> => void (door = await openDoor(new FakeServers({ state: sampleServers() }), join(dir(), 's.sock')))
+  const down = async (): Promise<void> => {
+    await door?.close()
+    door = null
+  }
+  const window: ServersCaller = { press: () => ({ via: 'window' }), connection: {}, holder: { local: '1' }, push: () => {}, alive: () => true }
+  const asked = (): Promise<unknown> => host.call('servers.state', {}, window)
+  /** A new thread and its first message: what its harness was listed, and how long that took. */
+  const begin = async (provider: keyof typeof MODELS): Promise<{ id: string; now: Seen; ms: number }> => {
+    const { id } = await registry.create({ cwd: root, provider, model: MODELS[provider] })
+    const t0 = performance.now()
+    await registry.send(id, 'hello')
+    return { id, now: seen.get(id)!, ms: performance.now() - t0 }
+  }
+  /** Its next turn has them, though it began with none. */
+  const hasThemNext = async (t: { id: string; now: Seen }): Promise<void> => {
+    seen.get(t.id)!.emit({ type: 'status', status: 'idle' })
+    await registry.send(t.id, 'use my server')
+    expect(last(seen.get(t.id)!)).toEqual(ALL)
+  }
+  beforeEach(async () => {
+    door = null
+    await mkdir(dir())
+    host = new ServersHost({
+      env: 'env_here', build: '1.0.2', runtime: { place: { by: 'unit', socket: join(dir(), 's.sock'), dir: dir() }, carried: () => null }, home: () => null,
+      far: { mayServe: () => false, online: () => false, name: (id) => id, call: () => Promise.reject(new Error('no')) },
+      threads: { root: (id) => id, barred: () => false, wake: () => {}, raise: () => {}, mark: () => {} },
+      streams: { offer: (a) => a, expect: () => Promise.reject(new Error('no')) as never, dial: () => Promise.reject(new Error('no')), drop: () => {}, end: () => {} }, judgeFile: () => {}, log: () => {}
+    })
+    setServerTools({ env: 'env_here', host })
+  })
+  afterEach(async () => {
+    vi.useRealTimers()
+    host.close()
+    await down()
+  })
+  const later = (ms: number): void => void vi.setSystemTime(Date.now() + ms)
+  const clock = (): void => void vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+
+  it.each(OTHERS)('%s does not wait for one that was set up since and nobody asked yet, and has the tools by its next turn', async (provider) => {
+    clock()
+    host.start()
+    later(60_000)
+    await up()
+    const t = await begin(provider)
+    expect(t.now.lists).toEqual([[]])
+    expect(t.ms).toBeLessThan(3_000)
+    await asked()
+    await hasThemNext(t)
+  })
+
+  it.each(OTHERS)('%s does not wait for one that went hours ago, and has the tools by its next turn once it is back', async (provider) => {
+    await up()
+    host.start()
+    await asked()
+    clock()
+    await down()
+    await expect.poll(() => host.service().state).toBe('away')
+    later(2 * 3_600_000)
+    const t = await begin(provider)
+    expect(t.now.lists).toEqual([[]])
+    expect(t.ms).toBeLessThan(3_000)
+    await up()
+    await asked()
+    await hasThemNext(t)
+  })
+
+  it.each(OTHERS)('%s waits for one that went a second ago, and starts with the tools as it comes back', async (provider) => {
+    await up()
+    host.start()
+    await asked()
+    await down()
+    await expect.poll(() => host.service().state).toBe('away')
+    const [t] = await Promise.all([begin(provider), new Promise((r) => setTimeout(r, 700)).then(up)])
+    expect(t.now.lists).toEqual([ALL])
+    expect(t.ms).toBeGreaterThan(600)
+  })
+
+  it.each(OTHERS)('%s, resumed by the boot before Docket has looked for its service, starts with the tools', async (provider) => {
+    await up()
+    const [t] = await Promise.all([begin(provider), new Promise((r) => setTimeout(r, 300)).then(() => host.start())])
+    expect(t.now.lists).toEqual([ALL])
+  })
+
+  it('waits five seconds after the loss at most, then has the tools by its next turn', async () => {
+    await up()
+    host.start()
+    await asked()
+    await down()
+    await expect.poll(() => host.service().state).toBe('away')
+    clock()
+    later(4_000)
+    const [t] = await Promise.all([begin('codex'), new Promise((r) => setTimeout(r, 300)).then(() => later(2_000))])
+    expect(t.now.lists).toEqual([[]])
+    await up()
+    await asked()
+    await hasThemNext(t)
+  })
+
+  it('ends five seconds after the ask at most, though Docket never comes to look for a service it knows', async () => {
+    await up()
+    clock()
+    const t0 = Date.now()
+    const ticks = setInterval(() => later(1_000), 100)
+    const t = await begin('codex').finally(() => clearInterval(ticks))
+    expect(t.now.lists).toEqual([[]])
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(5_000)
+    host.start()
+    await asked()
+    await hasThemNext(t)
+  })
+
+  it('claude waits in none of these, and is listed them on its running harness as the service answers', async () => {
+    host.start()
+    await up()
+    const t = await begin('claude')
+    expect(t.ms).toBeLessThan(3_000)
+    expect(last(t.now)).toEqual([])
+    await asked()
+    await expect.poll(() => new Set(last(t.now))).toEqual(new Set(ALL))
+    expect(t.now.lists).toHaveLength(1)
+  })
 })
