@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComputerTile } from "../../../lib/computers";
 import { closePopOut, openPopOut, popOutTarget } from "../../../lib/popOut";
 import { streamOf, tile } from "./FullWindow.fixtures";
-import { LEFT_AFTER_MS, PopOut, PopOutView, mirrorDocument } from "./PopOut";
+import { mirrorDocument } from "../../../lib/mirrorDocument";
+import { LEFT_AFTER_MS, PopOut, PopOutView } from "./PopOut";
 
 const h = vi.hoisted(() => ({ tile: null as ComputerTile | null, streams: [] as { key: string; run: boolean }[], shapes: [] as number[], told: null as ((state: { on: boolean; popOut: boolean }) => void) | null }));
 vi.mock("../../../lib/computerTiles", async (original) => ({ ...(await original<typeof import("../../../lib/computerTiles")>()), useComputer: () => h.tile }));

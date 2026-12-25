@@ -14,6 +14,7 @@ import { usePageEscape } from "../../lib/pageEscape";
 import { IS_MAC } from "../../lib/platform";
 import { servers, useServers, type ServersKept } from "../../lib/servers";
 import { serversPort } from "../../lib/serversPort";
+import { terminalFinders } from "../../lib/serverTerminals";
 import { mayPopOut } from "../../lib/serverWindows";
 import { shortcutFor } from "../../lib/settings";
 import { SERVER_DRAG, ServerList } from "./parts/List";
@@ -26,7 +27,7 @@ import { SAMPLE } from "./sample";
 import { Seat } from "./Seat";
 import { ServiceSetup } from "./ServiceSetup";
 import { Strip, pickTerminal, terminalRows } from "./Strip";
-import { page, takeCommand, usePage } from "./tabs";
+import { LIST, page, takeCommand, usePage } from "./tabs";
 
 /**
  * The Servers page (docs/agents/servers.md "6. Servers page"): his machines in one list, and beside it whatever he has
@@ -137,7 +138,11 @@ export function ServersPage({ kept, call, ...frame }: ServersPageProps) {
       field.current?.focus();
     };
     window.addEventListener("keydown", slash);
-    return () => window.removeEventListener("keydown", slash);
+    const found = terminalFinders.add(LIST, () => field.current?.focus());
+    return () => {
+      window.removeEventListener("keydown", slash);
+      found();
+    };
   }, []);
 
   const tabs = shownTabs(layout);

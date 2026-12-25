@@ -796,11 +796,24 @@ files, or the keys, or the record. The layout stays on this computer (`docket.se
   no tab is under "Still running" in its server's menu.
 - One press on a server goes to its open tab, else to the split he last closed it with, else to a shell he left
   running, else to a new one. After a reload a pane whose shell has ended is dropped, and nothing is opened for him.
+- **Only a service that is `ready` closes a tab.** A host that has just started, or whose service is away, answers with
+  lists that may be empty: they say nothing of his servers. Nor does a missing shell of a server that another computer
+  reaches.
 - The page takes the tab and split keys while it is on screen (`lib/serversPort.ts`, `takeCommand`). ⌘⇧T opens the tab
   he closed last while the focus is on the page.
 - **Typing in all at once** is one tab's mode, with a line over its panes that says so. It ends when he presses Stop,
   leaves the tab or the page, is left with one pane, or types nothing for a minute. It is never kept. Only his keys are
   copied: a mouse report, a focus report or an answer to a program stays on its own screen (`typing.ts`).
+
+**A window of its own** (`ServerWindows.tsx`, `lib/serverWindows.ts`, `src/main/serverWindow.ts`). The page draws it,
+through a portal into an empty child window opened as `tc-server-<tab>`, so the stream is the one it had and nothing
+moves on the server. It is a tab with `out` set: no strip shows it, and a reload brings it back as a tab.
+
+- Closing it closes the tab, and the shells run on. Put back returns it to the page.
+- A menu row or its key pressed over it goes to the page that draws it (`pageOf`), which runs the tab and split keys on
+  that window (`takeWindowCommand`) and brings its own window forward for anything else.
+- While one is open the page is not slowed behind other windows: it is the page's code that draws there.
+- A browser has no such windows (`mayPopOut`).
 
 **Adding** (`AddServers.tsx`, `entries.ts`): one a line, `user@host:port name` or an ssh command (`-p`, `-l`, `-J`,
 `-o`). The service tries a saved server alone, so each is saved, tried, and its answer shown; one that failed goes with
@@ -814,8 +827,9 @@ settings (with `keys` again, for the keys on it), `waits` over whatever is open 
 entry says `"stub"` the page shows no door to it: take the word out as you land. From elsewhere in the app,
 `serversPort.ask({ serverId, terminalId? })` then `shell.openServers()`.
 
-Tests: `ServersPlace.dom.test.tsx` and `tabs.dom.test.ts` on the fake; `bun scripts/e2e-servers-page.ts --shots <dir>`
-in a browser over real SSH.
+Tests: `ServersPlace.dom.test.tsx`, `ServerWindows.dom.test.tsx` and `tabs.dom.test.ts` on the fake;
+`bun scripts/e2e-servers-page.ts --shots <dir>` in a browser over real SSH; `bun scripts/e2e-servers-window.ts --out <dir>`
+in the built app, both layouts, with 200 servers and the windows.
 
 ### 7. Keys, access and links screens
 

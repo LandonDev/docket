@@ -5,7 +5,9 @@ import type { AppCommand } from "./appCommands";
  * screen its tabs and splits take the chords a thread's have (surfaces/servers/tabs.ts `takeCommand`), so ⌘W closes a
  * terminal's tab and never a thread's under it.
  */
-let take: ((cmd: AppCommand) => boolean) | null = null;
+type Take = (cmd: AppCommand) => boolean;
+let take: Take | null = null;
+let windows: Take | null = null;
 
 export interface ServersAsk {
   serverId: string;
@@ -16,11 +18,15 @@ let asked: ServersAsk | null = null;
 const listeners = new Set<() => void>();
 
 export const serversPort = {
-  set(handler: ((cmd: AppCommand) => boolean) | null): void {
+  set(handler: Take | null): void {
     take = handler;
   },
-  /** Whether the page took the command. */
-  run: (cmd: AppCommand): boolean => take?.(cmd) ?? false,
+  /** The keys pressed in a terminal's own window (surfaces/servers/ServerWindows.tsx), the page on screen or not. */
+  setWindows(handler: Take | null): void {
+    windows = handler;
+  },
+  /** Whether a window or the page took the command. */
+  run: (cmd: AppCommand): boolean => (windows?.(cmd) || take?.(cmd)) ?? false,
   /** A server to open once the page is up: ask, then `shell.openServers()`. */
   ask(what: ServersAsk): void {
     asked = what;

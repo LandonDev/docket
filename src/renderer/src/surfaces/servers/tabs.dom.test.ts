@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyServersState } from "@shared/contract-servers";
 import { FakeServers, sampleServers } from "@shared/servers/fake";
 import { registry } from "../../lib/connection/registry";
 import { servers } from "../../lib/servers";
@@ -189,4 +190,50 @@ it("takes the app's tab keys while it has something for them", async () => {
   takeCommand({ id: "close_tab" });
   expect(layout().tabs).toHaveLength(1);
   expect(takeCommand({ id: "open_inbox" })).toBe(false);
+});
+
+describe("a host that says nothing of his servers yet", () => {
+  const away = (state: "starting" | "away" | "absent") => emptyServersState({ state, why: null, build: null, updateWaits: false, startedAt: null });
+  /** The page as a reload finds it: the kept tabs, and no answer so far. */
+  const reload = () => {
+    const kept = layout();
+    servers.store.setState({ state: null });
+    resetPageForTest(kept);
+    return kept;
+  };
+
+  it("takes none of his kept tabs, and what ended since goes once the service answers", async () => {
+    page.open("server_a");
+    page.open("server_c");
+    await flush();
+    const full = servers.now()!;
+    const kept = reload();
+    servers.store.setState({ state: away("starting") });
+    servers.store.setState({ state: { ...away("away"), rev: 1 } });
+    expect(layout()).toBe(kept);
+    const [a] = full.terminals.filter((t) => t.serverId === "server_a" && t.state === "open");
+    servers.store.setState({ state: { ...full, terminals: full.terminals.filter((t) => t.id !== a!.id) } });
+    expect(layout().tabs.flatMap(panesOf).map((p) => p.serverId)).toEqual(["server_c"]);
+  });
+
+  it("takes none of the tabs he has open when it starts again", async () => {
+    page.open("server_a");
+    await flush();
+    const full = servers.now()!;
+    const open = layout();
+    servers.store.setState({ state: away("absent") });
+    servers.store.setState({ state: { ...full, rev: full.rev + 1 } });
+    expect(layout()).toBe(open);
+    servers.store.setState({ state: { ...full, rev: full.rev + 2, servers: full.servers.filter((s) => s.id !== "server_a"), terminals: [] } });
+    expect(layout().tabs).toEqual([]);
+  });
+
+  it("keeps the tab of a server reached from a computer that is away", async () => {
+    page.open("server_a");
+    await flush();
+    const full = servers.now()!;
+    reload();
+    servers.store.setState({ state: { ...full, terminals: [], servers: full.servers.map((s) => (s.id === "server_a" ? { ...s, reachFrom: "env_mac" } : s)) } });
+    expect(layout().tabs).toHaveLength(1);
+  });
 });

@@ -64,6 +64,20 @@ export class ServerTerminals {
   }
 }
 
+/** Find in a terminal on screen, by its id, for the app's own Find key: the menu has ⌘F before the terminal hears it. */
+const finders = new Map<string, () => void>();
+export const terminalFinders = {
+  add(terminalId: string, find: () => void): () => void {
+    finders.set(terminalId, find);
+    return () => void (finders.get(terminalId) === find && finders.delete(terminalId));
+  },
+  run(terminalId: string | null | undefined): boolean {
+    const find = terminalId ? finders.get(terminalId) : undefined;
+    find?.();
+    return !!find;
+  },
+};
+
 export const serverTerminals = new ServerTerminals((env) => ({
   link: () => registry.link(env) ?? null,
   // the frames it sends are never over shared memory, which is all its type leaves open

@@ -107,7 +107,8 @@ try {
   const enter = (): Promise<void> => key('Enter', 'Enter', 13)
   const state = (): Promise<ServersState> => fetch(`${origin}/call`, { method: 'POST', body: JSON.stringify({ method: 'servers.state', params: {} }) }).then(async (r) => ((await r.json()) as { result: ServersState }).result)
   const running = async (): Promise<number> => (await state()).terminals.filter((t) => t.state === 'open').length
-  const words = (id: string): Promise<string> => fetch(`${origin}/call`, { method: 'POST', body: JSON.stringify({ method: 'servers.terminal.text', params: { terminalId: id } }) }).then(async (r) => ((await r.json()) as { result: { text: string } }).result.text)
+  /** what a terminal shows, its wrapped lines joined */
+  const words = (id: string): Promise<string> => fetch(`${origin}/call`, { method: 'POST', body: JSON.stringify({ method: 'servers.terminal.text', params: { terminalId: id } }) }).then(async (r) => ((await r.json()) as { result: { text: string } }).result.text.replaceAll('\n', ''))
 
   await size(1440, 900)
   await browser.send('Page.navigate', { url: `${origin}/place.html?slow=1` })
@@ -176,11 +177,12 @@ try {
   await until('a test', `document.querySelector('[role=dialog]').textContent.includes('Connected')`)
   await shot('11-tested')
   await key('Escape', 'Escape', 27)
-  await wait(400)
+  await wait(500)
+  check('Escape closes the settings and leaves the page', await page(`!document.querySelector('[role=dialog]') && !!document.querySelector('[data-servers-place]')`))
   await size(1000, 700)
   await shot('12-narrow')
-  await page(`document.documentElement.classList.remove('theme-light')`)
-  await size(1440, 900)
+  await page(`(document.documentElement.classList.remove('theme-light'), window.dispatchEvent(new Event('docket:schemechange')))`)
+  await size(1512, 944)
   await shot('13-dark')
 } catch (err) {
   check('the run', false, err instanceof Error ? err.stack : String(err))

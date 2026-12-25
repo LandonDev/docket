@@ -332,6 +332,10 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
 
   /** the terminals of the Servers page in windows of their own (serverWindow.ts) */
   const serverWindows = new Set<BrowserWindow>()
+  // a page that crashed draws them no more; one that reloads closes them itself
+  win.webContents.on('render-process-gone', () => {
+    for (const child of [...serverWindows]) if (!child.isDestroyed()) child.close()
+  })
   // The page's pop-out opens as a floating child of this window (popOut.ts), where he left it; anything else goes to the
   // system's browser. It goes with this window, and its place is kept.
   win.webContents.setWindowOpenHandler((details) => {

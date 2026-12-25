@@ -107,7 +107,7 @@ export function Connection({ server, env, state, call }: { server: Server } & Pi
           <Input value={now.port} inputMode="numeric" onChange={(event) => set("port")(event.target.value.trim())} className="tabular-nums" />
         </Field>
       </div>
-      <div className="grid grid-cols-2 items-start gap-2">
+      <div className="grid grid-cols-2 items-start gap-x-2 gap-y-4">
         <Field label="Sign in with">
           <ChoiceSelect label="Sign in with" value={keys.some((k) => k.value === now.signIn) ? now.signIn : ""} onChange={set("signIn")} options={keys.some((k) => k.value === now.signIn) ? keys : [{ value: "", label: "Pick one" }, ...keys]} className="w-full" />
         </Field>

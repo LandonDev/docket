@@ -9,7 +9,7 @@ import { useDocumentVisible, usePaneVisible } from "../../hooks/paneVisibility";
 import { SCHEME_CHANGE_EVENT } from "../../lib/appearance";
 import { cn } from "../../lib/cn";
 import { findHits, stepHit } from "../../lib/runConsole";
-import { serverTerminals } from "../../lib/serverTerminals";
+import { serverTerminals, terminalFinders } from "../../lib/serverTerminals";
 import { endWords, type TerminalStream, type TerminalView as StreamView } from "../../lib/serverStream";
 import { selectHit, terminalLines } from "../../lib/terminalFind";
 import { cellSize, terminalScrollbarWidth } from "../../lib/terminalLayout";
@@ -97,6 +97,12 @@ export function ServerTerminal({
     heard.current = onType;
   }, [onType]);
 
+  const openFind = useCallback(() => {
+    setFinding(true);
+    requestAnimationFrame(() => findField.current?.select());
+  }, []);
+  useEffect(() => (visible && !parked ? terminalFinders.add(terminalId, openFind) : undefined), [terminalId, visible, parked, openFind]);
+
   useEffect(() => {
     const held = serverTerminals.take(env, terminalId, drive);
     setStream(held.stream);
@@ -113,10 +119,7 @@ export function ServerTerminal({
       },
       mine: () => stream.read().mine,
       link: setLink,
-      find: () => {
-        setFinding(true);
-        requestAnimationFrame(() => findField.current?.select());
-      },
+      find: openFind,
     });
     const { term } = made;
     xterm.current = { term, blank: true };
@@ -175,7 +178,7 @@ export function ServerTerminal({
       setLink(null);
       made.dispose();
     };
-  }, [stream, parked]);
+  }, [stream, parked, openFind]);
 
   useEffect(() => {
     const at = xterm.current;

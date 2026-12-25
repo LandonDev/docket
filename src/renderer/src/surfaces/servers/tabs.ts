@@ -3,6 +3,7 @@ import { createStore } from "zustand/vanilla";
 import type { ServersState } from "@shared/contract-servers";
 import type { AppCommand } from "../../lib/appCommands";
 import { codeOf, servers, wordsOf } from "../../lib/servers";
+import { terminalFinders } from "../../lib/serverTerminals";
 import { serverWindows } from "../../lib/serverWindows";
 import {
   EMPTY,
@@ -272,7 +273,7 @@ export const page = {
   /** Straight into a window: a new terminal on it. */
   popNew(serverId: string): void {
     const tab = terminalTab([newPane(serverId)]);
-    change((l) => setOut(addTab(l, tab), tab.id, true));
+    change((l) => ({ ...setOut(addTab(l, tab), tab.id, true), active: l.active }));
     startAll(panesOf(tab));
     serverWindows.add(tab.id);
   },
@@ -283,18 +284,33 @@ export const page = {
 
 };
 
-/** The kept layout met with what the service has: once, as it first answers. Nothing is opened: he pressed nothing. */
+/**
+ * The kept layout met with what the service has: once, as it first answers. Nothing is opened: he pressed nothing.
+ *
+ * Only a service that answers is believed. A host that has just started, or whose service is away, says so with lists
+ * that may be empty, and taking those for his servers would close every tab while its shells run on.
+ */
 let settled = false;
-servers.store.subscribe(({ state }, { state: was }) => {
-  if (!state || state === was) return;
+let heard: ServersState | null = null;
+servers.store.subscribe(({ state }, { state: before }) => {
+  if (state === before) return;
+  // another home: what this one had says nothing of it
+  if (!state) return void (heard = null);
+  if (state.service.state !== "ready") return;
+  const was = heard;
+  heard = state;
   if (!settled) {
     settled = true;
-    return change((l) => prune(l, new Set(state.terminals.filter((t) => t.state === "open").map((t) => t.id)), new Set(state.servers.map((s) => s.id))));
+    const far = new Set(state.servers.filter((s) => s.reachFrom).map((s) => s.id));
+    const open = new Set(state.terminals.filter((t) => t.state === "open").map((t) => t.id));
+    // a computer that is away takes its rows with it for a while: a shell it has is not known to have ended
+    const unknown = layoutNow().tabs.flatMap(panesOf).filter((p) => p.terminalId && far.has(p.serverId) && !state.terminals.some((t) => t.id === p.terminalId));
+    return change((l) => prune(l, new Set([...open, ...unknown.map((p) => p.terminalId!)]), new Set(state.servers.map((s) => s.id))));
   }
   if (!was) return;
   if (state.terminals !== was.terminals) {
     const now = new Set(state.terminals.map((t) => t.id));
-    // ended for good from another window, or by a thread; a computer that is away takes its rows with it for a while
+    // ended for good from another window, or by a thread
     const gone = was.terminals.filter((t) => !now.has(t.id) && !state.servers.find((s) => s.id === t.serverId)?.reachFrom);
     for (const t of gone) change((l) => l.tabs.flatMap(panesOf).filter((p) => p.terminalId === t.id).reduce((at, p) => dropPane(at, p.id), l));
   }
@@ -303,6 +319,9 @@ servers.store.subscribe(({ state }, { state: was }) => {
     change((l) => l.tabs.filter((t) => "serverId" in t && t.serverId && !now.has(t.serverId)).reduce((at, t) => closeTab(at, t.id), l));
   }
 });
+
+/** What the list's own Find goes by (lib/serverTerminals.ts `terminalFinders`): the app's key finds a server with no terminal on screen. */
+export const LIST = "list";
 
 /** The page's tabs and splits under the app's own keys (lib/serversPort.ts). False: the key is the app's. */
 export function takeCommand(cmd: AppCommand): boolean {
@@ -335,9 +354,49 @@ export function takeCommand(cmd: AppCommand): boolean {
     case "focus_up":
     case "focus_down":
       return did(() => tab && change((x) => focusTo(x, tab.id, cmd.id.slice(6) as "left")));
+    case "find":
+      return terminalFinders.run(pane?.terminalId) || terminalFinders.run(LIST);
     // ⌘⇧T is Today everywhere else: here, while focus is on the page, it is the tab he just closed
     case "open_today":
       return l.closed.length > 0 && !!document.activeElement?.closest("[data-servers-place]") && did(page.reopen);
+    default:
+      return false;
+  }
+}
+
+/** The app's keys while he is in a terminal's own window: they are that window's, and any other is the app's. */
+export function takeWindowCommand(cmd: AppCommand): boolean {
+  const id = serverWindows.focused();
+  const tab = layoutNow().tabs.find((t) => t.id === id);
+  const pane = focusedPane(tab);
+  if (!tab || !pane) return false;
+  switch (cmd.id) {
+    case "close_tab":
+      if (panesOf(tab).length > 1) page.closePane(pane.id);
+      else page.close(tab.id);
+      return true;
+    case "split_right":
+    case "split_down":
+      page.split(cmd.id === "split_right" ? "right" : "down", undefined, pane.id);
+      return true;
+    case "focus_left":
+    case "focus_right":
+    case "focus_up":
+    case "focus_down":
+      change((l) => focusTo(l, tab.id, cmd.id.slice(6) as "left"));
+      return true;
+    case "new_terminal":
+    case "new_terminal_tab":
+      page.popNew(pane.serverId);
+      return true;
+    case "find":
+      terminalFinders.run(pane.terminalId);
+      return true;
+    // it is one tab: the page's do not move behind him
+    case "next_tab":
+    case "prev_tab":
+    case "activate_tab":
+      return true;
     default:
       return false;
   }
@@ -347,6 +406,7 @@ export function takeCommand(cmd: AppCommand): boolean {
 export function resetPageForTest(layout: Layout = EMPTY): void {
   for (const id of serverWindows.get()) serverWindows.drop(id);
   settled = false;
+  heard = null;
   starting.clear();
   titles.clear();
   pageStore.setState({ layout, trouble: {}, asked: null, cast: null });
