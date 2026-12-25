@@ -737,6 +737,28 @@ describe('MacTools: his other computers through the box (lane N3)', () => {
     expect(carriedSetup([]).tools.enabled('code')).toBe(false)
   })
 
+  it('the tools take `host` only while the thread reaches another computer than its own Mac, in every harness', async () => {
+    const bridge = (await import(join(import.meta.dirname, '..', '..', '..', 'scripts', 'app-mcp-bridge.mjs'))) as {
+      macTools: (home?: string, hosts?: boolean) => { inputSchema: { properties: Record<string, unknown> } }[]
+    }
+    const takes = (tools: MacTools): boolean[] => {
+      macToolsHooks.current = tools
+      const server = withMacTools({ mcpServers: {}, allowedTools: [] }, meta('code')).mcpServers!.mac as unknown as {
+        instance: { _registeredTools: Record<string, { inputSchema: { shape: Record<string, unknown> } }> }
+      }
+      macToolsHooks.current = null
+      return Object.keys(MAC_TOOL_DESCRIPTIONS).map((name) => 'host' in server.instance._registeredTools[name].inputSchema.shape)
+    }
+    const many = carriedSetup().tools
+    const own = carriedSetup([]).tools
+    own.setThread('code', 'env_mac')
+    expect(new Set(takes(many))).toEqual(new Set([true]))
+    expect(new Set(takes(own))).toEqual(new Set([false]))
+    expect(many.bridgeEnv('code').TEMP_CODE_MAC_HOSTS).toBe('1')
+    expect(own.bridgeEnv('code').TEMP_CODE_MAC_HOSTS).toBeUndefined()
+    for (const hosts of [true, false]) expect(new Set(bridge.macTools(undefined, hosts).map((t) => 'host' in t.inputSchema.properties))).toEqual(new Set([hosts]))
+  })
+
   it('a call goes to the computer it names, by name or id, and never carries `host` there', async () => {
     const t = carriedSetup()
     await t.call('code', 'mac.listDir', { path: '/', host: 'mac MINI' })

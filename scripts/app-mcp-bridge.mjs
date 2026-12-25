@@ -20,6 +20,8 @@
  *                      (src/main/server/macTools.ts, docs/box.md)
  *   TEMP_CODE_MAC_HOME   the Mac's home directory when the box has heard it,
  *                      named in the mac_* tools' descriptions
+ *   TEMP_CODE_MAC_HOSTS  '1' when the thread reaches more computers than its
+ *                      own Mac: the mac_* tools take `host`
  *   TEMP_CODE_ADDONS   '1' when the thread's scope held an enabled add-on at
  *                      spawn: addon_find and addon_call are listed
  *                      (src/main/server/addons/tools.ts)
@@ -79,6 +81,7 @@ const SESSION = process.env.TEMP_CODE_SESSION
 const APP_TOKEN = process.env.TEMP_CODE_APP_TOKEN
 const MAC_TOKEN = process.env.TEMP_CODE_MAC_TOKEN
 const MAC_HOME = process.env.TEMP_CODE_MAC_HOME
+const MAC_HOSTS = process.env.TEMP_CODE_MAC_HOSTS === '1'
 const ADDONS = process.env.TEMP_CODE_ADDONS === '1'
 const COMPUTER_TOKEN = process.env.TEMP_CODE_COMPUTER_TOKEN
 const WORK_TOKEN = process.env.TEMP_CODE_WORK_TOKEN
@@ -787,21 +790,22 @@ export function macToolDescriptions(home) {
 }
 const macPath = { type: 'string', description: MAC_TOOL_PARAMS.path }
 const macHost = { type: 'string', description: MAC_TOOL_PARAMS.host }
-/** The four tools as this thread lists them. */
-export function macTools(home = MAC_HOME) {
+/** The tools as this thread lists them: `host` only where it reaches another computer than its own Mac (`hosts`). */
+export function macTools(home = MAC_HOME, hosts = MAC_HOSTS) {
   const d = macToolDescriptions(home)
+  const where = hosts ? { host: macHost } : {}
   return [
     {
       name: 'mac_read_file',
       description: d.mac_read_file,
       inputSchema: {
         type: 'object',
-        properties: { path: macPath, maxBytes: { type: 'integer', minimum: 1, maximum: 8388608, description: MAC_TOOL_PARAMS.maxBytes }, host: macHost },
+        properties: { path: macPath, maxBytes: { type: 'integer', minimum: 1, maximum: 8388608, description: MAC_TOOL_PARAMS.maxBytes }, ...where },
         required: ['path']
       }
     },
-    { name: 'mac_list_dir', description: d.mac_list_dir, inputSchema: { type: 'object', properties: { path: macPath, host: macHost }, required: ['path'] } },
-    { name: 'mac_fetch_file', description: d.mac_fetch_file, inputSchema: { type: 'object', properties: { path: macPath, host: macHost }, required: ['path'] } },
+    { name: 'mac_list_dir', description: d.mac_list_dir, inputSchema: { type: 'object', properties: { path: macPath, ...where }, required: ['path'] } },
+    { name: 'mac_fetch_file', description: d.mac_fetch_file, inputSchema: { type: 'object', properties: { path: macPath, ...where }, required: ['path'] } },
     {
       name: 'mac_run',
       description: d.mac_run,
@@ -813,7 +817,7 @@ export function macTools(home = MAC_HOME) {
           command: { type: 'string', description: MAC_TOOL_PARAMS.command },
           cwd: { type: 'string', description: MAC_TOOL_PARAMS.cwd },
           timeoutMs: { type: 'integer', minimum: 1000, maximum: 1800000, description: MAC_TOOL_PARAMS.timeoutMs },
-          host: macHost
+          ...where
         }
       }
     },
@@ -828,7 +832,7 @@ export function macTools(home = MAC_HOME) {
           text: { type: 'string', description: MAC_TOOL_PARAMS.text },
           mode: { type: 'string', enum: ['create', 'overwrite', 'append'], description: MAC_TOOL_PARAMS.mode },
           fileMode: { type: 'integer', minimum: 0, maximum: 511, description: MAC_TOOL_PARAMS.fileMode },
-          host: macHost
+          ...where
         },
         required: ['path']
       }
@@ -1687,7 +1691,7 @@ export function bridgeFor(env, send) {
   const browserImages = env.TEMP_CODE_BROWSER_IMAGES === 'parts' ? 'parts' : 'none'
   const list = {
     tools: toolsOf((env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)),
-    macTools: env.TEMP_CODE_MAC_HOME === MAC_HOME ? MAC_TOOLS : macTools(env.TEMP_CODE_MAC_HOME),
+    macTools: env.TEMP_CODE_MAC_HOME === MAC_HOME && (env.TEMP_CODE_MAC_HOSTS === '1') === MAC_HOSTS ? MAC_TOOLS : macTools(env.TEMP_CODE_MAC_HOME, env.TEMP_CODE_MAC_HOSTS === '1'),
     macToken,
     addons: env.TEMP_CODE_ADDONS === '1',
     work: env.TEMP_CODE_SCOPE === 'work',

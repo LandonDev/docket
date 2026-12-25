@@ -2545,7 +2545,9 @@ other. While the box this computer links to names the `bridge.forward`
 feature and lists another of his computers up (kind `own` or `giver`) that
 names it too, every Code thread started here gets the bridge tools (a
 thread that started before keeps its tools until its harness comes back),
-each with a `host` argument: that computer's name or environment id. A call with no
+each with a `host` argument: that computer's name or environment id (a thread that
+reaches only its own Mac, as every thread on the box, is not shown the argument:
+`namesHosts`, and `TEMP_CODE_MAC_HOSTS` for the bridge). A call with no
 `host` goes to the thread's own Mac (its `macBridge.thread` setting, the
 box's way); with neither, the call says which computers it may name. A Work
 thread, or a code thread a job started (fenced), reaches only its own Mac. A
