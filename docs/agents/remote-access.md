@@ -353,6 +353,18 @@
   transient reconnect to the same host build, fresh `catalog.get`, `doctor.get`,
   and `commands.list` caches are reused and dropped only when `lastHello.build`
   changes (`onBuildChanged`).
+- A wake (lib/connection/wake.ts): the desktop's main process tells each window
+  of a `resume` and an unlock (src/main/wakeNotice.ts, `app:wake`), and a window
+  also sees a sleep in its two clocks, so /ui has it. Every link is asked at once.
+  After a wake, or the window coming forward after 60 s hidden or in the back
+  (`RETURN_MS`; a quicker switch between apps keeps the 8 s), a link with nothing in for 1 s
+  (`BESIDE_AFTER_MS`, the window's own lateness not counted, 150 ms more for each
+  further link) dials a second socket beside the first (`dialBeside`); it takes
+  over only once it has answered the same ask and the first still has not, and
+  the first closes after that. One such dial reaches the host a wake, none goes
+  to this machine's own server, and every other probe keeps its 8 s alone. One
+  stall line a wake: `wake asleep=<s> box=<how>:<ms> far=<how>:<ms>,…`, how being
+  alive, redialled, reset, refused or none (nothing in 30 s).
 - Webhook targets (remote/addressGuard.ts, R2 M3): a key's webhook URL and
   a hub subscription URL must be https to a public host; loopback, RFC 1918,
   CGNAT, link-local (169.254.169.254), v6 unique-local/link-local, `.internal`,

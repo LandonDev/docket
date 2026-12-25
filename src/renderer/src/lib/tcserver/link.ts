@@ -1,4 +1,4 @@
-import { attention as nativeAttention, bindServer, getServerPort, getWindowSecret, isWebMode } from "../native";
+import { attention as nativeAttention, bindServer, onWakeNotice, getServerPort, getWindowSecret, isWebMode } from "../native";
 import { webSocketUrl } from "../nativeWeb";
 import { setWindowProof } from "../connection/transport";
 import {
@@ -58,7 +58,7 @@ let offBuildChanged: (() => void) | null = null;
 export function initServerLink(): void {
   if (typeof window !== "undefined") {
     window.__docket = { registry, sessionStore, environment: environmentStore, loadSavedEnvironments, smoke, open: docketOpen };
-    registry.installWindowHooks();
+    registry.installWindowHooks(window, onWakeNotice);
     installFocusHooks();
     trackLastSeen();
   }

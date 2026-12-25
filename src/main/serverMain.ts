@@ -37,6 +37,7 @@ import { handleAssetRequest, pagesRoot, setRemoteMedia, setRemotePages } from '.
 import { personsDesktop, publishLocalPort, unpublishLocalPort } from './headless'
 import { declareUserActivity, MacPresenceWatcher, macScreenReader, presenceFromEnv, screenOfIdleState } from './presence'
 import { AttentionWatcher } from './attention'
+import { noticeWakes } from './wakeNotice'
 import { PersonIdle } from './personIdle'
 import { htmlPreviewer } from './htmlPreview'
 import { setPageHost } from './htmlPage'
@@ -282,6 +283,7 @@ function prepare(): void {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('app:attention', present)
     })
     attention.start()
+    noticeWakes(powerMonitor, () => BrowserWindow.getAllWindows())
   }
   if (process.platform === 'darwin' && !headless) computerBannerHooks.current = createComputerBanner()
   revealWindow = personsDesktop() ? registerRevealWindow(ipcMain, {

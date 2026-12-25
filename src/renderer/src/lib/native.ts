@@ -727,6 +727,9 @@ export const attention = {
   onChange: (cb: (present: boolean) => void): (() => void) => api()?.app?.onAttention?.(cb) ?? (() => {}),
 };
 
+/** This machine woke, or its screen was unlocked (src/main/wakeNotice.ts); a window without the bridge hears nothing. */
+export const onWakeNotice = (cb: (notice: "resume" | "unlock") => void): UnlistenFn => api()?.app?.onWake?.(cb) ?? (() => {});
+
 /** Navigation requests from main reach only a desktop shell. */
 export function listenForReveal(...handlers: Parameters<typeof window.api.app.onReveal>): UnlistenFn {
   return api()?.app?.onReveal?.(...handlers) ?? (() => {});

@@ -370,7 +370,9 @@ const api = {
     logoUrl: (absolutePath: string): string => logoAssetUrl(absolutePath),
     /** Whether the person is at this machine: unlocked, awake, input in the last two minutes. */
     attention: (): Promise<boolean> => ipcRenderer.invoke('app:attention'),
-    onAttention: (cb: (present: boolean) => void): (() => void) => on('app:attention', cb)
+    onAttention: (cb: (present: boolean) => void): (() => void) => on('app:attention', cb),
+    /** This machine woke, or its screen was unlocked (src/main/wakeNotice.ts). */
+    onWake: (cb: (notice: 'resume' | 'unlock') => void): (() => void) => on('app:wake', cb)
   },
 
   /** The menu bar item (src/main/tray.ts): its setting, and the master a press on one of its rows asks this window to open. */

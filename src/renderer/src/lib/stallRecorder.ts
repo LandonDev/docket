@@ -11,6 +11,7 @@
  * newest frame from a host whose handling overlapped the task (the frame ring,
  * connection/frameRing.ts), else `cause=none`.
  * At most LINES_PER_SECOND lines a second; nothing allocates per push.
+ * A wake writes one line, `wake asleep=<s> box=<how>:<ms> far=…` (connection/wake.ts).
  * It also writes the first-paint histogram's line once an hour (firstPaint.ts).
  */
 import { LIVE_STATUSES } from "@shared/session-lifecycle";
@@ -159,6 +160,8 @@ export function installStallRecorder(): () => void {
   });
   // Main's window watch asks this with each pulse (src/main/windowRescue.ts): a page that then stops answering has said where it was.
   if (typeof window !== "undefined") window.api?.win?.pulseWords?.(() => recorder.words());
+  // How each link came through a wake (connection/wake.ts), told over this machine's own link.
+  const offWake = registry.onWakeLine(report);
   const timer = setInterval(() => recorder.tick(), 1000);
   const hourly = setInterval(() => {
     const line = firstPaintHistogram.flush();
@@ -177,6 +180,7 @@ export function installStallRecorder(): () => void {
   }
   return () => {
     offMark();
+    offWake();
     clearInterval(timer);
     clearInterval(hourly);
     observer?.disconnect();
