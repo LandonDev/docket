@@ -67,7 +67,8 @@ import type { Grant } from '@shared/devices/envelope'
  *    rule: a host that deletes a profile it refreshes or a static token
  *    keeps a tombstone (service, account id, when) in its settings for
  *    TOMBSTONE_TTL_MS, dropped the moment a profile of that account is
- *    saved here again. A peer deletes an access-only copy whose owner is
+ *    saved here again. A peer's push of the static token it still held when
+ *    the removal was made is no such save (`lateCopy`): refused as stale. A peer deletes an access-only copy whose owner is
  *    the sender when the sender's list no longer has the account: the
  *    owner's file is the whole truth about what it refreshes. A static
  *    one-year token (no owner, every host holds one) is deleted only when
@@ -227,6 +228,8 @@ type PendingRelease = { handoff: Handoff; to: string; name: string; timer: NodeJ
 export class AccountSync {
   /** Sockets that pulled, each with the host it pulled as (accounts.pull's `from`). */
   private readonly subscribers = new Map<(push: ServerPush) => void, string | null>()
+  /** When each peer last pulled everything, and so read this host's tombstones (`lateCopy`). In memory: after a restart a peer counts as not having heard until its next sync. */
+  private readonly pulledAt = new Map<string, number>()
   private readonly timers = new Map<string, NodeJS.Timeout>()
   private readonly syncing = new Map<string, Promise<void>>()
   private readonly resyncs = new Set<string>()
@@ -330,6 +333,10 @@ export class AccountSync {
       return { ok: false, reason: 'stale' }
     }
     if (!this.admits(t, 'push', from)) return { ok: false, reason: 'unknown-account' }
+    if (this.lateCopy(from, t)) {
+      this.log(`${t.service} ${t.profile.name}: static token from ${from} refused (removed here, and ${from} has not heard)`)
+      return { ok: false, reason: 'stale' }
+    }
     const land = () => {
       const before = PROVIDER_OF[t.service] ? vault.profiles(t.service) : null
       const out = applyTransfer(t, from)
@@ -428,6 +435,7 @@ export class AccountSync {
     const gate = this.deps.admittedFor?.(from)
     if (gate === null) return { transfers: [], listed: [], tombstones: [] }
     if (gate) return this.pullFor(from, gate, params)
+    if (!params.service && !params.name) this.pulledAt.set(from, this.now())
     const transfers: Transfer[] = []
     let handoffId: string | undefined
     for (const service of params.service ? [params.service] : SERVICES) {
@@ -528,6 +536,17 @@ export class AccountSync {
 
   private recordTombstone(t: AccountRemoval): void {
     this.saveTombstones([...this.tombstones().filter((x) => !(x.service === t.service && x.accountId === t.accountId)), t])
+  }
+
+  /**
+   * A copy of a static token this host removed, sent by a peer that has not heard of the removal: it pulled before it,
+   * and pushes what it holds at the end of that same sync. Landing it would bring the token back everywhere and void
+   * the tombstone. A copy made after the removal is a new token, and one from a peer that has pulled since is meant.
+   */
+  private lateCopy(from: string, t: Transfer): boolean {
+    if (!t.profile.static) return false
+    const tomb = this.tombstones().find((x) => x.service === t.service && x.accountId === t.profile.accountId)
+    return tomb !== undefined && t.profile.createdAt <= tomb.at && (this.pulledAt.get(from) ?? 0) <= tomb.at
   }
 
   /** A profile of the account is on file here again: its tombstone is void. */

@@ -301,4 +301,37 @@ describe('add-on grants across hosts', () => {
     expect(box.sync.tombstones().map((t) => [t.service, t.accountId, t.static])).toEqual([['addon', 'ad_k', true]])
   })
 
+  it("values cleared here stay cleared when a peer that pulled before the clear pushes its copy after it; once it has pulled again, its push lands", async () => {
+    let at = 1_000
+    const box = host('env_box', [], { now: () => at, addonShared: () => true })
+    vault.upsertProfile('addon', { name: 'ad_k', accountId: 'ad_k', createdAt: 1, static: true })
+    vault.saveSecret('addon', 'ad_k', grant('ad_k', null, { K: 'v' }), 'sync')
+    // The Mac's link comes up: it pulls, and is about to push the copy it holds.
+    const copy = (await box.sync.handlePull('env_mac', {})).transfers[0]!
+    at = 2_000
+    await box.sync.deleteProfile('addon', 'ad_k')
+    expect(await box.sync.handlePush('env_mac', copy)).toEqual({ ok: false, reason: 'stale' })
+    expect(vault.profiles('addon')).toEqual([])
+    expect(box.sync.tombstones()).toHaveLength(1)
+    // A pull for one account is no word on the rest: its asker reads no tombstone.
+    at = 3_000
+    await box.sync.handlePull('env_mac', { service: 'addon', name: 'ad_other' })
+    expect(await box.sync.handlePush('env_mac', copy)).toEqual({ ok: false, reason: 'stale' })
+    // One that heard of the clear and still sends the copy means it.
+    await box.sync.handlePull('env_mac', {})
+    expect(await box.sync.handlePush('env_mac', copy)).toMatchObject({ ok: true, saved: true })
+    expect(box.sync.tombstones()).toEqual([])
+  })
+
+  it('a copy made after the clear lands at once, whether or not its host has pulled since', async () => {
+    const box = host('env_box', [], { now: () => 2_000 })
+    vault.upsertProfile('addon', { name: 'ad_k', accountId: 'ad_k', createdAt: 1, static: true })
+    vault.saveSecret('addon', 'ad_k', grant('ad_k', null, { K: 'v' }), 'sync')
+    await box.sync.deleteProfile('addon', 'ad_k')
+    const blob = grant('ad_k', null, { K: 'new' })
+    const fresh: Transfer = { service: 'addon', mode: 'access', profile: { name: 'ad_k', accountId: 'ad_k', createdAt: 2_001, static: true, owner: null }, blob, expiresAt: null }
+    expect(await box.sync.handlePush('env_mac', fresh)).toMatchObject({ ok: true, saved: true })
+    expect(vault.readSecret('addon', 'ad_k')).toBe(blob)
+  })
+
 })

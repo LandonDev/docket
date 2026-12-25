@@ -209,6 +209,8 @@ export class Downstream {
   private readonly secrets = new Set<string>()
   private chain: Promise<void> = Promise.resolve()
   private timer: ReturnType<typeof setTimeout> | null = null
+  /** The next ask for a grant that could not be read while its server runs. */
+  private askTimer: ReturnType<typeof setTimeout> | null = null
   private failures = 0
   private inflight = 0
   private idleWaiters: (() => void)[] = []
@@ -241,6 +243,7 @@ export class Downstream {
   close(): Promise<void> {
     this.closed = true
     this.clearTimer()
+    this.clearAskTimer()
     return this.serial(() => this.disconnect())
   }
 
@@ -303,9 +306,27 @@ export class Downstream {
       if (grant.ok) for (const value of [...Object.values(grant.env), ...Object.values(grant.headers)]) this.keepSecret(value)
       return grant
     } catch (error) {
-      this.fail(`Could not read its grant: ${this.redact((error as Error)?.message ?? String(error))}`)
+      const why = `Could not read its grant: ${this.redact((error as Error)?.message ?? String(error))}`
+      if (this.conn) this.askLater(why)
+      else this.fail(why)
       return null
     }
+  }
+
+  /** No answer says nothing of the grant: the server that runs goes on with the one it has, and it is asked for again. */
+  private askLater(why: string): void {
+    this.deps.log(`${this.name}: ${why}; it runs on with the one it has`)
+    this.clearAskTimer()
+    this.askTimer = setTimeout(() => {
+      this.askTimer = null
+      void this.grantsDropped()
+    }, (this.deps.backoffMs ?? ADDON_RESTART_BACKOFF_MS)[0]!)
+    this.askTimer.unref?.()
+  }
+
+  private clearAskTimer(): void {
+    if (this.askTimer) clearTimeout(this.askTimer)
+    this.askTimer = null
   }
 
   private keepSecret(value: string): void {
@@ -483,7 +504,8 @@ export class Downstream {
 
   private async regrant(): Promise<void> {
     if (this.closed) return
-    this.kept = null
+    this.clearAskTimer()
+    if (!this.conn) this.kept = null
     const grant = await this.askGrant()
     if (!grant) return
     this.kept = grant
@@ -496,6 +518,7 @@ export class Downstream {
       return
     }
     if (!grant.ok) {
+      this.deps.log(`${this.name}: stopped: ${grantGapsLine(grant.gaps)}`)
       await this.disconnect()
       return this.report('needs-grant', grantGapsLine(grant.gaps))
     }
@@ -504,6 +527,7 @@ export class Downstream {
       conn.digest = grant.digest
       return
     }
+    this.deps.log(`${this.name}: its grant changed; restarting it`)
     await this.idle()
     await this.disconnect()
     await this.connect()

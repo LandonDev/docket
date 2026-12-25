@@ -83,6 +83,14 @@ describe('the test seam', () => {
     }
     expect(watcher.unwatchFile).toHaveBeenCalledExactlyOnceWith(file, watcher.watchFile.mock.calls[0]![2])
   })
+
+  it('a file caught half written is no answer, never "no grant"; a file that is not there holds none', async () => {
+    const file = join(dir, 'g.json')
+    const source = seamGrantSource(file, store, () => {}, { TEMP_CODE_USER_DATA: dir })
+    expect(await source.read('ad_1')).toBeNull()
+    writeFileSync(file, '{"fake":{"fields":{"FAKE_TOKEN":"o')
+    await expect(source.read('ad_1')).rejects.toThrow('the grants file does not read as JSON')
+  })
 })
 
 describe('the vault source', () => {

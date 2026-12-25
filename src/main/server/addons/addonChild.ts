@@ -94,7 +94,9 @@ export function runAddonChild(wire: Wire<AddonWireMessage>, deps: AddonChildDeps
     const next = new Map(launches.map((l) => [l.id, l]))
     for (const [id, client] of [...clients]) {
       const want = next.get(id)
-      if (!want || want.specDigest !== client.launch.specDigest) close(id)
+      if (want?.specDigest === client.launch.specDigest) continue
+      console.log(`${label} ${client.launch.name}: stopped: ${want ? 'its definition changed' : 'it no longer runs here'}`)
+      close(id)
     }
     for (const launch of launches) if (!clients.has(launch.id)) open(launch)
   }

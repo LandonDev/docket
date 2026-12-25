@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, unwatchFile, watchFile } from 'node:fs'
+import { existsSync, readFileSync, unwatchFile, watchFile } from 'node:fs'
 import { vault } from 'aliax-core'
 import { ADDON_SERVICE, AddonGrantBlobSchema, grantGaps, type AddonGrantBlob } from '@shared/addonGrant'
 import type { AddonRow, AddonSpec } from '@shared/contract-addons'
@@ -14,7 +14,7 @@ import type { ResolvedGrant } from './addonWire'
  * interface.
  */
 export interface AddonGrantSource {
-  /** The add-on's grant blob on this host, or null. Read fresh on every ask; never cached here, never logged. */
+  /** The add-on's grant blob on this host, or null when it has none; throws when it could not be read. Read fresh on every ask; never cached here, never logged. */
   read(addonId: string): Promise<AddonGrantBlob | null>
   /** Optional: an OAuth source refreshes the access token (the box) or asks its owner (the Mac). */
   refresh?(addonId: string): Promise<void>
@@ -84,11 +84,13 @@ export function seamGrantSource(file: string, store: { get(id: string): AddonRow
     async read(addonId) {
       const row = store.get(addonId)
       if (!row) return null
+      if (!existsSync(file)) return null
       let all: Record<string, { fields?: Record<string, string> }>
       try {
         all = JSON.parse(readFileSync(file, 'utf8')) as typeof all
       } catch {
-        return null
+        // Caught as it is written: no answer, which is not "no grant". The parser's own message quotes the values.
+        throw new Error('the grants file does not read as JSON')
       }
       const entry = all[row.name]
       return entry ? { v: 1, mintedBy: 'app', addonId, fields: entry.fields ?? {} } : null

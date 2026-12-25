@@ -1004,7 +1004,9 @@ temp-code `src/main/server/remote/{peers,accountSync}.ts`):
   sync (`accountSync.ts deleteProfile`, `prune`). The tombstone rule: a host
   that deletes a profile it refreshes or a static one-year token keeps a
   tombstone (settings row `accounts.tombstones`, 30 days, void once a
-  profile of that account is saved there again). A peer deletes an
+  profile of that account is saved there again). A static token a peer
+  still held when it was removed, and pushes before its next pull, is no
+  such save: the host refuses it as `stale` (`lateCopy`). A peer deletes an
   access-only copy refreshed by the sender when the sender's list no longer
   has the account (the owner's file is the whole truth about what it
   refreshes), and a static token only when a tombstone names it (every

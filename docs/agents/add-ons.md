@@ -44,7 +44,9 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   child. src/main/server/addons/: addonChild.ts (one `Downstream` per
   launch), downstream.ts (the SDK client over stdio or Streamable HTTP
   with the SSE fallback, restarts on 1, 2, 5, 15, 60 s, every grant value
-  redacted), addonHost.ts (main's side: respawned, down after three exits
+  redacted; a grant that cannot be read leaves the running server as it is
+  and is asked for again, and the log says why a server was stopped or
+  restarted), addonHost.ts (main's side: respawned, down after three exits
   a minute; `doctor.get` names it). The process guard sweeps an orphaned
   stdio server by its `TEMP_CODE_ADDON` mark.
 - **What each harness sees.** Claude: each visible ready tool registered

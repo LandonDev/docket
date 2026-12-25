@@ -200,6 +200,45 @@ describe('a stdio add-on', () => {
     expect((await call(t.down, 'echo', { text: 'x' })).isError).toBe(true)
   })
 
+  it('a grant that cannot be read leaves the server running, one of it, and is asked for again', async () => {
+    let grant = fields({ FAKE_TOKEN: 'one-value' })
+    let asks = 0
+    let unread = 0
+    const t = make(stdioSpec, () => {
+      asks++
+      if (unread > 0 && unread--) throw new Error('grant_timeout: the app did not answer in 30 s')
+      return grant
+    })
+    await until(() => t.down.current.state === 'ready')
+    const pid = t.down.pid
+    unread = 1
+    await t.down.grantsDropped()
+    expect(t.down.current.state).toBe('ready')
+    expect(text(await call(t.down, 'echo', { text: 'still here' }))).toBe('still here')
+    await until(() => asks === 3)
+    await t.down.grantsDropped()
+    expect(t.down.pid).toBe(pid)
+    expect(t.states()).toEqual(['starting', 'ready'])
+    // The change it could not read is not lost: the next ask that answers brings it.
+    unread = 1
+    grant = fields({ FAKE_TOKEN: 'two-value' })
+    await t.down.grantsDropped()
+    expect(t.down.pid).toBe(pid)
+    await until(() => t.down.pid !== pid && t.down.current.state === 'ready')
+    expect(text(await call(t.down, 'whoami'))).toBe(prefix('two-value'))
+  })
+
+  it('says in the log, traced or not, why it stopped or restarted a server that ran', async () => {
+    let grant: ResolvedGrant = fields({ FAKE_TOKEN: 'one-value' })
+    const t = make(stdioSpec, () => grant, { trace: false })
+    await until(() => t.down.current.state === 'ready')
+    grant = fields({ FAKE_TOKEN: 'two-value' })
+    await t.down.grantsDropped()
+    grant = { ok: false, gaps: ['FAKE_TOKEN'] }
+    await t.down.grantsDropped()
+    expect(t.logs).toEqual(['fake: its grant changed; restarting it', 'fake: stopped: Needs values for FAKE_TOKEN'])
+  })
+
   it('a cancelled call and a call past its deadline each send notifications/cancelled', async () => {
     const t = make(stdioSpec, () => fields({ FAKE_TOKEN: TOKEN }))
     await until(() => t.down.current.state === 'ready')
