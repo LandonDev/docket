@@ -113,6 +113,17 @@ export type Server = z.infer<typeof ServerSchema>
 /** The connection itself, one a server, apart from its row since it moves often. */
 export const SERVER_LINK_STATES = ['idle', 'connecting', 'ready', 'failed'] as const
 export const ServerErrorCodeSchema = z.string().max(40)
+/** What a sign-in wants of him, where he sits: a touch of a security key, or something he types. */
+export const SIGN_IN_ASKS = ['touch', 'pin', 'passphrase', 'password', 'code'] as const
+export const SignInAskSchema = z.object({
+  id,
+  kind: z.enum(SIGN_IN_ASKS),
+  /** the key's name, or the server's own question; empty where there is none. A server's words are shown, never trusted */
+  what: z.string().max(200),
+  /** when it gives up */
+  until: at
+})
+export type SignInAsk = z.infer<typeof SignInAskSchema>
 export const ServerLiveSchema = z.object({
   serverId: id,
   state: z.enum(SERVER_LINK_STATES),
@@ -120,7 +131,9 @@ export const ServerLiveSchema = z.object({
   error: z.object({ code: ServerErrorCodeSchema, words: line }).nullable(),
   /** the round trip of its last keepalive */
   latencyMs: count.nullable(),
-  since: at
+  since: at,
+  /** while `connecting`: its sign-in waits for him (`servers.signIn.answer`) */
+  asks: SignInAskSchema.optional()
 })
 export type ServerLive = z.infer<typeof ServerLiveSchema>
 
@@ -533,7 +546,9 @@ export const ServersRequestSchemas = [
   /** → null: which jobs' threads may see a server or a group's; null is every one (a server: as its group). His press */
   request('servers.jobs.set', z.object({ of: z.discriminatedUnion('at', [z.object({ at: z.literal('server'), id }), z.object({ at: z.literal('group'), id })]), jobs })),
   /** → ServerHostKey: `fingerprint` is the one he saw, so another change in between is refused. His press */
-  request('servers.hostKey.accept', z.object({ serverId: id, fingerprint: z.string().min(1).max(100) })),
+  request('servers.hostKey.accept', z.object({ serverId: id, fingerprint: z.string().min(1).max(100), /** of a server that has shown none yet: the key his own known hosts name, kept before the first sign-in */ type: z.string().min(1).max(60).optional() })),
+  /** → null: what a sign-in asked him for (`ServerLive.asks`); null is no. His press */
+  request('servers.signIn.answer', z.object({ serverId: id, ask: id, answer: z.string().max(1000).nullable() })),
   /**
    * → null: a password he typed for a server, or the passphrase of a key. `keep: false`: used for the next sign-in and
    * dropped. null clears it. His press. Nothing logs, records or answers these params (`SERVERS_SECRET_METHODS`).
@@ -656,7 +671,7 @@ export const ServersRequestSchemas = [
   request('servers.web.ports', z.object({ serverId: id })),
   /** → ImportList: the `Host` rows of a computer's own ssh config, read there; no key's bytes. His press */
   request('servers.import.read', z.object({ env: env.nullable() })),
-  /** → { servers: Server[] }: the rows he picked; `withKeys` copies the key files they name into the service. His press */
+  /** → ImportTaken: the rows he picked, and the ones they are reached through; one that is here already is left as it is. `withKeys` copies the key files they name into the service of that computer; else they stay where they are, and its OpenSSH signs in with them. His press */
   request('servers.import.take', z.object({ env: env.nullable(), hosts: z.array(ServerHostSchema).min(1).max(500), withKeys: z.boolean() })),
   /** → RecordPage, newest first. `env`: the record of the computer a server is reached from, each service keeping its own; `find`: words in what was done */
   request('servers.record', z.object({ serverId: id.optional(), sessionId: sessionId.optional(), find: z.string().trim().min(1).max(200).optional(), env: env.nullable().optional(), before: count.optional(), limit: z.number().int().min(1).max(500).optional() })),
@@ -702,6 +717,7 @@ export const SERVERS_CAPS = {
   'servers.access.set': 'approve',
   'servers.jobs.set': 'approve',
   'servers.hostKey.accept': 'approve',
+  'servers.signIn.answer': 'approve',
   'servers.secret.set': 'approve',
   'servers.secret.ask': 'approve',
   'servers.keys.make': 'approve',
@@ -757,6 +773,7 @@ export const SERVERS_HIS_PRESS: ReadonlySet<ServersMethod> = new Set([
   'servers.group.remove',
   'servers.jobs.set',
   'servers.hostKey.accept',
+  'servers.signIn.answer',
   'servers.secret.set',
   'servers.keys.import',
   'servers.keys.remove',
@@ -771,7 +788,7 @@ export const SERVERS_HIS_PRESS: ReadonlySet<ServersMethod> = new Set([
 export const SERVERS_ASKED: ReadonlySet<ServersMethod> = new Set(['servers.remove', 'servers.group.remove', 'servers.hostKey.accept', 'servers.keys.remove', 'servers.access.set'] satisfies ServersMethod[])
 
 /** Their params hold a password or a private key: no log line, record, error or held copy of a request keeps them. */
-export const SERVERS_SECRET_METHODS: ReadonlySet<ServersMethod> = new Set(['servers.secret.set', 'servers.keys.import'] satisfies ServersMethod[])
+export const SERVERS_SECRET_METHODS: ReadonlySet<ServersMethod> = new Set(['servers.secret.set', 'servers.signIn.answer', 'servers.keys.import'] satisfies ServersMethod[])
 
 /**
  * Never carried to another host by the phone's relay (contract-relay.ts): home is the box, which the phone reaches
@@ -831,11 +848,18 @@ export type FileWritten = z.infer<typeof FileWrittenSchema>
 export const KeyReplaceAnswerSchema = z.object({ key: ServerKeySchema, places: z.array(z.object({ serverId: id, ok: z.boolean(), error: line.nullable() })) })
 export type KeyReplaceAnswer = z.infer<typeof KeyReplaceAnswerSchema>
 export const ImportListSchema = z.object({
-  hosts: z.array(z.object({ configHost: ServerHostSchema, host: ServerHostSchema, port, user: ServerUserSchema.nullable(), via: ServerHostSchema.nullable(), keyFiles: z.array(z.string().max(4096)).max(20), needsOpenssh: z.boolean(), have: id.nullable() })).max(500)
+  hosts: z.array(z.object({ configHost: ServerHostSchema, host: ServerHostSchema, port, user: ServerUserSchema.nullable(), via: ServerHostSchema.nullable(), keyFiles: z.array(z.string().max(4096)).max(20), needsOpenssh: z.boolean(), have: id.nullable(), /** what his known hosts hold for it, the best kind first */ known: z.array(z.object({ type: z.string().max(60), fingerprint: z.string().max(100) })).max(10).optional() })).max(500),
+  /** the servers there sign in as him, so his keys and his config work from where they are; else only a copied key does */
+  own: z.boolean().optional(),
+  /** lines of the config that will not be done, and why; `hosts` are the ones they stand for */
+  lines: z.array(z.object({ file: z.string().max(4096), line: count, text: z.string().max(300), why: z.string().max(200), hosts: z.array(ServerHostSchema).max(500) })).max(500).optional()
 })
 export type ImportList = z.infer<typeof ImportListSchema>
 export const ServerPortsSchema = z.object({ ports: z.array(ServerPortSchema).max(SERVERS_PORTS_MAX) })
 export type ServerPorts = z.infer<typeof ServerPortsSchema>
+/** `left`: what a picked one still needs, in words. */
+export const ImportTakenSchema = z.object({ servers: z.array(ServerSchema), left: z.array(z.object({ configHost: ServerHostSchema, words: line })).max(500).optional() })
+export type ImportTaken = z.infer<typeof ImportTakenSchema>
 export const RecordPageSchema = z.object({ rows: z.array(ServerRecordSchema), more: z.boolean() })
 export type RecordPage = z.infer<typeof RecordPageSchema>
 
@@ -852,6 +876,7 @@ export const SERVERS_ANSWERS = {
   'servers.access.set': nothing,
   'servers.jobs.set': nothing,
   'servers.hostKey.accept': ServerHostKeySchema,
+  'servers.signIn.answer': nothing,
   'servers.secret.set': nothing,
   'servers.secret.ask': nothing,
   'servers.keys.make': ServerKeySchema,
@@ -892,7 +917,7 @@ export const SERVERS_ANSWERS = {
   'servers.web.remove': nothing,
   'servers.web.ports': ServerPortsSchema,
   'servers.import.read': ImportListSchema,
-  'servers.import.take': z.object({ servers: z.array(ServerSchema) }),
+  'servers.import.take': ImportTakenSchema,
   'servers.record': RecordPageSchema
 } satisfies Record<ServersMethod, z.ZodType>
 export type ServersAnswer<M extends ServersMethod> = z.infer<(typeof SERVERS_ANSWERS)[M]>

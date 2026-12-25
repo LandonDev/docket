@@ -66,6 +66,7 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.access.set': 'setup',
   'servers.jobs.set': 'own',
   'servers.hostKey.accept': 'own',
+  'servers.signIn.answer': 'own',
   'servers.secret.set': 'own',
   'servers.secret.ask': 'secret',
   'servers.keys.make': 'setup',

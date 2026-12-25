@@ -44,6 +44,7 @@ export function forgetMachine(svc: ServiceCtx, server: Server, why: ServersError
   inside.connections.close(server.id, after)
   // a server reached through it was reached over that machine: it connects again by the way there is now, and is known by the host key it had
   for (const id of behind(server.id, svc.state().servers)) inside.connections.close(id)
+  inside.connections.forgetWay(server.id)
   svc.secrets.delete(`server:${server.id}`)
   svc.change({ web: webClosed(svc.state().web, (w) => w.serverId === server.id), hostKeys: svc.state().hostKeys.filter((k) => k.serverId !== server.id), passes: svc.state().passes.filter((p) => p.serverId !== server.id), pairs: svc.state().pairs.filter((p) => p.fromId !== server.id && p.toId !== server.id) })
 }
@@ -192,14 +193,24 @@ export const listHandlers: PartHandlers = {
     return null
   },
 
-  'servers.hostKey.accept': ({ serverId, fingerprint }, _call, svc) => {
+  'servers.hostKey.accept': ({ serverId, fingerprint, type }, _call, svc) => {
     const server = serverOf(svc, serverId)
     const row = svc.state().hostKeys.find((k) => k.serverId === serverId)
+    if (!row && type) {
+      const known: ServerHostKey = { serverId, trusted: { type, fingerprint, at: svc.now(), by: 'owner' }, changed: null }
+      svc.change({ hostKeys: [...svc.state().hostKeys, known] })
+      return known
+    }
     if (row?.changed?.fingerprint !== fingerprint) throw new ServersError('changed-since', { what: 'Its identity', on: server.name })
     const next: ServerHostKey = { serverId, trusted: { ...row.changed, by: 'owner' }, changed: null }
     svc.change({ hostKeys: svc.state().hostKeys.map((k) => (k.serverId === serverId ? next : k)) })
     insideOf(svc).connections.forgive(serverId)
     return next
+  },
+
+  'servers.signIn.answer': ({ serverId, ask, answer }, _call, svc) => {
+    insideOf(svc).connections.answer(serverId, ask, answer)
+    return null
   },
 
   // it runs for him alone, who has no need to ask; a thread's is answered when he types it (service.ts `typed`)

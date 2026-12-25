@@ -25,6 +25,7 @@ const NOT_NOTED: ReadonlySet<ServersMethod> = new Set([
   'servers.test',
   'servers.run.output',
   'servers.terminal.attach',
+  'servers.signIn.answer',
   'servers.terminal.drive',
   'servers.terminal.text',
   'servers.files.list',
@@ -59,7 +60,7 @@ export interface EngineOptions {
   log?: (line: string) => void
   /** the parts it runs; a test names its own */
   parts?: readonly ServicePart[]
-  limits?: Pick<ConnectionsNeeds, 'idleMs' | 'openMost' | 'keepaliveMs'> & { graceMs?: number }
+  limits?: Pick<ConnectionsNeeds, 'idleMs' | 'openMost' | 'keepaliveMs' | 'askMs' | 'apart'> & { graceMs?: number }
 }
 
 export class ServersEngine implements ServersService {

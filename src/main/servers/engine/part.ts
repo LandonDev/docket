@@ -15,6 +15,7 @@ export const enginePart: ServicePart = {
     'servers.access.set',
     'servers.jobs.set',
     'servers.hostKey.accept',
+    'servers.signIn.answer',
     'servers.secret.ask',
     'servers.run',
     'servers.run.each',

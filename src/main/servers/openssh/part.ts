@@ -1,11 +1,4 @@
 import type { ServicePart } from '../parts'
 
-/** The import; the OpenSSH connection the engine asks for lives beside it (docs/agents/servers.md "13. OpenSSH fallback and import"). */
-export const opensshPart: ServicePart = {
-  id: 'openssh',
-  methods: [
-    'servers.import.read',
-    'servers.import.take'
-  ],
-  handlers: {}
-}
+/** No call is its own: the engine asks it for a sign-in (engine/connections.ts), and the host reads the config (server/servers/sshConfig.ts). */
+export const opensshPart: ServicePart = { id: 'openssh', methods: [], handlers: {} }

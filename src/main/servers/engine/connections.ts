@@ -1,9 +1,12 @@
 import type { BaseAgent, Client } from 'ssh2'
 import type { Server, ServerHostKey, ServerLive } from '@shared/contract-servers'
 import { hopsOf, ringed } from '@shared/servers/rules'
-import { asServersError, ServersError, type ServersErrorCode } from '@shared/servers/words'
-import { loginSteps } from '../keys/signIn'
+import { asServersError, plainDetail, ServersError, type ServersErrorCode } from '@shared/servers/words'
 import { fingerprintOf } from '../keys/material'
+import { loginSteps, openStoredKey } from '../keys/signIn'
+import { hasSshHome, sshHome } from '../openssh/config'
+import { opensshSignIn, type AskHim, type OpensshClient } from '../openssh/signIn'
+import { mayNeedOpenssh, OpensshNeeds } from '../openssh/needs'
 import type { ServerConnection, ServiceCtx } from '../parts'
 import { Connection, type FarFacts } from './connection'
 import { readFacts } from './facts'
@@ -23,6 +26,8 @@ const REST_MS = 5_000
 const REST_MOST = 60_000
 const FACTS_KEEP_MS = 24 * 60 * 60_000
 const HOPS_MOST = 8
+/** How long a sign-in waits for his touch or his typing. A server ends a sign-in itself after two minutes. */
+export const ASK_MS = 60_000
 
 /** A login refused again and again is what gets an address locked out, so that one rests in minutes. */
 export const restAfter = (fails: number, code?: ServersErrorCode): number => (fails < FREE_TRIES ? 0 : Math.min(REST_MOST, REST_MS * 2 ** (fails - FREE_TRIES)) * (code === 'wrong-login' ? 10 : 1))
@@ -30,10 +35,10 @@ export const restAfter = (fails: number, code?: ServersErrorCode): number => (fa
 export const retryAfter = (tries: number, spread = Math.random()): number => Math.round(Math.min(60_000, 1000 * 2 ** tries) * (0.75 + spread / 2))
 
 /** No try will mend these: they wait for him. */
-const FOR_HIM: ReadonlySet<ServersErrorCode> = new Set(['wrong-login', 'no-login', 'key-locked', 'key-elsewhere', 'host-key-changed', 'needs-openssh', 'not-found', 'not-built'])
+const FOR_HIM: ReadonlySet<ServersErrorCode> = new Set(['wrong-login', 'no-login', 'key-locked', 'key-elsewhere', 'host-key-changed', 'needs-openssh', 'not-answered', 'not-found', 'not-built'])
 
 /** Known here before the server is asked anything: no reason to leave it alone. */
-const UNASKED: ReadonlySet<ServersErrorCode> = new Set(['no-login', 'key-locked', 'key-elsewhere', 'needs-openssh', 'not-found'])
+const UNASKED: ReadonlySet<ServersErrorCode> = new Set(['no-login', 'key-locked', 'key-elsewhere', 'needs-openssh', 'not-answered', 'not-found'])
 
 export interface ConnectionsNeeds {
   svc: ServiceCtx
@@ -42,6 +47,9 @@ export interface ConnectionsNeeds {
   idleMs?: number
   openMost?: number
   keepaliveMs?: number
+  askMs?: number
+  /** a process a channel, as Windows' ssh needs it: a test's way to run that here */
+  apart?: boolean
 }
 
 interface Seat {
@@ -51,14 +59,20 @@ interface Seat {
   fails: number
   failedAt: number
   error: ServersError | null
+  /** he touched a key or typed for it: it stays while nothing uses it, for the next one would ask him again */
+  asked: boolean
 }
 
 export class Connections {
   private readonly seats = new Map<string, Seat>()
   private readonly identities = new Map<string, Map<string, Buffer>>()
   private readonly sweep: NodeJS.Timeout
+  /** sign-ins that wait for him, by server */
+  private readonly asking = new Map<string, { id: string; answer(said: string | null): void }>()
+  private readonly system: OpensshNeeds
 
   constructor(private readonly needs: ConnectionsNeeds) {
+    this.system = new OpensshNeeds(needs.svc.db)
     this.sweep = setInterval(() => this.closeIdle(), Math.min(30_000, (needs.idleMs ?? IDLE_MS) / 2))
     this.sweep.unref()
   }
@@ -152,6 +166,17 @@ export class Connections {
     for (const [id, seat] of this.seats) if (!serverId || id === serverId) Object.assign(seat, { fails: 0, error: null })
   }
 
+  /** What he said to a sign-in that asked; null is no. */
+  answer(serverId: string, askId: string, said: string | null): void {
+    const ask = this.asking.get(serverId)
+    if (ask?.id !== askId) throw new ServersError('not-found', { what: 'such question' })
+    ask.answer(said)
+  }
+  /** It points elsewhere now, or is gone: how the last machine was signed in to says nothing. */
+  forgetWay(serverId: string): void {
+    this.system.drop(serverId)
+  }
+
   closeAll(): void {
     clearInterval(this.sweep)
     for (const id of [...this.seats.keys()]) {
@@ -166,7 +191,7 @@ export class Connections {
 
   private seat(serverId: string): Seat {
     let seat = this.seats.get(serverId)
-    if (!seat) this.seats.set(serverId, (seat = { conn: null, making: null, stop: null, fails: 0, failedAt: 0, error: null }))
+    if (!seat) this.seats.set(serverId, (seat = { conn: null, making: null, stop: null, fails: 0, failedAt: 0, error: null, asked: false }))
     return seat
   }
 
@@ -188,7 +213,7 @@ export class Connections {
     this.room(serverId)
     this.live(serverId, { state: 'connecting' })
     try {
-      const client = await this.signIn(server, stop)
+      const { client, asked } = await this.signIn(server, { signal: stop })
       if (stop.aborted) {
         client.destroy()
         throw stop.reason
@@ -196,11 +221,15 @@ export class Connections {
       const conn = new Connection(client, {
         serverId,
         on: server.name,
-        again: (lent) => this.signIn(this.server(serverId), undefined, lent),
+        // one he was asked for is not made twice: what wants a second one shares the first. A session with a lent key cannot
+        again: async (lent) => {
+          if (asked && !lent) throw new ServersError('not-answered', { on: server.name })
+          return (await this.signIn(this.server(serverId), { lent, ask: !!lent })).client
+        },
         onLatency: (ms) => this.latency(serverId, ms),
         keepaliveMs: this.needs.keepaliveMs
       })
-      Object.assign(seat, { conn, fails: 0, error: null })
+      Object.assign(seat, { conn, fails: 0, error: null, asked })
       conn.onClose((why) => {
         if (seat.conn === conn) seat.conn = null
         if (!why) return
@@ -221,33 +250,111 @@ export class Connections {
     }
   }
 
-  private async signIn(server: Server, signal?: AbortSignal, agent?: BaseAgent): Promise<Client> {
+  /** `ask` false: a sign-in beside one that stands, which never asks him anything. */
+  private async signIn(server: Server, { signal, lent, ask = true }: { signal?: AbortSignal; lent?: BaseAgent; ask?: boolean }): Promise<OpensshClient> {
     const { svc } = this.needs
     if (server.reachFrom !== null && !this.needs.mirrored()) throw new ServersError('unreachable', { on: server.name, detail: 'it is reached from another computer' })
-    if (server.auth.by === 'openssh') throw new ServersError('needs-openssh', { on: server.name })
     // a list another computer sent was checked there; one with a ring in it would wait for itself for ever
     if (ringed(server, svc.state().servers)) throw new ServersError('failed', { what: `Reaching ${server.name}`, detail: 'the servers it goes through lead back to one another' })
     if (hopsOf(server, svc.state().servers).length > HOPS_MOST) throw new ServersError('failed', { what: `Reaching ${server.name}`, detail: 'too many servers on the way' })
-    const through = server.via ? await (await this.whole(server.via, signal)).dial(server.host, server.port, signal) : undefined
+    const dial = server.via ? async () => (await this.whole(server.via!, signal)).dial(server.host, server.port, signal) : undefined
     const kept = svc.state().hostKeys.find((k) => k.serverId === server.id)
     // a further connection adds to what the first one learned; a first one starts anew, so a host key it gave up is forgotten
-    const known = (this.seats.get(server.id)?.conn && this.identities.get(server.id)) || new Map<string, Buffer>()
-    return signIn({
+    const blobs = (this.seats.get(server.id)?.conn && this.identities.get(server.id)) || new Map<string, Buffer>()
+    const known = (blob: Buffer): void => {
+      blobs.set(fingerprintOf(blob), blob)
+      this.identities.set(server.id, blobs)
+    }
+    const { auth } = server
+    const bySystem = (): Promise<OpensshClient> =>
+      opensshSignIn({
+        id: server.id,
+        on: server.name,
+        host: server.host,
+        port: server.port,
+        user: server.user,
+        configHost: auth.by === 'openssh' ? auth.configHost : null,
+        through: dial,
+        keyType: kept?.trusted.type,
+        check: (key) => this.checkHostKey(server.id, key),
+        known,
+        ask: ask ? this.askHim(server.id) : null,
+        password: () => svc.secrets.get(`server:${server.id}`),
+        ...(auth.by === 'key' ? { key: openStoredKey(svc, auth.keyId) } : {}),
+        // a row that waits for a password was refused already: only his keys are tried
+        keysOnly: auth.by === 'password' && !server.hasPassword,
+        lent,
+        signal,
+        apart: this.needs.apart
+      })
+    if (auth.by === 'openssh') {
+      // the box's service is a user of its own, with no ssh setup and no key of his to sign in with
+      if (!hasSshHome()) throw new ServersError('needs-openssh', { on: server.name }, `${server.name} signs in with a computer's own SSH setup, and there is none here. Set Connect from to the computer that has it, or give the server a key.`)
+      return bySystem()
+    }
+    if (this.system.has(server.id)) {
+      try {
+        return await bySystem()
+      } catch (err) {
+        // what it had is gone: the usual way is tried again, and says what is missing
+        if (!['no-login', 'wrong-login'].includes(asServersError(err).code)) throw err
+        this.system.drop(server.id)
+      }
+    }
+    const usual = async (): Promise<Client> => signIn({
       on: server.name,
       host: server.host,
       port: server.port,
       user: server.user,
       login: loginSteps(svc, server),
-      through,
+      through: await dial?.(),
       keyType: kept?.trusted.type,
       check: (key) => this.checkHostKey(server.id, key),
-      known: (blob) => {
-        known.set(fingerprintOf(blob), blob)
-        this.identities.set(server.id, known)
-      },
-      agent,
+      known,
+      agent: lent,
       signal
     })
+    try {
+      return { client: await usual(), asked: false }
+    } catch (err) {
+      const first = asServersError(err)
+      if (signal?.aborted || !(await mayNeedOpenssh(server, first, hasSshHome() ? sshHome() : null))) throw err
+      try {
+        const made = await bySystem()
+        this.system.add(server.id, svc.now())
+        return made
+      } catch (again) {
+        const second = asServersError(again)
+        // the usual way's own words, unless OpenSSH came further
+        throw first.code === 'failed' || ['not-answered', 'host-key-changed'].includes(second.code) ? second : first
+      }
+    }
+  }
+
+  /** Asks him, beside the server's name wherever it is shown, until he answers, ssh moves on or the time is up. */
+  private askHim(serverId: string): AskHim {
+    const { svc } = this.needs
+    return ({ kind, what }) => {
+      const id = svc.id('ask')
+      const ms = this.needs.askMs ?? ASK_MS
+      let answer!: (said: string | null) => void
+      const said = new Promise<string | null>((resolve) => (answer = resolve))
+      const off = (): void => {
+        clearTimeout(late)
+        if (this.asking.get(serverId)?.id !== id) return
+        this.asking.delete(serverId)
+        const row = svc.state().live.find((l) => l.serverId === serverId)
+        if (row?.asks?.id !== id) return
+        const { asks: _asks, ...rest } = row
+        this.put(rest)
+      }
+      const settle = (text: string | null): void => (off(), answer(text))
+      const late = setTimeout(() => settle(null), ms)
+      this.asking.set(serverId, { id, answer: settle })
+      const row = svc.state().live.find((l) => l.serverId === serverId)
+      if (row) this.put({ ...row, asks: { id, kind, what: plainDetail(what), until: svc.now() + ms } })
+      return { said, over: off }
+    }
   }
 
   /** The first key is trusted and shown. Another stops the sign-in and is kept beside it, for him alone to accept. */
@@ -283,7 +390,7 @@ export class Connections {
     const before = Date.now() - (this.needs.idleMs ?? IDLE_MS)
     for (const [id, seat] of this.seats) {
       if (seat.conn?.busy) seat.conn.lastUse = Date.now()
-      else if (seat.conn && seat.conn.lastUse < before) this.close(id)
+      else if (seat.conn && !seat.asked && seat.conn.lastUse < before) this.close(id)
     }
   }
 

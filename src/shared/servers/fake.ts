@@ -926,7 +926,15 @@ export class FakeServers implements ServersService {
         { port: 9090, host: '127.0.0.1', name: 'Prometheus', page: true }
       ] }
     },
-    'servers.import.read': () => ({ hosts: [{ configHost: 'old-box', host: '10.0.0.9', port: 22, user: 'root', via: null, keyFiles: ['~/.ssh/id_ed25519'], needsOpenssh: false, have: null }] }),
+    'servers.signIn.answer': ({ serverId, ask, answer }) => {
+      const row = this.rows.live.find((l) => l.serverId === serverId)
+      if (row?.asks?.id !== ask) throw new ServersError('not-found', { what: 'such question' })
+      const { asks: _asks, ...rest } = row
+      const said = answer === null ? new ServersError('not-answered', { on: this.rows.servers.find((s) => s.id === serverId)?.name }) : null
+      this.put({ live: this.rows.live.map((l) => (l === row ? { ...rest, state: said ? 'failed' : 'ready', error: said && { code: said.code, words: said.words } } : l)) })
+      return null
+    },
+    'servers.import.read': () => ({ own: true, lines: [{ file: '~/.ssh/config', line: 4, text: 'RemoteCommand tmux attach', why: 'Terminals open a shell instead', hosts: ['old-box'] }], hosts: [{ configHost: 'old-box', host: '10.0.0.9', port: 22, user: 'root', via: null, keyFiles: ['~/.ssh/id_ed25519'], needsOpenssh: false, have: null }] }),
     'servers.import.take': ({ hosts }, by) => ({ servers: hosts.map((h) => this.handlers['servers.save']({ patch: { name: h, host: h, user: 'root' } }, by) as Server) }),
     'servers.record': ({ serverId, sessionId, find, before, limit }) => {
       const rows = this.record.filter((r) => (!serverId || r.serverId === serverId) && (!sessionId || (r.by.who === 'agent' && r.by.sessionId === sessionId)) && (!find || r.what.toLowerCase().includes(find.toLowerCase())) && (before === undefined || r.seq < before)).reverse()

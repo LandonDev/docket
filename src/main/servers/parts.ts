@@ -118,8 +118,8 @@ export interface ServerChannel {
 /** Every part, each once. A new thread's part is already here: it fills its own folder. */
 export const PARTS: readonly ServicePart[] = [enginePart, keysPart, terminalsPart, filesPart, pairsPart, webPart, opensshPart]
 
-/** Answered by the host, which alone can start and replace the service (src/main/server/servers/). */
-export const HOST_METHODS: readonly ServersMethod[] = ['servers.service.restart']
+/** Answered by the host, which alone can start and replace the service, and read this user's own ssh config (src/main/server/servers/). */
+export const HOST_METHODS: readonly ServersMethod[] = ['servers.service.restart', 'servers.import.read', 'servers.import.take']
 
 export const partOf = (method: ServersMethod): ServicePart | null => PARTS.find((p) => p.methods.includes(method)) ?? null
 

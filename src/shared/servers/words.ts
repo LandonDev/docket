@@ -23,6 +23,7 @@ export const SERVERS_ERROR_CODES = [
   'key-elsewhere',
   'host-key-changed',
   'needs-openssh',
+  'not-answered',
   'dropped',
   'no-file',
   'no-permission',
@@ -96,6 +97,8 @@ export function serversWords(code: ServersErrorCode, facts: ErrorFacts = {}): st
       return `${on === 'the server' ? 'The server' : on} has a different identity than before. Check why before you accept it.`
     case 'needs-openssh':
       return `${on === 'the server' ? 'The server' : on} needs OpenSSH for this login.`
+    case 'not-answered':
+      return `${on === 'the server' ? 'The server' : on} needed you to sign in, and got no answer.`
     case 'dropped':
       return `The connection to ${on} dropped.`
     case 'no-file':
