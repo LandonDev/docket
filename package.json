@@ -229,6 +229,7 @@
     "script:bench-files": "bun scripts/bundle-server.ts scripts/bench-files.ts && node --no-warnings scripts/.out/bench-files.mjs",
     "script:bench-review": "esbuild scripts/bench-review.ts --bundle --platform=node --format=esm --packages=external --alias:@shared=./src/shared --outfile=scripts/.out/bench-review.mjs && node --no-warnings scripts/.out/bench-review.mjs",
     "script:bench-work-search": "bun scripts/bundle-server.ts scripts/bench-work-search.ts && node --no-warnings --expose-gc scripts/.out/bench-work-search.mjs",
+    "script:bench-session-search": "bun scripts/bundle-server.ts scripts/bench-session-search.ts && node --no-warnings scripts/.out/bench-session-search.mjs",
     "script:bench-boot": "esbuild scripts/bench-boot.ts --bundle --platform=node --format=esm --packages=external --alias:@shared=./src/shared --alias:electron=./scripts/electron-shim.mjs --outfile=scripts/.out/bench-boot.mjs && node scripts/.out/bench-boot.mjs",
     "test": "vitest run",
     "hub:test": "npm --prefix infra/hub test",

@@ -103,6 +103,8 @@ export class TurnIndex {
   private stmts = new Map<string, StatementSync>()
   private running: Promise<void> | null = null
   private again = false
+  /** SQL found no session waiting. A new session is born ready, so only `forget` can make one wait again: it clears this. */
+  private nonePending = false
 
   constructor(private readonly db: DatabaseSync) {
     let available = false
@@ -239,6 +241,7 @@ export class TurnIndex {
    *  and the next backfill reads the table afresh. */
   forget(sessionIds: readonly string[]): void {
     if (!this.available) return
+    this.nonePending = false
     for (const id of sessionIds) {
       const row = this.stmt(`SELECT ordinal FROM turn_index WHERE session_id = ?`).get(id) as { ordinal: number } | undefined
       if (row) this.dropRows(row.ordinal, 'both')
@@ -258,13 +261,15 @@ export class TurnIndex {
     ).map((r) => r.id)
   }
 
-  /** True while some session is not ready: the search adds a scan of those. */
+  /** True while some session is not ready: the search adds a scan of those.
+   *  The walk is over every session, so its "none" is kept until `forget`. */
   hasPending(): boolean {
-    if (!this.available) return false
-    return !!this.stmt(
+    if (!this.available || this.nonePending) return false
+    this.nonePending = !this.stmt(
       `SELECT 1 AS x FROM sessions s LEFT JOIN turn_index ti ON ti.session_id = s.id AND ti.ready = 1
        WHERE ti.session_id IS NULL LIMIT 1`
     ).get()
+    return !this.nonePending
   }
 
   /** Index one session whole, in transactions of `batch` event rows with a

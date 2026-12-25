@@ -1761,14 +1761,13 @@ export class Store {
 
   /** Notes whose text contains the needle (case-insensitive), newest first:
    *  what session search folds in beside the transcript hits. */
-  searchNotes(options: { query: string; workspaceId?: string; limit?: number; scope?: 'work'; sessionIds?: readonly string[] }): {
+  async searchNotes(options: { query: string; workspaceId?: string; limit?: number; scope?: 'work'; sessionIds?: readonly string[] }): Promise<{
     sessionId: string
     updatedAt: number
     snippet: string
-  }[] {
+  }[]> {
     const needle = options.query.trim().toLowerCase()
     if (!needle) return []
-    const limit = Math.min(options.limit ?? SEARCH_CAP, SEARCH_CAP)
     const sql = `SELECT n.session_id AS sessionId, n.updated_at AS updatedAt,
                         substr(n.text, max(1, instr(lower(n.text), ?) - 60), 180) AS snippet
                  FROM session_notes n JOIN sessions s ON s.id = n.session_id
@@ -1778,8 +1777,8 @@ export class Store {
                    ${options.sessionIds ? THREADS_SQL('n.session_id') : ''}
                  ORDER BY n.updated_at DESC
                  LIMIT ?`
-    const params = [needle, needle, ...(options.workspaceId ? [options.workspaceId] : []), ...(options.sessionIds ? [JSON.stringify(options.sessionIds)] : []), limit]
-    return this.stmt(sql).all(...params) as unknown as { sessionId: string; updatedAt: number; snippet: string }[]
+    const params = [needle, needle, ...(options.workspaceId ? [options.workspaceId] : []), ...(options.sessionIds ? [JSON.stringify(options.sessionIds)] : []), options.limit ?? SEARCH_CAP]
+    return this.searchRows(sql, params)
   }
 
   /** Thread type changed mid-conversation; the next send re-instructs.
@@ -3149,11 +3148,12 @@ export class Store {
    *  text row, newest first, so the renderer finds threads it never opened.
    *  Deltas and in-harness subagent prose are skipped: the full block that
    *  follows a delta stream repeats its text, and nested output has no row
-   *  of its own in the transcript. Capped at 200 hits. */
-  /** Full-text walk of the log. Runs on the reader worker while it is up
+   *  of its own in the transcript. Capped at 200 hits, 200 notes and 200 rows
+   *  where neither threads nor the archive are named. */
+  /** Full-text walk of the log and of the threads' notes. Runs on the reader worker while it is up
    *  (the writer's loop stays free for 0.2–9 s per call on a 4 GB file),
    *  else on the writer; the same SQL either way. The SELECT cuts the
-   *  snippet, so at most 201 short rows cross the thread boundary and no
+   *  snippet, so at most 201 short rows of each cross the thread boundary and no
    *  whole message is lowercased or sliced here. */
   async searchEvents(options: {
     query: string
@@ -3226,21 +3226,17 @@ export class Store {
          LIMIT ?`
     params.push(limit + 1)
     type Row = { sessionId: string; seq: number; ts: number; type: string; snippet: string; rank: number }
-    let rows: Row[] | null = null
-    if (this.reader?.available) {
-      try {
-        rows = await this.reader.query<Row>(sql, params)
-      } catch {
-        // The worker ended under this call: answer from the writer, as
-        // every later call will.
-        rows = null
-      }
-    }
-    rows ??= this.stmt(sql).all(...params) as unknown as Row[]
     // The threads' working notes (threadNotes.ts) search beside the
     // transcript rows: one hit per thread, newest first, ahead of the rows
-    // (what a thread chose to keep outranks what it said), under the same cap.
-    const notes: SessionSearchHit[] = this.searchNotes({ query: needle, workspaceId: options.workspaceId, limit, ...(work ? { scope: 'work' as const } : {}), ...(options.sessionIds ? { sessionIds: options.sessionIds } : {}) }).map((n) => ({
+    // (what a thread chose to keep outranks what it said). A plain search
+    // gives each a full `limit`, so a common word's notes never push the rows
+    // out; one held to named threads or over the archive shares one cap.
+    const plain = !options.sessionIds && !options.archived
+    const [rows, noted] = await Promise.all([
+      this.searchRows<Row>(sql, params),
+      this.searchNotes({ query: needle, workspaceId: options.workspaceId, limit: plain ? limit + 1 : limit, ...(work ? { scope: 'work' as const } : {}), ...(options.sessionIds ? { sessionIds: options.sessionIds } : {}) })
+    ])
+    const notes: SessionSearchHit[] = noted.map((n) => ({
       sessionId: n.sessionId,
       seq: 0,
       role: 'assistant',
@@ -3256,8 +3252,22 @@ export class Store {
       ts: row.ts,
       ...(row.rank ? { rank: row.rank } : {})
     }))
+    if (plain) return { hits: [...notes.slice(0, limit), ...fromRows.slice(0, limit)], truncated: notes.length > limit || fromRows.length > limit }
     const all = [...notes, ...fromRows]
     return { hits: all.slice(0, limit), truncated: all.length > limit }
+  }
+
+  /** A search's rows, from the reader worker while one is up, else from the writer. */
+  private async searchRows<T>(sql: string, params: (string | number)[]): Promise<T[]> {
+    if (this.reader?.available) {
+      try {
+        return await this.reader.query<T>(sql, params)
+      } catch {
+        // The worker ended under this call: answer from the writer, as
+        // every later call will.
+      }
+    }
+    return this.stmt(sql).all(...params) as unknown as T[]
   }
 
   /** Has the thread finished at least one turn (a `turn-complete` row)? A

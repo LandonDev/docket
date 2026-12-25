@@ -91,6 +91,26 @@ describe('reader worker', () => {
     expect((await viaReader.searchEvents({ query: 'zebra' })).hits.map((h) => h.sessionId)).not.toContain('c')
   })
 
+  it('reads the notes on the reader too, with the writer\'s answer, and from the writer once the reader is dead', async () => {
+    const reader = await start()
+    const viaReader = new Store(db, { reader })
+    const viaWriter = new Store(db)
+    seed(viaReader)
+    for (const id of ['a', 'b', 'c']) viaReader.setSessionNotes(id, `## State\n\nthe ZEBRA of ${id}`, id.charCodeAt(0))
+    const query = vi.spyOn(reader, 'query')
+    const asks = [{ query: 'zebra' }, { query: 'zebra', limit: 2 }, { query: 'zebra', workspaceId: 'w1' }, { query: 'zebra', archived: true, limit: 4 }, { query: 'zebra', sessionIds: ['a', 'c'] }]
+    const before: Awaited<ReturnType<Store['searchEvents']>>[] = []
+    for (const options of asks) {
+      const found = await viaReader.searchEvents(options)
+      expect(found).toEqual(await viaWriter.searchEvents(options))
+      expect(found.hits[0].source).toBe('notes')
+      before.push(found)
+    }
+    expect(query.mock.calls.filter(([sql]) => sql.includes('session_notes'))).toHaveLength(asks.length)
+    await reader.stop()
+    for (const [i, options] of asks.entries()) expect(await viaReader.searchEvents(options)).toEqual(before[i])
+  })
+
   it('finds a row appended in the same tick: the pending rows land before the reader looks', async () => {
     const reader = await start()
     const store = new Store(db, { reader })

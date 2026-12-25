@@ -110,3 +110,39 @@ it("a thread's notes search beside its rows, ahead of them, scoped like them", a
   expect((await store.searchEvents({ query: 'gateway' })).hits.map((h) => h.sessionId)).toEqual(['a', 'a'])
   expect(store.getSessionNotes('b')).toBeNull()
 })
+
+it('a plain search gives notes and rows a full limit each, notes first; one held to threads or over the archive shares it', async () => {
+  const ids = Array.from({ length: 300 }, (_, i) => `n${i}`)
+  for (const [i, id] of ids.entries()) {
+    store.insertSession(meta(id, 'w1'))
+    store.setSessionNotes(id, `gateway note ${i}`, i)
+  }
+  store.appendEvent('n0', { type: 'user-text', text: 'the gateway again' })
+  store.appendEvent('n1', { type: 'user-text', text: 'a gateway too' })
+  const kinds = (hits: { source?: string }[]): string => hits.map((h) => (h.source === 'notes' ? 'n' : 'r')).join('')
+
+  const plain = await store.searchEvents({ query: 'gateway' })
+  expect(kinds(plain.hits)).toBe(`${'n'.repeat(200)}rr`)
+  expect(plain.truncated).toBe(true)
+  // Either list cut says so.
+  expect(await store.searchEvents({ query: 'gateway again', limit: 1 })).toMatchObject({ hits: [{ sessionId: 'n0', seq: 1 }], truncated: false })
+  store.appendEvent('n2', { type: 'user-text', text: 'me too' })
+  expect(await store.searchEvents({ query: 'too', limit: 1 })).toMatchObject({ hits: [{ seq: 1 }], truncated: true })
+
+  for (const held of [{ sessionIds: ids }, { archived: true }]) {
+    const one = await store.searchEvents({ query: 'gateway', limit: 60, ...held })
+    expect(kinds(one.hits)).toBe('n'.repeat(60))
+    expect(one.truncated).toBe(true)
+  }
+  const few = await store.searchEvents({ query: 'gateway', limit: 3, sessionIds: ['n0', 'n1'] })
+  expect(kinds(few.hits)).toBe('nnr')
+  expect(few.truncated).toBe(true)
+  expect(await store.searchEvents({ query: 'gateway', limit: 2, sessionIds: ['n5', 'n6'] })).toMatchObject({ hits: [{ sessionId: 'n6' }, { sessionId: 'n5' }], truncated: false })
+})
+
+it("an archived thread's note is found by a plain search at the phone's limit", async () => {
+  store.insertSession({ ...meta('old', 'w1'), archived: true })
+  store.setSessionNotes('old', 'the zebra decision', 5)
+  store.moveToCold('old')
+  expect((await store.searchEvents({ query: 'zebra', limit: 60 })).hits).toMatchObject([{ sessionId: 'old', seq: 0, source: 'notes' }])
+})

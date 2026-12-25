@@ -211,9 +211,10 @@ describe('the words said in a thread', () => {
       thread(`t-cosmic-${i}`, { title: `Cosmic ${i}`, scope: 'work', workspaceId: COSMIC, at: 100 + i })
       store.setSessionNotes(`t-cosmic-${i}`, `pizza order ${i}`, 1000 + i)
     }
-    // the plain Work read is all Cosmic's: 200 notes, newest first
-    const plain = await store.searchEvents({ query: 'pizza', scope: 'work', perThread: true })
-    expect(plain.hits.every((h) => h.sessionId.startsWith('t-cosmic'))).toBe(true)
+    // the plain Work read's notes are all Cosmic's: 200, newest first
+    const notes = (await store.searchEvents({ query: 'pizza', scope: 'work', perThread: true })).hits.filter((h) => h.source === 'notes')
+    expect(notes).toHaveLength(200)
+    expect(notes.every((h) => h.sessionId.startsWith('t-cosmic'))).toBe(true)
     const hits = await threadWords.search(ask('pizza', onlyPurdue, 10), {} as never)
     expect(hits.map((h) => h.key).sort()).toEqual(['thread:t-child', 'thread:t-project', 'thread:t-purdue'])
     // and a reach with no thread asks the store nothing
@@ -229,7 +230,7 @@ describe('the words said in a thread', () => {
   it('find a Work thread by what it kept in its notes, and never a code thread by its', async () => {
     store.setSessionNotes('t-purdue', 'Decision: order from Dominoes', 100)
     store.setSessionNotes('t-code', 'Decision: Dominoes fixture', 101)
-    expect(store.searchNotes({ query: 'dominoes', scope: 'work' }).map((n) => n.sessionId)).toEqual(['t-purdue'])
+    expect((await store.searchNotes({ query: 'dominoes', scope: 'work' })).map((n) => n.sessionId)).toEqual(['t-purdue'])
     const [hit] = await threadWords.search(ask('dominoes'), {} as never)
     expect(hit).toMatchObject({ key: 'thread:t-purdue', open: { to: 'thread', sessionId: 't-purdue' } })
     expect((hit.open as { seq?: number }).seq).toBeUndefined()
