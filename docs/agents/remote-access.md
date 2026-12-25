@@ -246,7 +246,11 @@
   is used (windowTicket.ts `windowTicket`;
   the route is checked against the saved row first, either way). A silent
   half-open peer link terminates after `PEER_MISSED_PONGS` (3) missed 15 s
-  pings so it reconnects fresh (peers.ts). A given
+  pings so it reconnects fresh (peers.ts). At this machine's wake
+  (`resume`) each link is pinged at once (peerWake.ts): silent for 1 s, the host
+  is asked for a ticket over HTTPS, and only a host that answers it while the
+  socket still says nothing ends the socket (never a second one beside it: the
+  host refuses a twin). One stall line: `peer-wake link=<how>:<ms>,…`. A given
   computer's window still asks its box over the proved socket
   (`devices.ticket`). Each ask writes one stall line: `ticket env= via=
   ms= wait= peer= https= connect= answer= box= boxloop= outcome=`: `wait`
