@@ -142,6 +142,14 @@ final class TerminalGlass: UIView, TerminalSink, TerminalViewDelegate, UIGesture
         sheet.setNeedsDisplay()
     }
 
+    /// One he just opened takes his keys as it appears; the stream keeps them until the shell is his.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, NewTerminal.typesIn == terminalId else { return }
+        NewTerminal.typesIn = nil
+        Task { focus(true) }
+    }
+
     // MARK: - the stream
 
     /// On screen, drawing this stream.

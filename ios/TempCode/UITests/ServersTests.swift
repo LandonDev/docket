@@ -248,6 +248,8 @@ final class ServersTests: XCTestCase {
         call("servers.terminal.type", ["terminalId": id, "text": "echo while away\r"])
         app.activate()
         shot("19-back-after-long", settle: 0.25)
+        app.typeText("echo typed-on-return\n")
+        check("what he types as he comes back is whole", until { self.screen(id).contains("\ntyped-on-return") }, screen(id))
         check("back, it has the shell again", until(8) { self.driver(id) == "owner" }, driver(id))
         shot("20-back-caught-up", settle: 1)
 

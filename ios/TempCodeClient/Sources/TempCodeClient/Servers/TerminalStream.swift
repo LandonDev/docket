@@ -90,6 +90,8 @@ public final class TerminalStream {
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var paused = false
     @ObservationIgnored private var line: Line?
+    /// This socket has said who drives. Its first screen comes before that, and `mine` is still the last socket's.
+    @ObservationIgnored private var toldDriver = false
     @ObservationIgnored private var retrying: Task<Void, Never>?
     @ObservationIgnored private var beat: Task<Void, Never>?
     @ObservationIgnored private var acking: Task<Void, Never>?
@@ -232,10 +234,14 @@ public final class TerminalStream {
 
     // MARK: - his keys
 
-    /// At once, on the terminal's own socket. A watcher's go nowhere: neither from here nor past the service.
+    /// At once, on the terminal's own socket, or in their order as soon as it says who drives. A watcher's go nowhere:
+    /// neither from here nor past the service.
     public func type(_ bytes: Data) {
-        if mine, line != nil, status == .live { return input(bytes) }
-        guard status == .again || status == .opening, !paused else { return }
+        if toldDriver {
+            if mine { input(bytes) }
+            return
+        }
+        guard status == .again || status == .opening || status == .live, !paused else { return }
         let now = ContinuousClock.now
         var waiting = typed.flatMap { now - $0.since > pace.typed ? nil : $0 } ?? (bytes: Data(), since: now)
         guard waiting.bytes.count + bytes.count <= Self.typedMax else { return }
@@ -255,7 +261,7 @@ public final class TerminalStream {
     /// It is remembered for when he takes over.
     public func fit(_ room: Size) {
         wanted = room
-        if mine, size != room { say(.resize(cols: room.cols, rows: room.rows)) }
+        if toldDriver, mine, size != room { say(.resize(cols: room.cols, rows: room.rows)) }
     }
 
     /// Take over, or Hand back.
@@ -275,8 +281,14 @@ public final class TerminalStream {
         if case .owner(let owner)? = driver { left = owner.stream == before }
         if !now, left || (driver == nil && drives) {
             before = nil
+            let round = round
             Task {
-                do { try await drive(true) } catch { settle(false, driver) }
+                do {
+                    try await drive(true)
+                } catch {
+                    // a link that dropped under the question says nothing of the socket after it
+                    if round == self.round { settle(false, driver) }
+                }
             }
             return
         }
@@ -284,14 +296,17 @@ public final class TerminalStream {
     }
 
     private func settle(_ now: Bool, _ driver: TerminalDriver?) {
-        let was = mine
+        let new = !toldDriver || !mine
         set(\.mine, now)
         set(\.driver, driver)
+        // answered after its link dropped: the next socket asks for the keyboard, and what he typed waits for it
+        guard line != nil else { return }
+        toldDriver = true
         let waiting = typed
         typed = nil
         guard now else { return }
         before = nil
-        if !was, let wanted { fit(wanted) }
+        if new, let wanted { fit(wanted) }
         if let waiting, ContinuousClock.now - waiting.since <= pace.typed { input(waiting.bytes) }
     }
 
@@ -434,6 +449,7 @@ public final class TerminalStream {
         beat = nil
         line?.end()
         line = nil
+        toldDriver = false
     }
 
     /// A half-dead link says nothing: the socket is asked now and then, and one that does not answer is opened again.

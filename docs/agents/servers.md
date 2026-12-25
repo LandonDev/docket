@@ -1335,7 +1335,7 @@ them). **Windows' own `ssh`** was tried on Windows 11: sign-in, commands, termin
 made-up config, and a server that names the known key in its greeting and shows another, refused. Not tried there: a
 security key, a certificate, a passphrase. A smart card was never tried.
 
-**Not built:** the phone shows no sign-in card. Installing a key proves it by ssh2 alone (`keys/prove.ts`), so on a
+**Not built:** installing a key proves it by ssh2 alone (`keys/prove.ts`), so on a
 server ssh2 cannot speak to it fails and is undone.
 
 ### 14. The phone
@@ -1369,6 +1369,8 @@ on throwaway servers and a host of its own (`scripts/ios-servers-host.ts`; an ag
 - **The size is the driver's.** A phone that watches draws the driver's whole screen smaller, down to 5 pt, then pans, and
   sends no size. Driving, it fits the shell to its own room once the room stands still for 140 ms, so a turn or a
   keyboard is one resize. His own shell takes his keys at once; an agent's is watched until Take Over.
+- **No key is lost or out of order.** A socket sends its first screen before it says who drives, so his keys and size wait
+  in order for that word, on a first open, after a drop and after a sleep (`toldDriver`).
 - **A server prints to the screen and nothing else**: the sheet answers no query, sets no title, reads or writes no
   clipboard and changes no colour, and a link opens on his press, its whole address shown first. A paste has its control
   characters taken out.

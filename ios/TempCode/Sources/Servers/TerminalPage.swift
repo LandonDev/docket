@@ -249,11 +249,6 @@ struct TerminalScreen<After: View>: View {
             try? await Task.sleep(for: stream.status == .again ? .seconds(1) : .milliseconds(400))
             if !Task.isCancelled { slow = true }
         }
-        .onChange(of: stream.mine, initial: true) { _, mine in
-            guard mine, NewTerminal.typesIn == stream.terminalId else { return }
-            NewTerminal.typesIn = nil
-            TerminalGlasses.shared.of(stream.terminalId).focus(true)
-        }
         // A server chose this address: he sees all of it before it opens.
         .confirmationDialog(link?.absoluteString ?? "", isPresented: Binding(get: { link != nil }, set: { if !$0 { link = nil } }), titleVisibility: .visible, presenting: link) { url in
             Button("Open Link") { openURL(url) }

@@ -208,6 +208,68 @@ private func settle(_ until: () -> Bool) async {
         #expect(glass.drawn.isEmpty, "everything that screen stands for was here already")
     }
 
+    /// What the shell was sent, in its order.
+    private func keys(_ pipe: Pipe) -> [String] { pipe.sent.filter { $0.first == 17 }.map { String(decoding: $0.dropFirst(), as: UTF8.self) } }
+
+    @Test func `a key typed between the first screen and the word of who drives is kept`() async {
+        let service = Service(), glass = Glass()
+        let stream = service.stream()
+        stream.show(glass, blank: true)
+        stream.type(Data("l".utf8))
+        await settle { service.count == 1 }
+        service.pipe.say(screen(100, "$ "))
+        await settle { stream.status == .live }
+        stream.type(Data("s".utf8))
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(keys(service.pipe).isEmpty, "nobody has said yet that the keyboard is his")
+        service.pipe.say(driver(true, #"{"who":"owner","stream":"s1"}"#))
+        await settle { stream.mine }
+        stream.type(Data("\r".utf8))
+        await settle { keys(service.pipe).last == "\r" }
+        #expect(keys(service.pipe) == ["ls", "\r"])
+    }
+
+    @Test(arguments: [false, true])
+    func `after a drop or a sleep no key overtakes the ones before it, and the shell hears a turn made meanwhile`(slept: Bool) async {
+        let service = Service(), glass = Glass()
+        let stream = await open(service, glass)
+        service.pipe.say(driver(true, #"{"who":"owner","stream":"s1"}"#))
+        await settle { stream.mine }
+        if slept {
+            stream.pause()
+            stream.check()
+        } else {
+            service.pipe.drop()
+            await settle { stream.status == .again }
+        }
+        stream.type(Data("a".utf8))
+        await settle { service.count == 2 }
+        service.pipe.say(screen(100, "$ "))
+        await settle { stream.status == .live }
+        stream.type(Data("b".utf8))
+        stream.fit(.init(cols: 90, rows: 20))
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(!service.pipe.sent.contains { $0.first == 17 || $0.first == 18 })
+        // the socket that is gone still holds the keyboard: it is asked for, and the keys wait for that answer too
+        service.pipe.say(driver(false, #"{"who":"owner","stream":"s1"}"#))
+        await settle { !keys(service.pipe).isEmpty }
+        stream.type(Data("c".utf8))
+        await settle { keys(service.pipe).last == "c" }
+        #expect(keys(service.pipe) == ["ab", "c"])
+        #expect(service.pipe.sent.contains(ServerStreamFrame.resize(cols: 90, rows: 20).message!))
+    }
+
+    @Test func `keys kept for a terminal another drives go nowhere`() async {
+        let service = Service(), glass = Glass()
+        let stream = await open(service, glass)
+        stream.type(Data("x".utf8))
+        service.pipe.say(driver(false, #"{"who":"owner","stream":"mac"}"#))
+        await settle { stream.driver != nil }
+        try? await stream.drive(true)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(stream.mine && keys(service.pipe).isEmpty)
+    }
+
     @Test func `a phone put to sleep lets its socket go, and one that wakes opens it at once`() async {
         let service = Service(), glass = Glass()
         let stream = await open(service, glass)
