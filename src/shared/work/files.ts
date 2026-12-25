@@ -317,6 +317,8 @@ export function refKey(ref: CanvasSource | FolderRef, lib?: { key: string; path:
       return 'thread'
     case 'msform':
       return `msform:${word(ref.workspaceId)}:${ref.formId}`
+    case 'server':
+      return `server:${word(ref.serverId)}:${ref.terminalId}`
   }
 }
 

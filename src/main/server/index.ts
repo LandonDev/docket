@@ -225,6 +225,10 @@ import { VideoRpc, handleVideo } from './video/rpc'
 import { VideoWatchersRpc, handleVideoWatchers } from './video/watchers'
 import type { KeyKind, PublishViewer } from '@shared/video/watchRule'
 import { VideoSockets, refuseVideoUpgrade } from './video/sockets'
+import { ServersHost, handleServers } from './servers/host'
+import { ServerStreams } from './servers/streams'
+import { bridgeServerTools, callServerTool } from './servers/tools'
+import { SERVER_STREAM_PATH } from '@shared/servers/wire'
 import { VIDEO_PATH } from '@shared/contract-video'
 import { VIDEO_PUBLISH_PATH } from '@shared/contract-videopublish'
 import { BROWSER_VIDEO_SETTING, SCREEN_TAKEOVER_SETTING, VIDEO_REMOTE_SETTING, browserVideoOn, screenTakeoverWhileHere, videoRemoteOn } from '@shared/video/settings'
@@ -3495,6 +3499,9 @@ export async function startServer(
   const operatorDoor = (): boolean => doorNow().state === 'open'
   const videoRelay = new VideoRelay()
   const videoSockets = new VideoSockets(videoRelay, remoteAuth)
+  // Servers (servers/): his external machines, kept by a service of their own.
+  const serversHost = new ServersHost()
+  const serverStreams = new ServerStreams()
   // The watch rule (shared/video/watchRule.ts) reads a viewer's key as its computer's kind on the box: a live binding's,
   // else the giver's, else an old full key. No giver on file names no giver viewer: a full key then watches as given.
   const watchKindOfKey = (keyId: string): KeyKind => {
@@ -5641,6 +5648,7 @@ export async function startServer(
         relayOnline: (id) => hostRelay.online(id),
         video: videoSockets,
         videoPublish: videoPublishing,
+        serverStreams,
         hosts: () => hostRelay.hosts(),
         farewell: (principal, body) => farewell.handle(principal, body),
         setup: setupPairings,
@@ -6908,6 +6916,14 @@ export async function startServer(
         if (preview.handled) return sendFrame({ id: req.id, ok: true, result: preview.result })
         const video = await handleVideo(req, videoRpc, { principal, connection: previewConnection, connectionId: String(connection), alive: () => !socketClosed, push: sendFrame })
         if (video.handled) return sendFrame({ id: req.id, ok: true, result: video.result })
+        const served = await handleServers(req, serversHost, () => ({
+          press: () => hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, 'This change to Servers'),
+          connection: previewConnection,
+          holder: principal.kind === 'remote' ? { keyId: principal.keyId } : { local: String(connection) },
+          push: sendFrame,
+          alive: () => !socketClosed
+        }))
+        if (served.handled) return sendFrame({ id: req.id, ok: true, result: served.result })
         const watched = handleVideoWatchers(req, videoWatchers, { connection: previewConnection, send: sendFrame })
         if (watched.handled) return sendFrame({ id: req.id, ok: true, result: watched.result })
         const computerSteps = await handleComputerHistory(req, computerHistoryRpc, { connection: previewConnection, send: sendFrame })
@@ -8635,6 +8651,14 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: await appBrowserCall(caller, (id) => registry.get(id), req.params) })
             break
           }
+          case 'app.serverTools': {
+            sendFrame({ id: req.id, ok: true, result: bridgeServerTools(callerOf(registry, req.params.sessionId)) })
+            break
+          }
+          case 'app.server': {
+            sendFrame({ id: req.id, ok: true, result: await callServerTool(callerOf(registry, req.params.sessionId), req.params.tool, req.params.args) })
+            break
+          }
           case 'app.htmlRender': {
             const caller = callerOf(registry, req.params.sessionId)
             sendFrame({ id: req.id, ok: true, result: await appHtmlRender(caller.id, req.params) })
@@ -9208,6 +9232,7 @@ export async function startServer(
       previews?.dropConnection(previewConnection)
       vmPreviews?.dropConnection(previewConnection)
       videoRelay.dropConnection(previewConnection)
+      serversHost.dropConnection(previewConnection)
       computerHistoryRpc?.dropConnection(previewConnection)
       videoWatchers.dropConnection(previewConnection)
       for (const off of unsubs.values()) off()
@@ -9257,6 +9282,12 @@ export async function startServer(
     // A live video stream's own socket (video/sockets.ts): a ticket this desktop's own socket asked for.
     if (url.startsWith(VIDEO_PATH)) {
       const refused = videoSockets.upgrade(req, socket, head, 'local')
+      if (refused !== null) refuseVideoUpgrade(socket, refused)
+      return
+    }
+    // A server terminal's or file's own socket (servers/streams.ts), by the same kind of ticket.
+    if (url.startsWith(SERVER_STREAM_PATH)) {
+      const refused = serverStreams.upgrade(req, socket, head, 'local')
       if (refused !== null) refuseVideoUpgrade(socket, refused)
       return
     }
@@ -9623,6 +9654,8 @@ export async function startServer(
       videoRelay.shutdown()
       checkouts.stop()
       videoSockets.close()
+      serverStreams.close()
+      serversHost.close()
       videoPublisher.closeAll()
       videoPublishing.close()
       scheduler?.dispose()

@@ -22,6 +22,10 @@ const COMPILED_IN: Record<string, string> = {
   'work-kit': 'private source, excluded from externalizing; its folder never ships',
   '@modelcontextprotocol/sdk': 'plain JS, bundled',
   convex: 'plain JS client, bundled',
+  // The Servers service is one file that runs with no node_modules beside it (docs/agents/servers.md "The process").
+  ssh2: 'plain JS, its native parts never compiled, bundled into the Servers service',
+  '@xterm/headless': 'plain JS, bundled into the Servers service',
+  '@xterm/addon-serialize': 'plain JS, bundled into the Servers service',
   fflate: 'plain JS, bundled',
   yjs: 'plain JS, bundled',
   '@univerjs/core': 'plain JS, bundled into the sheet worker',
@@ -31,7 +35,7 @@ const COMPILED_IN: Record<string, string> = {
 }
 
 /** Requires inside compiled-in code that sit in try/catch and work without the package. */
-const OPTIONAL = new Set(['ajv', 'ajv-formats', 'utf-8-validate', 'bufferutil'])
+const OPTIONAL = new Set(['cpu-features', 'ajv', 'ajv-formats', 'utf-8-validate', 'bufferutil'])
 
 /** The node_modules files counted below: 1,300 on 2026-11-23, 34,414 before in 1.0.363. Raise it only with a reason. */
 const FILE_BUDGET = 1600
@@ -72,6 +76,13 @@ describe('the packages the app ships', () => {
       }
     }
     expect([...unshipped]).toEqual([])
+  })
+
+  it('hold ssh2 to its plain JavaScript: no install compiles its native parts, so every computer runs the same code', () => {
+    // Without a list of its own, bun trusts one that names ssh2 and cpu-features and compiles both (docs/agents/servers.md "The process").
+    const { trustedDependencies } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { trustedDependencies: string[] }
+    expect(trustedDependencies).toEqual(['electron', 'electron-winstaller', 'esbuild', 'node-pty'])
+    expect(['ssh2', 'cpu-features'].flatMap((name) => walk(join(root, 'node_modules', name), (f) => f.endsWith('.node')))).toEqual([])
   })
 
   it('cover every package main reads a file of by path', () => {

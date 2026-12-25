@@ -27,6 +27,7 @@
  *                      each call and cancellation carries this thread's token
  *   TEMP_CODE_COMPUTER_IMAGES  'parts' for MCP images, otherwise 'none'
  *   TEMP_CODE_BROWSER  '1' lists the browser_* tools the app gives this thread (app.browserTools)
+ *   TEMP_CODE_SERVERS  '1' lists the server_* tools the app gives this thread (app.serverTools)
  *   TEMP_CODE_BROWSER_IMAGES  'parts' for a browser_look picture as an MCP image, otherwise its words alone
  *   TEMP_CODE_SCOPE    'work' for a Work thread: the code tools (merge_branch, report_findings,
  *                      batch_gate, deploy_watch, batch_rules) are not
@@ -1682,6 +1683,7 @@ export function bridgeFor(env, send) {
   const workToken = env.TEMP_CODE_WORK_TOKEN
   // A box token selects Chromium for this bridge. An empty list or an unlisted call must not switch to a linked desktop.
   const browserOn = !browserToken && env.TEMP_CODE_BROWSER === '1'
+  const serversOn = env.TEMP_CODE_SERVERS === '1'
   const browserImages = env.TEMP_CODE_BROWSER_IMAGES === 'parts' ? 'parts' : 'none'
   const list = {
     tools: toolsOf((env.TEMP_CODE_PROVIDERS || '').split(',').filter(Boolean)),
@@ -1744,6 +1746,19 @@ export function bridgeFor(env, send) {
         })
     }
     return browserToolsReady
+  }
+
+  let serverToolsReady = null
+  /** The server tools as the app lists them for this thread, fetched once. */
+  function serverTools() {
+    if (!serversOn) return []
+    return (serverToolsReady ??= appRequest('app.serverTools', {})
+      .then((result) => (Array.isArray(result?.tools) ? result.tools : []))
+      .catch((err) => {
+        console.error(`[app-bridge] server tools: ${String(err?.message ?? err).replace(/[\r\n]+/g, ' ')}`)
+        serverToolsReady = null
+        return []
+      }))
   }
 
   /** The Work tools of this thread's scope, fetched once; a failed attempt is asked again at the next list. Never asked without a token. */
@@ -1813,6 +1828,13 @@ export function bridgeFor(env, send) {
       if (wrong) return { content: [{ type: 'text', text: wrong }], isError: true }
       return browserResult(await appRequest('app.browser', { tool: name, args: args ?? {} }, 0), browserImages)
     }
+    // A server tool the app listed: the app holds the deadline, since a command may run long.
+    if (serversOn && name?.startsWith('server_') && (await serverTools()).some((t) => t.name === name)) {
+      const wrong = argumentRefusal(name, args, await serverTools())
+      if (wrong) return { content: [{ type: 'text', text: wrong }], isError: true }
+      const result = await appRequest('app.server', { tool: name, args: args ?? {} }, 0)
+      return { content: [{ type: 'text', text: result.text }], ...(result.isError ? { isError: true } : {}) }
+    }
     // A Work tool (one the app listed for this thread): the app holds the deadline, as a held act or a long read may wait.
     if (workToken && (await workTools()).some((t) => t.name === name)) {
       workCalls.add(id)
@@ -1876,7 +1898,7 @@ export function bridgeFor(env, send) {
         // the box engine's tools where the box offers them; else the app's pages here or on his Mac, never a name Work lists
         const box = await boxBrowserTools()
         const browser = box.length ? box : (await browserTools()).filter((t) => !work.some((w) => w.name === t.name))
-        return answer({ result: { tools: [...listFor(await listNow()), ...(await computerTools()), ...browser, ...work] } })
+        return answer({ result: { tools: [...listFor(await listNow()), ...(await computerTools()), ...browser, ...(await serverTools()), ...work] } })
       }
       if (method === 'tools/call') return answer({ result: shownResult(await callTool(params?.name, params?.arguments, id)) })
       return answer({ error: { code: -32601, message: `method not found: ${method}` } })

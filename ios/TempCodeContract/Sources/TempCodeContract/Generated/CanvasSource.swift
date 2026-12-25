@@ -213,6 +213,16 @@ public struct MsformSource: Codable, Hashable, Sendable {
     }
 }
 
+public struct ServerSource: Codable, Hashable, Sendable {
+    public let serverId: String
+    public let terminalId: String
+
+    public init(serverId: String, terminalId: String) {
+        self.serverId = serverId
+        self.terminalId = terminalId
+    }
+}
+
 public enum CanvasSource: Codable, Hashable, Sendable {
     case lifeos(LifeosSource)
     case file(FileSource)
@@ -223,6 +233,7 @@ public enum CanvasSource: Codable, Hashable, Sendable {
     case thread(ThreadSource)
     case mail(MailSource)
     case msform(MsformSource)
+    case server(ServerSource)
     /// A `at` this build does not know: the whole object, untouched.
     case unknown(JSONValue)
 
@@ -242,6 +253,7 @@ public enum CanvasSource: Codable, Hashable, Sendable {
         case "thread": self = .thread(try ThreadSource(from: decoder))
         case "mail": self = .mail(try MailSource(from: decoder))
         case "msform": self = .msform(try MsformSource(from: decoder))
+        case "server": self = .server(try ServerSource(from: decoder))
         default: self = .unknown(try JSONValue(from: decoder))
         }
     }
@@ -257,6 +269,7 @@ public enum CanvasSource: Codable, Hashable, Sendable {
         case .thread(let value): try Self.encode(tag: "thread", value, to: encoder)
         case .mail(let value): try Self.encode(tag: "mail", value, to: encoder)
         case .msform(let value): try Self.encode(tag: "msform", value, to: encoder)
+        case .server(let value): try Self.encode(tag: "server", value, to: encoder)
         case .unknown(let value): try value.encode(to: encoder)
         }
     }

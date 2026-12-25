@@ -176,6 +176,7 @@ import { MacThreadTokens, macToolsHooks, toolUseIdOf } from './macTools'
 import { COMPUTER_APP_TOOLS, computerHooks, computerTools, eagerComputer, type ComputerHost } from './computer/mcp'
 import { browserHooks } from './browser/hooks'
 import { BROWSER_TOOL_NAMES, browserTools } from './browser/tools'
+import { offersServerTools, serverTools } from './servers/tools'
 import { browserRouteOf } from './browser/bridgeTools'
 import { computerBridgeHooks } from './computer/bridge'
 import { provenanceOf, renderComputerMechanics, wordsFor } from './computer/prompts'
@@ -601,6 +602,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // The browser's tools, fixed at spawn as Claude's are: where this thread's pages can open, here or on a linked computer
       // (browser/bridgeTools.ts). The bridge lists them from app.browserTools; a picture rides as computer pictures do.
       ...(row && browserRouteOf(row, (id) => registry?.get(id)) ? { TEMP_CODE_BROWSER: '1', TEMP_CODE_BROWSER_IMAGES: opts.computerImages ?? 'none' } : {}),
+      // The server tools, listed from app.serverTools (servers/tools.ts).
+      ...(row && offersServerTools(row) ? { TEMP_CODE_SERVERS: '1' } : {}),
       // The computer tools, on a Mac only: the thread's own token, so its bridge never acts as another thread (computer/rpc.ts).
       ...(computer
         ? { TEMP_CODE_COMPUTER_TOKEN: computer.tokens.tokenFor(sessionId), TEMP_CODE_COMPUTER_IMAGES: opts.computerImages ?? 'none' }
@@ -2881,6 +2884,8 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       ...(computerHooks.current?.available() || farDesktopOk(session.id) ? computerTools(session) : []),
       // The in-app browser on a computer with Docket's window: every thread, deferred behind tool search until it is used (browser/tools.ts).
       ...browserTools(session, (id) => registry?.get(id)),
+      // His servers over SSH (servers/tools.ts): none until Servers is set up.
+      ...serverTools(session),
       // The add-on registry's management tools: deferred, found by tool search like the add-on tools themselves.
       deferredTool(
         tool(ADDON_LIST_TOOL, ADDON_LIST_DESCRIPTION, {}, async () => {

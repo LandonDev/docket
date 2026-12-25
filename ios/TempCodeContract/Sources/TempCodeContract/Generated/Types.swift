@@ -1495,6 +1495,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
                 case dashboard
                 case file
                 case msform
+                case terminal
                 /// A value this build does not know; `rawValue` keeps it.
                 case unknown(String)
 
@@ -1513,6 +1514,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
                     case "dashboard": self = .dashboard
                     case "file": self = .file
                     case "msform": self = .msform
+                    case "terminal": self = .terminal
                     default: self = .unknown(rawValue)
                     }
                 }
@@ -1532,6 +1534,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
                     case .dashboard: "dashboard"
                     case .file: "file"
                     case .msform: "msform"
+                    case .terminal: "terminal"
                     case .unknown(let value): value
                     }
                 }
@@ -9826,6 +9829,7 @@ public struct CanvasItem: Codable, Hashable, Sendable {
         case dashboard
         case file
         case msform
+        case terminal
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -9844,6 +9848,7 @@ public struct CanvasItem: Codable, Hashable, Sendable {
             case "dashboard": self = .dashboard
             case "file": self = .file
             case "msform": self = .msform
+            case "terminal": self = .terminal
             default: self = .unknown(rawValue)
             }
         }
@@ -9863,6 +9868,7 @@ public struct CanvasItem: Codable, Hashable, Sendable {
             case .dashboard: "dashboard"
             case .file: "file"
             case .msform: "msform"
+            case .terminal: "terminal"
             case .unknown(let value): value
             }
         }

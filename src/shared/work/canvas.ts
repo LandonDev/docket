@@ -2,18 +2,18 @@ import { z } from 'zod'
 import { PillarIdSchema, type HostId, type PillarId } from './ids'
 
 /**
- * The canvas pane's wire: the eleven kinds of item, what an item points at,
+ * The canvas pane's wire: the kinds of item, what an item points at,
  * and the chip a message or a new thread is about. The pane, its registry
  * (`CANVAS`) and its store are milestone 9's; this file is what both sides
  * and every pillar's contract read.
  */
 
-export const CANVAS_KINDS = ['mail', 'document', 'sheet', 'pdf', 'slides', 'media', 'browser', 'history', 'meeting', 'form', 'dashboard', 'file', 'msform'] as const
+export const CANVAS_KINDS = ['mail', 'document', 'sheet', 'pdf', 'slides', 'media', 'browser', 'history', 'meeting', 'form', 'dashboard', 'file', 'msform', 'terminal'] as const
 export type CanvasKind = (typeof CANVAS_KINDS)[number]
 export const CanvasKindSchema = z.enum(CANVAS_KINDS)
 
-/** The pillar that owns each kind's body, once: kind ids and pillar ids differ. */
-export const CANVAS_PILLAR: Record<CanvasKind, PillarId> = {
+/** The pillar that owns each kind's body, once: kind ids and pillar ids differ. A server's terminal is no pillar's: Servers owns it (docs/agents/servers.md). */
+export const CANVAS_PILLAR: Record<CanvasKind, PillarId | 'servers'> = {
   mail: 'mail',
   document: 'docs',
   sheet: 'sheets',
@@ -26,7 +26,8 @@ export const CANVAS_PILLAR: Record<CanvasKind, PillarId> = {
   form: 'forms',
   dashboard: 'dashboards',
   file: 'files',
-  msform: 'msforms'
+  msform: 'msforms',
+  terminal: 'servers'
 }
 
 /** Where an item's truth lives. */
@@ -57,6 +58,8 @@ export type CanvasSource =
   | { at: 'mail'; threadId: string; messageId: string; partId: string; name: string; contentType?: string; size?: number; from?: 'chat' }
   /** A Microsoft form (work-msforms.md): the job's row on `host` by Forms' own id. No file: the page is Microsoft's, opened on a Forms ticket. */
   | { at: 'msform'; host: HostId; workspaceId: string; formId: string; tenant: string }
+  /** A terminal on one of his servers (contract-servers.ts), kept by the Servers service: opened by `servers.terminal.open`, never by naming one here. */
+  | { at: 'server'; serverId: string; terminalId: string }
 
 export const CanvasSourceSchema = z.discriminatedUnion('at', [
   z.object({ at: z.literal('lifeos'), table: z.enum(['docs', 'sheets', 'outbox', 'calendarOps', 'projectDocs']), id: z.string().describe('Its LifeOS id.') }),
@@ -89,7 +92,8 @@ export const CanvasSourceSchema = z.discriminatedUnion('at', [
     workspaceId: z.string().min(1).max(100).describe("The workspace the form is kept in: this job's own."),
     formId: z.string().regex(/^[A-Za-z0-9_.-]{20,200}$/, "a Microsoft form's id").describe("Microsoft's id for the form, from msform_list."),
     tenant: z.string().regex(/^[a-z0-9-]{1,63}$/, 'a tenant')
-  })
+  }),
+  z.object({ at: z.literal('server'), serverId: z.string().min(1).max(64), terminalId: z.string().min(1).max(64) })
 ])
 
 /**

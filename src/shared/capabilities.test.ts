@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from './contract'
+import { SERVERS_METHODS } from './contract-servers'
 import { DEVICE_METHODS, METHOD_CAPABILITY, allows, capabilityRefusal, normalizeCaps, opensPeerLink, principalCaps, requiredCapability, LOCAL_PRINCIPAL } from './capabilities'
 import { pillarOfMethod } from './work/wire'
 
@@ -156,7 +157,9 @@ describe('METHOD_CAPABILITY', () => {
         // what his threads hold or did. The tracker's work.projects.overview is the same, and counts as its pillar's.
         'work.threads.record',
         // What threads made for him, and his boards: only his window opens or changes them (server/needClear.ts)
-        'resources.board.open', 'resources.board.edit', 'resources.board.undo', 'resources.board.make', 'resources.board.versions', 'resources.board.restore'
+        'resources.board.open', 'resources.board.edit', 'resources.board.undo', 'resources.board.make', 'resources.board.versions', 'resources.board.restore',
+        // Servers: a thread's shell on the local socket reaches none of it (contract-servers.ts)
+        ...SERVERS_METHODS
       ].sort()
     )
   })

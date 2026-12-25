@@ -1,0 +1,23 @@
+import type { ServicePart } from '../parts'
+
+/** The service engine's: the list, the connections, commands, waits and the record (docs/agents/servers.md "1. Service engine"). */
+export const enginePart: ServicePart = {
+  id: 'engine',
+  methods: [
+    'servers.state',
+    'servers.save',
+    'servers.remove',
+    'servers.group.save',
+    'servers.group.remove',
+    'servers.test',
+    'servers.disconnect',
+    'servers.access.set',
+    'servers.hostKey.accept',
+    'servers.run',
+    'servers.run.output',
+    'servers.run.stop',
+    'servers.waits.decide',
+    'servers.record'
+  ],
+  handlers: {}
+}

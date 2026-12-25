@@ -421,7 +421,8 @@ const KIND_WORDS: Record<CanvasKind, string> = {
   form: 'Form',
   dashboard: 'Dashboard',
   file: 'File',
-  msform: 'Microsoft form'
+  msform: 'Microsoft form',
+  terminal: 'Terminal'
 }
 
 /** Of a harness edit's paths, those inside the job's folder that a thread's pane can show, with their kind and name. */

@@ -5,6 +5,7 @@ import { NoticeWorkSchema } from './work/tell'
 import type { ClientRequest } from './contract'
 import { WORK_NOT_CARRIED, WORK_RELAY } from './contract-work'
 import { MODEL_TESTS_RELAY } from './contract-modelTests'
+import { SERVERS_NOT_CARRIED } from './contract-servers'
 import type { HostKind, ManagedBy } from './computerKind'
 import type { BuildFacts } from './deployDrift'
 import { HostFactsSchema } from './hostFacts'
@@ -419,6 +420,8 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   'video.copy',
   'video.size',
   'computer.drive',
+  // Servers' home is the box, which the phone reaches itself; home asks a server's own computer (contract-servers.ts `SERVERS_FAR`)
+  ...SERVERS_NOT_CARRIED,
   // Work methods whose rows are this host's own (a pillar's relay row says `'never'`, contract-work.ts)
   ...WORK_NOT_CARRIED
 ]

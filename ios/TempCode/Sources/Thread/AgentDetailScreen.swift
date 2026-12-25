@@ -331,6 +331,7 @@ private struct AgentFileRow: View {
         case .form: .checklist
         case .dashboard: .chartBarDocHorizontal
         case .msform: .listBulletRectangle
+        case .terminal: .terminal
         case .file, .unknown: .doc
         }
     }
@@ -344,7 +345,7 @@ private struct AgentFileRow: View {
         case .pdf: KindTint.pdf
         case .media: KindTint.video
         case .meeting: KindTint.audio
-        case .mail, .browser, .history, .form, .dashboard, .msform, .file, .unknown: Ink.muted
+        case .mail, .browser, .history, .form, .dashboard, .msform, .terminal, .file, .unknown: Ink.muted
         }
     }
 }

@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { canvasSourcePath, CANVAS_KINDS, CanvasKindSchema, CanvasSourceSchema, workText, type CanvasItem, type CanvasKind, type CanvasSource, type WorkToolResult } from '@shared/work'
+import { canvasSourcePath, CANVAS_KINDS, CanvasSourceSchema, workText, type CanvasItem, type CanvasKind, type CanvasSource, type WorkToolResult } from '@shared/work'
 import type { ToolCtx, WorkTool } from '../modules'
 import { isGuestPath } from '../office/vm/files'
 import { itemTouch } from '../working'
@@ -47,17 +47,21 @@ async function sourceNamed(ctx: ToolCtx, kind: CanvasKind, source: CanvasSource)
   return source
 }
 
+/** A server's terminal is opened by its own tool, which judges the server's access first (docs/agents/servers.md): canvas_open neither lists nor takes one. */
+const OPENED_KINDS = CANVAS_KINDS.filter((kind) => kind !== 'terminal')
+const OpenedSourceSchema = z.discriminatedUnion('at', CanvasSourceSchema.options.filter((o) => o.shape.at.value !== 'server') as unknown as typeof CanvasSourceSchema.options)
+
 export const canvasTools: WorkTool[] = [
   {
     name: 'canvas_open',
     description:
-      `Opens an item in this thread's canvas pane, the tabs beside the chat that the person sees (a subagent's items show beside its root thread). A kind is one of ${CANVAS_KINDS.join(', ')}. ` +
+      `Opens an item in this thread's canvas pane, the tabs beside the chat that the person sees (a subagent's items show beside its root thread). A kind is one of ${OPENED_KINDS.join(', ')}. ` +
       '`source` says where the item\'s truth lives: `{ "at": "file", "host": "<host>", "path": "/abs/path.pdf" }` for a file on this host (or its name as files_list answers it). ' +
       'Pass `item` to open one of this thread\'s items again; otherwise pass `kind`, `title` and `source`. To make a new document use doc_create (a sheet sheet_create, a deck slides_new).',
     input: z.object({
-      kind: CanvasKindSchema.optional(),
+      kind: z.enum(OPENED_KINDS as [CanvasKind, ...CanvasKind[]]).optional(),
       title: z.string().min(1).max(200).optional(),
-      source: CanvasSourceSchema.optional(),
+      source: OpenedSourceSchema.optional(),
       item: z.string().optional().describe('An item id an earlier canvas_open in this thread answered, to open it again. Leave it out to open a new one.')
     }),
     readOnly: false,

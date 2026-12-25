@@ -47,6 +47,9 @@ public enum ItemBody: Equatable, Sendable {
         case .msform:
             // The Forms builder is Microsoft's page: the phone opens it in Safari from Work's forms list.
             return .unavailable("This Microsoft form opens in Microsoft Forms.")
+        case .terminal:
+            // A server's terminal, until the phone draws one (docs/agents/servers.md "14. The phone").
+            return .unavailable("This terminal opens on the computer.")
         case .unknown:
             return .unavailable("This item opens on the computer.")
         }

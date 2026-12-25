@@ -315,6 +315,17 @@ Read the file a task touches before changing that subject.
   takes `until` (§7.1); under `brief` a step that cannot work in the background takes the front for a moment
   (frontFall.ts, §26.17). The screen proofs run at night under Away, never in a publish (release-gate.md);
   the chore bench is `script:e2e-computer-chores` (§21.8). docs/agents/computer-use.md (`docs/agents/computer-use.md`)
+- **Servers** — his external machines over SSH and SFTP, not Computers. The contract (src/shared/contract-servers.ts
+  `ServersRequestSchemas`, `SERVERS_ANSWERS`, `SERVERS_CAPS`, `SERVERS_HIS_PRESS`, `SERVERS_SECRET_METHODS`,
+  `SERVERS_NOT_CARRIED`, `SERVERS_FAR`); src/shared/servers/: rules.ts (`judge`, `accessOf`, `needsHisPress`,
+  `setupRefusal`, `afterMove`), wire.ts (`encodeFrame`, `newOutput`, `PieceReader`, `SERVER_STREAM_PATH`), service.ts
+  (`SERVICE_PROTOCOL`, `agree`, `ServersService`), words.ts (`ServersError`, `serversErrorOf`), state.ts
+  (`applyServers`), fake.ts (`FakeServers`, `sampleServers`). The service: src/main/servers/ (door.ts `openDoor`,
+  parts.ts `PARTS`, `ServiceCtx`, `ServerConnection`). The host: src/main/server/servers/ (host.ts `handleServers`,
+  client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `serverTools`; the bridge's `TEMP_CODE_SERVERS`).
+  Screens: src/renderer/src/surfaces/servers/ (parts.ts `SERVERS_PARTS`, canvas.ts, canvas kind `terminal`). Tests:
+  scripts/lib/testSshd.ts (`startTestSshd`, `delayProxy`); ssh2's native parts stay off by package.json `trustedDependencies`.
+  (`docs/agents/servers.md`)
 - **Live video** — the computer an agent drives as H.264 video on screen-relay's NSL1 wire
   (src/shared/video/nsl1.ts): `video.open`, `.close`, `.paste`, `.copy`, `.size` (shared/video/guestSize.ts), a ticket per stream, the
   `/video/<stream>` socket and `VideoRelay` (src/main/server/video/), who may watch (`mayWatch`, then the watch rule by kind,

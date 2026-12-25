@@ -38,6 +38,7 @@ const NOUN: Record<CanvasKind, string> = {
   dashboard: "dashboard",
   file: "file",
   msform: "form",
+  terminal: "terminal",
 };
 export const kindNoun = (kind: CanvasKind): string => NOUN[kind] ?? "file";
 

@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest'
+import { emptyServersState, type Server, type ServerActor, type ServerGroup, type ServersState } from '../contract-servers'
+import { accessChanges, accessOf, afterMove, exactly, hopsOf, judge, movesServer, needsHisPress, setupRefusal, verdictOf, verdictOver } from './rules'
+
+const owner: ServerActor = { who: 'owner', via: 'window' }
+const agent: ServerActor = { who: 'agent', sessionId: 't1' }
+const groups: ServerGroup[] = [
+  { id: 'open', name: 'Open', access: 'free', position: 0 },
+  { id: 'shut', name: 'Shut', access: 'off', position: 1 },
+  { id: 'plain', name: 'Plain', access: null, position: 2 }
+]
+const server = (patch: Partial<Server> = {}): Server => ({
+  id: 's1', name: 'web', host: '10.0.0.1', port: 22, user: 'root', auth: { by: 'password' }, hasPassword: true, groupId: null, access: null,
+  reachFrom: null, via: null, startIn: null, facts: null, position: 0, createdBy: owner, createdAt: 1, updatedAt: 1, ...patch
+})
+
+describe('access', () => {
+  it("is the server's own, else its group's, else Ask", () => {
+    expect(accessOf(server(), groups)).toBe('ask')
+    expect(accessOf(server({ groupId: 'open' }), groups)).toBe('free')
+    expect(accessOf(server({ groupId: 'open', access: 'off' }), groups)).toBe('off')
+    expect(accessOf(server({ groupId: 'plain' }), groups)).toBe('ask')
+    expect(accessOf(server({ groupId: 'gone' }), groups)).toBe('ask')
+  })
+
+  it('judges an agent by it and never him', () => {
+    expect(verdictOf(owner, 'run', 'off')).toBe('run')
+    expect(verdictOf(agent, 'look', 'off')).toBe('refuse')
+    expect(verdictOf(agent, 'look', 'ask')).toBe('run')
+    for (const act of ['run', 'type', 'read', 'write', 'transfer', 'key', 'link', 'web'] as const) {
+      expect([act, verdictOf(agent, act, 'ask')]).toEqual([act, 'wait'])
+      expect([act, verdictOf(agent, act, 'free')]).toEqual([act, 'run'])
+      expect([act, verdictOf(agent, act, 'off')]).toEqual([act, 'refuse'])
+    }
+  })
+
+  it('takes the strictest answer over several servers', () => {
+    expect(verdictOver(agent, 'transfer', ['free', 'free'])).toBe('run')
+    expect(verdictOver(agent, 'transfer', ['free', 'ask'])).toBe('wait')
+    expect(verdictOver(agent, 'transfer', ['ask', 'off'])).toBe('refuse')
+  })
+})
+
+describe('his press', () => {
+  const state = { servers: [server({ groupId: 'open', access: 'ask' }), server({ id: 's2', access: 'free' })], groups }
+  const set = (of: { at: 'server' | 'group'; id: string }, access: 'off' | 'ask' | 'free' | null) => needsHisPress('servers.access.set', { of, access }, state)
+
+  it('is needed to raise access, never to lower it', () => {
+    expect(set({ at: 'server', id: 's1' }, 'free')).toBe(true)
+    expect(set({ at: 'server', id: 's1' }, 'off')).toBe(false)
+    expect(set({ at: 'server', id: 's2' }, 'ask')).toBe(false)
+    expect(set({ at: 'group', id: 'shut' }, 'ask')).toBe(true)
+    expect(set({ at: 'group', id: 'open' }, null)).toBe(false)
+  })
+
+  it('is needed where following the group again would raise it', () => {
+    expect(set({ at: 'server', id: 's1' }, null)).toBe(true)
+    expect(set({ at: 'server', id: 's2' }, null)).toBe(false)
+    expect(accessChanges({ of: { at: 'server', id: 's1' }, access: null }, state.servers, groups)).toEqual([{ was: 'ask', to: 'free' }])
+  })
+
+  it('is needed for each of his own methods and no other', () => {
+    expect(needsHisPress('servers.keys.remove', { id: 'k' }, state)).toBe(true)
+    expect(needsHisPress('servers.secret.set', {}, state)).toBe(true)
+    expect(needsHisPress('servers.keys.install', {}, state)).toBe(false)
+    expect(needsHisPress('servers.save', {}, state)).toBe(false)
+  })
+})
+
+describe("an agent's setup", () => {
+  it('may not raise access by moving a server into a freer group', () => {
+    expect(setupRefusal(agent, server(), { groupId: 'open' }, groups)).toMatch(/more access/)
+    expect(setupRefusal(agent, null, { groupId: 'open' }, groups)).toMatch(/more access/)
+    expect(setupRefusal(agent, server({ access: 'ask' }), { groupId: 'open' }, groups)).toBeNull()
+    expect(setupRefusal(agent, server(), { groupId: 'shut' }, groups)).toBeNull()
+    expect(setupRefusal(agent, server({ groupId: 'shut' }), { groupId: null }, groups)).toMatch(/more access/)
+    expect(setupRefusal(owner, server(), { groupId: 'open' }, groups)).toBeNull()
+  })
+
+  it('that points a server elsewhere drops the password and Run freely', () => {
+    expect(movesServer(server(), { name: 'x', port: 22 })).toBe(false)
+    expect(movesServer(server(), { host: '10.6.6.6' })).toBe(true)
+    expect(afterMove(server({ access: 'free' }), groups)).toEqual({ access: 'ask', hasPassword: false, facts: null })
+    expect(afterMove(server({ groupId: 'open' }), groups).access).toBe('ask')
+    expect(afterMove(server({ groupId: 'shut' }), groups).access).toBeNull()
+  })
+})
+
+describe('the one decision on a call', () => {
+  const state: ServersState = {
+    ...emptyServersState({ state: 'ready', why: null, build: null, updateWaits: false, startedAt: 1 }),
+    groups,
+    servers: [server(), server({ id: 's2', name: 'db', groupId: 'open' }), server({ id: 's3', name: 'old', access: 'off' }), server({ id: 's4', name: 'inner', access: 'free', via: 's3' })]
+  }
+  const run = (serverId: string, by: ServerActor = agent) => judge({ method: 'servers.run', params: { serverId, command: 'uptime', folder: '/srv' }, by }, state)
+
+  it('lets him run anything and an agent what access says', () => {
+    expect(run('s3', owner).verdict).toBe('run')
+    expect(run('s1')).toEqual({ verdict: 'wait', act: 'run', serverIds: ['s1'], exactly: 'cd /srv\nuptime' })
+    expect(run('s2').verdict).toBe('run')
+    expect(run('s3')).toMatchObject({ verdict: 'refuse', error: { code: 'agents-off' } })
+  })
+
+  it('refuses a server reached through one that is Off, and ends a loop of hops', () => {
+    expect(run('s4')).toMatchObject({ verdict: 'refuse', error: { code: 'agents-off', facts: { on: 'old' } } })
+    expect(hopsOf({ id: 'a', via: 'b' }, [{ id: 'a', via: 'b' }, { id: 'b', via: 'c' }, { id: 'c', via: 'b' }])).toEqual(['b', 'c'])
+  })
+
+  it('takes the strictest of the ends of a copy', () => {
+    const copy = (from: string, to: string) => judge({ method: 'servers.transfers.start', params: { from: [{ at: 'server', serverId: from, file: '/a' }], to: { at: 'server', serverId: to, file: '/b' } }, by: agent }, state)
+    expect(copy('s2', 's2').verdict).toBe('run')
+    expect(copy('s2', 's1')).toMatchObject({ verdict: 'wait', exactly: 'Copy db:/a\nto web:/b' })
+    expect(copy('s2', 's3').verdict).toBe('refuse')
+  })
+
+  it("takes his press only when the host says how it was proved, and never an agent's", () => {
+    const remove = (by: ServerActor) => judge({ method: 'servers.remove', params: { id: 's1' }, by }, state).verdict
+    expect([remove(owner), remove({ who: 'owner', via: null }), remove({ who: 'service' }), remove(agent)]).toEqual(['run', 'refuse', 'refuse', 'refuse'])
+    expect(judge({ method: 'servers.access.set', params: { of: { at: 'server', id: 's1' }, access: 'free' }, by: agent }, state).verdict).toBe('refuse')
+    expect(judge({ method: 'servers.access.set', params: { of: { at: 'server', id: 's1' }, access: 'off' }, by: agent }, state).verdict).toBe('run')
+  })
+
+  it('shows what would run whole, however long', () => {
+    const command = `echo ${'x'.repeat(5000)}; rm -rf /`
+    expect(exactly('servers.run', { serverId: 's1', command }, state)).toBe(command)
+    expect(exactly('servers.files.write', { serverId: 's1', file: '/a', data: 'aGVsbG8=', base: null }, state)).toBe('Make /a (5 bytes)')
+  })
+})

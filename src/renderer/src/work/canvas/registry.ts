@@ -16,6 +16,7 @@ import { formCanvas } from "../forms/canvas";
 import { dashboardCanvas } from "../dashboards/canvas";
 import { fileCanvas } from "../files/canvas";
 import { msformCanvas } from "../msforms/canvas";
+import { terminalCanvas } from "../../surfaces/servers/canvas";
 
 export type * from "./kind";
 export { defineCanvasKind } from "./kind";
@@ -45,6 +46,7 @@ export const CANVAS: Record<CanvasKind, CanvasKindDef> = {
   dashboard: dashboardCanvas,
   file: fileCanvas,
   msform: msformCanvas,
+  terminal: terminalCanvas,
 };
 
 /**

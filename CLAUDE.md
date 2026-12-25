@@ -123,8 +123,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [work-office-live.md](docs/agents/work-office-live.md)
 - **Work return** — a Work workspace reopens on its view, thread and places.
   [work-return.md](docs/agents/work-return.md)
-- **Search across hosts** — lib/crossHostSearch.ts, FTS5 per host.
-  [search-across-hosts.md](docs/agents/search-across-hosts.md)
+- [Search across hosts](docs/agents/search-across-hosts.md) — FTS5 per host.
 - **One project across hosts** — linked projects by `linkId`, settings homed on the
   box, one rail, no manual import.
   [one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
@@ -153,6 +152,9 @@ env -u ELECTRON_RUN_AS_NODE \
   [browser.md](docs/agents/browser.md)
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)
+- **Servers** — his own machines over SSH and SFTP, in their own service
+  ("Computers" run Docket). No tool answers a key; Ask holds under Away. Only the
+  shape so far. [servers.md](docs/agents/servers.md)
 - **Load** — each computer's CPU and memory, Docket's part (`load.get`), each thread's things (`running.get`); host facts.
   [host-load.md](docs/agents/host-load.md), [what-is-running.md](docs/agents/what-is-running.md)
 - **Keep awake** — the Mac's display held awake while threads work.
@@ -188,12 +190,10 @@ env -u ELECTRON_RUN_AS_NODE \
 - **Files and the editors on the phone** — a file's page, native Comments and Review
   Changes, the hosted editor, Save to TempCode.
   [work-phone-files.md](docs/agents/work-phone-files.md)
-- **Native chat source research** — lessons for the phone from chat apps.
-  [native-chat-source-research.md](docs/agents/native-chat-source-research.md)
+- [Native chat source research](docs/agents/native-chat-source-research.md)
 - **The menu bar** — src/shared/menuTree.ts is the menu as data.
   [menu-bar.md](docs/agents/menu-bar.md)
-- **Masters in the Mac's menu bar** — src/main/tray.ts, mastersWatch.ts.
-  [menu-bar-masters.md](docs/agents/menu-bar-masters.md)
+- [Masters in the Mac's menu bar](docs/agents/menu-bar-masters.md)
 - **Fleet switches** — Pause, Resume, Stop, Archive done (`session.batch`).
   [Fleet actions](docs/agents/fleet-switches.md)
 - **Plans and the auto-start** — `plan_complete` and the build it starts.

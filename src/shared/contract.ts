@@ -78,6 +78,7 @@ import { SkillRemoveArgsSchema, SkillRequestSchemas, SkillWriteArgsSchema } from
 import { AddonGrantRequestSchemas } from './contract-addonGrants'
 import { ComputerRequestSchemas } from './contract-computer'
 import { VideoRequestSchemas } from './contract-video'
+import { ServersRequestSchemas, type ServersPush } from './contract-servers'
 import { ProposalArgs } from './linkProposal'
 import { LinkedTaskSchema } from './contract-work-links'
 import { WorkRequestSchemas } from './contract-work'
@@ -390,6 +391,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...ComputerRequestSchemas,
   // Live video (contract-video.ts): a stream's id and ticket; its frames ride a socket of their own.
   ...VideoRequestSchemas,
+  // Servers (contract-servers.ts): his external machines over SSH and SFTP, kept by a service of their own.
+  ...ServersRequestSchemas,
   // Work (contract-work.ts): the switch, the bridge's two tool methods, and one contract file per pillar.
   ...WorkRequestSchemas,
   // refresh: re-probe the installed CLIs of the probed providers first.
@@ -2184,6 +2187,7 @@ export type ServerPush =
   // The thread's computer history (contract-computer.ts): a call that changed, to the sockets that read its key only.
   | import('./contract-computer').ComputerHistoryPush
   | import('./contract-video').VideoWatchersPush
+  | ServersPush
   // Work (contract-work.ts): the switch's state and every pillar's pushes, to every client socket.
   | import('./contract-work').WorkPush
   // Thread resources (contract-resources.ts): a thread's ledger rows after any change.

@@ -3,6 +3,7 @@ import { CROSS_HOST_PRESS, JOB_ADOPT_FEATURE, PROJECT_THREAD_FEATURE, PROJECT_MO
 import { MODEL_TESTS_CAPS } from './contract-modelTests'
 import { WORK_CAPS } from './contract-work'
 import { DEVICES_CAPS } from './contract-devices'
+import { SERVERS_CAPS } from './contract-servers'
 import { OWN_ALLOWED, OWN_DENIED } from './ownCaps'
 
 /**
@@ -847,6 +848,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // Work (contract-work.ts): the switch (read, and admin to set), the bridge's
   // two tool methods (local), and each pillar's own rows from its contract file.
   ...WORK_CAPS,
+  // Servers: every one needs `approve`, so a thread's shell on the local socket reaches none of it (contract-servers.ts)
+  ...SERVERS_CAPS,
   // Model tests (contract-modelTests.ts): reads read, every write admin and his own press besides (modelTests/rpc.ts).
   ...MODEL_TESTS_CAPS,
   // Computers set up from the giver (contract-devices.ts): the claim is an old admin key's, the move is the box's own.
