@@ -9,10 +9,16 @@
  * CompileSuccess, CompileSkip (by reason), CompileError (by category and
  * reason) and PipelineError, per function and per file. The report lands in
  * scripts/.out/react-compiler/tally.md; nothing in the tree changes.
+ *
+ * A file compiled before, by the same compiler and this same script, is not
+ * compiled again: its outcome is kept in the repo's git folder
+ * (lib/compilerOutcomes.ts).
  */
 import { transformAsync } from '@babel/core'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { relative, resolve } from 'path'
+import { compilerStamp, openOutcomes, outcomesPathOf, type Outcome } from './lib/compilerOutcomes'
+import { commonDirOf } from './lib/tscSeed'
 
 const ROOT = resolve(import.meta.dir, '..')
 /** `--only <dir>` tallies one folder of the renderer (`--only work`), `--only renderer` everything outside
@@ -61,27 +67,42 @@ for await (const p of new Bun.Glob('**/*.{ts,tsx}').scan({ cwd: SRC, absolute: t
 }
 files.sort()
 
+const commonDir = commonDirOf(ROOT)
+const outcomes = openOutcomes(commonDir && outcomesPathOf(commonDir), compilerStamp(import.meta.path))
+let compiledNow = 0
+
 for (const file of files) {
   const rel = relative(ROOT, file)
   const code = await Bun.file(file).text()
+  const outcome = outcomes.get(rel, code) ?? (await compile(file, rel, code))
+  for (const [name, line] of outcome.ok) ok.push({ file: rel, name, line })
+  for (const [name, line, reason] of outcome.skipped) skipped.push({ file: rel, name, line, reason })
+  for (const [name, line, category, reason] of outcome.failed) failed.push({ file: rel, name, line, category, reason })
+  for (const kind of outcome.other) other.set(kind, (other.get(kind) ?? 0) + 1)
+}
+outcomes.save()
+
+/** Runs the compiler over one file. An outcome with a pipeline error is not kept: the next run tries the file again. */
+async function compile(file: string, rel: string, code: string): Promise<Outcome> {
+  compiledNow += 1
+  const outcome: Outcome = { ok: [], skipped: [], failed: [], other: [] }
+  const errors: string[] = []
   const logger = {
     logEvent(_filename: string | null, ev: Record<string, unknown>) {
       const kind = String(ev.kind)
-      if (kind === 'CompileSuccess') ok.push({ file: rel, name: fnName(ev), line: fnLine(ev) })
-      else if (kind === 'CompileSkip')
-        skipped.push({ file: rel, name: fnName(ev), line: fnLine(ev), reason: String(ev.reason ?? '') })
+      if (kind === 'CompileSuccess') outcome.ok.push([fnName(ev), fnLine(ev)])
+      else if (kind === 'CompileSkip') outcome.skipped.push([fnName(ev), fnLine(ev), String(ev.reason ?? '')])
       else if (kind === 'CompileError') {
         const d = (ev.detail ?? {}) as Record<string, unknown>
         const opts = (d.options ?? d) as Record<string, unknown>
-        failed.push({
-          file: rel,
-          name: fnName(ev),
-          line: fnLine(ev),
-          category: String(opts.category ?? opts.severity ?? 'Unknown'),
-          reason: String(opts.reason ?? d.reason ?? '').split('\n')[0]
-        })
-      } else if (kind === 'PipelineError') pipeline.push({ file: rel, message: String(ev.data ?? '') })
-      else other.set(kind, (other.get(kind) ?? 0) + 1)
+        outcome.failed.push([
+          fnName(ev),
+          fnLine(ev),
+          String(opts.category ?? opts.severity ?? 'Unknown'),
+          String(opts.reason ?? d.reason ?? '').split('\n')[0]
+        ])
+      } else if (kind === 'PipelineError') errors.push(String(ev.data ?? ''))
+      else outcome.other.push(kind)
     }
   }
   try {
@@ -100,8 +121,11 @@ for (const file of files) {
       ]
     })
   } catch (e) {
-    pipeline.push({ file: rel, message: (e as Error).message.split('\n')[0] })
+    errors.push((e as Error).message.split('\n')[0])
   }
+  if (errors.length) pipeline.push(...errors.map((message) => ({ file: rel, message })))
+  else outcomes.put(rel, code, outcome)
+  return outcome
 }
 
 // ── report ───────────────────────────────────────────────────────────────
@@ -193,7 +217,7 @@ if (existsSync(lintPath)) {
 mkdirSync(resolve(OUT, '..'), { recursive: true })
 writeFileSync(OUT, md + notes)
 console.log(
-  `files ${files.length} · compiled ${ok.length} · skipped ${skipped.length} · errored ${failed.length} · pipeline ${pipeline.length} · files with a refusal ${refused.length}`
+  `files ${files.length} · compiled ${ok.length} · skipped ${skipped.length} · errored ${failed.length} · pipeline ${pipeline.length} · files with a refusal ${refused.length} · compiled now ${compiledNow} of ${files.length} files`
 )
 console.log(`wrote ${relative(ROOT, OUT)}`)
 

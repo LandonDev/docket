@@ -716,6 +716,25 @@ of the commit (review-before-merge.md). That checkout keeps its own build info
 (the clean is git's and the build info is in the git dir), so it is warm from
 the last landing; a seed warms it only when it is made again from nothing.
 
+### The compiler check's store
+
+The React Compiler ratchet (scripts/compilerRatchet.test.ts, a guard at every
+landing) counts the functions the compiler refuses in the renderer. The
+compiler reads one file at a time, so scripts/react-compiler-tally.ts keeps
+each file's outcome (scripts/lib/compilerOutcomes.ts) and compiles only the
+files it has no outcome for. Its last line says how many: `compiled now 8 of
+2421 files`.
+
+- The store is one file under the repo's common git dir
+  (`temp-code-compiler-outcomes.json`), so every worktree and the landing's
+  checkout share it. It holds the 10,000 entries used last, under 2 MB.
+- An entry's key is a hash of the file's path and text, the versions of the
+  compiler and Babel, and the text of the tally, which holds the options. A
+  change to any of them compiles again.
+- **It saves work and decides nothing.** A store that is missing, broken or
+  cannot be written gives no answers, and every file is compiled. A file the
+  compiler could not read at all is never kept. To empty it, delete the file.
+
 ### The build in parts: `bun run build:changed`
 
 scripts/build-changed.ts gives the same `out/` as `electron-vite build`,
