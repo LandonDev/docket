@@ -87,8 +87,8 @@ describe('watchdogFor', () => {
  * SIGSTOP for longer than the kill mark is left alone.
  */
 describe.runIf(process.platform === 'linux').concurrent('the watchdog', () => {
-  type Mode = 'spin' | 'read' | 'stop' | 'desktop' | 'wait-then-spin'
-  const run = async (mode: Mode): Promise<{ lines: string[]; signal: NodeJS.Signals | null; code: number | null; fifo: string }> => {
+  type Mode = 'spin' | 'read' | 'busy-worker' | 'stop' | 'desktop' | 'wait-then-spin'
+  const run = async (mode: Mode): Promise<{ lines: string[]; native: string[]; signal: NodeJS.Signals | null; code: number | null; fifo: string }> => {
     const dir = mkdtempSync(join(tmpdir(), 'loopwatch-'))
     const file = join(dir, 'stalls.log')
     const fifo = join(dir, 'pipe')
@@ -109,6 +109,11 @@ if (mode === 'spin' || mode === 'desktop') setTimeout(spinOnPurpose, 800)
 // A block that begins in a wait and goes on in JavaScript, as one that goes between disk waits and code.
 else if (mode === 'wait-then-spin') setTimeout(() => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2500); spinOnPurpose() }, 800)
 else if (mode === 'read') setTimeout(readOnPurpose, 800)
+// The Claude SDK's process.report on Linux: it waits for every worker, and one busy in native code does not answer.
+else if (mode === 'busy-worker') {
+  new (await import('node:worker_threads')).Worker("const d = new (require('node:sqlite').DatabaseSync)(':memory:'); d.prepare('with recursive c(x) as (select 1 union all select x+1 from c) select count(*) from c').get()", { eval: true })
+  setTimeout(() => process.report.getReport(), 1500)
+}
 else setTimeout(() => process.exit(0), 7000)
 `
     )
@@ -121,9 +126,11 @@ else setTimeout(() => process.exit(0), 7000)
     const killer = setTimeout(() => proc.kill('SIGTERM'), mode === 'desktop' ? 7_000 : 20_000)
     const [code, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((done) => proc.on('exit', (c, s) => done([c, s])))
     clearTimeout(killer)
-    const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    const all = readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    const native = all.filter((l) => l.includes(' native-stack '))
+    const lines = all.filter((l) => !native.includes(l))
     rmSync(dir, { recursive: true, force: true })
-    return { lines, signal, code, fifo }
+    return { lines, native, signal, code, fifo }
   }
 
   it("writes the stuck thread's stack while it spins, then ends it", async () => {
@@ -144,6 +151,24 @@ else setTimeout(() => process.exit(0), 7000)
     expect(lines[0]).toMatch(/ loop-stuck 1s not in JavaScript, block from \S+Z: kernel: state=S \(sleeping\) read\(fd \d+ /)
     expect(lines[0]).toContain(fifo)
     expect(lines[2]).toMatch(/ loop-stuck 4s not in JavaScript, block from \S+Z, ending the process for systemd to start it again: kernel: /)
+  }, 30_000)
+
+  it.runIf(process.arch === 'x64')('writes the native calls of each waiting thread, once in a block in the kernel and never for one in JavaScript', async () => {
+    const { native } = await run('read')
+    const main = native.filter((l) => l.includes('the main thread in read: '))
+    expect(main).toHaveLength(1)
+    // node's own calls down to the read, as addresses in its binary; other threads of the process are named beside it
+    expect(main[0].match(/\bnode\+0x[0-9a-f]+/g)!.length).toBeGreaterThan(3)
+    expect(native.length).toBeGreaterThan(1)
+    expect((await run('desktop')).native).toEqual([])
+  }, 30_000)
+
+  it.runIf(process.arch === 'x64')('names both ends of a wait for a worker: the main thread in its call, the worker still running', async () => {
+    const { native, lines, signal } = await run('busy-worker')
+    expect(signal).toBe('SIGKILL')
+    expect(lines[0]).toMatch(/ not in JavaScript, .* futex\(/)
+    expect(native.some((l) => /the main thread in futex: .*\bnode\+0x/.test(l))).toBe(true)
+    expect(native.some((l) => / running$/.test(l))).toBe(true)
   }, 30_000)
 
   it('tries for the stack again while a block goes on, and names the function once the thread is back in JavaScript', async () => {

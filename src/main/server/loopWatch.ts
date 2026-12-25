@@ -22,7 +22,10 @@ import { Worker } from 'node:worker_threads'
  * (SIGUSR1, on 127.0.0.1, closed by `process._debugEnd()` as soon as the
  * frames are read); or, when the thread is not running JavaScript or will not
  * pause, what the kernel says it does (its state, its syscall with an fd
- * argument named by its path, its wait). On the box's service alone (headless,
+ * argument named by its path, its wait), and once in such a block, on Linux,
+ * a `native-stack` line for each waiting thread of the process: the native
+ * calls it is in, as addresses the binary's own symbols name (docs/box.md,
+ * "Naming a native stack"). On the box's service alone (headless,
  * started by systemd, which starts it again) it then writes a last line at
  * 120 s and kills the process, so the threads resume. A desktop app only
  * writes. A block is timed by the worker's own monotonic clock: when that
@@ -118,7 +121,7 @@ const FD_SYSCALLS = [0, 1, 3, 5, 8, 16, 17, 18, 19, 20, 72, 73, 74, 75, 77, 217,
 
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
-const { readFileSync, readlinkSync, appendFileSync } = require('node:fs')
+const { readFileSync, readlinkSync, appendFileSync, openSync, readSync, closeSync, readdirSync } = require('node:fs')
 const { beat, pid, lateMs, sampleMs, maxSamples, watchdog, jumpMs, syscalls, fdSyscalls, runningWaitMs } = workerData
 // The marks of one block, in order: a line, a retry for a stack, the end.
 const marks = watchdog ? [...watchdog.stackAt.map((at) => ({ at, kind: 'line' })), ...watchdog.retryAt.map((at) => ({ at, kind: 'retry' })), ...(watchdog.kill ? [{ at: watchdog.killAt, kind: 'kill' }] : [])].sort((a, b) => a.at - b.at) : []
@@ -161,6 +164,68 @@ function kernel() {
     } else call += '(' + parts.slice(1, 3).join(', ') + ')'
   }
   return 'kernel: state=' + state + ' (' + (STATES[state] || '?') + ') ' + call + (wchan && wchan !== '0' ? ' wait=' + wchan : '')
+}
+// The native calls each waiting thread is in, as return addresses off its stack: this thread shares the process, so it may
+// read its memory where no other process may. A word counts when it points right after a call instruction in a mapped
+// file, so a few are left over from calls that have ended. The addresses are the file's own, as its symbols name them.
+function native() {
+  if (!linux || process.arch !== 'x64') return
+  let mem
+  try {
+    const own = Number(readlinkSync('/proc/thread-self').split('/').pop())
+    const maps = readFileSync('/proc/' + pid + '/maps', 'utf8').split('\\n').map((l) => /^(\\w+)-(\\w+) (\\S+) (\\w+) \\S+ \\d+ *(.*)$/.exec(l)).filter(Boolean)
+      .map((m) => ({ from: parseInt(m[1], 16), to: parseInt(m[2], 16), code: m[3][2] === 'x', at: parseInt(m[4], 16), path: m[5] }))
+    const base = new Map()
+    for (const m of maps) if (m.path[0] === '/' && m.at === 0 && !base.has(m.path)) base.set(m.path, m.from)
+    const code = maps.filter((m) => m.code && base.has(m.path))
+    mem = openSync('/proc/' + pid + '/mem', 'r')
+    const before = Buffer.alloc(7)
+    const called = (a) => {
+      if (readSync(mem, before, 0, 7, a - 7) < 7) return false
+      const near = (i) => before[i] === 0xff && (before[i + 1] & 0x38) === 0x10
+      return before[2] === 0xe8 || near(5) || near(4) || near(3) || near(1) || near(0)
+    }
+    const calls = (sp, bytes, most) => {
+      const room = maps.find((m) => sp >= m.from && sp < m.to)
+      if (!room) return ''
+      const stack = Buffer.alloc(Math.min(bytes, room.to - sp) & ~7)
+      const got = readSync(mem, stack, 0, stack.length, sp)
+      const out = []
+      for (let i = 0; i + 8 <= got && out.length < most; i += 8) {
+        const a = Number(stack.readBigUInt64LE(i))
+        const m = code.find((c) => a > c.from + 7 && a < c.to)
+        if (m && called(a)) out.push(m.path.split('/').pop() + '+0x' + (a - base.get(m.path)).toString(16))
+      }
+      return out.join(' ')
+    }
+    const same = new Map()
+    const say = (text) => same.set(text, (same.get(text) || 0) + 1)
+    let left = readdirSync('/proc/' + pid + '/task')
+    // A thread that runs has no stack to read: it is looked at again for a fifth of a second (a long database read goes
+    // in and out of the kernel), and one that runs on is named as running.
+    for (let look = 0; left.length && look < 40; look++) {
+      if (look) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
+      left = left.filter((tid) => {
+        try {
+          const dir = '/proc/' + pid + '/task/' + tid + '/'
+          const raw = readFileSync(dir + 'syscall', 'utf8').trim().split(' ')
+          const main = tid === String(pid)
+          const who = main ? 'the main thread' : readFileSync(dir + 'comm', 'utf8').trim()
+          if (raw.length >= 9) say(who + ' in ' + (syscalls[Number(raw[0])] || 'syscall ' + raw[0]) + ': ' + calls(parseInt(raw[7], 16), main ? 65536 : 8192, main ? 80 : 24))
+          else if (look === 39 && Number(tid) !== own) say(who + ' running')
+          return raw.length < 9
+        } catch {
+          return false
+        }
+      })
+      // Written look by look: the process may end, or the block with it, before the last.
+      for (const [text, n] of same) line('native-stack ' + (n > 1 ? n + ' threads, ' : '') + text)
+      same.clear()
+    }
+  } catch {
+  } finally {
+    if (mem !== undefined) closeSync(mem)
+  }
 }
 const name = (f, urls) => (f.functionName || '(anonymous)') + ' (' + ((f.url || urls.get(f.location.scriptId) || '').split('/').pop() || '?') + ':' + (f.location.lineNumber + 1) + ':' + ((f.location.columnNumber || 0) + 1) + ')'
 // The main thread's JavaScript stack: the inspector's own socket pauses a thread that runs JavaScript (a message
@@ -231,6 +296,8 @@ async function stuck(mark) {
       named = true
       line(head + 'in JavaScript' + tail + ': ' + frames)
     } else if (mark.kind !== 'retry') line(head + 'not in JavaScript' + (inJs ? ' (no pause in 2 s)' : '') + tail + ': ' + kernel())
+    // Once in a block, at its first line: the threads that would have to answer the main one are in it too.
+    if (!frames && mark === marks[0]) native()
     if (last) process.kill(pid, 'SIGKILL')
   } finally {
     busy = false

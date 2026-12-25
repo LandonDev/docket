@@ -4387,6 +4387,19 @@ one block lasts it writes straight to stalls.log, at 5 s and at 30 s:
   the thread is in a syscall (no port is opened then) or will not pause in
   2 s: its state from `/proc/<pid>/task/<pid>/stat`, its syscall with an fd
   argument named by its path, and its kernel wait, all readable without root.
+- `native-stack the main thread in futex: electron+0x6ce85f9 …` after the first
+  line of such a block (Linux x86_64), and one for each other waiting thread
+  (`2 threads, ThreadPoolForeg in futex: …`): the native calls it is in, or
+  `… running` for one that stays off the kernel for a fifth of a second.
+
+Naming a native stack: on 2026-12-25 the box's main thread waited 120 s on a
+futex on its own stack, and the lines could not say in which call; the kernel
+lets no other process read it (yama), so the worker reads the process's own
+memory. It keeps every word of a stack that points right after a call
+instruction in a mapped file, so a few come from calls that have ended. For
+the names, take `electron-v<version>-linux-x64-symbols.zip` from Electron's
+release page: in `electron.sym`, the `FUNC` line with the greatest address at
+or below the one written, less 1, is the call.
 
 Every such line says when its block began (`block from <time>`), as the
 `loop-blocked <ms> from <time> …` line written when the loop is back does, so
