@@ -248,7 +248,7 @@ describe('menu tree', () => {
   })
 
   it('keeps quit, the logs, profiling, Force Reload and Capture in main', () => {
-    expect(MAIN_MENU_IDS).toEqual(['quit', 'profile_host', 'show_logs', 'force_reload', 'capture'])
+    expect(MAIN_MENU_IDS).toEqual(['quit', 'profile_host', 'show_logs', 'reload_window', 'force_reload', 'capture'])
     expect(RENDERER_MENU_IDS).toContain('whats_new')
     expect(RENDERER_MENU_IDS).toContain('new_window')
     for (const id of MAIN_MENU_IDS) expect(RENDERER_MENU_IDS).not.toContain(id)
@@ -420,7 +420,7 @@ describe('inAppMenus', () => {
   it('drops roles, main ids and desktop-only rows', () => {
     for (const id of [...MAIN_MENU_IDS, 'new_window', 'new_terminal', 'toggle_terminal']) expect(ids).not.toContain(id)
     const labels = menus.flatMap((m) => m.items.flatMap((i) => (i.kind === 'item' ? [i.label] : [])))
-    for (const label of ['Undo', 'Close Window', 'Reload Window', 'Developer Tools']) expect(labels).not.toContain(label)
+    for (const label of ['Undo', 'Close Window', 'Developer Tools']) expect(labels).not.toContain(label)
   })
 
   it('reads toggles as Show, puts a submenu inline and keeps separators between rows only', () => {
@@ -445,13 +445,15 @@ describe("inAppMenus in a Windows desktop window", () => {
 
   it('adds Help, and keeps the rows a browser drops: the only way to the ones with no key', () => {
     expect(menus.map((m) => m.label)).toEqual(['File', 'Edit', 'View', 'Go', 'Threads', 'Help'])
-    for (const id of ['open_file', 'new_window', 'new_terminal', 'toggle_terminal', 'show_logs', 'profile_host', 'force_reload', 'whats_new']) expect(ids).toContain(id)
+    for (const id of ['open_file', 'new_window', 'new_terminal', 'toggle_terminal', 'show_logs', 'profile_host', 'reload_window', 'force_reload', 'whats_new']) expect(ids).toContain(id)
   })
 
   it('leaves Quit and every role out, and shows the key a PC has', () => {
     expect(ids).not.toContain('quit')
     const labels = menus.flatMap((m) => m.items.flatMap((i) => (i.kind === 'item' ? [i.label] : [])))
-    for (const label of ['Undo', 'Close Window', 'Reload Window', 'Developer Tools']) expect(labels).not.toContain(label)
+    for (const label of ['Undo', 'Close Window', 'Developer Tools']) expect(labels).not.toContain(label)
+    // Reload Window acts in main, so a PC's menu has it too: a page that stopped answering still reloads
+    expect(labels).toContain('Reload Window')
     const view = menus.find((m) => m.label === 'View')!
     expect(view.items.find((i) => i.kind === 'item' && i.id === 'full_screen')).toMatchObject({ accelerator: 'F11' })
   })
@@ -473,7 +475,7 @@ describe("inAppMenus in a Windows desktop window", () => {
   })
 
   it("names main's rows a window may ask for: all of them but Quit", () => {
-    expect(MAIN_MENU_IDS.filter(runsInMain)).toEqual(['profile_host', 'show_logs', 'force_reload', 'capture'])
+    expect(MAIN_MENU_IDS.filter(runsInMain)).toEqual(['profile_host', 'show_logs', 'reload_window', 'force_reload', 'capture'])
     expect(runsInMain('toggle_sidebar')).toBe(false)
   })
 })

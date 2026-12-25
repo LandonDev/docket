@@ -77,6 +77,8 @@ describe('handleAppRequest', () => {
     const res = await get('index.html')
     expect(res.status).toBe(200)
     expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8')
+    // main may read the page's JavaScript call stack when it stops answering (windowRescue.ts)
+    expect(res.headers.get('Document-Policy')).toBe('include-js-call-stacks-in-crash-reports')
     expect(await res.text()).toContain('<p>page</p>')
   })
   it('serves a hashed chunk as a module script that never changes under its name', async () => {

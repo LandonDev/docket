@@ -44,6 +44,10 @@ export { mimeFor }
 /** The page itself, its policy filled once per boot: the first paint asks for it before anything else. */
 let indexHtml: { path: string; lifeos: string; html: string } | null = null
 
+/** The page lets main read its JavaScript call stack while it runs: what a window that stops answering was doing
+ *  (windowRescue.ts `stackOf`; Chromium gives no stack to a document without this policy). */
+export const CALL_STACKS = { 'Document-Policy': 'include-js-call-stacks-in-crash-reports' }
+
 /** A hashed chunk under assets/ never changes under its name. */
 const IMMUTABLE = 'public, max-age=31536000, immutable'
 
@@ -57,7 +61,7 @@ export async function handleAppRequest(request: Request, root = rendererRoot()):
     if (/[\\/]index\.html$/.test(path)) {
       const lifeos = lifeosAddress().url
       if (indexHtml?.path !== path || indexHtml.lifeos !== lifeos) indexHtml = { path, lifeos, html: withLifeosConnect(await readFile(path, 'utf8'), lifeos) }
-      return new Response(indexHtml.html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+      return new Response(indexHtml.html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', ...CALL_STACKS } })
     }
     const body = await readFile(path)
     const headers: Record<string, string> = {}

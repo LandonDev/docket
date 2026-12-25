@@ -19,6 +19,7 @@ import { registry } from "./connection";
 import { frameRing } from "./connection/frameRing";
 import { FIRST_PAINT_HIST_MS, firstPaintHistogram } from "./firstPaint";
 import { sessionStore } from "./tcserver/store";
+import { workspaceTabsStore } from "../stores/workspace";
 
 export const STALL_MS = 150;
 const SWITCH_WINDOW_MS = 5000;
@@ -33,6 +34,8 @@ export interface StallContext {
   visibility(): string;
   /** The frame a task from `start` to `end` ran for (`push:<name>`, `answer:<method>`), if any. */
   frameAt(start: number, end: number): string | undefined;
+  /** The thread in the focused pane of the tab in front, as `<id>:<type>`, for the pulse's words. */
+  thread?(): string;
 }
 
 export interface StallRecorderOptions {
@@ -50,6 +53,8 @@ export interface StallRecorder {
   switched(name: string, target: string | undefined): void;
   /** Once a second: settles the push window and the line budget. */
   tick(): void;
+  /** What the window says of itself with each pulse of main's window watch: the last switch however old, and a line's own context. */
+  words(): string;
   dispose(): void;
 }
 
@@ -105,6 +110,12 @@ export function createStallRecorder(options: StallRecorderOptions): StallRecorde
       seen = cur;
       budget = LINES_PER_SECOND;
     },
+    words() {
+      const at = now();
+      const sw = lastSwitch ? `${lastSwitch.name}:${lastSwitch.target ?? "-"}@${Math.round((at - lastSwitch.at) / 1000)}s` : "-";
+      const pending = options.ctx.pendingMethods().slice(0, 12).join(",") || "-";
+      return `front=${sw} thread=${options.ctx.thread?.() ?? "-"} pending=${pending} running=${options.ctx.runningCount()} visibility=${options.ctx.visibility()}`;
+    },
     dispose() {
       live = false;
     },
@@ -129,6 +140,13 @@ export function liveStallContext(): StallContext {
     },
     visibility: () => (typeof document === "undefined" ? "-" : document.visibilityState),
     frameAt: (start, end) => frameRing.overlapping(start, end),
+    thread: () => {
+      const { tabs, activeTabId } = workspaceTabsStore.getState();
+      const id = tabs.find((tab) => tab.id === activeTabId)?.focusedId;
+      if (!id) return "-";
+      const meta = sessionStore.metaOf(id);
+      return `${id}:${meta ? (meta.isMaster ? "master" : (meta.threadType ?? "chat")) : "draft"}`;
+    },
   };
 }
 
@@ -139,6 +157,8 @@ export function installStallRecorder(): () => void {
   const offMark = onPerfMark((name, id) => {
     if (SWITCH_MARKS.has(name)) recorder.switched(name, id);
   });
+  // Main's window watch asks this with each pulse (src/main/windowRescue.ts): a page that then stops answering has said where it was.
+  if (typeof window !== "undefined") window.api?.win?.pulseWords?.(() => recorder.words());
   const timer = setInterval(() => recorder.tick(), 1000);
   const hourly = setInterval(() => {
     const line = firstPaintHistogram.flush();

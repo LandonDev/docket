@@ -24,6 +24,9 @@
  *   - `launch-snapshot`: the next launch's file had no room for something (`cut bytes= rows= threads= layouts=`) or was
  *     not written (`failed <code>`), each at most once an hour (main/launchSnapshot.ts)
  *   - `[renderer] …`: a line the renderer sent through `stall.report`
+ *   - `window-hang`, `window-back`, `window-ask`, `window-wait`, `window-reload`, `window-reload-forced`,
+ *     `window-reloaded`, `window-page-gone`, `window-covered`, `window-quit`, `process-gone`: the window watch
+ *     (main/windowRescue.ts); a record's own line ends with the window's last asks as `asked=`
  *
  * Every server line carries the requests in flight (method + age), the
  * pushes sent in the last second, the running thread count, loadavg, RSS,
@@ -35,6 +38,7 @@
  * one histogram read a second. Nothing allocates per event.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { appendFileSync } from 'node:fs'
 import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadavg } from 'node:os'
@@ -152,6 +156,38 @@ export const BACKPRESSURE_BYTES = 8 * 1024 * 1024
 
 export function recordBackpressure(connection: number, bytes: number): void {
   write(`backpressure connection=${connection} unsent=${Math.round(bytes / 1024)}KB`)
+}
+
+/**
+ * The last asks of his own window (index.ts: a local socket that is his window), in a fixed ring so an ask allocates
+ * nothing. A window's lines (`recordWindowLine`) carry them as `asked=`, newest first: what a page that then stopped
+ * answering asked last.
+ */
+const ASK_RING = 16
+const askMethods: string[] = new Array<string>(ASK_RING).fill('')
+const askTimes = new Float64Array(ASK_RING)
+let askCount = 0
+
+export function noteWindowAsk(method: string, now = Date.now()): void {
+  const at = askCount % ASK_RING
+  askMethods[at] = method
+  askTimes[at] = now
+  askCount += 1
+}
+
+/** `asked=batch.log@0.4s,session.focus@0.4s,…`: the window's last asks and how long ago each came, newest first. */
+export function windowAsksField(now = Date.now()): string {
+  const out: string[] = []
+  for (let i = 1; i <= Math.min(askCount, ASK_RING); i++) {
+    const at = (askCount - i) % ASK_RING
+    out.push(`${askMethods[at]}@${((now - askTimes[at]!) / 1000).toFixed(1)}s`)
+  }
+  return `asked=${out.join(',') || '-'}`
+}
+
+/** Test seam: an empty ring. */
+export function resetWindowAsksForTests(): void {
+  askCount = 0
 }
 
 /** A request the socket handler is working on: `key` is unique per connection + id. */
@@ -402,6 +438,23 @@ export function workCallsLine(): string | null {
 /** One window ticket's legs (remote/windowTicket.ts `ticketLine`), every ask, with the server's context. */
 export function noteTicket(line: string): void {
   write(line)
+}
+
+/**
+ * A line of the window watch (main/windowRescue.ts): a window that stopped answering, came back, was reloaded, or
+ * was left by a quit, with the window's last asks and the host's context. `now` writes it before returning, for a
+ * line written as the app quits; `brief` is a line that follows another and carries neither.
+ */
+export function recordWindowLine(body: string, opts: { now?: boolean; brief?: boolean } = {}): void {
+  const said = body.replace(/[\r\n]+/g, ' ').slice(0, 6000)
+  const line = opts.brief ? said : `${said} ${windowAsksField()}`
+  if (!opts.now) return write(line, !opts.brief)
+  if (!file) return
+  try {
+    appendFileSync(file, `${new Date().toISOString()} ${line}${opts.brief ? '' : ` ${context()}`}\n`)
+  } catch {
+    // diagnostics never fail the app
+  }
 }
 
 /** A stall the renderer measured; its line already carries its own context. */

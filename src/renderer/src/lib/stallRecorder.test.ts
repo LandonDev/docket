@@ -14,6 +14,7 @@ function harness() {
     runningCount: () => 4,
     visibility: () => "visible",
     frameAt: (start, end) => ring.overlapping(start, end),
+    thread: () => "s9:master",
   };
   const recorder = createStallRecorder({
     ctx,
@@ -32,6 +33,16 @@ function harness() {
 }
 
 describe("stall recorder (renderer)", () => {
+  it("says where the window is for main's pulse: the last switch however old, what it waits for, and no more", () => {
+    const h = harness();
+    expect(h.recorder.words()).toBe("front=- thread=s9:master pending=session.events,queue.list running=4 visibility=visible");
+    h.recorder.switched("tab-switch", "m1");
+    h.advance(90_000);
+    expect(h.recorder.words()).toBe("front=tab-switch:m1@90s thread=s9:master pending=session.events,queue.list running=4 visibility=visible");
+    // asking costs no line
+    expect(h.lines).toEqual([]);
+  });
+
   it("a long task line carries the last switch, the second's pushes, pending requests, running count and visibility", () => {
     const h = harness();
     h.pushes.session = 30;

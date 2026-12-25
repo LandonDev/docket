@@ -10,6 +10,7 @@ import { isLookScheme } from './lookLive'
 import { isKeyAnswer, KEYS_VIEW, type KeyAsk } from '@shared/keys'
 import { keysHooks, makeKeys, wantsStandIn } from './keys/hooks'
 import { SignInSetting } from './keys/setting'
+import { onWindowLeaving } from './windowRescue'
 
 /**
  * Main's half of the browser pane (docs/agents/browser.md): the window's IPC for a thread's pages, the pushes back,
@@ -155,6 +156,15 @@ export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | '
       return e
     }))
   browserHooks.current = { refusal, engine }
+  // A window whose page goes (a reload, a new page, a process that died): the pages its pane showed go out of sight
+  // with it, as on the pane's own hide, so none lies over the page that comes (windowRescue.ts `clearOver`).
+  onWindowLeaving((win) => {
+    for (const [pageId, at] of placed) {
+      if (at.win !== win) continue
+      placed.delete(pageId)
+      if (engineP) void engineP.then((e) => e.hide(pageId)).catch(() => undefined)
+    }
+  })
 
   // A proof's door (scripts/e2e-browser-desktop.mjs): the thread's side of the tools, asked by the proof instance's own
   // window, with no model. Only an unpackaged build, on data of its own, started for the proof, has it; the installed

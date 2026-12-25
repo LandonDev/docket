@@ -165,7 +165,8 @@ export const MENU_TREE: MenuSection[] = [
         cmd('focus_down', 'Down', 'CmdOrCtrl+Alt+Down')
       ]),
       sep,
-      role('reload', 'Reload Window'),
+      // In main (windowRescue.ts): a page that stopped answering still reloads, and what lay over the window goes.
+      cmd('reload_window', 'Reload Window', 'CmdOrCtrl+R'),
       // No key: Electron's forceReload role brings ⇧⌘R, which Show Panel owns.
       cmd('force_reload', 'Force Reload'),
       sep,
@@ -257,10 +258,11 @@ export function commandsOf(items: MenuNode[]): MenuCommand[] {
 /** Every custom item, in menu order. */
 export const MENU_COMMANDS: MenuCommand[] = MENU_TREE.flatMap((section) => commandsOf(section.items))
 
-/** Quit, the logs, profiling and Force Reload act in main (a hung renderer
- *  cannot reload itself); other commands go to the focused renderer (New
- *  Window falls back to main only when no window is there to take it). */
-export const MAIN_MENU_IDS = ['quit', 'profile_host', 'show_logs', 'force_reload', 'capture'] as const
+/** Quit, the logs, profiling, Reload Window and Force Reload act in main (a
+ *  hung renderer cannot reload itself); other commands go to the focused
+ *  renderer (New Window falls back to main only when no window is there to
+ *  take it). */
+export const MAIN_MENU_IDS = ['quit', 'profile_host', 'show_logs', 'reload_window', 'force_reload', 'capture'] as const
 
 /** Main's rows a window's own menu bar may ask main to run (`menu:run`): all of them but Quit. */
 export function runsInMain(id: string): boolean {

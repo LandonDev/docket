@@ -2,7 +2,7 @@ import { createStore } from "zustand/vanilla";
 import { WORK_CHATS } from "./tcserver/workspaces";
 import type { ThreadRules } from "@server/shared/rules";
 import type { SuccessorPick } from "@server/shared/contract";
-import { takeComposerDraft } from "./composerDrafts";
+import { storable, takeComposerDraft } from "./composerDrafts";
 import { segmentsText, type ComposerSegment } from "./composerText";
 import { HARNESS_LABEL, newThreadAccess, withNewThreadModel, type Attachment, type HarnessId, type RuntimeMode, type Session } from "./session";
 import { stripScopeKey } from "./threadHeaderModel";
@@ -91,12 +91,6 @@ export function draftKeyOf(
     : undefined;
   // A Work Chat's draft is not the code chats' draft.
   return stripScopeKey(project, session.workspaceId ?? (session.scope === "work" ? WORK_CHATS : null));
-}
-
-/** What localStorage may hold of an attachment: never bytes or a preview URL. */
-function storable(file: Attachment): Attachment {
-  const { data: _data, blob: _blob, previewUrl: _url, ...rest } = file;
-  return rest;
 }
 
 const pasted = (file: Attachment) => !file.path;

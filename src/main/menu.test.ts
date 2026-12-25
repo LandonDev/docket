@@ -6,6 +6,7 @@ import { app, BrowserWindow, ipcMain, Menu, shell, type MenuItemConstructorOptio
 import { hostProfileRunning, profileHost } from './server/doctorProfile'
 import { beginAim } from './aim'
 import { buildMenu } from './menu'
+import { reloadWindow } from './windowRescue'
 
 vi.mock('electron', () => ({
   app: { quit: vi.fn(), getPath: vi.fn(), on: vi.fn() },
@@ -16,6 +17,7 @@ vi.mock('electron', () => ({
   shell: { showItemInFolder: vi.fn(), openPath: vi.fn() }
 }))
 vi.mock('./windows', () => ({ createWindow: vi.fn() }))
+vi.mock('./windowRescue', () => ({ reloadWindow: vi.fn() }))
 vi.mock('./server/doctorProfile', () => ({ hostProfileRunning: vi.fn(), profileHost: vi.fn() }))
 vi.mock('./aim', () => ({ beginAim: vi.fn() }))
 
@@ -86,7 +88,6 @@ describe('menu template', () => {
 
   it('passes the role overrides', () => {
     expect(menu('File').find((r) => r.role === 'close')).toEqual({ role: 'close', label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W' })
-    expect(menu('View').find((r) => r.role === 'reload')).toEqual({ role: 'reload', label: 'Reload Window' })
     expect(menu('Help').find((r) => r.role === 'toggleDevTools')).toEqual({ role: 'toggleDevTools', label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I' })
     expect(menu('Edit').find((r) => r.role === 'undo')).toEqual({ role: 'undo' })
   })
@@ -152,16 +153,38 @@ describe('capture', () => {
   })
 })
 
-describe('force reload', () => {
-  it('reloads the focused window past its cache, in main', () => {
-    const reloadIgnoringCache = vi.fn()
+describe('reload window and force reload', () => {
+  it('reloads the focused window in main, so a page that stopped answering still reloads', () => {
     const send = vi.fn()
-    vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue({ isDestroyed: () => false, webContents: { reloadIgnoringCache, send } } as never)
+    const win = { isDestroyed: () => false, webContents: { send } }
+    vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(win as never)
+    const item = menu('View').find((row) => row.id === 'reload_window')!
+    expect(item.label).toBe('Reload Window')
+    expect(item.accelerator).toBe('CmdOrCtrl+R')
+    ;(item.click as () => void)()
+    expect(reloadWindow).toHaveBeenLastCalledWith(win, { by: 'menu', ignoreCache: false })
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('reloads the page that draws a server’s terminal when the press comes over that window', async () => {
+    const { drawnBy } = await import('./serverWindow')
+    const page = { isDestroyed: () => false, webContents: { send: vi.fn() } }
+    const terminal = { isDestroyed: () => false, webContents: { send: vi.fn() } }
+    drawnBy(terminal, page)
+    vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(terminal as never)
+    ;(menu('View').find((row) => row.id === 'reload_window')!.click as () => void)()
+    expect(reloadWindow).toHaveBeenLastCalledWith(page, { by: 'menu', ignoreCache: false })
+  })
+
+  it('reloads the focused window past its cache, in main', () => {
+    const send = vi.fn()
+    const win = { isDestroyed: () => false, webContents: { send } }
+    vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(win as never)
     const item = menu('View').find((row) => row.id === 'force_reload')!
     expect(item.label).toBe('Force Reload')
     expect(item.accelerator).toBeUndefined()
     ;(item.click as () => void)()
-    expect(reloadIgnoringCache).toHaveBeenCalledTimes(1)
+    expect(reloadWindow).toHaveBeenLastCalledWith(win, { by: 'menu', ignoreCache: true })
     expect(send).not.toHaveBeenCalled()
   })
 })

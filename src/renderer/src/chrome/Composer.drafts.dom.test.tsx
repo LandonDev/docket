@@ -16,7 +16,7 @@ vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 import { Composer } from "./Composer";
 import { projectDrafts, type DraftRecord } from "../lib/projectDrafts";
-import { saveComposerDraft } from "../lib/composerDrafts";
+import { keptComposerDraft, saveComposerDraft } from "../lib/composerDrafts";
 
 const record: DraftRecord = {
   id: "draft-1",
@@ -106,6 +106,25 @@ describe("Composer and the project's remembered draft", () => {
       type(view.field, "half a thought");
       act(() => vi.advanceTimersByTime(400));
       expect(projectDrafts.get("p1")!.segments).toEqual([{ text: "half a thought" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a thread's unsent words for the window in the quiet after a keystroke, for a page loaded again", () => {
+    vi.useFakeTimers();
+    try {
+      sessionStorage.clear();
+      const view = mount("thread-10");
+      type(view.field, "half a thought");
+      // nothing on the keystroke itself
+      act(() => vi.advanceTimersByTime(100));
+      expect(keptComposerDraft("thread-10")).toBeUndefined();
+      act(() => vi.advanceTimersByTime(300));
+      expect(keptComposerDraft("thread-10")).toEqual({ segments: [{ text: "half a thought" }], attachments: [] });
+      // a page loaded again holds no draft in memory: the thread's composer starts from what the window kept
+      const reloaded = mount("thread-10");
+      expect(reloaded.field.textContent).toBe("half a thought");
     } finally {
       vi.useRealTimers();
     }

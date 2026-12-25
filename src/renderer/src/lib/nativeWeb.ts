@@ -142,6 +142,8 @@ export const webApi: Api = {
     close: done,
     isMaximized: () => Promise.resolve(false),
     isFocused: () => Promise.resolve(document.hasFocus()),
+    // A browser's page has no window watch: nothing pulses it.
+    pulseWords: () => {},
     setTitle: (title) => {
       document.title = title;
       return done();

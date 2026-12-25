@@ -3,8 +3,10 @@
 src/shared/menuTree.ts is the menu as data, read by main (src/main/menu.ts),
 the in-app bar and the tests: TempCode, File, Edit, View (Show/Hide
 Message List, ⌘⇧M, folds the transcript's message list in every thread of
-the window, lib/messageListFold.ts; Force Reload,
-keyless, reloads the focused window past its cache from main; Enter Full
+the window, lib/messageListFold.ts; Reload Window, ⌘R, and Force Reload,
+keyless and past the cache, reload the focused window from main, so a page
+that stopped answering still reloads (renderer-over-time.md "A window that
+stops answering"); Enter Full
 Screen, ⌃⌘F, a `pageKey` row for the eye: main catches the key in
 `before-input-event` (src/main/fullScreen.ts) and sends the page its
 `full_screen` command, so a live picture that holds the keyboard never takes
@@ -40,7 +42,7 @@ desktop window on Linux has the native bar, and one on Windows has none
 run, Ctrl where the Mac has ⌘: [windows-build.md](windows-build.md)), so a lone Alt opens ours there. In a
 Windows window it lists every row but Quit and the roles (`inAppMenus(tree, 'desktop')`): the desktop-only
 rows a browser drops (Open File…, New Window, the terminal's) and Help with What's New and main's own rows,
-Show Logs, Force Reload and the profile, which it sends to main (`menu:run`, `runsInMain`; main runs its own
+Show Logs, Reload Window, Force Reload and the profile, which it sends to main (`menu:run`, `runsInMain`; main runs its own
 ids and nothing else it is asked). A toggle's row says what its press does (Hide Sidebar, Close Masters) from
 the state the window publishes (lib/nativeMenuState.ts `shownMenuState`; at /ui, with no native bar to send it to,
 `menuStateSink` publishes it for this bar alone), and follows it while its menu is open (`subscribeShownMenuState`;
