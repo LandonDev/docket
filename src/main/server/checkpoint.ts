@@ -28,7 +28,9 @@ import { gitDiffIndex, gitHeadFiles } from './gitops'
  * A send git gives no whole answer to leaves the manifest not `complete`:
  * until a send has the whole list, nothing new is claimed or undone. One
  * outside a repository (`outside`) has no list either: a repository made
- * during the turn calls the person's files new, so a sync claims none.
+ * during the turn calls the person's files new, so a sync claims none, and
+ * a touched file HEAD lacks may be theirs: it is undone only when the look
+ * before the tool's write (`there`) found none, else left and counted.
  * `status` lists touched paths that still differ from their baseline and
  * counts the `skipped` ones a turn changed, which Undo leaves (`left`);
  * `undo` restores bytes, missing state or HEAD and resets the index entry;
@@ -70,6 +72,8 @@ interface ManifestJson {
 export interface TouchedPath {
   relative: string
   inHead: boolean | null
+  /** Whether the file was there before the tool's write; absent when nobody could look in time. */
+  there?: boolean
 }
 
 /** What a session's manifest knows: the paths its turns touched, and the
@@ -128,6 +132,8 @@ export class CheckpointStore {
    *  known, and the manifest says so (`complete`, `outside`), over a restart
    *  too. */
   private async refresh(sessionId: string, dir: string, root: string, manifest: Manifest): Promise<void> {
+    // Touched with no snapshot where there was no repository: nobody knows whose, whatever git says of it from here on.
+    if (manifest.outside) for (const relative of manifest.touched) if (!manifest.files.has(relative)) manifest.files.set(relative, 'skipped')
     const index = await wholeIndex(root).catch(() => undefined)
     const fresh = repoPaths(index ?? []).filter((relative) => !manifest.files.has(relative) && !manifest.touched.has(relative))
     const outside = index === null
@@ -376,12 +382,19 @@ async function diffFromManifest(
   // app's shared child budget.
   const head = await inHead(
     root,
-    [...manifest.touched].filter((relative) => !gitDirty.has(relative) && !manifest.tracked.has(relative) && manifest.files.get(relative) !== 'skipped')
+    [...manifest.touched].filter((relative) =>
+      manifest.outside && !manifest.files.has(relative)
+        ? true
+        : !gitDirty.has(relative) && !manifest.tracked.has(relative) && manifest.files.get(relative) !== 'skipped')
   )
   const files: CheckpointFile[] = []
   let left = 0
   for (const relative of manifest.touched) {
-    if (manifest.files.get(relative) === 'skipped' && gitDirty.has(relative)) left++
+    const kind = manifest.files.get(relative)
+    if (kind === 'skipped' || (!kind && manifest.outside && !head.has(relative))) {
+      if (gitDirty.has(relative) || (manifest.outside && (await exists(join(root, relative))))) left++
+      continue
+    }
     if (!(await fileDiffers(dir, root, manifest, relative, gitDirty, head))) continue
     files.push(await describeChange(root, relative, byRelative.get(relative)))
   }
@@ -441,10 +454,11 @@ async function planUndo(dir: string, root: string, manifest: Manifest, one: stri
   const headFiles = async (r: string, relatives: string[]): Promise<Set<string>> => (index ? gitHeadFiles(r, relatives) : new Set())
   const changed = (await diffFromManifest(dir, root, manifest, async () => index ?? [], headFiles)).files.map((file) => file.relative)
   const paths = one === null ? changed : changed.filter((relative) => relative === one)
-  const toSnapshot = paths.filter((relative) => manifest.files.has(relative))
-  const others = paths.filter((relative) => !manifest.files.has(relative))
+  // One the agent made outside a repository goes back to the commit it has since been given, if any.
+  const others = paths.filter((relative) => !manifest.files.has(relative) || (manifest.outside && manifest.files.get(relative) === 'missing'))
   const head = await headFiles(root, others)
-  return { toHead: others.filter((relative) => head.has(relative)), toSnapshot, toRemove: others.filter((relative) => !head.has(relative)) }
+  const toSnapshot = paths.filter((relative) => manifest.files.has(relative) && !head.has(relative))
+  return { toHead: others.filter((relative) => head.has(relative)), toSnapshot, toRemove: others.filter((relative) => !head.has(relative) && !manifest.files.has(relative)) }
 }
 
 /** git first and in one child: when it fails, the disk is as it was. What follows asks git for nothing it needs. */
@@ -492,7 +506,7 @@ function toucher(manifest: Manifest): (relative: string) => void {
 async function markTouched(root: string, manifest: Manifest, touched: readonly TouchedPath[]): Promise<boolean> {
   const touch = toucher(manifest)
   let dirty = false
-  for (const { relative, inHead } of touched) {
+  for (const { relative, inHead, there } of touched) {
     if (!manifest.touched.has(relative)) {
       touch(relative)
       dirty = true
@@ -501,7 +515,9 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
       manifest.tracked.add(relative)
       dirty = true
     }
-    if (inHead !== false || manifest.files.has(relative) || (await exists(join(root, relative)))) continue
+    if (manifest.files.has(relative)) continue
+    const made = there === false && (manifest.outside || (manifest.outside === undefined && inHead === false))
+    if (!made && (inHead !== false || (there && manifest.outside !== false) || (await exists(join(root, relative))))) continue
     manifest.files.set(relative, 'missing')
     dirty = true
   }

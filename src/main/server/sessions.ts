@@ -1616,7 +1616,7 @@ export class SessionRegistry {
 
   /** Undo checkpoints; armed at every harness send so the baseline is
    *  snapshotted before the provider can write. Set by the server. */
-  checkpoints: (Pick<RepoCheckpoints, 'ensure'> & Partial<Pick<RepoCheckpoints, 'opened' | 'edge'>>) | null = null
+  checkpoints: (Pick<RepoCheckpoints, 'ensure'> & Partial<Pick<RepoCheckpoints, 'opened' | 'edge' | 'beforeWrite'>>) | null = null
   /** The baseline snapshot in flight per session (armBaseline). A send
    *  never waits on it; the harness's first write does (awaitBaseline). */
   private baselines = new Map<string, Promise<void>>()
@@ -10774,6 +10774,7 @@ export class SessionRegistry {
           },
           requestApproval: (req) => this.requestApproval(sessionId, req),
           awaitBaseline: () => this.awaitBaseline(sessionId),
+          beforeWrite: (path) => this.checkpoints?.beforeWrite?.(sessionId, path) ?? Promise.resolve(),
           observeUsage: (windows) => {
             if (this.closed) return
             const account = this.store.getSession(sessionId)?.account ?? current

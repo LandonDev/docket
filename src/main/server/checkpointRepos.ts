@@ -41,7 +41,7 @@ const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => {
 
 export class RepoCheckpoints {
   constructor(
-    private readonly turns: Pick<CheckpointTurns, 'ensure' | 'claim' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
+    private readonly turns: Pick<CheckpointTurns, 'ensure' | 'claim' | 'look' | 'liveEdit' | 'observe' | 'status' | 'undo' | 'keep'>,
     private readonly store: Pick<CheckpointStore, 'discard'>,
     private readonly get: (sessionId: string) => Row | null | undefined
   ) {}
@@ -143,6 +143,11 @@ export class RepoCheckpoints {
   /** A checkout opened mid-turn: nothing in it is the thread's yet. */
   opened(sessionId: string, linkId: string, cwd: string): Promise<void> {
     return this.look({ id: repoId(sessionId, linkId), cwd })
+  }
+
+  /** Before a write tool runs. The thread's own folder alone: an opened repo is one, so git answers for its files. */
+  beforeWrite(sessionId: string, path: string): Promise<void> {
+    return this.turns.look(sessionId, path)
   }
 
   liveEdit(push: Pick<LiveEditPush, 'cwd' | 'sessionIds' | 'edit'>): Promise<void> {
