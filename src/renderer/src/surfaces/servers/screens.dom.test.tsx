@@ -82,7 +82,7 @@ describe("Keys", () => {
     press("Delete…", within(await screen.findByRole("dialog")));
     const ask = await screen.findByRole("alertdialog");
     fireEvent.click(within(ask).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(document.body.textContent).toContain("web-1 signs in with this key and has no other way in."));
+    await waitFor(() => expect(document.body.textContent).toContain("This key is the only way in to web-1."));
     expect(screen.queryByText("No keys yet")).toBeNull();
     press("Cancel", within(ask));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

@@ -232,9 +232,11 @@ export function KeyDialog({ keyId, env, state, call, onClose }: Shared & { keyId
   const [busy, setBusy] = useState(false);
   const install = useInstall(call);
   const [use, setUse] = useState(true);
+  // a replacement takes the key's name, so the title keeps the one he pressed
+  const [replacing, setReplacing] = useState("");
   const key = now ?? held;
   if (!key) return null;
-  const title = step === "replace" ? `Replace ${key.name}` : install.places ? installTitle(install.places, key.name) : step === "install" ? `Install ${key.name}` : key.name;
+  const title = step === "replace" ? `Replace ${replacing}` : install.places ? installTitle(install.places, key.name) : step === "install" ? `Install ${key.name}` : key.name;
   return (
     <Modal title={title} size="sm" busy={busy} onClose={onClose}>
       {step === "replace" ? (
@@ -244,7 +246,7 @@ export function KeyDialog({ keyId, env, state, call, onClose }: Shared & { keyId
       ) : step === "install" ? (
         <Pick keyRow={key} state={state} use={use} setUse={setUse} onPick={(ids) => install.run(key.id, ids, use)} onClose={onClose} />
       ) : (
-        <Facts env={env} keyRow={key} state={state} call={call} busy={busy} setBusy={setBusy} onStep={setStep} onClose={onClose} />
+        <Facts env={env} keyRow={key} state={state} call={call} busy={busy} setBusy={setBusy} onStep={(to) => (setStep(to), setReplacing(key.name))} onClose={onClose} />
       )}
     </Modal>
   );

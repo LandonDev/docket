@@ -195,8 +195,9 @@ async function remove(svc: ServiceCtx, id: string, call: PartCall): Promise<null
     for (const server of users)
       await others(server).catch((err: unknown) => {
         const why = asServersError(err)
-        const what = why.code === 'no-login' || why.code === 'wrong-login' ? 'has no other way in' : `could not be signed in to another way (${why.words.replace(/\.$/, '')})`
-        throw new ServersError('no-login', {}, `${server.name} signs in with this key and ${what}. Give it another key or a password first.`)
+        // the server's name never opens the sentence: a dialog raises a first letter
+        const what = why.code === 'no-login' || why.code === 'wrong-login' ? `This key is the only way in to ${server.name}` : `Docket could not sign in to ${server.name} without this key (${why.words.replace(/\.$/, '')})`
+        throw new ServersError('no-login', {}, `${what}. Give it another key or a password first.`)
       })
   for (const server of users) setServer(svc, server.id, { auth: { by: 'password' } })
   for (const { serverId } of key.installs)

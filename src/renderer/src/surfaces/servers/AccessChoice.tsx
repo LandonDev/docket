@@ -19,7 +19,7 @@ export const ACCESS_WORD: Record<ServerAccess, string> = { off: "Off", ask: "Ask
 /** Said here alone, where he sets it. */
 const ACCESS_LINE: Record<ServerAccess, [one: string, many: string]> = {
   off: ["Agents cannot see it.", "Agents cannot see them."],
-  ask: ["Each command and change waits for you, also while you are Away.", "Each command and change waits for you, also while you are Away."],
+  ask: ["Each command and change waits for you, Away or not.", "Each command and change waits for you, Away or not."],
   free: ["Agents do anything its login can, without asking.", "Agents do anything their logins can, without asking."],
 };
 /** The radio's value for a server that follows its group. */
@@ -81,7 +81,7 @@ export function JobsRow({ of, env, state, call }: Shared & { of: AccessAt }) {
   if ((server ? accessOf(server, state.groups) : (group?.access ?? "ask")) === "off") return null;
   return (
     <>
-      <PageRow title="Jobs that see it" description={jobsLine(ids, jobs)}>
+      <PageRow title={server ? "Jobs that see it" : "Jobs that see them"} description={jobsLine(ids, jobs)}>
         <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
           Change…
         </Button>

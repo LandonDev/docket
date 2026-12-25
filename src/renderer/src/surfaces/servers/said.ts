@@ -20,7 +20,7 @@ export function computerName(env: string | null, home: string): string {
 }
 export const computerInLine = (env: string | null, home: string): string => nameInLine(computerName(env, home));
 
-export const countOf = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+export const countOf = (n: number, one: string): string => `${n || "No"} ${one}${n === 1 ? "" : "s"}`;
 
 const KIND = { ed25519: "Ed25519", rsa: "RSA", ecdsa: "ECDSA" } as const;
 /** "Ed25519, made Nov 3, last used 2:41 PM", and the computer that holds it where that is not home. */

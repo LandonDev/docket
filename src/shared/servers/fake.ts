@@ -652,7 +652,7 @@ export class FakeServers implements ServersService {
     'servers.keys.remove': ({ id }) => {
       this.key(id)
       const last = this.rows.servers.find((s) => s.auth.by === 'key' && s.auth.keyId === id && !s.hasPassword && !this.rows.keys.some((k) => k.id !== id && k.installs.some((i) => i.serverId === s.id)))
-      if (last) throw new ServersError('no-login', {}, `${last.name} signs in with this key and has no other way in. Give it another key or a password first.`)
+      if (last) throw new ServersError('no-login', {}, `This key is the only way in to ${last.name}. Give it another key or a password first.`)
       this.put({ keys: this.rows.keys.filter((k) => k.id !== id) })
       return null
     },
