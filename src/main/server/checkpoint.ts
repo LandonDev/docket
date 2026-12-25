@@ -1,10 +1,10 @@
 import { execFileBudgeted, statusBudget, withBudget } from './spawnBudget'
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path'
 import type { CheckpointFile, CheckpointStatus } from '@shared/contract-checkpoint'
 import type { GitChangedFile } from '@shared/contract-fsgit'
-import { gitDiffIndex, gitDirs, gitHeadFiles } from './gitops'
+import { gitDiffIndex, gitHeadFiles } from './gitops'
 
 /**
  * Per-session undo checkpoints (port of the donor's checkpoint.rs).
@@ -428,9 +428,8 @@ interface UndoPlan {
 /** What Undo does, of every file the thread changed or of `one`, from whole answers of git's alone; it changes nothing. */
 async function planUndo(dir: string, root: string, manifest: Manifest, one: string | null): Promise<UndoPlan> {
   const index = await wholeIndex(root)
-  const inRepo = (await gitDirs(root)) !== null
-  const headFiles = async (r: string, relatives: string[]): Promise<Set<string>> => (inRepo ? gitHeadFiles(r, relatives) : new Set())
-  const changed = (await diffFromManifest(dir, root, manifest, async () => index, headFiles)).files.map((file) => file.relative)
+  const headFiles = async (r: string, relatives: string[]): Promise<Set<string>> => (index ? gitHeadFiles(r, relatives) : new Set())
+  const changed = (await diffFromManifest(dir, root, manifest, async () => index ?? [], headFiles)).files.map((file) => file.relative)
   const paths = one === null ? changed : changed.filter((relative) => relative === one)
   const toSnapshot = paths.filter((relative) => manifest.files.has(relative))
   const others = paths.filter((relative) => !manifest.files.has(relative))
@@ -499,13 +498,26 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
   return dirty
 }
 
-/** Every changed file of the checkout; none outside a repository. Throws when git gave no whole answer in one. */
-async function wholeIndex(root: string): Promise<GitChangedFile[]> {
+/** Whether no `.git` stands at `root` or above it, as git looks for one. One that is there, readable or not, is a
+ *  repository, and a look that fails says nothing, so it throws: gitDirs answers null to both. */
+async function outsideRepository(root: string): Promise<boolean> {
+  for (let at = await realpath(root); ; at = dirname(at)) {
+    const found = await lstat(join(at, '.git')).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+      throw error
+    })
+    if (found) return false
+    if (dirname(at) === at) return true
+  }
+}
+
+/** Every changed file of the checkout, null outside a repository. Throws when git gave no whole answer in one. */
+async function wholeIndex(root: string): Promise<GitChangedFile[] | null> {
   return gitDiffIndex(root, { whole: true }).then(
     (index) => index.files,
     async (error: unknown) => {
-      if (await gitDirs(root)) throw error
-      return []
+      if (await outsideRepository(root)) return null
+      throw error
     }
   )
 }
@@ -513,7 +525,7 @@ async function wholeIndex(root: string): Promise<GitChangedFile[]> {
 /** Every repo-relative path dirty against HEAD; none outside a repository. Throws when git gave no whole answer in one. */
 async function dirtyPaths(root: string): Promise<string[]> {
   const paths: string[] = []
-  for (const file of await wholeIndex(root)) {
+  for (const file of (await wholeIndex(root)) ?? []) {
     const relative = tryRepoPath(file.relative)
     if (relative !== null) paths.push(relative)
   }

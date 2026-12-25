@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -28,19 +28,22 @@ const BAD = {
   'its status is something else': `case " $* " in *" status "*) printf '# branch.oid x\\0error: disk\\0';; *) exec ${real} "$@";; esac`
 }
 
-function setup() {
+/** `linked`: the checkout is a worktree of a repository beside it, where `.git` is a file. */
+function setup(linked = false) {
   const base = mkdtempSync(join(tmpdir(), 'tc-cp-gitfail-'))
   roots.push(base)
   const repo = join(base, 'repo')
-  mkdirSync(repo)
+  const main = linked ? join(base, 'main') : repo
+  mkdirSync(main)
   mkdirSync(join(base, 'bin'))
-  const git = (...args: string[]): string => execFileSync(real, ['-C', repo, ...args], { encoding: 'utf8' })
+  const git = (...args: string[]): string => execFileSync(real, ['-C', main, ...args], { encoding: 'utf8' })
   git('init', '-q', '-b', 'main')
   for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['commit.gpgSign', 'false']]) git('config', key, value)
   const write = (name: string, body: string): void => writeFileSync(join(repo, name), body)
-  for (const name of ['a.txt', 'b.txt', 'his-edit.txt', 'his-too.txt']) write(name, 'committed\n')
+  for (const name of ['a.txt', 'b.txt', 'his-edit.txt', 'his-too.txt']) writeFileSync(join(main, name), 'committed\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'init')
+  if (linked) git('worktree', 'add', '-q', '-b', 'side', repo)
   const open = (): CheckpointStore => new CheckpointStore(join(base, 'checkpoints'))
   return {
     repo,
@@ -223,6 +226,109 @@ it('Undo knows what HEAD holds: a submodule stays, a file marked for adding goes
   await fresh.sync('s1', join(base, 'dir'))
   await fresh.undo('s1', join(base, 'dir'))
   expect(existsSync(join(base, 'dir', 'new.txt'))).toBe(false)
+})
+
+/** A worktree's `.git` file, spoiled as a full table of open files, a permission or a slow disk would. */
+const SPOILED = {
+  'may not be read': (path: string) => {
+    chmodSync(path, 0)
+    expect(() => readFileSync(path)).toThrow('EACCES')
+  },
+  'is empty': (path: string) => writeFileSync(path, '')
+}
+const root = process.getuid?.() === 0
+
+for (const [what, spoil] of Object.entries(SPOILED)) {
+  // chmod 0 stops nobody who is root: there the run reports these as skipped.
+  describe.skipIf(root && what === 'may not be read')(`in a worktree whose .git ${what}`, () => {
+    const spoiled = async (repo: string, run: () => Promise<unknown>): Promise<void> => {
+      const path = join(repo, '.git')
+      const line = readFileSync(path, 'utf8')
+      spoil(path)
+      try {
+        await run()
+      } finally {
+        chmodSync(path, 0o644)
+        writeFileSync(path, line)
+      }
+    }
+
+    it("at a send, no file of the person's is claimed or undone", async () => {
+      const t = setup(true)
+      t.hisWork()
+      let store = t.open()
+      await spoiled(t.repo, () => store.ensure('s1', t.repo))
+      expect(t.complete()).toBe(false)
+      store = t.open()
+      for (const name of ['a.txt', 'new.txt']) t.write(name, 'agent\n')
+      await store.capture('s1', t.repo, ['a.txt', 'new.txt'])
+      await store.sync('s1', t.repo)
+      expect(await t.shown(store)).toEqual({ files: [], left: 2 })
+      for (const name of ['his-edit.txt', 'his-new.txt', undefined]) await store.undo('s1', t.repo, name)
+      expect([t.lost(), t.read('a.txt'), t.read('new.txt')]).toEqual([[], 'agent\n', 'agent\n'])
+    })
+
+    it("at a turn's end, nothing but the paths its tools named is claimed", async () => {
+      const t = setup(true)
+      const store = t.open()
+      await store.ensure('s1', t.repo)
+      for (const name of ['a.txt', 'b.txt']) t.write(name, 'agent\n')
+      await spoiled(t.repo, () => store.record('s1', t.repo, [{ relative: 'a.txt', inHead: true }], { sync: true }))
+      expect((await t.shown(store)).files).toEqual(['a.txt'])
+    })
+
+    for (const when of ['before Undo', 'right after git listed the checkout']) {
+      it(`${when}, nothing is deleted or reverted, and Undo works once it is back`, async () => {
+        const t = setup(true)
+        t.hisWork()
+        const store = t.open()
+        await store.ensure('s1', t.repo)
+        for (const name of ['a.txt', 'new.txt']) t.write(name, 'agent\n')
+        await store.sync('s1', t.repo)
+        const path = join(t.repo, '.git')
+        const listed = `case " $* " in *" status "*) ${real} "$@"; ${what === 'is empty' ? `: > "${path}"` : `chmod 0 "${path}"`};; *) exec ${real} "$@";; esac`
+        for (const one of ['a.txt', 'new.txt', undefined]) {
+          const undo = () => expect(store.undo('s1', t.repo, one), String(one)).rejects.toThrow('nothing there was changed')
+          if (when === 'before Undo') await spoiled(t.repo, undo)
+          else {
+            const line = readFileSync(path, 'utf8')
+            await t.without(listed, undo)
+            chmodSync(path, 0o644)
+            writeFileSync(path, line)
+          }
+          expect([t.lost(), t.read('a.txt'), t.read('new.txt')], String(one)).toEqual([[], 'agent\n', 'agent\n'])
+        }
+        expect(await t.shown(store)).toEqual({ files: ['a.txt', 'new.txt'], left: 0 })
+        await store.undo('s1', t.repo)
+        expect([t.lost(), t.read('his-too.txt'), t.read('a.txt'), t.read('new.txt')]).toEqual([[], 'his his-too.txt\n', 'committed\n', null])
+      })
+    }
+  })
+}
+
+it('a project reached through a link is looked for where git looks, at what the link names', async () => {
+  const t = setup()
+  mkdirSync(join(t.repo, 'app'))
+  symlinkSync(join(t.repo, 'app'), join(t.repo, '..', 'link'))
+  await t.without('exit 1', () => t.open().ensure('s1', join(t.repo, '..', 'link')))
+  expect(t.complete()).toBe(false)
+})
+
+it("a folder of no repository works as before: a new file the thread named goes, the person's stay", async () => {
+  const base = mkdtempSync(join(tmpdir(), 'tc-cp-gitfail-'))
+  roots.push(base)
+  const dir = join(base, 'dir')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'his.txt'), 'his\n')
+  const store = new CheckpointStore(join(base, 'checkpoints'))
+  await store.ensure('s1', dir)
+  // Named before the write, as a tool's call is.
+  await store.capture('s1', dir, ['new.txt'])
+  writeFileSync(join(dir, 'new.txt'), 'agent\n')
+  await store.sync('s1', dir)
+  expect((await store.status('s1', dir)).files.map((f) => f.relative)).toEqual(['new.txt'])
+  await store.undo('s1', dir)
+  expect([existsSync(join(dir, 'new.txt')), readFileSync(join(dir, 'his.txt'), 'utf8')]).toEqual([false, 'his\n'])
 })
 
 it('nothing changed is an answer: a clean checkout, one with no commit, and a folder of no repository are whole', async () => {
