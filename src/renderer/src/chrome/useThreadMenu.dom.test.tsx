@@ -21,7 +21,7 @@ vi.mock("../components/ui/toaster", async (original) => ({
 }));
 
 vi.mock("../lib/tcserver/store", () => ({
-  sessionStore: { get: (id: string) => sessions.get(id), metaOf: (id: string) => sessions.get(id)?.meta ?? null, subscribe: () => () => {}, isDraft: () => false },
+  sessionStore: { get: (id: string) => sessions.get(id), metaOf: (id: string) => sessions.get(id)?.meta ?? null, subscribe: () => () => {}, isDraft: () => false, want: () => {} },
 }));
 vi.mock("../lib/tcserver/workspaces", () => ({ useProjects: () => [{ id: "p1", environmentId: "local", cwd: "/p", name: "P" }], useWorkspaces: () => [] }));
 vi.mock("../lib/devServers", () => ({ useDevServable: () => dev.servable, useDevRunning: () => false }));

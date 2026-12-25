@@ -1,4 +1,4 @@
-import { sessionStore } from "../../../lib/tcserver/store";
+import { sessionStore, useSessionMeta, useWanted } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { shownProject } from "../project/shown";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import { canEscape } from "../../frame/Frame";
 import { threadKey } from "../../navigation/routes";
 import { useResultPlaces } from "../results/places";
 import type { FramePorts, WorkspaceKey } from "../../ports";
+import type { SessionMeta } from "../../../lib/tcserver/types";
 import { coverFrame, frameCovered } from "../../../lib/paneCover";
 import { onAwayHistoryDoor } from "./door";
 import { watchHistory, type History, type RecordRow } from "./history";
@@ -45,15 +46,17 @@ export function matching(rows: RecordRow[], query: string) {
 }
 
 /** The project a notice's thread is in, by this window's own rows: the host's page names the row under a repo. */
-function projectNow(identity: FramePorts["identity"], row: RecordRow): string | null {
-  const thread = sessionStore.metaOf(row.sessionId);
+function projectNow(identity: FramePorts["identity"], thread: SessionMeta | null): string | null {
   const { projects } = workspaceStore.getSnapshot();
   const filed = thread?.projectId ? projects.find((each) => each.id === thread.projectId && each.environmentId === thread.environmentId) : undefined;
   return shownProject(identity, filed) ?? null;
 }
 
-function Result({ row, visit }: { row: HistoryItem; visit: () => void }) {
-  const { title, project, workspace, mixed, environmentId, model, provider, ts, away } = row;
+export function Result({ row, identity, visit }: { row: HistoryItem; identity: FramePorts["identity"]; visit: () => void }) {
+  // A thread archived since still says its project: this window asks for the ones it draws.
+  useWanted([row.sessionId]);
+  const project = projectNow(identity, useSessionMeta(row.sessionId));
+  const { title, workspace, mixed, environmentId, model, provider, ts, away } = row;
   // Keep the entire original string. Only vary the weight when the
   // decision and the reason have a clear boundary.
   const split = away.text.search(/ because |(?<=\?) /i);
@@ -136,7 +139,7 @@ function HistoryView({ hidden, close, open, ports }: {
   const results = useMemo(() => {
     return matching(history.rows.map(row => {
       const place = places.get(threadKey(row));
-      const project = projectNow(ports.identity, row);
+      const project = projectNow(ports.identity, sessionStore.metaOf(row.sessionId));
       return place ? { ...row, ...place, workspace: place.label, project } : { ...row, project };
     }), query);
   }, [history.rows, query, places, ports.identity]);
@@ -217,7 +220,7 @@ function HistoryView({ hidden, close, open, ports }: {
           </div>
           <Region loading={pending && !history.rows.length} bones={<LoadingRows />} label="Loading Away history" snap>
             {results.slice(0, limit).map((row) => (
-              <Result key={row.key} row={row} visit={() => visit(row)} />
+              <Result key={row.key} row={row} identity={ports.identity} visit={() => visit(row)} />
             ))}
           </Region>
           {results.length > limit && (

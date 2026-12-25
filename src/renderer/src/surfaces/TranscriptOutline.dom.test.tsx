@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Block } from "../lib/session";
 
 vi.mock("../lib/tcserver/store", () => ({
+  useWanted: () => {},
   sessionStore: {
     onMetaChange: () => () => {},
     metaOf: (id: string) => (id === "abcdef1" ? { title: "Fix the rail" } : null),

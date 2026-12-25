@@ -4,10 +4,10 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybookLine } from "@shared/playbook/page";
 
-const h = vi.hoisted(() => ({ titles: {} as Record<string, string> }));
+const h = vi.hoisted(() => ({ titles: {} as Record<string, string>, wanted: [] as unknown[] }));
 vi.mock("../../../components/choice-select", async () => await import("../../../components/choice-select-body"));
 vi.mock("../../../lib/sounds", () => ({ playCue: () => {} }));
-vi.mock("../../../lib/tcserver/store", () => ({ useSessionMetaValue: (id: string | undefined) => (id ? h.titles[id] : undefined) }));
+vi.mock("../../../lib/tcserver/store", () => ({ useWanted: (ids: unknown[]) => void h.wanted.push(...ids), useSessionMetaValue: (id: string | undefined) => (id ? h.titles[id] : undefined) }));
 
 import { LineDialog, type Editing } from "./LineDialog";
 import { EVERYWHERE, type Level, type LineEdit, type Pages } from "./ways";
@@ -102,5 +102,7 @@ describe("a line's dialog", () => {
     show({ level: EVERYWHERE, line: kept });
     expect(screen.getByRole("button", { name: "Open its message" })).toBeTruthy();
     expect(screen.queryByText(/^Kept /)).toBeNull();
+    // Archived since, no list holds it: it is asked for.
+    expect(h.wanted).toContain("s1");
   });
 });

@@ -7,7 +7,7 @@ import { StatusMark, threadStateOf } from "../../../components/ui/status";
 import { loadToast } from "../../../components/ui/toaster";
 import { isWebMode } from "../../../lib/native";
 import { coverFrame, frameCovered } from "../../../lib/paneCover";
-import { useSessionMetaValue } from "../../../lib/tcserver/store";
+import { useSessionMetaValue, useWanted } from "../../../lib/tcserver/store";
 import { choose } from "../../../lib/workSwitch";
 import { LookPicture } from "../../../surfaces/threads/prototype/LookPicture";
 import { threadKey } from "../../navigation/routes";
@@ -27,8 +27,9 @@ function Picture({ picture, alt, small }: { picture: AskPicture; alt: string; sm
   return <LookPicture environmentId={environmentId} look={{ title: alt, picture: picture.picture, thumb: picture.thumb }} small={small} />;
 }
 
-/** The thread's own state, for a thread this window lists. */
-function ThreadState({ thread }: { thread: AskThread }) {
+/** The thread's own state, archived by now or not. */
+export function ThreadState({ thread }: { thread: AskThread }) {
+  useWanted([thread.sessionId]);
   const status = useSessionMetaValue(thread.sessionId, (meta) => meta.status);
   return status ? <StatusMark state={threadStateOf(status)} className="flex" /> : null;
 }

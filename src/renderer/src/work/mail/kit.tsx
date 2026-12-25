@@ -1,4 +1,4 @@
-import { Component, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { forgetGuestLinks, isPicture, loadBytes, printInFrame, type MailKit, type MailOrigin, type MailOriginLabel, type MailReference, type MailSectorMarkProps, type MailToastInput } from "work-kit/mail";
 import { DropdownMenuItem } from "work-kit/ui/dropdown-menu";
 import { AtSign, Play } from "../../chrome/icons";
@@ -78,11 +78,24 @@ const toast = (input: string | MailToastInput): void => {
   });
 };
 
-/** The thread that wrote a draft, by its title, with the way to it; a thread this window does not hold is named plainly. */
+/** Threads that wrote a draft on screen and that this window holds no row of: archived ones mostly. Each is asked for once. */
+const unheld = new Set<string>();
+/** How many of them have landed. */
+let landed = 0;
+
+/** The thread that wrote a draft, by its title, with the way to it; a thread this window does not hold is named plainly,
+ *  and asked for (`useTempcodeMailKit` draws its title once it is here). */
 function threadLabel(origin: MailOrigin): MailOriginLabel | undefined {
   if (origin.app !== "tempcode") return undefined;
   const meta = sessionStore.metaOf(origin.threadId);
-  if (!meta) return { label: "Drafted in a thread" };
+  if (!meta) {
+    if (!unheld.has(origin.threadId)) {
+      unheld.add(origin.threadId);
+      // After the draw that calls this: the store hears of nothing while a screen draws.
+      queueMicrotask(() => sessionStore.want([origin.threadId]));
+    }
+    return { label: "Drafted in a thread" };
+  }
   const title = meta.title?.trim();
   // The thread's name is the fact on the line, so the kit draws it a step stronger than "Drafted in".
   return { label: title ? "Drafted in" : "Drafted in a thread", ...(title ? { name: title } : {}), open: () => workOpenPort.get()?.(origin.threadId) };
@@ -98,6 +111,12 @@ export function nameOrigins(namer: typeof originNamer): void {
   originNamer = namer;
 }
 
+const subscribeLanded = (listener: () => void): (() => void) =>
+  sessionStore.onMetaChange(({ ids }) => {
+    if (unheld.size) for (const id of ids) if (unheld.has(id) && sessionStore.metaOf(id)) landed += Number(unheld.delete(id));
+    listener();
+  });
+const landedNow = (): number => landed;
 const SECTOR_NAMES: Record<string, string> = { cosmic: "Cosmic", hypixel: "Hypixel", purdue: "Purdue", ref: "Ref", unify: "Unify", life: "Life" };
 
 /** A sector's mark with its name. TempCode's mail screens hold one sector, so a row's bare dot is drawn nowhere (docs/DESIGN.md: only where sectors mix). */
@@ -289,3 +308,12 @@ export const tempcodeMailKit: MailKit = {
   fetchImage: async (url) => (await fetch(url)).blob(),
   Boundary,
 };
+
+const kitAt = (_landed: number): MailKit => ({ ...tempcodeMailKit, originLabel: (made) => tempcodeMailKit.originLabel?.(made) });
+
+/** The kit of a mail surface that says who made a draft: another one each time a thread it asked for lands, so the
+ *  screens, which read the maker as they draw, draw its name. */
+export function useTempcodeMailKit(): MailKit {
+  const now = useSyncExternalStore(subscribeLanded, landedNow);
+  return useMemo(() => kitAt(now), [now]);
+}

@@ -22,7 +22,7 @@ import { DownEmpty } from "../shell/DownEmpty";
 import { RuleLine } from "../rules/RuleLine";
 import { mailClientFor, RevealMailbox } from "./client";
 import { placedKit } from "./files";
-import { tempcodeMailKit } from "./kit";
+import { useTempcodeMailKit } from "./kit";
 import { hostFacesFor } from "./boxFaces";
 import { HostFacesScope } from "./face";
 import { showDraft } from "./page";
@@ -63,9 +63,10 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
   const sendHeld = useHostLinkDown(env);
   // Beside a chat the draft's head also leads to the same draft under its job's Mail → Drafts.
   const jobId = workspace?.id ?? null;
+  const named = useTempcodeMailKit();
   const kit = useMemo(
     () => ({
-      ...placedKit(tempcodeMailKit, { env, pane: item.sessionId }),
+      ...placedKit(named, { env, pane: item.sessionId }),
       sendHeld,
       draftHead: ({ id }: { id: string }) => (
         <>
@@ -74,7 +75,7 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
         </>
       ),
     }),
-    [env, item.sessionId, sendHeld, jobId],
+    [env, item.sessionId, sendHeld, named, jobId],
   );
   // The editing view that threw (the composer, or the mail it answers), and Retry's fresh try at it.
   const [broke, setBroke] = useState<{ error: unknown } | null>(null);

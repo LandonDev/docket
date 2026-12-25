@@ -17,7 +17,7 @@ import { keyCaps, keyHint } from "../../lib/keys";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { openUrl } from "../../lib/native";
 import { rowState } from "../../lib/sidebarRows";
-import { useSessionMetaValue } from "../../lib/tcserver/store";
+import { useSessionMetaValue, useWanted } from "../../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { marksAtRest } from "../../lib/threadStripModel";
@@ -169,6 +169,7 @@ export function openItemIn(workspaceId: string, item: ProjectItem, project: Pick
 
 /** One thread on a task: its mark (what it left him, else its state at rest), its title and outcome in the tip, a press opening it. */
 function ThreadMark({ sessionId, task, alone }: { sessionId: string; task: ProjectTask; alone: boolean }) {
+  useWanted([sessionId]);
   const status = useSessionMetaValue(sessionId, (meta) => meta.status);
   const tone = useSessionMetaValue(sessionId, (meta) => meta.workOutcome?.tone ?? null);
   const words = useSessionMetaValue(sessionId, (meta) => meta.workOutcome?.words ?? null);

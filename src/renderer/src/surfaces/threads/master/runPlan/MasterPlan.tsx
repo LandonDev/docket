@@ -6,7 +6,7 @@ import { registry } from "../../../../lib/connection";
 import { useHostRead } from "../../../../lib/connection/hostRead";
 import { useEnvironments, useEnvironmentStatuses } from "../../../../lib/connection/status";
 import { hostKind } from "../../../../lib/hostPlatform";
-import { sessionStore } from "../../../../lib/tcserver/store";
+import { sessionStore, useNamed } from "../../../../lib/tcserver/store";
 import type { SessionMeta } from "../../../../lib/tcserver/types";
 import { ChatFooter, ColumnBand, type ChatOpts, type ChatSource } from "../../chatSlots";
 import { rowStateOf } from "../rowState";
@@ -153,10 +153,12 @@ export function MasterPlan({ master, masterHost, held, expected, board }: PlanSl
   const balance = placesBuilds(master, hosts.value);
   const stands = useMemo(() => standsOf(store.answer), [store.answer]);
   const states = useStates(master, masterHost, stands, board, held);
+  // An archived one comes a moment after the page, and its answer brings those above it.
+  const above = useNamed(master?.masterId);
   const facts = useMemo((): PlanFacts => {
-    const rules = master ? effectiveOf(master, (id) => sessionStore.metaOf(id)) : null;
+    const rules = master ? effectiveOf(master, (id) => (id === above?.id ? above : sessionStore.metaOf(id))) : null;
     return { recipe: rules?.recipe ?? {}, computerOf: computerNamer(masterHost, environments, balance, (id) => sessionStore.attachedEnvironmentFor(id)), stateOf: (thread) => states.get(thread.sessionId) ?? null };
-  }, [master, masterHost, environments, states, balance]);
+  }, [master, above, masterHost, environments, states, balance]);
   const [brief, setBrief] = useState<{ id: string; title: string } | null>(null);
   // One function for the card's life, so a row it was handed to never draws again for it.
   const open = useRef(board.onOpen);

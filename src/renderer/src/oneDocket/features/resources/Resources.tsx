@@ -18,6 +18,7 @@ import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-grou
 import { cn } from "../../../lib/cn";
 import { clockTime, dayShort } from "../../../lib/duration";
 import { readFilePreview } from "../../../lib/fs";
+import { useWanted } from "../../../lib/tcserver/store";
 import { hostName } from "../../../lib/threadResources";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { LookPicture } from "../../../surfaces/threads/prototype/LookPicture";
@@ -401,6 +402,8 @@ export function Resources({ ports, asks, viewKey, lead, trail, houseOf, again }:
     setView(viewOf(viewKey));
   }
   const made = useMade(asks, kind ? [kind] : [], text, again);
+  // A row is housed under its master's name, and most masters of old rows are archived.
+  useWanted(houseOf ? [...new Set((made.rows ?? []).map((row) => row.house.masterId))] : []);
   // One function for the screen's life: a session push hands every memoized row and tile the same `onOpen`, with or
   // without the compiler. The ports it opens through are the newest, read at the press.
   const latest = useRef(ports);

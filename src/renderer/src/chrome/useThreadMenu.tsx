@@ -196,6 +196,8 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
     if (!open || !id) return;
     setTarget(id);
     const env = sessionStore.get(id)?.environmentId ?? sessionStore.metaOf(id)?.environmentId;
+    // The master above, archived or not, is where a master's rules and recipe come from: here before its dialogs open.
+    sessionStore.want([metaOf(id)?.masterId ?? ""]);
     if (env && bridgeableEnvironment(env)) void loadThreadBridge(env, id);
     void loadThreadResources(id);
   }, []);

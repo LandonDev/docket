@@ -3,7 +3,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { StatusMark } from "../../components/ui/status";
 import { loadToast } from "../../components/ui/toaster";
 import { Clock } from "../../chrome/icons";
-import { storeTitleOf } from "../../lib/threadMentions";
+import { useTitlesOf } from "../../lib/threadMentions";
 import { useSlowClock } from "../../lib/turnClock";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { ActView } from "../acts/ActView";
@@ -59,7 +59,8 @@ export function DoneDetail({
   // Stored sent, but LifeOS has not said it went: said as it waits there, its age growing, with nothing about taking it back.
   const now = useSlowClock(went && item.lifeos === "queued") || Date.now();
   const queued = lifeosWords(item, now);
-  const who = whoWords(item, { grantLabel, threadTitle: item.sessionId ? storeTitleOf(item.sessionId) : null });
+  const titleOf = useTitlesOf(item.sessionId ? [item.sessionId] : []);
+  const who = whoWords(item, { grantLabel, threadTitle: item.sessionId ? titleOf(item.sessionId) : null });
   const back = async () => {
     if (!result) return;
     setBusy(true);

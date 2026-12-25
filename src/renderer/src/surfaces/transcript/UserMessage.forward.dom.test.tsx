@@ -49,7 +49,8 @@ describe("a forwarded message's bubble", () => {
   });
 
   it("names the thread as a chip that opens it when the message carries its reference and the window knows the thread", () => {
-    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => (id === "src" ? ({ id: "src", title: "R files, renamed" } as never) : null));
+    const known = { id: "src", title: "R files, renamed" } as never;
+    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => (id === "src" ? known : null));
     const text = composeForward({ words: "", quote: "Done.", from: { title: "R files", wrote: "thread", ref: { threadId: "env_mac:src", seq: 12 } }, report: true });
     const { container, onSelect } = mount(text);
     expect(container.querySelector("[data-forwarded]")!.getAttribute("data-forwarded")).toBe("report");

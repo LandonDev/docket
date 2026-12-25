@@ -4,7 +4,7 @@ import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { usePlanFile } from "../../../hooks/usePlanFile";
 import { registry } from "../../../lib/connection";
-import { sessionStore } from "../../../lib/tcserver/store";
+import { sessionStore, useSessionMetaValue, useSessionTitles, useWanted } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { dialogsChunk } from "../../../surfaces/chunks";
 import { folderName, folderPath } from "../project/folders";
@@ -37,6 +37,9 @@ export function planOf(states: readonly (ProjectPlanState | null)[], startedAt: 
   return held[0] ?? found[0] ?? null;
 }
 
+/** `_titles` moves as the plans' threads land: when each began is read again then. */
+const newestOf = (answers: readonly (ProjectPlanState | null)[], _titles: string) => planOf(answers, id => sessionStore.get(id)?.createdAt ?? 0);
+
 export function RepoPlan({ target, close }: { target: Checkout; close(): void }) {
   const catalog = useWorkspaceCatalog();
   const place = catalog.workspaces.find(w => w.environmentId === target.environmentId && w.id === target.workspaceId);
@@ -59,7 +62,7 @@ function NoPlan({ target, label }: { target: Checkout; label: string }) {
 }
 
 function Plan({ projectIds, env, none, close }: { projectIds: readonly string[]; env: string; none: ReactNode; close(): void }) {
-  const [state, set] = useState<ProjectPlanState | null | "offline">();
+  const [answers, set] = useState<(ProjectPlanState | null)[] | "offline">();
   const ids = projectIds.join("\n");
   useEffect(() => {
     let live = true;
@@ -70,17 +73,22 @@ function Plan({ projectIds, env, none, close }: { projectIds: readonly string[];
       .then(all => {
         if (!live) return;
         const answers = all.flatMap(a => a.status === "fulfilled" ? [a.value] : []);
-        set(answers.length ? planOf(answers, id => sessionStore.get(id)?.createdAt ?? 0) : "offline");
+        set(answers.length ? answers : "offline");
       });
     return () => { live = false; };
   }, [env, ids]);
-  const plan = state === "offline" ? null : state;
+  // Which plan is newest, and its options, are its thread's to say, archived by now or not.
+  const threads = Array.isArray(answers) ? answers.flatMap(a => a?.sessionId ?? []) : [];
+  useWanted(threads);
+  const titles = useSessionTitles(threads);
+  const plan = Array.isArray(answers) ? newestOf(answers, titles) : null;
+  const held = useSessionMetaValue(plan?.sessionId, () => true);
   const doc = usePlanFile(plan?.exists ? plan.path : null, false);
-  if (state === undefined) return <Bones label="Loading plan"><div>Open the plan</div></Bones>;
-  if (!plan?.sessionId) return state === "offline"
+  if (answers === undefined) return <Bones label="Loading plan"><div>Open the plan</div></Bones>;
+  if (!plan?.sessionId) return answers === "offline"
     ? <p role="status" className="text-[13px] text-muted-foreground">Could not load the plan.</p> : none;
   const id = plan.sessionId;
-  const session = sessionStore.get(id);
+  const session = held && sessionStore.get(id);
   function open(sessionId: string) {
     if (!registry.link(env)?.connected) return;
     close();

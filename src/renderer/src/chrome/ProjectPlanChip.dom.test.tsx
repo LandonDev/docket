@@ -6,11 +6,12 @@ import type { ProjectPlanState } from "@server/shared/contract-projectplan";
 let planState: ProjectPlanState | null | undefined = null;
 vi.mock("../lib/projectPlan", () => ({ useProjectPlan: () => planState }));
 vi.mock("../stores/project", () => ({ useProject: () => "p1" }));
-vi.mock("../hooks/usePlanFile", () => ({ usePlanFile: () => null }));
-vi.mock("../lib/tcserver/store", () => ({ sessionStore: { get: () => undefined, requestOpen: vi.fn() } }));
-vi.mock("../surfaces/threads/ProjectPlanCard", () => ({ ProjectPlanOptions: () => null }));
+vi.mock("../hooks/usePlanFile", () => ({ usePlanFile: () => "# The plan" }));
+vi.mock("../surfaces/threads/ProjectPlanCard", () => ({ ProjectPlanOptions: ({ session }: { session: { title: string } }) => <p>{`Options of ${session.title}`}</p> }));
 
 import { MENU_ROW } from "../components/ui/menu-row";
+import { sessionStore } from "../lib/tcserver/store";
+import { FakeMetaLink, wireMeta } from "../test/fakeMetaLink";
 import { ProjectPlanChip } from "./ProjectPlanChip";
 
 const base: ProjectPlanState = {
@@ -69,4 +70,18 @@ describe("ProjectPlanChip", () => {
     expect(open.querySelector("svg")).toBeTruthy();
   });
 
+  it("offers the plan's options though the thread that wrote it is archived", async () => {
+    planState = base;
+    const link = Object.assign(new FakeMetaLink(), { features: ["list.ids"] });
+    link.request = ((method: string, params?: { ids?: string[] }) =>
+      Promise.resolve(method === "session.list" ? (params?.ids ? [wireMeta("pp", { title: "The harbour plan", archived: true })] : []) : null)) as typeof link.request;
+    sessionStore.attach(link);
+    await sessionStore.ready();
+    render(<ProjectPlanChip />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button"));
+    });
+    expect(await screen.findByText("Options of The harbour plan")).toBeTruthy();
+    sessionStore.reset();
+  });
 });

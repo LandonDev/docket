@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/too
 import { modOrCtrl } from "../../lib/keys";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { hostInLine, useTranscriberSetUp } from "../meetings/setUp";
-import { useSessionMetaValue } from "../../lib/tcserver/store";
+import { useSessionMetaValue, useWanted } from "../../lib/tcserver/store";
 import { choose, workViewNow } from "../../lib/workSwitch";
 import { Face } from "../mail/face";
 import { findPeople, pictureOf, type DirectoryPerson } from "../people/model";
@@ -216,6 +216,7 @@ export function NotesDialog({ env, page, onClose }: { env: string; page: PrepPag
   const kept = useRef(before);
   const changed = () => text.trim() !== kept.current.trim();
   // A follow-up thread this window holds and knows has stopped is not waited on, as from the header's verb.
+  useWanted([page.followSessionId]);
   const restart = threadStopped(page.followSessionId, useSessionMetaValue(page.followSessionId, (meta) => meta.status));
   // The host keeps 60,000 characters of notes; a pasted transcript can run past that, and belongs in the file route.
   const tooLong = () => text.trim().length > PREP_NOTES_MAX;

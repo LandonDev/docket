@@ -7,6 +7,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConnectionLostError, registry, TimeoutError } from "../../lib/connection";
+import { sessionStore } from "../../lib/tcserver/store";
 import type { ChatFile } from "@shared/work/messages";
 
 const seen = vi.hoisted(() => ({ toasts: [] as string[], opens: 0 }));
@@ -89,6 +90,15 @@ describe("the copy-only drafts", () => {
     await act(async () => link.opens.forEach((fn) => fn()));
     await flush();
     expect(result.current.map((d) => d.text)).toEqual(["Clip 3."]);
+  });
+
+  it("asks for the thread a draft came from, which may be archived", async () => {
+    fakeLink((method) => (method === "work.messages.drafts" ? Promise.resolve({ drafts: [{ id: "md_2", chatId: "c1", sessionId: "t-old", text: "Clip 4.", at: 1 }] }) : Promise.resolve({ items: [], waiting: 0, grants: [] })));
+    const want = vi.spyOn(sessionStore, "want");
+    const live = await data("ws-named");
+    renderHook(() => live.useDrafts("c1"));
+    await flush();
+    expect(want).toHaveBeenCalledWith(["t-old"]);
   });
 });
 

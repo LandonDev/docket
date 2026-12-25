@@ -35,6 +35,12 @@ describe("a thread or a draft he opens takes the pane", () => {
     expect(body("onSelectHistorySession").match(/focusOpenSession\(sessionId, o\)/g)).toHaveLength(3);
   });
 
+  it("asks again whether it is a Work subagent once the host named a thread this window did not hold: an archived one", () => {
+    const opener = body("onSelectHistorySession");
+    expect(opener.match(/await inItsThread\(\)/g)).toHaveLength(2);
+    expect(opener.indexOf("if (!targetMeta && session.parentId && (await inItsThread())) return;")).toBeGreaterThan(opener.indexOf("await ensureOpenSession"));
+  });
+
   it("claims a new chat before taking the pane", () => {
     for (const handler of ["onNew", "onNewChat"]) {
       expect(body(handler)).toMatch(/choose\(\);[\s\S]*openProjectDraft\(.*takePane: true/);

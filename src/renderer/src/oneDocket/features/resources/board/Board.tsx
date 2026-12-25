@@ -37,7 +37,7 @@ import { cn } from "../../../../lib/cn";
 import { registry } from "../../../../lib/connection";
 import { DUR } from "../../../../lib/ease";
 import { modOrCtrl } from "../../../../lib/keys";
-import { useSessionMetas } from "../../../../lib/tcserver/store";
+import { useNamed } from "../../../../lib/tcserver/store";
 import { workErrorWords } from "../../../../lib/workErrorWords";
 import { FailedHost, OpenFailed } from "../../../../work/canvas/FetchState";
 import { BoardBones, bodyClass } from "./BoardBones";
@@ -72,7 +72,6 @@ type Acts = {
   working: ReadonlyMap<string, string>;
   from: string | null;
   readOnly: boolean;
-  metaOf: (id: string) => SessionMeta | undefined;
 };
 const BoardActs = createContext<Acts | null>(null);
 const useActs = (): Acts => useContext(BoardActs)!;
@@ -91,7 +90,6 @@ function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
   const { environmentId, id } = open;
   const link = registry.linkOf(environmentId);
   const flow = useReactFlow<BoardNode, ArrowEdge>();
-  const metas = useSessionMetas();
   const [board, setBoard] = useState<BoardData | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [readOnly, setReadOnly] = useState<string | null>(null);
@@ -177,7 +175,7 @@ function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
     if (layout !== "over") refit();
   }, [layout, narrow]);
 
-  const acts: Acts = { editing, setEditing, edit, working, from, readOnly: !!readOnly, metaOf: (thread) => metas.find((m) => m.id === thread) };
+  const acts: Acts = { editing, setEditing, edit, working, from, readOnly: !!readOnly };
 
   const place = (x: number, y: number) => {
     const at = flow.screenToFlowPosition({ x, y });
@@ -224,7 +222,7 @@ function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
             ))}
           </ToggleGroup>
           <div className="ms-auto flex shrink-0 items-center gap-3">
-            {board && <OnBoard board={board} working={working} metaOf={acts.metaOf} />}
+            {board && <OnBoard board={board} working={working} />}
             <Zoom narrow={narrow} />
           </div>
         </div>
@@ -302,7 +300,7 @@ const FLOW_STYLE = {
 } as CSSProperties;
 
 /** Who is on the board: him, then the threads at work on it or that touched it within the hour. */
-function OnBoard({ board, working, metaOf }: { board: BoardData; working: ReadonlyMap<string, string>; metaOf: (id: string) => SessionMeta | undefined }) {
+function OnBoard({ board, working }: { board: BoardData; working: ReadonlyMap<string, string> }) {
   const threads = recentThreads(board, working, Date.now()).slice(0, 3);
   return (
     <div className="flex items-center [&>*+*]:-ms-1.5">
@@ -311,19 +309,23 @@ function OnBoard({ board, working, metaOf }: { board: BoardData; working: Readon
           <Avatar name="You" size={20} />
         </span>
       </Tip>
-      {threads.map((thread) => {
-        const meta = metaOf(thread);
-        return (
-          <Tip key={thread} label={meta?.title || "A thread"}>
-            <span className="inline-flex rounded-full ring-2 ring-background">
-              <Avatar name={meta?.title || "A thread"} size={20}>
-                {meta ? <ThreadMark provider={meta.provider} model={meta.model ?? ""} /> : null}
-              </Avatar>
-            </span>
-          </Tip>
-        );
-      })}
+      {threads.map((thread) => (
+        <OnBoardThread key={thread} id={thread} />
+      ))}
     </div>
+  );
+}
+
+function OnBoardThread({ id }: { id: string }) {
+  const meta = useNamed(id);
+  return (
+    <Tip label={meta?.title || "A thread"}>
+      <span className="inline-flex rounded-full ring-2 ring-background">
+        <Avatar name={meta?.title || "A thread"} size={20}>
+          {meta ? <ThreadMark provider={meta.provider} model={meta.model ?? ""} /> : null}
+        </Avatar>
+      </span>
+    </Tip>
   );
 }
 
@@ -402,7 +404,7 @@ function WorkingMark({ by }: { by: string | undefined }) {
  * in and out over 150 ms, opacity alone.
  */
 function Working({ who, on, onGone }: { who: string; on: boolean; onGone: () => void }) {
-  const meta = useActs().metaOf(who);
+  const meta = useNamed(who === SOMEONE ? null : who);
   return (
     <span
       data-on={on ? "" : undefined}
@@ -416,7 +418,7 @@ function Working({ who, on, onGone }: { who: string; on: boolean; onGone: () => 
 }
 
 /** Who wrote an item, in words: "You" for him (""), "Someone" for a writer no window can name ("~"), else the thread's title. */
-const nameOf = (by: string, meta: SessionMeta | undefined): string => (by === "" ? "You" : by === SOMEONE ? "Someone" : meta?.title || "A thread");
+const nameOf = (by: string, meta: SessionMeta | null): string => (by === "" ? "You" : by === SOMEONE ? "Someone" : meta?.title || "A thread");
 
 /** A chosen first end is drawn dashed: it is not a selection, and reads as waiting for its other end. */
 const ringOf = (selected: boolean, first: boolean, rest: string) => (first ? "border-dashed border-ring" : selected ? "border-ring" : rest);
@@ -463,7 +465,7 @@ function NoteCard({ id, data, selected }: NodeProps<NoteNode>) {
   const acts = useActs();
   const note = data.item;
   const editing = acts.editing === id;
-  const meta = note.by && note.by !== SOMEONE ? acts.metaOf(note.by) : undefined;
+  const meta = useNamed(note.by === SOMEONE ? null : note.by);
   const at = acts.working.get(id);
   return (
     <div className={cn("relative flex min-h-16 w-full flex-col gap-1.5 rounded-md border bg-muted px-3 py-2.5", ringOf(!!selected, acts.from === id, "border-transparent"))}>

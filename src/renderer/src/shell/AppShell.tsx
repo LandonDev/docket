@@ -1870,11 +1870,9 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       // A Work subagent opens in its thread's chat place: the thread's pane, then the subagent in it. One already in a
       // pane of its own (an older split) was focused above. Skip the async microtask for non-Work-child clicks.
       const targetMeta = sessionStore.metaOf(sessionId);
+      const inItsThread = () => openWorkChild(sessionId, async (root) => { await onSelectHistorySessionRef.current?.(root, undefined, o); });
       if (targetMeta?.scope === "work" && targetMeta.parentId) {
-        if (await openWorkChild(
-          sessionId,
-          async (root) => { await onSelectHistorySessionRef.current?.(root, undefined, o); },
-        )) return;
+        if (await inItsThread()) return;
         if (!current()) return;
       }
       // On screen from the click: start fetching synchronously before React mounts the pane so the network RTT
@@ -1883,6 +1881,8 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       if (targetMeta) void sessionStore.ensureLoaded(sessionId, "press").catch(() => undefined);
       const session = heldSession(sessionId) ?? (await ensureOpenSession(sessionId));
       if (!session || !current()) return;
+      // An archived one is known for a Work subagent only now that its host answered.
+      if (!targetMeta && session.parentId && (await inItsThread())) return;
       perfMark("open-ready", sessionId);
       // A tab may have landed during the await (a background open racing an
       // explicit ask for the same thread): show that one, never a second.

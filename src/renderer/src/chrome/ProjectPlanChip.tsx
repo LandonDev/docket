@@ -6,7 +6,7 @@ import { MENU_ROW } from "../components/ui/menu-row";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/lazy-menus";
 import { usePlanFile } from "../hooks/usePlanFile";
 import { useProjectPlan } from "../lib/projectPlan";
-import { sessionStore } from "../lib/tcserver/store";
+import { sessionStore, useSessionMetaValue, useWanted } from "../lib/tcserver/store";
 import { useProject } from "../stores/project";
 import { dialogsChunk } from "../surfaces/chunks";
 import { Maximize2, Milestone } from "./icons";
@@ -35,9 +35,12 @@ export function ProjectPlanChip() {
   const [open, setOpen] = useState(false);
   // The document only while the popover shows: the next milestone comes from it.
   const doc = usePlanFile(open && state?.exists ? state.path : null, false);
+  // The plan's own thread may be archived by now: its options need it.
+  useWanted([state?.sessionId]);
+  const held = useSessionMetaValue(state?.sessionId, () => true);
   if (!state || (!state.exists && !state.sessionId)) return null;
   const { label, tally } = planChipLabel(state);
-  const session = state.sessionId ? sessionStore.get(state.sessionId) : undefined;
+  const session = held && state.sessionId ? sessionStore.get(state.sessionId) : undefined;
   const openPlan = (): void => {
     setOpen(false);
     if (state.sessionId) sessionStore.requestOpen(state.sessionId);

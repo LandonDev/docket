@@ -255,3 +255,22 @@ it('an act on a server that waits for him marks its root alone, as an ask of his
   expect(registry.get(child.id)?.agentAsks).toBeUndefined()
   expect(registry.get(child.id)?.serverAsks).toBeUndefined()
 })
+
+it('threads by id bring their trees and the masters above it, archived or not, and nothing for an id no list names', async () => {
+  const top = await registry.create({ cwd: root, master: true })
+  const master = await registry.create({ cwd: root, master: true, masterId: top.id })
+  const thread = await registry.create({ cwd: root, masterId: master.id })
+  const child = await registry.create({ cwd: root, parentId: thread.id })
+  const grandchild = await registry.create({ cwd: root, parentId: child.id })
+  const sibling = await registry.create({ cwd: root, parentId: thread.id })
+  await registry.create({ cwd: root, masterId: master.id })
+  const lone = await registry.create({ cwd: root })
+  for (const s of [thread, child, grandchild]) store.updateSession(s.id, { archived: true })
+
+  const family = [top, master, thread, child, grandchild, sibling].map((s) => s.id).sort()
+  for (const asked of [thread, child, grandchild]) expect(registry.listRaw({ ids: [asked.id] }).map((s) => s.id).sort()).toEqual(family)
+  expect(registry.list({ ids: [child.id] }).find((s) => s.id === child.id)).toEqual(registry.list({ archived: true }).find((s) => s.id === child.id))
+  expect(registry.listRaw({ ids: [top.id] }).map((s) => s.id)).toEqual([top.id])
+  expect(registry.listRaw({ ids: ['nobody'] })).toEqual([])
+  expect(registry.listRaw({ ids: [child.id, sibling.id, 'nobody', lone.id] }).map((s) => s.id).sort()).toEqual([...family, lone.id].sort())
+})

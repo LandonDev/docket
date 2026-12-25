@@ -57,6 +57,9 @@ const { setWorkOn, useOutboxWaiting, workSwitch } = await import("../../lib/work
 const { sendWriters } = await import("../../lib/threads/sendWriters");
 const store = await import("./store");
 const { useResults, resetResults } = await import("./results");
+const { sessionStore } = await import("../../lib/tcserver/store");
+const { useHoldsSend } = await import("../../lib/threads/agents");
+const { FakeMetaLink, wireMeta } = await import("../../test/fakeMetaLink");
 
 const item = (id: string, over: Partial<OutboxItem> = {}): OutboxItem =>
   ({ ref: { at: "host", id }, kind: "chat.reply", state: "held", summary: id, verb: "Send", workspaceId: "ws", sector: "purdue", payload: {}, createdAt: 1, updatedAt: 1, ...over }) as unknown as OutboxItem;
@@ -133,6 +136,33 @@ describe("a push", () => {
     expect(methods()).toContain("list:waiting");
     expect(sendWriters.get()).toEqual(["chat", "kid"]);
     off();
+  });
+
+  it("says an archived agent's send on the live thread above it: the agent's row is asked for once", async () => {
+    const asks: (string[] | undefined)[] = [];
+    const kid = wireMeta("kid", { parentId: "top", archived: true });
+    const link = Object.assign(new FakeMetaLink("box"), { features: ["list.ids"], metas: [wireMeta("top")] });
+    const live = link.request.bind(link);
+    link.request = ((method: string, params?: { archived?: boolean; ids?: string[] }) => {
+      if (method !== "session.list" || !params?.archived) return live(method);
+      asks.push(params.ids);
+      return Promise.resolve([kid]);
+    }) as typeof link.request;
+    sessionStore.reset();
+    sessionStore.attach(link);
+    await sessionStore.ready();
+    world.items = [item("a", { sessionId: "kid", updatedAt: 2 })];
+    act(() => {
+      for (const push of world.pushes) push({ push: "work.outbox", waiting: 1, failed: 0 });
+    });
+    const held = renderHook(() => useHoldsSend("top"));
+    expect(held.result.current).toBe(false);
+    await settle();
+    // A name lands with the next frame.
+    await vi.waitFor(() => expect(held.result.current).toBe(true));
+    expect(asks).toEqual([["kid"]]);
+    held.unmount();
+    sessionStore.reset();
   });
 
   it("reads what a push left stale when the first thread comes to read the writers", async () => {

@@ -140,6 +140,7 @@ describe('an attempt cannot be mistaken for real work', () => {
     await settle()
     expect(registry.list({ archived: undefined }).map((s) => s.id)).toEqual([real.id])
     expect(registry.listRaw({ archived: undefined }).map((s) => s.id)).toEqual([real.id])
+    expect(registry.listRaw({ ids: [t.id] })).toEqual([])
     expect(registry.listRaw({ archived: undefined, trials: true }).map((s) => s.id)).toContain(t.id)
     expect(plain).not.toContain(t.id)
     expect(events).not.toContain(t.id)

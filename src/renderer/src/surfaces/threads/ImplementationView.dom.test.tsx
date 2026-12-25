@@ -59,6 +59,7 @@ vi.mock("./SplitShell", () => ({
 }));
 
 import { resetChatFolds } from "../../lib/chatFold";
+import { sessionStore } from "../../lib/tcserver/store";
 import { ImplementationView } from "./ImplementationView";
 
 beforeAll(() => {
@@ -119,12 +120,16 @@ const first = { id: "u0", role: "user", text: "Build the thing\nmore", round: 0 
 describe("the implementation header", () => {
   it("links back to the planning thread with the plan type's tinted glyph", () => {
     metaById = { plan1: { id: "plan1", title: "The plan", archived: false } };
+    const want = vi.spyOn(sessionStore, "want");
     const s = { ...session({ blocks: [first], todos: [] }), planThreadId: "plan1" } as Session;
     const props = view(s, { onOpenSession: vi.fn() });
     const link = screen.getByRole("button", { name: "Open the planning thread" });
     expect(link.querySelector("svg[data-type-glyph]")?.getAttribute("class")).toContain("text-type-planning");
     fireEvent.click(link);
     expect(props.onOpenSession).toHaveBeenCalledWith("plan1");
+    // The plan is archived once its build starts, so no list holds it: it is asked for.
+    expect(want).toHaveBeenCalledWith(["plan1"]);
+    want.mockRestore();
   });
 });
 

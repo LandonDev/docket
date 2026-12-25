@@ -88,7 +88,7 @@ export async function openTaskThread(id: string, start?: () => void): Promise<vo
 /** True once every host answered without the thread (deleted); false while one could not answer, or it was found. */
 async function threadGone(id: string): Promise<boolean> {
   try {
-    return !(await sessionStore.ensureMeta(id)) && sessionStore.everyHostListed();
+    return !(await sessionStore.named(id)) && sessionStore.everyHostListed(id);
   } catch {
     return false;
   }

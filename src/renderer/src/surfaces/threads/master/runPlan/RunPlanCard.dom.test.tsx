@@ -326,6 +326,28 @@ describe("following the batch", () => {
     vi.restoreAllMocks();
   });
 
+  it("takes the model of an archived master above when that master's row comes, after the page", async () => {
+    setPlanOpen(true);
+    const metas = new Map<string, SessionMeta>();
+    const listeners = new Set<() => void>();
+    vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => metas.get(id!) ?? null);
+    vi.spyOn(sessionStore, "onMetaChange").mockImplementation((listener) => {
+      listeners.add(listener as () => void);
+      return () => void listeners.delete(listener as () => void);
+    });
+    const master = { id: "m1", environmentId: "box", masterId: "up", threadRules: null } as unknown as SessionMeta;
+    await slot(answerOf(smallPlan()), { master });
+    const row = () => words(document.querySelector("[data-run-plan]"));
+    expect(row()).not.toContain("Opus 5.5");
+    const standing = { recipe: { research: { provider: "claude", model: "claude-opus-5-5", reasoning: "high" } } };
+    await act(async () => {
+      metas.set("up", meta("up", "idle", { archived: true, threadRules: { standing } as unknown as SessionMeta["threadRules"] }));
+      for (const listener of listeners) listener();
+    });
+    expect(row()).toContain("Opus 5.5");
+    vi.restoreAllMocks();
+  });
+
   it("says a thread is out of reach where neither this window nor the master's computer reaches its own", async () => {
     setPlanOpen(true);
     h.transport = "closed";

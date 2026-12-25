@@ -5,6 +5,7 @@ import type { HeldRef } from "@shared/work";
 import { needsHim } from "@shared/work/outboxCount";
 import { isConnectionFailure, registry } from "../../lib/connection";
 import { sendWriters } from "../../lib/threads/sendWriters";
+import { sessionStore } from "../../lib/tcserver/store";
 import { setOutboxFailed, setOutboxWaiting, workSwitch } from "../../lib/workSwitch";
 import { applyResult, loadResults as reloadResultsOf, reloadResults, resetResults, resultsHeld, seedResults } from "./results";
 import { workErrorWords } from "../../lib/workErrorWords";
@@ -102,6 +103,8 @@ function recount(): void {
   setOutboxWaiting(count);
   setOutboxFailed(failed);
   sendWriters.set(writers);
+  // An archived agent's send is said on the thread above it, and its own record says what he cleared: both need its row.
+  sessionStore.want(writers);
 }
 
 function view(): OutboxView {

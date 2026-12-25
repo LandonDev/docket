@@ -18,7 +18,7 @@ import { moveBetweenRows } from "../rowKeys";
 import { hostInLine, useTranscriberSetUp } from "../meetings/setUp";
 import { defineChunk } from "../../lib/lazyChunk";
 import { workErrorWords } from "../../lib/workErrorWords";
-import { useSessionMetaValue } from "../../lib/tcserver/store";
+import { useSessionMetaValue, useWanted } from "../../lib/tcserver/store";
 import { openWorkView, useWorkView, workOpenPort, workViewNow } from "../../lib/workSwitch";
 import { resetAgendaPlace } from "../agenda/place";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
@@ -112,6 +112,8 @@ function useHeadVerb(page: PrepPage | null): HeadVerb {
 /** The header's verb, and whether the brief thread is at work whatever the header holds (notes kept early hold it). */
 function usePrepWork(page: PrepPage | null): { verb: HeadVerb; briefWorking: boolean } {
   const now = useMinute();
+  // A thread archived since the meeting has ended: the window learns so, or the header waits on it.
+  useWanted([page?.briefSessionId, page?.followSessionId]);
   const brief = useSessionMetaValue(page?.briefSessionId, (meta) => meta.status);
   const follow = useSessionMetaValue(page?.followSessionId, (meta) => meta.status);
   return page ? { verb: headVerb(page, now, { brief, follow }), briefWorking: briefWorks(page, now, { brief }) } : { verb: null, briefWorking: false };

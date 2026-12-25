@@ -25,7 +25,7 @@ vi.mock("../../../lib/threads/agents", () => ({ useMetaById: (id: string) => h.m
 vi.mock("../../../lib/tcserver/store", () => ({ sessionStore: {
   metaOf: (id: string) => h.metas.get(id) ?? null,
   onMetaChange: () => () => {},
-  ensureMeta: async (id: string) => {
+  named: async (id: string) => {
     h.asked.push(id);
     await h.gate;
     if (h.archived.has(id)) h.metas.set(id, h.archived.get(id));

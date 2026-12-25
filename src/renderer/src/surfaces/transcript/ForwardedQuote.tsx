@@ -4,7 +4,7 @@ import type { Forwarded } from "@shared/forward";
 import { Forward } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/cn";
-import { sessionStore } from "../../lib/tcserver/store";
+import { useSessionMeta, useWanted } from "../../lib/tcserver/store";
 import { SelectSessionContext } from "../AgentMarkdown";
 import { MENTION_CHIP } from "./UserMessage";
 
@@ -21,7 +21,8 @@ export function ForwardedQuote({ forwarded, quoteRef, expanded, spaced }: { forw
   const ref = forwarded.from.ref;
   // A thread on another computer is named `<host>:<id>`; the window knows it by its id.
   const id = ref ? ref.threadId.slice(ref.threadId.lastIndexOf(":") + 1) : null;
-  const known = id ? sessionStore.metaOf(id) : null;
+  useWanted([id]);
+  const known = useSessionMeta(id);
   return (
     <div data-forwarded={forwarded.report ? "report" : "send"} className={spaced ? "mb-2" : undefined}>
       <div className="flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground">

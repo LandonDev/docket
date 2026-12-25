@@ -13,7 +13,7 @@ import { sessionStore } from "../lib/tcserver/store";
 import { omittedSizeLabel } from "../lib/wireBodies";
 import type { Block } from "../lib/session";
 import { kindOf } from "../lib/toolPhrase";
-import { storeTitleOf, type TitleOf } from "../lib/threadMentions";
+import { useTitlesOf } from "../lib/threadMentions";
 import { TodoList } from "./TodoListBlock";
 import {
   getRawView,
@@ -29,6 +29,7 @@ import {
   todoItems,
   toolOutput,
   liveToolOutput,
+  namesThread,
   rec,
 } from "../lib/toolDetails";
 
@@ -40,13 +41,7 @@ import {
  * shows only once the call has settled. No box of its own: the list around
  * the rows is the one border.
  */
-export const ToolDetails = memo(function ToolDetails({
-  block,
-  titleOf = storeTitleOf,
-}: {
-  block: Block;
-  titleOf?: TitleOf;
-}) {
+export const ToolDetails = memo(function ToolDetails({ block }: { block: Block }) {
   const key = `raw:${block.tool?.callId ?? block.id}`;
   const [raw, setRawState] = useState(() => getRawView(key));
   const setRaw = (v: boolean) => {
@@ -92,7 +87,7 @@ export const ToolDetails = memo(function ToolDetails({
       </span>
       {pretty ? (
         <div className="pr-8">
-          <PrettyJson value={input} titleOf={titleOf} />
+          <PrettyJson value={input} />
         </div>
       ) : (
         <InvocationBlock className="pr-8" text={raw ? rawInput(block) : invocationBody(block) || rawInput(block)} />
@@ -102,7 +97,7 @@ export const ToolDetails = memo(function ToolDetails({
       ) : out ? (
         parsedOut !== undefined ? (
           <div className="mt-2">
-            <PrettyJson value={parsedOut} titleOf={titleOf} />
+            <PrettyJson value={parsedOut} />
           </div>
         ) : (
           <ToolOutputLines text={out.text} error={out.error} />
@@ -210,7 +205,8 @@ function CopyOutput({ text, armed }: { text: string; armed: boolean }) {
   );
 }
 
-function KVRows({ obj, titleOf }: { obj: Record<string, unknown>; titleOf: TitleOf }) {
+function KVRows({ obj }: { obj: Record<string, unknown> }) {
+  const titleOf = useTitlesOf(Object.entries(obj).flatMap(([k, v]) => (namesThread(k) && typeof v === "string" ? [v] : [])));
   return (
     <div className="flex flex-col gap-0.5">
       {Object.entries(obj).map(([k, v]) => (
@@ -227,14 +223,14 @@ function KVRows({ obj, titleOf }: { obj: Record<string, unknown>; titleOf: Title
 
 const PRETTY_ROW_CAP = 12;
 
-function PrettyJson({ value, titleOf }: { value: unknown; titleOf: TitleOf }) {
+function PrettyJson({ value }: { value: unknown }) {
   if (Array.isArray(value)) {
     const shown = value.slice(0, PRETTY_ROW_CAP);
     return (
       <div className="flex flex-col gap-2">
         {shown.map((v, n) =>
           v && typeof v === "object" ? (
-            <KVRows key={n} obj={rec(v)} titleOf={titleOf} />
+            <KVRows key={n} obj={rec(v)} />
           ) : (
             <div key={n} className="text-[13px] leading-5 text-foreground">
               {scalar(v)}
@@ -247,6 +243,6 @@ function PrettyJson({ value, titleOf }: { value: unknown; titleOf: TitleOf }) {
       </div>
     );
   }
-  if (value && typeof value === "object") return <KVRows obj={rec(value)} titleOf={titleOf} />;
+  if (value && typeof value === "object") return <KVRows obj={rec(value)} />;
   return <div className="text-[13px] leading-5 text-foreground">{scalar(value)}</div>;
 }

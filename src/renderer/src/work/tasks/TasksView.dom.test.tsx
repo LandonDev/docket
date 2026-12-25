@@ -290,7 +290,7 @@ describe("the Tasks view", () => {
 
   it("a link whose thread every host answered without (deleted) is no link: the row and its sheet offer Start again", async () => {
     const { sessionStore } = await import("../../lib/tcserver/store");
-    const ensure = vi.spyOn(sessionStore, "ensureMeta").mockResolvedValue(null);
+    const ensure = vi.spyOn(sessionStore, "named").mockResolvedValue(null);
     const listed = vi.spyOn(sessionStore, "everyHostListed").mockReturnValue(true);
     const startThread = vi.fn();
     render(<Tasks client={fakeTasksClient(rows)} startThread={startThread} useThread={(id) => (id === "t3" ? "deleted" : null)} />);
