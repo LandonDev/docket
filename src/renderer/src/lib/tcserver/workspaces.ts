@@ -250,6 +250,11 @@ class WorkspaceStore {
     return workspace ? this.linkOf(workspace.environmentId) : undefined;
   }
 
+  /** Its computer's link is open: an ask of it now is sent, not refused. Told by `subscribeIcons` as the link's lists come in. */
+  inReach(workspaceId: string | null | undefined): boolean {
+    return this.linkOfWorkspace(workspaceId)?.connected === true;
+  }
+
   /** Test seam. */
   reset(): void {
     this.offRegistry?.();
@@ -615,9 +620,12 @@ export function useProjects(): ProjectMeta[] {
 export function useWorkspaceIcon(workspaceId: string | null | undefined): WorkspaceIcon | undefined {
   const read = (): WorkspaceIcon | undefined => (workspaceId ? workspaceStore.getSnapshot().icons.get(workspaceId) : undefined);
   const icon = useSyncExternalStore(workspaceStore.subscribeIcons, read, read);
+  // A row painted from the launch mirror is there before its computer's link: asked then, it would never have one.
+  const up = (): boolean => workspaceStore.inReach(workspaceId);
+  const reached = useSyncExternalStore(workspaceStore.subscribeIcons, up, up);
   useEffect(() => {
-    if (workspaceId) workspaceStore.icon(workspaceId);
-  }, [workspaceId]);
+    if (workspaceId && reached) workspaceStore.icon(workspaceId);
+  }, [workspaceId, reached]);
   return icon;
 }
 

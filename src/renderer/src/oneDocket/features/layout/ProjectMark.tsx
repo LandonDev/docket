@@ -31,7 +31,7 @@ const onIcons = (listener: () => void) => {
   const offs = [workspaceStore.subscribe(listener), workspaceStore.subscribeIcons(listener)];
   return () => offs.forEach((off) => off());
 };
-const reachable = (id: string) => !!workspaceStore.linkOfWorkspace(id);
+const reachable = (id: string) => workspaceStore.inReach(id);
 const iconOf = (group: WorkspaceGroup, repo: boolean) =>
   projectIcon(copiesOf(group, repo), workspaceStore.getSnapshot().icons, reachable);
 
