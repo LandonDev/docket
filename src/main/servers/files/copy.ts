@@ -434,6 +434,8 @@ export class Copy {
         return list
       })
       listing.catch(() => {})
+      // before a byte is sent, and on a second try as well: what is there already would not tell
+      if (windows) oneOnDisk(await listing)
       const place = async (list: readonly FarEntry[]): Promise<{ bytes: number; files: number }> => {
         if (!(await this.place(o, { kind: 'folder', mode: o.seen.mode, modifiedAt: o.seen.modifiedAt, size: 0, hash: null }))) return { bytes: 0, files: 0 }
         for (const [name, why] of left) this.left.push(`${name} (${why})`)
@@ -529,5 +531,14 @@ export class Copy {
 /** Why something of a folder is not carried; null for what is. */
 const leftOut = (e: { kind: string; path: string; why?: string }, windows: boolean): string | null =>
   e.why ?? (e.kind === 'other' ? 'no file, folder or link' : windows && e.path.split('/').some(badOnWindows) ? 'Windows allows no such name' : windows && e.kind === 'link' ? 'Windows makes no such link' : null)
+/** Windows takes `A` and `a` for one name: the second would take the first's place, and nobody would hear of it. */
+function oneOnDisk(list: readonly FarEntry[]): void {
+  const names = new Set<string>()
+  for (const { path } of list) {
+    const name = path.toLowerCase()
+    if (names.has(name)) throw new ServersError('failed', { what: path, detail: 'two names in the folder are one on this disk' })
+    names.add(name)
+  }
+}
 const WRONG = 'what arrived is not what was sent'
 const sum = (list: readonly FarEntry[]): { bytes: number; files: number } => ({ bytes: list.reduce((n, e) => n + (e.kind === 'file' ? e.size : 0), 0), files: list.filter((e) => e.kind !== 'folder').length })

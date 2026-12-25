@@ -130,6 +130,27 @@ describe.skipIf(!hasSshd)('copies', { timeout: 90_000 }, () => {
     expect(litter()).toEqual([])
   })
 
+  it('to Windows end at two names that are one there, on a second try too, and lose neither file', async () => {
+    writeFileSync(join(dir, 'from/README'), 'big')
+    writeFileSync(join(dir, 'from/readme'), 'small')
+    const open = ServerSide.open.bind(ServerSide)
+    const windows = vi.spyOn(ServerSide, 'open').mockImplementation(async (svc, id, signal) => Object.assign(await open(svc, id, signal), id === b.id ? { windows: async () => true } : {}))
+    try {
+      const t = await start([on(a, join(dir, 'from'))], on(b, join(dir, 'to')))
+      const same = { state: 'failed', error: expect.stringMatching(/(README|readme) failed: two names in the folder are one on this disk\.$/) }
+      expect(await settled(t.id)).toMatchObject(same)
+      await act(t.id, 'resume')
+      expect(await settled(t.id)).toMatchObject(same)
+      expect(existsSync(join(dir, 'to/from'))).toBe(false)
+      rmSync(join(dir, 'from/readme'))
+      await act(t.id, 'resume')
+      expect(await settled(t.id)).toMatchObject({ state: 'done', error: null })
+      expect(readFileSync(join(dir, 'to/from/README'), 'utf8')).toBe('big')
+    } finally {
+      windows.mockRestore()
+    }
+  })
+
   it('on one server are made there, and no byte of them comes through here', async () => {
     const s = await machine()
     const l = await line(s, 0)
