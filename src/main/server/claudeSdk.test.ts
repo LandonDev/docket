@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import * as real from '@anthropic-ai/claude-agent-sdk'
 import { claudeSdk, createSdkMcpServer, loadClaudeSdk, tool } from './claudeSdk'
@@ -26,5 +26,29 @@ describe('the Claude Agent SDK, loaded at first use', () => {
     for (const extras of [undefined, { alwaysLoad: true }, { searchHint: 'find me' }, { annotations: { readOnlyHint: true }, alwaysLoad: true, searchHint: 'x' }]) {
       expect(tool('t', 'A tool.', shape, handler, extras)).toEqual(real.tool('t', 'A tool.', shape, handler, extras))
     }
+  })
+})
+
+describe('the process report the SDK reads at each query', () => {
+  const own = Object.getOwnPropertyDescriptor(process, 'report')!
+  afterEach(() => {
+    Object.defineProperty(process, 'report', own)
+    vi.resetModules()
+  })
+
+  it('looks up no socket names once the SDK is loaded, and still names the C library', async () => {
+    Object.assign(process.report, { excludeNetwork: false })
+    await loadClaudeSdk()
+    expect(process.report).toHaveProperty('excludeNetwork', true)
+    const { header } = process.report.getReport() as { header: Record<string, unknown> }
+    expect(header).not.toHaveProperty('networkInterfaces')
+    if (process.platform === 'linux') expect(header.glibcVersionRuntime).toMatch(/^\d+\.\d+/)
+  })
+
+  it('loads where the runtime has no process report', async () => {
+    Object.defineProperty(process, 'report', { value: undefined, configurable: true })
+    vi.resetModules()
+    const fresh = await import('./claudeSdk')
+    expect((await fresh.loadClaudeSdk()).query).toBeTypeOf('function')
   })
 })

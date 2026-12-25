@@ -13,8 +13,14 @@ export type ClaudeSdk = typeof Sdk
 let loading: Promise<ClaudeSdk> | null = null
 let loaded: ClaudeSdk | null = null
 
-/** The SDK, imported once: every caller shares the one load, and a failed one is tried again at the next call. */
+/**
+ * The SDK, imported once: every caller shares the one load, and a failed one is tried again at the next call.
+ * On Linux each `query()` reads `process.report.getReport()` to learn the C library, and that report looks up the name
+ * behind every open socket, holding the main loop until the name server answers. The switch leaves the lookups out; it
+ * stays on, since every query asks again. (@types/node 22 does not know it yet, hence the assign.)
+ */
 export function loadClaudeSdk(): Promise<ClaudeSdk> {
+  if (process.report) Object.assign(process.report, { excludeNetwork: true })
   loading ??= import('@anthropic-ai/claude-agent-sdk').then(
     (sdk) => (loaded = sdk),
     (err: unknown) => {
