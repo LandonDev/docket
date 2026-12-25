@@ -23,6 +23,8 @@
   auto-start lands a `plan-build` notice on the plan ("The build did not
   start: …"). A first message into a paused tree is stored as its row
   before it waits. Proof `bun run script:e2e-titled-threads`.
+  A build finds its planner in the session index (sessions.ts `everyRow`,
+  planFlow.ts `plannerOf`), never by reading the sessions table.
   The thread that started the plan (`startedBy`, set by app_start_thread,
   else `parentId`) is woken with a `<subagent-report>` through
   `deliverAgentReport`; a person-started plan whose build waits for them is

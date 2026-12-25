@@ -3326,6 +3326,12 @@ export class SessionRegistry {
     return index
   }
 
+  /** The rows `store.listSessions()` would give (archived, cold, sister and trial ones too), off the index: no read of
+   *  the table. In no order. Ask again after an await, and never change a row: the index shares them. */
+  private everyRow(): SessionMeta[] {
+    return [...this.indexOf().byId.values()]
+  }
+
   /** The unarchived root threads of a master, decorated, oldest first
    *  (batch.ts batchChildren): read off the index's byMaster, never the table. */
   batchChildren(masterId: string): SessionMeta[] {
@@ -4990,8 +4996,9 @@ export class SessionRegistry {
   private bringIn(masterId: string): string[] {
     const master = this.store.getSession(masterId)
     const engine = batches()
-    if (!master || !engine) return []
-    const starts = earlierStarts(this.scopeFacts(), master, this.store.listSessions())
+    // `earlierStarts` answers none for a code master: no row is read for one.
+    if (!master || !engine || sessionScopeOf(master) !== 'work') return []
+    const starts = earlierStarts(this.scopeFacts(), master, this.everyRow())
     return starts.length ? engine.joinEarlier(masterId, starts.map((t) => t.id)) : []
   }
 
@@ -5462,7 +5469,7 @@ export class SessionRegistry {
   private planFlow(): PlanFlowRegistry {
     return {
       get: (id) => this.closed ? null : this.get(id),
-      listSessions: () => this.closed ? [] : this.store.listSessions(),
+      listSessions: () => this.closed ? [] : this.everyRow(),
       getSetting: (key) => this.closed ? null : this.store.getSetting(key),
       setSetting: (key, value) => { if (!this.closed) this.store.setSetting(key, value) },
       startWith: (input, text, opts) => this.closed ? Promise.reject(new BootStopped()) : this.startWith(input, text, opts),
@@ -6280,7 +6287,7 @@ export class SessionRegistry {
     }
     // A Work build's plan is one its own Work home wrote, or it has none (work/scope.ts `workPlanRefusal`).
     if (stamp && params.planPath && !params.parentId && !['planning', 'project-plan', 'research'].includes(params.threadType ?? '')) {
-      const refused = workPlanRefusal(this.scopeFacts(), this.store.listSessions(), stamp.workspace, params.planPath)
+      const refused = workPlanRefusal(this.scopeFacts(), this.everyRow(), stamp.workspace, params.planPath)
       if (refused) throw new WorkRefused(refused)
     }
     // The other side of a workspace link the thread came across, stamped once (docs/agents/workspace-links.md).
@@ -6444,7 +6451,7 @@ export class SessionRegistry {
     // Check again after the async parts of create, immediately before insert.
     // A writer may have opened a repo or received a protected message meanwhile.
     const planner = meta.planPath && (meta.threadType === 'implementation' || meta.threadType === 'orchestration')
-      ? plannerOf(this.store.listSessions(), meta, x => this.workspaceIdOf(x)) : null
+      ? plannerOf(this.everyRow(), meta, x => this.workspaceIdOf(x)) : null
     const writer = internal.writer?.kind === 'thread' ? internal.writer : null
     const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
     if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
@@ -6512,7 +6519,7 @@ export class SessionRegistry {
     // The starters: the root its membership came through (a subagent's start joins through its root), else who
     // started it, and the planner whose plan it builds (orchestration.ts `farStarters`).
     if (created.masterId && !created.parentId && !this.store.getSession(created.masterId)) {
-      const planner = created.planPath ? plannerOf(this.store.listSessions(), created, (x) => this.workspaceIdOf(x)) : null
+      const planner = created.planPath ? plannerOf(this.everyRow(), created, (x) => this.workspaceIdOf(x)) : null
       this.joinFarMaster?.(created, farStarters(created, planner?.id, (x) => this.store.getSession(x) ?? null))
     }
     // Its steps now; its block, its seed and the old master's archive at its first message (successorAtFirst).
@@ -6535,7 +6542,7 @@ export class SessionRegistry {
       inheritMilestoneLink(
         this.store,
         created,
-        plannerOf(this.store.listSessions(), created, (x) => this.workspaceIdOf(x))
+        plannerOf(this.everyRow(), created, (x) => this.workspaceIdOf(x))
       )
     }
     // A requested goal waits for the kickoff message (send() applies it
@@ -7187,7 +7194,7 @@ export class SessionRegistry {
         parts.push(planSeed(meta.planPath))
         // The planning thread's notes travel with its plan: the decisions
         // and pointers it kept, ahead of any transcript digest.
-        const planner = plannerOf(this.store.listSessions(), meta, (x) => this.workspaceIdOf(x))
+        const planner = plannerOf(this.everyRow(), meta, (x) => this.workspaceIdOf(x))
         const planNotes = planner ? this.notes.textFor(planner.id) : null
         if (planner && planNotes) parts.push(notesForPlanHandoff(planNotes, planner.title))
       }
@@ -8168,7 +8175,7 @@ export class SessionRegistry {
     const rootId = this.rootSessionOf(sessionId)
     // By pauseTree's own rule: a row still queued, or one whose start the scheduler picked and has not handed over yet
     // (it reads starting while its brief is prepared, R4-S4).
-    const queued = this.isMaster(rootId) ? batchChildIds(this.store.listSessions(), rootId).filter((id) => this.row(id)?.status === 'queued' || this.store.owedStart(id)?.state === 'picked') : []
+    const queued = this.isMaster(rootId) ? batchChildIds(this.indexOf().byMaster.get(rootId) ?? [], rootId).filter((id) => this.row(id)?.status === 'queued' || this.store.owedStart(id)?.state === 'picked') : []
     // Its queued batch threads are held first, before any interrupt is awaited: a slot that frees while the cascade
     // still waits on a preparing harness starts none of them (R2-S7). Each hold's state lands at the call.
     const holds = queued.map((id) => this.pauseTree(id))
@@ -8280,7 +8287,7 @@ export class SessionRegistry {
     if (!this.isMaster(rootId)) return
     /** A Resume's far share goes only while the press it came from still stands (no Pause or Stop of the master since). */
     const stands = (): boolean => action !== 'resume' || !asked || this.haltsOf(rootId) === (asked.get(rootId) ?? 0)
-    const ids = batchChildIds(this.store.listSessions(), rootId)
+    const ids = batchChildIds(this.indexOf().byMaster.get(rootId) ?? [], rootId)
     if (ids.length === 0) {
       if (stands()) await batches()?.cascade(rootId, action)
       return
@@ -11902,7 +11909,7 @@ export class SessionRegistry {
 
   /** His page written here, and every master whose rules moved with it tells its batch, once (masterRules.ts pageChanged). */
   setPlaybook(workspaceId: string | null, page: PlaybookPage | null): void {
-    const masters = this.store.listSessions().filter((s) => s.isMaster && !s.parentId && !s.archived).map((s) => s.id)
+    const masters = this.everyRow().filter((s) => s.isMaster && !s.parentId && !s.archived).map((s) => s.id)
     this.masterRules.pageChanged(() => this.playbook.set(workspaceId, page), masters)
   }
 
