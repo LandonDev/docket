@@ -177,7 +177,7 @@ function CastBar({ env, tab }: { env: string; tab: TerminalTab }): ReactNode {
   return (
     <div role="status" className="flex h-9 shrink-0 items-center gap-3 border-b border-border bg-warning/10 ps-3 pe-1.5 text-[13px] leading-5 text-foreground">
       <span className="min-w-0 flex-1 truncate">
-        What you type goes to {taking === ids.length ? `all ${ids.length}` : `${taking} of ${ids.length}`} terminals
+        What you type goes to {taking === ids.length ? (taking === 2 ? "both" : `all ${ids.length}`) : `${taking} of ${ids.length}`} terminals
       </span>
       <Button size="xs" variant="secondary" onClick={() => page.cast(false)}>
         Stop

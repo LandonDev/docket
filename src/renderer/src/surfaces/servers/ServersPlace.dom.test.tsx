@@ -138,7 +138,7 @@ describe("terminals", () => {
     const [one, two] = fake.state().terminals;
     const other = vi.spyOn(serverTerminals.of(env, two!.id)!, "type");
     act(() => page.cast(true));
-    expect(screen.getByText("What you type goes to all 2 terminals")).toBeTruthy();
+    expect(screen.getByText("What you type goes to both terminals")).toBeTruthy();
     const from = pageStore.getState().layout.tabs.flatMap(panesOf).find((p) => p.terminalId === one!.id)!.id;
     castFrom(env, from, "l");
     castFrom(env, from, "\u001b[I");

@@ -304,7 +304,10 @@ async function main(): Promise<void> {
   const agentProcess = spawn('ssh-agent', ['-D', '-a', agent], { stdio: 'ignore' })
   stops.push(() => agentProcess.kill())
   await wait('the agent', 5_000, () => existsSync(agent))
-  for (const s of Object.values(sshd)) execFileSync('ssh-add', ['-q', s.userKeyFile], { env: { ...process.env, SSH_AUTH_SOCK: agent }, stdio: 'ignore' })
+  // one key for all of them: sshd hangs up on a login that tries too many
+  execFileSync('ssh-add', ['-q', sshd['web-1'].userKeyFile], { env: { ...process.env, SSH_AUTH_SOCK: agent }, stdio: 'ignore' })
+  const first = sshd['web-1'].allowed()[0]!
+  for (const s of Object.values(sshd)) s.setAllowed([first])
 
   // ── his computers ───────────────────────────────────────────────────────
   const [box, mac, pc] = [await copyOf('box', false), await copyOf('mac', true), await copyOf('pc', true)]
@@ -715,11 +718,16 @@ async function main(): Promise<void> {
     await sleep(1_200)
     const count = (await open()).length
     await her.shot('29-second')
+    // one window has the keyboard at a time: the other watches until he takes it over
+    await her.press('Take over')
+    await sleep(600)
     await her.type('echo typed-on-the-second')
     await her.w.key('Enter')
     await wait('it in the one shell', 15_000, async () => (await words(shell)).split('typed-on-the-second').length > 2)
     check('the second computer opened the same shell, and typed in it', (await open()).length === count)
     await him.shot('30-first-sees-it')
+    await him.press('Take over')
+    await sleep(600)
     await him.type('echo and-on-the-first')
     await him.w.key('Enter')
     await wait('it too', 15_000, async () => (await words(shell)).split('and-on-the-first').length > 2)
