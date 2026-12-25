@@ -52,6 +52,7 @@ export function serverRows(state: ServersState, ids: readonly string[]): MenuRow
   const link = state.live.find((l) => l.serverId === server!.id)?.state;
   return [
     { kind: "item", id: "new", label: "New terminal", icon: Terminal },
+    ...(server!.facts?.tmux ? [{ kind: "item", id: "tmux", label: "New terminal in tmux", icon: Terminal } satisfies MenuRow] : []),
     ...(state.servers.some((s) => s.id !== server!.id && s.reachFrom === server!.reachFrom) ? [{ kind: "item", id: "lend", label: "New terminal with access to…", icon: Key } satisfies MenuRow] : []),
     ...(!mayPopOut() ? [] : [{ kind: "item", id: "pop", label: "Open in a new window", icon: ExternalLink } satisfies MenuRow]),
     ...(isBuilt("files") ? [{ kind: "item", id: "files", label: "Files", icon: FolderOpen } satisfies MenuRow] : []),
@@ -75,6 +76,7 @@ export function pickServer(state: ServersState, ids: readonly string[], pick: st
   if (!first) return;
   if (pick === "grid") return page.grid(picked.map((s) => s.id));
   if (pick === "new") return page.newTerminal(first.id);
+  if (pick === "tmux") return page.newTerminal(first.id, undefined, undefined, true);
   if (pick === "lend") return page.ask({ is: "lend", serverId: first.id });
   if (pick === "pop") return page.popNew(first.id);
   if (pick === "files") return page.files(first.id);

@@ -228,6 +228,19 @@ describe("the bodies of keys, access, the record and what waits", () => {
     expect(await sheet.findByText("Web apps")).toBeTruthy();
   });
 
+  it("opens a terminal inside tmux where the server has it, and the next one plain", async () => {
+    await show();
+    const rows = (id: string) => serverRows(fake.state(), [id]).flatMap((r) => (r.kind === "item" ? [r.id] : []));
+    const has = fake.state().servers.find((s) => s.facts?.tmux)!;
+    expect(rows(has.id)).toContain("tmux");
+    act(() => pickServer(fake.state(), [has.id], "tmux"));
+    const mine = () => fake.state().terminals.filter((t) => t.serverId === has.id).map((t) => t.tmux);
+    await waitFor(() => expect(mine()).toContain(true));
+    const before = mine().length;
+    act(() => pickServer(fake.state(), [has.id], "new"));
+    await waitFor(() => expect(mine()).toHaveLength(before + 1));
+    expect(mine().at(-1)).toBe(false);
+  });
   it("opens a terminal with a key lent for the servers he picks, and lends nothing to the next", async () => {
     await show();
     act(() => pickServer(fake.state(), ["server_a"], "lend"));

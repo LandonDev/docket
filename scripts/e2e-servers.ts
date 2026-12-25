@@ -266,15 +266,16 @@ async function main(): Promise<void> {
     if (at) symlinkSync(at, join(bin, p))
   }
   const sshd = {} as Record<(typeof names)[number] | 'inner', TestSshd>
-  for (const name of names) sshd[name] = await startTestSshd(name === 'old-box' ? { config: [`SetEnv PATH=${bin}`] } : {})
+  for (const name of names) sshd[name] = await startTestSshd(name === 'old-box' ? { config: [`SetEnv PATH=${bin}`] } : name === 'web-2' ? { config: [`SetEnv TMUX_TMPDIR=${root}`] } : {})
   sshd.inner = await startTestSshd()
   stops.push(...Object.values(sshd).map((s) => () => s.stop()))
   for (const [name, at] of Object.entries(sshd)) for (const file of ['.bashrc', '.profile']) writeFileSync(join(at.home, file), `cd\nPS1='\\[\\e[32m\\]\\u@${name}\\[\\e[0m\\]:\\[\\e[34m\\]\\w\\[\\e[0m\\]$ '\n`)
   // db-1 is 80 ms away and back; nas is on a line of 6 MB a second
   const far = await delayProxy(sshd['db-1'].port, 40)
   const thin = await delayProxy(sshd.nas.port, 5, 6 * 1024 * 1024)
-  stops.push(() => far.stop(), () => thin.stop())
-  const ports: Record<string, number> = { 'web-1': sshd['web-1'].port, 'web-2': sshd['web-2'].port, 'db-1': far.port, nas: thin.port, 'old-box': sshd['old-box'].port }
+  const plain = await delayProxy(sshd['web-2'].port, 0)
+  stops.push(() => far.stop(), () => thin.stop(), () => plain.stop())
+  const ports: Record<string, number> = { 'web-1': sshd['web-1'].port, 'web-2': plain.port, 'db-1': far.port, nas: thin.port, 'old-box': sshd['old-box'].port }
   const user = sshd['web-1'].user
   // the first way in: an agent holds what a password would do (sshd run by no root checks none)
   const agent = join(root, 'agent.sock')
@@ -500,6 +501,27 @@ async function main(): Promise<void> {
       await sleep(800)
       await him.shot('15-again')
     }
+    // one inside tmux, on a line that drops
+    if (spawnSync('tmux', ['-V']).status === 0) {
+      stops.push(() => spawnSync('tmux', ['kill-server'], { env: { PATH: process.env.PATH!, TMUX_TMPDIR: root } }))
+      await him.menuOf(id['web-2']!, 'New terminal in tmux')
+      const kept = await front()
+      await wait('its shell', 20_000, async () => (await open()).some((t) => t.id === kept && t.tmux))
+      await sleep(800)
+      await markShell(kept)
+      plain.cut()
+      await sleep(2_000)
+      await him.shot('15-tmux-cut')
+      plain.heal()
+      await wait('it back', 60_000, async () => {
+        await him.type('echo "still $WALK"')
+        await him.w.key('Enter')
+        await sleep(1_500)
+        return (await words(kept)).includes(`still ${marks.get(kept)}`)
+      })
+      check('a shell inside tmux comes back by itself after a cut line, with what it knew', (await open()).some((t) => t.id === kept))
+      await him.shot('15-tmux-back')
+    } else console.log('      no tmux on this machine: that shell was not tried')
   })
 
   await part('files', 'Files: each way, between two servers, over a cut line, edited where they lie', async () => {

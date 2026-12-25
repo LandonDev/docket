@@ -94,6 +94,7 @@ function change(make: (l: Layout) => Layout): void {
     // a full disk of settings costs him the layout, not the page
   }
   for (const id of lending.keys()) if (!ids.has(id)) lending.delete(id);
+  for (const id of inTmux) if (!ids.has(id)) inTmux.delete(id);
   for (const id of serverWindows.get()) if (!layout.tabs.some((t) => t.id === id && t.kind === "terminal" && t.out)) serverWindows.drop(id);
 }
 
@@ -115,6 +116,8 @@ export function titleOf(state: Pick<ServersState, "servers" | "terminals">, serv
 const starting = new Set<string>();
 /** The servers he lends a pane's shell a key for. In this window alone and never kept: a layout read again lends nothing. */
 const lending = new Map<string, readonly string[]>();
+/** The panes whose shell he asked for inside tmux, until it is there. */
+const inTmux = new Set<string>();
 const titles = new Map<string, string>();
 /** Opens a pane's shell, once. A pane closed before it is there ends it. */
 async function start(pane: Pane): Promise<void> {
@@ -129,7 +132,7 @@ async function start(pane: Pane): Promise<void> {
   const title = titleOf({ servers: state.servers, terminals: [...state.terminals, ...(asked as ServersState["terminals"])] }, pane.serverId);
   titles.set(pane.id, title);
   try {
-    const { id } = await servers.call("servers.terminal.open", { serverId: pane.serverId, cols: last?.cols ?? 120, rows: last?.rows ?? 32, title, ...(pane.folder ? { folder: pane.folder } : {}), ...(lend ? { lend: [...lend] } : {}) });
+    const { id } = await servers.call("servers.terminal.open", { serverId: pane.serverId, cols: last?.cols ?? 120, rows: last?.rows ?? 32, title, ...(pane.folder ? { folder: pane.folder } : {}), ...(inTmux.has(pane.id) ? { tmux: true } : {}), ...(lend ? { lend: [...lend] } : {}) });
     if (tabOf(layoutNow(), pane.id)) change((l) => setTerminal(l, pane.id, id));
     else void servers.call("servers.terminal.close", { terminalId: id }).catch(() => undefined);
   } catch (err) {
@@ -183,9 +186,10 @@ export const page = {
     }
     show(terminalTab([newPane(serverId, running[running.length - 1]?.id ?? null)]));
   },
-  /** One more on it, whatever is open. `lend`: the servers it may sign in to while it is open. */
-  newTerminal(serverId: string, folder?: string, lend?: readonly string[]): void {
+  /** One more on it, whatever is open. `lend`: the servers it may sign in to while it is open; `tmux`: it outlives its connection. */
+  newTerminal(serverId: string, folder?: string, lend?: readonly string[], tmux = false): void {
     const pane = newPane(serverId, null, folder);
+    if (tmux) inTmux.add(pane.id);
     if (lend?.length) lending.set(pane.id, lend);
     show(terminalTab([pane]));
   },
@@ -417,6 +421,7 @@ export function resetPageForTest(layout: Layout = EMPTY): void {
   heard = null;
   starting.clear();
   lending.clear();
+  inTmux.clear();
   titles.clear();
   pageStore.setState({ layout, trouble: {}, asked: null, cast: null });
 }
