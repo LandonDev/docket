@@ -2,12 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SERVERS_ANSWERS, type Server, type ServersAnswer, type ServersMethod, type ServersParams } from '@shared/contract-servers'
 import { engineRig, thread, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { hasSshd, startTestSshd, type TestSshd } from '../../../../scripts/lib/testSshd'
 import { findPattern } from './browse'
 import { folderMode } from './change'
+import { Far } from './far'
 
 /** Names that a shell, a tool or a careless join would read as something else. */
 export const HARD_NAMES = ['a b', "it's", 'say "hi"', 'new\nline', '-rf', '--help', '$(touch pwned)', '`id`', 'back\\slash', 'semi;colon', '*', 'été', '~', ' lead', 'trail ', '.hidden', '[x]', '!!', '%PATH%', '#']
@@ -166,6 +167,22 @@ describe.skipIf(!hasSshd)('files on a server', () => {
     expect(await call('servers.files.read', { file: at, offset: 4, now: true })).toMatchObject({ data: b64('two\n'), size: 8 })
     expect(text(await call('servers.files.read', { file: '/proc/self/status' }))).toContain('State:')
     await expect(call('servers.files.read', { file: '/dev/zero' })).rejects.toThrow(/it is no file/)
+  })
+
+  it('refuses a new name Windows would change or call missing, on a Windows server alone', async () => {
+    const home = vi.spyOn(Far.prototype, 'home').mockResolvedValue('/C:/Users/me')
+    try {
+      const refused = [['servers.files.write', { file: `${dir}/dot.`, data: b64('x'), base: null }], ['servers.files.change', { change: { op: 'folder', at: `${dir}/a?b` } }]] as const
+      for (const [method, params] of refused) await expect(call(method, params as never)).rejects.toThrow(/(dot\.|a\?b) failed: Windows allows no such name/)
+      await expect(change({ op: 'folder', at: `/C:/${'d'.repeat(200)}/${'e'.repeat(60)}` })).rejects.toThrow(/Windows takes no path that long/)
+      writeFileSync(join(dir, 'old'), 'x')
+      await expect(change({ op: 'move', from: `${dir}/old`, to: `${dir}/con` })).rejects.toThrow(/con failed: Windows allows no such name/)
+      expect(readdirSync(dir)).toEqual(['old'])
+    } finally {
+      home.mockRestore()
+    }
+    await change({ op: 'folder', at: `${dir}/a?b` })
+    expect(existsSync(join(dir, 'a?b'))).toBe(true)
   })
 
   it('says plainly when the login lacks the right, and still saves where only the folder is closed', async () => {

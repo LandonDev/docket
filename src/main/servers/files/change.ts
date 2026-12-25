@@ -67,7 +67,7 @@ async function change(far: Far, c: Change, signal: AbortSignal): Promise<void> {
   const { sftp } = far
   switch (c.op) {
     case 'folder': {
-      const at = await far.path(c.at)
+      const at = await far.mayName(await far.path(c.at), true)
       return sftp.mkdir(at).catch(async (err: ServersError) => {
         throw err.code === 'failed' && (await sftp.look(at)) ? new ServersError('exists', { what: at }) : err
       })
@@ -79,7 +79,7 @@ async function change(far: Far, c: Change, signal: AbortSignal): Promise<void> {
     }
     case 'move': {
       const from = await far.entry(c.from)
-      const to = await far.path(c.to)
+      const to = await far.mayName(await far.path(c.to))
       const [there, taken] = await Promise.all([sftp.lstat(from), sftp.look(to)])
       if (taken) {
         // a letter's case changed, on a disk that takes both for one name

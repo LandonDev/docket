@@ -5,6 +5,7 @@ import { insideOf } from '../engine/inside'
 import { posixWord } from '../engine/quote'
 import type { ServerChannel, ServerConnection, ServiceCtx } from '../parts'
 import { Sftp } from './sftp'
+import { badOnWindows, FOLDER_ROOM, windowsRoom } from './tar'
 
 /**
  * One server's files (docs/agents/servers.md "5. Files engine"): its SFTP channel, its paths, and its own shell for
@@ -69,6 +70,14 @@ export class Far {
     const name = nameOf(p)
     if (p === '/' || name === '..') return this.sftp.real(p)
     return join(await this.sftp.real(parentOf(p)), name)
+  }
+
+  /** Refuses a new name that a Windows server would change without a word (`dot.` is made `dot`), or call missing. */
+  async mayName(path: string, folder = false): Promise<string> {
+    if (!WINDOWS.test(await this.home())) return path
+    if (badOnWindows(nameOf(path))) throw new ServersError('failed', { what: nameOf(path), detail: 'Windows allows no such name' })
+    if (nameOf(path).length > windowsRoom(parentOf(path)) - (folder ? FOLDER_ROOM : 0)) throw new ServersError('failed', { what: nameOf(path), detail: 'Windows takes no path that long' })
+    return path
   }
 
   /** One script for the server's own `sh`; `args` are `$1`… in it, whatever they hold. */

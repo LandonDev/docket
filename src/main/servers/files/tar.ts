@@ -205,6 +205,17 @@ export function insidePath(path: string): string[] {
 /** A name no Windows disk may hold as it is: a stream, a device, a dot at its end. */
 export const badOnWindows = (part: string): boolean => /[<>:"\\|?*\u0000-\u001f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part)
 
+/**
+ * How long a path under this folder may be. A Windows server's SFTP takes 259 letters in all and says of a longer path
+ * that it is not there; it writes a disk with a slash before it, `/C:/`. Docket itself writes longer ones on a PC.
+ */
+export const windowsRoom = (under: string): number => (/^\/[A-Za-z]:/.test(under) ? 259 - under.length : Infinity)
+/** Windows makes no folder whose path leaves less than this for a name in it. */
+export const FOLDER_ROOM = 12
+/** Whether something of a folder is too long for that room. What is in a folder too long goes with its folder. */
+export const tooLong = (e: { kind: string; path: string }, room: number): boolean =>
+  e.path.length > room || (e.kind === 'folder' ? e.path.length : e.path.lastIndexOf('/')) > room - FOLDER_ROOM
+
 export interface Guarded {
   /** the SHA-256 of each file that went through, by its path */
   hashes: Map<string, string>

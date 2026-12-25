@@ -4,7 +4,7 @@ import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { badOnWindows, guard, insidePath, readTar, weigh, writeTar, type Entry, type Guarded, type Item } from './tar'
+import { badOnWindows, guard, insidePath, readTar, tooLong, weigh, windowsRoom, writeTar, type Entry, type Guarded, type Item } from './tar'
 
 const NAMES = ['a b', "it's", 'new\nline', '-rf', 'back\\slash', 'été', '~', `${'long'.repeat(60)}`]
 async function* bits(whole: Buffer, sizes: () => number): AsyncGenerator<Buffer> {
@@ -127,5 +127,15 @@ describe('tar', () => {
   it('knows the names Windows would read as something else', () => {
     expect(['a:b', 'con', 'NUL.txt', 'dot.', 'a\\b', 'sp '].every(badOnWindows)).toBe(true)
     expect(['a.b', 'console', 'été', 'a b'].some(badOnWindows)).toBe(false)
+  })
+
+  it('knows how long a path a Windows server takes', () => {
+    // C:/Users/me/ and 247 letters make 259, and a folder's path ends at 247
+    const room = windowsRoom('/C:/Users/me')
+    expect(room).toBe(247)
+    const of = (kind: string, path: string): boolean => tooLong({ kind, path }, room)
+    expect([of('file', 'f'.repeat(247)), of('file', 'f'.repeat(248)), of('folder', 'd'.repeat(235)), of('folder', 'd'.repeat(236))]).toEqual([false, true, false, true])
+    expect([of('file', `${'d'.repeat(235)}/f`), of('file', `${'d'.repeat(236)}/f`)]).toEqual([false, true])
+    expect(windowsRoom('/srv/www')).toBe(Infinity)
   })
 })

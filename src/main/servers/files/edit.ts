@@ -213,6 +213,7 @@ export const editHandlers = (openedOf: (svc: ServiceCtx) => Opened): PartHandler
     const there = await far.sftp.look(path)
     if (base === null) {
       if (there) throw new ServersError('exists', { what: path })
+      await far.mayName(path)
       await swapIn(far, path, bytes, null)
       return { size: bytes.length, version: versionOf(bytes) }
     }

@@ -11,7 +11,7 @@ import type { PlanRow, Plans } from './plans'
 import { ServerSide, UNTAR } from './serverSide'
 import { eachOf } from './sftp'
 import type { Placing, Side, Spot } from './side'
-import { badOnWindows, guard, type Guarded, type Item } from './tar'
+import { badOnWindows, FOLDER_ROOM, guard, tooLong, windowsRoom, type Guarded, type Item } from './tar'
 
 /**
  * One copy, from what is there to all of it in place (docs/agents/servers.md "5. Files engine"). Each thing copied is
@@ -197,6 +197,7 @@ export class Copy {
     await eachOf(from.entries(), 16, async ([ix, f]) => {
       if (rows[ix]?.name) return
       if (windows && badOnWindows(f.name)) throw new ServersError('failed', { what: f.name, detail: 'Windows allows no such name' })
+      if (f.name.length > windowsRoom(folder) - (f.seen.kind === 'folder' ? FOLDER_ROOM : 0)) throw new ServersError('failed', { what: f.name, detail: TOO_LONG })
       const there = await this.to.look(this.to.join(folder, f.name))
       const home = f.side.serverId !== null && f.side.serverId === this.to.serverId
       // the folder it is in already: a copy beside itself, whatever was said of clashes
@@ -417,6 +418,7 @@ export class Copy {
     const { side: from, path, ix, row, to: spot } = o
     const { to } = this
     const windows = await to.windows()
+    const room = to instanceof ServerSide ? Math.min(windowsRoom(spot.path), windowsRoom(to.partAt(spot))) : Infinity
     if (await this.placed(o)) return sum(await from.list(path))
     let way = await this.way(from, o.seen)
     say({ now: path, shape: from.tars && to.tars ? 'tar' : 'files' })
@@ -426,7 +428,7 @@ export class Copy {
       // asked for beside the bytes: what there is in all, and at the end what must have come
       const listing = from.list(path).then((all) => {
         const list = all.filter((e) => {
-          const why = leftOut(e, windows)
+          const why = leftOut(e, windows, room)
           if (why) left.set(e.path, why)
           return !why
         })
@@ -472,7 +474,7 @@ export class Copy {
       const seen = new Set<string>()
       const items = async function* (this: Copy): AsyncGenerator<Item> {
         for await (const { entry, body } of guard(from.entries(path, only, onLeft), got)) {
-          if (leftOut(entry, windows)) continue
+          if (leftOut(entry, windows, room)) continue
           seen.add(entry.path)
           if (entry.kind !== 'folder') say({ now: from.join(path, entry.path) })
           yield { entry, body: entry.kind === 'file' ? this.counted(ix, body) : body }
@@ -529,8 +531,9 @@ export class Copy {
 }
 
 /** Why something of a folder is not carried; null for what is. */
-const leftOut = (e: { kind: string; path: string; why?: string }, windows: boolean): string | null =>
-  e.why ?? (e.kind === 'other' ? 'no file, folder or link' : windows && e.path.split('/').some(badOnWindows) ? 'Windows allows no such name' : windows && e.kind === 'link' ? 'Windows makes no such link' : null)
+const leftOut = (e: { kind: string; path: string; why?: string }, windows: boolean, room: number): string | null =>
+  e.why ?? (e.kind === 'other' ? 'no file, folder or link' : windows && e.path.split('/').some(badOnWindows) ? 'Windows allows no such name' : windows && e.kind === 'link' ? 'Windows makes no such link' : tooLong(e, room) ? TOO_LONG : null)
+const TOO_LONG = 'Windows takes no path that long'
 /** Windows takes `A` and `a` for one name: the second would take the first's place, and nobody would hear of it. */
 function oneOnDisk(list: readonly FarEntry[]): void {
   const names = new Set<string>()
