@@ -104,6 +104,19 @@ async function main(): Promise<void> {
       }
   }
 
+  /** Every side up at once, so that one act of each follows the other's: minutes apart, the machine is another one. */
+  const abreast = async (what: (order: (n: number) => Turn[], round: number) => Promise<void>, on = servers): Promise<void> => {
+    for (let round = 0; round < ROUNDS; round++) {
+      const all: Turn[] = []
+      try {
+        for (const [i, [whose, files]] of sides.entries()) all.push({ side: await Side.open(files, whose, join(dir, `${turns++}.sock`), on), round, first: i === 0, say: (w, samples, unit) => say(w, whose, round, samples, unit) })
+        await what((n) => (n % 2 ? all.toReversed() : all), round)
+      } finally {
+        for (const { side } of all) await side.close()
+      }
+    }
+  }
+
   if (part('keys')) {
     log('keys')
     await each(async ({ side, round, first }) => {
@@ -143,23 +156,26 @@ async function main(): Promise<void> {
 
   if (part('open')) {
     log('open')
-    await each(async (t) => {
-      const { side, round, first } = t
+    await abreast(async (order, round) => {
       for (const { away, port, name } of lines) {
-        for (let i = 0; i < 5; i++) {
-          await side.call('servers.disconnect', { id: side.id(name) })
-          const a = await prompt(side, name)
-          t.say(`the first terminal of a server, to its prompt${named(away)}`, [a.ms])
-          const b = await prompt(side, name)
-          t.say(`a second one on it${named(away)}`, [b.ms])
-          for (const x of [a, b]) await side.shut(x.id)
-          if (first) say(`the first terminal of a server, to its prompt${named(away)}`, SSH, round, [await sshPrompt(['-tt', ...ssh(near, port)])])
-        }
-        if (!first) continue
         const shared = await sharedSsh(near, port, join(dir, `m${away}`))
-        for (let i = 0; i < 5; i++) say(`a second one on it${named(away)}`, SSH, round, [await sshPrompt([...shared.args, '-tt', 'x'])])
+        for (let i = 0; i < 5; i++) {
+          for (const { side, say: tell } of order(i)) {
+            await side.call('servers.disconnect', { id: side.id(name) })
+            const a = await prompt(side, name)
+            tell(`the first terminal of a server, to its prompt${named(away)}`, [a.ms])
+            const b = await prompt(side, name)
+            tell(`a second one on it${named(away)}`, [b.ms])
+            for (const x of [a, b]) await side.shut(x.id)
+          }
+          say(`the first terminal of a server, to its prompt${named(away)}`, SSH, round, [await sshPrompt(['-tt', ...ssh(near, port)])])
+          say(`a second one on it${named(away)}`, SSH, round, [await sshPrompt([...shared.args, '-tt', 'x'])])
+        }
         shared.stop()
       }
+    })
+    await each(async (t) => {
+      const { side } = t
       // back to one that printed all evening, as a window is after a sleep: near, and over a tunnel like his
       const { id } = await side.open(lines[0]!.name)
       await side.type(id, EVENING)
@@ -192,20 +208,21 @@ async function main(): Promise<void> {
       const got = await side.call<{ text: string }>('servers.run.output', { runId: r.id, waitMs: 30_000 })
       if (!got.text.includes('hi')) throw new Error('the command said nothing')
     }
-    await each(async (t) => {
-      const { side, round, first } = t
+    await abreast(async (order, round) => {
       for (const { away, port, name } of lines) {
         for (let i = 0; i < 5; i++) {
-          await side.call('servers.disconnect', { id: side.id(name) })
-          t.say(`a command on a server with no connection${named(away)}`, [await time(() => command(side, name))])
-          if (first) say(`a command on a server with no connection${named(away)}`, SSH, round, [await time(() => run('ssh', [...ssh(near, port), 'echo hi']))])
+          for (const { side, say: tell } of order(i)) {
+            await side.call('servers.disconnect', { id: side.id(name) })
+            tell(`a command on a server with no connection${named(away)}`, [await time(() => command(side, name))])
+          }
+          say(`a command on a server with no connection${named(away)}`, SSH, round, [await time(() => run('ssh', [...ssh(near, port), 'echo hi']))])
         }
-        const shared = first ? await sharedSsh(near, port, join(dir, `c${away}`)) : null
+        const shared = await sharedSsh(near, port, join(dir, `c${away}`))
         for (let i = 0; i < 25; i++) {
-          t.say(`a command on an open connection${named(away)}`, [await time(() => command(side, name))])
-          if (shared) say(`a command on an open connection${named(away)}`, SSH, round, [await time(() => run('ssh', [...shared.args, 'x', 'echo hi']))])
+          for (const { side, say: tell } of order(i)) tell(`a command on an open connection${named(away)}`, [await time(() => command(side, name))])
+          say(`a command on an open connection${named(away)}`, SSH, round, [await time(() => run('ssh', [...shared.args, 'x', 'echo hi']))])
         }
-        shared?.stop()
+        shared.stop()
       }
     })
   }
@@ -214,9 +231,8 @@ async function main(): Promise<void> {
     for (const { away, port } of lines) {
       log(`fifty${named(away)}`)
       const many = Array.from({ length: 50 }, (_, i) => ({ name: `s${i}`, port, ...login(near) }))
-      await each(async (t) => {
-        const { side, round, first } = t
-        const all = (atOnce: number): Promise<number> =>
+      await abreast(async (order, round) => {
+        const all = (side: Side, atOnce: number): Promise<number> =>
           time(async () => {
             const { set } = await side.call<RunsStarted>('servers.run.each', { serverIds: many.map((m) => side.id(m.name)), command: 'echo hi', atOnce })
             for (;;) {
@@ -227,13 +243,14 @@ async function main(): Promise<void> {
               await wait(5)
             }
           })
-        await side.host.ask('cost')
-        t.say(`one command on 50 servers, none connected, 50 at once${named(away)}`, [await all(50)])
-        const cold = await side.host.ask<Cost>('cost')
-        t.say(`  what Docket is told of it${named(away)}`, [cold.pushed / 1024], 'kB')
-        t.say(`  in how many pushes${named(away)}`, [cold.pushes], '')
-        for (let i = 0; i < 3; i++) t.say(`the same, all connected, 5 at once${named(away)}`, [await all(5)])
-        if (!first) return
+        for (const { side, say: tell } of order(round)) {
+          await side.host.ask('cost')
+          tell(`one command on 50 servers, none connected, 50 at once${named(away)}`, [await all(side, 50)])
+          const cold = await side.host.ask<Cost>('cost')
+          tell(`  what Docket is told of it${named(away)}`, [cold.pushed / 1024], 'kB')
+          tell(`  in how many pushes${named(away)}`, [cold.pushes], '')
+        }
+        for (let i = 0; i < 5; i++) for (const { side, say: tell } of order(i)) tell(`the same, all connected, 5 at once${named(away)}`, [await all(side, 5)])
         say(`one command on 50 servers, none connected, 50 at once${named(away)}`, SSH, round, [await time(() => Promise.all(many.map(() => run('ssh', [...ssh(near, port), 'echo hi']))))])
       }, many)
     }
@@ -271,34 +288,45 @@ async function main(): Promise<void> {
     log('rest')
     const away = lines.find((l) => l.away === 40) ?? lines[0]!
     const many = Array.from({ length: 200 }, (_, i) => ({ name: `s${i}`, port: i % 2 ? away.port : near.port, ...login(near) }))
-    await each(async ({ side, say }) => {
+    await abreast(async (order) => {
+      const all = order(0)
       const mb = async (of: Side['service']): Promise<number> => (await of.ask<Memory>('memory')).given / 1024 / 1024
-      say('200 saved: memory of the service', [await mb(side.service)], 'MB')
-      await Promise.all(many.slice(0, 50).map((m) => side.call('servers.test', { id: side.id(m.name) })))
-      const ids: string[] = []
-      for (let i = 0; i < 10; i++) ids.push((await side.open(`s${i}`)).id)
+      for (const { side, say } of all) say('200 saved: memory of the service', [await mb(side.service)], 'MB')
+      const ids = await Promise.all(
+        all.map(async ({ side }) => {
+          await Promise.all(many.slice(0, 50).map((m) => side.call('servers.test', { id: side.id(m.name) })))
+          const opened: string[] = []
+          for (let i = 0; i < 10; i++) opened.push((await side.open(`s${i}`)).id)
+          return opened
+        })
+      )
       await wait(5_000)
-      say('200 saved, 50 connected, ten terminals: memory of the service', [await mb(side.service)], 'MB')
-      say("200 saved, 50 connected, ten terminals: memory of Docket's end alone", [await mb(side.host)], 'MB')
-      const cost = async (ms: number): Promise<[Cost, Cost]> => {
-        await side.service.ask('cost')
-        await side.host.ask('cost')
-        await wait(ms)
-        return [await side.service.ask<Cost>('cost'), await side.host.ask<Cost>('cost')]
+      for (const { side, say } of all) {
+        say('200 saved, 50 connected, ten terminals: memory of the service', [await mb(side.service)], 'MB')
+        say("200 saved, 50 connected, ten terminals: memory of Docket's end alone", [await mb(side.host)], 'MB')
       }
-      const [service, host] = await cost(60_000)
-      say('at rest for a minute: rows written', [service.writes], '')
-      say('at rest for a minute: pushes', [host.pushes], '')
-      say('at rest for a minute: pushed', [host.pushed / 1024], 'kB')
-      say('at rest: processor of the service', [service.cpu], '%')
-      say("at rest: processor of Docket's end", [host.cpu], '%')
-      for (const id of ids) await side.type(id, 'while :; do seq 1 200; sleep 0.05; done\r')
+      // what each costs in the very same moments
+      const cost = async (ms: number, words: (t: Turn, service: Cost, host: Cost) => void): Promise<void> => {
+        const ask = (): Promise<[Cost, Cost][]> => Promise.all(all.map(({ side }) => Promise.all([side.service.ask<Cost>('cost'), side.host.ask<Cost>('cost')])))
+        await ask()
+        await wait(ms)
+        for (const [i, [service, host]] of (await ask()).entries()) words(all[i]!, service, host)
+      }
+      await cost(60_000, ({ say }, service, host) => {
+        say('at rest for a minute: rows written', [service.writes], '')
+        say('at rest for a minute: pushes', [host.pushes], '')
+        say('at rest for a minute: pushed', [host.pushed / 1024], 'kB')
+        say('at rest: processor of the service', [service.cpu], '%')
+        say("at rest: processor of Docket's end", [host.cpu], '%')
+      })
+      for (const [i, { side }] of all.entries()) for (const id of ids[i]!) await side.type(id, 'while :; do seq 1 200; sleep 0.05; done\r')
       await wait(2_000)
-      const [busy, busyHost] = await cost(15_000)
-      say('ten programs print steadily: processor of the service', [busy.cpu], '%')
-      say("ten programs print steadily: processor of Docket's end", [busyHost.cpu], '%')
-      say('ten programs print steadily: rows written in 15 s', [busy.writes], '')
-      say('ten programs print steadily: pushes in 15 s', [busyHost.pushes], '')
+      await cost(30_000, ({ say }, service, host) => {
+        say('ten programs print steadily: processor of the service', [service.cpu], '%')
+        say("ten programs print steadily: processor of Docket's end", [host.cpu], '%')
+        say('ten programs print steadily: rows written in 30 s', [service.writes], '')
+        say('ten programs print steadily: pushes in 30 s', [host.pushes], '')
+      })
     }, many)
   }
 
