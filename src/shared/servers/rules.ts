@@ -264,7 +264,7 @@ const othersOn = (by: Extract<ServerActor, { who: 'agent' }>, id: string, state:
   return (
     state.terminals.some((t) => t.state === 'open' && other(t)) ||
     state.runs.some((r) => r.state === 'running' && other(r)) ||
-    state.web.some((w) => w.state === 'open' && other(w)) ||
+    state.web.some((w) => w.open && other(w)) ||
     state.transfers.some((t) => (t.state === 'running' || t.state === 'queued') && !(t.by.who === 'agent' && t.by.sessionId === by.sessionId) && [...t.from, t.to].some((x) => x.at === 'server' && on.has(x.serverId)))
   )
 }
@@ -416,7 +416,7 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
   const found = (id: string): Server | undefined => state.servers.find((s) => s.id === id)
   // a list's row is judged as it would stand once it is changed
   const patch = method === 'servers.save' ? (p.patch ?? {}) : null
-  const next = patch && { id: '', via: null, host: '', port: 22, ...rows[0], ...patch }
+  const next = patch && { id: '', via: null, host: '', port: 22, ...(rows[0] as Server | undefined), ...patch }
   const hops = (next ? [next] : rows).flatMap((s) => hopsOf(s, state.servers)).map(found).filter((s) => !!s)
   const shut = [...rows, ...hops].find((s) => accessFor(by, s, state.groups) === 'off')
   if (shut) return refuse('agents-off', { on: shut.name })

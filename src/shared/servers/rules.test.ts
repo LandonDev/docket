@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyServersState, type ServersMethod, type Server, type ServerActor, type ServerGroup, type ServersState } from '../contract-servers'
+import { emptyServersState, type ServersMethod, type Server, type ServerActor, type ServerGroup, type ServerRun, type ServersState, type ServerTerminal, type ServerTransfer, type ServerWeb } from '../contract-servers'
 import { accessChanges, accessFor, accessOf, afterMove, exactly, hopsOf, judge, movesServer, needsHisPress, passesAfter, sameHost, setupRefusal, verdictOf, verdictOver } from './rules'
 
 const owner: ServerActor = { who: 'owner', via: 'window' }
@@ -247,14 +247,18 @@ describe('ways round', () => {
   })
 
   it('ending a connection others work on is his', () => {
-    const terminal = (sessionId: string | null, serverId = 'web') => ({ id: `t-${sessionId}`, serverId, sessionId, state: 'open' }) as unknown as ServersState['terminals'][number]
+    const terminal = (sessionId: string | null, serverId = 'web') => ({ id: `t-${sessionId}`, serverId, sessionId, state: 'open' }) satisfies Partial<ServerTerminal> as ServerTerminal
     const servers = [his('web'), his('inner', { via: 'web' })]
     const end = (patch: Partial<ServersState>) => at({ servers, ...patch })('servers.disconnect', { id: 'web' }).verdict
     expect(end({ terminals: [terminal('t1')] })).toBe('run')
     expect(end({ terminals: [terminal('t1'), terminal(null)] })).toBe('refuse')
     expect(end({ terminals: [terminal('t2', 'inner')] })).toBe('refuse')
-    expect(end({ runs: [{ id: 'r', serverId: 'web', sessionId: 't2', state: 'running', endedAt: null }] as unknown as ServersState['runs'] })).toBe('refuse')
-    expect(end({ web: [{ id: 'w', serverId: 'web', sessionId: null, state: 'open', openedBy: owner }] as unknown as ServersState['web'] })).toBe('refuse')
+    expect(end({ runs: [{ id: 'r', serverId: 'web', sessionId: 't2', state: 'running', endedAt: null } satisfies Partial<ServerRun> as ServerRun] })).toBe('refuse')
+    const web = (patch: Partial<ServerWeb>): ServerWeb => ({ id: 'w', serverId: 'web', host: '127.0.0.1', port: 80, name: null, kept: true, scheme: 'http', open: true, on: [], at: [], error: null, sessionId: null, openedBy: owner, openedAt: 1, ...patch })
+    expect(end({ web: [web({})] })).toBe('refuse')
+    expect(end({ web: [web({ open: false }), web({ sessionId: 't1', openedBy: agent })] })).toBe('run')
+    const copy = { id: 'c', from: [{ at: 'server', serverId: 'web', file: '/a' }], to: { at: 'computer', env: 'e', file: '/a' }, state: 'running', by: owner } satisfies Partial<ServerTransfer>
+    expect([end({ transfers: [copy as ServerTransfer] }), end({ transfers: [{ ...copy, by: agent } as ServerTransfer] })]).toEqual(['refuse', 'run'])
   })
 
   it('names of what is Off to it are not its to change', () => {

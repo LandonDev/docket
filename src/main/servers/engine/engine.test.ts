@@ -469,7 +469,7 @@ describe('ways round', () => {
     const [r, s] = [rig(), await sshd()]
     const a = await r.add('web', s)
     await r.call('servers.test', { id: a.id })
-    const again = (host: string, name: string) => r.ask('servers.save', { patch: { name, host, port: s.port, user: s.user, auth: a.auth } }, thread('t1')).then((x) => ('done' in x ? x.done : Promise.reject(new Error('it waits'))))
+    const again = (host: string, name: string) => r.ask('servers.save', { patch: { name, host, port: s.port, user: s.user, auth: a.auth } }, thread('t1')).then((x) => ('done' in x ? (x.done as Server) : Promise.reject(new Error('it waits'))))
     // the same address in another spelling, once the machine shows another key: a man in the middle, say
     const old = s.hostFingerprint
     const now = await s.newHostKey()
@@ -480,10 +480,9 @@ describe('ways round', () => {
     await r.call('servers.hostKey.accept', { serverId: a.id, fingerprint: now }).catch(async () => (await r.call('servers.test', { id: a.id }), r.call('servers.hostKey.accept', { serverId: a.id, fingerprint: now })))
     await r.call('servers.access.set', { of: { at: 'server', id: a.id }, access: 'off' })
     const proxy = keep(await delayProxy(s.port, 0))
-    const c = await r.ask('servers.save', { patch: { name: 'third', host: '127.0.0.1', port: proxy.port, user: s.user, auth: a.auth } }, thread('t1'))
-    if (!('done' in c)) throw new Error('it waits')
+    const c = await r.ask('servers.save', { patch: { name: 'third', host: '127.0.0.1', port: proxy.port, user: s.user, auth: a.auth } }, thread('t1')).then((x) => ('done' in x ? (x.done as Server) : Promise.reject(new Error('it waits'))))
     const logins = r.state().hostKeys.length
-    expect(await r.call('servers.test', { id: c.done.id }, thread('t1'))).toMatchObject({ ok: false, error: { code: 'agents-off', words: expect.stringContaining('This is web') } })
+    expect(await r.call('servers.test', { id: c.id }, thread('t1'))).toMatchObject({ ok: false, error: { code: 'agents-off', words: expect.stringContaining('This is web') } })
     expect(r.state().hostKeys).toHaveLength(logins)
   }, 60_000)
 
