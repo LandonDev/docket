@@ -15,12 +15,27 @@ import type { WorkTool } from './modules'
 
 export const TOOL_SEEN_TABLE = 'work_tool_seen'
 
-/** One tool's digest: its description and its input as the model reads them. */
-export const toolDigest = (tool: Pick<WorkTool, 'description' | 'input'>): string =>
-  createHash('sha256')
-    .update(JSON.stringify([tool.description, z.toJSONSchema(tool.input, { io: 'input' })]))
-    .digest('hex')
-    .slice(0, 16)
+/**
+ * The digests made so far, by a tool's schema object and then its words: a turn's start asks for every tool's, and
+ * turning about 145 schemas into JSON again held the main loop. Never by the tool or its name: many tools are made
+ * anew at each ask, and two may share a schema. A schema made anew at each ask is converted again.
+ */
+const kept = new WeakMap<WorkTool['input'], Map<string, string>>()
+
+/** One tool's digest: its description and its input as the model reads them. Threads keep these, so its bytes never change. */
+export function toolDigest({ description, input }: Pick<WorkTool, 'description' | 'input'>): string {
+  let byWords = kept.get(input)
+  if (!byWords) kept.set(input, (byWords = new Map()))
+  let digest = byWords.get(description)
+  if (!digest) {
+    digest = createHash('sha256')
+      .update(JSON.stringify([description, z.toJSONSchema(input, { io: 'input' })]))
+      .digest('hex')
+      .slice(0, 16)
+    byWords.set(description, digest)
+  }
+  return digest
+}
 
 export interface ToolChanges {
   changed: string[]

@@ -1367,7 +1367,11 @@ transcript, and a schema it fetched with ToolSearch stays there. After the
 deploy that let `guest_link` make links, his Unify thread kept saying it could
 only file a request. So each thread's Work tools are kept as one digest a tool
 (its description and input schema, `toolDigest`) in `work_tool_seen` at the
-turn it last started (work/toolNotice.ts). At the next turn's start the mount's
+turn it last started (work/toolNotice.ts). The host keeps each digest in memory
+by the tool's schema object and its words, so a turn converts only schemas made
+anew at each ask: a few tools, and every tool of a thread with several jobs or
+of linked reads. A digest's bytes must not change: every stored thread would
+hear that its tools did. At the next turn's start the mount's
 `noticeFor` compares, and a change since rides ahead of the turn's first
 message once, as the app's other host lines do (`SessionRegistry.setToolNotice`,
 read in `takeNotices`; index.ts sets it), never starting a turn: a
