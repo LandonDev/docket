@@ -51,6 +51,24 @@ it.runIf(cheap)('gives a new worktree the packages of the checkout it was cut fr
   expect(existsSync(join(repo, 'node_modules/.vite'))).toBe(true)
 })
 
+it.runIf(process.platform === 'linux')('copies what a rebuild of a native package writes, and links its prebuilds', async () => {
+  const at = (top: string, file: string) => join(top, 'node_modules/native', file)
+  put(at(repo, 'build/Release/pty.node'), 'built')
+  put(at(repo, 'src/.hidden/pty.cc'), 'source')
+  put(at(repo, '.npmignore'), 'x')
+  put(at(repo, 'prebuilds/win32-x64/pty.node'), 'windows')
+  await sharePackages(repo, tree)
+  const shared = (file: string) => statSync(at(tree, file)).ino === statSync(at(repo, file)).ino
+  expect(shared('prebuilds/win32-x64/pty.node')).toBe(true)
+  for (const file of ['binding.gyp', 'build/Release/pty.node', 'src/.hidden/pty.cc', '.npmignore']) expect([file, shared(file)]).toEqual([file, false])
+  expect(readdirSync(at(tree, '.')).sort()).toEqual(readdirSync(at(repo, '.')).sort())
+  // A build from source removes the prebuilds: its own names for them, not the files.
+  writeFileSync(at(tree, 'build/Release/pty.node'), 'rebuilt')
+  rmSync(at(tree, 'prebuilds'), { recursive: true })
+  expect(readFileSync(at(repo, 'build/Release/pty.node'), 'utf8')).toBe('built')
+  expect(readFileSync(at(repo, 'prebuilds/win32-x64/pty.node'), 'utf8')).toBe('windows')
+})
+
 it.runIf(cheap)('shares the whole repo for a project in a folder of it, and clears what a stopped host left', async () => {
   vi.resetModules()
   const fresh = await import('./worktreePackages')
